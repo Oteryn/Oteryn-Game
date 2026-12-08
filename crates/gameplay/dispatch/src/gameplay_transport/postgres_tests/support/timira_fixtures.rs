@@ -1,9 +1,7 @@
 use super::classic_quests_fixtures::{install_published, talk, travel};
 use super::fixture::{Harness, debug};
 use super::pressure_plate_sewer_fixtures::{VisibleMapUse, use_visible_map_target};
-use super::qengine_outfit_stories_fixtures::{
-    earn_native_encounter_level, seed_quest_prerequisites,
-};
+use super::qengine_outfit_stories_fixtures::seed_quest_prerequisites;
 use super::quest_world_callbacks_fixtures::{
     input_item, local, native_journal_description_and_resume,
 };
@@ -196,7 +194,6 @@ pub(super) async fn exercise(
 ) -> TestResult {
     super::fresh_session_fixtures::publish_open_world_policy(h).await?;
     enable_native_views(owner, admitted)?;
-    earn_native_encounter_level(owner, admitted, 250).await?;
     super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, admitted).await?;
     let definition = owner
         .quest_catalogue

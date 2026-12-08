@@ -227,3 +227,18 @@ fn the_repaired_observatory_accepts_three_distinct_night_constellations() -> Tes
         quest_world_callbacks_fixtures::scenario(&name, super::observatory_fixtures::START, false)
     })
 }
+
+#[test]
+fn candra_accepts_the_native_seashell_pearl_and_thawed_blessed_water() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "within-the-tides-lovers",
+        256 << 20,
+        || {
+            let name = format!("{}#{}", shards_research_fixtures::WITHIN_TIDES, super::lovers_fixtures::VARIANT);
+            quest_world_callbacks_fixtures::scenario(&name, super::lovers_fixtures::START, false)
+        },
+    )
+}

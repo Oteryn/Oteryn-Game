@@ -143,6 +143,7 @@ fn scenario_case(
     let within_winter = within_tides && variant == super::super::shards_research_fixtures::WINTER_VARIANT;
     let within_timira = within_tides && variant == super::super::timira_fixtures::VARIANT;
     let within_observatory = within_tides && variant == super::super::observatory_fixtures::VARIANT;
+    let within_lovers = within_tides && variant == super::super::lovers_fixtures::VARIANT;
     let magnolia = name == super::super::shards_research_fixtures::NAME
         && variant == super::super::magnolia_fixtures::VARIANT;
     let seal_chapter = name == super::super::shards_research_fixtures::SEALING;
@@ -427,6 +428,8 @@ fn scenario_case(
         super::super::shards_research_fixtures::SECRET_APPROACH
     } else if within_timira {
         super::super::timira_fixtures::ENTRY_APPROACH
+    } else if within_lovers {
+        super::super::lovers_fixtures::START
     } else if within_observatory {
         super::super::observatory_fixtures::START
     } else if within_winter {
@@ -1565,6 +1568,10 @@ fn scenario_case(
                 generation.native_gameplay().ok_or("native Timira source")?,
                 start,
             )?
+        } else if within_lovers {
+            super::super::lovers_fixtures::world(
+                generation.native_gameplay().ok_or("native wedding omens source")?,
+            )?
         } else if within_observatory {
             super::super::observatory_fixtures::world(
                 generation.native_gameplay().ok_or("native observatory source")?,
@@ -2029,6 +2036,9 @@ fn scenario_case(
 
         let initial_level: Option<u32> = match name {
             _ if koshei => Some(150),
+            _ if magnolia => Some(550),
+            _ if within_timira || name == super::super::shards_research_fixtures::NAME => Some(250),
+            _ if mimar => Some(350),
             // The starter staff still has to land a real hit through the mine leader's
             // physical resistance, defence and armor, independent of the content digest's rolls.
             new_frontier_journey_fixtures::NAME | new_frontier_journey_fixtures::POLISHER_RETRY => {
@@ -2926,6 +2936,11 @@ fn scenario_case(
         } else if within_timira {
             owner.admit_premium(id(40), admitted.game_session_id);
             pin_scenario_future!(super::super::timira_fixtures::exercise(
+                &mut owner, &mut admitted, &h,
+            )).await?;
+        } else if within_lovers {
+            owner.admit_premium(id(40), admitted.game_session_id);
+            pin_scenario_future!(super::super::lovers_fixtures::exercise(
                 &mut owner, &mut admitted, &h,
             )).await?;
         } else if within_observatory {

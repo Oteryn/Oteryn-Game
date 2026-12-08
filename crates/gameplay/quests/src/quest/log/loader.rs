@@ -321,6 +321,20 @@ fn within_the_tides_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest
                 .collect(),
             ),
         }, QuestLogMission {
+            name: "Candra's Wedding Omens".into(),
+            track: "oteryn:quest-progress/authored/within-the-tides/lovers-candra-omens".into(),
+            start_value: 1,
+            end_value: 2,
+            journal: QuestJournal::PerStage(
+                [
+                    (1, "Find the Moonshine Pearl beneath the Emerald Gardens. Light a splint in the cave and thaw the cemetery pond for Blessed Water."),
+                    (2, "Candra has both wedding omens from Silvertides."),
+                ]
+                .into_iter()
+                .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                .collect(),
+            ),
+        }, QuestLogMission {
             name: "The Moonfall Observatory".into(),
             track: "oteryn:quest-progress/authored/within-the-tides/observatory".into(),
             start_value: 1,

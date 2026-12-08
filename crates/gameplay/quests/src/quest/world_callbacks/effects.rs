@@ -635,7 +635,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
                         || (!callback.is_read_only()
                             && !personal_portal
                             && !effects.scripted_teleport
-                            && !super::character_requirements::reef_dive(callback)
+                            && !super::character_requirements::marapur_dive(callback)
                             && callback.key != super::super::make_believe::CULT_PORTAL)
                         || !callback.return_on_failure
                 }

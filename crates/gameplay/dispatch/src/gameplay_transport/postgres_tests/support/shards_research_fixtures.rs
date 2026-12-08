@@ -1509,23 +1509,12 @@ pub(super) async fn brew_the_beaver_cure(
     );
     assert_eq!(quantity(h, owner, MINT).await?, 1);
 
-    let fence = owner
-        .current_quest_fence(admitted.game_session_id)
-        .await
-        .map_err(|()| "ingredient fence")?
-        .ok_or("ingredient fence")?;
-    input_item(
-        owner,
-        fence.item_fence(),
-        &Offering {
-            position: REFINER_APPROACH,
-            count: 1,
-            item: format!("oteryn:item.tibia.i{CORAL}"),
-        },
-        806,
-        true,
-    )
-    .await?;
+    super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, admitted).await?;
+    equip_reef_helmet_and_dive(owner, admitted, h).await?;
+    loot_foam_stalker_coral(owner, admitted, h).await?;
+    assert_eq!(quantity(h, owner, CORAL).await?, 1);
+    assert_eq!(track("reef-defeated").await?, 0);
+    surface_from_reef(owner, admitted).await?;
     assert_eq!(
         interact_from(owner, admitted, CORAL, MORTAR_APPROACH, MORTAR, 2).await?,
         UseDisposition::Committed
@@ -1586,7 +1575,9 @@ pub(super) async fn brew_the_beaver_cure(
     let command = admitted.continuity.next_command_id;
     talk(owner, admitted, nilavarna, command, "mission").await?;
     assert_eq!(track("story").await?, 8);
-    exercise_reef(owner, admitted, h).await?;
+    dive_with_equipped_reef_helmet(owner, admitted).await?;
+    hunt_the_reef(owner, admitted, h).await?;
+    surface_from_reef(owner, admitted).await?;
     travel(owner, admitted, COASTAL_APPROACH).await?;
     for keyword in ["hi", "mission", "yes"] {
         let command = admitted.continuity.next_command_id;
@@ -1600,34 +1591,15 @@ pub(super) async fn brew_the_beaver_cure(
     Ok(())
 }
 
-async fn exercise_reef(
+async fn equip_reef_helmet_and_dive(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     h: &Harness,
 ) -> TestResult {
     use super::quest_world_callbacks_fixtures::local;
-    use super::questpc7_native_deaths_fixtures::{lethal_creature, prepare_native_hunter};
-    use crate::foundation::{ExactActorRef, MovementLocalPosition};
-    use crate::gameplay_transport::connection::UseCommand;
-    use crate::gameplay_transport::item_move::{EquipmentMove, EquipmentMoveResult};
-    use crate::gameplay_transport::item_view::ItemKey;
-    use oteryn_protocol_oteryn::item_view::EquipmentSlot;
     use oteryn_protocol_oteryn::world_spatial::{
         COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDisposition, decode_step_result, encode_step_intent,
     };
-
-    async fn position(
-        owner: &ComposedFreshAdmission<'_, '_, '_>,
-        actor: ExactActorRef,
-    ) -> TestResult<MovementLocalPosition> {
-        owner
-            .runtime
-            .lock()
-            .await
-            .read_actor_position(actor)
-            .map(|snapshot| snapshot.position())
-            .map_err(debug)
-    }
 
     async fn reject_unprotected_dive(
         owner: &mut ComposedFreshAdmission<'_, '_, '_>,
@@ -1653,48 +1625,67 @@ async fn exercise_reef(
         Ok(())
     }
 
-    let actor = admitted.runtime_actor.ok_or("reef diver")?;
-    prepare_native_hunter(owner, admitted).await?;
     travel(owner, admitted, REEF_APPROACH).await?;
     reject_unprotected_dive(owner, admitted).await?;
-    assert_eq!(position(owner, actor).await?, local(REEF_APPROACH));
-    let fence = owner
-        .current_quest_fence(admitted.game_session_id)
+    assert_eq!(reef_player_position(owner, admitted).await?, local(REEF_APPROACH));
+    grant_diving_helmet(owner, admitted, REEF_APPROACH, 807).await?;
+    reject_unprotected_dive(owner, admitted).await?;
+    assert_eq!(
+        reef_player_position(owner, admitted).await?,
+        local(REEF_APPROACH),
+        "the backpack does not admit a dive"
+    );
+    equip_diving_helmet(owner, admitted, h, 3543).await?;
+    dive_with_equipped_reef_helmet(owner, admitted).await
+}
+
+pub(super) async fn grant_diving_helmet(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    at: Position,
+    occurrence: u64,
+) -> TestResult {
+    let fence = super::death_ml_loss_composed_fixtures::current_fence(owner, admitted.game_session_id)
         .await
-        .map_err(|()| "diving helmet fence")?
-        .ok_or("diving helmet fence")?;
+        .map_err(|error| format!("diving helmet fence: {error}"))?;
     input_item(
         owner,
         fence.item_fence(),
         &Offering {
-            position: REEF_APPROACH,
+            position: at,
             count: 1,
             item: "oteryn:item.tibia.i5460".into(),
         },
-        807,
+        occurrence,
         true,
     )
     .await?;
+    Ok(())
+}
+
+pub(super) async fn equip_diving_helmet(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+    command_id: u64,
+) -> TestResult {
+    use crate::gameplay_transport::connection::UseCommand;
+    use crate::gameplay_transport::item_move::{EquipmentMove, EquipmentMoveResult};
+    use crate::gameplay_transport::item_view::ItemKey;
+    use oteryn_protocol_oteryn::item_view::EquipmentSlot;
+
     let helmet: Vec<u8> = sqlx::query_scalar(
         "SELECT uuid_send(item_instance_id) FROM game_item_instances WHERE definition_production_key='oteryn:item.tibia.i5460' AND lifecycle=1",
     ).fetch_one(&h.pool).await?;
-    reject_unprotected_dive(owner, admitted).await?;
-    assert_eq!(
-        position(owner, actor).await?,
-        local(REEF_APPROACH),
-        "the backpack does not admit a dive"
-    );
-    let fence = owner
-        .current_quest_fence(admitted.game_session_id)
+    let fence = super::death_ml_loss_composed_fixtures::current_fence(owner, admitted.game_session_id)
         .await
-        .map_err(|()| "head equipment fence")?
-        .ok_or("head equipment fence")?;
+        .map_err(|error| format!("head equipment fence: {error}"))?;
     let equipped = crate::gameplay_transport::equipment_move::move_equipment(
         owner,
-        actor,
+        admitted.runtime_actor.ok_or("reef diver")?,
         UseCommand {
             game_session_id: admitted.game_session_id,
-            command_id: 3543,
+            command_id,
             item_fence: Some(fence.item_fence()),
         },
         EquipmentMove::Equip {
@@ -1704,44 +1695,145 @@ async fn exercise_reef(
     )
     .await;
     assert!(matches!(equipped, EquipmentMoveResult::Committed));
+    Ok(())
+}
+
+async fn reef_player_position(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+) -> TestResult<crate::foundation::MovementLocalPosition> {
+    owner
+        .runtime
+        .lock()
+        .await
+        .read_actor_position(admitted.runtime_actor.ok_or("reef diver")?)
+        .map(|snapshot| snapshot.position())
+        .map_err(debug)
+}
+
+async fn dive_with_equipped_reef_helmet(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+) -> TestResult {
+    use super::quest_world_callbacks_fixtures::local;
+
+    travel(owner, admitted, REEF_APPROACH).await?;
     let command = admitted.continuity.next_command_id;
     step(owner, admitted, command, StepDirection::North).await?;
-    assert_eq!(position(owner, actor).await?, local(REEF_LANDING));
+    assert_eq!(reef_player_position(owner, admitted).await?, local(REEF_LANDING));
+    Ok(())
+}
 
+const FOAM_STALKER: &str = "oteryn:creature.foam_stalker";
+
+async fn defeat_native_reef_creature(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    species: &str,
+    occurrence: u64,
+) -> TestResult {
+    use super::quest_world_callbacks_fixtures::local;
+    use super::questpc7_native_deaths_fixtures::lethal_creature;
+
+    let victim = {
+        let mut runtime = owner.runtime.lock().await;
+        let hp = runtime.companion_policy(species).map_err(debug)?.maximum_health;
+        let victim = runtime
+            .admit_encounter_actor(species, hp, local(at(33741, 32775, -8)))
+            .map_err(debug)?;
+        runtime.install_creature_policy(victim, species).map_err(debug)?;
+        victim
+    };
+    lethal_creature(owner, admitted, victim, occurrence, species).await
+}
+
+async fn loot_foam_stalker_coral(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    use crate::gameplay_transport::connection::UseCommand;
+    use crate::durability::item_loop_move::QuickLootInput;
+    use crate::foundation::CommandStatus;
+    use oteryn_protocol_oteryn::quick_loot::{
+        QuickLootAction, QuickLootItemResult, QuickLootRequest, decode_quick_loot_result,
+    };
+
+    // Follow the native loot table. A Foam Stalker need not drop a branch on every kill.
+    for occurrence in 91_000..91_032 {
+        defeat_native_reef_creature(owner, admitted, FOAM_STALKER, occurrence).await?;
+        let drop: Option<(sqlx::types::Uuid, sqlx::types::Uuid)> = sqlx::query_as(
+            "SELECT item_instance_id, parent_item_instance_id
+             FROM game_item_corpse_container_entries JOIN game_item_instances USING(item_instance_id)
+             WHERE definition_production_key='oteryn:item.tibia.i39406' AND lifecycle=1 LIMIT 1",
+        )
+        .fetch_optional(&h.pool)
+        .await?;
+        let Some((coral, corpse)) = drop else {
+            continue;
+        };
+        let fence = super::death_ml_loss_composed_fixtures::current_fence(owner, admitted.game_session_id)
+            .await
+            .map_err(|error| format!("reef loot fence: {error}"))?;
+        let (status, response) = owner
+            .execute_quick_loot(
+                *admitted,
+                UseCommand {
+                    game_session_id: admitted.game_session_id,
+                    command_id: 91_100,
+                    item_fence: Some(fence.item_fence()),
+                },
+                QuickLootInput::Legacy(QuickLootRequest {
+                    action: QuickLootAction::Click,
+                    corpse: Some(*corpse.as_bytes()),
+                    category: None,
+                    recipient: None,
+                    recipient_id: None,
+                    fallback_to_main: false,
+                    filter_mode: None,
+                    filter_definition_ref: None,
+                }),
+            )
+            .await
+            .ok_or("native Coral Branch loot response")?;
+        assert_eq!(status, CommandStatus::Accepted);
+        assert!(
+            decode_quick_loot_result(&response).map_err(debug)?.items.contains(
+                &QuickLootItemResult { item: *coral.as_bytes(), accepted: true }
+            )
+        );
+        return Ok(());
+    }
+    Err("the native Foam Stalker loot table failed to produce a Coral Branch in 32 kills".into())
+}
+
+async fn hunt_the_reef(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+) -> TestResult {
     for kill in 0..=300 {
         let species = if kill % 2 == 0 {
-            "oteryn:creature.foam_stalker"
+            FOAM_STALKER
         } else {
             "oteryn:creature.two_headed_turtle"
         };
-        let victim = {
-            let mut runtime = owner.runtime.lock().await;
-            let hp = runtime
-                .companion_policy(species)
-                .map_err(debug)?
-                .maximum_health;
-            let victim = runtime
-                .admit_encounter_actor(species, hp, local(at(33741, 32775, -8)))
-                .map_err(debug)?;
-            runtime
-                .install_creature_policy(victim, species)
-                .map_err(debug)?;
-            victim
-        };
-        lethal_creature(
-            owner,
-            admitted,
-            victim,
-            92_000 + u64::try_from(kill)?,
-            species,
-        )
-        .await?;
+        defeat_native_reef_creature(owner, admitted, species, 92_000 + u64::try_from(kill)?).await?;
         if matches!(kill, 0 | 1 | 298 | 299 | 300) {
             let count: i64 = sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE track_key='oteryn:quest-progress/authored/within-the-tides/reef-defeated'")
                 .fetch_one(&h.pool).await?;
             assert_eq!(count, i64::from((kill + 1).min(300)));
         }
     }
+    Ok(())
+}
+
+async fn surface_from_reef(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+) -> TestResult {
+    use super::quest_world_callbacks_fixtures::local;
+
     travel(owner, admitted, at(33740, 32779, -8)).await?;
     let geyser = object_target(
         owner,
@@ -1757,7 +1849,7 @@ async fn exercise_reef(
         use_target(owner, admitted, command, &geyser).await?,
         UseDisposition::Committed
     );
-    assert_eq!(position(owner, actor).await?, local(REEF_SURFACE));
+    assert_eq!(reef_player_position(owner, admitted).await?, local(REEF_SURFACE));
     Ok(())
 }
 

@@ -47,27 +47,31 @@ impl CharacterRequirements {
     }
 }
 
-/// Global's reef entrance checks a worn diver's helmet on the native vortex.
-pub(super) fn reef_dive(callback: &super::Callback) -> bool {
+/// Both native Marapur vortices require a worn diver's helmet.
+pub(super) fn marapur_dive(callback: &super::Callback) -> bool {
     use super::{ActorKind, Position, StepInTransition, Trigger};
-    let entrance = Position {
-        x: 33743,
-        y: 32778,
-        floor: -7,
+    let (x, y, appearance, to_x, to_y) = match callback.key.as_str() {
+        "oteryn:quest-callback/authored-within-the-tides/reef-dive" => {
+            (33743, 32778, 21739, 33742, 32775)
+        }
+        "oteryn:quest-callback/authored-within-the-tides/lovers-pearl-dive" => {
+            (33884, 32741, 39725, 33884, 32740)
+        }
+        _ => return false,
     };
+    let entrance = Position { x, y, floor: -7 };
     let destination = Position {
-        x: 33742,
-        y: 32775,
+        x: to_x,
+        y: to_y,
         floor: -8,
     };
-    callback.key == "oteryn:quest-callback/authored-within-the-tides/reef-dive"
-        && callback.quest == "oteryn:quest.within_the_tides_quest"
+    callback.quest == "oteryn:quest.within_the_tides_quest"
         && callback.trigger == Trigger::StepIn
         && callback.actor_kind == ActorKind::Player
         && callback.requires_world_admission
         && callback.return_on_failure
         && callback.selector.native.as_ref().is_some_and(|source| {
-            (source.position, source.ordinal, source.appearance) == (entrance, 1, 21739)
+            (source.position, source.ordinal, source.appearance) == (entrance, 1, appearance)
         })
         && callback.teleport == Some(destination)
         && *callback.effects

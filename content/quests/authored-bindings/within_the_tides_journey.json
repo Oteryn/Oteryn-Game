@@ -114,10 +114,40 @@
           "maximum": 9223372036854775807
         },
         {
+          "key": "oteryn:quest-progress/authored/within-the-tides/lovers-candra-omens",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 2
+        },
+        {
           "key": "oteryn:quest-progress/authored/within-the-tides/lovers-intro",
           "initial": 0,
           "minimum": 0,
           "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/within-the-tides/lovers-moonshine-pearl",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/within-the-tides/lovers-pearl-visited",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/within-the-tides/lovers-pond",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 2
+        },
+        {
+          "key": "oteryn:quest-progress/authored/within-the-tides/lovers-splint",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 2
         },
         {
           "key": "oteryn:quest-progress/authored/within-the-tides/lovers-tarisu",
@@ -7188,6 +7218,976 @@
                   "x": 33799,
                   "y": 32860,
                   "floor": -6
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "tarisu-candra-omens",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/within-the-tides/tarisu-candra-omens",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "npc": "oteryn:npc.tarisu",
+              "keywords": [
+                "mission"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "reply": [
+                "Thank you for helping the beavers. Candra needs two wedding omens: blessed water from our cemetery pond and a moonshine pearl."
+              ],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-tarisu",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/story",
+                  "minimum": 7,
+                  "maximum": 11,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-candra-omens",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Star-Crossed_Lovers_II",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:71519-71550",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "requires_premium": false,
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "npc_area": {
+                "minimum": {
+                  "x": 33799,
+                  "y": 32860,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 33799,
+                  "y": 32860,
+                  "floor": -6
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "lovers-pearl-dive",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-within-the-tides/lovers-pearl-dive",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33884,
+                  "y": 32741,
+                  "floor": -7
+                },
+                "native": {
+                  "position": {
+                    "x": 33884,
+                    "y": 32741,
+                    "floor": -7
+                  },
+                  "ordinal": 1,
+                  "appearance": 39725
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-candra-omens",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-pearl-visited",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "set": 1,
+                  "at_least": true
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Star-Crossed_Lovers_II",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:71519-71550",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "teleport": {
+                "x": 33884,
+                "y": 32740,
+                "floor": -8
+              },
+              "effects": {
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33884,
+                      "y": 32740,
+                      "floor": -8
+                    }
+                  }
+                }
+              },
+              "character_requirements": {
+                "diving_helmet": true
+              },
+              "failure_message": "You need to wear a Helmet of the Deep or a Depth Galea to dive here."
+            }
+          }
+        },
+        {
+          "key": "lovers-pearl-surface",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-within-the-tides/lovers-pearl-surface",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "trigger": "use",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33883,
+                  "y": 32739,
+                  "floor": -8
+                },
+                "native": {
+                  "position": {
+                    "x": 33883,
+                    "y": 32739,
+                    "floor": -8
+                  },
+                  "ordinal": 3,
+                  "appearance": 21741
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-candra-omens",
+                  "minimum": 1,
+                  "maximum": 2,
+                  "set": 1,
+                  "read_only": true
+                }
+              ],
+              "requires_world_admission": false,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Star-Crossed_Lovers_II",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:71519-71550",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "teleport": {
+                "x": 33884,
+                "y": 32742,
+                "floor": -7
+              },
+              "effects": {
+                "scripted_teleport": true
+              }
+            }
+          }
+        },
+        {
+          "key": "lovers-moonshine-pearl",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-within-the-tides/lovers-moonshine-pearl",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "trigger": "use",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33889,
+                  "y": 32735,
+                  "floor": -8
+                },
+                "native": {
+                  "position": {
+                    "x": 33889,
+                    "y": 32735,
+                    "floor": -8
+                  },
+                  "ordinal": 2,
+                  "appearance": 39128
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-candra-omens",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-pearl-visited",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-moonshine-pearl",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Star-Crossed_Lovers_II",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:71519-71550",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "success_message": "You find a moonshine pearl in the shell.",
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i39134",
+                  "count": 1
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "lovers-dry-splint",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-within-the-tides/lovers-dry-splint",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "trigger": "use",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33810,
+                  "y": 32760,
+                  "floor": -6
+                },
+                "native": {
+                  "position": {
+                    "x": 33810,
+                    "y": 32760,
+                    "floor": -6
+                  },
+                  "ordinal": 2,
+                  "appearance": 39143
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-candra-omens",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-splint",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Star-Crossed_Lovers_II",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:71519-71550",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "success_message": "You take a splint from the dry wood.",
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i39144",
+                  "count": 1
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "lovers-light-splint",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-within-the-tides/lovers-light-splint",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "trigger": "use",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33823,
+                  "y": 32777,
+                  "floor": -6
+                },
+                "native": {
+                  "position": {
+                    "x": 33823,
+                    "y": 32777,
+                    "floor": -6
+                  },
+                  "ordinal": 4,
+                  "appearance": 39138
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-candra-omens",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-splint",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Star-Crossed_Lovers_II",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:71519-71550",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "success_message": "The splint catches fire.",
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i39144",
+                "count": 1,
+                "selected_instance": true,
+                "replacement": "oteryn:item.tibia.i39137"
+              }
+            }
+          }
+        },
+        {
+          "key": "lovers-thaw-pond-39123",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-within-the-tides/lovers-thaw-pond-39123",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "trigger": "use",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33789,
+                  "y": 32670,
+                  "floor": -7
+                },
+                "native": {
+                  "position": {
+                    "x": 33789,
+                    "y": 32670,
+                    "floor": -7
+                  },
+                  "ordinal": 2,
+                  "appearance": 39123
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-candra-omens",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-splint",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 2,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-pond",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Star-Crossed_Lovers_II",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:71519-71550",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "success_message": "The burning splint thaws the blessed pond.",
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i39137",
+                "count": 1,
+                "selected_instance": true
+              }
+            }
+          }
+        },
+        {
+          "key": "lovers-bottle-water-39123",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-within-the-tides/lovers-bottle-water-39123",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "trigger": "use",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33789,
+                  "y": 32670,
+                  "floor": -7
+                },
+                "native": {
+                  "position": {
+                    "x": 33789,
+                    "y": 32670,
+                    "floor": -7
+                  },
+                  "ordinal": 2,
+                  "appearance": 39123
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-candra-omens",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-pond",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Star-Crossed_Lovers_II",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:71519-71550",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "success_message": "You collect blessed water from the pond.",
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i39145",
+                  "count": 1
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "lovers-thaw-pond-39124",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-within-the-tides/lovers-thaw-pond-39124",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "trigger": "use",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33790,
+                  "y": 32670,
+                  "floor": -7
+                },
+                "native": {
+                  "position": {
+                    "x": 33790,
+                    "y": 32670,
+                    "floor": -7
+                  },
+                  "ordinal": 2,
+                  "appearance": 39124
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-candra-omens",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-splint",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 2,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-pond",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Star-Crossed_Lovers_II",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:71519-71550",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "success_message": "The burning splint thaws the blessed pond.",
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i39137",
+                "count": 1,
+                "selected_instance": true
+              }
+            }
+          }
+        },
+        {
+          "key": "lovers-bottle-water-39124",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-within-the-tides/lovers-bottle-water-39124",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "trigger": "use",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33790,
+                  "y": 32670,
+                  "floor": -7
+                },
+                "native": {
+                  "position": {
+                    "x": 33790,
+                    "y": 32670,
+                    "floor": -7
+                  },
+                  "ordinal": 2,
+                  "appearance": 39124
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-candra-omens",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-pond",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Star-Crossed_Lovers_II",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:71519-71550",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "success_message": "You collect blessed water from the pond.",
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i39145",
+                  "count": 1
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "lovers-thaw-pond-39125",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-within-the-tides/lovers-thaw-pond-39125",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "trigger": "use",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33789,
+                  "y": 32671,
+                  "floor": -7
+                },
+                "native": {
+                  "position": {
+                    "x": 33789,
+                    "y": 32671,
+                    "floor": -7
+                  },
+                  "ordinal": 1,
+                  "appearance": 39125
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-candra-omens",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-splint",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 2,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-pond",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Star-Crossed_Lovers_II",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:71519-71550",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "success_message": "The burning splint thaws the blessed pond.",
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i39137",
+                "count": 1,
+                "selected_instance": true
+              }
+            }
+          }
+        },
+        {
+          "key": "lovers-bottle-water-39125",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-within-the-tides/lovers-bottle-water-39125",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "trigger": "use",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33789,
+                  "y": 32671,
+                  "floor": -7
+                },
+                "native": {
+                  "position": {
+                    "x": 33789,
+                    "y": 32671,
+                    "floor": -7
+                  },
+                  "ordinal": 1,
+                  "appearance": 39125
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-candra-omens",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-pond",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Star-Crossed_Lovers_II",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:71519-71550",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "success_message": "You collect blessed water from the pond.",
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i39145",
+                  "count": 1
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "lovers-thaw-pond-39126",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-within-the-tides/lovers-thaw-pond-39126",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "trigger": "use",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33790,
+                  "y": 32671,
+                  "floor": -7
+                },
+                "native": {
+                  "position": {
+                    "x": 33790,
+                    "y": 32671,
+                    "floor": -7
+                  },
+                  "ordinal": 1,
+                  "appearance": 39126
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-candra-omens",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-splint",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 2,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-pond",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Star-Crossed_Lovers_II",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:71519-71550",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "success_message": "The burning splint thaws the blessed pond.",
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i39137",
+                "count": 1,
+                "selected_instance": true
+              }
+            }
+          }
+        },
+        {
+          "key": "lovers-bottle-water-39126",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-within-the-tides/lovers-bottle-water-39126",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "trigger": "use",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33790,
+                  "y": 32671,
+                  "floor": -7
+                },
+                "native": {
+                  "position": {
+                    "x": 33790,
+                    "y": 32671,
+                    "floor": -7
+                  },
+                  "ordinal": 1,
+                  "appearance": 39126
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-candra-omens",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-pond",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Star-Crossed_Lovers_II",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:71519-71550",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "success_message": "You collect blessed water from the pond.",
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i39145",
+                  "count": 1
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "candra-accepts-omens",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/within-the-tides/candra-accepts-omens",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "npc": "oteryn:npc.candra",
+              "keywords": [
+                "mission"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "reply": [
+                "The moonshine pearl and the holy water! You found them. Thank you so much!"
+              ],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-candra-omens",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-moonshine-pearl",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-pond",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 2,
+                  "preserve": true
+                }
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Star-Crossed_Lovers_II",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:71519-71550",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "requires_premium": false,
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i39134",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i39145",
+                  "count": 1
+                }
+              ],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "npc_area": {
+                "minimum": {
+                  "x": 33729,
+                  "y": 32828,
+                  "floor": -4
+                },
+                "maximum": {
+                  "x": 33729,
+                  "y": 32828,
+                  "floor": -4
                 }
               }
             }

@@ -68,7 +68,8 @@ async fn peer(
         now,
         Some("platform-test"),
     )
-    .await?;
+    .await
+    .map_err(|error| format!("Maior peer Fresh admission: {error}"))?;
     let fence = crate::gameplay_transport::item_fence_of(current).ok_or("Maior peer fence")?;
     let actor = {
         let _permit = owner
@@ -104,7 +105,8 @@ async fn peer(
         "sorcerer",
         &operation,
     )
-    .await?;
+    .await
+    .map_err(|error| format!("Maior peer vocation and level: {error}"))?;
     Ok(admitted)
 }
 
@@ -245,8 +247,10 @@ pub(super) async fn exercise(
 ) -> TestResult {
     super::fresh_session_fixtures::publish_open_world_policy(h).await?;
     enable_native_views(owner, leader)?;
+    let _source = super::house_transfer_fixtures::RecoverySource::start(h).await?;
     super::srx3_activity_source_fixture::prepare_player_vocation(h, owner, leader, 350, "knight")
-        .await?;
+        .await
+        .map_err(|error| format!("Maior leader vocation and level: {error}"))?;
     let peer = peer(owner, h, leader).await?;
     let pin = owner
         .quest_catalogue

@@ -286,7 +286,8 @@ QUEST_GROUND_NOTE = " Additionally the Marapur seal plate is qualified as Terrai
 OLD_QUEST_OBJECT_NOTE = " Additionally eight Marapur quest WorldObjects and one Venore storehouse web."
 QUEST_OBJECT_NOTE = " Additionally twelve Marapur quest WorldObjects, one Venore storehouse web and one Recifar gong."
 PRE_TIDES_QUEST_OBJECT_NOTE = QUEST_OBJECT_NOTE
-QUEST_OBJECT_NOTE = " Additionally fourteen Marapur quest WorldObjects, one Venore storehouse web and one Recifar gong."
+PRE_LOVERS_QUEST_OBJECT_NOTE = " Additionally fourteen Marapur quest WorldObjects, one Venore storehouse web and one Recifar gong."
+QUEST_OBJECT_NOTE = " Additionally fifteen Marapur quest WorldObjects, one Venore storehouse web and one Recifar gong."
 PRE_GONG_QUEST_OBJECT_NOTE = " Additionally twelve Marapur quest WorldObjects and one Venore storehouse web."
 WAREHOUSE_WEB = 12747
 REGISTRY = "content/world/source-static-definitions.json"
@@ -688,6 +689,7 @@ def outputs(root=ROOT):
     for source_id, name, reference in (
         (34366, "Silvertides mortar", "https://www.tibiawiki.com.br/wiki/Arquivo:Within_the_Tides_Quest_Coastal_Concerns_1-5.gif"),
         (35500, "Marapur magic portal", "https://www.tibiawiki.com.br/wiki/Portal_(Marapur)"),
+        (39143, "Pile of Dry Wood", "https://www.tibiawiki.com.br/wiki/Pile_of_Dry_Wood"),
     ):
         quest_objects.append(shards_static.fixed_record(
             source_id, name, *official,
@@ -774,7 +776,7 @@ def outputs(root=ROOT):
                     r" Additionally SRX-3 pinned activity static geometry: [0-9]+ Terrain and [0-9]+ WorldObject records; no Item aliases\.",
                     "",
                     marker["notes"],
-                ).replace(note, "").replace(COOK_NOTE, "").replace(QUEST_OBJECT_NOTE, "").replace(OLD_QUEST_OBJECT_NOTE, "").replace(PRE_GONG_QUEST_OBJECT_NOTE, "").replace(PRE_TIDES_QUEST_OBJECT_NOTE, "")
+                ).replace(note, "").replace(COOK_NOTE, "").replace(QUEST_OBJECT_NOTE, "").replace(OLD_QUEST_OBJECT_NOTE, "").replace(PRE_GONG_QUEST_OBJECT_NOTE, "").replace(PRE_TIDES_QUEST_OBJECT_NOTE, "").replace(PRE_LOVERS_QUEST_OBJECT_NOTE, "")
                 .replace(" Additionally two Marapur research WorldObject records.", "")
                 .replace(" Additionally three Marapur quest WorldObject records.", "")
                 + NOTE

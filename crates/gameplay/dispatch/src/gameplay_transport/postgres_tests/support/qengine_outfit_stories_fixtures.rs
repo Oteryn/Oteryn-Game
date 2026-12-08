@@ -433,32 +433,6 @@ pub(super) async fn earn_level(
     Ok(())
 }
 
-pub(super) async fn earn_native_encounter_level(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &mut AdmittedSession,
-    level: u32,
-) -> TestResult {
-    earn_level(owner, admitted, owner.character, level).await?;
-    let actor = admitted.runtime_actor.ok_or("native encounter player")?;
-    let session = admitted.game_session_id;
-    let fence = owner
-        .current_quest_fence(session)
-        .await
-        .map_err(|()| "native encounter Character fence")?
-        .ok_or("native encounter Character fence")?;
-    owner.states.level_refresh.mark([fence.character_id]);
-    owner.refresh_level_up_vitals(actor, session).await;
-    let runtime = owner.runtime.lock().await;
-    let states = owner.states.spell_states.lock().await;
-    let live_level = states
-        .get(&runtime, actor, session)
-        .ok_or("native encounter Character facts")?
-        .character_facts()
-        .level;
-    assert_eq!(live_level, level);
-    Ok(())
-}
-
 /// Historical prerequisite arrangement for the three source fixtures below.
 /// The tested quest action still uses its canonical owner and bound operation.
 /// Qualify a seeded Character against the active production progression before
