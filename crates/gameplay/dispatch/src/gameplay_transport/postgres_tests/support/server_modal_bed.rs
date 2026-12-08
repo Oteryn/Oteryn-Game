@@ -403,7 +403,9 @@ pub(super) async fn check_receipt(
         (CommandStatus::Accepted, vec![0]),
         (CommandStatus::Rejected, Vec::new()),
     ]);
-    assert_eq!(h.count("game_house_bed_sleep_receipts").await?, 1);
+    let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM game_house_bed_sleep_receipts")
+        .fetch_one(&h.pool).await?;
+    assert_eq!(receipts, 1);
     let privileges: (bool, bool, bool) = sqlx::query_as(
         "SELECT has_table_privilege('oteryn_game_runtime','game_house_bed_sleep_receipts','SELECT'),
                 has_function_privilege('oteryn_game_runtime','game_house_bed_sleep_receipt_read(uuid,uuid,uuid,numeric,numeric,numeric,bytea,uuid,numeric)','EXECUTE'),
