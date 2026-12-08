@@ -161,17 +161,20 @@ pub(in crate::gameplay_transport) fn matches_source(
     {
         return false;
     }
-    let cut = callback
-        .key
-        .strip_prefix(PREFIX)
-        .and_then(|key| key.strip_prefix("timira-sparkling-water-"));
-    cut.is_some_and(|suffix| {
-        let mut parts = suffix.split('-');
-        parts.next().and_then(|part| part.parse().ok()) == Some(at.x)
-            && parts.next().and_then(|part| part.parse().ok()) == Some(at.y)
-            && parts.next().and_then(|part| part.parse().ok()) == Some(appearance)
-            && parts.next().is_none()
-    })
+    let Some(source) = callback.selector.native.as_ref() else {
+        return false;
+    };
+    let key = match appearance {
+        FIRST_SPARKLE => "timira-sparkling-water-1722",
+        SECOND_SPARKLE => "timira-sparkling-water-1723",
+        _ => return false,
+    };
+    let (x, y) = WATER[0];
+    source.position == (Position { x, y, floor: -10 })
+        && callback.selector.position == Some(source.position)
+        && source.ordinal == 0
+        && source.appearance == appearance
+        && callback.key.strip_prefix(PREFIX) == Some(key)
 }
 
 pub(in crate::gameplay_transport) fn accepts_tool(callback: &Callback) -> bool {

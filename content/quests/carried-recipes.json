@@ -89,6 +89,23 @@
     "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/tools/lucky_charm.lua:3-21"
   },
   {
+    "key": "oteryn:quest-craft/within-the-tides/beautiful-ice-flowers",
+    "ingredients": [
+      39578,
+      7441
+    ],
+    "outputs": [
+      [
+        39580,
+        1
+      ]
+    ],
+    "ordered": true,
+    "reusable_source": true,
+    "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:73456-73463",
+    "retail": "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Mountain_Spirits"
+  },
+  {
     "key": "oteryn:quest-craft/within-the-tides/mango-honey-juice",
     "ingredients": [
       39338,

@@ -149,6 +149,8 @@ fn scenario_case(
         || (within_tides && variant == super::super::timira_fixtures::VARIANT);
     let within_observatory = within_tides && variant == super::super::observatory_fixtures::VARIANT;
     let within_lovers = within_tides && variant == super::super::lovers_fixtures::VARIANT;
+    let within_nihaka = within_tides && variant == super::super::nihaka_fixtures::VARIANT;
+    let within_mountains = within_tides && variant == super::super::mountainous_fixtures::VARIANT;
     let magnolia = name == super::super::shards_research_fixtures::NAME
         && variant == super::super::magnolia_fixtures::VARIANT;
     let seal_chapter = name == super::super::shards_research_fixtures::SEALING;
@@ -437,6 +439,10 @@ fn scenario_case(
         super::super::timira_fixtures::CRYSTAL_APPROACH
     } else if within_timira {
         super::super::timira_fixtures::ENTRY_APPROACH
+    } else if within_mountains {
+        super::super::mountainous_fixtures::START
+    } else if within_nihaka {
+        super::super::nihaka_fixtures::START
     } else if within_lovers {
         super::super::lovers_fixtures::START
     } else if within_observatory {
@@ -1576,6 +1582,14 @@ fn scenario_case(
             super::super::timira_fixtures::world(
                 generation.native_gameplay().ok_or("native Timira source")?,
                 start,
+            )?
+        } else if within_mountains {
+            super::super::mountainous_fixtures::world(
+                generation.native_gameplay().ok_or("native Mountainous Matters source")?,
+            )?
+        } else if within_nihaka {
+            super::super::nihaka_fixtures::world(
+                generation.native_gameplay().ok_or("native Moonfall wedding source")?,
             )?
         } else if within_lovers {
             super::super::lovers_fixtures::world(
@@ -2955,6 +2969,16 @@ fn scenario_case(
         } else if within_timira {
             owner.admit_premium(id(40), admitted.game_session_id);
             pin_scenario_future!(super::super::timira_fixtures::exercise(
+                &mut owner, &mut admitted, &h,
+            )).await?;
+        } else if within_mountains {
+            owner.admit_premium(id(40), admitted.game_session_id);
+            pin_scenario_future!(super::super::mountainous_fixtures::exercise(
+                &mut owner, &mut admitted, &h,
+            )).await?;
+        } else if within_nihaka {
+            owner.admit_premium(id(40), admitted.game_session_id);
+            pin_scenario_future!(super::super::nihaka_fixtures::exercise(
                 &mut owner, &mut admitted, &h,
             )).await?;
         } else if within_lovers {

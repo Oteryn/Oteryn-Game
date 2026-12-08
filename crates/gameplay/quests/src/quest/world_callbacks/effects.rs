@@ -1261,6 +1261,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
                     || !callback.offerings.is_empty()
                     || (callback.item_on_target.is_some()
                         && !callback.starts_merchant_wave()
+                        && !super::personal_trial::damselfly_lure(callback)
                         && super::spike_mound::chances(callback).is_none())
                     || callback.experience.is_some()
                     || callback.monk_reward.is_some()

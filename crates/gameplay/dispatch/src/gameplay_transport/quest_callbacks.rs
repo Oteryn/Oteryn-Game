@@ -183,6 +183,30 @@ pub(super) struct PendingCallbacks {
     pub(super) shared_switch_occurred_test: std::sync::Mutex<Option<i64>>,
 }
 
+impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) fn owns_lured_damselfly(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        entrant: (ExactActorRef, GameSessionId),
+        creature: ExactActorRef,
+    ) -> bool {
+        self.states
+            .quest_callbacks
+            .timed
+            .lock()
+            .is_ok_and(|pending| {
+                pending.iter().any(|occurrence| {
+                    occurrence.owns_lured_damselfly(
+                        runtime,
+                        entrant,
+                        creature,
+                        self.owner_now().get(),
+                    )
+                })
+            })
+    }
+}
+
 #[cfg(test)]
 pub(super) struct CorpseExpiryProbe {
     pub(super) observed: tokio::sync::oneshot::Sender<tokio::time::Instant>,
@@ -549,7 +573,16 @@ fn shared_added_source(
         y,
         floor: -(i8::try_from(z).ok()?),
     };
-    if callback.selector.position.map(tile) != Some(pos)
+    let timira_sparkle = super::world_respawns::timira_water::matches_source(
+        callback,
+        Position {
+            x,
+            y,
+            floor: pos.floor,
+        },
+        appearance,
+    );
+    if (!timira_sparkle && callback.selector.position.map(tile) != Some(pos))
         || callback.selector.appearance != Some(appearance)
         || callback.selector.unique.is_some()
         || callback.selector.action.is_some()
@@ -577,15 +610,7 @@ fn shared_added_source(
                 },
                 appearance,
             )
-            || super::world_respawns::timira_water::matches_source(
-                callback,
-                Position {
-                    x,
-                    y,
-                    floor: pos.floor,
-                },
-                appearance,
-            )
+            || timira_sparkle
             || encounter::escape_sources::matches_source(
                 callback,
                 Position {

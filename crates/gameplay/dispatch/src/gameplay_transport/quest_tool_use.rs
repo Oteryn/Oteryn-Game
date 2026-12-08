@@ -73,6 +73,21 @@ impl<'a, 'lane> CreatureTurn<'a, 'lane> {
             None
         };
         let mut runtime = owner.runtime.lock().await;
+        if callback.key == "oteryn:quest-reward/within-the-tides/lovers-damselfly-capture" {
+            let proof = QuestCreatureUseProof::read_current(
+                &runtime,
+                actor,
+                fence,
+                request.command,
+                callback,
+                request.intent,
+            )
+            .ok_or(UseDisposition::Rejected)?;
+            let creature = proof.live_target().ok_or(UseDisposition::Rejected)?;
+            if !owner.owns_lured_damselfly(&runtime, (actor, fence.game_session_id), creature) {
+                return Err(UseDisposition::NothingToUse);
+            }
+        }
         if let Some(position) = corpse_cell {
             let cell = crate::durability::spell_items_abi::decode_ground_cell(&position)
                 .map_err(|_| UseDisposition::Rejected)?;

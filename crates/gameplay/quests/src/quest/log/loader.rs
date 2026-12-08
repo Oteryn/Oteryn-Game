@@ -335,6 +335,41 @@ fn within_the_tides_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest
                 .collect(),
             ),
         }, QuestLogMission {
+            name: "Nihaka's Wedding Omens".into(),
+            track: "oteryn:quest-progress/authored/within-the-tides/lovers-nihaka-omens".into(),
+            start_value: 1,
+            end_value: 2,
+            journal: QuestJournal::PerStage([
+                (1, "Restore the coral vow flower with foam stalker spume. Lure emerald damselflies to the naga statue with mango honey juice and catch one with Nihaka's kit."),
+                (2, "Nihaka has both wedding omens from Moonfall."),
+            ].into_iter().map(|(stage, text)| (stage, JournalText::Text(text.into()))).collect()),
+        }, QuestLogMission {
+            name: "Star-Crossed Lovers".into(),
+            track: "oteryn:quest-progress/authored/within-the-tides/lovers-married".into(),
+            start_value: 1,
+            end_value: 2,
+            journal: QuestJournal::PerStage([
+                (1, "Both wedding omens have been returned. Find Kusuma in the mountain cave and bring back the Gemmed Lotus Brooch."),
+                (2, "You defeated Kusuma, and Candra and Nihaka can marry. Keep the Gemmed Lotus Brooch for the temple."),
+            ].into_iter().map(|(stage, text)| (stage, JournalText::Text(text.into()))).collect()),
+        }, QuestLogMission {
+            name: "Mountainous Matters".into(),
+            track: "oteryn:quest-progress/authored/within-the-tides/mountains-eggs".into(),
+            start_value: 1,
+            end_value: 10,
+            journal: QuestJournal::PerStage([
+                (1, "Ask Kaumudi about the stolen naga eggs."),
+                (2, "Ask Vrisaki whether the mountain spirits can locate the eggs."),
+                (3, "Offer parder fur, a canary feather and beautiful ice flowers to the Stony Face."),
+                (4, "Use the Gemmed Lotus Brooch on the wall in the Sunken Temple."),
+                (5, "Enter the secret room in the temple."),
+                (6, "Search the largest rock for the bag of naga eggs."),
+                (7, "Bring the rescued naga eggs to Kaumudi."),
+                (8, "Tell Saraki that you rescued the naga eggs."),
+                (9, "Help Timira return to her senses, then tell Saraki."),
+                (10, "Saraki thanked you for saving the naga eggs and redeeming Timira."),
+            ].into_iter().map(|(stage, text)| (stage, JournalText::Text(text.into()))).collect()),
+        }, QuestLogMission {
             name: "The Moonfall Observatory".into(),
             track: "oteryn:quest-progress/authored/within-the-tides/observatory".into(),
             start_value: 1,

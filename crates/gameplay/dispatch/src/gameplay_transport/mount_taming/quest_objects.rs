@@ -26,6 +26,7 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                     || crate::gameplay_transport::world_respawns::timira_water::accepts_tool(
                         callback,
                     )
+                    || oteryn_gameplay_quests::quest::world_callbacks::personal_trial::damselfly_lure(callback)
                     || callback
                         .effects
                         .item_presence
@@ -60,11 +61,16 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                             | "oteryn:quest-callback/authored-within-the-tides/coastal-cure"
                             | "oteryn:quest-callback/authored-within-the-tides/coastal-moon-mint-distillate"
                             | "oteryn:quest-callback/authored-within-the-tides/coastal-mortar"
+                            | "oteryn:quest-callback/authored-within-the-tides/lovers-grow-coral-flower"
                             | "oteryn:quest-callback/authored-within-the-tides/lovers-light-splint"
                             | "oteryn:quest-callback/authored-within-the-tides/lovers-thaw-pond-39123"
                             | "oteryn:quest-callback/authored-within-the-tides/lovers-thaw-pond-39124"
                             | "oteryn:quest-callback/authored-within-the-tides/lovers-thaw-pond-39125"
                             | "oteryn:quest-callback/authored-within-the-tides/lovers-thaw-pond-39126"
+                            | "oteryn:quest-callback/authored-within-the-tides/mountains-feather"
+                            | "oteryn:quest-callback/authored-within-the-tides/mountains-fur"
+                            | "oteryn:quest-callback/authored-within-the-tides/mountains-lotus-brooch"
+                            | "oteryn:quest-callback/authored-within-the-tides/mountains-sculpture"
                             | "oteryn:quest-callback/authored-within-the-tides/observatory-repair-wheel"
                             | "oteryn:quest-callback/qc-lizard-sanctuary-altar-1"
                             | "oteryn:quest-callback/qc-lizard-sanctuary-altar-2"

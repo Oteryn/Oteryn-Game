@@ -453,7 +453,9 @@ def admit_portable_quest_items(root: Path, items: dict) -> None:
     # The retained i10009 inputs agree with Crystal 201189f8 items.xml:26415-26418
     # and appearances.dat object 10009 (take, no cumulative/unmove/forceuse/multiuse).
     # Crystal king_tibianus.lua:78,89 consumes the flask through dialogue.
-    ids = {10009, 29991, 30009}
+    # Crystal items.xml:73442-73444,73700-73707 backs the canary feather
+    # and the 26-slot Lilypad Backpack from the Marapur wedding.
+    ids = {10009, 29991, 30009, 39571, 39754}
     xml = (root / "imports/canary/items-xml/items.xml").read_bytes()
     client = (root / CLIENT).read_bytes()
     if (
@@ -1982,6 +1984,7 @@ def _outputs(
 
     creatures = json.loads(generated[creature_path])
     quest_shared_boss_corpses.bind_asuri_princess_corpses(creatures)
+    quest_corpse_profiles.bind_marapur_foam_stalker(creatures)
     quest_corpse_profiles.required(root, creatures)
     generated[creature_path] = spell_import.canonical_bytes(creatures)
 

@@ -21,6 +21,11 @@ PUBLISHED_CATALOGUES = {
         38644: "Dawnfire Blossoms",
         38648: "Frost Flowers",
         38850: "Midnight Flowers",
+        39140: "Coral Vow Flower",
+        39146: "Blessed Pond",
+    },
+    "content/world/objects/objects-12000-12499.json": {
+        39570: "Lit Stony Face",
     },
     "content/world/objects/objects-12782-12876.json": {
         53514: "Crystal Apparatus",

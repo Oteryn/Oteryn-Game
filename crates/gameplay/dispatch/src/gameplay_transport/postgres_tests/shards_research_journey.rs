@@ -195,6 +195,45 @@ fn only_sparkling_water_and_five_separated_dark_charges_open_timira_and_earn_the
 }
 
 #[test]
+fn nihakas_omens_open_kusumas_room_and_only_her_defeat_earns_the_wedding_reward() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "within-the-tides-nihaka",
+        256 << 20,
+        || {
+            let name = format!(
+                "{}#{}",
+                shards_research_fixtures::WITHIN_TIDES,
+                super::nihaka_fixtures::VARIANT,
+            );
+            quest_world_callbacks_fixtures::scenario(&name, super::nihaka_fixtures::START, false)
+        },
+    )
+}
+
+#[test]
+fn three_mountain_offerings_reveal_the_stolen_eggs_and_saraki_credits_an_earlier_timira_defeat()
+-> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "within-the-tides-mountainous",
+        256 << 20,
+        || {
+            let name = format!(
+                "{}#{}",
+                shards_research_fixtures::WITHIN_TIDES,
+                super::mountainous_fixtures::VARIANT,
+            );
+            quest_world_callbacks_fixtures::scenario(&name, super::mountainous_fixtures::START, false)
+        },
+    )
+}
+
+#[test]
 fn magnolia_revives_once_then_the_native_escape_earns_amatis_echo() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());

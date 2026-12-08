@@ -46,7 +46,7 @@ pub(super) fn world(
     super::qc_pinned_world::crop(native, START, &[TARISU, VORTEX_APPROACH, SHELL, WOOD, FLAMES, POND])
 }
 
-async fn use_source(
+pub(super) async fn use_source(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     target: Position,
@@ -162,6 +162,11 @@ pub(super) async fn exercise(
         UseDisposition::Committed,
     );
     assert_eq!(quantity(h, owner, BURNING_SPLINT).await?, 0);
+    let pond = owner.bundle_map().ok_or("cemetery pond map")?;
+    let tile = TilePos { x: POND.x, y: POND.y, floor: POND.floor };
+    let visible = crate::map::view::compose_tile(&pond.overlay, &pond.facts.pinned(), tile)
+        .map_err(debug)?.ok_or("thawed cemetery pond")?;
+    assert!(visible.entries.iter().any(|entry| entry.facts.appearance_id == 39146));
     assert_eq!(use_source(owner, admitted, POND, 1).await?, UseDisposition::Committed);
     assert_eq!(quantity(h, owner, BLESSED_WATER).await?, 1);
     assert_eq!(use_source(owner, admitted, POND, 1).await?, UseDisposition::Rejected);

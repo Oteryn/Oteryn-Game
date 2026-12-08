@@ -492,6 +492,7 @@
     "oteryn:npc.karith",
     "oteryn:npc.karl",
     "oteryn:npc.kasmir",
+    "oteryn:npc.kaumudi",
     "oteryn:npc.kawill",
     "oteryn:npc.kazzan",
     "oteryn:npc.kendra",
@@ -603,6 +604,7 @@
     "oteryn:npc.nezil",
     "oteryn:npc.nicholas",
     "oteryn:npc.nielson",
+    "oteryn:npc.nihaka",
     "oteryn:npc.nilavarna",
     "oteryn:npc.nilsor",
     "oteryn:npc.ninev",
@@ -10734,10 +10736,20 @@
       "y": 32640,
       "z": 6
     },
+    "oteryn:npc.kaumudi": {
+      "x": 33704,
+      "y": 32765,
+      "z": 7
+    },
     "oteryn:npc.lesser_messenger_of_heaven": {
       "x": 33193,
       "y": 31644,
       "z": 7
+    },
+    "oteryn:npc.nihaka": {
+      "x": 33721,
+      "y": 32769,
+      "z": 3
     },
     "oteryn:npc.vrisaki": {
       "x": 33780,

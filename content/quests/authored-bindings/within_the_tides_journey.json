@@ -114,7 +114,25 @@
           "maximum": 9223372036854775807
         },
         {
+          "key": "oteryn:quest-progress/authored/within-the-tides/lovers-brooch",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
           "key": "oteryn:quest-progress/authored/within-the-tides/lovers-candra-omens",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 2
+        },
+        {
+          "key": "oteryn:quest-progress/authored/within-the-tides/lovers-damselfly",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 3
+        },
+        {
+          "key": "oteryn:quest-progress/authored/within-the-tides/lovers-flower",
           "initial": 0,
           "minimum": 0,
           "maximum": 2
@@ -126,10 +144,40 @@
           "maximum": 1
         },
         {
+          "key": "oteryn:quest-progress/authored/within-the-tides/lovers-kusuma-at",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 9223372036854775807
+        },
+        {
+          "key": "oteryn:quest-progress/authored/within-the-tides/lovers-kusuma-defeated",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/within-the-tides/lovers-kusuma-entered",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/within-the-tides/lovers-married",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 2
+        },
+        {
           "key": "oteryn:quest-progress/authored/within-the-tides/lovers-moonshine-pearl",
           "initial": 0,
           "minimum": 0,
           "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/within-the-tides/lovers-nihaka-omens",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 2
         },
         {
           "key": "oteryn:quest-progress/authored/within-the-tides/lovers-pearl-visited",
@@ -157,6 +205,36 @@
         },
         {
           "key": "oteryn:quest-progress/authored/within-the-tides/moon-mint-picked",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/within-the-tides/mountains-canary-taken",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/within-the-tides/mountains-eggs",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 10
+        },
+        {
+          "key": "oteryn:quest-progress/authored/within-the-tides/mountains-feather",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/within-the-tides/mountains-fur",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/within-the-tides/mountains-sculpture",
           "initial": 0,
           "minimum": 0,
           "maximum": 1
@@ -395,7 +473,7 @@
               "offerings": [],
               "requires_world_admission": true,
               "return_on_failure": false,
-              "success_message": "You recover the Moonlight Aster’s letter.",
+              "success_message": "You recover the Moonlight Aster\u2019s letter.",
               "sources": [
                 "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Of_Feathers_and_Flowers",
                 "https://www.tibiawiki.com.br/wiki/Ornate_Case",
@@ -4063,12 +4141,12 @@
           }
         },
         {
-          "key": "timira-sparkling-water-33793-32679-1722",
+          "key": "timira-sparkling-water-1722",
           "completes": false,
           "trigger": {
             "kind": "map_use",
             "callback": {
-              "key": "oteryn:quest-callback/authored-within-the-tides/timira-sparkling-water-33793-32679-1722",
+              "key": "oteryn:quest-callback/authored-within-the-tides/timira-sparkling-water-1722",
               "quest": "oteryn:quest.within_the_tides_quest",
               "trigger": "use",
               "actor_kind": "player",
@@ -4146,12 +4224,12 @@
           }
         },
         {
-          "key": "timira-sparkling-water-33793-32679-1723",
+          "key": "timira-sparkling-water-1723",
           "completes": false,
           "trigger": {
             "kind": "map_use",
             "callback": {
-              "key": "oteryn:quest-callback/authored-within-the-tides/timira-sparkling-water-33793-32679-1723",
+              "key": "oteryn:quest-callback/authored-within-the-tides/timira-sparkling-water-1723",
               "quest": "oteryn:quest.within_the_tides_quest",
               "trigger": "use",
               "actor_kind": "player",
@@ -4165,2330 +4243,6 @@
                   "position": {
                     "x": 33793,
                     "y": 32679,
-                    "floor": -10
-                  },
-                  "ordinal": 0,
-                  "appearance": 1723
-                },
-                "appearance": 1723
-              },
-              "storage": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/story",
-                  "minimum": 9,
-                  "maximum": 9,
-                  "set": 9,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-room",
-                  "minimum": 1,
-                  "maximum": 1,
-                  "set": 1,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-water",
-                  "minimum": 0,
-                  "maximum": 4,
-                  "set": 0,
-                  "preserve": true
-                }
-              ],
-              "requires_world_admission": true,
-              "reversible": false,
-              "passages": [],
-              "offerings": [],
-              "return_on_failure": false,
-              "sources": [
-                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Coastal_Concerns",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/timira_the_many-headed.lua:1-25",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_boss_timira_fight.lua:37-222,255-366",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_teleports_timira.lua:1-37",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
-              ],
-              "item_on_target": {
-                "item": "oteryn:item.tibia.i39242",
-                "count": 1,
-                "selected_instance": true,
-                "replacement": "oteryn:item.tibia.i39244"
-              },
-              "state_ops": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-fill-at",
-                  "from": {
-                    "kind": "any"
-                  },
-                  "effect": {
-                    "kind": "set_now"
-                  }
-                }
-              ],
-              "success_message": "You collect a bucket of sparkles."
-            }
-          }
-        },
-        {
-          "key": "timira-sparkling-water-33794-32679-1722",
-          "completes": false,
-          "trigger": {
-            "kind": "map_use",
-            "callback": {
-              "key": "oteryn:quest-callback/authored-within-the-tides/timira-sparkling-water-33794-32679-1722",
-              "quest": "oteryn:quest.within_the_tides_quest",
-              "trigger": "use",
-              "actor_kind": "player",
-              "selector": {
-                "position": {
-                  "x": 33794,
-                  "y": 32679,
-                  "floor": -10
-                },
-                "native": {
-                  "position": {
-                    "x": 33794,
-                    "y": 32679,
-                    "floor": -10
-                  },
-                  "ordinal": 0,
-                  "appearance": 1722
-                },
-                "appearance": 1722
-              },
-              "storage": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/story",
-                  "minimum": 9,
-                  "maximum": 9,
-                  "set": 9,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-room",
-                  "minimum": 1,
-                  "maximum": 1,
-                  "set": 1,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-water",
-                  "minimum": 0,
-                  "maximum": 4,
-                  "set": 0,
-                  "preserve": true
-                }
-              ],
-              "requires_world_admission": true,
-              "reversible": false,
-              "passages": [],
-              "offerings": [],
-              "return_on_failure": false,
-              "sources": [
-                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Coastal_Concerns",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/timira_the_many-headed.lua:1-25",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_boss_timira_fight.lua:37-222,255-366",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_teleports_timira.lua:1-37",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
-              ],
-              "item_on_target": {
-                "item": "oteryn:item.tibia.i39242",
-                "count": 1,
-                "selected_instance": true,
-                "replacement": "oteryn:item.tibia.i39244"
-              },
-              "state_ops": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-fill-at",
-                  "from": {
-                    "kind": "any"
-                  },
-                  "effect": {
-                    "kind": "set_now"
-                  }
-                }
-              ],
-              "success_message": "You collect a bucket of sparkles."
-            }
-          }
-        },
-        {
-          "key": "timira-sparkling-water-33794-32679-1723",
-          "completes": false,
-          "trigger": {
-            "kind": "map_use",
-            "callback": {
-              "key": "oteryn:quest-callback/authored-within-the-tides/timira-sparkling-water-33794-32679-1723",
-              "quest": "oteryn:quest.within_the_tides_quest",
-              "trigger": "use",
-              "actor_kind": "player",
-              "selector": {
-                "position": {
-                  "x": 33794,
-                  "y": 32679,
-                  "floor": -10
-                },
-                "native": {
-                  "position": {
-                    "x": 33794,
-                    "y": 32679,
-                    "floor": -10
-                  },
-                  "ordinal": 0,
-                  "appearance": 1723
-                },
-                "appearance": 1723
-              },
-              "storage": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/story",
-                  "minimum": 9,
-                  "maximum": 9,
-                  "set": 9,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-room",
-                  "minimum": 1,
-                  "maximum": 1,
-                  "set": 1,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-water",
-                  "minimum": 0,
-                  "maximum": 4,
-                  "set": 0,
-                  "preserve": true
-                }
-              ],
-              "requires_world_admission": true,
-              "reversible": false,
-              "passages": [],
-              "offerings": [],
-              "return_on_failure": false,
-              "sources": [
-                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Coastal_Concerns",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/timira_the_many-headed.lua:1-25",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_boss_timira_fight.lua:37-222,255-366",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_teleports_timira.lua:1-37",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
-              ],
-              "item_on_target": {
-                "item": "oteryn:item.tibia.i39242",
-                "count": 1,
-                "selected_instance": true,
-                "replacement": "oteryn:item.tibia.i39244"
-              },
-              "state_ops": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-fill-at",
-                  "from": {
-                    "kind": "any"
-                  },
-                  "effect": {
-                    "kind": "set_now"
-                  }
-                }
-              ],
-              "success_message": "You collect a bucket of sparkles."
-            }
-          }
-        },
-        {
-          "key": "timira-sparkling-water-33793-32680-1722",
-          "completes": false,
-          "trigger": {
-            "kind": "map_use",
-            "callback": {
-              "key": "oteryn:quest-callback/authored-within-the-tides/timira-sparkling-water-33793-32680-1722",
-              "quest": "oteryn:quest.within_the_tides_quest",
-              "trigger": "use",
-              "actor_kind": "player",
-              "selector": {
-                "position": {
-                  "x": 33793,
-                  "y": 32680,
-                  "floor": -10
-                },
-                "native": {
-                  "position": {
-                    "x": 33793,
-                    "y": 32680,
-                    "floor": -10
-                  },
-                  "ordinal": 0,
-                  "appearance": 1722
-                },
-                "appearance": 1722
-              },
-              "storage": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/story",
-                  "minimum": 9,
-                  "maximum": 9,
-                  "set": 9,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-room",
-                  "minimum": 1,
-                  "maximum": 1,
-                  "set": 1,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-water",
-                  "minimum": 0,
-                  "maximum": 4,
-                  "set": 0,
-                  "preserve": true
-                }
-              ],
-              "requires_world_admission": true,
-              "reversible": false,
-              "passages": [],
-              "offerings": [],
-              "return_on_failure": false,
-              "sources": [
-                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Coastal_Concerns",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/timira_the_many-headed.lua:1-25",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_boss_timira_fight.lua:37-222,255-366",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_teleports_timira.lua:1-37",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
-              ],
-              "item_on_target": {
-                "item": "oteryn:item.tibia.i39242",
-                "count": 1,
-                "selected_instance": true,
-                "replacement": "oteryn:item.tibia.i39244"
-              },
-              "state_ops": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-fill-at",
-                  "from": {
-                    "kind": "any"
-                  },
-                  "effect": {
-                    "kind": "set_now"
-                  }
-                }
-              ],
-              "success_message": "You collect a bucket of sparkles."
-            }
-          }
-        },
-        {
-          "key": "timira-sparkling-water-33793-32680-1723",
-          "completes": false,
-          "trigger": {
-            "kind": "map_use",
-            "callback": {
-              "key": "oteryn:quest-callback/authored-within-the-tides/timira-sparkling-water-33793-32680-1723",
-              "quest": "oteryn:quest.within_the_tides_quest",
-              "trigger": "use",
-              "actor_kind": "player",
-              "selector": {
-                "position": {
-                  "x": 33793,
-                  "y": 32680,
-                  "floor": -10
-                },
-                "native": {
-                  "position": {
-                    "x": 33793,
-                    "y": 32680,
-                    "floor": -10
-                  },
-                  "ordinal": 0,
-                  "appearance": 1723
-                },
-                "appearance": 1723
-              },
-              "storage": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/story",
-                  "minimum": 9,
-                  "maximum": 9,
-                  "set": 9,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-room",
-                  "minimum": 1,
-                  "maximum": 1,
-                  "set": 1,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-water",
-                  "minimum": 0,
-                  "maximum": 4,
-                  "set": 0,
-                  "preserve": true
-                }
-              ],
-              "requires_world_admission": true,
-              "reversible": false,
-              "passages": [],
-              "offerings": [],
-              "return_on_failure": false,
-              "sources": [
-                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Coastal_Concerns",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/timira_the_many-headed.lua:1-25",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_boss_timira_fight.lua:37-222,255-366",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_teleports_timira.lua:1-37",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
-              ],
-              "item_on_target": {
-                "item": "oteryn:item.tibia.i39242",
-                "count": 1,
-                "selected_instance": true,
-                "replacement": "oteryn:item.tibia.i39244"
-              },
-              "state_ops": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-fill-at",
-                  "from": {
-                    "kind": "any"
-                  },
-                  "effect": {
-                    "kind": "set_now"
-                  }
-                }
-              ],
-              "success_message": "You collect a bucket of sparkles."
-            }
-          }
-        },
-        {
-          "key": "timira-sparkling-water-33794-32680-1722",
-          "completes": false,
-          "trigger": {
-            "kind": "map_use",
-            "callback": {
-              "key": "oteryn:quest-callback/authored-within-the-tides/timira-sparkling-water-33794-32680-1722",
-              "quest": "oteryn:quest.within_the_tides_quest",
-              "trigger": "use",
-              "actor_kind": "player",
-              "selector": {
-                "position": {
-                  "x": 33794,
-                  "y": 32680,
-                  "floor": -10
-                },
-                "native": {
-                  "position": {
-                    "x": 33794,
-                    "y": 32680,
-                    "floor": -10
-                  },
-                  "ordinal": 0,
-                  "appearance": 1722
-                },
-                "appearance": 1722
-              },
-              "storage": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/story",
-                  "minimum": 9,
-                  "maximum": 9,
-                  "set": 9,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-room",
-                  "minimum": 1,
-                  "maximum": 1,
-                  "set": 1,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-water",
-                  "minimum": 0,
-                  "maximum": 4,
-                  "set": 0,
-                  "preserve": true
-                }
-              ],
-              "requires_world_admission": true,
-              "reversible": false,
-              "passages": [],
-              "offerings": [],
-              "return_on_failure": false,
-              "sources": [
-                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Coastal_Concerns",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/timira_the_many-headed.lua:1-25",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_boss_timira_fight.lua:37-222,255-366",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_teleports_timira.lua:1-37",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
-              ],
-              "item_on_target": {
-                "item": "oteryn:item.tibia.i39242",
-                "count": 1,
-                "selected_instance": true,
-                "replacement": "oteryn:item.tibia.i39244"
-              },
-              "state_ops": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-fill-at",
-                  "from": {
-                    "kind": "any"
-                  },
-                  "effect": {
-                    "kind": "set_now"
-                  }
-                }
-              ],
-              "success_message": "You collect a bucket of sparkles."
-            }
-          }
-        },
-        {
-          "key": "timira-sparkling-water-33794-32680-1723",
-          "completes": false,
-          "trigger": {
-            "kind": "map_use",
-            "callback": {
-              "key": "oteryn:quest-callback/authored-within-the-tides/timira-sparkling-water-33794-32680-1723",
-              "quest": "oteryn:quest.within_the_tides_quest",
-              "trigger": "use",
-              "actor_kind": "player",
-              "selector": {
-                "position": {
-                  "x": 33794,
-                  "y": 32680,
-                  "floor": -10
-                },
-                "native": {
-                  "position": {
-                    "x": 33794,
-                    "y": 32680,
-                    "floor": -10
-                  },
-                  "ordinal": 0,
-                  "appearance": 1723
-                },
-                "appearance": 1723
-              },
-              "storage": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/story",
-                  "minimum": 9,
-                  "maximum": 9,
-                  "set": 9,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-room",
-                  "minimum": 1,
-                  "maximum": 1,
-                  "set": 1,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-water",
-                  "minimum": 0,
-                  "maximum": 4,
-                  "set": 0,
-                  "preserve": true
-                }
-              ],
-              "requires_world_admission": true,
-              "reversible": false,
-              "passages": [],
-              "offerings": [],
-              "return_on_failure": false,
-              "sources": [
-                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Coastal_Concerns",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/timira_the_many-headed.lua:1-25",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_boss_timira_fight.lua:37-222,255-366",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_teleports_timira.lua:1-37",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
-              ],
-              "item_on_target": {
-                "item": "oteryn:item.tibia.i39242",
-                "count": 1,
-                "selected_instance": true,
-                "replacement": "oteryn:item.tibia.i39244"
-              },
-              "state_ops": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-fill-at",
-                  "from": {
-                    "kind": "any"
-                  },
-                  "effect": {
-                    "kind": "set_now"
-                  }
-                }
-              ],
-              "success_message": "You collect a bucket of sparkles."
-            }
-          }
-        },
-        {
-          "key": "timira-sparkling-water-33795-32680-1722",
-          "completes": false,
-          "trigger": {
-            "kind": "map_use",
-            "callback": {
-              "key": "oteryn:quest-callback/authored-within-the-tides/timira-sparkling-water-33795-32680-1722",
-              "quest": "oteryn:quest.within_the_tides_quest",
-              "trigger": "use",
-              "actor_kind": "player",
-              "selector": {
-                "position": {
-                  "x": 33795,
-                  "y": 32680,
-                  "floor": -10
-                },
-                "native": {
-                  "position": {
-                    "x": 33795,
-                    "y": 32680,
-                    "floor": -10
-                  },
-                  "ordinal": 0,
-                  "appearance": 1722
-                },
-                "appearance": 1722
-              },
-              "storage": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/story",
-                  "minimum": 9,
-                  "maximum": 9,
-                  "set": 9,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-room",
-                  "minimum": 1,
-                  "maximum": 1,
-                  "set": 1,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-water",
-                  "minimum": 0,
-                  "maximum": 4,
-                  "set": 0,
-                  "preserve": true
-                }
-              ],
-              "requires_world_admission": true,
-              "reversible": false,
-              "passages": [],
-              "offerings": [],
-              "return_on_failure": false,
-              "sources": [
-                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Coastal_Concerns",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/timira_the_many-headed.lua:1-25",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_boss_timira_fight.lua:37-222,255-366",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_teleports_timira.lua:1-37",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
-              ],
-              "item_on_target": {
-                "item": "oteryn:item.tibia.i39242",
-                "count": 1,
-                "selected_instance": true,
-                "replacement": "oteryn:item.tibia.i39244"
-              },
-              "state_ops": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-fill-at",
-                  "from": {
-                    "kind": "any"
-                  },
-                  "effect": {
-                    "kind": "set_now"
-                  }
-                }
-              ],
-              "success_message": "You collect a bucket of sparkles."
-            }
-          }
-        },
-        {
-          "key": "timira-sparkling-water-33795-32680-1723",
-          "completes": false,
-          "trigger": {
-            "kind": "map_use",
-            "callback": {
-              "key": "oteryn:quest-callback/authored-within-the-tides/timira-sparkling-water-33795-32680-1723",
-              "quest": "oteryn:quest.within_the_tides_quest",
-              "trigger": "use",
-              "actor_kind": "player",
-              "selector": {
-                "position": {
-                  "x": 33795,
-                  "y": 32680,
-                  "floor": -10
-                },
-                "native": {
-                  "position": {
-                    "x": 33795,
-                    "y": 32680,
-                    "floor": -10
-                  },
-                  "ordinal": 0,
-                  "appearance": 1723
-                },
-                "appearance": 1723
-              },
-              "storage": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/story",
-                  "minimum": 9,
-                  "maximum": 9,
-                  "set": 9,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-room",
-                  "minimum": 1,
-                  "maximum": 1,
-                  "set": 1,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-water",
-                  "minimum": 0,
-                  "maximum": 4,
-                  "set": 0,
-                  "preserve": true
-                }
-              ],
-              "requires_world_admission": true,
-              "reversible": false,
-              "passages": [],
-              "offerings": [],
-              "return_on_failure": false,
-              "sources": [
-                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Coastal_Concerns",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/timira_the_many-headed.lua:1-25",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_boss_timira_fight.lua:37-222,255-366",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_teleports_timira.lua:1-37",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
-              ],
-              "item_on_target": {
-                "item": "oteryn:item.tibia.i39242",
-                "count": 1,
-                "selected_instance": true,
-                "replacement": "oteryn:item.tibia.i39244"
-              },
-              "state_ops": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-fill-at",
-                  "from": {
-                    "kind": "any"
-                  },
-                  "effect": {
-                    "kind": "set_now"
-                  }
-                }
-              ],
-              "success_message": "You collect a bucket of sparkles."
-            }
-          }
-        },
-        {
-          "key": "timira-sparkling-water-33793-32681-1722",
-          "completes": false,
-          "trigger": {
-            "kind": "map_use",
-            "callback": {
-              "key": "oteryn:quest-callback/authored-within-the-tides/timira-sparkling-water-33793-32681-1722",
-              "quest": "oteryn:quest.within_the_tides_quest",
-              "trigger": "use",
-              "actor_kind": "player",
-              "selector": {
-                "position": {
-                  "x": 33793,
-                  "y": 32681,
-                  "floor": -10
-                },
-                "native": {
-                  "position": {
-                    "x": 33793,
-                    "y": 32681,
-                    "floor": -10
-                  },
-                  "ordinal": 0,
-                  "appearance": 1722
-                },
-                "appearance": 1722
-              },
-              "storage": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/story",
-                  "minimum": 9,
-                  "maximum": 9,
-                  "set": 9,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-room",
-                  "minimum": 1,
-                  "maximum": 1,
-                  "set": 1,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-water",
-                  "minimum": 0,
-                  "maximum": 4,
-                  "set": 0,
-                  "preserve": true
-                }
-              ],
-              "requires_world_admission": true,
-              "reversible": false,
-              "passages": [],
-              "offerings": [],
-              "return_on_failure": false,
-              "sources": [
-                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Coastal_Concerns",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/timira_the_many-headed.lua:1-25",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_boss_timira_fight.lua:37-222,255-366",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_teleports_timira.lua:1-37",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
-              ],
-              "item_on_target": {
-                "item": "oteryn:item.tibia.i39242",
-                "count": 1,
-                "selected_instance": true,
-                "replacement": "oteryn:item.tibia.i39244"
-              },
-              "state_ops": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-fill-at",
-                  "from": {
-                    "kind": "any"
-                  },
-                  "effect": {
-                    "kind": "set_now"
-                  }
-                }
-              ],
-              "success_message": "You collect a bucket of sparkles."
-            }
-          }
-        },
-        {
-          "key": "timira-sparkling-water-33793-32681-1723",
-          "completes": false,
-          "trigger": {
-            "kind": "map_use",
-            "callback": {
-              "key": "oteryn:quest-callback/authored-within-the-tides/timira-sparkling-water-33793-32681-1723",
-              "quest": "oteryn:quest.within_the_tides_quest",
-              "trigger": "use",
-              "actor_kind": "player",
-              "selector": {
-                "position": {
-                  "x": 33793,
-                  "y": 32681,
-                  "floor": -10
-                },
-                "native": {
-                  "position": {
-                    "x": 33793,
-                    "y": 32681,
-                    "floor": -10
-                  },
-                  "ordinal": 0,
-                  "appearance": 1723
-                },
-                "appearance": 1723
-              },
-              "storage": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/story",
-                  "minimum": 9,
-                  "maximum": 9,
-                  "set": 9,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-room",
-                  "minimum": 1,
-                  "maximum": 1,
-                  "set": 1,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-water",
-                  "minimum": 0,
-                  "maximum": 4,
-                  "set": 0,
-                  "preserve": true
-                }
-              ],
-              "requires_world_admission": true,
-              "reversible": false,
-              "passages": [],
-              "offerings": [],
-              "return_on_failure": false,
-              "sources": [
-                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Coastal_Concerns",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/timira_the_many-headed.lua:1-25",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_boss_timira_fight.lua:37-222,255-366",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_teleports_timira.lua:1-37",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
-              ],
-              "item_on_target": {
-                "item": "oteryn:item.tibia.i39242",
-                "count": 1,
-                "selected_instance": true,
-                "replacement": "oteryn:item.tibia.i39244"
-              },
-              "state_ops": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-fill-at",
-                  "from": {
-                    "kind": "any"
-                  },
-                  "effect": {
-                    "kind": "set_now"
-                  }
-                }
-              ],
-              "success_message": "You collect a bucket of sparkles."
-            }
-          }
-        },
-        {
-          "key": "timira-sparkling-water-33794-32681-1722",
-          "completes": false,
-          "trigger": {
-            "kind": "map_use",
-            "callback": {
-              "key": "oteryn:quest-callback/authored-within-the-tides/timira-sparkling-water-33794-32681-1722",
-              "quest": "oteryn:quest.within_the_tides_quest",
-              "trigger": "use",
-              "actor_kind": "player",
-              "selector": {
-                "position": {
-                  "x": 33794,
-                  "y": 32681,
-                  "floor": -10
-                },
-                "native": {
-                  "position": {
-                    "x": 33794,
-                    "y": 32681,
-                    "floor": -10
-                  },
-                  "ordinal": 0,
-                  "appearance": 1722
-                },
-                "appearance": 1722
-              },
-              "storage": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/story",
-                  "minimum": 9,
-                  "maximum": 9,
-                  "set": 9,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-room",
-                  "minimum": 1,
-                  "maximum": 1,
-                  "set": 1,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-water",
-                  "minimum": 0,
-                  "maximum": 4,
-                  "set": 0,
-                  "preserve": true
-                }
-              ],
-              "requires_world_admission": true,
-              "reversible": false,
-              "passages": [],
-              "offerings": [],
-              "return_on_failure": false,
-              "sources": [
-                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Coastal_Concerns",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/timira_the_many-headed.lua:1-25",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_boss_timira_fight.lua:37-222,255-366",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_teleports_timira.lua:1-37",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
-              ],
-              "item_on_target": {
-                "item": "oteryn:item.tibia.i39242",
-                "count": 1,
-                "selected_instance": true,
-                "replacement": "oteryn:item.tibia.i39244"
-              },
-              "state_ops": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-fill-at",
-                  "from": {
-                    "kind": "any"
-                  },
-                  "effect": {
-                    "kind": "set_now"
-                  }
-                }
-              ],
-              "success_message": "You collect a bucket of sparkles."
-            }
-          }
-        },
-        {
-          "key": "timira-sparkling-water-33794-32681-1723",
-          "completes": false,
-          "trigger": {
-            "kind": "map_use",
-            "callback": {
-              "key": "oteryn:quest-callback/authored-within-the-tides/timira-sparkling-water-33794-32681-1723",
-              "quest": "oteryn:quest.within_the_tides_quest",
-              "trigger": "use",
-              "actor_kind": "player",
-              "selector": {
-                "position": {
-                  "x": 33794,
-                  "y": 32681,
-                  "floor": -10
-                },
-                "native": {
-                  "position": {
-                    "x": 33794,
-                    "y": 32681,
-                    "floor": -10
-                  },
-                  "ordinal": 0,
-                  "appearance": 1723
-                },
-                "appearance": 1723
-              },
-              "storage": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/story",
-                  "minimum": 9,
-                  "maximum": 9,
-                  "set": 9,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-room",
-                  "minimum": 1,
-                  "maximum": 1,
-                  "set": 1,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-water",
-                  "minimum": 0,
-                  "maximum": 4,
-                  "set": 0,
-                  "preserve": true
-                }
-              ],
-              "requires_world_admission": true,
-              "reversible": false,
-              "passages": [],
-              "offerings": [],
-              "return_on_failure": false,
-              "sources": [
-                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Coastal_Concerns",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/timira_the_many-headed.lua:1-25",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_boss_timira_fight.lua:37-222,255-366",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_teleports_timira.lua:1-37",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
-              ],
-              "item_on_target": {
-                "item": "oteryn:item.tibia.i39242",
-                "count": 1,
-                "selected_instance": true,
-                "replacement": "oteryn:item.tibia.i39244"
-              },
-              "state_ops": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-fill-at",
-                  "from": {
-                    "kind": "any"
-                  },
-                  "effect": {
-                    "kind": "set_now"
-                  }
-                }
-              ],
-              "success_message": "You collect a bucket of sparkles."
-            }
-          }
-        },
-        {
-          "key": "timira-sparkling-water-33795-32681-1722",
-          "completes": false,
-          "trigger": {
-            "kind": "map_use",
-            "callback": {
-              "key": "oteryn:quest-callback/authored-within-the-tides/timira-sparkling-water-33795-32681-1722",
-              "quest": "oteryn:quest.within_the_tides_quest",
-              "trigger": "use",
-              "actor_kind": "player",
-              "selector": {
-                "position": {
-                  "x": 33795,
-                  "y": 32681,
-                  "floor": -10
-                },
-                "native": {
-                  "position": {
-                    "x": 33795,
-                    "y": 32681,
-                    "floor": -10
-                  },
-                  "ordinal": 0,
-                  "appearance": 1722
-                },
-                "appearance": 1722
-              },
-              "storage": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/story",
-                  "minimum": 9,
-                  "maximum": 9,
-                  "set": 9,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-room",
-                  "minimum": 1,
-                  "maximum": 1,
-                  "set": 1,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-water",
-                  "minimum": 0,
-                  "maximum": 4,
-                  "set": 0,
-                  "preserve": true
-                }
-              ],
-              "requires_world_admission": true,
-              "reversible": false,
-              "passages": [],
-              "offerings": [],
-              "return_on_failure": false,
-              "sources": [
-                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Coastal_Concerns",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/timira_the_many-headed.lua:1-25",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_boss_timira_fight.lua:37-222,255-366",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_teleports_timira.lua:1-37",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
-              ],
-              "item_on_target": {
-                "item": "oteryn:item.tibia.i39242",
-                "count": 1,
-                "selected_instance": true,
-                "replacement": "oteryn:item.tibia.i39244"
-              },
-              "state_ops": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-fill-at",
-                  "from": {
-                    "kind": "any"
-                  },
-                  "effect": {
-                    "kind": "set_now"
-                  }
-                }
-              ],
-              "success_message": "You collect a bucket of sparkles."
-            }
-          }
-        },
-        {
-          "key": "timira-sparkling-water-33795-32681-1723",
-          "completes": false,
-          "trigger": {
-            "kind": "map_use",
-            "callback": {
-              "key": "oteryn:quest-callback/authored-within-the-tides/timira-sparkling-water-33795-32681-1723",
-              "quest": "oteryn:quest.within_the_tides_quest",
-              "trigger": "use",
-              "actor_kind": "player",
-              "selector": {
-                "position": {
-                  "x": 33795,
-                  "y": 32681,
-                  "floor": -10
-                },
-                "native": {
-                  "position": {
-                    "x": 33795,
-                    "y": 32681,
-                    "floor": -10
-                  },
-                  "ordinal": 0,
-                  "appearance": 1723
-                },
-                "appearance": 1723
-              },
-              "storage": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/story",
-                  "minimum": 9,
-                  "maximum": 9,
-                  "set": 9,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-room",
-                  "minimum": 1,
-                  "maximum": 1,
-                  "set": 1,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-water",
-                  "minimum": 0,
-                  "maximum": 4,
-                  "set": 0,
-                  "preserve": true
-                }
-              ],
-              "requires_world_admission": true,
-              "reversible": false,
-              "passages": [],
-              "offerings": [],
-              "return_on_failure": false,
-              "sources": [
-                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Coastal_Concerns",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/timira_the_many-headed.lua:1-25",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_boss_timira_fight.lua:37-222,255-366",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_teleports_timira.lua:1-37",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
-              ],
-              "item_on_target": {
-                "item": "oteryn:item.tibia.i39242",
-                "count": 1,
-                "selected_instance": true,
-                "replacement": "oteryn:item.tibia.i39244"
-              },
-              "state_ops": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-fill-at",
-                  "from": {
-                    "kind": "any"
-                  },
-                  "effect": {
-                    "kind": "set_now"
-                  }
-                }
-              ],
-              "success_message": "You collect a bucket of sparkles."
-            }
-          }
-        },
-        {
-          "key": "timira-sparkling-water-33796-32681-1722",
-          "completes": false,
-          "trigger": {
-            "kind": "map_use",
-            "callback": {
-              "key": "oteryn:quest-callback/authored-within-the-tides/timira-sparkling-water-33796-32681-1722",
-              "quest": "oteryn:quest.within_the_tides_quest",
-              "trigger": "use",
-              "actor_kind": "player",
-              "selector": {
-                "position": {
-                  "x": 33796,
-                  "y": 32681,
-                  "floor": -10
-                },
-                "native": {
-                  "position": {
-                    "x": 33796,
-                    "y": 32681,
-                    "floor": -10
-                  },
-                  "ordinal": 0,
-                  "appearance": 1722
-                },
-                "appearance": 1722
-              },
-              "storage": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/story",
-                  "minimum": 9,
-                  "maximum": 9,
-                  "set": 9,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-room",
-                  "minimum": 1,
-                  "maximum": 1,
-                  "set": 1,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-water",
-                  "minimum": 0,
-                  "maximum": 4,
-                  "set": 0,
-                  "preserve": true
-                }
-              ],
-              "requires_world_admission": true,
-              "reversible": false,
-              "passages": [],
-              "offerings": [],
-              "return_on_failure": false,
-              "sources": [
-                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Coastal_Concerns",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/timira_the_many-headed.lua:1-25",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_boss_timira_fight.lua:37-222,255-366",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_teleports_timira.lua:1-37",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
-              ],
-              "item_on_target": {
-                "item": "oteryn:item.tibia.i39242",
-                "count": 1,
-                "selected_instance": true,
-                "replacement": "oteryn:item.tibia.i39244"
-              },
-              "state_ops": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-fill-at",
-                  "from": {
-                    "kind": "any"
-                  },
-                  "effect": {
-                    "kind": "set_now"
-                  }
-                }
-              ],
-              "success_message": "You collect a bucket of sparkles."
-            }
-          }
-        },
-        {
-          "key": "timira-sparkling-water-33796-32681-1723",
-          "completes": false,
-          "trigger": {
-            "kind": "map_use",
-            "callback": {
-              "key": "oteryn:quest-callback/authored-within-the-tides/timira-sparkling-water-33796-32681-1723",
-              "quest": "oteryn:quest.within_the_tides_quest",
-              "trigger": "use",
-              "actor_kind": "player",
-              "selector": {
-                "position": {
-                  "x": 33796,
-                  "y": 32681,
-                  "floor": -10
-                },
-                "native": {
-                  "position": {
-                    "x": 33796,
-                    "y": 32681,
-                    "floor": -10
-                  },
-                  "ordinal": 0,
-                  "appearance": 1723
-                },
-                "appearance": 1723
-              },
-              "storage": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/story",
-                  "minimum": 9,
-                  "maximum": 9,
-                  "set": 9,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-room",
-                  "minimum": 1,
-                  "maximum": 1,
-                  "set": 1,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-water",
-                  "minimum": 0,
-                  "maximum": 4,
-                  "set": 0,
-                  "preserve": true
-                }
-              ],
-              "requires_world_admission": true,
-              "reversible": false,
-              "passages": [],
-              "offerings": [],
-              "return_on_failure": false,
-              "sources": [
-                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Coastal_Concerns",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/timira_the_many-headed.lua:1-25",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_boss_timira_fight.lua:37-222,255-366",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_teleports_timira.lua:1-37",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
-              ],
-              "item_on_target": {
-                "item": "oteryn:item.tibia.i39242",
-                "count": 1,
-                "selected_instance": true,
-                "replacement": "oteryn:item.tibia.i39244"
-              },
-              "state_ops": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-fill-at",
-                  "from": {
-                    "kind": "any"
-                  },
-                  "effect": {
-                    "kind": "set_now"
-                  }
-                }
-              ],
-              "success_message": "You collect a bucket of sparkles."
-            }
-          }
-        },
-        {
-          "key": "timira-sparkling-water-33794-32682-1722",
-          "completes": false,
-          "trigger": {
-            "kind": "map_use",
-            "callback": {
-              "key": "oteryn:quest-callback/authored-within-the-tides/timira-sparkling-water-33794-32682-1722",
-              "quest": "oteryn:quest.within_the_tides_quest",
-              "trigger": "use",
-              "actor_kind": "player",
-              "selector": {
-                "position": {
-                  "x": 33794,
-                  "y": 32682,
-                  "floor": -10
-                },
-                "native": {
-                  "position": {
-                    "x": 33794,
-                    "y": 32682,
-                    "floor": -10
-                  },
-                  "ordinal": 0,
-                  "appearance": 1722
-                },
-                "appearance": 1722
-              },
-              "storage": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/story",
-                  "minimum": 9,
-                  "maximum": 9,
-                  "set": 9,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-room",
-                  "minimum": 1,
-                  "maximum": 1,
-                  "set": 1,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-water",
-                  "minimum": 0,
-                  "maximum": 4,
-                  "set": 0,
-                  "preserve": true
-                }
-              ],
-              "requires_world_admission": true,
-              "reversible": false,
-              "passages": [],
-              "offerings": [],
-              "return_on_failure": false,
-              "sources": [
-                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Coastal_Concerns",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/timira_the_many-headed.lua:1-25",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_boss_timira_fight.lua:37-222,255-366",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_teleports_timira.lua:1-37",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
-              ],
-              "item_on_target": {
-                "item": "oteryn:item.tibia.i39242",
-                "count": 1,
-                "selected_instance": true,
-                "replacement": "oteryn:item.tibia.i39244"
-              },
-              "state_ops": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-fill-at",
-                  "from": {
-                    "kind": "any"
-                  },
-                  "effect": {
-                    "kind": "set_now"
-                  }
-                }
-              ],
-              "success_message": "You collect a bucket of sparkles."
-            }
-          }
-        },
-        {
-          "key": "timira-sparkling-water-33794-32682-1723",
-          "completes": false,
-          "trigger": {
-            "kind": "map_use",
-            "callback": {
-              "key": "oteryn:quest-callback/authored-within-the-tides/timira-sparkling-water-33794-32682-1723",
-              "quest": "oteryn:quest.within_the_tides_quest",
-              "trigger": "use",
-              "actor_kind": "player",
-              "selector": {
-                "position": {
-                  "x": 33794,
-                  "y": 32682,
-                  "floor": -10
-                },
-                "native": {
-                  "position": {
-                    "x": 33794,
-                    "y": 32682,
-                    "floor": -10
-                  },
-                  "ordinal": 0,
-                  "appearance": 1723
-                },
-                "appearance": 1723
-              },
-              "storage": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/story",
-                  "minimum": 9,
-                  "maximum": 9,
-                  "set": 9,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-room",
-                  "minimum": 1,
-                  "maximum": 1,
-                  "set": 1,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-water",
-                  "minimum": 0,
-                  "maximum": 4,
-                  "set": 0,
-                  "preserve": true
-                }
-              ],
-              "requires_world_admission": true,
-              "reversible": false,
-              "passages": [],
-              "offerings": [],
-              "return_on_failure": false,
-              "sources": [
-                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Coastal_Concerns",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/timira_the_many-headed.lua:1-25",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_boss_timira_fight.lua:37-222,255-366",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_teleports_timira.lua:1-37",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
-              ],
-              "item_on_target": {
-                "item": "oteryn:item.tibia.i39242",
-                "count": 1,
-                "selected_instance": true,
-                "replacement": "oteryn:item.tibia.i39244"
-              },
-              "state_ops": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-fill-at",
-                  "from": {
-                    "kind": "any"
-                  },
-                  "effect": {
-                    "kind": "set_now"
-                  }
-                }
-              ],
-              "success_message": "You collect a bucket of sparkles."
-            }
-          }
-        },
-        {
-          "key": "timira-sparkling-water-33795-32682-1722",
-          "completes": false,
-          "trigger": {
-            "kind": "map_use",
-            "callback": {
-              "key": "oteryn:quest-callback/authored-within-the-tides/timira-sparkling-water-33795-32682-1722",
-              "quest": "oteryn:quest.within_the_tides_quest",
-              "trigger": "use",
-              "actor_kind": "player",
-              "selector": {
-                "position": {
-                  "x": 33795,
-                  "y": 32682,
-                  "floor": -10
-                },
-                "native": {
-                  "position": {
-                    "x": 33795,
-                    "y": 32682,
-                    "floor": -10
-                  },
-                  "ordinal": 0,
-                  "appearance": 1722
-                },
-                "appearance": 1722
-              },
-              "storage": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/story",
-                  "minimum": 9,
-                  "maximum": 9,
-                  "set": 9,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-room",
-                  "minimum": 1,
-                  "maximum": 1,
-                  "set": 1,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-water",
-                  "minimum": 0,
-                  "maximum": 4,
-                  "set": 0,
-                  "preserve": true
-                }
-              ],
-              "requires_world_admission": true,
-              "reversible": false,
-              "passages": [],
-              "offerings": [],
-              "return_on_failure": false,
-              "sources": [
-                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Coastal_Concerns",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/timira_the_many-headed.lua:1-25",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_boss_timira_fight.lua:37-222,255-366",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_teleports_timira.lua:1-37",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
-              ],
-              "item_on_target": {
-                "item": "oteryn:item.tibia.i39242",
-                "count": 1,
-                "selected_instance": true,
-                "replacement": "oteryn:item.tibia.i39244"
-              },
-              "state_ops": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-fill-at",
-                  "from": {
-                    "kind": "any"
-                  },
-                  "effect": {
-                    "kind": "set_now"
-                  }
-                }
-              ],
-              "success_message": "You collect a bucket of sparkles."
-            }
-          }
-        },
-        {
-          "key": "timira-sparkling-water-33795-32682-1723",
-          "completes": false,
-          "trigger": {
-            "kind": "map_use",
-            "callback": {
-              "key": "oteryn:quest-callback/authored-within-the-tides/timira-sparkling-water-33795-32682-1723",
-              "quest": "oteryn:quest.within_the_tides_quest",
-              "trigger": "use",
-              "actor_kind": "player",
-              "selector": {
-                "position": {
-                  "x": 33795,
-                  "y": 32682,
-                  "floor": -10
-                },
-                "native": {
-                  "position": {
-                    "x": 33795,
-                    "y": 32682,
-                    "floor": -10
-                  },
-                  "ordinal": 0,
-                  "appearance": 1723
-                },
-                "appearance": 1723
-              },
-              "storage": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/story",
-                  "minimum": 9,
-                  "maximum": 9,
-                  "set": 9,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-room",
-                  "minimum": 1,
-                  "maximum": 1,
-                  "set": 1,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-water",
-                  "minimum": 0,
-                  "maximum": 4,
-                  "set": 0,
-                  "preserve": true
-                }
-              ],
-              "requires_world_admission": true,
-              "reversible": false,
-              "passages": [],
-              "offerings": [],
-              "return_on_failure": false,
-              "sources": [
-                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Coastal_Concerns",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/timira_the_many-headed.lua:1-25",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_boss_timira_fight.lua:37-222,255-366",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_teleports_timira.lua:1-37",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
-              ],
-              "item_on_target": {
-                "item": "oteryn:item.tibia.i39242",
-                "count": 1,
-                "selected_instance": true,
-                "replacement": "oteryn:item.tibia.i39244"
-              },
-              "state_ops": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-fill-at",
-                  "from": {
-                    "kind": "any"
-                  },
-                  "effect": {
-                    "kind": "set_now"
-                  }
-                }
-              ],
-              "success_message": "You collect a bucket of sparkles."
-            }
-          }
-        },
-        {
-          "key": "timira-sparkling-water-33796-32682-1722",
-          "completes": false,
-          "trigger": {
-            "kind": "map_use",
-            "callback": {
-              "key": "oteryn:quest-callback/authored-within-the-tides/timira-sparkling-water-33796-32682-1722",
-              "quest": "oteryn:quest.within_the_tides_quest",
-              "trigger": "use",
-              "actor_kind": "player",
-              "selector": {
-                "position": {
-                  "x": 33796,
-                  "y": 32682,
-                  "floor": -10
-                },
-                "native": {
-                  "position": {
-                    "x": 33796,
-                    "y": 32682,
-                    "floor": -10
-                  },
-                  "ordinal": 0,
-                  "appearance": 1722
-                },
-                "appearance": 1722
-              },
-              "storage": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/story",
-                  "minimum": 9,
-                  "maximum": 9,
-                  "set": 9,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-room",
-                  "minimum": 1,
-                  "maximum": 1,
-                  "set": 1,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-water",
-                  "minimum": 0,
-                  "maximum": 4,
-                  "set": 0,
-                  "preserve": true
-                }
-              ],
-              "requires_world_admission": true,
-              "reversible": false,
-              "passages": [],
-              "offerings": [],
-              "return_on_failure": false,
-              "sources": [
-                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Coastal_Concerns",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/timira_the_many-headed.lua:1-25",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_boss_timira_fight.lua:37-222,255-366",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_teleports_timira.lua:1-37",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
-              ],
-              "item_on_target": {
-                "item": "oteryn:item.tibia.i39242",
-                "count": 1,
-                "selected_instance": true,
-                "replacement": "oteryn:item.tibia.i39244"
-              },
-              "state_ops": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-fill-at",
-                  "from": {
-                    "kind": "any"
-                  },
-                  "effect": {
-                    "kind": "set_now"
-                  }
-                }
-              ],
-              "success_message": "You collect a bucket of sparkles."
-            }
-          }
-        },
-        {
-          "key": "timira-sparkling-water-33796-32682-1723",
-          "completes": false,
-          "trigger": {
-            "kind": "map_use",
-            "callback": {
-              "key": "oteryn:quest-callback/authored-within-the-tides/timira-sparkling-water-33796-32682-1723",
-              "quest": "oteryn:quest.within_the_tides_quest",
-              "trigger": "use",
-              "actor_kind": "player",
-              "selector": {
-                "position": {
-                  "x": 33796,
-                  "y": 32682,
-                  "floor": -10
-                },
-                "native": {
-                  "position": {
-                    "x": 33796,
-                    "y": 32682,
-                    "floor": -10
-                  },
-                  "ordinal": 0,
-                  "appearance": 1723
-                },
-                "appearance": 1723
-              },
-              "storage": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/story",
-                  "minimum": 9,
-                  "maximum": 9,
-                  "set": 9,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-room",
-                  "minimum": 1,
-                  "maximum": 1,
-                  "set": 1,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-water",
-                  "minimum": 0,
-                  "maximum": 4,
-                  "set": 0,
-                  "preserve": true
-                }
-              ],
-              "requires_world_admission": true,
-              "reversible": false,
-              "passages": [],
-              "offerings": [],
-              "return_on_failure": false,
-              "sources": [
-                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Coastal_Concerns",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/timira_the_many-headed.lua:1-25",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_boss_timira_fight.lua:37-222,255-366",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_teleports_timira.lua:1-37",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
-              ],
-              "item_on_target": {
-                "item": "oteryn:item.tibia.i39242",
-                "count": 1,
-                "selected_instance": true,
-                "replacement": "oteryn:item.tibia.i39244"
-              },
-              "state_ops": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-fill-at",
-                  "from": {
-                    "kind": "any"
-                  },
-                  "effect": {
-                    "kind": "set_now"
-                  }
-                }
-              ],
-              "success_message": "You collect a bucket of sparkles."
-            }
-          }
-        },
-        {
-          "key": "timira-sparkling-water-33794-32683-1722",
-          "completes": false,
-          "trigger": {
-            "kind": "map_use",
-            "callback": {
-              "key": "oteryn:quest-callback/authored-within-the-tides/timira-sparkling-water-33794-32683-1722",
-              "quest": "oteryn:quest.within_the_tides_quest",
-              "trigger": "use",
-              "actor_kind": "player",
-              "selector": {
-                "position": {
-                  "x": 33794,
-                  "y": 32683,
-                  "floor": -10
-                },
-                "native": {
-                  "position": {
-                    "x": 33794,
-                    "y": 32683,
-                    "floor": -10
-                  },
-                  "ordinal": 0,
-                  "appearance": 1722
-                },
-                "appearance": 1722
-              },
-              "storage": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/story",
-                  "minimum": 9,
-                  "maximum": 9,
-                  "set": 9,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-room",
-                  "minimum": 1,
-                  "maximum": 1,
-                  "set": 1,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-water",
-                  "minimum": 0,
-                  "maximum": 4,
-                  "set": 0,
-                  "preserve": true
-                }
-              ],
-              "requires_world_admission": true,
-              "reversible": false,
-              "passages": [],
-              "offerings": [],
-              "return_on_failure": false,
-              "sources": [
-                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Coastal_Concerns",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/timira_the_many-headed.lua:1-25",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_boss_timira_fight.lua:37-222,255-366",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_teleports_timira.lua:1-37",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
-              ],
-              "item_on_target": {
-                "item": "oteryn:item.tibia.i39242",
-                "count": 1,
-                "selected_instance": true,
-                "replacement": "oteryn:item.tibia.i39244"
-              },
-              "state_ops": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-fill-at",
-                  "from": {
-                    "kind": "any"
-                  },
-                  "effect": {
-                    "kind": "set_now"
-                  }
-                }
-              ],
-              "success_message": "You collect a bucket of sparkles."
-            }
-          }
-        },
-        {
-          "key": "timira-sparkling-water-33794-32683-1723",
-          "completes": false,
-          "trigger": {
-            "kind": "map_use",
-            "callback": {
-              "key": "oteryn:quest-callback/authored-within-the-tides/timira-sparkling-water-33794-32683-1723",
-              "quest": "oteryn:quest.within_the_tides_quest",
-              "trigger": "use",
-              "actor_kind": "player",
-              "selector": {
-                "position": {
-                  "x": 33794,
-                  "y": 32683,
-                  "floor": -10
-                },
-                "native": {
-                  "position": {
-                    "x": 33794,
-                    "y": 32683,
-                    "floor": -10
-                  },
-                  "ordinal": 0,
-                  "appearance": 1723
-                },
-                "appearance": 1723
-              },
-              "storage": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/story",
-                  "minimum": 9,
-                  "maximum": 9,
-                  "set": 9,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-room",
-                  "minimum": 1,
-                  "maximum": 1,
-                  "set": 1,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-water",
-                  "minimum": 0,
-                  "maximum": 4,
-                  "set": 0,
-                  "preserve": true
-                }
-              ],
-              "requires_world_admission": true,
-              "reversible": false,
-              "passages": [],
-              "offerings": [],
-              "return_on_failure": false,
-              "sources": [
-                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Coastal_Concerns",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/timira_the_many-headed.lua:1-25",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_boss_timira_fight.lua:37-222,255-366",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_teleports_timira.lua:1-37",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
-              ],
-              "item_on_target": {
-                "item": "oteryn:item.tibia.i39242",
-                "count": 1,
-                "selected_instance": true,
-                "replacement": "oteryn:item.tibia.i39244"
-              },
-              "state_ops": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-fill-at",
-                  "from": {
-                    "kind": "any"
-                  },
-                  "effect": {
-                    "kind": "set_now"
-                  }
-                }
-              ],
-              "success_message": "You collect a bucket of sparkles."
-            }
-          }
-        },
-        {
-          "key": "timira-sparkling-water-33795-32683-1722",
-          "completes": false,
-          "trigger": {
-            "kind": "map_use",
-            "callback": {
-              "key": "oteryn:quest-callback/authored-within-the-tides/timira-sparkling-water-33795-32683-1722",
-              "quest": "oteryn:quest.within_the_tides_quest",
-              "trigger": "use",
-              "actor_kind": "player",
-              "selector": {
-                "position": {
-                  "x": 33795,
-                  "y": 32683,
-                  "floor": -10
-                },
-                "native": {
-                  "position": {
-                    "x": 33795,
-                    "y": 32683,
-                    "floor": -10
-                  },
-                  "ordinal": 0,
-                  "appearance": 1722
-                },
-                "appearance": 1722
-              },
-              "storage": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/story",
-                  "minimum": 9,
-                  "maximum": 9,
-                  "set": 9,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-room",
-                  "minimum": 1,
-                  "maximum": 1,
-                  "set": 1,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-water",
-                  "minimum": 0,
-                  "maximum": 4,
-                  "set": 0,
-                  "preserve": true
-                }
-              ],
-              "requires_world_admission": true,
-              "reversible": false,
-              "passages": [],
-              "offerings": [],
-              "return_on_failure": false,
-              "sources": [
-                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Coastal_Concerns",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/timira_the_many-headed.lua:1-25",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_boss_timira_fight.lua:37-222,255-366",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_teleports_timira.lua:1-37",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
-              ],
-              "item_on_target": {
-                "item": "oteryn:item.tibia.i39242",
-                "count": 1,
-                "selected_instance": true,
-                "replacement": "oteryn:item.tibia.i39244"
-              },
-              "state_ops": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-fill-at",
-                  "from": {
-                    "kind": "any"
-                  },
-                  "effect": {
-                    "kind": "set_now"
-                  }
-                }
-              ],
-              "success_message": "You collect a bucket of sparkles."
-            }
-          }
-        },
-        {
-          "key": "timira-sparkling-water-33795-32683-1723",
-          "completes": false,
-          "trigger": {
-            "kind": "map_use",
-            "callback": {
-              "key": "oteryn:quest-callback/authored-within-the-tides/timira-sparkling-water-33795-32683-1723",
-              "quest": "oteryn:quest.within_the_tides_quest",
-              "trigger": "use",
-              "actor_kind": "player",
-              "selector": {
-                "position": {
-                  "x": 33795,
-                  "y": 32683,
-                  "floor": -10
-                },
-                "native": {
-                  "position": {
-                    "x": 33795,
-                    "y": 32683,
-                    "floor": -10
-                  },
-                  "ordinal": 0,
-                  "appearance": 1723
-                },
-                "appearance": 1723
-              },
-              "storage": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/story",
-                  "minimum": 9,
-                  "maximum": 9,
-                  "set": 9,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-room",
-                  "minimum": 1,
-                  "maximum": 1,
-                  "set": 1,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-water",
-                  "minimum": 0,
-                  "maximum": 4,
-                  "set": 0,
-                  "preserve": true
-                }
-              ],
-              "requires_world_admission": true,
-              "reversible": false,
-              "passages": [],
-              "offerings": [],
-              "return_on_failure": false,
-              "sources": [
-                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Coastal_Concerns",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/timira_the_many-headed.lua:1-25",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_boss_timira_fight.lua:37-222,255-366",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_teleports_timira.lua:1-37",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
-              ],
-              "item_on_target": {
-                "item": "oteryn:item.tibia.i39242",
-                "count": 1,
-                "selected_instance": true,
-                "replacement": "oteryn:item.tibia.i39244"
-              },
-              "state_ops": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-fill-at",
-                  "from": {
-                    "kind": "any"
-                  },
-                  "effect": {
-                    "kind": "set_now"
-                  }
-                }
-              ],
-              "success_message": "You collect a bucket of sparkles."
-            }
-          }
-        },
-        {
-          "key": "timira-sparkling-water-33796-32683-1722",
-          "completes": false,
-          "trigger": {
-            "kind": "map_use",
-            "callback": {
-              "key": "oteryn:quest-callback/authored-within-the-tides/timira-sparkling-water-33796-32683-1722",
-              "quest": "oteryn:quest.within_the_tides_quest",
-              "trigger": "use",
-              "actor_kind": "player",
-              "selector": {
-                "position": {
-                  "x": 33796,
-                  "y": 32683,
-                  "floor": -10
-                },
-                "native": {
-                  "position": {
-                    "x": 33796,
-                    "y": 32683,
-                    "floor": -10
-                  },
-                  "ordinal": 0,
-                  "appearance": 1722
-                },
-                "appearance": 1722
-              },
-              "storage": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/story",
-                  "minimum": 9,
-                  "maximum": 9,
-                  "set": 9,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-room",
-                  "minimum": 1,
-                  "maximum": 1,
-                  "set": 1,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-water",
-                  "minimum": 0,
-                  "maximum": 4,
-                  "set": 0,
-                  "preserve": true
-                }
-              ],
-              "requires_world_admission": true,
-              "reversible": false,
-              "passages": [],
-              "offerings": [],
-              "return_on_failure": false,
-              "sources": [
-                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Coastal_Concerns",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/timira_the_many-headed.lua:1-25",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_boss_timira_fight.lua:37-222,255-366",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_teleports_timira.lua:1-37",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
-              ],
-              "item_on_target": {
-                "item": "oteryn:item.tibia.i39242",
-                "count": 1,
-                "selected_instance": true,
-                "replacement": "oteryn:item.tibia.i39244"
-              },
-              "state_ops": [
-                {
-                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-fill-at",
-                  "from": {
-                    "kind": "any"
-                  },
-                  "effect": {
-                    "kind": "set_now"
-                  }
-                }
-              ],
-              "success_message": "You collect a bucket of sparkles."
-            }
-          }
-        },
-        {
-          "key": "timira-sparkling-water-33796-32683-1723",
-          "completes": false,
-          "trigger": {
-            "kind": "map_use",
-            "callback": {
-              "key": "oteryn:quest-callback/authored-within-the-tides/timira-sparkling-water-33796-32683-1723",
-              "quest": "oteryn:quest.within_the_tides_quest",
-              "trigger": "use",
-              "actor_kind": "player",
-              "selector": {
-                "position": {
-                  "x": 33796,
-                  "y": 32683,
-                  "floor": -10
-                },
-                "native": {
-                  "position": {
-                    "x": 33796,
-                    "y": 32683,
                     "floor": -10
                   },
                   "ordinal": 0,
@@ -7239,7 +4993,7 @@
         },
         {
           "key": "timira-final-report",
-          "completes": true,
+          "completes": false,
           "trigger": {
             "kind": "npc_dialogue",
             "callback": {
@@ -7295,7 +5049,8 @@
               ],
               "reply": [
                 "Timira could be redeemed? Praise to the Moon Goddess, and to you. Please take this colourful water lily."
-              ]
+              ],
+              "completes": false
             }
           }
         },
@@ -7916,6 +5671,9 @@
                 "item": "oteryn:item.tibia.i39137",
                 "count": 1,
                 "selected_instance": true
+              },
+              "effects": {
+                "transform": 39146
               }
             }
           }
@@ -8044,6 +5802,9 @@
                 "item": "oteryn:item.tibia.i39137",
                 "count": 1,
                 "selected_instance": true
+              },
+              "effects": {
+                "transform": 39146
               }
             }
           }
@@ -8172,6 +5933,9 @@
                 "item": "oteryn:item.tibia.i39137",
                 "count": 1,
                 "selected_instance": true
+              },
+              "effects": {
+                "transform": 39146
               }
             }
           }
@@ -8300,6 +6064,9 @@
                 "item": "oteryn:item.tibia.i39137",
                 "count": 1,
                 "selected_instance": true
+              },
+              "effects": {
+                "transform": 39146
               }
             }
           }
@@ -8380,7 +6147,8 @@
               "topic": 0,
               "next_topic": 0,
               "reply": [
-                "The moonshine pearl and the holy water! You found them. Thank you so much!"
+                "The moonshine pearl and the holy water! You found them. Thank you so much!",
+                "Please, find Nihaka's omens as well."
               ],
               "storage": [
                 {
@@ -8402,11 +6170,105 @@
                   "maximum": 2,
                   "set": 2,
                   "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-nihaka-omens",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "set": 0,
+                  "preserve": true
                 }
               ],
               "sources": [
                 "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Star-Crossed_Lovers_II",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:71519-71550",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "requires_premium": false,
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i39134",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i39145",
+                  "count": 1
+                }
+              ],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "npc_area": {
+                "minimum": {
+                  "x": 33729,
+                  "y": 32828,
+                  "floor": -4
+                },
+                "maximum": {
+                  "x": 33729,
+                  "y": 32828,
+                  "floor": -4
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "candra-accepts-omens-second",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/within-the-tides/candra-accepts-omens-second",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "npc": "oteryn:npc.candra",
+              "keywords": [
+                "mission"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "reply": [
+                "You found our omens! Kusuma was a disguised asura who betrayed my confidence. Find her in the mountains."
+              ],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-candra-omens",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-moonshine-pearl",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-pond",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 2,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-nihaka-omens",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 2,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-married",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Star-Crossed_Lovers_II",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:71541-71550,72399-72401,72761-72770",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/vermins/emerald_damselfly.lua",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
               ],
               "requires_premium": false,
@@ -9195,6 +7057,1827 @@
                   "x": 33849,
                   "y": 32788,
                   "floor": -2
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "lovers-nihaka-omens",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/within-the-tides/lovers-nihaka-omens",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "npc": "oteryn:npc.vrisaki",
+              "keywords": [
+                "mission"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/observatory",
+                  "minimum": 8,
+                  "maximum": 8,
+                  "set": 8,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-intro",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-nihaka-omens",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "For Nihaka to marry, you must bring a coral vow flower and an emerald damselfly. Ask him for a conservation kit."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Star-Crossed_Lovers_II",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:71541-71550,72399-72401,72761-72770",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/vermins/emerald_damselfly.lua",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "npc_area": {
+                "minimum": {
+                  "x": 33780,
+                  "y": 32734,
+                  "floor": -2
+                },
+                "maximum": {
+                  "x": 33780,
+                  "y": 32734,
+                  "floor": -2
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "lovers-nihaka-kit",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/within-the-tides/lovers-nihaka-kit",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "npc": "oteryn:npc.nihaka",
+              "keywords": [
+                "damselfly"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-nihaka-omens",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-damselfly",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "take": [],
+              "give": {
+                "item": "oteryn:item.tibia.i4863",
+                "count": 1
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Use this conservation kit on an emerald damselfly. Lure them with mango honey juice by the giant naga statue."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Star-Crossed_Lovers_II",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:71541-71550,72399-72401,72761-72770",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/vermins/emerald_damselfly.lua",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "npc_area": {
+                "minimum": {
+                  "x": 33721,
+                  "y": 32769,
+                  "floor": -3
+                },
+                "maximum": {
+                  "x": 33721,
+                  "y": 32769,
+                  "floor": -3
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "lovers-grow-coral-flower",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-within-the-tides/lovers-grow-coral-flower",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "trigger": "use",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33738,
+                  "y": 32680,
+                  "floor": -5
+                },
+                "native": {
+                  "position": {
+                    "x": 33738,
+                    "y": 32680,
+                    "floor": -5
+                  },
+                  "ordinal": 3,
+                  "appearance": 39239
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-nihaka-omens",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-flower",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Star-Crossed_Lovers_II",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:71541-71550,72399-72401,72761-72770",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/vermins/emerald_damselfly.lua",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i39240",
+                "count": 1,
+                "selected_instance": true
+              },
+              "effects": {
+                "transform": 39140
+              },
+              "success_message": "A new coral vow flower grows where you poured the spume."
+            }
+          }
+        },
+        {
+          "key": "lovers-collect-coral-flower",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-within-the-tides/lovers-collect-coral-flower",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "trigger": "use",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33738,
+                  "y": 32680,
+                  "floor": -5
+                },
+                "native": {
+                  "position": {
+                    "x": 33738,
+                    "y": 32680,
+                    "floor": -5
+                  },
+                  "ordinal": 3,
+                  "appearance": 39239
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-nihaka-omens",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-flower",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Star-Crossed_Lovers_II",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:71541-71550,72399-72401,72761-72770",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/vermins/emerald_damselfly.lua",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i39141",
+                  "count": 1
+                }
+              },
+              "success_message": "You pick the coral vow flower."
+            }
+          }
+        },
+        {
+          "key": "lovers-damselfly-lure",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-within-the-tides/lovers-damselfly-lure",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "trigger": "use",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33703,
+                  "y": 32804,
+                  "floor": -5
+                },
+                "native": {
+                  "position": {
+                    "x": 33703,
+                    "y": 32804,
+                    "floor": -5
+                  },
+                  "ordinal": 1,
+                  "appearance": 38239
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-nihaka-omens",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-damselfly",
+                  "minimum": 1,
+                  "maximum": 2,
+                  "set": 2,
+                  "at_least": true
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Star-Crossed_Lovers_II",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:71541-71550,72399-72401,72761-72770",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/vermins/emerald_damselfly.lua",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i39339",
+                "count": 1,
+                "selected_instance": true
+              },
+              "effects": {
+                "encounter": {
+                  "minimum_level": 1,
+                  "players": [],
+                  "monsters": [
+                    {
+                      "position": {
+                        "x": 33706,
+                        "y": 32803,
+                        "floor": -5
+                      },
+                      "creature": "oteryn:creature.emerald_damselfly"
+                    },
+                    {
+                      "position": {
+                        "x": 33704,
+                        "y": 32802,
+                        "floor": -5
+                      },
+                      "creature": "oteryn:creature.emerald_damselfly"
+                    },
+                    {
+                      "position": {
+                        "x": 33705,
+                        "y": 32802,
+                        "floor": -5
+                      },
+                      "creature": "oteryn:creature.emerald_damselfly"
+                    }
+                  ],
+                  "room_min": {
+                    "x": 33703,
+                    "y": 32802,
+                    "floor": -5
+                  },
+                  "room_max": {
+                    "x": 33707,
+                    "y": 32805,
+                    "floor": -5
+                  },
+                  "timing": {
+                    "spawn_after_ms": 1,
+                    "reset_after_ms": 120000
+                  }
+                }
+              },
+              "use_range": 2
+            }
+          }
+        },
+        {
+          "key": "lovers-damselfly-capture",
+          "completes": false,
+          "trigger": {
+            "kind": "carried_use",
+            "callback": {
+              "key": "oteryn:quest-reward/within-the-tides/lovers-damselfly-capture",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "npc": "oteryn:npc.nihaka",
+              "keywords": [
+                "damselfly"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-nihaka-omens",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-damselfly",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 3
+                }
+              ],
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i4863",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i39340",
+                "count": 1
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "You catch a living emerald damselfly."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Star-Crossed_Lovers_II",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:71541-71550,72399-72401,72761-72770",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/vermins/emerald_damselfly.lua",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "carried_item": "oteryn:item.tibia.i4863",
+              "creature_target": "oteryn:creature.emerald_damselfly",
+              "capture_creature": true
+            }
+          }
+        },
+        {
+          "key": "lovers-nihaka-report-first",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/within-the-tides/lovers-nihaka-report-first",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "npc": "oteryn:npc.nihaka",
+              "keywords": [
+                "mission"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-nihaka-omens",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-flower",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 2,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-damselfly",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 3,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-candra-omens",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "set": 0,
+                  "preserve": true
+                }
+              ],
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i39141",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i39340",
+                  "count": 1
+                }
+              ],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "The coral vow flower and a living damselfly! Thank you. Please, find Candra's omens as well."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Star-Crossed_Lovers_II",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:71541-71550,72399-72401,72761-72770",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/vermins/emerald_damselfly.lua",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "npc_area": {
+                "minimum": {
+                  "x": 33721,
+                  "y": 32769,
+                  "floor": -3
+                },
+                "maximum": {
+                  "x": 33721,
+                  "y": 32769,
+                  "floor": -3
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "lovers-nihaka-report-second",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/within-the-tides/lovers-nihaka-report-second",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "npc": "oteryn:npc.nihaka",
+              "keywords": [
+                "mission"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-nihaka-omens",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-flower",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 2,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-damselfly",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 3,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-candra-omens",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 2,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-married",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i39141",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i39340",
+                  "count": 1
+                }
+              ],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "You found our omens! Kusuma was a disguised asura who tried to sabotage our wedding. Find her in the mountains."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Star-Crossed_Lovers_II",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:71541-71550,72399-72401,72761-72770",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/vermins/emerald_damselfly.lua",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "npc_area": {
+                "minimum": {
+                  "x": 33721,
+                  "y": 32769,
+                  "floor": -3
+                },
+                "maximum": {
+                  "x": 33721,
+                  "y": 32769,
+                  "floor": -3
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "lovers-kusuma-enter",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-within-the-tides/lovers-kusuma-enter",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33711,
+                  "y": 32771,
+                  "floor": -5
+                },
+                "native": {
+                  "position": {
+                    "x": 33711,
+                    "y": 32771,
+                    "floor": -5
+                  },
+                  "ordinal": 1,
+                  "appearance": 39547
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-nihaka-omens",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 2,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-candra-omens",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 2,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-kusuma-entered",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "set": 1,
+                  "at_least": true
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Kusuma",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:73401-73403,73448-73450,73700-73709",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "teleport": {
+                "x": 33710,
+                "y": 32777,
+                "floor": -5
+              },
+              "effects": {
+                "encounter": {
+                  "minimum_level": 1,
+                  "players": [
+                    {
+                      "from": {
+                        "x": 33711,
+                        "y": 32771,
+                        "floor": -5
+                      },
+                      "to": {
+                        "x": 33710,
+                        "y": 32777,
+                        "floor": -5
+                      }
+                    }
+                  ],
+                  "monsters": [
+                    {
+                      "position": {
+                        "x": 33713,
+                        "y": 32780,
+                        "floor": -5
+                      },
+                      "creature": "oteryn:creature.kusuma"
+                    }
+                  ],
+                  "room_min": {
+                    "x": 33709,
+                    "y": 32777,
+                    "floor": -5
+                  },
+                  "room_max": {
+                    "x": 33715,
+                    "y": 32781,
+                    "floor": -5
+                  },
+                  "return_after_ms": 1200000,
+                  "return_position": {
+                    "x": 33712,
+                    "y": 32771,
+                    "floor": -5
+                  }
+                },
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33710,
+                      "y": 32777,
+                      "floor": -5
+                    }
+                  }
+                }
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-kusuma-at",
+                  "from": {
+                    "kind": "elapsed_at_least",
+                    "seconds": 72000
+                  },
+                  "effect": {
+                    "kind": "set_now"
+                  }
+                }
+              ],
+              "failure_message": "The energy vein remains closed until both omens are returned or your next attempt is ready."
+            }
+          }
+        },
+        {
+          "key": "lovers-kusuma-defeated",
+          "completes": false,
+          "trigger": {
+            "kind": "kill",
+            "counter": {
+              "key": "oteryn:quest-transition/native-kills/within-the-tides-kusuma",
+              "creature": "oteryn:creature.kusuma",
+              "track": "oteryn:quest-progress/authored/within-the-tides/lovers-kusuma-defeated",
+              "gate": "oteryn:quest-progress/authored/within-the-tides/lovers-kusuma-entered",
+              "gate_value": 1,
+              "minimum": 0,
+              "maximum": 1,
+              "encounter_source": "oteryn:quest-callback/authored-within-the-tides/lovers-kusuma-enter"
+            }
+          }
+        },
+        {
+          "key": "lovers-kusuma-exit",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-within-the-tides/lovers-kusuma-exit",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33709,
+                  "y": 32777,
+                  "floor": -5
+                },
+                "native": {
+                  "position": {
+                    "x": 33709,
+                    "y": 32777,
+                    "floor": -5
+                  },
+                  "ordinal": 2,
+                  "appearance": 39547
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-kusuma-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "read_only": true
+                }
+              ],
+              "requires_world_admission": false,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Kusuma",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:73401-73403,73448-73450,73700-73709",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "teleport": {
+                "x": 33712,
+                "y": 32771,
+                "floor": -5
+              },
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33712,
+                      "y": 32771,
+                      "floor": -5
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "lovers-kusuma-brooch",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-within-the-tides/lovers-kusuma-brooch",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "trigger": "use",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33712,
+                  "y": 32777,
+                  "floor": -5
+                },
+                "native": {
+                  "position": {
+                    "x": 33712,
+                    "y": 32777,
+                    "floor": -5
+                  },
+                  "ordinal": 2,
+                  "appearance": 2478
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-nihaka-omens",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 2,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-candra-omens",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 2,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-kusuma-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-brooch",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Kusuma",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:73401-73403,73448-73450,73700-73709",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i39573",
+                  "count": 1
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "lovers-wedding-candra",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/within-the-tides/lovers-wedding-candra",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "npc": "oteryn:npc.candra",
+              "keywords": [
+                "mission"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-kusuma-defeated",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-brooch",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-married",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                }
+              ],
+              "take": [],
+              "give": {
+                "item": "oteryn:item.tibia.i39754",
+                "count": 1
+              },
+              "outfit": null,
+              "achievement": "oteryn:achievement/wedding_planner",
+              "reply": [
+                "You defeated Kusuma and saved our wedding. Please take this as a small sign of our gratitude!"
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Kusuma",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:73401-73403,73448-73450,73700-73709",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "completes": false,
+              "npc_area": {
+                "minimum": {
+                  "x": 33729,
+                  "y": 32828,
+                  "floor": -4
+                },
+                "maximum": {
+                  "x": 33729,
+                  "y": 32828,
+                  "floor": -4
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "lovers-wedding-nihaka",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/within-the-tides/lovers-wedding-nihaka",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "npc": "oteryn:npc.nihaka",
+              "keywords": [
+                "mission"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-kusuma-defeated",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-brooch",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-married",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                }
+              ],
+              "take": [],
+              "give": {
+                "item": "oteryn:item.tibia.i39754",
+                "count": 1
+              },
+              "outfit": null,
+              "achievement": "oteryn:achievement/wedding_planner",
+              "reply": [
+                "You defeated Kusuma and saved our wedding. Please take this as a small sign of our gratitude!"
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Kusuma",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:73401-73403,73448-73450,73700-73709",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "completes": false,
+              "npc_area": {
+                "minimum": {
+                  "x": 33721,
+                  "y": 32769,
+                  "floor": -3
+                },
+                "maximum": {
+                  "x": 33721,
+                  "y": 32769,
+                  "floor": -3
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "mountains-saraki",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/within-the-tides/mountains-saraki",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "npc": "oteryn:npc.saraki",
+              "keywords": [
+                "mission"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/observatory",
+                  "minimum": 8,
+                  "maximum": 8,
+                  "set": 8,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/mountains-eggs",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Some of our eggs were stolen! Speak to Kaumudi, the hatch-mother in charge of the eggs."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Mountainous_Matters_II",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:73438-73463",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "completes": false,
+              "npc_area": {
+                "minimum": {
+                  "x": 33722,
+                  "y": 32764,
+                  "floor": -4
+                },
+                "maximum": {
+                  "x": 33722,
+                  "y": 32764,
+                  "floor": -4
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "mountains-kaumudi",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/within-the-tides/mountains-kaumudi",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "npc": "oteryn:npc.kaumudi",
+              "keywords": [
+                "mission"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/mountains-eggs",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "I believe the asuri took our eggs. The mountain spirits might know where they are. Talk to Vrisaki."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Mountainous_Matters_II",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:73438-73463",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "completes": false,
+              "npc_area": {
+                "minimum": {
+                  "x": 33704,
+                  "y": 32765,
+                  "floor": -7
+                },
+                "maximum": {
+                  "x": 33704,
+                  "y": 32765,
+                  "floor": -7
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "mountains-vrisaki",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/within-the-tides/mountains-vrisaki",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "npc": "oteryn:npc.vrisaki",
+              "keywords": [
+                "naga eggs"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/mountains-eggs",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 3
+                }
+              ],
+              "take": [],
+              "give": {
+                "item": "oteryn:item.tibia.i39578",
+                "count": 1
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Offer parder fur, a glowing canary feather and flowers carved from ice to the mountain spirits. Here is my icicle chisel."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Mountainous_Matters_II",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:73438-73463",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "completes": false,
+              "npc_area": {
+                "minimum": {
+                  "x": 33780,
+                  "y": 32734,
+                  "floor": -2
+                },
+                "maximum": {
+                  "x": 33780,
+                  "y": 32734,
+                  "floor": -2
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "mountains-canary",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-within-the-tides/mountains-canary",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "trigger": "use",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33727,
+                  "y": 32822,
+                  "floor": -4
+                },
+                "native": {
+                  "position": {
+                    "x": 33727,
+                    "y": 32822,
+                    "floor": -4
+                  },
+                  "ordinal": 2,
+                  "appearance": 39572
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-married",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 2,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/mountains-canary-taken",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Mountainous_Matters_II",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:73438-73463",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i39571",
+                  "count": 1
+                }
+              },
+              "success_message": "You find a glowing canary feather."
+            }
+          }
+        },
+        {
+          "key": "mountains-fur",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-within-the-tides/mountains-fur",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "trigger": "use",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33776,
+                  "y": 32733,
+                  "floor": -2
+                },
+                "native": {
+                  "position": {
+                    "x": 33776,
+                    "y": 32733,
+                    "floor": -2
+                  },
+                  "ordinal": 2,
+                  "appearance": 39549
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/mountains-eggs",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 3,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/mountains-fur",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Mountainous_Matters_II",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:73438-73463",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i39418",
+                "count": 1,
+                "selected_instance": true
+              },
+              "success_message": "You put the piece of parder fur into the stone face's mouth."
+            }
+          }
+        },
+        {
+          "key": "mountains-feather",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-within-the-tides/mountains-feather",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "trigger": "use",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33776,
+                  "y": 32733,
+                  "floor": -2
+                },
+                "native": {
+                  "position": {
+                    "x": 33776,
+                    "y": 32733,
+                    "floor": -2
+                  },
+                  "ordinal": 2,
+                  "appearance": 39549
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/mountains-eggs",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 3,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/mountains-feather",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Mountainous_Matters_II",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:73438-73463",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i39571",
+                "count": 1,
+                "selected_instance": true
+              },
+              "effects": {
+                "transform": 39570
+              },
+              "success_message": "The eyes of the stone face begin to glow."
+            }
+          }
+        },
+        {
+          "key": "mountains-sculpture",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-within-the-tides/mountains-sculpture",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "trigger": "use",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33776,
+                  "y": 32733,
+                  "floor": -2
+                },
+                "native": {
+                  "position": {
+                    "x": 33776,
+                    "y": 32733,
+                    "floor": -2
+                  },
+                  "ordinal": 2,
+                  "appearance": 39549
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/mountains-eggs",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 3,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/mountains-sculpture",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Mountainous_Matters_II",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:73438-73463",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i39580",
+                "count": 1,
+                "selected_instance": true
+              },
+              "success_message": "You put the ice flowers into the stone face's mouth."
+            }
+          }
+        },
+        {
+          "key": "mountains-vrisaki-vision",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/within-the-tides/mountains-vrisaki-vision",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "npc": "oteryn:npc.vrisaki",
+              "keywords": [
+                "naga eggs"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/mountains-eggs",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 4
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/mountains-fur",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/mountains-feather",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/mountains-sculpture",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "The spirits see the eggs in a secret room deep down in the sunken Temple of the Moon Goddess."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Mountainous_Matters_II",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:73438-73463",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "completes": false,
+              "npc_area": {
+                "minimum": {
+                  "x": 33780,
+                  "y": 32734,
+                  "floor": -2
+                },
+                "maximum": {
+                  "x": 33780,
+                  "y": 32734,
+                  "floor": -2
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "mountains-lotus-brooch",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-within-the-tides/mountains-lotus-brooch",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "trigger": "use",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33627,
+                  "y": 32775,
+                  "floor": -9
+                },
+                "native": {
+                  "position": {
+                    "x": 33627,
+                    "y": 32775,
+                    "floor": -9
+                  },
+                  "ordinal": 1,
+                  "appearance": 39574
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/mountains-eggs",
+                  "minimum": 4,
+                  "maximum": 4,
+                  "set": 5
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Mountainous_Matters_II",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:73438-73463",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i39573",
+                "count": 1,
+                "selected_instance": true,
+                "reusable": true
+              },
+              "success_message": "The brooch reveals the secret entrance."
+            }
+          }
+        },
+        {
+          "key": "mountains-enter-secret-room",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-within-the-tides/mountains-enter-secret-room",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "trigger": "use",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33627,
+                  "y": 32775,
+                  "floor": -9
+                },
+                "native": {
+                  "position": {
+                    "x": 33627,
+                    "y": 32775,
+                    "floor": -9
+                  },
+                  "ordinal": 1,
+                  "appearance": 39574
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/mountains-eggs",
+                  "minimum": 5,
+                  "maximum": 6,
+                  "set": 6
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Mountainous_Matters_II",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:73438-73463",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "teleport": {
+                "x": 33627,
+                "y": 32773,
+                "floor": -9
+              },
+              "effects": {
+                "scripted_teleport": true
+              }
+            }
+          }
+        },
+        {
+          "key": "mountains-eggs-rock",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-within-the-tides/mountains-eggs-rock",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "trigger": "use",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33627,
+                  "y": 32769,
+                  "floor": -9
+                },
+                "native": {
+                  "position": {
+                    "x": 33627,
+                    "y": 32769,
+                    "floor": -9
+                  },
+                  "ordinal": 1,
+                  "appearance": 39576
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/mountains-eggs",
+                  "minimum": 6,
+                  "maximum": 6,
+                  "set": 7
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Mountainous_Matters_II",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:73438-73463",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i39577",
+                  "count": 1
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "mountains-return-eggs",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/within-the-tides/mountains-return-eggs",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "npc": "oteryn:npc.kaumudi",
+              "keywords": [
+                "mission"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/mountains-eggs",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 8
+                }
+              ],
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i39577",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i39568",
+                "count": 1
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "You saved our precious eggs! The hatchlings have imprinted on you. Please take good care of this Naga Nest."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Mountainous_Matters_II",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:73438-73463",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "completes": false,
+              "npc_area": {
+                "minimum": {
+                  "x": 33704,
+                  "y": 32765,
+                  "floor": -7
+                },
+                "maximum": {
+                  "x": 33704,
+                  "y": 32765,
+                  "floor": -7
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "mountains-report-eggs",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/within-the-tides/mountains-report-eggs",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "npc": "oteryn:npc.saraki",
+              "keywords": [
+                "mission"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/mountains-eggs",
+                  "minimum": 8,
+                  "maximum": 8,
+                  "set": 9
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "You saved our precious babies! Please find Timira beneath the Emerald Gardens and help her return to her senses."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Mountainous_Matters_II",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:73438-73463",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "completes": false,
+              "npc_area": {
+                "minimum": {
+                  "x": 33722,
+                  "y": 32764,
+                  "floor": -4
+                },
+                "maximum": {
+                  "x": 33722,
+                  "y": 32764,
+                  "floor": -4
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "mountains-final-report",
+          "completes": true,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/within-the-tides/mountains-final-report",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "npc": "oteryn:npc.saraki",
+              "keywords": [
+                "mission"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/mountains-eggs",
+                  "minimum": 9,
+                  "maximum": 9,
+                  "set": 10
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-defeated",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/story",
+                  "minimum": 10,
+                  "maximum": 11,
+                  "set": 10,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-married",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 2,
+                  "preserve": true
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "You redeemed Timira! Now she can once again bring our people together."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Mountainous_Matters_II",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:73438-73463",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "completes": true,
+              "npc_area": {
+                "minimum": {
+                  "x": 33722,
+                  "y": 32764,
+                  "floor": -4
+                },
+                "maximum": {
+                  "x": 33722,
+                  "y": 32764,
+                  "floor": -4
                 }
               }
             }

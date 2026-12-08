@@ -276,6 +276,27 @@ def required_with_loot_scope(root, creatures, *, defer_authored=False):
     return required_roots, loot_roots - roots
 
 
+def bind_marapur_foam_stalker(creatures):
+    """Use the shared Foam Stalker body for the quest variant seen in Marapur."""
+    keys = ("oteryn:creature.foam_stalker", "oteryn:creature.venerable_foam_stalker")
+    bodies = {}
+    for row in creatures["records"]:
+        profile = row["profile"]
+        key = profile["target"]["key"]
+        if key in keys:
+            if key in bodies:
+                raise ValueError("MARAPUR_FOAM_STALKER_DUPLICATE")
+            bodies[key] = profile["data"]["profile"]["details"]
+    ordinary, venerable = (bodies[key] for key in keys)
+    shared = ordinary["corpse_item"]
+    # Crystal 201189f8 items.xml:72786-72791 and the ordinary Foam Stalker
+    # source bind the retained corpse. Global names the quest variant's spume
+    # but does not publish a distinct body for it.
+    if item_id(shared) != 39344 or venerable.get("corpse_item") not in (None, shared):
+        raise ValueError("MARAPUR_FOAM_STALKER_CORPSE")
+    venerable["corpse_item"] = shared.copy()
+
+
 def decay_closure(roots, xml):
     selected = set()
     for root in sorted(roots):
