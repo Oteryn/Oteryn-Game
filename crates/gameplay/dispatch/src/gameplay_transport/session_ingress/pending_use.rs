@@ -60,6 +60,7 @@ pub(in crate::gameplay_transport) enum UseReceipt {
         command_type: u32,
     },
     RewardBag([u8; 16]),
+    RewardMint,
     Skinning(Vec<u8>),
     TaskBoard,
     Terrain,
@@ -396,6 +397,7 @@ impl SessionCommands {
                                 Some(
                                     UseReceipt::Consumable(_)
                                     | UseReceipt::ConsumeTransform(_)
+                                    | UseReceipt::RewardMint
                                     | UseReceipt::ImbuementItem { .. },
                                 ) => state
                                     .pending_delivery

@@ -174,3 +174,52 @@ fn receipt_all_essence_cursor_provenance_guard() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn receipt_all_transform_read_waits_for_inflight_commit_postgres() -> TestResult {
+    run(Case::TransformLock)
+}
+#[test]
+fn receipt_all_initial_read_failure_sequences_refusal_postgres() -> TestResult {
+    run(Case::InitialReadFailure)
+}
+#[test]
+fn receipt_all_tibiadrome_potion_lost_ack_recovers_committed_postgres() -> TestResult {
+    run(Case::Potion(true))
+}
+#[test]
+fn receipt_all_restore_potion_lost_ack_has_no_late_effect_postgres() -> TestResult {
+    run(Case::Potion(false))
+}
+
+#[test]
+fn receipt_all_busy_agent_jam_clears_unissued_owner_postgres() -> TestResult {
+    run(Case::JamBusy)
+}
+
+#[test]
+fn receipt_all_rune_prewrite_read_failure_is_refusal_postgres() -> TestResult {
+    run(Case::PreRead(0))
+}
+#[test]
+fn receipt_all_coin_prewrite_read_failure_is_refusal_postgres() -> TestResult {
+    run(Case::PreRead(1))
+}
+#[test]
+fn receipt_all_crystal_probe_read_failure_is_refusal_postgres() -> TestResult {
+    run(Case::PreRead(2))
+}
+#[test]
+fn receipt_all_novelty_probe_read_failure_is_refusal_postgres() -> TestResult {
+    run(Case::PreRead(3))
+}
+
+#[test]
+fn receipt_all_house_initial_read_failure_sequences_refusal_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::hireling_lifecycle_fixtures::run_case(
+        super::hireling_lifecycle_fixtures::Case::EssenceInitialReadFailure,
+    )
+}

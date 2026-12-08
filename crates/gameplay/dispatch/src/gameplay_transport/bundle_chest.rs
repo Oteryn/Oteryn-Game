@@ -367,6 +367,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 let collect_probe = super::quest_collections::collect_probe(self, &command);
                 let needs_quest_refresh = quest_transition.is_some() || collect_probe.is_some();
+                self.mark_use_receipt(
+                    command,
+                    Some(super::session_ingress::UseReceipt::RewardMint),
+                );
                 let result = crate::durability::quest_state::collect_outcome::with_collect_probe(
                     collect_probe,
                     async {
@@ -408,6 +412,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 match result {
                     Ok((mint, notice)) => {
+                        self.complete_consumable(command, UseDisposition::Committed);
                         super::quest_collections::after_reward(self, command).await;
                         UseOutcome {
                             earned: super::earned_notice(
@@ -419,7 +424,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             ..outcome(UseDisposition::Committed)
                         }
                     }
-                    Err(error) => mint_refusal(error),
+                    Err(error) => {
+                        let unresolved = self.reward_use_unresolved(&error);
+                        let outcome = mint_refusal(error);
+                        if !unresolved {
+                            self.complete_consumable(command, outcome.disposition);
+                        }
+                        outcome
+                    }
                 }
             })
             .await

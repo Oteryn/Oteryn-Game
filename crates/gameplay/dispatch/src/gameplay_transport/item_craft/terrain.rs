@@ -141,6 +141,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(receipt) => receipt,
             Err(error) => {
                 if let Some(busy) = crate::gameplay_transport::checkout_outcome(&error) {
+                    self.mark_use_receipt(command, None);
                     return Err(Some(busy));
                 }
                 if crate::gameplay_transport::command_write::record_use_error(&error) {

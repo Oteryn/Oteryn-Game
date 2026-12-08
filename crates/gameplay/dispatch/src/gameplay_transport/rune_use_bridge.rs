@@ -427,7 +427,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .current_session_at(command.game_session_id)
                 .await
         else {
-            return None;
+            super::command_write::record_read_failed();
+            return Some(UseOutcome::rejected());
         };
         if current.session_state() != crate::foundation::GameSessionState::Active
             || super::item_fence_of(current) != command.item_fence
@@ -477,8 +478,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let backpack = self
                     .root
                     .read_character_backpack(self.character, fence.character_id)
-                    .await
-                    .ok()??;
+                    .await;
+                let backpack = match backpack {
+                    Ok(Some(backpack)) => backpack,
+                    Ok(None) => return Some(UseOutcome::rejected()),
+                    Err(_) => {
+                        super::command_write::record_read_failed();
+                        return Some(UseOutcome::rejected());
+                    }
+                };
                 let entry = backpack
                     .entries
                     .iter()
@@ -488,8 +496,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let inventory = self
                     .root
                     .read_item_use_inventory(self.character, self.holder, fence)
-                    .await
-                    .ok()?;
+                    .await;
+                let inventory = match inventory {
+                    Ok(inventory) => inventory,
+                    Err(_) => {
+                        super::command_write::record_read_failed();
+                        return Some(UseOutcome::rejected());
+                    }
+                };
                 let instance = match (&intent.target, key) {
                     (UseTarget::Item(_), Some(ItemKey::Instance(instance))) => instance,
                     (UseTarget::ItemByDefinition(reference), None) => {

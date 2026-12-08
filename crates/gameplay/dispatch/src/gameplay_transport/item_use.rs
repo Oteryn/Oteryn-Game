@@ -490,6 +490,48 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         );
     }
 
+    pub(super) fn reward_use_unresolved(
+        &self,
+        error: &crate::durability::reward_claim_mint::RewardClaimMintError,
+    ) -> bool {
+        matches!(error,
+            crate::durability::reward_claim_mint::RewardClaimMintError::Unavailable(error)
+            if super::command_write::record_use_error(error))
+    }
+
+    pub(super) fn transform_use_result(
+        &self,
+        command: UseCommand,
+        result: Result<
+            Option<crate::durability::consume_transform::ConsumeTransformResult>,
+            crate::durability::DurabilityError,
+        >,
+    ) -> Result<Option<crate::durability::consume_transform::ConsumeTransformResult>, ()> {
+        use crate::durability::DurabilityError;
+        match result {
+            Ok(result) => Ok(result),
+            Err(
+                error @ (DurabilityError::CommitTransactionTimeout
+                | DurabilityError::CommitRejected),
+            ) => {
+                super::command_write::record_use_error(&error);
+                self.complete_consumable(command, UseDisposition::Rejected);
+                Ok(Some(
+                    crate::durability::consume_transform::ConsumeTransformResult {
+                        disposition: UseDisposition::Rejected,
+                        fresh: false,
+                        effects: serde_json::Value::Null,
+                        recipe: None,
+                    },
+                ))
+            }
+            Err(error) => {
+                super::command_write::record_use_error(&error);
+                Err(())
+            }
+        }
+    }
+
     pub(super) fn complete_consumable(&self, command: UseCommand, disposition: UseDisposition) {
         if let Ok(id) = CommandId::new(command.command_id) {
             self.states
@@ -577,19 +619,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !ingress.pending_reconciliation(reference) {
             return Some(());
         }
-        if let (Some(actor), ConsumableReceipt::ItemUse(_, Some(effect))) = (actor, receipt)
-            && committed
-        {
-            apply_effect(
-                &runtime,
-                &mut states,
-                actor,
-                command.game_session_id,
-                command.command_id,
-                effect,
-                self.owner_ms(),
-            );
-        }
+        // ITEM-USE-0: reconciliation proves the spend, but never grants a late
+        // food regeneration or restore-potion effect.
         if let (Some(actor), ConsumableReceipt::RottenEssence(_, input)) = (actor, receipt) {
             let gate = rotten_essence::gate(&mut states, &runtime, actor, command.game_session_id);
             gate.essence_pending = None;
@@ -969,7 +1000,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     true,
                 )
                 .await
-                .map_err(|_| UseDisposition::Rejected)?;
+                .map_err(|_| {
+                    self.mark_use_receipt(command, None);
+                    super::command_write::record_read_failed();
+                    UseDisposition::Rejected
+                })?;
             if let Some(receipt) = receipt {
                 self.record_crystal_outcome(command, receipt.disposition);
                 return Ok(receipt.disposition);

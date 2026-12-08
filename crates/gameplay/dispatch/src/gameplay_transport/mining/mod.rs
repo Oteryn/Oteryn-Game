@@ -283,8 +283,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(crate::durability::item_use::ItemUseError::Unavailable(error)) => {
                 #[cfg(test)]
                 eprintln!("mining conversion unavailable: {error:?}");
-                let _ = error;
-                Ok(None)
+                if super::command_write::record_use_error(&error) {
+                    Ok(None)
+                } else {
+                    self.complete_consumable(command, UseDisposition::Rejected);
+                    Ok(Some(UseDisposition::Rejected))
+                }
             }
             Err(crate::durability::item_use::ItemUseError::StaleState) => {
                 self.mark_use_receipt(command, None);

@@ -28,7 +28,11 @@ fn viola_book_postgres_real_use_repeat_replay_refusal_and_fences() -> TestResult
 }
 
 fn scenario() -> TestResult {
-    run(async |admin| {
+    scenario_with_receipt(false)
+}
+
+fn scenario_with_receipt(lost_ack: bool) -> TestResult {
+    run(async move |admin| {
         let h = Harness::create_with_admission_seed(admin, "viola_book", false, false).await?;
         prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
@@ -120,6 +124,71 @@ fn scenario() -> TestResult {
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(fence);
         let target = target(&world)?;
+        if lost_ack {
+            use crate::gameplay_transport::{command_write, connection::UseCommand};
+            use oteryn_protocol_oteryn::world_object::{
+                UseIntent, UseTarget, decode_use_result, encode_item_use_intent,
+            };
+            let mut owner = deps.owner(&h, &authority);
+            owner.active_generation = Some(generation);
+            owner.movement_cells = (&cells).into();
+            owner.admit_progression_session(&mut admitted).await;
+            deps.initialize(&owner).await;
+            let wire = encode_item_use_intent(&UseIntent {
+                target: UseTarget::WorldObject(target.clone()),
+                use_with: None,
+                use_with_map_item: None,
+                use_with_position: None,
+            })
+            .map_err(debug)?;
+            let (stream, reference) =
+                super::item_mutation_receipt::reserve(&owner, &admitted, &wire)?;
+            let command = UseCommand {
+                game_session_id: admitted.game_session_id,
+                command_id: reference.command_id().get(),
+                item_fence: admitted.item_fence,
+            };
+            let identity = command_write::PendingCommand::from_wire(
+                admitted.game_session_id,
+                oteryn_protocol_oteryn::ClientCommandView {
+                    command_id: command.command_id,
+                    command_type: oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+                    payload: &wire,
+                },
+            )
+            .ok_or("command identity")?;
+            let (outcome, state) = command_write::with_command_identity(
+                identity,
+                command_write::with_command_write(
+                    command_write::ReceiptOutcome::NotIssued,
+                    command_write::with_lost_use_ack(owner.use_viola_book(
+                        deps.actor,
+                        command,
+                        owner.bundle_map().ok_or("map")?,
+                        &target,
+                    )),
+                ),
+            )
+            .await;
+            assert!(outcome.is_some());
+            assert!(
+                matches!(state, command_write::ReceiptOutcome::IssuedUnknown(_)),
+                "lost mint acknowledgement must retain recovery"
+            );
+            drop(stream);
+            let (_, replay) =
+                super::item_mutation_receipt::recover(&owner, admitted, reference).await?;
+            assert_eq!(
+                decode_use_result(&replay).map_err(debug)?,
+                UseDisposition::Committed
+            );
+            let count: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM game_reward_claim_mint_receipts")
+                    .fetch_one(&h.pool)
+                    .await?;
+            assert_eq!(count, 1, "recovery must not mint twice");
+            return Ok(());
+        }
         // Every negative case keeps unrelated identity, content and custody valid.
         {
             let mut owner = deps.owner(&h, &authority);
@@ -270,5 +339,15 @@ fn scenario() -> TestResult {
         drop(authority);
         drop(seal);
         h.cleanup().await
+    })
+}
+
+#[test]
+fn receipt_all_viola_book_lost_ack_replays_committed_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("viola-book-receipt", || {
+        scenario_with_receipt(true)
     })
 }

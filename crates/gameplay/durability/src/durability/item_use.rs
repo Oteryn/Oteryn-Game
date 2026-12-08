@@ -453,7 +453,10 @@ impl DurabilityRoot {
     ) -> Result<bool> {
         request.validate()?;
         read_fenced_use(self, authority, None, fence, move |connection| {
-            Box::pin(async move { Ok(replay(connection, &fence, &request).await?.is_some()) })
+            Box::pin(async move {
+                Ok(tibiadrome::replay(connection, &fence, &request).await?.is_some()
+                    || replay(connection, &fence, &request).await?.is_some())
+            })
         })
         .await
     }

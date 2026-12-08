@@ -562,8 +562,10 @@ where
             }
         })
     };
-    // A new ordinal with an unreadable receipt stays available for retry.
-    if !woken && matches!(receipt, Some(Ok(ReceiptOutcome::ReceiptReadFailed(_)))) {
+    if !woken
+        && command.command_type != oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
+        && matches!(receipt, Some(Ok(ReceiptOutcome::ReceiptReadFailed(_))))
+    {
         return Err(ServeEnd::Disconnected);
     }
     if !begin_command(stream, authority, session, command, buffered_original).await? {

@@ -225,3 +225,62 @@ fn recovered_quest_use_retains_rejected_status() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn disconnected_use_negotiates_every_retained_disposition() -> TestResult {
+    use super::super::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES;
+    use oteryn_protocol_oteryn::world_object::decode_use_result;
+    for world_interaction in [false, true] {
+        let supported: &[u32] = if world_interaction {
+            &[4, 6, 11, 12, 14, 15, 18, 86]
+        } else {
+            &[4, 6, 12, 14, 15, 86]
+        };
+        let selected = SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, supported)
+            .ok_or("selected capabilities")?;
+        for disposition in [
+            UseDisposition::NotPossible,
+            UseDisposition::NoRoom,
+            UseDisposition::Committed,
+            UseDisposition::Rejected,
+        ] {
+            let mut f = Fixture::new()?;
+            f.state
+                .lock()
+                .map_err(|_| "state")?
+                .pending_delivery
+                .as_mut()
+                .ok_or("delivery")?
+                .selected = selected;
+            f.owner
+                .complete_item_use(f.command, disposition)
+                .ok_or("publish outcome")?;
+            drop(f.stream.take());
+            let mut state = f.state.lock().map_err(|_| "state")?;
+            state
+                .complete_native_if_disconnected()
+                .ok_or("complete disconnected")?;
+            let frame = state.retained.as_ref().ok_or("retained result")?;
+            let envelope = decode_wire_envelope(frame)?;
+            let result = decode_command_result(envelope.payload())?;
+            let expected = if !world_interaction && disposition.needs_world_interaction() {
+                UseDisposition::Rejected
+            } else {
+                disposition
+            };
+            assert_eq!(
+                decode_use_result(result.payload).map_err(|e| format!("{e:?}"))?,
+                expected
+            );
+            assert_eq!(
+                result.status,
+                if expected == UseDisposition::Rejected {
+                    CommandStatus::Rejected
+                } else {
+                    CommandStatus::Accepted
+                }
+            );
+        }
+    }
+    Ok(())
+}

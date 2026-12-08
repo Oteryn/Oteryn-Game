@@ -159,6 +159,10 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
                     super::character_authority::assert_recovery_fence(&mut tx, &record).await?;
+                    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:consume-transform:' || encode($1,'hex') || ':' || $2,0))")
+                        .bind(command.game_session_id().as_bytes().as_slice())
+                        .bind(command.command_id().get().to_string())
+                        .execute(&mut **tx).await?;
                     let previous: Option<(Vec<u8>, Vec<u8>, Value, String)> = sqlx::query_as(
                         "SELECT intent,uuid_send(character_id),effects,recipe FROM game_item_consume_transform_records WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric",
                     )

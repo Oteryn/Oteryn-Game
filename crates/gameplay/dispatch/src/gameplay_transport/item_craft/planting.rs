@@ -164,20 +164,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 request.intent.clone(),
             )),
         );
-        let result = self
-            .root
-            .consume_transform_detailed(
-                &permit,
-                self.character,
-                self.holder,
-                fence,
-                request,
-                native,
-                &weights,
-                false,
-            )
-            .await
-            .map_err(|_| ())?;
+        let result = self.transform_use_result(
+            command,
+            self.root
+                .consume_transform_detailed(
+                    &permit,
+                    self.character,
+                    self.holder,
+                    fence,
+                    request,
+                    native,
+                    &weights,
+                    false,
+                )
+                .await,
+        )?;
         if result.is_none() && owns_receipt {
             self.mark_use_receipt(command, None);
         }
@@ -279,19 +280,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )),
         );
         let receipt = self
-            .root
-            .consume_transform_on_ground(
-                permit,
-                self.character,
-                self.holder,
-                fence,
-                request.clone(),
-                native,
-                &NativeItemWeights(native).for_admission(self),
-                &context,
-            )
-            .await
-            .map_err(|_| ())?
+            .transform_use_result(
+                command,
+                self.root
+                    .consume_transform_on_ground(
+                        permit,
+                        self.character,
+                        self.holder,
+                        fence,
+                        request.clone(),
+                        native,
+                        &NativeItemWeights(native).for_admission(self),
+                        &context,
+                    )
+                    .await,
+            )?
             .ok_or(())?;
         if receipt.disposition == UseDisposition::Committed {
             self.states.loop_ground.invalidate();

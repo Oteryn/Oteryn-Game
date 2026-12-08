@@ -34,6 +34,11 @@ pub(super) enum Case {
     Rust,
     Terminal(TerminalOwner, bool),
     CursorReadTimeout,
+    TransformLock,
+    JamBusy,
+    InitialReadFailure,
+    Potion(bool),
+    PreRead(u8),
 }
 
 pub(super) fn select_capabilities(
@@ -227,8 +232,52 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
         .bind(id(42).as_slice()).bind(id(43).as_slice()).bind(generation.identity().server_artifact_digest().as_slice())
         .bind(generation.identity().client_artifact_digest().as_slice()).bind(frame.as_slice()).execute(&h.pool).await?;
+    if matches!(case, Case::JamBusy) {
+        let wire = vec![1, 2, 3];
+        let (stream, reference) = super::item_mutation_receipt::reserve(&owner, &admitted, &wire)?;
+        let command = crate::gameplay_transport::connection::UseCommand {
+            game_session_id: admitted.game_session_id,
+            command_id: reference.command_id().get(),
+            item_fence: admitted.item_fence,
+        };
+        let permit = owner
+            .optional_spell_lane_permit()
+            .await
+            .ok_or("jam permit")?;
+        let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())
+            .map_err(debug)?;
+        let result = owner.commit_agent_jam(&permit, command, id(71), wire).await;
+        assert!(matches!(result, Err(Some(_))), "checkout must be busy");
+        assert!(
+            !owner.states.command_ingress.awaiting_use_receipt(reference),
+            "a refused checkout cannot leave a transform owner pending"
+        );
+        drop((held, permit, stream));
+        return Ok(());
+    }
+    if matches!(case, Case::TransformLock) {
+        return transform_read_waits(h, &owner, admitted).await;
+    }
+    if matches!(case, Case::Potion(true)) {
+        let fence = admitted.item_fence.ok_or("potion fence")?;
+        let record = crate::durability::tibiadrome::Record {
+            active: true,
+            session: *admitted.game_session_id.as_bytes(),
+            generation: fence.scope_ownership_generation.get(),
+            ..Default::default()
+        };
+        sqlx::query("INSERT INTO game_character_tibiadrome(character_id,body) VALUES(encode($1,'hex')::uuid,$2)")
+            .bind(id(41).as_slice()).bind(serde_json::to_value(record)?).execute(&h.pool).await?;
+    }
     let key = match case {
-        Case::Food => "oteryn:item.tibia.i3578",
+        Case::Food | Case::TransformLock | Case::JamBusy | Case::InitialReadFailure => {
+            "oteryn:item.tibia.i3578"
+        }
+        Case::Potion(_) => "oteryn:item.tibia.i266",
+        Case::PreRead(0) => "oteryn:item.tibia.i3155",
+        Case::PreRead(1) => "oteryn:item.tibia.i3031",
+        Case::PreRead(2) => crate::durability::consume_transform::CRYSTAL_PACKAGE,
+        Case::PreRead(_) => "oteryn:item.tibia.i23734",
         Case::Condition => {
             oteryn_gameplay_progression::condition_potions::ConditionPotion::Transcendence.key()
         }
@@ -268,8 +317,90 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     let definition = index
         .definition_ref("Item", key, index.revision(key).ok_or("revision")?)
         .ok_or("definition")?;
+    if let Case::PreRead(route) = case {
+        let wire = encode_item_use_intent(&UseIntent {
+            target: UseTarget::ItemByDefinition(definition),
+            use_with: None,
+            use_with_map_item: None,
+            use_with_position: None,
+        })
+        .map_err(debug)?;
+        let (stream, reference) = super::item_mutation_receipt::reserve(&owner, &admitted, &wire)?;
+        let command = crate::gameplay_transport::connection::UseCommand {
+            game_session_id: admitted.game_session_id,
+            command_id: reference.command_id().get(),
+            item_fence: admitted.item_fence,
+        };
+        let (unavailable, restored) = match route {
+            0 => (
+                "ALTER TABLE game_durability_fresh_admission_receipts RENAME TO receipt_read_unavailable",
+                "ALTER TABLE receipt_read_unavailable RENAME TO game_durability_fresh_admission_receipts",
+            ),
+            1 => (
+                "ALTER TABLE game_item_instances RENAME TO receipt_read_unavailable",
+                "ALTER TABLE receipt_read_unavailable RENAME TO game_item_instances",
+            ),
+            _ => (
+                "ALTER TABLE game_item_consume_transform_records RENAME TO receipt_read_unavailable",
+                "ALTER TABLE receipt_read_unavailable RENAME TO game_item_consume_transform_records",
+            ),
+        };
+        sqlx::raw_sql(unavailable).execute(&h.pool).await?;
+        let action = async {
+            let intent = UseIntent {
+                target: UseTarget::ItemByDefinition(definition),
+                use_with: None,
+                use_with_map_item: None,
+                use_with_position: None,
+            };
+            match route {
+                0 => {
+                    owner
+                        .use_legacy_rune(deps.actor, command, intent, None, false, false)
+                        .await
+                }
+                1 => owner
+                    .use_coin(
+                        deps.actor,
+                        command,
+                        crate::gameplay_transport::item_view::ItemKey::Instance(id(71)),
+                        false,
+                    )
+                    .await
+                    .flatten(),
+                2 => Some(
+                    owner
+                        .use_item_definition(deps.actor, command, definition)
+                        .await,
+                ),
+                _ => owner
+                    .use_event_item_impl(deps.actor, command, intent, None, false)
+                    .await
+                    .map_err(|_| "pre-read entered write recovery")?,
+            }
+            .ok_or("pre-read must have a sequenced refusal")
+        };
+        let (result, state) =
+            command_write::with_command_write(command_write::ReceiptOutcome::NotIssued, action)
+                .await;
+        sqlx::raw_sql(restored).execute(&h.pool).await?;
+        assert_eq!(
+            result?.disposition,
+            oteryn_protocol_oteryn::world_object::UseDisposition::Rejected
+        );
+        assert!(
+            matches!(state, command_write::ReceiptOutcome::ReceiptReadFailed(_)),
+            "pre-write read provenance: {state:?}"
+        );
+        assert!(!owner.states.command_ingress.awaiting_use_receipt(reference));
+        drop(stream);
+        return Ok(());
+    }
     if matches!(case, Case::Rust) {
         return rust(h, &owner, admitted, definition, index).await;
+    }
+    if matches!(case, Case::InitialReadFailure) {
+        return initial_read_failure(h, &owner, admitted, definition).await;
     }
     if matches!(case, Case::CursorReadTimeout) {
         exchange(
@@ -285,6 +416,14 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         let quantity: i64 = sqlx::query_scalar("SELECT quantity::bigint FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(71).as_slice()).fetch_one(&h.pool).await?;
         assert_eq!(quantity, 2, "cursor timeout did not consume essence");
         return Ok(());
+    }
+    if matches!(case, Case::Potion(_)) {
+        crate::gameplay_transport::actor_spell::tests::wound(
+            &mut *owner.states.spell_states.lock().await,
+            deps.actor,
+            admitted.game_session_id,
+            1,
+        );
     }
     let (retained, output, payload) =
         exchange(h, &owner, admitted, definition, None, ExchangeMode::LostAck).await?;
@@ -332,7 +471,7 @@ async fn finish_recovery(
         use crate::gameplay_transport::item_use::ConsumableReceipt as C;
         assert!(matches!(
             (&receipt.receipt, case),
-            (C::ItemUse(..), Case::Food)
+            (C::ItemUse(..), Case::Food | Case::Potion(_))
                 | (C::ConditionPotion, Case::Condition)
                 | (C::RottenEssence(..), Case::Essence | Case::HouseEssence)
         ));
@@ -785,7 +924,7 @@ async fn exchange(
 }
 
 async fn writes(h: &Harness) -> TestResult<i64> {
-    Ok(sqlx::query_scalar("SELECT (SELECT count(*) FROM game_item_use_records) + (SELECT count(*) FROM game_item_consume_transform_records)")
+    Ok(sqlx::query_scalar("SELECT (SELECT count(*) FROM game_item_use_records) + (SELECT count(*) FROM game_item_consume_transform_records) + (SELECT count(*) FROM game_tibiadrome_supply_receipts)")
         .fetch_one(&h.pool).await?)
 }
 
@@ -953,7 +1092,44 @@ async fn effect_state(
         return Ok(String::new());
     }
     let quantity: i64 = sqlx::query_scalar("SELECT quantity::bigint FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(71).as_slice()).fetch_one(&h.pool).await?;
+    if matches!(case, Case::Potion(true)) {
+        assert_eq!(quantity, 2, "Tibiadrome preserves the source");
+        let runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
+        assert_eq!(
+            states
+                .get(
+                    &runtime,
+                    admitted.runtime_actor.ok_or("potion actor")?,
+                    admitted.game_session_id
+                )
+                .ok_or("potion state")?
+                .vitals()
+                .health,
+            1,
+            "no late restore"
+        );
+        return Ok("preserved potion".to_owned());
+    }
     assert_eq!(quantity, 1, "one source unit consumed");
+    if matches!(case, Case::Potion(false)) {
+        let runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
+        assert_eq!(
+            states
+                .get(
+                    &runtime,
+                    admitted.runtime_actor.ok_or("potion actor")?,
+                    admitted.game_session_id
+                )
+                .ok_or("potion state")?
+                .vitals()
+                .health,
+            1,
+            "no late restore"
+        );
+        return Ok("spent potion".to_owned());
+    }
     if matches!(case, Case::Essence | Case::HouseEssence) {
         let track =
             oteryn_gameplay_quests::quest::rotten_blood::essence("oteryn:item.tibia.i43501")
@@ -1005,10 +1181,6 @@ async fn effect_state(
         );
         Ok(start.to_string())
     } else {
-        let food = state
-            .conditions
-            .get(oteryn_gameplay_domain::domain::condition::ConflictKey::FoodRegeneration)
-            .ok_or("food regeneration installed")?;
         let native = owner
             .active_generation
             .and_then(|g| g.native_gameplay())
@@ -1018,19 +1190,81 @@ async fn effect_state(
             .ok_or("food policy")?
             .record();
         let crate::content::ReferenceItemField::Known(
-            crate::content::ReferenceItemConsumption::Food(effect),
+            crate::content::ReferenceItemConsumption::Food(_),
         ) = &record.semantics.consumption
         else {
             return Err("food consumption".into());
         };
-        let duration = u64::try_from(
-            food.remaining_duration_ms(food.started_at())
-                .ok_or("food duration")?,
-        )?;
         assert!(
-            duration > 0 && duration <= u64::from(effect.regeneration_seconds) * 1000,
-            "one food effect, without a second recovery extending it"
+            state
+                .conditions
+                .get(oteryn_gameplay_domain::domain::condition::ConflictKey::FoodRegeneration)
+                .is_none(),
+            "ITEM-USE-0: a burn first proven on resume grants no late regeneration"
         );
-        Ok(food.started_at().to_string())
+        Ok("no late food effect".to_owned())
     }
+}
+
+async fn transform_read_waits(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult {
+    let fence = admitted.item_fence.ok_or("lock fence")?;
+    let command = crate::foundation::CommandRef::new(
+        admitted.game_session_id,
+        crate::foundation::CommandId::new(1).map_err(debug)?,
+    );
+    let mut lock = h.pool.begin().await?;
+    let blocker: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *lock)
+        .await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:consume-transform:' || encode($1,'hex') || ':' || $2,0))")
+        .bind(command.game_session_id().as_bytes().as_slice()).bind("1").execute(&mut *lock).await?;
+    let read = owner
+        .root
+        .read_consume_transform_receipt(owner.character, fence, command, vec![1]);
+    tokio::pin!(read);
+    let blocked = async {
+        loop {
+            let waiting: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid)))",
+            )
+            .bind(blocker)
+            .fetch_one(&h.pool)
+            .await?;
+            if waiting {
+                return TestResult::Ok(());
+            }
+            tokio::task::yield_now().await;
+        }
+    };
+    tokio::select! {
+        result = &mut read => return Err(format!("receipt reader passed an in-flight writer: {result:?}").into()),
+        result = tokio::time::timeout(std::time::Duration::from_secs(10), blocked) => result??,
+    }
+    lock.rollback().await?;
+    assert!(read.await.map_err(debug)?.is_none());
+    Ok(())
+}
+
+pub(super) async fn initial_read_failure(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    definition: std::num::NonZeroU32,
+) -> TestResult {
+    sqlx::raw_sql("CREATE OR REPLACE FUNCTION game_item_route_receipt(p_session UUID,p_command NUMERIC,p_character UUID,p_world UUID,p_channel UUID,p_instance UUID,p_connection NUMERIC,p_lease NUMERIC,p_scope NUMERIC,p_fence BYTEA,p_command_type BIGINT,p_wire BYTEA) RETURNS TABLE(kind TEXT,payload BYTEA,effects JSONB,recipe TEXT) LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'receipt read unavailable' USING ERRCODE='57014'; END $$;").execute(&h.pool).await?;
+    exchange(
+        h,
+        owner,
+        admitted,
+        definition,
+        None,
+        ExchangeMode::Terminal(oteryn_protocol_oteryn::world_object::UseDisposition::Rejected),
+    )
+    .await?;
+    assert_eq!(writes(h).await?, 0, "receipt read failure issued no write");
+    Ok(())
 }

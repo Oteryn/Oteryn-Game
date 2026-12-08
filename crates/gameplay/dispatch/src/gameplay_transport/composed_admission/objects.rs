@@ -491,7 +491,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             authority: self.character,
             node: self.holder,
         };
-        let (disposition, _, notice) = use_chest(
+        self.mark_use_receipt(
+            command,
+            Some(crate::gameplay_transport::session_ingress::UseReceipt::RewardMint),
+        );
+        let (disposition, error, notice) = use_chest(
             &session,
             self.chest,
             self.achievements,
@@ -499,6 +503,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             request,
         )
         .await;
+        if let Some(crate::interaction_chest_use::ChestUseError::Mint(error)) = &error {
+            if !self.reward_use_unresolved(error) {
+                self.complete_consumable(command, disposition);
+            }
+        } else {
+            self.complete_consumable(command, disposition);
+        }
         // QUEST-STATE-0 §5.4: a chest that advances a quest left a PENDING obligation with its
         // claim; request it in this session. An outcome that is not proven is picked up by the
         // owner cadence after the backoff.

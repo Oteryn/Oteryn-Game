@@ -17,6 +17,7 @@ enum CaskCase {
     Capacity,
     Step,
     BusyAfterCommit,
+    CommitRollback,
 }
 
 #[test]
@@ -208,6 +209,10 @@ async fn scenario(admin: String, case: CaskCase, test: &str) -> TestResult {
         command_id,
         item_fence: Some(fence),
     };
+    if case == CaskCase::CommitRollback {
+        sqlx::raw_sql("CREATE FUNCTION receipt_rollback() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'definitive COMMIT rollback' USING ERRCODE='25P04'; END $$;
+CREATE CONSTRAINT TRIGGER receipt_rollback AFTER INSERT ON game_item_consume_transform_records DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION receipt_rollback();").execute(&harness.pool).await?;
+    }
     let first = owner
         .use_craft(
             deps.actor,
@@ -218,6 +223,12 @@ async fn scenario(admin: String, case: CaskCase, test: &str) -> TestResult {
         )
         .await
         .ok_or("map cask USE-WITH outcome")?;
+    if case == CaskCase::CommitRollback {
+        assert_eq!(first.disposition, UseDisposition::Rejected);
+        let effects: (i64, i64) = sqlx::query_as("SELECT (SELECT count(*) FROM game_item_consume_transform_records), (SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid)").bind(id(71).as_slice()).fetch_one(&harness.pool).await?;
+        assert_eq!(effects, (0, 2), "COMMIT rollback keeps the source and writes no receipt");
+        return Ok(());
+    }
     if case == CaskCase::Capacity {
         assert_eq!(first.disposition, UseDisposition::NotPossible);
         let effects: (i64, i64, i64, i64) = sqlx::query_as(
@@ -449,4 +460,10 @@ async fn scenario(admin: String, case: CaskCase, test: &str) -> TestResult {
         "depletion clears the authored collision"
     );
     Ok(())
+}
+
+#[test]
+fn receipt_all_dispenser_commit_25p04_is_definitive_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() { return Ok(()); }
+    run_case(CaskCase::CommitRollback, "receipt_all_dispenser_commit_25p04_is_definitive_postgres")
 }

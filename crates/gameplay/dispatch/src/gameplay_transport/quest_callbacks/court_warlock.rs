@@ -465,6 +465,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return UseDisposition::Exhausted;
             }
+            Err(DurabilityError::CommitTransactionTimeout | DurabilityError::CommitRejected) => {
+                self.clear_source_boss(admission.id);
+                return UseDisposition::Rejected;
+            }
             Err(error) => {
                 super::super::operator_event(&format!(
                     "source_boss_admission_deferred reason={error:?}"
@@ -730,6 +734,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
             Ok(false) => {
+                self.clear_source_boss(id);
+                UseDisposition::Rejected
+            }
+            Err(DurabilityError::CommitTransactionTimeout | DurabilityError::CommitRejected) => {
                 self.clear_source_boss(id);
                 UseDisposition::Rejected
             }

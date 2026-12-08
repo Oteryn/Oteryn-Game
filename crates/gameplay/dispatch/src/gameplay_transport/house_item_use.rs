@@ -402,11 +402,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let result = match writer_result {
             Ok(result) => result,
-            Err(
-                crate::durability::DurabilityError::CommitOutcomeUnknown
-                | crate::durability::DurabilityError::CommitTransactionTimeout,
-            ) => {
+            Err(crate::durability::DurabilityError::CommitOutcomeUnknown) => {
                 return Err(issued_unknown);
+            }
+            Err(
+                crate::durability::DurabilityError::CommitTransactionTimeout
+                | crate::durability::DurabilityError::CommitRejected,
+            ) => {
+                self.complete_consumable(command, UseDisposition::Rejected);
+                return Ok(refuse(UseDisposition::Rejected));
             }
             Err(_) => return Err(read_failed),
         };

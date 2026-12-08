@@ -139,20 +139,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     request.intent.clone(),
                 )),
             );
-            let Some(receipt) = self
-                .root
-                .consume_dispenser_in_house(
-                    &permit,
-                    self.character,
-                    self.holder,
-                    &context,
-                    request,
-                    native,
-                    &weights,
-                    false,
-                )
-                .await
-                .map_err(|_| ())?
+            let Some(receipt) = self.transform_use_result(
+                command,
+                self.root
+                    .consume_dispenser_in_house(
+                        &permit,
+                        self.character,
+                        self.holder,
+                        &context,
+                        request,
+                        native,
+                        &weights,
+                        false,
+                    )
+                    .await,
+            )?
             else {
                 if owns_receipt {
                     self.mark_use_receipt(command, None);
@@ -287,6 +288,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Err(MapItemMintError::Refused(_)) => {
                     return Ok(outcome(UseDisposition::StaleState));
                 }
+                Err(MapItemMintError::Unavailable(
+                    crate::durability::DurabilityError::CommitTransactionTimeout
+                    | crate::durability::DurabilityError::CommitRejected,
+                )) => {
+                    self.complete_consumable(command, UseDisposition::Rejected);
+                    return Ok(outcome(UseDisposition::Rejected));
+                }
                 Err(MapItemMintError::Unavailable(_) | MapItemMintError::CapacityExceeded) => {
                     return Err(());
                 }
@@ -402,8 +410,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if receipt.as_ref().is_ok_and(Option::is_none) && owns_receipt {
             self.mark_use_receipt(command, None);
         }
-        self.finish_dispenser(command.game_session_id, receipt.map_err(|_| ())?)
-            .await
+        self.finish_dispenser(
+            command.game_session_id,
+            self.transform_use_result(command, receipt)?,
+        )
+        .await
     }
 
     async fn finish_dispenser(

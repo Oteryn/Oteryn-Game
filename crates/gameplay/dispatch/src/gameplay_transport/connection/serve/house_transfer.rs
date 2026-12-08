@@ -543,7 +543,10 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             } else {
                 None
             };
-            if park.is_none() && matches!(replayed, Some(Ok(ReceiptOutcome::ReceiptReadFailed(_)))) {
+            if park.is_none()
+                && command.command_type != oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
+                && matches!(replayed, Some(Ok(ReceiptOutcome::ReceiptReadFailed(_))))
+            {
                 return Err(ServeEnd::Disconnected);
             }
             let refreshed = new_command && command_selected && replayed.is_none()
