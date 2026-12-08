@@ -322,7 +322,8 @@ mod tests {
     };
     pub(super) type Result = std::result::Result<(), Box<dyn std::error::Error>>;
 
-    pub(super) fn app() -> std::result::Result<(App, crate::play::Outbox), Box<dyn std::error::Error>> {
+    pub(super) fn app()
+    -> std::result::Result<(App, crate::play::Outbox), Box<dyn std::error::Error>> {
         let (app, outbox, _) = app_with_commands()?;
         Ok((app, outbox))
     }
