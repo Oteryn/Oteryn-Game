@@ -282,6 +282,15 @@ fn refusal_feedback(reason: wire::SetRefusal) -> &'static str {
     }
 }
 
+#[cfg(all(test, bevy_shell))]
+impl crate::play::Outbox {
+    pub(crate) fn bevy_enable_full_podium(&self) {
+        let mut mailbox = crate::play::mailbox::lock(&self.0);
+        mailbox.properties.house_podium.full = true;
+        mailbox.properties.house_podium.flagged = true;
+    }
+}
+
 #[cfg(test)]
 mod regression_tests {
     use super::*;
@@ -370,13 +379,4 @@ mod regression_tests {
         Ok(())
     }
 
-}
-
-#[cfg(all(test, bevy_shell))]
-impl crate::play::Outbox {
-    pub(crate) fn bevy_enable_full_podium(&self) {
-        let mut mailbox = crate::play::mailbox::lock(&self.0);
-        mailbox.properties.house_podium.full = true;
-        mailbox.properties.house_podium.flagged = true;
-    }
 }
