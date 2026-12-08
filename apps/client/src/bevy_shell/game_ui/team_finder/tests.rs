@@ -179,6 +179,7 @@ fn team_search_filter_application_cancel_and_paging() -> Result {
         encode_result(&page(MemberStatus::None)).map_err(|error| format!("{error:?}"))?,
     );
     app.update();
+    assert!(shown(&mut app, "Boss #1; No application"));
     let filter = TeamFilter {
         name: "second".into(),
         level: Some(25),
@@ -253,7 +254,14 @@ fn team_search_filter_application_cancel_and_paging() -> Result {
         decode_query(&command(&mut rx)?.payload).map_err(|error| format!("{error:?}"))?,
         TeamFinderQuery::Browse { after: Some(9) }
     );
+    outbox.bevy_team_response(&ServerMechanicResponse {
+        command_id: 1,
+        status: oteryn_session::CommandStatus::Rejected,
+        server_sequence: 1,
+        payload: vec![],
+    });
     app.update();
+    assert!(shown(&mut app, "The server refused to show team listings"));
     click(&mut app, Kind::Close)?;
     app.update();
     assert!(app.world().resource::<State>().root.is_none());
@@ -337,7 +345,7 @@ fn manage_team_decides_applicants_and_publishes_and_removes_the_listing() -> Res
     );
     app.update();
     assert!(shown(&mut app, "Social — Manage Team"));
-    assert!(shown(&mut app, "Ally — level 50"));
+    assert!(shown(&mut app, "Ally — level 50; Application pending"));
     click(&mut app, Kind::Decide(3))?;
     let sent = command(&mut rx)?;
     assert_eq!((sent.capability, sent.command_type), (232, 446));

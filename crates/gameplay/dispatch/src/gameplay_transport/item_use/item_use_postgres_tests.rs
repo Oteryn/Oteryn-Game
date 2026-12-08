@@ -119,7 +119,7 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
         intent: oteryn_protocol_oteryn::world_object::UseIntent,
         source: Option<ItemKey>,
         target: Option<ItemKey>,
-    ) -> Option<UseOutcome> {
+    ) -> Result<Option<UseOutcome>, ()> {
         self.0
             .use_consume_transform(actor, command, intent, source, target)
             .await

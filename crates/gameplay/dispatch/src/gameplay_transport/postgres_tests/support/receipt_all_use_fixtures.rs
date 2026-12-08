@@ -305,19 +305,26 @@ async fn finish_recovery(
         .ok_or("outstanding USE owner")?;
     assert_eq!(reference.command_id().get(), ordinal);
     assert_eq!(wire, payload);
-    let UseReceipt::Consumable(receipt) = receipt else {
-        return Err("wrong USE recovery owner".into());
-    };
-    assert_eq!(Some(receipt.fence), admitted.item_fence);
     assert!(ingress.pending_reconciliation(reference));
-    use crate::gameplay_transport::item_use::ConsumableReceipt as C;
-    assert!(matches!(
-        (&receipt.receipt, case),
-        (C::ItemUse(..), Case::Food)
-            | (C::ConditionPotion, Case::Condition)
-            | (C::RottenEssence(..), Case::Essence | Case::HouseEssence)
-            | (C::Transform(_), Case::Rust)
-    ));
+    if matches!(case, Case::Rust) {
+        let UseReceipt::ConsumeTransform(intent) = receipt else {
+            return Err("wrong transform USE recovery owner".into());
+        };
+        assert_eq!(intent, payload, "canonical owner retains the exact intent");
+        assert_eq!(retained.item_fence, admitted.item_fence);
+    } else {
+        let UseReceipt::Consumable(receipt) = receipt else {
+            return Err("wrong USE recovery owner".into());
+        };
+        assert_eq!(Some(receipt.fence), admitted.item_fence);
+        use crate::gameplay_transport::item_use::ConsumableReceipt as C;
+        assert!(matches!(
+            (&receipt.receipt, case),
+            (C::ItemUse(..), Case::Food)
+                | (C::ConditionPotion, Case::Condition)
+                | (C::RottenEssence(..), Case::Essence | Case::HouseEssence)
+        ));
+    }
     let before = writes(h).await?;
     assert_eq!(
         before,

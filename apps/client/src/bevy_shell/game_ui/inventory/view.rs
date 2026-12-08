@@ -17,6 +17,7 @@ struct Snapshot {
     sort_available: bool,
     windows: std::collections::BTreeMap<u8, presentation::Window>,
     browse: bool,
+    browse_feedback: Option<String>,
     /// The soul points of the status widget's vitals and the inventory widget state.
     soul: Option<u32>,
     widget: super::super::hud::EquipmentWidget,
@@ -97,12 +98,14 @@ pub(super) fn project(
     play.link.container_refresh_pages();
     let containers = play.link.container_panel();
     presentation::retain(&mut ui, &owner, containers.views.as_ref());
+    let browse = play.link.browse_field_panel();
     let snapshot = Snapshot {
         generation: owner.generation(),
         inventory: play.link.inventory_panel(),
         containers,
         windows: ui.windows.clone(),
-        browse: play.link.browse_field_panel().selected,
+        browse: browse.selected,
+        browse_feedback: browse.feedback,
         soul: play.link.actor_vitals().map(|vitals| vitals.soul),
         widget: widget.as_deref().copied().unwrap_or_default(),
         write: play.link.mail_panel().selected,
@@ -149,6 +152,7 @@ pub(super) fn project(
             && old.sort_available == snapshot.sort_available
             && old.windows == snapshot.windows
             && old.browse == snapshot.browse
+            && old.browse_feedback == snapshot.browse_feedback
             && old.soul == snapshot.soul
             && old.widget == snapshot.widget
             && old.write == snapshot.write
@@ -227,6 +231,9 @@ pub(super) fn project(
     }
     slots::corpse(&mut commands, &skins, regions.containers, &snapshot);
     if let Some(message) = snapshot.containers.feedback.or(snapshot.movement.feedback) {
+        label(&mut commands, &skins, equipment, message);
+    }
+    if let Some(message) = &snapshot.browse_feedback {
         label(&mut commands, &skins, equipment, message);
     }
     if let Some(message) = &snapshot.world_feedback {

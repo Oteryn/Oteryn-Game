@@ -23,6 +23,7 @@ pub struct Panel {
     pub skull_timer: Option<SkullTimer>,
     pub status_received_at: Option<std::time::Instant>,
     pub black_limits_milli: Option<[u64; 3]>,
+    pub icon_query_error: Option<&'static str>,
     pub icons: Vec<oteryn_client_runtime::party_skull::PartyIcon>,
 }
 impl Panel {

@@ -1,0 +1,290 @@
+//! The quantity slider and step buttons edit the same amount field used by Buy and Sell.
+use super::*;
+use bevy::{
+    input_focus::tab_navigation::TabIndex,
+    ui::InteractionDisabled,
+    ui_widgets::{Slider, SliderRange, SliderThumb, SliderValue, ValueChange},
+};
+
+#[derive(Clone, Copy)]
+pub(super) struct Widgets {
+    slider: Entity,
+    thumb: Entity,
+    steps: [Entity; 2],
+}
+
+#[derive(Component)]
+struct Step(bool);
+
+pub(super) fn build(commands: &mut Commands, skin: &Skins, parent: Entity) -> Widgets {
+    let row = commands
+        .spawn(Node {
+            width: percent(100.),
+            flex_shrink: 0.,
+            align_items: AlignItems::Center,
+            column_gap: px(2.),
+            ..default()
+        })
+        .id();
+    let steps = [false, true].map(|up| {
+        let button = commands
+            .spawn((
+                source::button(skin.buttons.clone(), 20.),
+                Step(up),
+                Name::new(if up {
+                    "npc-shop.quantity-increase"
+                } else {
+                    "npc-shop.quantity-decrease"
+                }),
+                InteractionDisabled,
+            ))
+            .observe(step)
+            .id();
+        commands
+            .entity(button)
+            .entry::<bevy::a11y::AccessibilityNode>()
+            .and_modify(move |mut node| {
+                node.set_label(if up {
+                    "Increase amount"
+                } else {
+                    "Decrease amount"
+                });
+            });
+        let caption = commands
+            .spawn(source::button_caption(
+                if up { "+" } else { "−" },
+                skin.font.clone(),
+            ))
+            .id();
+        commands.entity(button).add_child(caption);
+        button
+    });
+    let slider = commands
+        .spawn((
+            Slider::default(),
+            SliderRange::new(1., 1.),
+            SliderValue(1.),
+            Name::new("npc-shop.quantity-slider"),
+            InteractionDisabled,
+            TabIndex(0),
+            source::frame(skin.inset.clone(), [1.; 4]),
+            Node {
+                flex_grow: 1.,
+                height: px(16.),
+                ..default()
+            },
+        ))
+        .observe(slide)
+        .id();
+    commands
+        .entity(slider)
+        .entry::<bevy::a11y::AccessibilityNode>()
+        .and_modify(|mut node| {
+            node.set_label("Trade amount");
+        });
+    let travel = commands
+        .spawn((
+            Pickable::IGNORE,
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(0.),
+                right: px(8.),
+                height: percent(100.),
+                ..default()
+            },
+        ))
+        .id();
+    let thumb = commands
+        .spawn((
+            SliderThumb,
+            source::frame(skin.buttons.up.clone(), [1.; 4]),
+            Node {
+                position_type: PositionType::Absolute,
+                width: px(8.),
+                height: percent(100.),
+                ..default()
+            },
+        ))
+        .id();
+    commands.entity(travel).add_child(thumb);
+    commands.entity(slider).add_child(travel);
+    commands
+        .entity(row)
+        .add_children(&[steps[0], slider, steps[1]]);
+    commands.entity(parent).add_child(row);
+    Widgets {
+        slider,
+        thumb,
+        steps,
+    }
+}
+
+pub(super) fn limit(
+    owner: &HostOwner,
+    state: &State,
+    panel: &oteryn_client_ui::npc_shop::NpcShopPanel,
+) -> Option<u32> {
+    if state.generation != Some(owner.generation())
+        || owner.modal_active()
+        || state.pending.is_some()
+        || !panel.live.selected
+        || panel.pending
+        || panel.live.pending
+    {
+        return None;
+    }
+    let limit = panel.live.maximum_amount(state.selection?);
+    (limit > 0).then_some(limit)
+}
+
+#[derive(bevy::ecs::system::SystemParam)]
+pub(super) struct Projection<'w, 's> {
+    sliders: Query<'w, 's, (&'static SliderRange, &'static SliderValue)>,
+    nodes: Query<'w, 's, &'static mut Node>,
+    disabled: Query<'w, 's, Has<InteractionDisabled>>,
+}
+
+impl Projection<'_, '_> {
+    pub(super) fn update(
+        &mut self,
+        commands: &mut Commands,
+        widgets: Widgets,
+        max: Option<u32>,
+        amount: Option<u32>,
+    ) {
+        let Ok((old_range, value)) = self.sliders.get(widgets.slider) else {
+            return;
+        };
+        let amount = amount.unwrap_or(1) as f32;
+        let end = max.map_or_else(|| old_range.end().max(amount), |max| max as f32);
+        let range = SliderRange::new(1., end);
+        if *old_range != range {
+            commands.entity(widgets.slider).insert(range);
+        }
+        let amount = range.clamp(amount);
+        if value.0 != amount {
+            commands.entity(widgets.slider).insert(SliderValue(amount));
+        }
+        if let Ok(mut thumb) = self.nodes.get_mut(widgets.thumb) {
+            let position = percent(100. * range.thumb_position(amount));
+            if thumb.left != position {
+                thumb.left = position;
+            }
+        }
+        for entity in [widgets.slider, widgets.steps[0], widgets.steps[1]] {
+            let disable = max.is_none_or(|max| max <= 1);
+            if self
+                .disabled
+                .get(entity)
+                .is_ok_and(|disabled| disabled != disable)
+            {
+                if disable {
+                    commands.entity(entity).insert(InteractionDisabled);
+                } else {
+                    commands.entity(entity).remove::<InteractionDisabled>();
+                }
+            }
+        }
+    }
+}
+
+fn slide(
+    event: On<ValueChange<f32>>,
+    mut commands: Commands,
+    owner: NonSend<HostOwner>,
+    mut state: ResMut<State>,
+    guard: ModalGuard,
+    mut editors: submission::Editors,
+) {
+    if !event.value.is_finite()
+        || !guard.allows(event.source)
+        || !state
+            .widgets
+            .is_some_and(|widgets| widgets.amount.slider == event.source)
+    {
+        return;
+    }
+    update(&owner, &mut state, &mut editors, &mut commands, |_, max| {
+        event.value.round().clamp(1., max as f32) as u32
+    });
+}
+
+fn step(
+    event: On<Activate>,
+    (mut commands, mut editors): (Commands, submission::Editors),
+    owner: NonSend<HostOwner>,
+    mut state: ResMut<State>,
+    guard: ModalGuard,
+    steps: Query<&Step, Without<InteractionDisabled>>,
+    keys: Option<Res<ButtonInput<KeyCode>>>,
+) {
+    let Ok(Step(up)) = steps.get(event.entity) else {
+        return;
+    };
+    if !guard.allows(event.entity)
+        || !state
+            .widgets
+            .is_some_and(|widgets| widgets.amount.steps.contains(&event.entity))
+    {
+        return;
+    }
+    let pressed = |pair| keys.as_ref().is_some_and(|keys| keys.any_pressed(pair));
+    let increment = if pressed([KeyCode::ControlLeft, KeyCode::ControlRight]) {
+        100
+    } else if pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]) {
+        10
+    } else {
+        1
+    };
+    update(
+        &owner,
+        &mut state,
+        &mut editors,
+        &mut commands,
+        |amount, max| {
+            if *up {
+                amount.saturating_add(increment).min(max)
+            } else {
+                amount.saturating_sub(increment).max(1)
+            }
+        },
+    );
+}
+
+fn update(
+    owner: &HostOwner,
+    state: &mut State,
+    editors: &mut submission::Editors,
+    commands: &mut Commands,
+    quantity: impl FnOnce(u32, u32) -> u32,
+) {
+    let Some(play) = owner
+        .play
+        .as_ref()
+        .filter(|play| play.link.npc_shop_is_open())
+    else {
+        return;
+    };
+    let Some(max) = limit(owner, state, &play.link.npc_shop_panel()) else {
+        return;
+    };
+    if let Some((_, _, mut editor)) = editors
+        .iter_mut()
+        .find(|(_, field, _)| **field == Field::Amount)
+    {
+        let amount = oteryn_client_ui::npc_shop::parse_amount(&editor.value().to_string())
+            .unwrap_or(1)
+            .clamp(1, max);
+        editor.pending_edits.clear();
+        editor.pending_paste = None;
+        let amount = quantity(amount, max);
+        editor.editor_mut().set_text(&amount.to_string());
+        // Bevy uses SliderValue as the starting point for the next focused key event.
+        if let Some(widgets) = state.widgets {
+            commands
+                .entity(widgets.amount.slider)
+                .insert(SliderValue(amount as f32));
+        }
+        state.feedback.clear();
+    }
+}

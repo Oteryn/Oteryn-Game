@@ -20,6 +20,15 @@ const SPOT: ActorPosition = ActorPosition {
 };
 
 pub(crate) async fn admit_peer(stream: &mut DuplexStream, caps: &[u32]) -> Result<(), Error> {
+    admit_item_peer(stream, caps, &carried(), None).await
+}
+
+pub(crate) async fn admit_item_peer(
+    stream: &mut DuplexStream,
+    caps: &[u32],
+    items: &wire::item_view::CharacterInventory,
+    map: Option<&[u8]>,
+) -> Result<(), Error> {
     assert_eq!(
         wire::decode_wire_envelope(&oteryn_session::read_frame(stream).await?)?.message_type(),
         wire::MessageType::ClientBootstrap
@@ -59,43 +68,73 @@ pub(crate) async fn admit_peer(stream: &mut DuplexStream, caps: &[u32]) -> Resul
         },
     )
     .map_err(|error| format!("{error:?}"))?;
-    let inventory = wire::item_view::encode_character_inventory(&carried())
-        .map_err(|error| format!("{error:?}"))?;
+    let inventory = wire::item_view::encode_character_inventory_with_appearances(
+        items,
+        false,
+        caps.contains(&499),
+    )
+    .map_err(|error| format!("{error:?}"))?;
     let container = wire::item_view::encode_open_container(&Default::default())
         .map_err(|error| format!("{error:?}"))?;
     let overlay = world_object::encode_world_object_overlay_snapshot(&[])
         .map_err(|error| format!("{error:?}"))?;
-    for frame in wire::encode_single_chunk_snapshot(
-        1,
-        1,
-        40,
-        &[
-            DomainSnapshot {
-                domain_id: 1,
-                revision: 1,
-                snapshot_type: 2,
-                payload: &spatial,
+    let mut domains = vec![
+        DomainSnapshot {
+            domain_id: 1,
+            revision: 1,
+            snapshot_type: 2,
+            payload: &spatial,
+        },
+        DomainSnapshot {
+            domain_id: 9,
+            revision: 0,
+            snapshot_type: 1,
+            payload: &inventory,
+        },
+        DomainSnapshot {
+            domain_id: 11,
+            revision: 0,
+            snapshot_type: 1,
+            payload: &container,
+        },
+    ];
+    use wire::world_map as world;
+    let default_map;
+    let map = if map.is_none() && caps.contains(&world::CAPABILITY_WORLD_MAP_VIEW_V1) {
+        default_map = world::encode_world_map_snapshot(&world::WorldMapViewSnapshot {
+            header: world::MapViewHeader {
+                content_generation: [1; 32],
+                bundle_digest: [2; 32],
+                reset_epoch: 0,
+                origin: SPOT,
+                first_visible_floor: SPOT.floor,
             },
+            tiles: Vec::new(),
+        })
+        .map_err(|error| format!("{error:?}"))?;
+        Some(default_map.as_slice())
+    } else {
+        map
+    };
+    if let Some(payload) = map {
+        domains.push(DomainSnapshot {
+            domain_id: world::STATE_DOMAIN_WORLD_MAP_VIEW,
+            revision: 1,
+            snapshot_type: world::SNAPSHOT_TYPE_WORLD_MAP_VIEW_SNAPSHOT_V1,
+            payload,
+        });
+    } else {
+        domains.insert(
+            1,
             DomainSnapshot {
                 domain_id: 2,
                 revision: 0,
                 snapshot_type: 1,
                 payload: &overlay,
             },
-            DomainSnapshot {
-                domain_id: 9,
-                revision: 0,
-                snapshot_type: 1,
-                payload: &inventory,
-            },
-            DomainSnapshot {
-                domain_id: 11,
-                revision: 0,
-                snapshot_type: 1,
-                payload: &container,
-            },
-        ],
-    )? {
+        );
+    }
+    for frame in wire::encode_single_chunk_snapshot(1, 1, 40, &domains)? {
         oteryn_session::write_frame(stream, &frame).await?;
     }
     Ok(())

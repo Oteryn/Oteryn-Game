@@ -117,18 +117,24 @@ fn exercise() -> TestResult {
             assert_eq!(outcome, EquipmentMoveResult::Unknown);
             assert!(stream.requires_receipt(command_id));
             drop(stream);
-            let (next, payload) = recover(&owner, admitted, reference).await?;
+            let (recovered, checkpointed) = tokio::time::timeout(
+                std::time::Duration::from_secs(10),
+                async {
+                    tokio::join!(
+                        recover(&owner, admitted, reference),
+                        owner.checkpoint_timed_equipment(deps.actor, session, false)
+                    )
+                },
+            )
+            .await
+            .map_err(|_| "receipt settlement/checkpoint interleaving timed out")?;
+            let (next, payload) = recovered?;
             admitted = next;
             assert_eq!(
                 item_view::decode_item_move_result(&payload).map_err(debug)?,
                 item_view::ItemMoveOutcome::Moved
             );
-            let _permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
-            assert!(
-                owner
-                    .checkpoint_timed_equipment(deps.actor, session, false)
-                    .await
-            );
+            assert!(checkpointed, "the concurrent timed checkpoint must settle");
             let runtime = owner.runtime.lock().await;
             let states = owner.states.spell_states.lock().await;
             let state = states

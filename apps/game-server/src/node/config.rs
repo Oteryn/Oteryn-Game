@@ -453,6 +453,8 @@ pub struct OpsConfig {
     pub operator: OperatorConfig,
     pub database: DatabaseConfig,
     pub character: CharacterFenceConfig,
+    /// Required for offline commands. Must match the database deployment.
+    pub offline_deployment: Option<String>,
     /// `projection resync`: absent, the command refuses.
     pub projection: Option<ProjectionOpsConfig>,
     /// `public-projection resync`: absent, the command refuses.

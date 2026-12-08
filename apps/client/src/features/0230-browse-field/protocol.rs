@@ -1,4 +1,5 @@
 use crate::play::{Outbox, mailbox::lock};
+use oteryn_client_ui::browse_field::{BrowseFieldPanel, FeedbackTarget};
 impl Outbox {
     pub(in crate::play) fn browse_field_initialize(&self, selected: bool) {
         lock(&self.0).browse_field.selected = selected;
@@ -21,7 +22,10 @@ impl Outbox {
             appearances,
         ) {
             Ok(views) => replace_views(&mut m.browse_field, views),
-            Err(_) => m.browse_field.feedback = Some(tr!("Invalid container view").into()),
+            Err(_) => {
+                m.browse_field.feedback = Some(tr!("Invalid container view").into());
+                m.browse_field.feedback_target = None;
+            }
         }
     }
     pub(in crate::play) fn browse_field_inventory(
@@ -41,11 +45,25 @@ impl Outbox {
 }
 
 pub(in crate::play) fn replace_views(
-    panel: &mut oteryn_client_ui::browse_field::BrowseFieldPanel,
+    panel: &mut BrowseFieldPanel,
     views: oteryn_session::container_tree::ContainerViews,
 ) {
     if !views.views.iter().any(|view| view.view_id == panel.view_id) {
         panel.view_id = views.views.first().map_or(0, |view| view.view_id);
+    }
+    // The Open result has no view id. Bind it when the server projects the new window.
+    if let Some(FeedbackTarget::Opening(position)) = panel.feedback_target
+        && let Some(opened) = views.views.iter().find(|view| {
+            view.browse.is_some_and(|page| page.position == position)
+                && !panel.views.views.iter().any(|previous| {
+                    previous.view_id == view.view_id
+                        && previous
+                            .browse
+                            .is_some_and(|page| page.position == position)
+                })
+        })
+    {
+        panel.feedback_target = Some(FeedbackTarget::View(opened.view_id));
     }
     panel.views = views;
 }

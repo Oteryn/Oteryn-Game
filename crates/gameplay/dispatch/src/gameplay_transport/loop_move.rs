@@ -2444,7 +2444,11 @@ async fn relocate_source_item_attempt(
                 slot: None,
             },
             permit,
-            Some((origin, control_lost)),
+            Some((
+                origin,
+                control_lost,
+                super::session_ingress::MapPickupReply::ItemUse,
+            )),
         )
         .await;
     }

@@ -9,7 +9,21 @@ use tokio::sync::mpsc::UnboundedSender;
 
 impl PlayLink {
     pub fn prey_set_open(&self, open: bool) {
-        lock(&self.mailbox).prey.open = open;
+        let mut mailbox = lock(&self.mailbox);
+        mailbox.prey.open = open;
+        if !open {
+            mailbox.prey.confirmation = None;
+        }
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn prey_confirm_offer(&self, row: usize) {
+        lock(&self.mailbox).prey.confirm_offer(row);
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn prey_cancel_offer(&self) -> bool {
+        lock(&self.mailbox).prey.confirmation.take().is_some()
     }
 
     pub fn prey_select(&self, slot: u8, index: u8) {

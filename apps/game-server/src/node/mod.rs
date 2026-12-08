@@ -11,15 +11,19 @@ pub mod descriptor_facts;
 mod log_file;
 mod metrics_exporter;
 mod metrics_http;
+pub mod offline_admin;
 mod quest_log_content;
 mod runtime_status;
 mod scheduler_diagnostics;
 pub mod serve;
 pub(crate) mod world_admission;
 
+#[cfg(test)]
+pub(crate) use admin_socket::conformance_socket;
 pub use admin_socket::gpo_3::execute_character_session_disconnect;
 pub use admin_socket::staff_rename::StaffRenameRoute;
 pub use admin_socket::{RescuePlacementMap, execute_character_rescue};
+
 pub use oteryn_gameplay_node_files::{operator_files, secure_file};
 
 use crate::durability::{DurabilityError, DurabilityRoot, DurabilityRootConfig};

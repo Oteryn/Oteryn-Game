@@ -5,7 +5,9 @@ use crate::durability::task_board::{TaskBoardCommit, TaskBoardItem, TaskBoardRef
 use oteryn_gameplay_quests::quest::task_board::{self, full as rules};
 use oteryn_protocol_oteryn::task_board::{self as wire, full as full_wire};
 
-pub(super) fn legacy(commit: &TaskBoardCommit) -> Option<wire::TaskBoardReply> {
+pub(in crate::gameplay_transport) fn legacy(
+    commit: &TaskBoardCommit,
+) -> Option<wire::TaskBoardReply> {
     let balances = &commit.view.balances;
     // Legacy replies retain the balance and upgrade view of the retired board.
     // Generated hunts are available through the full reply.
@@ -69,7 +71,7 @@ fn offer(task: &rules::BountyTask, extended: bool) -> full_wire::BountyOffer {
     }
 }
 
-pub(super) fn full(
+pub(in crate::gameplay_transport) fn full(
     commit: &TaskBoardCommit,
     include_results: bool,
     canonical_items: Option<&BTreeMap<u16, TaskBoardItem>>,
@@ -255,7 +257,7 @@ pub(super) fn full(
     })
 }
 
-pub(super) fn markers(
+pub(in crate::gameplay_transport) fn markers(
     commit: &TaskBoardCommit,
     generation: Option<([u8; 32], &[crate::domain::bestiary::BestiaryRace])>,
     has_native_definition: impl Fn(&str, &str) -> bool,

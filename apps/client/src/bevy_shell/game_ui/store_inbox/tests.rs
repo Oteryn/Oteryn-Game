@@ -348,6 +348,34 @@ fn store_inbox_next_claim_page_selects_the_item_after_twenty_deliveries() -> Tes
 
 #[test]
 fn store_inbox_closed_during_claim_still_announces_receipt() -> TestResult {
+    for (code, text) in [
+        (
+            Some(wire::StoreClaimCode::Committed),
+            "Item claimed from the Store Inbox.",
+        ),
+        (
+            Some(wire::StoreClaimCode::Revoked),
+            "This delivery was revoked and removed from the Store Inbox.",
+        ),
+        (
+            Some(wire::StoreClaimCode::NotClaimable),
+            "This delivery is no longer claimable. Refresh the Store Inbox for its current status.",
+        ),
+        (
+            Some(wire::StoreClaimCode::Rejected),
+            "The server refused the claim. Refresh the Store Inbox before trying again.",
+        ),
+        (
+            None,
+            "The server refused the claim. Refresh the Store Inbox before trying again.",
+        ),
+    ] {
+        check_closed_inbox_claim(code, text)?;
+    }
+    Ok(())
+}
+
+fn check_closed_inbox_claim(code: Option<wire::StoreClaimCode>, text: &str) -> TestResult {
     use crate::bevy_shell::{game_ui, text_messages, ui};
 
     let (mut app, mut rx, outbox) = fixture_with(false, |app| {
@@ -386,20 +414,30 @@ fn store_inbox_closed_during_claim_still_announces_receipt() -> TestResult {
 
     click(&mut app, Kind::Close)?;
     assert!(app.world().resource::<State>().root.is_none());
-    item_reply(
-        &outbox,
-        wire::encode_claim_receipt(&wire::StoreClaimReceipt {
-            operation_id: inbox_key(2),
-            fulfilment_unit_id: claim.fulfilment_unit_id,
-            result: wire::StoreClaimCode::Committed,
-            recovery_generation: 1,
-            decided_at_unix_ms: 1,
-        })
-        .map_err(|error| format!("{error:?}"))?,
-    );
+    if let Some(code) = code {
+        item_reply(
+            &outbox,
+            wire::encode_claim_receipt(&wire::StoreClaimReceipt {
+                operation_id: inbox_key(2),
+                fulfilment_unit_id: claim.fulfilment_unit_id,
+                result: code,
+                recovery_generation: 1,
+                decided_at_unix_ms: 1,
+            })
+            .map_err(|error| format!("{error:?}"))?,
+        );
+    } else {
+        outbox.bevy_store_reply(
+            &oteryn_client_runtime::server_mechanic::ServerMechanicResponse {
+                command_id: 2,
+                server_sequence: 2,
+                status: CommandStatus::Rejected,
+                payload: Vec::new(),
+            },
+        );
+    }
 
     app.update();
-    let text = "Inbox claim: Committed";
     assert!(
         texts(&mut app).iter().any(|label| label == text),
         "closing the Inbox dropped the on-screen claim notice"

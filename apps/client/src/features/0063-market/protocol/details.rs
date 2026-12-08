@@ -11,7 +11,12 @@ impl PlayLink {
     pub(crate) fn market_request_funds(&self) -> bool {
         use oteryn_client_runtime::npc_shop::resources;
         let mut mailbox = lock(&self.mailbox);
-        if !mailbox.npc_shop.live.resources_selected || mailbox.market.funds_pending {
+        if mailbox.market.funds_pending {
+            return false;
+        }
+        if !mailbox.npc_shop.live.resources_selected {
+            mailbox.market.funds_feedback =
+                Some(tr!("Checking funds is unavailable in this session."));
             return false;
         }
         let query = oteryn_client_runtime::raw_feature::FeatureCommand {
@@ -21,10 +26,43 @@ impl PlayLink {
         };
         mailbox.market.funds_pending = self.commands.send(PlayCommand::Feature(query)).is_ok();
         mailbox.market.funds = None;
+        mailbox.market.funds_feedback =
+            (!mailbox.market.funds_pending).then(|| tr!("The session has ended"));
         mailbox.market.funds_pending
     }
+    #[cfg(bevy_shell)]
+    pub(crate) fn market_filter_error(&self, feedback: &'static str) {
+        lock(&self.mailbox).market.details.feedback = Some(feedback);
+    }
+
     pub fn market_query(&self, query: Query) -> bool {
         enqueue(&mut lock(&self.mailbox), &self.commands, query)
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn market_refresh_stock(&self, bootstrap: bool) -> bool {
+        let mut mailbox = lock(&self.mailbox);
+        if mailbox.market_shutdown || mailbox.market_shortcut.is_busy() || self.commands.is_closed() {
+            return false;
+        }
+        let Some(command) = details::request_stock_refresh(&mut mailbox.market, bootstrap) else {
+            return false;
+        };
+        send(&mut mailbox, &self.commands, command);
+        true
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn market_open_catalogue_book(&self, definition: u32) -> bool {
+        let mut mailbox = lock(&self.mailbox);
+        if mailbox.market_shutdown || mailbox.market_shortcut.is_busy() || self.commands.is_closed()
+        {
+            return false;
+        }
+        let Some(command) = details::request_catalogue_book(&mut mailbox.market, definition) else {
+            return false;
+        };
+        send(&mut mailbox, &self.commands, command)
     }
 
     #[cfg(bevy_shell)]
@@ -98,23 +136,42 @@ fn send(
     command: oteryn_client_runtime::raw_feature::FeatureCommand,
 ) -> bool {
     if commands.send(PlayCommand::Feature(command)).is_err() {
-        mailbox.market.details.pending = None;
+        details::cancel_request(&mut mailbox.market);
         mailbox.market.details.feedback = Some("The session has ended");
         return false;
     }
     true
 }
 impl Outbox {
+    pub(crate) fn market_catalogue_presentation_initialize(&self, selected: bool) {
+        let mut mailbox = lock(&self.0);
+        let market = &mut mailbox.market;
+        market.details.presentation_selected = market.selected && selected;
+    }
+
     pub(crate) fn market_funds_result(&self, result: &oteryn_session::GatedCommandResult) {
         let mut mailbox = lock(&self.0);
         if !mailbox.market.funds_pending {
             return;
         }
+        use oteryn_session::CommandStatus;
         mailbox.market.funds_pending = false;
-        mailbox.market.funds = (result.status == oteryn_session::CommandStatus::Accepted)
-            .then(|| oteryn_client_runtime::npc_shop::resources::decode_reply(&result.payload).ok())
-            .flatten()
-            .map(|r| (r.carried_gold, r.bank_gold));
+        let balances = match (result.status, result.payload.as_slice()) {
+            (CommandStatus::Rejected, _) | (CommandStatus::DuplicateReplay, []) => {
+                Err(tr!("The server refused the balance request."))
+            }
+            (CommandStatus::Accepted | CommandStatus::DuplicateReplay, payload) => {
+                oteryn_client_runtime::npc_shop::resources::decode_reply(payload)
+                    .map_err(|_| tr!("The server returned an invalid balance result."))
+            }
+            (CommandStatus::DuplicateOutcomeExpired, _) => {
+                Err(tr!("The balance result expired. Check funds again."))
+            }
+        };
+        match balances {
+            Ok(r) => mailbox.market.funds = Some((r.carried_gold, r.bank_gold)),
+            Err(message) => mailbox.market.funds_feedback = Some(message),
+        }
     }
     #[cfg(all(test, bevy_shell))]
     pub(crate) fn bevy_market_resources_selected(&self) {

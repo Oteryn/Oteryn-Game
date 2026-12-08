@@ -16,9 +16,20 @@ supplies reason and case evidence and steps up at or within five minutes
 before issuance. The signed window is at most five minutes. This profile
 requires a successful Game dry run before execution and uses one requester.
 
-The agent advertises the operation only with a node route and an explicit
-operation policy for its World. The Game owner also requires a Game control
-grant for the local environment, signer, actor and World. Migration 3643
+Omit `character.rename.staff` from the agent policy for the pinned Platform receiver.
+Keep its v1 advertisement disabled until the Platform catalogue supports
+that operation and version. With a matching World policy and node route, the
+agent sends this advertisement and the pin rejects the entire `/hello` with
+`400 ADM_UNKNOWN_OPERATION`. The agent exits startup before polling.
+[Platform catalogue phase-2 names](https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/catalog.rs#L220-L240)
+· [Other hello names](https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/catalog.rs#L384-L394)
+· [Hello validation](https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/http.rs#L340-L368)
+· [HTTP error](https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/http.rs#L142-L144)
+
+Once the Platform catalogue supports the v1 advertisement, enable it with a
+node route and an explicit operation policy for its World. The Game owner
+also requires a Game control grant for the local environment, signer, actor
+and World. Migration 3643
 installs an empty grant roster. Game control enables a scope by installing
 the actor's environment-specific public key and its validity window in
 `game_character_staff_rename_grants`. Revocation deletes the grant. A replacement

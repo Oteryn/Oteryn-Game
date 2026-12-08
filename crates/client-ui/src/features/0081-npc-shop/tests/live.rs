@@ -33,7 +33,10 @@ fn quote_identity_survives_display_order_but_not_revision() -> Result<(), String
     );
     assert!(shop.trade(key, 1).is_none());
     shop.result(NpcIntentDisposition::Stale);
-    assert!(shop.text().contains("Stale"));
+    assert!(
+        shop.text()
+            .contains("The shop quote changed. Check the new price before trading")
+    );
     shop.apply_window(npc_service::NpcTradeWindow {
         details: Vec::new(),
         open: Some((npc, 10)),

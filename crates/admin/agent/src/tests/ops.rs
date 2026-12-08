@@ -5,7 +5,7 @@ use crate::read::ops::{DiagnosticsConfig, Ring, parse_prometheus, redact};
 use oteryn_admin_contracts::WireError;
 use serde_json::json;
 
-static LOG_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+pub(super) static LOG_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[test]
 fn ops_ring_bounds_eviction_and_gaps() {

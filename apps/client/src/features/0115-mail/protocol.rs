@@ -159,11 +159,17 @@ impl Outbox {
             };
         shared.properties.house_furniture_wrap = oteryn_client_ui::house_furniture_wrap::Panel {
             selected: session.feature_selected(207),
+            handles_selected: session.feature_selected(
+                oteryn_session::property_services::house_wrap::CAPABILITY_HOUSE_WRAP_CATALOGUE_HANDLES_V1,
+            ),
             ..Default::default()
         };
         shared.properties.house_podium.selected = session.feature_selected(150);
         shared.properties.house_podium.flagged = session.feature_selected(
             oteryn_session::property_services::house_podium::CAPABILITY_HOUSE_PODIUM_FLAGS_V1,
+        );
+        shared.properties.house_podium.full = session.feature_selected(
+            oteryn_session::property_services::house_podium::CAPABILITY_HOUSE_PODIUM_PROJECTION_V2,
         );
         shared.properties.training.selected = session.feature_selected(54);
         shared.properties.training.choice_selected = shared.properties.training.selected

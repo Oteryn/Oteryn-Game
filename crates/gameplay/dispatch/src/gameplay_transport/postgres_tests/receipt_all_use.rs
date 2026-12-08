@@ -81,11 +81,8 @@ fn receipt_all_use_writer_class_guard() -> TestResult {
             include_str!("../item_use/rotten_essence.rs"),
             "ConsumableReceipt::RottenEssence",
         ),
-        (
-            include_str!("../imbuement.rs"),
-            "ConsumableReceipt::Imbuement",
-        ),
-        (transform, "ConsumableReceipt::Transform"),
+        (include_str!("../imbuement.rs"), "UseReceipt::ImbuementItem"),
+        (transform, "UseReceipt::ConsumeTransform"),
         (
             include_str!("../item_use_temple_scroll.rs"),
             "ConsumableReceipt::ItemUse",

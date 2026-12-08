@@ -450,8 +450,6 @@ pub(super) enum ConsumableReceipt {
         crate::durability::character_progression::CurrentCharacterGameplayFence,
         crate::durability::quest_state::rotten_essence::RottenEssenceUse,
     ),
-    Imbuement([u8; 32]),
-    Transform(crate::durability::consume_transform::ConsumeTransformRequest),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -552,37 +550,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         crate::durability::command_replay::CommandReceipt::Stale
                     )
                 }),
-            ConsumableReceipt::Imbuement(binding) => self
-                .root
-                .read_imbuement_item_command(
-                    self.character,
-                    command.game_session_id,
-                    command.command_id,
-                    *binding,
-                )
-                .await
-                .ok()?
-                .is_some_and(|result| {
-                    result == oteryn_protocol_oteryn::imbuement::ImbuementResult::Ok
-                }),
-            ConsumableReceipt::Transform(request) => {
-                let permit = self.optional_spell_lane_permit().await?;
-                let native = self.active_generation?.native_gameplay()?;
-                self.root
-                    .consume_transform(
-                        &permit,
-                        self.character,
-                        self.holder,
-                        fence,
-                        request.clone(),
-                        native,
-                        &super::item_ref_admission::NativeItemWeights(native).for_admission(self),
-                        true,
-                    )
-                    .await
-                    .ok()?
-                    .is_some_and(|result| result == UseDisposition::Committed)
-            }
             ConsumableReceipt::WealthDuplex(request) => self
                 .root
                 .read_wealth_duplex_receipt(self.character, fence, request.clone(), wire.to_vec())
@@ -646,9 +613,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     );
                 }
                 ConsumableReceipt::RottenEssence(..) => {}
-                ConsumableReceipt::ConditionPotion
-                | ConsumableReceipt::Imbuement(_)
-                | ConsumableReceipt::Transform(_) => {}
+                ConsumableReceipt::ConditionPotion => {}
                 ConsumableReceipt::KooldownAid if committed => {
                     gate.recover_kooldown_aid(command.command_id, wire);
                 }

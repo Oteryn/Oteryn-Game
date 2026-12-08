@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    state::{membership_label, target_label},
+    *,
+};
 pub fn panel_text(panel: &Panel) -> String {
     if !panel.selected {
         return tr!("Team discovery is unavailable in this session").into();
@@ -27,12 +30,12 @@ pub fn panel_text(panel: &Panel) -> String {
             for index in panel.visible_indices() {
                 let row = &listings[index];
                 text.push_str(&lfmt!(
-                    "\r\n{}: level {}–{}, {} free, {:?}",
+                    "\r\n{}: level {}–{}, {} free, {}",
                     row.name,
                     row.listing.min_level,
                     row.listing.max_level,
                     row.listing.slots.saturating_sub(row.occupied_slots),
-                    row.status
+                    membership_label(row.status)
                 ));
             }
         }
@@ -44,12 +47,12 @@ pub fn panel_text(panel: &Panel) -> String {
         }) => {
             if let Some(listing) = listing {
                 text.push_str(&format!(
-                    "\r\nAdvertisement: level {}–{}, vocations {}, {} slots, target {:?}, start {}",
+                    "\r\nAdvertisement: level {}–{}, vocations {}, {} slots, target {}, start {}",
                     listing.min_level,
                     listing.max_level,
                     listing.vocation_mask,
                     listing.slots,
-                    listing.target,
+                    target_label(listing.target),
                     listing.timestamp
                 ));
             } else {
@@ -61,11 +64,11 @@ pub fn panel_text(panel: &Panel) -> String {
             ));
             for row in members {
                 text.push_str(&lfmt!(
-                    "\r\n{}: level {}, vocation {}, {:?}",
+                    "\r\n{}: level {}, vocation {}, {}",
                     row.name,
                     row.level,
                     row.vocation,
-                    row.status
+                    membership_label(row.status)
                 ));
             }
         }

@@ -190,6 +190,16 @@ fn refused_quest_title_refresh_is_retried() -> WireResult {
 
 async fn quest_title_refresh() -> WireResult {
     let (mut host, _, outbox) = super::tests::host().map_err(|error| error.to_string())?;
+    open_quests(&mut host);
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+        .init_asset::<Image>()
+        .init_asset::<Font>()
+        .init_resource::<InputFocus>()
+        .init_resource::<State>()
+        .insert_non_send(host)
+        .add_systems(Startup, (crate::bevy_shell::ui::setup, setup).chain())
+        .add_systems(Update, project);
     let mut quest = super::tests::quest_state();
     let Some(QuestLogView::Line(line)) = &quest.log.view else {
         return Err("fixture quest line missing".into());
@@ -232,6 +242,15 @@ async fn quest_title_refresh() -> WireResult {
 
     let retry = observation().ok_or("refused quest title query must retry at the same revision")?;
     assert!(observation().is_none(), "the retry is still pending");
+    app.update();
+    app.update();
+    let feedback = "The server refused the quest title request.";
+    assert!(
+        app.world_mut()
+            .query_filtered::<&Text, With<Status>>()
+            .iter(app.world())
+            .any(|text| text.0.contains(feedback))
+    );
     let title = "Rat Investigation";
     let payload = Reply::Quests(vec![(quest_id, title.into())])
         .encode()
@@ -246,6 +265,17 @@ async fn quest_title_refresh() -> WireResult {
     .await?;
     outbox.bevy_server_info_result(&Query::Quests, &accepted);
     assert!(observation().is_none(), "success handles the revision");
+    app.update();
+    assert!(
+        app.world_mut()
+            .query_filtered::<&Text, With<Status>>()
+            .iter(app.world())
+            .all(|text| !text.0.contains(feedback))
+    );
+    let mut host = app
+        .world_mut()
+        .remove_non_send::<HostOwner>()
+        .ok_or("host")?;
 
     let link = &host.play.as_ref().ok_or("play")?.link;
     assert_eq!(

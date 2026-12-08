@@ -117,6 +117,43 @@ pub async fn send_framed<S: SessionStream>(
     )
 }
 
+// Names for the shared USE result come from the dispatched source, since its
+// handle can disappear from the inventory when the result commits.
+fn item_use_feedback<S: SessionStream>(
+    session: &Session<S>,
+    command: &Command,
+) -> Option<(&'static str, &'static str)> {
+    match (&command.target, command.action) {
+        (Target::Object(_) | Target::Item(_), Action::UseOn(handle))
+            if command.selection.is_some()
+                && session
+                    .is_selected(oteryn_session::world_context::fishing::CAPABILITY_FISHING_V1)
+                && matches!(
+                    state::carried_item(session, handle)?.appearance_id,
+                    3483 | 9306
+                ) =>
+        {
+            Some(("Fishing", "you caught a fish"))
+        }
+        (Target::Item(handle), Action::Use)
+            if session.is_selected(
+                oteryn_session::world_context::coin_conversion::CAPABILITY_COIN_CONVERSION_V1,
+            ) =>
+        {
+            let item = state::carried_item(session, *handle)?;
+            let converted = match (item.appearance_id, item.count.get()) {
+                (3031, _) => "100 gold coins became 1 platinum coin",
+                (3035, 100) => "100 platinum coins became 1 crystal coin",
+                (3035, _) => "1 platinum coin became 100 gold coins",
+                (3043, _) => "1 crystal coin became 100 platinum coins",
+                _ => return None,
+            };
+            Some(("Coin conversion", converted))
+        }
+        _ => None,
+    }
+}
+
 /// Send a context action and retain any view data returned with its response.
 /// With `raw_wire`, the session's domain-1 frame negates floors: spatial entities
 /// and position targets use that frame, while map tiles stay native.
@@ -133,6 +170,7 @@ pub async fn send_framed_response<S: SessionStream>(
     if !state::current(session, command, raw_wire) {
         return Ok(Response::Feedback("Target changed".into()));
     }
+    let item_feedback = item_use_feedback(session, command);
     let label = match command.action {
         Action::UseWith | Action::UseRune | Action::UseOn(_) | Action::UseDefinitionOn(_) => {
             "Use with"
@@ -142,6 +180,7 @@ pub async fn send_framed_response<S: SessionStream>(
         Action::Open => "Open",
         Action::BedInteract | Action::Bed(_) => "Bed",
     };
+    let label = item_feedback.map_or(label, |(label, _)| label);
     let result = match (&command.target, command.action) {
         (_, Action::UseOn(_) | Action::UseDefinitionOn(_)) => {
             if !session.is_selected(15)
@@ -219,6 +258,7 @@ pub async fn send_framed_response<S: SessionStream>(
         label,
         &result,
         session.selected_capabilities(),
+        item_feedback.map(|(_, committed)| committed),
     ))
 }
 
@@ -227,6 +267,7 @@ fn decode_response(
     label: &str,
     result: &GatedCommandResult,
     selected_capabilities: &[u32],
+    item_committed: Option<&str>,
 ) -> Response {
     if command.action != Action::Look
         && matches!(
@@ -241,6 +282,13 @@ fn decode_response(
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
     ) {
+        if item_committed.is_some()
+            && result.status == CommandStatus::Rejected
+            && world_object::decode_use_result(&result.payload)
+                == Ok(world_object::UseDisposition::Rejected)
+        {
+            return Response::Feedback(format!("{label}: refused"));
+        }
         return Response::Feedback(format!("{label} refused"));
     }
     if command.action == Action::Look {
@@ -301,13 +349,14 @@ fn decode_response(
     }
     let text = match disposition {
         UseDisposition::MultiOfflineTraining => "unknown result",
-        UseDisposition::Committed => "completed",
+        UseDisposition::Committed => item_committed.unwrap_or("completed"),
         UseDisposition::BedChooseSkill => "choose an offline training skill in the server dialog",
         UseDisposition::BedOccupied => "this bed is occupied",
         UseDisposition::BedWoken => "sleeper woke",
         UseDisposition::OfflineTraining => "offline training started",
         UseDisposition::TooFar => "move closer",
         UseDisposition::StaleState => "target changed",
+        UseDisposition::NothingToUse if label == "Fishing" => "nothing caught",
         UseDisposition::NothingToUse => "nothing to use here",
         UseDisposition::RequirementNotMet => "requirements not met",
         UseDisposition::Exhausted => "exhausted",
@@ -362,17 +411,17 @@ mod tests {
         };
         let capability = world_object::CAPABILITY_MULTI_OFFLINE_TRAINING_V1;
         assert_eq!(
-            decode_response(&command, "Use", &result, &[capability]),
+            decode_response(&command, "Use", &result, &[capability], None),
             Response::MultiOfflineTraining
         );
         assert_ne!(
-            decode_response(&command, "Use", &result, &[]),
+            decode_response(&command, "Use", &result, &[], None),
             Response::MultiOfflineTraining
         );
         for status in [CommandStatus::Rejected, CommandStatus::DuplicateReplay] {
             result.status = status;
             assert_ne!(
-                decode_response(&command, "Use", &result, &[capability]),
+                decode_response(&command, "Use", &result, &[capability], None),
                 Response::MultiOfflineTraining
             );
         }
@@ -477,7 +526,7 @@ mod refusal_tests {
                 payload,
             };
             assert_eq!(
-                decode_response(&command, "Look", &result, &[28]),
+                decode_response(&command, "Look", &result, &[28], None),
                 Response::Feedback(message.into())
             );
         }
@@ -499,7 +548,7 @@ mod refusal_tests {
         };
         for selected in [&[66][..], &[66, 740]] {
             assert_eq!(
-                decode_response(&command, "Use", &result, selected),
+                decode_response(&command, "Use", &result, selected, None),
                 Response::Feedback("Use refused".into())
             );
         }

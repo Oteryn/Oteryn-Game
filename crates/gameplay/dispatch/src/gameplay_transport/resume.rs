@@ -737,7 +737,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !super::hireling::recover_pending_lamp_ingress(self, &lost).await {
             return Err(Unavailable);
         }
-        // Collect reconstruction rechecks the immutable receipt and its migration cutoff.
+        // Reconcile the exact outstanding command before a resumed stream can open.
+        // Bank recovery uses the original ordinal and wire saved by the Bank owner.
         let recover_pending = || async {
             match tokio::time::timeout(
                 std::time::Duration::from_secs(10),

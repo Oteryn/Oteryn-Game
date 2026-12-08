@@ -69,6 +69,9 @@ pub(super) fn build(
             &panel.feedback
         },
     );
+    if let Some(feedback) = panel.capture_feedback {
+        text(commands, skin, window, feedback);
+    }
     let category = panel
         .catalogue
         .category
@@ -359,9 +362,12 @@ fn charms(
             },
         );
         let label = format!(
-            "{}{name} ({:?}) — stage {}/3, next cost {}, {race}{}",
+            "{}{name} ({}) — stage {}/3, next cost {}, {race}{}",
             if chosen == Some(charm) { "> " } else { "" },
-            charm.kind,
+            match charm.kind {
+                oteryn_client_runtime::charm_progression::charm::CharmKind::Major => tr!("Major"),
+                oteryn_client_runtime::charm_progression::charm::CharmKind::Minor => tr!("Minor"),
+            },
             charm.unlocked_stage,
             charm.next_stage_cost,
             if charm.effect_active {

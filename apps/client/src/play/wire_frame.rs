@@ -110,8 +110,10 @@ impl Mailbox {
 
     pub(super) fn observe_actor_position(&mut self, position: ActorPosition) {
         if self.wire.observe_wire(position) {
+            self.subarea.position_changed();
             let panel = &mut self.properties.cyclopedia_map;
             panel.speed_bonus = None;
+            panel.speed_unavailable = false;
         }
     }
 

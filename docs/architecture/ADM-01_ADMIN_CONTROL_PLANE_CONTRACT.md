@@ -213,9 +213,10 @@ Transport for the accepted Platform Game Enforcement Command contract: same `ope
 | `sanction.list` | Q | R1 | `game.sanction.read` | 1 | active and historical sanctions of a character/account |
 | `sanction.mute` / `.unmute` | C | R2 | `game.sanction.write` | 2 | existing staff mute semantics, any duration up to policy max |
 | `sanction.jail` / `.release` | C | R3 | `game.sanction.write` | 3 | jail position and timer |
-| `sanction.ban.character` / `.account` | C | R3 | `game.sanction.ban` | 2 | ban with expiry or permanent; immediate session fence. Account scope is transitional: by the owner decision of 2026-12-07 account bans move to Platform via the enforcement stream (ADM-02 §10) |
+| `sanction.ban.character` | C | R3 | `game.sanction.ban` | 2 | Character ban with expiry or permanent and an immediate session fence in the Game Enforcement store |
+| `sanction.ban.account` | C | R3 | `game.sanction.ban` | 2 | Legacy ADM receipt recovery. Route new account-ban applies to Platform enforcement (ADM-02 §10). |
 | `sanction.namelock` | C | R3 | `game.sanction.write` | 3 | force rename at next login |
-| `sanction.revoke` | C | R3 | `game.sanction.ban` | 2 | new decision revision lifting the sanction |
+| `sanction.revoke` | C | R3 | `game.sanction.ban` | 2 | `ban_character` advances the decision revision and lifts a Character ban. `ban_account` is for legacy ADM receipt recovery. Route new account-ban lifts to Platform enforcement (ADM-02 §10). |
 | `sanction.notation.add` | C | R2 | `game.sanction.write` | 2 | note visible to staff |
 
 ### 6.8 Live world operations

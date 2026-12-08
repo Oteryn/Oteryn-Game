@@ -16,3 +16,9 @@ fn weapon_proficiency_receipt_recovers_committed_select_and_modify_after_fresh_l
         .map_err(|_| "proficiency receipt scenario panicked")?
         .map_err(Into::into)
 }
+
+#[test]
+fn weapon_proficiency_receipt_reads_through_named_house_custody_postgres() -> TestResult {
+    use super::house_balloon_fixtures::{Case, run_case};
+    run_case(Case::ResidentProficiencyReceipt)
+}

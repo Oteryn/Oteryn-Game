@@ -50,15 +50,6 @@ pub(super) fn result_text(panel: &BrowseFieldPanel) -> String {
     if panel.pending {
         text.push_str(tr!("\nWaiting for the server"));
     }
-    if !panel.response.is_empty() {
-        match oteryn_session::container_tree::decode_container_view_result(&panel.response) {
-            Ok(outcome) => text.push_str(&lfmt!(
-                "\nResult: {}",
-                oteryn_client_runtime::container_tree::feedback(Some(outcome))
-            )),
-            Err(_) => text.push_str(tr!("\nThe server returned an invalid field result")),
-        }
-    }
     if let Some(view) = panel
         .views
         .views

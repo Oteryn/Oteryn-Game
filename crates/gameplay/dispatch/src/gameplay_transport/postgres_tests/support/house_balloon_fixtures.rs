@@ -209,6 +209,7 @@ pub(super) enum Case {
     ResidentAppearanceRevoked,
     ResidentMount,
     ResidentQuest,
+    ResidentProficiencyReceipt,
     Nested,
     Foreign,
     Decoration(u32, u32),

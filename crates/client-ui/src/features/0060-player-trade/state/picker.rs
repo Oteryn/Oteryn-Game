@@ -195,12 +195,23 @@ mod tests {
                 &PlayerTradeResponse {
                     status: CommandStatus::Accepted,
                     result: code,
-                    state: Default::default(),
+                    state: Some(player_trade::State::default()),
                 },
             );
             assert!(!panel.pending);
             assert_eq!(panel.offer, Some((partner(), 1)));
-            assert!(super::super::panel_text(&panel).contains(code.message()));
+            let expected = match code {
+                player_trade::ResultCode::NotSupported => {
+                    "This trade action is unavailable in this session."
+                }
+                player_trade::ResultCode::Rejected => "The server refused the trade action.",
+                player_trade::ResultCode::Stale => {
+                    "The trade offer changed or is no longer available."
+                }
+                _ => code.message(),
+            };
+            assert_eq!(panel.feedback, Some(expected));
+            assert!(super::super::panel_text(&panel).contains(expected));
         }
     }
 }
@@ -235,7 +246,7 @@ fn refusal_keeps_partner_so_another_inventory_item_can_be_offered() -> Result<()
         &PlayerTradeResponse {
             status: CommandStatus::Accepted,
             result: player_trade::ResultCode::NotTradeable,
-            state: Default::default(),
+            state: Some(player_trade::State::default()),
         },
     );
     assert!(select_item(&mut panel, 1));

@@ -149,23 +149,52 @@ pub fn decode(bytes: &[u8]) -> Option<Reply> {
         Some(Reply::Result(receipt(&v)?))
     }
 }
-pub fn render(receipt: &Receipt) -> String {
-    let mut s = format!(
-        "{:?}: {}",
-        receipt.operation,
-        if receipt.succeeded {
-            "succeeded"
-        } else {
-            "failed"
+pub(in crate::item_forge) fn reason_text(reason: &str) -> &'static str {
+    use oteryn_client_runtime::cui3::item_forge::RefusalReason;
+    let reason = match reason {
+        "INSUFFICIENT_DUST" => RefusalReason::InsufficientDust,
+        "INSUFFICIENT_GOLD" => RefusalReason::InsufficientGold,
+        "INSUFFICIENT_CORES" => RefusalReason::InsufficientCores,
+        "INSUFFICIENT_SLIVERS" => RefusalReason::InsufficientSlivers,
+        "MAXIMUM_LIMIT" => RefusalReason::MaximumDustLimit,
+        "STAGE_CHANGED" => RefusalReason::DustLimitChanged,
+        "INVALID_INPUT" => RefusalReason::InvalidRequest,
+        "INVALID_ITEM_HANDLE" | "REVISION_CHANGED" => RefusalReason::InvalidItemHandle,
+        "UNSUPPORTED_ITEM" => RefusalReason::UnsupportedItem,
+        "NO_ROOM" => RefusalReason::NoRoom,
+        "OVERWEIGHT" => RefusalReason::Overweight,
+        "WRONG_ITEMS" => {
+            return tr!("The selected items do not meet this Forge operation's requirements.");
         }
-    );
+        _ => return tr!("The server refused the Forge action."),
+    };
+    super::refusal_text(reason)
+}
+
+pub fn render(receipt: &Receipt) -> String {
+    let action = match receipt.operation {
+        Operation::QueryHistory => tr!("Forge history"),
+        Operation::Fusion => tr!("Fusion"),
+        Operation::ConvergenceFusion => tr!("Convergence fusion"),
+        Operation::Transfer => tr!("Tier transfer"),
+        Operation::ConvergenceTransfer => tr!("Convergence transfer"),
+        Operation::DustToSlivers => tr!("Dust conversion"),
+        Operation::SliversToCores => tr!("Sliver conversion"),
+        Operation::DustLimit => tr!("Dust limit increase"),
+    };
+    let outcome = if receipt.succeeded {
+        tr!("succeeded")
+    } else {
+        tr!("failed")
+    };
+    let mut s = lfmt!("{}: {}", action, outcome);
     s.push_str(if receipt.applied {
         tr!("; attempt applied")
     } else {
         tr!("; no changes applied")
     });
     if let Some(reason) = &receipt.reason {
-        s.push_str(&format!(" ({reason})"));
+        s.push_str(&format!(" ({})", reason_text(reason)));
     }
     s.push_str(&lfmt!("\nBonus: {}", receipt.bonus));
     let explanation = match receipt.bonus {
@@ -182,7 +211,26 @@ pub fn render(receipt: &Receipt) -> String {
     s.push_str(" — ");
     s.push_str(explanation);
     if let Some(r) = &receipt.resources {
-        s.push_str(&lfmt!("\nTiers: {:?} / {:?}\nDust: {} / {}\nSpent: {} gold, {} cores, {} slivers\nCreated: {} slivers, {} cores",r.first_tier,r.second_tier,r.dust,r.dust_limit,r.gold_spent,r.cores_spent,r.slivers_spent,r.slivers_created,r.cores_created));
+        if receipt.operation.requires_pair() {
+            let tier = |value: Option<u8>| {
+                value.map_or_else(|| tr!("No remaining item").into(), |tier| tier.to_string())
+            };
+            s.push_str(&lfmt!(
+                "\nTiers: {} / {}",
+                tier(r.first_tier),
+                tier(r.second_tier)
+            ));
+        }
+        s.push_str(&lfmt!(
+            "\nDust: {} / {}\nSpent: {} gold, {} cores, {} slivers\nCreated: {} slivers, {} cores",
+            r.dust,
+            r.dust_limit,
+            r.gold_spent,
+            r.cores_spent,
+            r.slivers_spent,
+            r.slivers_created,
+            r.cores_created
+        ));
     }
     s
 }

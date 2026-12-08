@@ -1,0 +1,16 @@
+{
+  "environment": "staging",
+  "agent_id": "test-agent",
+  "owner_epoch": 1,
+  "request_public_key": "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+  "original_result_key": {
+    "public_key": "E5j2LG0aRXxRumpLXz29L2n8qTIWIY3ImX5Ba9F9k8o",
+    "not_before": 1793876400,
+    "not_after": 1793880060
+  },
+  "next_result_key": {
+    "public_key": "_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg",
+    "not_before": 1793880060,
+    "not_after": 1793883600
+  }
+}

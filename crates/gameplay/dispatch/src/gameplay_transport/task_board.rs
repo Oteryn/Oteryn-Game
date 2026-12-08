@@ -15,12 +15,17 @@ use crate::foundation::{CommandId, CommandRef};
 use oteryn_gameplay_quests::quest::task_board::full::TaskBoardAction;
 use oteryn_protocol_oteryn::task_board as wire;
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static TASK_BOARD_LOST_ACK: ();
+}
+
 #[path = "bounty_talisman.rs"]
 pub(super) mod bounty_talisman;
 #[path = "task_board_projection.rs"]
-mod projection;
+pub(super) mod projection;
 #[path = "task_board_quest_entries.rs"]
-mod quest_entries;
+pub(super) mod quest_entries;
 #[path = "task_board/soulseals.rs"]
 pub(crate) mod soulseals;
 
@@ -49,7 +54,7 @@ pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<Offere
         .collect()
 }
 
-fn decode_action(payload: &[u8]) -> Option<(TaskBoardAction, bool)> {
+pub(super) fn decode_action(payload: &[u8]) -> Option<(TaskBoardAction, bool)> {
     if let Ok(request) = wire::full::decode_request(payload) {
         let slot = u8::try_from(request.selection).ok()?;
         let action = match request.action {
@@ -303,6 +308,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             action,
             payload_binding: payload.to_vec(),
         };
+        if !self.bind_use_receipt_owner(
+            super::connection::UseCommand {
+                game_session_id: admitted.game_session_id,
+                command_id: id,
+                item_fence: Some(item_fence),
+            },
+            Some(super::session_ingress::UseReceipt::TaskBoard),
+        ) {
+            return TaskBoardReply::Rejected;
+        }
         let result = match self.commit_task_board(fence, request, Some(&permit)).await {
             Ok(result) => result,
             Err(CharacterProgressionError::TaskBoardReadFailed(_)) => {
@@ -314,15 +329,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             Err(_) => return TaskBoardReply::Unavailable,
         };
+        #[cfg(test)]
+        if TASK_BOARD_LOST_ACK.try_with(|()| ()).is_ok() {
+            return TaskBoardReply::Unavailable;
+        }
         drop(permit);
-        super::without_command_parking(async {
+        let quest_entry_committed = super::without_command_parking(async {
             self.refresh_quest_session(admitted.game_session_id, false)
                 .await;
             if programme_acceptance
                 && result.refusal.is_none()
                 && let Some(actor) = admitted.runtime_actor
             {
-                quest_entries::after_acceptance(
+                return quest_entries::after_acceptance(
                     self,
                     actor,
                     super::connection::UseCommand {
@@ -333,7 +352,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
                 .await;
             }
-        }).await;
+            true
+        })
+        .await;
+        if !quest_entry_committed {
+            return TaskBoardReply::Unavailable;
+        }
         // Encode the immutable receipt view, not a new read that could change the replay response.
         let encoded = if legacy {
             projection::legacy(&result).and_then(|reply| wire::encode_task_board_reply(&reply).ok())

@@ -3,13 +3,13 @@
   "kind": "handlers",
   "id": "0164-fishing-unsupported",
   "status": "unsupported",
-  "reason": "Server capability stub; native client fishing input is not migrated.",
+  "reason": "Native use-with sends the fishing attempt and shows the USE result. The server reports missing bait and an unsuccessful cast with the same disposition.",
   "commands": [],
   "not_applicable": {
-    "state": "Server-only delivery.",
+    "state": "The carried inventory and map retain the server's inventory and water changes.",
     "protocol": "Uses existing item-use-with wire.",
-    "view": "Server-only delivery.",
-    "input": "Native client fishing input is pending.",
+    "view": "The inventory and HUD show fishing feedback.",
+    "input": "Choose Use with on the fishing rod and click the water tile.",
     "settings": "No fishing settings are exposed."
   }
 }
