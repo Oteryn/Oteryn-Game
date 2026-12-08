@@ -70,6 +70,66 @@ fn daily_reward_remote_dispatch_spends_one_token_and_replays() -> TestResult {
     extended_daily_scenario(4)
 }
 
+#[test]
+fn daily_claim_route_distinguishes_pending_action_control_loss_and_stale_authority() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    extended_daily_scenario(5)
+}
+
+async fn refusal_case(
+    harness: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+) -> TestResult {
+    use crate::foundation::CommandStatus;
+    use oteryn_protocol_oteryn::refusal_detail::{RefusalDetail, split_command_refusal_detail};
+    let shrine = oteryn_protocol_oteryn::world_object::encode_use_intent(
+        &oteryn_protocol_oteryn::world_object::WorldObjectTarget {
+            placement: b"oteryn:placement/daily-reward-shrine".to_vec(),
+            expected_revision: 0,
+        },
+    ).map_err(debug)?;
+    let (_, output) = serve(owner, admitted, &[(2, &shrine)]).await?;
+    assert_eq!(results(&output)?[0].1, CommandStatus::Accepted);
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let session = admitted.game_session_id;
+    owner.states.spell_states.lock().await.enchanting_pending.push((actor, session));
+    let claims = [(354, &[][..]), (6321, &[][..])];
+    let (_, output) = serve(owner, admitted, &claims).await?;
+    for (_, status, payload) in results(&output)? {
+        assert_eq!((status, payload.as_slice()), (CommandStatus::Rejected, &[8, 7][..]));
+    }
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        &crate::gameplay_transport::daily_reward::offered(
+            crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES, true,
+        ),
+        &[1, 66, 182, 580, 744],
+    ).ok_or("daily refusal selection")?;
+    let first = admitted.continuity.next_command_id;
+    let (_, output) = serve(owner, admitted, &claims).await?;
+    let selected = results(&output)?;
+    assert_eq!(selected.len(), 2);
+    for (_, status, payload) in &selected {
+        assert_eq!(*status, CommandStatus::Rejected);
+        assert_eq!(split_command_refusal_detail(payload).map_err(debug)?, (&[8, 7][..], Some(RefusalDetail::PendingAction)));
+    }
+    owner.states.spell_states.lock().await.enchanting_pending.retain(|entry| *entry != (actor, session));
+    let (_, output) = serve_from(owner, admitted, first, &claims).await?;
+    let replay = results(&output)?;
+    assert_eq!(replay.len(), 2);
+    for (original, retried) in selected.iter().zip(replay) {
+        assert_eq!(retried.1, CommandStatus::DuplicateReplay);
+        assert_eq!(retried.2, original.2);
+    }
+    let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_daily_reward_claims")
+        .fetch_one(&harness.pool).await?;
+    assert_eq!(receipts, 0);
+    eprintln!("DAILY-REFUSAL POSTGRES_CASE_COMPLETED");
+    Ok(())
+}
+
 async fn remote_case(
     harness: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -362,8 +422,12 @@ fn scenario_mode(premium: bool, mode: u8) -> TestResult {
             harness.cleanup().await?;
             return result;
         }
-        if mode == 4 {
-            let result = remote_case(&harness, &owner, &mut admitted).await;
+        if matches!(mode, 4 | 5) {
+            let result = if mode == 4 {
+                remote_case(&harness, &owner, &mut admitted).await
+            } else {
+                refusal_case(&harness, &owner, &mut admitted).await
+            };
             drop(owner);
             drop(authority);
             drop(seal);

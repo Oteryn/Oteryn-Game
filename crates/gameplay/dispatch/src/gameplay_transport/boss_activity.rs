@@ -616,6 +616,17 @@ mod tests {
     }
 
     #[test]
+    fn boss_lever_selected_preflight_uses_busy_payload()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (status, payload) =
+            boss_room_read_error(wire::COMMAND_TYPE_BOSS_LEVER, DurabilityError::RootPassDeadlineExceeded)
+                .ok_or("boss lever must return a result")?;
+        assert_eq!(status, CommandStatus::Rejected);
+        assert_eq!(payload, wire::COMMAND_BUSY_REFUSAL);
+        Ok(())
+    }
+
+    #[test]
     fn boss_lever_transient_room_read_returns_typed_refusal()
     -> Result<(), Box<dyn std::error::Error>> {
         for error in [

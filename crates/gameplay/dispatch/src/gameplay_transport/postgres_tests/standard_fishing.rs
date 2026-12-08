@@ -19,14 +19,23 @@ fn m09_fishing_checkout_busy_queues_and_credits_once() -> TestResult {
     run_fishing(true)
 }
 
+#[test]
+fn fishing_use_route_distinguishes_miss_from_missing_bait() -> TestResult {
+    run_fishing_case(false, true)
+}
+
 fn run_fishing(contend: bool) -> TestResult {
+    run_fishing_case(contend, false)
+}
+
+fn run_fishing_case(contend: bool, missing_bait: bool) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
     let started = std::time::Instant::now();
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(move || scenario(contend).map_err(|e| e.to_string()))?
+        .spawn(move || scenario(contend, missing_bait).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "fishing e2e panic")??;
     eprintln!(
@@ -36,7 +45,7 @@ fn run_fishing(contend: bool) -> TestResult {
     Ok(())
 }
 
-fn scenario(contend: bool) -> TestResult {
+fn scenario(contend: bool, missing_bait: bool) -> TestResult {
     run(async |admin| {
         use crate::gameplay_transport::item_craft::{
             FISHING_CHECKOUT_BARRIER, FISHING_CREDIT_ATTEMPTS,
@@ -161,8 +170,8 @@ fn scenario(contend: bool) -> TestResult {
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&harness.pool).await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
-        super::item_look_fixtures::seed_main_backpack(&harness, &[(rod, 1), ("oteryn:item.tibia.i3492", 3)])
-            .await?;
+        let inventory = if missing_bait { &[(rod, 1)][..] } else { &[(rod, 1), ("oteryn:item.tibia.i3492", 3)][..] };
+        super::item_look_fixtures::seed_main_backpack(&harness, inventory).await?;
         super::achievement_granters::seed_gathering(&harness).await?;
         let mut admitted = deps.admitted;
         admitted.runtime_actor = Some(deps.actor);
@@ -194,6 +203,48 @@ fn scenario(contend: bool) -> TestResult {
             use_with_position: None,
         };
         let payload = encode_item_use_intent(&intent).map_err(debug)?;
+        if missing_bait {
+            use crate::foundation::CommandStatus;
+            use oteryn_protocol_oteryn::refusal_detail::{RefusalDetail, split_command_refusal_detail};
+            let (next, outcome, actual) = exchange(&owner, admitted, 1, &payload, reference(rod)).await?;
+            admitted = next;
+            assert_eq!(outcome, UseDisposition::NothingToUse);
+            admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+                owner.offered_capabilities(), &[4, 6, 11, 15, 18, 66, 744],
+            ).ok_or("fishing refusal selection")?;
+            let mut miss = false;
+            let mut missing = false;
+            for _ in 0..128 {
+                let command_id = admitted.continuity.next_command_id;
+                let command = [(2, actual.as_slice())];
+                let (_, reply) = FISHING_CREDIT_ATTEMPTS.scope(std::cell::Cell::new(0), async {
+                    let reply = super::daily_reward_fixtures::serve(&owner, &mut admitted, &command).await?;
+                    assert_eq!(FISHING_CREDIT_ATTEMPTS.with(std::cell::Cell::get), 1);
+                    Ok::<_, Box<dyn std::error::Error>>(reply)
+                }).await?;
+                let replies = super::daily_reward_fixtures::results(&reply)?;
+                assert_eq!(replies[0].1, CommandStatus::Accepted);
+                let (body, detail) = split_command_refusal_detail(&replies[0].2).map_err(debug)?;
+                assert_eq!(body, oteryn_protocol_oteryn::world_object::encode_use_result(outcome).map_err(debug)?);
+                match detail {
+                    Some(RefusalDetail::FishingNoCatch) => miss = true,
+                    Some(RefusalDetail::FishingMissingBait) => missing = true,
+                    _ => return Err(format!("missing fishing refusal detail: {detail:?}").into()),
+                }
+                let (_, replay) = super::daily_reward_fixtures::serve_from(&owner, &mut admitted, command_id, &command).await?;
+                let replay = super::daily_reward_fixtures::results(&replay)?;
+                assert_eq!(replay[0].1, CommandStatus::DuplicateReplay);
+                assert_eq!(replay[0].2, replies[0].2);
+                if miss && missing { break; }
+            }
+            assert!(miss && missing);
+            assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_craft_records").fetch_one(&harness.pool).await?, 0);
+            eprintln!("FISHING-REFUSALS POSTGRES_CASE_COMPLETED");
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         let mut caught = None;
         for command_id in 1..=128 {
             let operation = exchange(&owner, admitted, command_id, &payload, reference(rod));

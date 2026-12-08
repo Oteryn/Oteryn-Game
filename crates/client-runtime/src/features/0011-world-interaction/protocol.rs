@@ -555,6 +555,29 @@ mod refusal_tests {
     }
 
     #[test]
+    fn fishing_refusals_are_silent() {
+        use oteryn_session::refusal_detail::RefusalDetail;
+        let command = Command {
+            target: Target::Item(ItemHandle::MIN),
+            action: Action::Use,
+            selection: None,
+        };
+        for detail in [RefusalDetail::FishingNoCatch, RefusalDetail::FishingMissingBait] {
+            let result = GatedCommandResult {
+                command_id: 1,
+                status: CommandStatus::Accepted,
+                server_sequence: 1,
+                payload: vec![8, world_object::UseDisposition::NothingToUse as u8, 120, detail as u8],
+            };
+            let text = match decode_response(&command, "Fishing", &result, &[66, 744], None) {
+                Response::Feedback(text) => text,
+                _ => String::new(),
+            };
+            assert!(text.is_empty(), "{detail:?}: {text}");
+        }
+    }
+
+    #[test]
     fn use_flow_presents_every_negotiated_refusal_detail() {
         use oteryn_session::refusal_detail::{
             CAPABILITY_COMMAND_REFUSAL_DETAIL_V1, CAPABILITY_REFUSAL_DETAIL_V1, RefusalDetail,
