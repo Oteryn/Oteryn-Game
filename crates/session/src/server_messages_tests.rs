@@ -259,3 +259,49 @@ fn party_membership_notices_share_the_domain_57_revision_only_when_selected() ->
     }
     Ok(())
 }
+
+#[test]
+fn raid_subscribe_and_ack_require_the_server_message_stream() -> Result<(), BoxError> {
+    use oteryn_protocol_oteryn::raid_schedule::{
+        CAPABILITY_RAID_SCHEDULE_V1, COMMAND_TYPE_RAID_NOTICE_ACK, COMMAND_TYPE_RAID_SUBSCRIBE,
+    };
+    use oteryn_protocol_oteryn::zones_nologout::CAPABILITY_ZONES_NOLOGOUT_V1;
+    const SUPPORTED: &[u32] = &[CAPABILITY_RAID_SCHEDULE_V1, CAPABILITY_ZONES_NOLOGOUT_V1];
+    const SELECTED: &[u32] = &[CAPABILITY_RAID_SCHEDULE_V1];
+    block_on(async {
+        let (client, mut server) = tokio::io::duplex(64 * 1024);
+        let peer = tokio::spawn(async move {
+            join_peer_with(
+                &mut server,
+                SUPPORTED,
+                SELECTED,
+                &[],
+                (SNAPSHOT_TYPE_WORLD_SPATIAL_V1, spatial(0)),
+                &[],
+            )
+            .await
+        });
+        let mut session = Session::admit(client, admission_with(SUPPORTED)?).await?;
+        // The peer closes its end after the join: a command that is sent fails on the stream.
+        peer.await??;
+        for (command_type, payload) in [
+            (COMMAND_TYPE_RAID_SUBSCRIBE, &[0_u8][..]),
+            (COMMAND_TYPE_RAID_NOTICE_ACK, &7_u64.to_be_bytes()[..]),
+        ] {
+            let result = session
+                .gated_command(CAPABILITY_RAID_SCHEDULE_V1, command_type, payload)
+                .await;
+            assert!(
+                matches!(
+                    result,
+                    Err(SessionError::CapabilityNotSelected {
+                        capability: CAPABILITY_ZONES_NOLOGOUT_V1
+                    })
+                ),
+                "{result:?}"
+            );
+            assert!(session.is_usable());
+        }
+        Ok(())
+    })
+}

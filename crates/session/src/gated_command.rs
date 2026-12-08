@@ -7,6 +7,9 @@ pub mod world_context;
 #[path = "features/0064-target-move/protocol.rs"]
 mod target_move;
 
+#[path = "gated_result.rs"]
+mod gated_result;
+
 impl<S: SessionStream> Session<S> {
     /// Whether a subsequent command exchange may still use this session.
     pub fn is_usable(&self) -> bool {
@@ -63,6 +66,20 @@ impl<S: SessionStream> Session<S> {
                 capability: item_forge::CAPABILITY_ITEM_FORGE_V1,
             });
         }
+        // Raid subscribe and notice ack control the capability 92 server-message stream.
+        if capability == oteryn_protocol_oteryn::raid_schedule::CAPABILITY_RAID_SCHEDULE_V1
+            && matches!(
+                command_type,
+                oteryn_protocol_oteryn::raid_schedule::COMMAND_TYPE_RAID_SUBSCRIBE
+                    | oteryn_protocol_oteryn::raid_schedule::COMMAND_TYPE_RAID_NOTICE_ACK
+            )
+            && !self
+                .is_selected(oteryn_protocol_oteryn::zones_nologout::CAPABILITY_ZONES_NOLOGOUT_V1)
+        {
+            return Err(SessionError::CapabilityNotSelected {
+                capability: oteryn_protocol_oteryn::zones_nologout::CAPABILITY_ZONES_NOLOGOUT_V1,
+            });
+        }
         let outcome = self
             .send_and_read_result_if(command_type, payload, acquire)
             .await;
@@ -74,6 +91,24 @@ impl<S: SessionStream> Session<S> {
                 payload: Vec::new(),
             });
         };
+        // A refusal detail must use the carrier this session negotiated; otherwise the reply is
+        // malformed and no panel may act on it.
+        if result.status == CommandStatus::Rejected {
+            let detail = oteryn_protocol_oteryn::refusal_detail::check_negotiated_refusal_detail(
+                &result.payload,
+                self.selected_capabilities(),
+            )
+            .map_err(|_| SessionError::SessionUnusable);
+            self.poison_on_error(detail)?;
+        }
+        if !gated_result::conforms(
+            command_type,
+            result.status,
+            &result.payload,
+            self.selected_capabilities(),
+        ) {
+            return self.poison_on_error(Err(SessionError::SessionUnusable));
+        }
         if result.status == CommandStatus::Rejected
             && result.error_code != 0
             && matches!(

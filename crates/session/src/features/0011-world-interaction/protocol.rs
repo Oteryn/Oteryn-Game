@@ -14,6 +14,16 @@ impl<S: crate::SessionStream> crate::Session<S> {
             .send_and_read_result(world_object::COMMAND_TYPE_USE_INTENT, payload)
             .await;
         let result = self.poison_on_error(result)?;
+        // A USE reply that does not decode under the selected carrier is malformed.
+        // DuplicateReplay repeats bytes already checked on the original reply.
+        if matches!(
+            result.status,
+            crate::CommandStatus::Accepted | crate::CommandStatus::Rejected
+        ) && !result.payload.is_empty()
+            && self.decode_use_receipt(&result.payload).is_err()
+        {
+            return self.poison_on_error(Err(crate::SessionError::SessionUnusable));
+        }
         Ok(crate::GatedCommandResult {
             command_id: result.command_id,
             status: result.status,

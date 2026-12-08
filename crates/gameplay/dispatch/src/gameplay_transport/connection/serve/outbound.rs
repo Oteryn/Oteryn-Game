@@ -110,6 +110,12 @@ async fn authorize_retained_command(
     {
         return Ok(authority.authorize_weapon_proficiency_replay(admitted).await);
     }
+    // A House query reply is a read under the House permission of its moment and
+    // its binding has no target to reauthorize. Never hand it out again: the client
+    // queries afresh under current permission.
+    if binding.command_type == oteryn_protocol_oteryn::house::COMMAND_TYPE_HOUSE_QUERY {
+        return Ok(false);
+    }
     if binding.target.is_none() {
         return Ok(true);
     }

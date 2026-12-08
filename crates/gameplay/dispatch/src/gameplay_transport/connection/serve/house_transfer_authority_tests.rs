@@ -215,6 +215,18 @@ impl FreshAdmissionAuthority for CommandAuthority {
         Some(37)
     }
 
+    fn set_raid_subscription(&self, _: AdmittedSession, subscribed: bool) -> Option<bool> {
+        Some(subscribed)
+    }
+
+    fn acknowledge_delivered_raid_notice(
+        &self,
+        _: AdmittedSession,
+        revision: Option<u64>,
+    ) -> Option<bool> {
+        Some(revision == Some(7))
+    }
+
     async fn server_info_query(&self, _: AdmittedSession, payload: &[u8]) -> Option<Vec<u8>> {
         use oteryn_protocol_oteryn::server_info::{Query, Reply};
         assert_eq!(Query::decode(payload), Some(Query::Quests));
@@ -406,6 +418,39 @@ fn house_query_mount_and_inscription_routes_return_owner_results() -> Result<(),
                 read.as_slice(),
                 expected_text,
             ),
+        ] {
+            let command = oteryn_protocol_oteryn::ClientCommandView {
+                command_type,
+                command_id: 1,
+                payload,
+            };
+            assert!(matches!(state.route(&owner, &mut admitted, command).await,
+                Ok(Dispatch::Reply(CommandStatus::Accepted, reply)) if reply == expected));
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn house_raid_subscribe_and_ack_reach_the_raid_owner() -> Result<(), String> {
+    run_command_test(|| async {
+        use oteryn_protocol_oteryn::raid_schedule::{
+            COMMAND_TYPE_RAID_NOTICE_ACK, COMMAND_TYPE_RAID_SUBSCRIBE,
+        };
+        // Capability 149 with the capability 92 server-message stream, no hireling service.
+        let (mut admitted, actor) = command_fixture(&[92, 149])?;
+        let owner = CommandAuthority {
+            reserved: false,
+            move_seen: Cell::new(None),
+            ..CommandAuthority::default()
+        };
+        let (mut state, _) = house_hireling::State::prepare(&owner, actor, &mut admitted)
+            .await
+            .map_err(|_| "prepare")?;
+        let revision = 7_u64.to_be_bytes();
+        for (command_type, payload, expected) in [
+            (COMMAND_TYPE_RAID_SUBSCRIBE, &[0_u8][..], vec![0]),
+            (COMMAND_TYPE_RAID_NOTICE_ACK, &revision[..], vec![1]),
         ] {
             let command = oteryn_protocol_oteryn::ClientCommandView {
                 command_type,

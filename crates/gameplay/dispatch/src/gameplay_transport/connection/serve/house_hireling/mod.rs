@@ -212,6 +212,14 @@ impl State {
             oteryn_protocol_oteryn::actor_motion::COMMAND_TYPE_MOUNT => {
                 return Ok(routing::mount::route(authority, self.actor, admitted, command).await);
             }
+            // Raid notices reach a House connection too, so their subscription and
+            // acknowledgement stay with the raid owner, independently of hirelings.
+            oteryn_protocol_oteryn::raid_schedule::COMMAND_TYPE_RAID_SUBSCRIBE
+            | oteryn_protocol_oteryn::raid_schedule::COMMAND_TYPE_RAID_NOTICE_ACK => {
+                return routing::raid_schedule::route(authority, admitted, command)
+                    .await
+                    .ok_or(ServeEnd::Disconnected);
+            }
             _ => {}
         }
         if command.command_type == u32::from(oteryn_protocol_oteryn::mail::COMMAND_TYPE_MAIL)
