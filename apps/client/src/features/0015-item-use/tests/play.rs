@@ -455,6 +455,73 @@ fn timira_water_bucket_uses_the_live_sparkle_handle() -> Result<(), Box<dyn std:
 }
 
 #[test]
+fn fanfare_uses_the_carlin_key_on_the_crypt_door_and_displays_the_chest_reward()
+-> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_protocol_oteryn::item_view::{
+        decode_character_inventory_with_appearances, encode_character_inventory_with_appearances,
+    };
+    use oteryn_session::world_map::{
+        MapOrigin, decode_world_map_snapshot, encode_world_map_snapshot, first_visible_floor_start,
+    };
+
+    let map_at = |position: ActorPosition, appearance: u16| {
+        let approach = ActorPosition { x: position.x + 1, ..position };
+        let mut snapshot = super::feature_local_world_view::live_snapshot(position.x);
+        snapshot.header.origin = approach;
+        snapshot.header.first_visible_floor = first_visible_floor_start(approach.floor);
+        snapshot.tiles[0].position = position;
+        snapshot.tiles[0].items[0].appearance_id = appearance;
+        snapshot.tiles[0].items[0].origin = MapOrigin::BaseOrdinal { ordinal: 1, object_revision: 0 };
+        let bytes = encode_world_map_snapshot(&snapshot).map_err(|error| format!("{error:?}"))?;
+        decode_world_map_snapshot(&bytes).map_err(|error| format!("{error:?}"))
+    };
+    let decode_inventory = |entries| -> Result<_, Box<dyn std::error::Error>> {
+        let inventory = oteryn_session::CharacterInventory {
+            main_backpack: Some(carried(5)?), entries, equipment: Vec::new(),
+        };
+        let wire = encode_character_inventory_with_appearances(&inventory, false, true)
+            .map_err(|error| format!("{error:?}"))?;
+        decode_character_inventory_with_appearances(&wire, false, true)
+            .map_err(|error| format!("{error:?}").into())
+    };
+    let (link, mut commands, outbox) = play_channel();
+    outbox.world_context_initialize(true, true);
+    outbox.targeting_initialize(true);
+    let mut key = carried(6)?;
+    key.item_definition_ref = 6.try_into()?;
+    key.appearance_id = 2973;
+    outbox.inventory_initialize(Some(decode_inventory(vec![key])?), false);
+    let door = ActorPosition { x: 32400, y: 31788, floor: 8 };
+    let mut view = PlayView::new(TileCoord::new(door.x + 1, door.y), door.floor, &[])?;
+    view.set_live_map(&map_at(door, 6248)?)?;
+    assert!(link.inventory_select(key.handle));
+    assert!(link.inventory_use_with());
+    view.primary_click(TileCoord::new(door.x, door.y), &link)?;
+    assert!(matches!(commands.try_recv()?, crate::combat_input::PlayCommand::WorldContext(command)
+        if command.action == Action::UseOn(key.handle)
+            && matches!(command.target, Target::Object(_))
+            && command.selection.as_ref().is_some_and(|selection| selection.position == door)));
+
+    let chest = ActorPosition { x: 32390, y: 31769, floor: 9 };
+    let (link, mut commands, outbox) = play_channel();
+    outbox.world_context_initialize(true, true);
+    let mut view = PlayView::new(TileCoord::new(chest.x + 1, chest.y), chest.floor, &[])?;
+    view.set_live_map(&map_at(chest, 2472)?)?;
+    let menu = view.world_context(TileCoord::new(chest.x, chest.y), &link).ok_or("crypt chest menu")?;
+    assert!(view.world_context_choose(&link, &menu, Action::Use));
+    assert!(matches!(commands.try_recv()?, crate::combat_input::PlayCommand::WorldContext(command)
+        if command.action == Action::Use && matches!(command.target, Target::Object(_))
+            && command.selection.as_ref().is_some_and(|selection| selection.position == chest)));
+    let mut fanfare = carried(7)?;
+    fanfare.item_definition_ref = 7.try_into()?;
+    fanfare.appearance_id = 2955;
+    outbox.inventory_initialize(Some(decode_inventory(vec![key, fanfare])?), false);
+    assert!(link.inventory_panel().rows().contains(&fanfare));
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}
+
+#[test]
 fn stony_face_offerings_target_the_native_face_from_the_walkable_approach()
 -> Result<(), Box<dyn std::error::Error>> {
     use oteryn_session::world_map::{
