@@ -647,9 +647,9 @@ async fn walk_into_a_rooting_cloud(
         .map_or(0, |(sequence, _, _)| *sequence);
     advance(owner, Duration::from_secs(8)).await?;
     let map = owner.bundle_map().ok_or("Phosphorus World")?;
-    let cloud = map
-        .facts
-        .movement_effects_since(cursor)
+    let effects = map.facts.movement_effects_since(cursor);
+    assert!(effects.iter().any(|(_, _, effect)| *effect == 38));
+    let cloud = effects
         .into_iter()
         .find_map(|(_, at, effect)| (effect == 55).then_some(at))
         .ok_or("the active rematch rooting cloud")?;

@@ -1566,8 +1566,9 @@ const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash]
     ),
     (
         "oteryn:quest.within_the_tides_quest",
-        hash(b"800e9e4d82e51a3ad714100d0ee2da070d0ccc602a8f11192a328b7c15ee7f90"),
+        hash(b"9e38d1d1bc32f5814b054dead83c97d2d19f9c1b2311cc58c023ea2527104fda"),
         &[
+            hash(b"800e9e4d82e51a3ad714100d0ee2da070d0ccc602a8f11192a328b7c15ee7f90"),
             hash(b"a6b494de0c85fbfe39c3c3b6f7518673ce8a19714ac72fd770e797dc181aa28d"),
             hash(b"2e833dd50075afb13127cc96fd75d66207aa05826a371b0aebd61080e381f42e"),
             hash(b"8c975a1e11f5848369cc150aaac3d56c06841e2e97a1ad283af4dd3afe00d6f3"),

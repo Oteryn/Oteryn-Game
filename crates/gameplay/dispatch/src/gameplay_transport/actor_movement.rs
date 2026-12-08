@@ -71,19 +71,23 @@ impl ChannelSpellStates {
         requested: CardinalStep,
     ) -> Result<CardinalStep, MovementError> {
         // Crystal 201189f creature.cpp:286–291: ROOTED and FEARED refuse walking.
-        if self.get(runtime, actor, session).is_some()
-            && !self.native_condition_movement_allowed(
-                runtime,
-                actor,
-                session,
-                SemanticTimeMicros::from_micros(now_us),
-            )
+        if self
+            .get(runtime, actor, session)
+            .is_some_and(|state| Self::condition_restricts_walking(state, now_us))
         {
             return Err(MovementError::Blocked);
         }
         let Some(state) = self.drome_step_state(runtime, actor, session) else {
             return Ok(requested);
         };
+        if !self.native_condition_movement_allowed(
+            runtime,
+            actor,
+            session,
+            SemanticTimeMicros::from_micros(now_us),
+        ) {
+            return Err(MovementError::Blocked);
+        }
         if !drome_drunk(state, now_us) {
             return Ok(requested);
         }
