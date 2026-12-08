@@ -934,5 +934,9 @@
  "{} | Grade {} | {} points | Earned: {}\n{}": "{} | Stopień {} | {} pkt | Zdobyto: {}\n{}",
  "{} | Grade {} | {} points | Earned: {} (server Unix ms)\n{}": "{} | Stopień {} | {} pkt | Zdobyto: {} (czas uniksowy serwera w ms)\n{}",
  "{} — Grade {} — {} points{}\n  {}\n": "{} — Stopień {} — {} pkt{}\n  {}\n",
- "{}: {}": "{}: {}"
+ "{}: {}": "{}: {}",
+ "Compendium": "Kompendium",
+ "Tier effects": "Efekty poziomu",
+ "Outfit preview unavailable": "Podgląd stroju niedostępny",
+ "{name}: {}s": "{name}: {}s"
 }

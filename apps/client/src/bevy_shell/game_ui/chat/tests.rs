@@ -111,6 +111,27 @@ fn enter(app: &mut bevy::prelude::App) -> Result<(), Box<dyn std::error::Error>>
     Ok(())
 }
 
+fn answer_composer(
+    app: &bevy::prelude::App,
+    disposition: oteryn_session::ChatDisposition,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let owner = app.world().non_send::<super::HostOwner>();
+    let link = &owner.play.as_ref().ok_or("play")?.link;
+    crate::play::feature_0007_chat::protocol::edit_chat_fixture(link, |panel| {
+        oteryn_client_ui::chat::apply_result(
+            panel,
+            &oteryn_session::ChatOutcome {
+                command_id: 1,
+                status: oteryn_session::CommandStatus::Accepted,
+                disposition,
+                wait_seconds: 0,
+                result_server_sequence: 1,
+            },
+        );
+    });
+    Ok(())
+}
+
 #[test]
 fn enter_sends_the_visible_editor_through_the_existing_owner()
 -> Result<(), Box<dyn std::error::Error>> {
@@ -150,6 +171,12 @@ fn enter_sends_the_visible_editor_through_the_existing_owner()
         })
         .ok_or("Activate did not reach session command")?;
     assert!(matches!(sent, ChatIntent::Say { text, .. } if text == "visible typed message"));
+    answer_composer(&app, oteryn_session::ChatDisposition::Ok)?;
+    use bevy::ecs::system::RunSystemOnce;
+    app.world_mut()
+        .run_system_once(super::submission::finish_history)
+        .map_err(|error| format!("chat result projection: {error:?}"))?;
+
     assert_eq!(
         app.world()
             .get::<EditableText>(editor)

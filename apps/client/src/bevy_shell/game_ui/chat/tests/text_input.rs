@@ -126,6 +126,8 @@ fn last_character_and_enter_in_one_frame_send_the_completed_editor() -> TestResu
     key(&mut app, KeyCode::Enter, Key::Enter, None);
     app.update();
     assert!(matches!(sent(&mut commands), Some(ChatIntent::Say { text, .. }) if text == "hello"));
+    super::answer_composer(&app, oteryn_session::ChatDisposition::Ok)?;
+    app.update();
     assert_eq!(
         app.world()
             .resource::<ChatState>()
@@ -354,5 +356,31 @@ fn copy_then_insert_and_enter_wait_for_the_new_draft() -> TestResult {
     assert!(sent(&mut commands).is_none());
     app.update();
     assert!(matches!(sent(&mut commands), Some(ChatIntent::Say { text, .. }) if text == "hello"));
+    Ok(())
+}
+
+#[test]
+fn lane03_refused_chat_preserves_draft_and_excludes_it_from_history() -> TestResult {
+    let (mut app, editor, mut commands) = app()?;
+    key(&mut app, KeyCode::Enter, Key::Enter, None);
+    app.update();
+    assert!(matches!(sent(&mut commands), Some(ChatIntent::Say { text, .. }) if text == "hell"));
+    assert_eq!(
+        app.world()
+            .get::<EditableText>(editor)
+            .ok_or("editor")?
+            .value(),
+        "hell"
+    );
+    super::answer_composer(&app, oteryn_session::ChatDisposition::Rejected)?;
+    app.update();
+    assert_eq!(
+        app.world()
+            .get::<EditableText>(editor)
+            .ok_or("editor")?
+            .value(),
+        "hell"
+    );
+    assert!(app.world().resource::<ChatState>().history.lines.is_empty());
     Ok(())
 }

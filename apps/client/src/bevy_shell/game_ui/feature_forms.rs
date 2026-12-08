@@ -63,6 +63,7 @@ struct Layout {
 struct Shown {
     layout: Layout,
     root: Entity,
+    panel: Entity,
     text: String,
     pending: bool,
     cooldown_cursor: Option<String>,
@@ -87,6 +88,7 @@ pub(super) fn install(app: &mut App) {
                 keyboard,
                 project.after(super::cyclopedia::Projection),
                 podium::project,
+                hireling_preview,
             )
                 .chain(),
         )
@@ -211,7 +213,7 @@ fn project(
         return;
     }
     despawn(&mut commands, &mut state, &mut focus, &fields);
-    let root = build(
+    let (root, panel) = build(
         &mut commands,
         &skin,
         generation,
@@ -222,6 +224,7 @@ fn project(
     state.shown = Some(Shown {
         layout,
         root,
+        panel,
         text: view.text,
         pending: view.pending,
         cooldown_cursor: view.cooldown_cursor,
@@ -397,7 +400,7 @@ fn build(
     layout: &Layout,
     text: &str,
     pending: bool,
-) -> Entity {
+) -> (Entity, Entity) {
     let (root, panel) = match layout.host {
         Host::TitlesTab(parent) => {
             let panel = commands
@@ -512,7 +515,158 @@ fn build(
         commands.entity(button).add_child(text);
         commands.entity(footer).add_child(button);
     }
-    root
+    (root, panel)
+}
+
+type OutfitArtwork = super::outfit::preview::Assets;
+
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+struct HirelingPreview {
+    panel: Entity,
+    look_type: u16,
+    colours: Option<[[u8; 3]; 4]>,
+}
+
+#[derive(SystemParam)]
+struct HirelingPreviewWidgets<'w, 's> {
+    fields: Query<'w, 's, (&'static Field, &'static EditableText)>,
+    previews: Query<'w, 's, (Entity, &'static HirelingPreview)>,
+    images: ResMut<'w, Assets<Image>>,
+}
+
+fn hireling_preview(
+    mut commands: Commands,
+    owner: NonSend<HostOwner>,
+    window: Res<FormWindow>,
+    skins: Res<Skins>,
+    mut widgets: HirelingPreviewWidgets,
+    mut artwork: Local<Option<Result<OutfitArtwork, String>>>,
+) {
+    use oteryn_client_ui::hireling_management::{outfits, wire};
+    let wanted = (|| {
+        let shown = window.shown.as_ref()?;
+        if shown.layout.title != tr!("Hireling management") {
+            return None;
+        }
+        let play = owner.play.as_ref()?;
+        let panel = play.link.hireling_management_panel();
+        let entry = panel
+            .entries
+            .iter()
+            .find(|entry| Some(entry.hireling) == panel.identity)?;
+        let mut draft = [None; 5];
+        for (field, text) in &widgets.fields {
+            if let Some(slot) = field.0.checked_sub(1).and_then(|i| draft.get_mut(i)) {
+                *slot = text.value().to_string().trim().parse::<u16>().ok();
+            }
+        }
+        let (look_type, colors) = match panel.pending {
+            Some(wire::Request::Outfit {
+                hireling,
+                look_type,
+                colors,
+            }) if hireling == entry.hireling => (look_type, colors),
+            _ => {
+                let look = draft[0]
+                    .and_then(|index| index.checked_sub(1))
+                    .and_then(|index| {
+                        outfits(entry)
+                            .get(usize::from(index))
+                            .map(|&(_, look)| look)
+                    })
+                    .unwrap_or(entry.look_type);
+                let colors = std::array::from_fn(|i| {
+                    draft[i + 1]
+                        .and_then(|color| u8::try_from(color).ok())
+                        .unwrap_or(entry.colors[i])
+                });
+                (look, colors)
+            }
+        };
+        let colours = play
+            .link
+            .appearance_panel()
+            .catalogue
+            .and_then(|catalogue| {
+                let [head, body, legs, feet] = colors.map(usize::from);
+                Some([
+                    *catalogue.palette.get(head)?,
+                    *catalogue.palette.get(body)?,
+                    *catalogue.palette.get(legs)?,
+                    *catalogue.palette.get(feet)?,
+                ])
+            });
+        Some(HirelingPreview {
+            panel: shown.panel,
+            look_type,
+            colours,
+        })
+    })();
+    for (entity, preview) in &widgets.previews {
+        if Some(*preview) == wanted {
+            return;
+        }
+        commands.entity(entity).try_despawn();
+    }
+    let Some(preview) = wanted else {
+        return;
+    };
+    let rendered = artwork
+        .get_or_insert_with(|| {
+            let root = std::env::var_os(crate::map::ASSET_DIR_ENV).map(std::path::PathBuf::from);
+            #[cfg(test)]
+            let root = root
+                .or_else(|| Some(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")));
+            OutfitArtwork::load(&root.ok_or_else(|| tr!("Outfit preview unavailable").to_owned())?)
+        })
+        .as_mut()
+        .ok()
+        .and_then(|art| {
+            art.draw_portrait(u32::from(preview.look_type), 0, preview.colours)
+                .ok()
+        });
+    if let Some(mut pixels) = rendered {
+        for pixel in pixels.as_chunks_mut::<4>().0 {
+            pixel[3] = 255;
+        }
+        use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+        let image = widgets.images.add(Image::new(
+            Extent3d {
+                width: 96,
+                height: 96,
+                depth_or_array_layers: 1,
+            },
+            TextureDimension::D2,
+            pixels,
+            TextureFormat::Bgra8UnormSrgb,
+            bevy::asset::RenderAssetUsages::default(),
+        ));
+        let entity = commands
+            .spawn((
+                preview,
+                Name::new("hireling.outfit-preview"),
+                ImageNode::new(image),
+                Node {
+                    width: px(96.),
+                    height: px(96.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ))
+            .id();
+        commands.entity(preview.panel).add_child(entity);
+    } else {
+        let entity = commands
+            .spawn((
+                preview,
+                source::text(
+                    tr!("Outfit preview unavailable"),
+                    source::font(skins.font.clone(), false),
+                ),
+            ))
+            .id();
+        commands.entity(preview.panel).add_child(entity);
+    }
 }
 
 #[path = "feature_forms/podium.rs"]

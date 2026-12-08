@@ -1,13 +1,22 @@
 use super::ChatPartyRoomPanel;
 use oteryn_client_runtime::chat_public_channels::{ChatDisposition, ChatIntent, ChatOutcome};
 
-pub fn request(panel: &mut ChatPartyRoomPanel) -> Option<ChatIntent> {
+pub fn request(
+    panel: &mut ChatPartyRoomPanel,
+    roster: Option<&oteryn_client_runtime::party::party::PartyResult>,
+) -> Option<ChatIntent> {
     if !panel.selected {
         panel.feedback = Some(tr!("Party chat is unavailable in this session").into());
         return None;
     }
     if panel.pending {
         panel.feedback = Some(tr!("Waiting for the server").into());
+        return None;
+    }
+    // An observer-relative roster is empty when the server confirms the player is alone.
+    // Before the first roster arrives, the server remains the membership authority.
+    if roster.is_some_and(|party| party.members.is_empty()) {
+        panel.feedback = Some(tr!("No party").into());
         return None;
     }
     if panel.text.is_empty() || panel.text.len() > 1_020 {
