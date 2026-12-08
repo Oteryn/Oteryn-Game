@@ -287,7 +287,7 @@ macro_rules! composed_methods {
                             .unwrap_or(store::REJECTED)),
                     Err($crate::gameplay_transport::WriteState::NotIssued) =>
                         $crate::gameplay_transport::ReceiptOutcome::Committed(store::REJECTED),
-                    Err(outcome) => outcome.map(|()| store::REJECTED),
+                    Err(_) => $crate::gameplay_transport::ReceiptOutcome::Committed(store::REJECTED),
                 };
             }
             if matches!(command_type,

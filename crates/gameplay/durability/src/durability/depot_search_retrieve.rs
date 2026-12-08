@@ -194,13 +194,12 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         command: CommandRef,
         item: [u8; 16],
-        wire: &[u8],
+        _wire: &[u8],
     ) -> Result<Option<DepotSearchRetrieval>, DurabilityError> {
         if command.game_session_id() != fence.game_session_id {
             return Err(DurabilityError::InvalidStoredState);
         }
         let binding = item;
-        let wire = wire.to_vec();
         let record = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
@@ -209,10 +208,9 @@ impl DurabilityRoot {
             let row: Option<(bool, i64)> = sqlx::query_as(
                 "SELECT found,retrieved FROM game_depot_search_retrieve_receipts
                  WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric
-                   AND character_id=encode($3,'hex')::uuid AND request=$4 AND original_fence=$5 AND wire_intent=$6"
+                   AND character_id=encode($3,'hex')::uuid AND request=$4"
             ).bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string())
-                .bind(fence.character_id.as_bytes().as_slice()).bind(binding.as_slice()).bind(super::super::command_replay::encode_receipt_fence(fence))
-                .bind(&wire)
+                .bind(fence.character_id.as_bytes().as_slice()).bind(binding.as_slice())
                 .fetch_optional(&mut *tx).await?;
             let outcome = match row {
                 Some((true, retrieved)) => Some(DepotSearchRetrieval::Retrieved(
@@ -263,7 +261,7 @@ impl DurabilityRoot {
                 request.push(u8::from(all));
                 (request, Some(format!("oteryn:item.tibia.i{client_id}")), all, None, None, false, wire)
             }
-            Retrieval::StoreItem { item, delivery, wire } => (item.to_vec(), None, false, Some(item), Some(delivery), false, Some(wire)),
+            Retrieval::StoreItem { item, delivery, wire: _wire } => (item.to_vec(), None, false, Some(item), Some(delivery), false, None),
             Retrieval::MailRoot(item) => {
                 let Some(binding) = mail_receipt_binding(item) else {
                     return Ok(Err(LoopMoveRefusal::Rejected));
@@ -450,7 +448,7 @@ impl DurabilityRoot {
                     sqlx::query("INSERT INTO game_depot_search_retrieve_receipts(game_session_id,command_id,character_id,request,found,retrieved,original_fence,wire_intent) VALUES(encode($1,'hex')::uuid,$2::text::numeric,encode($3,'hex')::uuid,$4,$5,$6,$7,$8)")
                         .bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).bind(fence.character_id.as_bytes().as_slice())
                         .bind(&request).bind(found).bind(i64::from(retrieved))
-                        .bind(wire_retrieval.then(|| super::super::command_replay::encode_receipt_fence(fence)))
+                        .bind(wire.as_ref().map(|_| super::super::command_replay::encode_receipt_fence(fence)))
                         .bind(wire.as_deref()).execute(&mut *tx).await?;
                     finish_retrieval(tx, deadline, found, retrieved, delivery, command).await.map(Ok)
                 }

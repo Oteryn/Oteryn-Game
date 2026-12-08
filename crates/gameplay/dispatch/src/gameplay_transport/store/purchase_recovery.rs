@@ -225,7 +225,12 @@ async fn run_attempt(
             ),
         )
         .await;
-    classify_attempt(owner, recovery, reply).await
+    match classify_attempt(owner, recovery, reply).await {
+        ReceiptOutcome::Committed(reply) => ReceiptOutcome::Committed(reply),
+        ReceiptOutcome::NotIssued
+        | ReceiptOutcome::ReceiptReadFailed(_)
+        | ReceiptOutcome::IssuedUnknown(_) => ReceiptOutcome::Committed(REJECTED),
+    }
 }
 
 fn unresolved() -> ReceiptOutcome<(CommandStatus, Vec<u8>)> {
@@ -344,7 +349,7 @@ pub(in crate::gameplay_transport) async fn read_execute(
         )
         .await;
     if reply.0 == CommandStatus::Rejected && recovery.0.lock().is_ok_and(|state| state.failure) {
-        ReceiptOutcome::ReceiptReadFailed(ReceiptReadFailure::Unavailable)
+        ReceiptOutcome::Committed(REJECTED)
     } else {
         ReceiptOutcome::Committed(reply)
     }
