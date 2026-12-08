@@ -98,9 +98,23 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         .ok_or("USE selection")?;
     {
         let mut runtime = deps.runtime.lock().await;
-        runtime
-            .initialize_first_entry_position(deps.actor)
-            .map_err(debug)?;
+        if matches!(case, Case::Terminal(TerminalOwner::Temple, _)) {
+            // Initialize once, away from the temple destination used by the scroll.
+            runtime
+                .initialize_pinned_test_position(
+                    deps.actor,
+                    crate::foundation::MovementLocalPosition {
+                        x: 7,
+                        y: 0,
+                        floor: 7,
+                    },
+                )
+                .map_err(debug)?;
+        } else {
+            runtime
+                .initialize_first_entry_position(deps.actor)
+                .map_err(debug)?;
+        }
         runtime
             .bind_attacker_lease(
                 deps.actor,
@@ -628,19 +642,6 @@ pub(super) async fn terminal(
         ),
     };
     if matches!(kind, TerminalOwner::Temple) {
-        owner
-            .runtime
-            .lock()
-            .await
-            .initialize_pinned_test_position(
-                admitted.runtime_actor.ok_or("actor")?,
-                crate::foundation::MovementLocalPosition {
-                    x: 7,
-                    y: 0,
-                    floor: 7,
-                },
-            )
-            .map_err(debug)?;
         let lifetime = crate::durability::item_use::temple_scroll::TEMPLE_SCROLL_LIFETIME_MS;
         let mut tx = h.pool.begin().await?;
         sqlx::query("SET LOCAL session_replication_role=replica")

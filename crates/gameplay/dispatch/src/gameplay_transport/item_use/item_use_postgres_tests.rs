@@ -13,7 +13,7 @@ pub(in crate::gameplay_transport) mod wire_dispatch;
 
 // The transport fixture already has an independently fenced active session; it has no
 // fresh-admission claim receipt. Supply its snapshot directly from the real item reader,
-// and forward both USE forms and container observations to the production owner.
+// and forward equipment/container observations and USE to the production owner.
 pub(in crate::gameplay_transport) struct WireOwner<'a, 'b, 'f, 's>(
     pub(in crate::gameplay_transport) &'a ComposedFreshAdmission<'b, 'f, 's>,
 );
@@ -76,6 +76,19 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
         target: ItemKey,
     ) -> Option<super::super::container_view::ContainerObservation> {
         self.0.observe_container(actor, fence, target).await
+    }
+    async fn observe_character_equipment(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Option<
+        Vec<(
+            oteryn_protocol_oteryn::item_view::EquipmentSlot,
+            super::super::item_view::ViewItem,
+        )>,
+    > {
+        // Capability 12 snapshots need both custody halves from the real readers.
+        self.0.observe_character_equipment(actor, session).await
     }
     async fn use_imbuement_item(
         &self,
