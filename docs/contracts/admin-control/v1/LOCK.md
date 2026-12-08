@@ -6,7 +6,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 
 | Path | SHA-256 |
 |---|---|
-| `README.md` | `faf3d665d62d44b5a560c227c7487203fcbffc9bc05b5d51dfc77bf1681679f8` |
+| `README.md` | `d3d3fc58935dc07be036898f8fe1bbc83de45bfab5ba7a2c99ebc9b88cdee62a` |
 | `adm-g11.md` | `d792f172bb4e424af7dc26477cdcc28c9262138de8440beef9e5de5fabc64f4b` |
 | `adm-g14.md` | `010b680708ec27cd45f98f48865093050739b9ba3708eddeb3d698088831f796` |
 | `adm-g15.md` | `6bafca4fb3336af72ea6e6e8007cc8521495ae44d0bb6865a6ac0c7df7afd564` |
@@ -82,14 +82,14 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `fixtures/adm-g7/db.backup.list-invalid.json` | `8819c3dae8d927f243e2750ae79fb3824741a1f2f69a7cef685e24d563fa905c` |
 | `fixtures/adm-g7/db.backup.list-valid.json` | `f2ec8df16f17835d9f0f4eb2601e425035abae47f0c7a607b301bbc65d744fbb` |
 | `fixtures/adm-g7/db.backup.list.result.json` | `91c6540660dbbf4510ed4f7a8d81b1a827ecdaef9437774b509770f6d64de7fd` |
-| `fixtures/delivery-dispositions/contract.schema.json` | `3d2caca1c3221aa8da94b31b7d53f09573872733225beb337af5321a4ceea49c` |
-| `fixtures/delivery-dispositions/control.json` | `7b277631e6c0ad7e0c55e41fd31f01da2e1c3a2de5f7c598b93aa80163cf3bd0` |
+| `fixtures/delivery-dispositions/contract.schema.json` | `a8b385e63cbbaa69d6ce592bf46be9a256d46d3dcff840feaf07bd98f197c434` |
+| `fixtures/delivery-dispositions/control.json` | `d75b975505b600f091d204bb6bc87bfd8e1bbdf98c13eeb6946b1454e04ecd62` |
 | `fixtures/delivery-dispositions/http.json` | `620a84bd1065a260988655e5b8a0c6de39e8b6cfbf3e9f8c1882044755d9d5cb` |
 | `fixtures/delivery-dispositions/node-admin.reply.schema.json` | `ad1198be665315f6a7002c3db4a094c7387ffa6c0e4c14f442226e5a100a036e` |
 | `fixtures/delivery-dispositions/node-reply.json` | `f3c41b93a6b5a1626b4db0ee281b21b7a0ea10a8f115c56eadfa4cf7c64a12cb` |
 | `fixtures/delivery-dispositions/policies.json` | `7374b7fc1b7d12b1fe17aca5a7f84c2ad0ccb720439be7b1287492adf9ffd725` |
 | `fixtures/delivery-dispositions/recovery.json` | `24b9aa1e01ca79d69f7e5a8599f59ee9d203ba151314872666a3e188447f31b6` |
-| `fixtures/delivery-dispositions/wire.json` | `d2cc5b63ed10119d5188bd8142f9ac54276b6870b4626dc91064734e459b8dce` |
+| `fixtures/delivery-dispositions/wire.json` | `6b8d362d42253a88dcd2d5602be722456f26d55eee477552c838abf1c6b48f30` |
 | `fixtures/gpo-10/adm-bad-signature.json` | `3b0b81f25ed86018f1a74e495e5a82092650e1a0a607d9a6194658d260b78524` |
 | `fixtures/gpo-10/adm-busy.json` | `c742cb89ca82669b7fa9df09c0d4debeaa6ad8a0046684276df18a37f78c2de4` |
 | `fixtures/gpo-10/adm-expired.json` | `59b485a442acb69fe03b21d71369ccb0720ec0fd90136bb9f94e36441686f061` |

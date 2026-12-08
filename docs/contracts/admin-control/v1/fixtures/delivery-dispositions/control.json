@@ -61,6 +61,7 @@
     }
   },
   "attest_receipt": {
+    "db_now": "2026-11-05T12:00:15Z",
     "request": {
       "kind": "attest_receipt",
       "evidence": {
@@ -86,6 +87,7 @@
     }
   },
   "bridge_bare_delivery": {
+    "db_now": "2026-11-05T12:00:16Z",
     "request": {
       "kind": "bridge_bare_delivery",
       "delivered_event_id": "019a5620-0000-7000-8000-000000000071",
