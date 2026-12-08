@@ -298,7 +298,7 @@ fn opt_out_survives_process_exit(settings: bool) -> TestResult {
                 "https://localhost:1",
             )?;
             config.preference_path = Some(path);
-            config.record_picker_opt_out()?;
+            config.record_picker_opt_out(|| ())?;
         }
         return Ok(());
     }

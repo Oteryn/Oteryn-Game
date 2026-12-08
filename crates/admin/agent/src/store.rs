@@ -10,8 +10,10 @@ use sqlx::{PgConnection, PgPool, Postgres, Row, Transaction};
 use std::{future::Future, time::Duration};
 use tokio::time::Instant;
 
+mod adm_g18_migrations;
 mod reconcile;
 mod sanctions;
+pub use adm_g18_migrations::MigrationRoute;
 pub use reconcile::PendingResult;
 #[cfg(test)]
 pub(crate) use sanctions::finish_sanction_projection;
@@ -105,6 +107,13 @@ pub trait IdempotencyStore {
         std::future::ready(Err(E::AdmTargetUnavailable.into()))
     }
 
+    fn finish_g18_migrations(
+        &mut self,
+        _route: &MigrationRoute,
+        _commit: CommandCommit<'_>,
+    ) -> impl Future<Output = Result<Response, FinishError>> + Send {
+        std::future::ready(Err(E::AdmTargetUnavailable.into()))
+    }
     fn finish_sanction(
         &mut self,
         _commit: CommandCommit<'_>,
@@ -147,8 +156,8 @@ pub trait IdempotencyStore {
         request: &Request,
         body: &serde_json::Value,
     ) -> impl Future<Output = Result<DeliverySave, E>> + Send;
-    /// Recheck a preview's exact, open journal binding after a failed save.
-    fn bound_preview_body(
+    /// Recheck the exact, open journal binding after a failed save.
+    fn bound_delivery_body(
         &self,
         _agent: &str,
         _owner_epoch: u64,
@@ -257,6 +266,19 @@ impl IdempotencyStore for PostgresStore {
         finish_prepared(commit.deadline, self.prepare_ack(&commit)).await
     }
 
+    async fn finish_g18_migrations(
+        &mut self,
+        route: &MigrationRoute,
+        commit: CommandCommit<'_>,
+    ) -> Result<Response, FinishError> {
+        let result =
+            finish_prepared(commit.deadline, self.prepare_g18_migrations(route, &commit)).await;
+        match result {
+            Err(FinishError::NotIssued(E::AdmTargetUnavailable)) => Err(FinishError::ReadFailed),
+            result => result,
+        }
+    }
+
     async fn finish_sanction(
         &mut self,
         commit: CommandCommit<'_>,
@@ -316,7 +338,7 @@ impl IdempotencyStore for PostgresStore {
         Self::close_delivery(self, agent, owner_epoch, request).await
     }
 
-    async fn bound_preview_body(
+    async fn bound_delivery_body(
         &self,
         agent: &str,
         owner_epoch: u64,
@@ -769,6 +791,9 @@ enum LedgerEffect<'a> {
     AlertAcknowledged {
         alert_id: &'a str,
         acknowledged_at: &'a str,
+    },
+    MigrationsApplied {
+        result: &'a oteryn_admin_contracts::OperationResult,
     },
     SanctionDecision {
         result: &'a oteryn_admin_contracts::OperationResult,

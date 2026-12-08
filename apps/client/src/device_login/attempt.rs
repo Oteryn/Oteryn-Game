@@ -365,19 +365,11 @@ impl DeviceAttempt {
             return None;
         }
         let saved: LastCharacter = serde_json::from_slice(&bytes).ok()?;
-        let row = rows
-            .iter()
+        rows.iter()
             .find(|row| row.available && row.character.character_id == saved.character)?;
-        if saved
-            .channel
-            .as_ref()
-            .is_some_and(|id| !row.channels.iter().any(|c| &c.id == id))
-        {
-            return None;
-        }
         Some(crate::character_selection::SelectionAction::Play {
             character_id: saved.character,
-            channel_id: saved.channel,
+            channel_id: None,
         })
     }
     pub fn remember_selection(&self, character: &str, channel: Option<&str>) {

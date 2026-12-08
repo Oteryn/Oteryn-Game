@@ -26,7 +26,7 @@ impl Stepper for Peer {
         &mut self,
         command: &oteryn_client_runtime::raw_feature::FeatureCommand,
     ) -> Result<oteryn_session::GatedCommandResult, SessionError> {
-        details::Peer.feature(command).await
+        details::Peer::default().feature(command).await
     }
     async fn market(&mut self, request: &MarketCommand) -> Result<MarketResponse, SessionError> {
         let bytes = market::encode_request(request.0).map_err(|_| SessionError::SessionUnusable)?;

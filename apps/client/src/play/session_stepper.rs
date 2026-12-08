@@ -72,6 +72,7 @@ pub(super) async fn exchange_feature<T: Stepper>(
     if command.capability == CAPABILITY_TIMED_ITEM_V1
         && let Ok(reply) = &result
         && !publish(session, outbox, held)
+        && !outbox.logout_pending()
         && session.feature_selected(CAPABILITY_TIMED_ITEM_REFUSAL_REVISION_V1)
         && let Some(retry) = outbox.timed_repair_retry(&command, reply)
     {

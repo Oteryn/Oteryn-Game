@@ -17,7 +17,7 @@ fn pushed_party_line_is_visible_and_send_builds_party_intent() -> Result<(), Str
         },
     );
     assert!(panel_text(&panel).contains("Leader: ready"));
-    let intent = request(&mut panel);
+    let intent = request(&mut panel, None);
     assert_eq!(
         intent,
         Some(ChatIntent::Party {

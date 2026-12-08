@@ -47,13 +47,12 @@ fn send_up(m: &mut Mailbox, commands: &UnboundedSender<PlayCommand>, view_id: u8
         command_type: 21,
         payload,
     };
-    let Some(command) = oteryn_client_ui::browse_field::request(&mut m.browse_field, command)
+    let Some(command) = super::super::protocol::request(&mut m.browse_field, command)
     else {
         return false;
     };
     if commands.send(PlayCommand::ServerMechanic(command)).is_err() {
-        m.browse_field.pending = false;
-        m.browse_field.feedback = Some(tr!("The session has ended").into());
+        super::super::protocol::send_failed(&mut m.browse_field);
         return false;
     }
     true

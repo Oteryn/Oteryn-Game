@@ -39,3 +39,19 @@ pub async fn send<S: SessionStream>(
     }
     Ok(result)
 }
+
+/// Sends a proficiency mutation under the caller's device fence.
+pub async fn send_if<S: SessionStream, G>(
+    session: &mut Session<S>,
+    command: &FeatureCommand,
+    acquire: impl Fn() -> Option<G>,
+) -> Result<GatedCommandResult, SessionError> {
+    session
+        .gated_command_if(
+            command.capability,
+            command.kind,
+            &command.payload,
+            Some(acquire),
+        )
+        .await
+}

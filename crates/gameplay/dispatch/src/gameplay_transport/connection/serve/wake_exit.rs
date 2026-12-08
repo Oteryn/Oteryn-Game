@@ -4,6 +4,7 @@ use crate::gameplay_transport::WriteState;
 use oteryn_protocol_oteryn::{
     ClientCommandView,
     chat::{COMMAND_TYPE_CHAT_INTENT, ChatDisposition},
+    cyclopedia_character::achievements::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER,
     forge_world_open::COMMAND_TYPE_FORGE_WORLD_OPEN,
     hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP,
     house_transfer::{COMMAND_TYPE_HOUSE_TRANSFER, HouseTransferRefusal},
@@ -128,7 +129,11 @@ fn unissued_refusal(
             .encode()
             .to_vec(),
         ),
-        COMMAND_QUERY | COMMAND_PROJECTION | COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT => {
+        // These reads use an empty Foundation rejection when their owner cannot run.
+        COMMAND_QUERY
+        | COMMAND_PROJECTION
+        | COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT
+        | COMMAND_TYPE_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER => {
             ParkedCommandExit::Reply(CommandStatus::Rejected, Vec::new())
         }
         command_type

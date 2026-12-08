@@ -133,8 +133,17 @@ impl PlayLink {
         sell: bool,
         anonymous: bool,
     ) -> bool {
+        let mut mailbox = lock(&self.mailbox);
+        if mailbox.market.pending.is_some()
+            || matches!(
+                mailbox.market.details.pending,
+                Some(oteryn_client_ui::market::details::Query::Book { .. })
+            )
+        {
+            return false;
+        }
         oteryn_client_ui::market::edit_details(
-            &mut lock(&self.mailbox).market,
+            &mut mailbox.market,
             item,
             amount,
             price,
@@ -154,6 +163,21 @@ impl PlayLink {
     pub fn market_request(&self, intent: Intent) {
         enqueue(&mut lock(&self.mailbox), &self.commands, intent);
     }
+    #[cfg(bevy_shell)]
+    pub(crate) fn market_refresh_personal(&self) {
+        let mut mailbox = lock(&self.mailbox);
+        if mailbox.market.open
+            && matches!(
+                mailbox.market.view,
+                oteryn_client_ui::market::MarketView::Own | oteryn_client_ui::market::MarketView::History
+            )
+            && !mailbox.market_shortcut.is_busy()
+            && mailbox.market.details.pending.is_none()
+        {
+            enqueue_refresh(&mut mailbox, &self.commands);
+        }
+    }
+
     pub fn market_stashback(&self) -> bool {
         stashback(&self.mailbox, &self.commands)
     }
@@ -186,17 +210,57 @@ pub(in crate::play) fn enqueue(
     commands: &tokio::sync::mpsc::UnboundedSender<PlayCommand>,
     intent: Intent,
 ) {
-    if mailbox.market_shortcut.is_busy()
-        && matches!(intent, Intent::CreateOffer | Intent::AcceptOffer | Intent::CancelOffer)
-    {
+    if mailbox.market_shutdown || mailbox.market_shortcut.is_busy() {
         return;
     }
-    if let Some(command) = request(&mut mailbox.market, intent)
-        && commands.send(PlayCommand::Market(command)).is_err()
-    {
-        mailbox.market.pending = None;
-        mailbox.market.feedback = Some(tr!("The session has ended"));
+    if let Some(command) = request(&mut mailbox.market, intent) {
+        send_market(&mut mailbox.market, commands, command);
     }
+}
+
+fn enqueue_refresh(
+    mailbox: &mut Mailbox,
+    commands: &tokio::sync::mpsc::UnboundedSender<PlayCommand>,
+) {
+    if !mailbox.market_shortcut.is_busy()
+        && let Some(command) = mailbox.market.request_automatic_refresh()
+    {
+        send_market(&mut mailbox.market, commands, command);
+    }
+}
+
+pub(in crate::play) fn send_market(
+    panel: &mut oteryn_client_ui::market::MarketPanel,
+    commands: &tokio::sync::mpsc::UnboundedSender<PlayCommand>,
+    command: oteryn_client_ui::market::MarketCommand,
+) -> bool {
+    if let Err(error) = commands.send(PlayCommand::Market(command)) {
+        if let PlayCommand::Market(command) = error.0 {
+            panel.cancel_send(&command);
+        }
+        return false;
+    }
+    true
+}
+
+pub(in crate::play) fn enqueue_legacy_book(
+    mailbox: &mut Mailbox,
+    commands: &tokio::sync::mpsc::UnboundedSender<PlayCommand>,
+    definition: u32,
+) -> bool {
+    if mailbox.market_shutdown || mailbox.market_shortcut.is_busy() || commands.is_closed() {
+        return false;
+    }
+    let mut panel = mailbox.market.clone();
+    let Some(command) = panel.request_legacy_book(definition) else {
+        return false;
+    };
+    if !send_market(&mut panel, commands, command) {
+        mailbox.market.feedback = panel.feedback;
+        return false;
+    }
+    mailbox.market = panel;
+    true
 }
 
 pub(in crate::play) fn open_from_depot(
@@ -207,8 +271,12 @@ pub(in crate::play) fn open_from_depot(
     if m.market_shutdown {
         return;
     }
-    enqueue(&mut m, commands, Intent::Refresh);
     show_market(&mut m);
+    if m.market.accept_refresh_due() {
+        super::protocol::details::enqueue_deferred_refresh(&mut m, commands);
+    } else {
+        enqueue_refresh(&mut m, commands);
+    }
 }
 
 pub(super) fn show_market(mailbox: &mut Mailbox) {

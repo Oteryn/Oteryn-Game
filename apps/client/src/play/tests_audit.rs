@@ -421,3 +421,6 @@ fn elite_bounty_completion_projects_platinum_reward_balances() -> Result<(), Str
     assert_eq!((request.action, request.selection), (19, 1));
     Ok(())
 }
+
+#[path = "tests_audit/logout.rs"]
+mod logout;

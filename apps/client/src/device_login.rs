@@ -86,6 +86,24 @@ impl DeviceLogin {
             folder: Some(folder),
         }
     }
+    /// Use a caller-provided vault and profile directory for an isolated client host.
+    #[must_use]
+    pub fn with_storage(
+        mut self,
+        folder: PathBuf,
+        vault: Arc<dyn vault::Vault>,
+        revocations: impl Fn(&str) -> Arc<dyn vault::Vault> + Send + Sync + 'static,
+    ) -> Self {
+        let journal =
+            revocation_journal::Journal::with_vault(Some(folder.clone()), Arc::new(revocations));
+        #[cfg(target_os = "linux")]
+        let journal = journal.with_remembered_vault(vault.clone());
+        self.journal = Arc::new(journal);
+        self.folder = Some(folder);
+        self.vault = vault;
+        self
+    }
+
     pub async fn begin(
         &self,
         client: &NativeLoginClient,

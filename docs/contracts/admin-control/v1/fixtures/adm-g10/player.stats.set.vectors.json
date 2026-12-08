@@ -1,0 +1,641 @@
+{
+  "platform_public_key": "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+  "game_public_key": "E5j2LG0aRXxRumpLXz29L2n8qTIWIY3ImX5Ba9F9k8o",
+  "preview_digest_input": {
+    "contract": "oteryn.admin-effect-preview.v1",
+    "operation": "player.stats.set",
+    "operation_version": 1,
+    "intent_digest": "BdXi81h6tgEYOHaX7X2C3_uevpXR_PtDhZ_CUkURWmo",
+    "target": {
+      "account_ref": "0190f2a1-3b4c-7d5e-8f60-718293a4b5c6",
+      "character_id": "019a5620-0000-7000-8000-000000000101",
+      "world_id": "019a5620-0000-7000-8000-000000000102",
+      "node_id": null
+    },
+    "impact": {
+      "kind": "player_stats_set",
+      "environment": "test",
+      "character_revision": "42",
+      "next_character_revision": "43",
+      "admission_revision": "17",
+      "lease_generation": "17",
+      "ruleset_revision": "antica-rules-9",
+      "content_revision": "antica-content-42",
+      "changes": {
+        "before": {
+          "skills": {
+            "sword": {
+              "level": 30,
+              "tries": "20"
+            }
+          },
+          "stamina_minutes": 2399
+        },
+        "after": {
+          "skills": {
+            "sword": {
+              "level": 31,
+              "tries": "0"
+            }
+          },
+          "stamina_minutes": 2400
+        }
+      },
+      "before_vitals": [
+        155,
+        60
+      ],
+      "after_vitals": [
+        155,
+        60
+      ],
+      "before_capacity": "60000",
+      "after_capacity": "60000"
+    }
+  },
+  "cases": {
+    "preview": {
+      "request": {
+        "contract": "oteryn.admin-control.v1",
+        "request_id": "019a5620-0000-7000-8000-000000000201",
+        "admin_operation_id": "019a5620-0000-7000-8000-000000000201",
+        "operation": "player.stats.set",
+        "operation_version": 1,
+        "kind": "command",
+        "target": {
+          "account_ref": "0190f2a1-3b4c-7d5e-8f60-718293a4b5c6",
+          "character_id": "019a5620-0000-7000-8000-000000000101",
+          "world_id": "019a5620-0000-7000-8000-000000000102",
+          "node_id": null
+        },
+        "params": {
+          "expected_character_revision": "42",
+          "changes": {
+            "skills": {
+              "sword": {
+                "level": 31,
+                "tries": "0"
+              }
+            },
+            "stamina_minutes": 2400
+          }
+        },
+        "dry_run": true,
+        "actor": {
+          "admin_id": "a-17",
+          "permission": "game.player.value.write",
+          "roles": [
+            "game_master_senior"
+          ],
+          "mfa_at": "2026-11-05T11:59:00Z",
+          "step_up_at": "2026-11-05T11:59:30Z",
+          "ip_hash": "fixture-hash",
+          "session_ref": "fixture-session"
+        },
+        "reason": {
+          "code": "CASE_CORRECTION",
+          "text": "Apply the reviewed case decision.",
+          "ticket_ref": "CASE-214"
+        },
+        "approvals": [],
+        "risk_class": "R3",
+        "issued_at": "2026-11-05T12:00:00Z",
+        "expires_at": "2026-11-05T12:05:00Z",
+        "nonce": "AAAAAAAAAAAAAAAAAAACAg",
+        "signer_key_id": "adm-g10-test-platform",
+        "signature": "AUNVHlnQ6ncpMNtPA36dusxgAxIGKY63gaMC5DQO0juAutm3GWnL_rMUBAX9TzadfhR8InJ7VXDNlNa2B1TPDQ"
+      },
+      "response": {
+        "request_id": "019a5620-0000-7000-8000-000000000201",
+        "admin_operation_id": "019a5620-0000-7000-8000-000000000201",
+        "status": "succeeded",
+        "error": null,
+        "result": null,
+        "dry_run_preview": {
+          "effects": [
+            {
+              "aggregate": "character_stats",
+              "id": "019a5620-0000-7000-8000-000000000101",
+              "before_revision": "42",
+              "after_revision": "43"
+            }
+          ],
+          "digest": "kZURKc70v6kRjreKLFmU0VEGBlB3lKdySqy15LjXYRs"
+        },
+        "game_ledger_id": "019a5620-0000-7000-8000-000000000210",
+        "audit_event_ids": [],
+        "effective_revision": null,
+        "progress": null,
+        "completed_at": "2026-11-05T12:00:01Z",
+        "agent_id": "adm-g10-test-agent",
+        "agent_build": "adm-g10-contract-vector",
+        "signature": "Tf8Cw1pNS6DM0-fE8KnBPdgaja3vYcR04KKIm--4f9CqLzFutUh3Sgl9KFy-CPl1esfKsq-iadzL4h_KiO5OBg"
+      }
+    },
+    "success": {
+      "request": {
+        "contract": "oteryn.admin-control.v1",
+        "request_id": "019a5620-0000-7000-8000-000000000202",
+        "admin_operation_id": "019a5620-0000-7000-8000-000000000202",
+        "operation": "player.stats.set",
+        "operation_version": 1,
+        "kind": "command",
+        "target": {
+          "account_ref": "0190f2a1-3b4c-7d5e-8f60-718293a4b5c6",
+          "character_id": "019a5620-0000-7000-8000-000000000101",
+          "world_id": "019a5620-0000-7000-8000-000000000102",
+          "node_id": null
+        },
+        "params": {
+          "expected_character_revision": "42",
+          "changes": {
+            "skills": {
+              "sword": {
+                "level": 31,
+                "tries": "0"
+              }
+            },
+            "stamina_minutes": 2400
+          },
+          "preview_digest": "kZURKc70v6kRjreKLFmU0VEGBlB3lKdySqy15LjXYRs"
+        },
+        "dry_run": false,
+        "actor": {
+          "admin_id": "a-17",
+          "permission": "game.player.value.write",
+          "roles": [
+            "game_master_senior"
+          ],
+          "mfa_at": "2026-11-05T11:59:00Z",
+          "step_up_at": "2026-11-05T11:59:30Z",
+          "ip_hash": "fixture-hash",
+          "session_ref": "fixture-session"
+        },
+        "reason": {
+          "code": "CASE_CORRECTION",
+          "text": "Apply the reviewed case decision.",
+          "ticket_ref": "CASE-214"
+        },
+        "approvals": [],
+        "risk_class": "R3",
+        "issued_at": "2026-11-05T12:00:00Z",
+        "expires_at": "2026-11-05T12:05:00Z",
+        "nonce": "AAAAAAAAAAAAAAAAAAACBw",
+        "signer_key_id": "adm-g10-test-platform",
+        "signature": "ZxNtuHbUHbjexmvdhxpobe0DXb5CpeDNiezdyZxSgADjUiS_mtOWMb4oZAFFqa5xemcU77wMH4Hfp1dZp6pqDQ"
+      },
+      "response": {
+        "request_id": "019a5620-0000-7000-8000-000000000202",
+        "admin_operation_id": "019a5620-0000-7000-8000-000000000202",
+        "status": "succeeded",
+        "error": null,
+        "result": {
+          "before": {
+            "skills": {
+              "sword": {
+                "level": 30,
+                "tries": "20"
+              }
+            },
+            "stamina_minutes": 2399
+          },
+          "after": {
+            "skills": {
+              "sword": {
+                "level": 31,
+                "tries": "0"
+              }
+            },
+            "stamina_minutes": 2400
+          }
+        },
+        "dry_run_preview": null,
+        "game_ledger_id": "019a5620-0000-7000-8000-000000000211",
+        "audit_event_ids": [
+          "019a5620-0000-7000-8000-000000000220"
+        ],
+        "effective_revision": "43",
+        "progress": null,
+        "completed_at": "2026-11-05T12:00:01Z",
+        "agent_id": "adm-g10-test-agent",
+        "agent_build": "adm-g10-contract-vector",
+        "signature": "BU8p8M7y0ZXRx_SOmwMDrQRZNp5hp8ivTBR5fDN0q6DAgB1W87JuIQN6xyU79cycV5b8rYzty4IpScP5fQ5TBg"
+      }
+    },
+    "forbidden": {
+      "request": {
+        "contract": "oteryn.admin-control.v1",
+        "request_id": "019a5620-0000-7000-8000-000000000203",
+        "admin_operation_id": "019a5620-0000-7000-8000-000000000203",
+        "operation": "player.stats.set",
+        "operation_version": 1,
+        "kind": "command",
+        "target": {
+          "account_ref": "0190f2a1-3b4c-7d5e-8f60-718293a4b5c6",
+          "character_id": "019a5620-0000-7000-8000-000000000101",
+          "world_id": "019a5620-0000-7000-8000-000000000102",
+          "node_id": null
+        },
+        "params": {
+          "expected_character_revision": "42",
+          "changes": {
+            "skills": {
+              "sword": {
+                "level": 31,
+                "tries": "0"
+              }
+            },
+            "stamina_minutes": 2400
+          },
+          "preview_digest": "kZURKc70v6kRjreKLFmU0VEGBlB3lKdySqy15LjXYRs"
+        },
+        "dry_run": false,
+        "actor": {
+          "admin_id": "a-17",
+          "permission": "game.player.value.write",
+          "roles": [
+            "game_master_senior"
+          ],
+          "mfa_at": "2026-11-05T11:59:00Z",
+          "step_up_at": "2026-11-05T11:59:30Z",
+          "ip_hash": "fixture-hash",
+          "session_ref": "fixture-session"
+        },
+        "reason": {
+          "code": "CASE_CORRECTION",
+          "text": "Apply the reviewed case decision.",
+          "ticket_ref": "CASE-214"
+        },
+        "approvals": [],
+        "risk_class": "R3",
+        "issued_at": "2026-11-05T12:00:00Z",
+        "expires_at": "2026-11-05T12:05:00Z",
+        "nonce": "AAAAAAAAAAAAAAAAAAACCw",
+        "signer_key_id": "adm-g10-test-platform",
+        "signature": "XFcOH5jJ-S7MushbitP754-i0ZJHGnXiBc5FiNIEkEkpQLo3r6MxMkVDOXsnB_1XsLJrTPbWBzu1339f7A3zAA"
+      },
+      "response": {
+        "request_id": "019a5620-0000-7000-8000-000000000203",
+        "admin_operation_id": "019a5620-0000-7000-8000-000000000203",
+        "status": "rejected",
+        "error": {
+          "code": "ADM_FORBIDDEN",
+          "message": "Current target grant was revoked before effect.",
+          "retryable": false
+        },
+        "result": null,
+        "dry_run_preview": null,
+        "game_ledger_id": "019a5620-0000-7000-8000-000000000212",
+        "audit_event_ids": [],
+        "effective_revision": null,
+        "progress": null,
+        "completed_at": "2026-11-05T12:00:01Z",
+        "agent_id": "adm-g10-test-agent",
+        "agent_build": "adm-g10-contract-vector",
+        "signature": "9xIv-pqviV-ircrtaitr-WKW5b1c_YDHUqtQBA1UzLcTZUtSq5Lv8kd4jA0R6N6J9ldAOt5QDfCNstWJ2KqxCw"
+      }
+    },
+    "invalid_params": {
+      "request": {
+        "contract": "oteryn.admin-control.v1",
+        "request_id": "019a5620-0000-7000-8000-000000000204",
+        "admin_operation_id": "019a5620-0000-7000-8000-000000000204",
+        "operation": "player.stats.set",
+        "operation_version": 1,
+        "kind": "command",
+        "target": {
+          "account_ref": "0190f2a1-3b4c-7d5e-8f60-718293a4b5c6",
+          "character_id": "019a5620-0000-7000-8000-000000000101",
+          "world_id": "019a5620-0000-7000-8000-000000000102",
+          "node_id": null
+        },
+        "params": {
+          "expected_character_revision": "42",
+          "changes": {
+            "skills": {
+              "sword": {
+                "level": 31,
+                "tries": "0"
+              }
+            },
+            "stamina_minutes": 2400
+          },
+          "account_ref": "0190f2a1-3b4c-7d5e-8f60-718293a4b5c6"
+        },
+        "dry_run": false,
+        "actor": {
+          "admin_id": "a-17",
+          "permission": "game.player.value.write",
+          "roles": [
+            "game_master_senior"
+          ],
+          "mfa_at": "2026-11-05T11:59:00Z",
+          "step_up_at": "2026-11-05T11:59:30Z",
+          "ip_hash": "fixture-hash",
+          "session_ref": "fixture-session"
+        },
+        "reason": {
+          "code": "CASE_CORRECTION",
+          "text": "Apply the reviewed case decision.",
+          "ticket_ref": "CASE-214"
+        },
+        "approvals": [],
+        "risk_class": "R3",
+        "issued_at": "2026-11-05T12:00:00Z",
+        "expires_at": "2026-11-05T12:05:00Z",
+        "nonce": "AAAAAAAAAAAAAAAAAAACDw",
+        "signer_key_id": "adm-g10-test-platform",
+        "signature": "VMq8EoFGc1tY5Q95WtJZnywLDw1b_pGjM_n3gCo2jqW63BUTqpkoofxBSA7NfUyBQV1DZ4vjxOTvBtMBtKjBDQ"
+      },
+      "response": {
+        "request_id": "019a5620-0000-7000-8000-000000000204",
+        "admin_operation_id": "019a5620-0000-7000-8000-000000000204",
+        "status": "rejected",
+        "error": {
+          "code": "ADM_INVALID_PARAMS",
+          "message": "Target fields belong in the signed target.",
+          "retryable": false
+        },
+        "result": null,
+        "dry_run_preview": null,
+        "game_ledger_id": null,
+        "audit_event_ids": [],
+        "effective_revision": null,
+        "progress": null,
+        "completed_at": "2026-11-05T12:00:01Z",
+        "agent_id": "adm-g10-test-agent",
+        "agent_build": "adm-g10-contract-vector",
+        "signature": "2idGMnUjefh8KuGAr7h26JO_AWqI_jNXXk9ozyJXf6wp_0m7iVN-2AT4utrPDkWZrKGHqDsLM4U6O5RB2YHlCQ"
+      }
+    },
+    "exact_receipt_recovery": {
+      "intent_from": "success",
+      "receipt_from": "success",
+      "additional_effects": 0
+    },
+    "captured_transport_replay": {
+      "request_from": "success",
+      "local_refusal": "ADM_REPLAY",
+      "additional_effects": 0
+    },
+    "conflicting_reuse": {
+      "request": {
+        "contract": "oteryn.admin-control.v1",
+        "request_id": "019a5620-0000-7000-8000-000000000205",
+        "admin_operation_id": "019a5620-0000-7000-8000-000000000202",
+        "operation": "player.stats.set",
+        "operation_version": 1,
+        "kind": "command",
+        "target": {
+          "account_ref": "0190f2a1-3b4c-7d5e-8f60-718293a4b5c6",
+          "character_id": "019a5620-0000-7000-8000-000000000101",
+          "world_id": "019a5620-0000-7000-8000-000000000102",
+          "node_id": null
+        },
+        "params": {
+          "expected_character_revision": "42",
+          "changes": {
+            "skills": {
+              "sword": {
+                "level": 31,
+                "tries": "0"
+              }
+            },
+            "stamina_minutes": 2401
+          },
+          "preview_digest": "kZURKc70v6kRjreKLFmU0VEGBlB3lKdySqy15LjXYRs"
+        },
+        "dry_run": false,
+        "actor": {
+          "admin_id": "a-17",
+          "permission": "game.player.value.write",
+          "roles": [
+            "game_master_senior"
+          ],
+          "mfa_at": "2026-11-05T11:59:00Z",
+          "step_up_at": "2026-11-05T11:59:30Z",
+          "ip_hash": "fixture-hash",
+          "session_ref": "fixture-session"
+        },
+        "reason": {
+          "code": "CASE_CORRECTION",
+          "text": "Apply the reviewed case decision.",
+          "ticket_ref": "CASE-214"
+        },
+        "approvals": [],
+        "risk_class": "R3",
+        "issued_at": "2026-11-05T12:00:00Z",
+        "expires_at": "2026-11-05T12:05:00Z",
+        "nonce": "AAAAAAAAAAAAAAAAAAACEw",
+        "signer_key_id": "adm-g10-test-platform",
+        "signature": "YWXZUFzsHlMrSTkUycRQnn-UlLdsFWoceTccUUk_s7zXMZ9g06uiT-opVAzUyQfnj7hceUHl6OCJC0IKRz5fAg"
+      },
+      "response": {
+        "request_id": "019a5620-0000-7000-8000-000000000205",
+        "admin_operation_id": "019a5620-0000-7000-8000-000000000202",
+        "status": "rejected",
+        "error": {
+          "code": "ADM_IDEMPOTENCY_CONFLICT",
+          "message": "Logical operation ID is already bound to a different intent.",
+          "retryable": false
+        },
+        "result": null,
+        "dry_run_preview": null,
+        "game_ledger_id": null,
+        "audit_event_ids": [],
+        "effective_revision": null,
+        "progress": null,
+        "completed_at": "2026-11-05T12:00:01Z",
+        "agent_id": "adm-g10-test-agent",
+        "agent_build": "adm-g10-contract-vector",
+        "signature": "Tfs8zlr1sa9Wd6LjRGvqhyuPxB1IeX3AOvwkc0IHg6RMXq0SQ8AJIrn_AAMo52Uj24PjZ_x-n75USM3k1QIJDA"
+      }
+    },
+    "expired_window": {
+      "request": {
+        "contract": "oteryn.admin-control.v1",
+        "request_id": "019a5620-0000-7000-8000-000000000206",
+        "admin_operation_id": "019a5620-0000-7000-8000-000000000206",
+        "operation": "player.stats.set",
+        "operation_version": 1,
+        "kind": "command",
+        "target": {
+          "account_ref": "0190f2a1-3b4c-7d5e-8f60-718293a4b5c6",
+          "character_id": "019a5620-0000-7000-8000-000000000101",
+          "world_id": "019a5620-0000-7000-8000-000000000102",
+          "node_id": null
+        },
+        "params": {
+          "expected_character_revision": "42",
+          "changes": {
+            "skills": {
+              "sword": {
+                "level": 31,
+                "tries": "0"
+              }
+            },
+            "stamina_minutes": 2400
+          },
+          "preview_digest": "kZURKc70v6kRjreKLFmU0VEGBlB3lKdySqy15LjXYRs"
+        },
+        "dry_run": false,
+        "actor": {
+          "admin_id": "a-17",
+          "permission": "game.player.value.write",
+          "roles": [
+            "game_master_senior"
+          ],
+          "mfa_at": "2026-11-05T11:59:00Z",
+          "step_up_at": "2026-11-05T11:59:30Z",
+          "ip_hash": "fixture-hash",
+          "session_ref": "fixture-session"
+        },
+        "reason": {
+          "code": "CASE_CORRECTION",
+          "text": "Apply the reviewed case decision.",
+          "ticket_ref": "CASE-214"
+        },
+        "approvals": [],
+        "risk_class": "R3",
+        "issued_at": "2026-11-05T12:00:00Z",
+        "expires_at": "2026-11-05T12:05:00Z",
+        "nonce": "AAAAAAAAAAAAAAAAAAACFw",
+        "signer_key_id": "adm-g10-test-platform",
+        "signature": "Kz4NPeEARDvylIs-JeEMrlrtuwDdHNW-TqIM90Em2Xqr1G8ftacuXUUc1AUQVxl2Hjmxv073soyJYgYKKLFnAA"
+      },
+      "response": {
+        "request_id": "019a5620-0000-7000-8000-000000000206",
+        "admin_operation_id": "019a5620-0000-7000-8000-000000000206",
+        "status": "expired",
+        "error": {
+          "code": "ADM_EXPIRED",
+          "message": "Request window has closed.",
+          "retryable": false
+        },
+        "result": null,
+        "dry_run_preview": null,
+        "game_ledger_id": null,
+        "audit_event_ids": [],
+        "effective_revision": null,
+        "progress": null,
+        "completed_at": "2026-11-05T12:05:00Z",
+        "agent_id": "adm-g10-test-agent",
+        "agent_build": "adm-g10-contract-vector",
+        "signature": "d02WzrfKKWHCr7P3oOejCzNPXNQ69O4q3Htm_pDYn8DhtpXJynqKFtlpeSISXDEomsYdL0Ywprs-5agXNercAw"
+      }
+    },
+    "stale_preview": {
+      "request": {
+        "contract": "oteryn.admin-control.v1",
+        "request_id": "019a5620-0000-7000-8000-000000000207",
+        "admin_operation_id": "019a5620-0000-7000-8000-000000000207",
+        "operation": "player.stats.set",
+        "operation_version": 1,
+        "kind": "command",
+        "target": {
+          "account_ref": "0190f2a1-3b4c-7d5e-8f60-718293a4b5c6",
+          "character_id": "019a5620-0000-7000-8000-000000000101",
+          "world_id": "019a5620-0000-7000-8000-000000000102",
+          "node_id": null
+        },
+        "params": {
+          "expected_character_revision": "42",
+          "changes": {
+            "skills": {
+              "sword": {
+                "level": 31,
+                "tries": "0"
+              }
+            },
+            "stamina_minutes": 2400
+          },
+          "preview_digest": "kZURKc70v6kRjreKLFmU0VEGBlB3lKdySqy15LjXYRs"
+        },
+        "dry_run": false,
+        "actor": {
+          "admin_id": "a-17",
+          "permission": "game.player.value.write",
+          "roles": [
+            "game_master_senior"
+          ],
+          "mfa_at": "2026-11-05T11:59:00Z",
+          "step_up_at": "2026-11-05T11:59:30Z",
+          "ip_hash": "fixture-hash",
+          "session_ref": "fixture-session"
+        },
+        "reason": {
+          "code": "CASE_CORRECTION",
+          "text": "Apply the reviewed case decision.",
+          "ticket_ref": "CASE-214"
+        },
+        "approvals": [],
+        "risk_class": "R3",
+        "issued_at": "2026-11-05T12:00:00Z",
+        "expires_at": "2026-11-05T12:05:00Z",
+        "nonce": "AAAAAAAAAAAAAAAAAAACGw",
+        "signer_key_id": "adm-g10-test-platform",
+        "signature": "7WiGBYctShoNRE8qpXoZlEePtGfI9T-iy7-xa-4hObhRPfMyuDemgFC3rush3wCm1iM0XOeLu_H4_XTWiqhKBA"
+      },
+      "current_impact": {
+        "kind": "player_stats_set",
+        "environment": "test",
+        "character_revision": "42",
+        "next_character_revision": "43",
+        "admission_revision": "18",
+        "lease_generation": "18",
+        "ruleset_revision": "antica-rules-9",
+        "content_revision": "antica-content-42",
+        "changes": {
+          "before": {
+            "skills": {
+              "sword": {
+                "level": 30,
+                "tries": "20"
+              }
+            },
+            "stamina_minutes": 2399
+          },
+          "after": {
+            "skills": {
+              "sword": {
+                "level": 31,
+                "tries": "0"
+              }
+            },
+            "stamina_minutes": 2400
+          }
+        },
+        "before_vitals": [
+          155,
+          60
+        ],
+        "after_vitals": [
+          155,
+          60
+        ],
+        "before_capacity": "60000",
+        "after_capacity": "60000"
+      },
+      "response": {
+        "request_id": "019a5620-0000-7000-8000-000000000207",
+        "admin_operation_id": "019a5620-0000-7000-8000-000000000207",
+        "status": "rejected",
+        "error": {
+          "code": "ADM_PREVIEW_STALE",
+          "message": "Domain evidence has changed since preview.",
+          "retryable": false
+        },
+        "result": null,
+        "dry_run_preview": null,
+        "game_ledger_id": "019a5620-0000-7000-8000-000000000216",
+        "audit_event_ids": [],
+        "effective_revision": null,
+        "progress": null,
+        "completed_at": "2026-11-05T12:00:01Z",
+        "agent_id": "adm-g10-test-agent",
+        "agent_build": "adm-g10-contract-vector",
+        "signature": "FfEgxLvsVMIxu6EPcw8BfjVZVVkpCEkigiVXVyCu9qpZ3kG9Yp6iEpsX4OQs-uLr1jV3pcKRYW-oOpVbWA5hBA"
+      }
+    }
+  }
+}

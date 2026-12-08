@@ -30,9 +30,33 @@ pub(in crate::play) use assignments::ItemCooldownRead;
 pub(in crate::play) use assignments::activate_shared as activate_extra_shared;
 pub(in crate::play) use assignments::bar_cast_current;
 pub(in crate::play) use assignments::label as action_label;
+pub(in crate::play) use assignments::refresh_gift_status;
 pub(in crate::play) use assignments::set_action as set_extra;
 pub use assignments::{BarAction, BarActions, PassiveAbility, SpellAim};
 pub(in crate::play) use assignments::{activate as activate_extra, clear_extra};
+
+#[cfg(bevy_shell)]
+#[derive(PartialEq, Eq)]
+pub(crate) struct SlotSnapshot {
+    action: Option<BarAction>,
+    cast_index: Option<std::num::NonZeroU32>,
+}
+
+#[cfg(bevy_shell)]
+impl crate::play::PlayLink {
+    pub(crate) fn slot_snapshot(&self, slot: usize) -> Option<SlotSnapshot> {
+        if slot >= oteryn_client_runtime::spell::ACTION_BAR_SLOTS {
+            return None;
+        }
+        let index = std::num::NonZeroU32::new(u32::try_from(slot + 1).ok()?)?;
+        let mut mailbox = crate::play::mailbox::lock(&self.mailbox);
+        crate::play::feature_0287_actor_spell_catalog::view::resolve_archive_bindings(&mut mailbox);
+        Some(SlotSnapshot {
+            action: mailbox.bar_actions.saved.0.get(&slot).cloned(),
+            cast_index: mailbox.spell_bar.bar.spell(index),
+        })
+    }
+}
 
 impl PlayView {
     #[must_use]
@@ -95,7 +119,7 @@ impl PlayView {
             .or(self.action_line)
             .or(self.combat_line)
             .unwrap_or("");
-        let mut status = match self.cursor_spell {
+        let mut status = match self.cursor_spell.filter(|_| self.logout_line.is_none()) {
             Some(spell) => lfmt!("Spell {spell}: Click a tile; Escape cancels", spell = spell),
             None => lfmt!(
                 "spells 1-{SPELL_SLOTS} {line}",
@@ -426,6 +450,19 @@ impl crate::play::PlayLink {
             };
         for (slot, action) in &mailbox.bar_actions.saved.0 {
             if let Some(label) = labels.get_mut(*slot) {
+                if matches!(
+                    action,
+                    BarAction::Passive {
+                        ability: PassiveAbility::GiftOfLife
+                    }
+                ) {
+                    *label = assignments::gift_status_label(
+                        &mailbox,
+                        true,
+                        prefs.cooldowns && prefs.cooldown_numbers,
+                    );
+                    continue;
+                }
                 *label = format!(
                     "{}: {}",
                     slot + 1,

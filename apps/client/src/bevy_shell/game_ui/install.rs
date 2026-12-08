@@ -193,7 +193,7 @@ struct ToolControl {
     tool: ContainerTool,
     action: ToolAction,
 }
-fn install_container_tools(app: &mut App) {
+pub(super) fn install_container_tools(app: &mut App) {
     app.init_resource::<ToolUi>()
         .add_systems(Update, project_tools);
 }

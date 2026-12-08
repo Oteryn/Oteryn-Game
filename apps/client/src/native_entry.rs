@@ -24,6 +24,7 @@ mod queue_progress_tests;
 pub(crate) mod test_support;
 #[cfg(test)]
 mod tests;
+mod topology;
 mod world_info;
 
 use crate::GameplayEntryError;
@@ -114,16 +115,26 @@ pub(crate) async fn enter_observed(
         config.retry_unit,
     )?
     .with_release(crate::build_info::login_release(&config.gateway_url));
-    let mut authorized = authorize::authorize(&client, config, cancellation.clone()).await?;
+    let mut authorized = authorize::authorize(&client, config, cancellation.clone(), None).await?;
     let character_id = parse_uuid_v7(&authorized.character_id)
         .and_then(|bytes| CharacterId::decode(&bytes).ok())
         .ok_or(GameplayEntryError::InvalidConfiguration)?;
     let (attempt_ref, grant) =
-        initial_gateway_login(&client, &mut authorized, config, cancellation.clone()).await?;
+        match initial_gateway_login(&client, &authorized, config, cancellation.clone()).await? {
+            Some(login) => login,
+            None => {
+                authorized =
+                    authorize::authorize(&client, config, cancellation.clone(), Some(&authorized))
+                        .await?;
+                initial_gateway_login(&client, &authorized, config, cancellation.clone())
+                    .await?
+                    .ok_or_else(|| rejected(PublicClass::RetryLogin))?
+            }
+        };
     let authorize::Authorized {
         ticket,
         character_id: selected_character,
-        channel_id: selected_channel,
+        pair,
         character_name,
         training_requested,
         channels,
@@ -135,7 +146,7 @@ pub(crate) async fn enter_observed(
     let login = GatewayLogin {
         attempt_ref: &attempt_ref,
         character_id: &selected_character,
-        channel_id: selected_channel.as_deref(),
+        channel_id: Some(&pair.channel_id),
         client_build: &config.client_build,
     };
 
@@ -177,44 +188,70 @@ pub(crate) async fn enter_observed(
         roster,
         config,
     };
-    oteryn_client_runtime::connection::enter(&mut attempt, config.retry_unit, cancellation).await
+    let admitted =
+        oteryn_client_runtime::connection::enter(&mut attempt, config.retry_unit, cancellation)
+            .await?;
+    let (world, channel) = admitted
+        .session
+        .admission_route()
+        .ok_or(GameplayEntryError::TopologyUnavailable)?;
+    if parse_uuid_v7(&pair.world_id) != Some(world)
+        || parse_uuid_v7(&pair.channel_id) != Some(channel)
+    {
+        return Err(GameplayEntryError::TopologyUnavailable);
+    }
+    Ok(admitted)
 }
 
 async fn initial_gateway_login(
     client: &NativeLoginClient,
-    authorized: &mut authorize::Authorized,
+    authorized: &authorize::Authorized,
     config: &NativeLoginConfig,
     cancel: CancellationToken,
-) -> Result<(AttemptRef, NativeLoginGrant), GameplayEntryError> {
-    loop {
-        let attempt_ref =
-            AttemptRef::generate().map_err(|_| rejected(PublicClass::TemporarilyUnavailable))?;
-        let login = GatewayLogin {
-            attempt_ref: &attempt_ref,
-            character_id: &authorized.character_id,
-            channel_id: authorized.channel_id.as_deref(),
-            client_build: &config.client_build,
-        };
-        match client
-            .gateway_login(&authorized.ticket, &login, cancel.clone())
-            .await
-        {
-            Ok(grant) => return Ok((attempt_ref, grant)),
-            Err(error)
-                if authorized.from_device
-                    && (matches!(
-                        error,
-                        NativeLoginError::Gateway(GatewayErrorCode::AuthenticationRequired)
-                    ) || (matches!(error, NativeLoginError::TicketSpent)
-                        && Instant::now() >= authorized.ticket.usable_until())) =>
-            {
-                authorized
-                    .refresh_ticket(client, config, cancel.clone())
-                    .await?;
-            }
-            Err(error) => return Err(login_rejected(error)),
+) -> Result<Option<(AttemptRef, NativeLoginGrant)>, GameplayEntryError> {
+    let attempt_ref =
+        AttemptRef::generate().map_err(|_| rejected(PublicClass::TemporarilyUnavailable))?;
+    let login = GatewayLogin {
+        attempt_ref: &attempt_ref,
+        character_id: &authorized.character_id,
+        channel_id: Some(&authorized.pair.channel_id),
+        client_build: &config.client_build,
+    };
+    match client
+        .gateway_login(&authorized.ticket, &login, cancel)
+        .await
+    {
+        Ok(grant) => {
+            verify_grant(
+                &grant,
+                &authorized.pair.world_id,
+                &authorized.pair.channel_id,
+            )?;
+            Ok(Some((attempt_ref, grant)))
         }
+        Err(error)
+            if authorized.from_device
+                && (matches!(
+                    error,
+                    NativeLoginError::Gateway(GatewayErrorCode::AuthenticationRequired)
+                ) || (matches!(error, NativeLoginError::TicketSpent)
+                    && Instant::now() >= authorized.ticket.usable_until())) =>
+        {
+            Ok(None)
+        }
+        Err(error) => Err(login_rejected(error)),
     }
+}
+
+fn verify_grant(
+    grant: &NativeLoginGrant,
+    world_id: &str,
+    channel_id: &str,
+) -> Result<(), GameplayEntryError> {
+    if grant.world_id != world_id || grant.channel_id != channel_id {
+        return Err(GameplayEntryError::TopologyUnavailable);
+    }
+    Ok(())
 }
 
 struct NativeAttempt<'a> {
@@ -338,11 +375,13 @@ impl AdmissionAttempt for NativeAttempt<'_> {
 
     async fn reconcile(&mut self, cancellation: CancellationToken) -> Result<(), Self::Error> {
         // An identical committed attempt can return its stored grant across a gate change.
-        self.grant = self
+        let grant = self
             .client
             .gateway_login(&self.ticket, &self.login, cancellation)
             .await
             .map_err(login_rejected)?;
+        verify_grant(&grant, &self.grant.world_id, &self.grant.channel_id)?;
+        self.grant = grant;
         Ok(())
     }
 

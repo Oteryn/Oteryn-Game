@@ -560,6 +560,7 @@ pub fn encode_watermark(
     facts: Facts,
     max_transaction: Duration,
 ) -> Result<String, SourceError> {
+    let family = family.into();
     let through = complete_through(
         &WatermarkFacts {
             projection_epoch: facts.projection_epoch,
@@ -569,6 +570,13 @@ pub fn encode_watermark(
         max_transaction,
     )
     .ok_or(SourceError::InvalidInput)?;
+    // G-4 observations are floored to seconds. A pending millisecond can
+    // share the cut's second, so consider only whole seconds below the cut.
+    let through = if family == WatermarkFamily::CharacterAchievements {
+        through - 1
+    } else {
+        through
+    };
     if !source_authority_valid(authority) || facts.projection_epoch == 0 || through < 0 {
         return Err(SourceError::InvalidInput);
     }
@@ -577,7 +585,7 @@ pub fn encode_watermark(
             contract_version: 2,
             operation: "PublishPublicProjectionWatermarkV2",
             source_authority: authority,
-            family: family.into(),
+            family,
             projection_epoch: facts.projection_epoch.to_string(),
             complete_through: through.to_string(),
             observed_at: (facts.now_ms / 1000).to_string(),

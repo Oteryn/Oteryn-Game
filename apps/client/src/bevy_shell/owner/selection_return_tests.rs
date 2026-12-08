@@ -27,6 +27,7 @@ fn logout_reaches_the_picker_even_when_quick_login_has_a_valid_selection()
             let stack = Stack::start_two_channels()?;
             let folder = tempfile::tempdir()?;
             let mut config = stack.config();
+            config.channel_ref = CHANNEL_B.into();
             let preferences = folder.path().join("preferences.json");
             crate::play::MiscellaneousPreferences {
                 stay_logged_in: true,

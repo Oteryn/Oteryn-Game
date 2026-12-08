@@ -979,3 +979,6 @@ fn has_summary(app: &mut App, value: &str) -> bool {
         .iter(app.world())
         .any(|text| text.0.contains(value))
 }
+
+#[path = "lane03_tests.rs"]
+mod lane03_tests;

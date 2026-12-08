@@ -1,4 +1,4 @@
-//! The scope barrier a session error crosses: reset the source scope and publish the destination.
+//! Continue after a cancelled exchange or adopt a committed destination scope.
 use super::{Outbox, Stepper, publish};
 
 pub(super) fn publish_scope_transition<T: Stepper>(
@@ -8,6 +8,17 @@ pub(super) fn publish_scope_transition<T: Stepper>(
     held: &mut Vec<oteryn_session::WorldSpatialEntity>,
     modal: &mut crate::play::feature_0450_server_modal::protocol::Driver,
 ) -> bool {
+    if matches!(
+        error,
+        oteryn_session::SessionError::LogoutInterrupted { .. }
+    ) {
+        if outbox.scope_publish(session) {
+            held.clear();
+        } else {
+            outbox.push(session.drain());
+        }
+        return true;
+    }
     if !matches!(
         error,
         oteryn_session::SessionError::ScopeChanged
@@ -59,6 +70,12 @@ pub(super) async fn query_initial_returner<T: Stepper>(
     match session.feature(&command).await {
         Ok(result) => outbox.daily_reward_returner_result(command.kind, &result),
         Err(error) => {
+            if matches!(
+                error,
+                oteryn_session::SessionError::LogoutInterrupted { .. }
+            ) {
+                *armed = false;
+            }
             if publish_scope_transition(&error, session, outbox, held, modal) {
                 return true;
             }

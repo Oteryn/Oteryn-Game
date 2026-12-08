@@ -1,4 +1,4 @@
-use crate::combat_input::PlayCommand;
+use crate::combat_input::{ChatCompletion, PlayCommand};
 use crate::play::{
     PlayLink,
     mailbox::{Mailbox, lock},
@@ -6,6 +6,13 @@ use crate::play::{
 use oteryn_client_ui::chat::{Mode, request};
 use oteryn_input_actions::NormalizedInputEvent;
 use tokio::sync::mpsc::UnboundedSender;
+#[cfg(bevy_shell)]
+pub(crate) struct ChatSubmission {
+    pub(crate) completion: ChatCompletion,
+    pub(crate) scope: u64,
+    pub(crate) retained: String,
+}
+
 impl PlayLink {
     pub fn chat_text(&self, text: String) {
         self.chat_composer(true, text);
@@ -13,6 +20,34 @@ impl PlayLink {
     pub fn chat_request(&self, mode: Mode, recipient: &str) {
         enqueue(&mut lock(&self.mailbox), &self.commands, mode, recipient);
     }
+    #[cfg(bevy_shell)]
+    pub(crate) fn submit_chat_composer(&self, mode: Mode, text: &str) -> Option<ChatSubmission> {
+        let mut mailbox = lock(&self.mailbox);
+        if mailbox.chat.pending {
+            return None;
+        }
+        mailbox.chat.text = text.to_owned();
+        super::super::feature_0233_player_typing::input::composer(
+            &mut mailbox,
+            &self.commands,
+            true,
+        );
+        let completion = ChatCompletion::default();
+        if !enqueue_message(&mut mailbox, &self.commands, mode, "", Some(&completion)) {
+            return None;
+        }
+        let retained = if mailbox.chat.text.starts_with('*') && mailbox.chat.text != text {
+            mailbox.chat.text.clone()
+        } else {
+            String::new()
+        };
+        Some(ChatSubmission {
+            completion,
+            scope: mailbox.chat.scope,
+            retained,
+        })
+    }
+
     pub fn chat_input(&self, events: &[NormalizedInputEvent]) -> bool {
         if oteryn_client_ui::chat::default_channel_key(events) {
             self.chat_console_tab(oteryn_client_ui::chat::ConsoleTab::All);
@@ -51,21 +86,37 @@ pub(in crate::play) fn enqueue(
     mode: Mode,
     recipient: &str,
 ) {
+    enqueue_message(mailbox, commands, mode, recipient, None);
+}
+
+fn enqueue_message(
+    mailbox: &mut Mailbox,
+    commands: &UnboundedSender<PlayCommand>,
+    mode: Mode,
+    recipient: &str,
+    completion: Option<&ChatCompletion>,
+) -> bool {
     // A selected channel tab receives the composer text; the fixed tabs use the speech modes.
     let intent = if mailbox.chat.console.current.is_some() {
         oteryn_client_ui::chat::channel_request(&mut mailbox.chat)
     } else {
         request(&mut mailbox.chat, mode, recipient)
     };
-    if let Some(intent) = intent {
-        super::super::feature_0233_player_typing::input::composer(mailbox, commands, false);
-        if commands.send(PlayCommand::ChatPublic(intent)).is_err() {
-            mailbox.chat.pending = false;
-            mailbox.chat.feedback = Some(tr!("The session has ended").into());
-        } else {
-            mailbox.chat.console.sent();
-        }
+    let Some(intent) = intent else {
+        return false;
+    };
+    super::super::feature_0233_player_typing::input::composer(mailbox, commands, false);
+    let command = match completion {
+        Some(completion) => PlayCommand::ChatComposer(intent, completion.clone()),
+        None => PlayCommand::ChatPublic(intent),
+    };
+    if commands.send(command).is_err() {
+        mailbox.chat.pending = false;
+        mailbox.chat.feedback = Some(tr!("The session has ended").into());
+        return false;
     }
+    mailbox.chat.console.sent();
+    true
 }
 
 pub(in crate::play) fn enqueue_hotkey_text(

@@ -1,5 +1,6 @@
 //! Compatibility exports and the shell's chronological command vocabulary.
 use crate::input::StepDir;
+pub use crate::play::feature_0195_weapon_proficiency::input::ProficiencySubmission;
 pub use oteryn_client_runtime::combat::{CombatCommand, CombatReport, run_combat};
 use oteryn_client_runtime::world_interaction::{Selection, Target};
 
@@ -10,6 +11,44 @@ pub struct BarFallback {
     pub(crate) scope: u64,
     pub(crate) edit: u64,
     pub(crate) cursor: Option<(Target, Selection)>,
+}
+
+/// An NPC shop intent paired with the mailbox request that authorized it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingNpcCommand<T> {
+    pub(crate) request_id: u64,
+    pub(crate) intent: T,
+}
+
+impl<T> std::ops::Deref for PendingNpcCommand<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        &self.intent
+    }
+}
+
+/// The reply belongs to the command carrying this token, even if the editor reads it later.
+#[derive(Debug, Clone, Default)]
+pub struct ChatCompletion(std::sync::Arc<std::sync::OnceLock<bool>>);
+
+impl PartialEq for ChatCompletion {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for ChatCompletion {}
+
+impl ChatCompletion {
+    #[cfg(bevy_shell)]
+    pub(crate) fn accepted(&self) -> Option<bool> {
+        self.0.get().copied()
+    }
+
+    pub(crate) fn finish(&self, accepted: bool) {
+        let _ = self.0.set(accepted);
+    }
 }
 
 /// What the shell asks of the session task.
@@ -34,6 +73,7 @@ pub enum PlayCommand {
     LoyaltySkills(Vec<u8>),
     Wheel(oteryn_client_runtime::wheel_allocation::WheelCommand),
     Feature(oteryn_client_runtime::raw_feature::FeatureCommand),
+    ProficiencySubmission(ProficiencySubmission),
     SupportDelivery(
         oteryn_client_runtime::raw_feature::FeatureCommand,
         std::path::PathBuf,
@@ -63,8 +103,8 @@ pub enum PlayCommand {
         serial: u64,
     },
     NpcTalk(oteryn_session::npc_service::NpcTalkIntent),
-    NpcTrade(oteryn_session::npc_service::NpcTradeIntent),
-    NpcShop(oteryn_client_runtime::npc_shop::NpcShopCommand),
+    NpcTrade(PendingNpcCommand<oteryn_session::npc_service::NpcTradeIntent>),
+    NpcShop(PendingNpcCommand<oteryn_client_runtime::npc_shop::NpcShopCommand>),
     PlayerTyping(oteryn_client_runtime::player_typing::PlayerTypingCommand),
     DailyReward(oteryn_client_runtime::daily_reward::DailyRewardCommand),
     BossRewards(oteryn_client_runtime::boss_rewards::BossRewardsCommand),
@@ -79,5 +119,6 @@ pub enum PlayCommand {
     /// Dismiss the oldest retained line at the local Session owner, without a wire command.
     ChatClearOldest,
     ChatPublic(oteryn_session::ChatIntent),
+    ChatComposer(oteryn_session::ChatIntent, ChatCompletion),
     MovementSpeech(oteryn_session::ChatIntent),
 }

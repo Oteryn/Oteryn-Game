@@ -2475,6 +2475,24 @@ fn parked_command_exit_covers_the_shared_guard_registry() -> Result<(), Box<dyn 
         .map_err(|_| format!("guarded command {id} has no exit"))?;
         let (status, payload) = house_hireling::result(selected, &dispatch)
             .map_err(|_| format!("guarded command {id} has no wire rejection"))?;
+        if matches!(
+            id,
+            COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT
+                | COMMAND_TYPE_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER
+        ) {
+            assert!(
+                selected.command_selected(id),
+                "command {id} was not negotiated"
+            );
+            assert!(matches!(
+                dispatch,
+                Dispatch::Reply(CommandStatus::Rejected, _)
+            ));
+            assert!(
+                payload.is_empty(),
+                "command {id} has a Foundation rejection"
+            );
+        }
         match integrity::refusal(&selected, id) {
             _ if matches!(id, COMMAND_TYPE_USE_INTENT | COMMAND_TYPE_ITEM_ROTATE) => {
                 assert_eq!(

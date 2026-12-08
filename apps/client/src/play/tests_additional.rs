@@ -63,9 +63,9 @@ fn a_refused_logout_shows_its_line_and_an_accepted_one_ends_play() -> Result<(),
         }
         Ok(())
     };
-    view.logout();
+    view.logout(&link);
     // A second press before the tick is the same logout.
-    view.logout();
+    view.logout(&link);
     assert_eq!(
         tick_until(&mut view, &|view| view.combat_status().contains("fight")),
         Ok(())
@@ -75,12 +75,12 @@ fn a_refused_logout_shows_its_line_and_an_accepted_one_ends_play() -> Result<(),
         "spells 1-4 You may not logout during a fight (3 s)"
     );
     assert_eq!(lock_logouts(&logouts).len(), 2);
-    view.logout();
+    view.logout(&link);
     assert_eq!(
         tick_until(&mut view, &|view| view.combat_status().contains("again")),
         Ok(())
     );
-    view.logout();
+    view.logout(&link);
     assert_eq!(tick_until(&mut view, &|_| false), Err(PlayEnd::LoggedOut));
     runtime.shutdown(Duration::from_millis(250));
     Ok(())

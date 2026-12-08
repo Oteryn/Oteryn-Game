@@ -84,6 +84,8 @@ fn npc_shop_actions_reach_the_session_and_render_real_encoded_replies()
             let runtime = oteryn_client_runtime::ClientRuntime::new()?;
             runtime.block_on(async {
                 let (link, incoming, outbox) = play_channel();
+                let intent = npc_shop::NpcShopIntent { offer_index: 0, ..offer() };
+                outbox.push(vec![lifecycle::catalogue(intent.catalogue_revision)]);
                 let task = tokio::spawn(run_session(Peer, incoming, outbox));
                 tokio::time::timeout(Duration::from_secs(3), async {
                     while !link.npc_shop_panel().selected {
@@ -91,14 +93,14 @@ fn npc_shop_actions_reach_the_session_and_render_real_encoded_replies()
                     }
                 })
                 .await?;
-                link.npc_shop_request(Intent::Look(offer()));
+                link.npc_shop_request(Intent::Look(intent));
                 tokio::time::timeout(Duration::from_secs(3), async {
                     while !panel_text(&link.npc_shop_panel()).contains("polished") {
                         tokio::task::yield_now().await;
                     }
                 })
                 .await?;
-                link.npc_shop_request(Intent::SellAll(offer()));
+                link.npc_shop_request(Intent::SellAll(intent));
                 tokio::time::timeout(Duration::from_secs(3), async {
                     while !panel_text(&link.npc_shop_panel()).contains("3 units") {
                         tokio::task::yield_now().await;
@@ -271,4 +273,8 @@ fn packed_quotes_reach_the_live_shop() -> Result<(), String> {
     assert_eq!(shop.total(quote, 2_001), "2001 items; 6043 gold (bags: 2, fee: 40 gold)");
     assert!(!shop.valid_amount(quote, 4_001));
     Ok(())
+}
+
+mod lifecycle {
+    include!("lifecycle.rs");
 }

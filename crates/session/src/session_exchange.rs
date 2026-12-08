@@ -1,6 +1,120 @@
 //! Session session exchange.
 use super::*;
 
+use oteryn_protocol_oteryn::weapon_proficiency_receipt::{self, Reply, Request, Submission};
+use std::{
+    future::poll_fn,
+    io,
+    num::NonZeroU64,
+    pin::Pin,
+    task::{Poll, ready},
+};
+
+async fn write_guarded_frame<S: SessionStream, G>(
+    stream: &mut S,
+    body: &[u8],
+    acquire: impl Fn() -> Option<G>,
+) -> Result<bool, SessionError> {
+    let prefix = FrameLength::new(
+        u32::try_from(body.len()).map_err(|_| FoundationProtocolError::FrameTooLarge)?,
+    )?
+    .to_prefix();
+    let writer = &mut *stream;
+    let written = poll_fn(move |cx| {
+        // A pending transport accepted no bytes. Recheck on its next poll, without
+        // holding the caller's guard across an await or abandoning a partial frame.
+        let Some(_guard) = acquire() else {
+            return Poll::Ready(Ok(None));
+        };
+        let result = ready!(Pin::new(&mut *writer).poll_write(cx, &prefix));
+        Poll::Ready(result.map(Some))
+    })
+    .await?;
+    let Some(written) = written else {
+        return Ok(false);
+    };
+    if written == 0 {
+        return Err(io::Error::from(io::ErrorKind::WriteZero).into());
+    }
+    stream.write_all(&prefix[written..]).await?;
+    stream.write_all(body).await?;
+    stream.flush().await?;
+    Ok(true)
+}
+
+fn proficiency_submission(command_type: u32) -> Option<Submission> {
+    match command_type {
+        378 => Some(Submission::Select),
+        379 | 380 | 392..=395 => Some(Submission::Modify),
+        _ => None,
+    }
+}
+
+impl GatedCommandResult {
+    pub const WEAPON_PROFICIENCY_RECEIPT_CAPABILITY: u32 =
+        weapon_proficiency_receipt::CAPABILITY_WEAPON_PROFICIENCY_RECEIPT_V1;
+    pub const WEAPON_PROFICIENCY_RECEIPT_COMMAND: u32 =
+        weapon_proficiency_receipt::COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT;
+
+    pub fn is_proficiency_mutation(command_type: u32) -> bool {
+        proficiency_submission(command_type).is_some()
+    }
+
+    pub fn proficiency_state_placement(&self) -> Option<(u32, [u8; 16])> {
+        let (state, placement) =
+            weapon_proficiency_receipt::decode_state_with_actor(&self.payload)?;
+        Some((state.definition, placement))
+    }
+
+    /// Binds a mutation sent immediately after this correlated placement observation.
+    pub fn next_proficiency_receipt_key(
+        &self,
+        actor_placement: [u8; 16],
+        session: [u8; 16],
+        command_type: u32,
+    ) -> Option<[u8; 41]> {
+        Some(
+            Request {
+                actor_placement,
+                original_session: GameSessionId::decode(&session).ok()?,
+                original_command_id: NonZeroU64::new(self.command_id.checked_add(1)?)?,
+                submission: proficiency_submission(command_type)?,
+            }
+            .encode(),
+        )
+    }
+
+    pub fn proficiency_receipt_not_found(&self) -> bool {
+        Reply::decode(&self.payload) == Some(Reply::NotFound)
+    }
+
+    /// Reconstructs the original result for the panel's normal reducer.
+    pub fn into_proficiency_submission_result(mut self, key: &[u8; 41]) -> Self {
+        let original = Request::decode(key);
+        let payload = original.and_then(|request| {
+            self.command_id = request.original_command_id.get();
+            if !matches!(
+                self.status,
+                CommandStatus::Accepted | CommandStatus::DuplicateReplay
+            ) {
+                return None;
+            }
+            match (request.submission, Reply::decode(&self.payload)?) {
+                (Submission::Select, Reply::Selected(reply)) => reply.encode(),
+                (Submission::Modify, Reply::Modified(reply)) => Some(reply.encode()),
+                _ => None,
+            }
+        });
+        if let Some(payload) = payload {
+            self.payload = payload;
+        } else {
+            self.status = CommandStatus::Rejected;
+            self.payload.clear();
+        }
+        self
+    }
+}
+
 /// The USE result and any negotiated presentation receipt.
 pub struct UseReceipt {
     pub disposition: UseDisposition,
@@ -10,6 +124,11 @@ pub struct UseReceipt {
 }
 
 impl<S: SessionStream> Session<S> {
+    /// Attach the shell's gate before the worker begins serving commands.
+    pub fn set_logout_gate(&mut self, gate: LogoutGate) {
+        self.logout_gate = gate;
+    }
+
     pub fn decode_use_receipt(&self, payload: &[u8]) -> Result<UseReceipt, SessionError> {
         self.use_receipt_with_detail(payload)
             .map(|(receipt, _)| receipt)
@@ -107,7 +226,9 @@ impl<S: SessionStream> Session<S> {
         if outcome.as_ref().is_err_and(|error| {
             !matches!(
                 error,
-                SessionError::ScopeChanged | SessionError::ActivityScopeChanged
+                SessionError::ScopeChanged
+                    | SessionError::ActivityScopeChanged
+                    | SessionError::LogoutInterrupted { .. }
             )
         }) {
             self.unusable = true;
@@ -278,6 +399,17 @@ impl<S: SessionStream> Session<S> {
         command_type: u32,
         payload: &[u8],
     ) -> Result<ReceivedResult, SessionError> {
+        self.send_and_read_result_if(command_type, payload, None::<fn() -> Option<()>>)
+            .await?
+            .ok_or(SessionError::SessionUnusable)
+    }
+
+    pub(super) async fn send_and_read_result_if<G>(
+        &mut self,
+        command_type: u32,
+        payload: &[u8],
+        acquire: Option<impl Fn() -> Option<G>>,
+    ) -> Result<Option<ReceivedResult>, SessionError> {
         let command_id = self.next_command_id;
         // Consumed before the write: an attempted (possibly half-written) command's id is never
         // reused.
@@ -289,12 +421,29 @@ impl<S: SessionStream> Session<S> {
             command_type,
             payload,
         })?;
-        bounded(
+        let gate = self.logout_gate.clone();
+        if !bounded(
             self.deadline,
             "ClientCommand write",
-            write_frame(&mut self.stream, &frame),
+            write_guarded_frame(&mut self.stream, &frame, || {
+                // Keep the existing submission fence outermost. The logout lock only
+                // covers the first write poll, ordering it with the shell's activation.
+                let submission = match &acquire {
+                    Some(acquire) => Some(acquire()?),
+                    None => None,
+                };
+                Some((submission, gate.permit(command_type)?))
+            }),
         )
-        .await?;
+        .await?
+        {
+            self.next_command_id = command_id;
+            return if gate.permit(command_type).is_none() {
+                Err(SessionError::LogoutInterrupted { sent: false })
+            } else {
+                Ok(None)
+            };
+        }
 
         loop {
             let (message_type, server_sequence, result_payload) =
@@ -344,13 +493,21 @@ impl<S: SessionStream> Session<S> {
                     actual: result.command_id,
                 });
             }
-            return Ok(ReceivedResult {
+            // Always consume the correlated frame to keep the stream sequenced.
+            // Authoritative pushes are separate from the retired command's reply.
+            // A committed House transfer still needs its destination snapshot.
+            if command_type != property_services::house_transfer::COMMAND_TYPE_HOUSE_TRANSFER
+                && gate.permit(command_type).is_none()
+            {
+                return Err(SessionError::LogoutInterrupted { sent: true });
+            }
+            return Ok(Some(ReceivedResult {
                 command_id,
                 status: result.status,
                 error_code: result.error_code,
                 server_sequence,
                 payload: result.payload.to_vec(),
-            });
+            }));
         }
     }
 
@@ -368,6 +525,10 @@ impl<S: SessionStream> Session<S> {
                 .await?;
             let event = self.apply_pushed_delta(server_sequence, &payload).await?;
             if event.domain_id() == domain_id {
+                if self.logout_gate.is_closed() {
+                    self.queue_event(event)?;
+                    return Err(SessionError::LogoutInterrupted { sent: true });
+                }
                 return Ok(event);
             }
             if domain_id == actor_spell::STATE_DOMAIN_ACTOR_VITALS
@@ -375,6 +536,9 @@ impl<S: SessionStream> Session<S> {
             {
                 let claimed = vitals.clone();
                 self.queue_event(event)?;
+                if self.logout_gate.is_closed() {
+                    return Err(SessionError::LogoutInterrupted { sent: true });
+                }
                 return Ok(SessionEvent::ActorVitals(claimed));
             }
             self.queue_event(event)?;
