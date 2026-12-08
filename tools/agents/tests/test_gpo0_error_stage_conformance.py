@@ -206,6 +206,22 @@ def _check_current_result_key(public_key, binding):
     _check_result_key_window(binding["validity"], binding["receiver_now"])
 
 
+def visible_original_dispatch_refs(wire, bridge, publisher, world_scope):
+    # delivery-dispositions.md, Authenticated dispatch record and poll / HTTP errors and retry.
+    # The pin's claimant/epoch and target checks are at http.rs:520-530,583-593.
+    routes = {"global", *(f"world/{world}" for world in world_scope)}
+    refs = {
+        assignment["dispatch_ref"]
+        for item in wire.values()
+        if (assignment := item.get("poll_item", {}).get("assignment"))
+        and (assignment["agent_id"], assignment["owner_epoch"]) == publisher
+        and assignment["route"] in routes
+    }
+    if (bridge["original_agent_id"], bridge["original_owner_epoch"]) == publisher and bridge["route"] in routes:
+        refs.add(bridge["dispatch_ref"])
+    return refs
+
+
 def receive_post(endpoint, wire_body, *, negotiated=False, publication=None, claimant=None, public_key=None,
                  dispatch=None, visible_dispatch_refs=(), publisher=None, authenticated_publisher=None,
                  signature_label=None, bare_result_binding=None, result_authority=None, result_params=None,
@@ -358,14 +374,15 @@ def receive_post(endpoint, wire_body, *, negotiated=False, publication=None, cla
     if proof is not None:
         # portal-rs/crates/admin/src/control/http.rs:244-268
         # delivery-dispositions.md, HTTP errors and retry: lookup is scoped to visible dispatches.
-        visible_refs = (dispatch["dispatch_ref"],) if endpoint == "disposition" else visible_dispatch_refs
-        if proof["dispatch_ref"] not in visible_refs:
+        if proof["dispatch_ref"] not in visible_dispatch_refs:
             raise ReceiverError("Dispatch visibility", f"{purpose} proof dispatch_ref is not visible")
         # delivery-dispositions.md, Publishing proof: bind the proof to the authenticated signer.
         if authenticated_publisher is not None:
             for field, expected in zip(("publisher_agent_id", "publishing_epoch"), authenticated_publisher, strict=True):
                 if proof[field] != expected:
                     raise ReceiverError("Authority/scope", f"{purpose} proof {field} mismatch")
+        if proof["dispatch_ref"] != dispatch["dispatch_ref"]:
+            raise ReceiverError("Fingerprint/idempotency", f"{purpose} proof dispatch_ref mismatch")
 
     # portal-rs/crates/admin/src/control/http.rs:514-534
     # portal-rs/crates/admin/src/control/store.rs:1594-1612

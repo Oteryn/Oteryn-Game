@@ -10,6 +10,7 @@ from copy import deepcopy
 from datetime import datetime, time, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 from uuid import UUID
 
 ROOT = Path(__file__).resolve().parents[3] / "docs/contracts/admin-control/v1"
@@ -103,13 +104,18 @@ def _noncanonical_publications(publication):
 
 
 def _assert_disposition_proof(publication, frame, dispatch, publisher_agent_id, publishing_epoch,
-                              *, public_key=None, signature_label=None, authenticated_publisher=None):
+                              *, public_key=None, signature_label=None, authenticated_publisher=None,
+                              visible_dispatch_refs=None):
     from tools.agents.tests.test_gpo0_error_stage_conformance import receive_post
 
+    # Isolated proof vectors supply an already authorized dispatch, including recovery grants.
+    if visible_dispatch_refs is None:
+        visible_dispatch_refs = {dispatch["dispatch_ref"]}
     return receive_post(
         "disposition", _jcs(frame), negotiated=True, publication=publication, dispatch=dispatch,
         publisher=(publisher_agent_id, publishing_epoch), public_key=public_key,
         signature_label=signature_label, authenticated_publisher=authenticated_publisher,
+        visible_dispatch_refs=visible_dispatch_refs,
     )
 
 
@@ -157,6 +163,7 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         cls.wire = _load(FIXTURES / "wire.json")
         cls.http = _load(FIXTURES / "http.json")
         cls.policies = _load(FIXTURES / "policies.json")
+        cls.bridge = _load(FIXTURES / "control.json")["bridge_bare_delivery"]["response"]
 
     def check(self, name, value):
         return _check_schema(value, self.schema[name], self.schema)
@@ -828,7 +835,10 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
                     self.check_705_original_signing_audit(item)
 
     def check_705_disposition_proof(self, item, *, authenticated_publisher=None):
-        from tools.agents.tests.test_gpo0_error_stage_conformance import ReceiverError
+        from tools.agents.tests.test_gpo0_error_stage_conformance import (
+            ReceiverError,
+            visible_original_dispatch_refs,
+        )
         from tools.agents.tests.test_gpo0_publication_signatures import FIXTURE_RESULT_KEYS
 
         publications = item.get("publication", [])
@@ -841,13 +851,15 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         self.assertEqual(key["key_id"], self.policies["negotiation"]["result_key_id"])
         owner = dispatch["agent_id"], dispatch["owner_epoch"]
         if authenticated_publisher is None:
-            authenticated_publisher = owner
+            authenticated_publisher = key["agent_id"], key["owner_epoch"]
             public_key = key["public_key"]
         else:
             public_key = FIXTURE_RESULT_KEYS.get(authenticated_publisher)
+        world_scope = self.policies["bare_result_binding"]["allowed_worlds"]
+        visible_refs = visible_original_dispatch_refs(self.wire, self.bridge, authenticated_publisher, world_scope)
         _assert_disposition_proof(
             publications[0], item["frame"], dispatch, *owner, public_key=public_key,
-            authenticated_publisher=authenticated_publisher,
+            authenticated_publisher=authenticated_publisher, visible_dispatch_refs=visible_refs,
         )
 
     def test_705_disposition_proof_is_bound_to_its_dispatch(self):
@@ -856,13 +868,19 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
     def test_705_binds_proof_publisher_to_authenticated_signing_key(self):
         from tools.agents.tests.test_gpo0_error_stage_conformance import assert_stage_error
 
-        item = deepcopy(self.wire["705"])
+        wire = deepcopy(self.wire)
+        assignment = wire["701"]["poll_item"]["assignment"]
+        assignment.update(agent_id="agent-b", owner_epoch=11)
+        item = wire["705"]
         publication = item["publication"][0]
         proof = publication["proof"]
+        # Give the authenticated signer a visible reference while the proof declares agent-a/10.
+        proof["dispatch_ref"] = assignment["dispatch_ref"]
         proof["signature"] = _sign_fixture(proof, "33")
         publication["header_base64url"] = _b64(_jcs(proof))
-        with assert_stage_error(self, "Authority/scope", "disposition proof publisher_agent_id"):
-            self.check_705_disposition_proof(item, authenticated_publisher=("agent-b", 11))
+        with patch.object(self, "wire", wire):
+            with assert_stage_error(self, "Authority/scope", "disposition proof publisher_agent_id"):
+                self.check_705_disposition_proof(item, authenticated_publisher=("agent-b", 11))
 
     def test_705_requires_non_null_publication_header(self):
         from tools.agents.tests.test_gpo0_error_stage_conformance import assert_stage_error
@@ -943,7 +961,35 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
             self.check_705_disposition_proof(item)
         self.assertEqual(caught.exception.response, self.http["ADM_IDEMPOTENCY_CONFLICT"])
 
-    def test_705_publisher_outside_visible_scope_is_forbidden(self):
+    def test_705_visible_sibling_dispatch_is_a_conflict(self):
+        from tools.agents.tests.test_gpo0_error_stage_conformance import ReceiverError
+
+        item = deepcopy(self.wire["705"])
+        publication = item["publication"][0]
+        proof = publication["proof"]
+        proof["dispatch_ref"] = self.wire["704"]["poll_item"]["assignment"]["dispatch_ref"]
+        proof["signature"] = _sign_fixture(proof, "22")
+        publication["header_base64url"] = _b64(_jcs(proof))
+        with self.assertRaises(ReceiverError) as caught:
+            self.check_705_disposition_proof(item)
+        self.assertEqual(caught.exception.response, self.http["ADM_IDEMPOTENCY_CONFLICT"])
+
+    def test_705_foreign_and_unknown_refs_have_identical_404s(self):
+        from tools.agents.tests.test_gpo0_error_stage_conformance import ReceiverError
+
+        for ref in ("705", "999"):
+            with self.subTest(ref=ref):
+                item = deepcopy(self.wire["705"])
+                publication = item["publication"][0]
+                proof = publication["proof"]
+                proof.update(dispatch_ref=ref, publisher_agent_id="agent-b", publishing_epoch=11)
+                proof["signature"] = _sign_fixture(proof, "33")
+                publication["header_base64url"] = _b64(_jcs(proof))
+                with self.assertRaises(ReceiverError) as caught:
+                    self.check_705_disposition_proof(item, authenticated_publisher=("agent-b", 11))
+                self.assertEqual(caught.exception.response, self.http["ADM_TARGET_NOT_FOUND"])
+
+    def test_705_distinguishes_publisher_mismatch_from_foreign_dispatch(self):
         from tools.agents.tests.test_gpo0_error_stage_conformance import ReceiverError
 
         item = deepcopy(self.wire["705"])
@@ -961,11 +1007,11 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         proof["request_fingerprint"] = _digest(_jcs(self.wire["701"]["request"]))
         proof["signature"] = _sign_fixture(proof, "33")
         publication["header_base64url"] = _b64(_jcs(proof))
-        with self.assertRaisesRegex(ReceiverError, "disposition proof publisher_agent_id") as caught:
+        with self.assertRaisesRegex(ReceiverError, "disposition proof dispatch_ref is not visible") as caught:
             self.check_705_disposition_proof(
                 item, authenticated_publisher=(successor["publisher_agent_id"], successor["publishing_epoch"]),
             )
-        self.assertEqual(caught.exception.response, self.http["ADM_FORBIDDEN"])
+        self.assertEqual(caught.exception.response, self.http["ADM_TARGET_NOT_FOUND"])
 
     def test_changed_bytes_keep_id_and_refuse_the_second_body(self):
         item = self.wire["701"]

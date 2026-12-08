@@ -2,6 +2,8 @@
 
 import json
 import unittest
+from copy import deepcopy
+from unittest.mock import Mock
 
 from tools.agents.tests import test_gpo0_recovery_contract as recovery
 from tools.agents.tests.test_gpo0_disposition_fixtures import _check_schema, _jcs, _load
@@ -34,6 +36,13 @@ RECORDED = {"status": 200, "body": {"status": "recorded"}}
 
 def result_error(status, code):
     return {"status": status, "body": {"error": {"code": code, "retryable": False}}}
+
+
+def game_result_error_action(reply):
+    # Game 4c1055a9 crates/admin/agent/src/channel.rs:97-105,694-705.
+    code = json.loads(reply["body_utf8"])["error"]["code"]
+    closes = reply["status"] == 409 and code == "ADM_AGENT_SUPERSEDED"
+    return "close_delivery" if closes else "retain"
 
 
 def post_bare_terminal(body, delivered_epochs, work):
@@ -165,12 +174,44 @@ class Gpo0PinnedSequencesTests(unittest.TestCase):
                 fixture = self.http.get(f"legacy_{kind}_request", negotiated)
                 self.assertEqual({"status": response["status"],
                                   "body_utf8": _jcs(response["body"]).decode()}, fixture)
-                # Game 4c1055a9 crates/admin/agent/src/channel.rs:97-105,694-714.
                 for reply, expected in ((fixture, "close_delivery"), (negotiated, "retain")):
-                    code = json.loads(reply["body_utf8"])["error"]["code"]
-                    closes = reply["status"] == 409 and code == "ADM_AGENT_SUPERSEDED"
-                    self.assertEqual("close_delivery" if closes else "retain", expected)
+                    self.assertEqual(game_result_error_action(reply), expected)
                 self.assertEqual(work, {"status": "delivered", "recorded": None})
+
+    def test_readme_documents_bare_missing_audit_retry_closure(self):
+        vector, case, frame = self.qualification.post_context("matching_success")
+        del case["publication"]
+        records = deepcopy(self.qualification.authority_records)
+        compare_receipt = Mock()
+
+        # Keep the signed result and its claimant. Remove only the audit required
+        # by portal-rs/crates/admin/src/control/store.rs:1594-1604.
+        del records["control.json"]["lookup_bare_issuance"]["response"]["delivered_event_id"]
+        # portal-rs/crates/admin/src/control/http.rs:500-522 checks the signature
+        # before delivery lookup, then exits before ownership and receipt checks.
+        with self.assertRaisesRegex(recovery.ReceiverError, "missing delivered audit") as caught:
+            self.qualification.compare_prepared_post(
+                vector, case, frame, records, compare_receipt, negotiated=False,
+            )
+        compare_receipt.assert_not_called()
+        self.assertEqual(caught.exception.stage, "Delivery ownership")
+        reply = caught.exception.response
+        error = json.loads(reply["body_utf8"])["error"]
+        # portal-rs/crates/admin/src/control/http.rs:156,168-172
+        self.assertEqual(reply["status"], 409)
+        self.assertEqual(error, {"code": "ADM_AGENT_SUPERSEDED", "retryable": False})
+        action = game_result_error_action(reply)
+        self.assertEqual(action, "close_delivery")
+
+        readme = recovery.CONTRACT.with_name("README.md").read_text(encoding="utf-8")
+        retryable = json.dumps(error["retryable"])
+        expected = (
+            f"When the delivery audit is missing, bare `/results` returns "
+            f"`{reply['status']} {error['code']}` with `retryable: {retryable}` and Game calls "
+            f"`{action}` on the pending retry."
+        )
+        self.assertTrue(expected in " ".join(readme.split()),
+                        "README.md lacks the modeled bare missing-audit retry closure")
 
     def test_opt_in_hello_profiles_fit_pinned_catalogue(self):
         for profile, operation in OPT_IN_PROFILES.items():

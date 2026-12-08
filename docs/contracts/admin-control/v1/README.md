@@ -3,9 +3,11 @@
 Normative semantics: [ADM-01](../../../architecture/ADM-01_ADMIN_CONTROL_PLANE_CONTRACT.md).
 
 `oteryn-admin-contracts` owns the closed request/result structures and the
-operation schemas below. The agent advertises the implemented operations in
-its hello response. The catalog includes the Phase-2 schemas and signed
-vectors for form generation, including operations awaiting a live executor.
+operation schemas below. The agent sends its configured operation advertisements
+in `/hello`. Before enabling a profile, verify its advertised operation name
+and version against the target Platform receiver's hello catalogue. The Game
+catalog includes the Phase-2 schemas and signed vectors for form generation,
+including operations awaiting a live executor.
 Schemas are generated with schemars. JCS uses RFC 8785 via serde_jcs, and
 Ed25519 uses the workspace's ed25519-dalek. JSON integers
 are restricted to ±(2^53−1); counts/amounts above that range are decimal strings.
@@ -305,7 +307,9 @@ each prefixed by an unsigned four-byte big-endian length. The request
 envelope uses the existing ADM-01 parameters, which the socket decodes
 against the closed `node-admin.command.schema.json` operation union.
 
-- The agent advertises `player.kick` v2. Send the game session ID as
+- The agent advertises `player.kick` v2. The pinned Platform receiver skips
+  this advertisement because its phase-2 allowlist accepts only version 1.
+  Enable kick with a receiver that supports v2. Send the game session ID as
   `expected_game_session_id` and its connection generation as
   `expected_session_generation`. V1 kicks return `ADM_PRECONDITION_FAILED`.
   V2 previews carry the session ID and generation in a `session_fence`
@@ -359,8 +363,9 @@ against the closed `node-admin.command.schema.json` operation union.
   returns before the ownership check in those cases. [Pinned result handler][platform-result-lookup] ·
   [Pinned epoch lookup][platform-delivery-epoch] · [Pinned error mapping][platform-result-errors]
 
-  Closing an unresolved delivery on that bare 409 is a contract hazard because
-  a failed audit match can end journal retries. Under the delivery-dispositions
+  When the delivery audit is missing, bare `/results` returns
+  `409 ADM_AGENT_SUPERSEDED` with `retryable: false` and Game calls
+  `close_delivery` on the pending retry. Under the delivery-dispositions
   amendment's negotiated HTTP rules, 409 requires positive evidence of a
   newer epoch or a changed current owner on a dispatch already bound to the
   authenticated claimant or recovery principal. Unknown or foreign references return

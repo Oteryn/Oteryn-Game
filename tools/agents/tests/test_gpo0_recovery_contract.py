@@ -31,6 +31,7 @@ from tools.agents.tests.test_gpo0_error_stage_conformance import (
     assert_stage_error,
     check_result_ingress,
     receive_post,
+    visible_original_dispatch_refs,
 )
 from tools.agents.tests.test_gpo0_publication_signatures import (
     FIXTURE_RESULT_KEYS,
@@ -609,22 +610,21 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
             )
             return dispatch, request, state["db_now"], True
 
-        # delivery-dispositions.md, HTTP errors and retry: the current prepared
-        # mapping and other assignments in the authenticated scope are visible.
-        visible_refs = {vector["dispatch_ref"]}
+        visible_refs = ()
+        authenticated_publisher = None
+        bridge = None
         if negotiated:
-            world_routes = {f"world/{world}" for world in state.get("world_scope", ())}
-            visible_refs.update(
-                assignment["dispatch_ref"]
-                for item in records["wire.json"].values()
-                if (assignment := item.get("poll_item", {}).get("assignment"))
-                and (assignment["agent_id"], assignment["owner_epoch"]) == (claimant, key["owner_epoch"])
-                and assignment["route"] in world_routes
+            authenticated_publisher = claimant, key["owner_epoch"]
+            bridge = records["control.json"]["bridge_bare_delivery"]["response"]
+            world_scope = state.get("world_scope", records["policies.json"]["bare_result_binding"]["allowed_worlds"])
+            visible_refs = visible_original_dispatch_refs(
+                records["wire.json"], bridge, authenticated_publisher, world_scope,
             )
 
         body, body_digest = receive_post(
             "results", wire_body, negotiated=negotiated, publication=case.get("publication"),
-            visible_dispatch_refs=visible_refs, claimant=claimant, public_key=key.get("public_key"),
+            visible_dispatch_refs=visible_refs, authenticated_publisher=authenticated_publisher,
+            dispatch=bridge, claimant=claimant, public_key=key.get("public_key"),
             bare_result_binding=binding, result_authority=authority,
             result_params=self.qualify_prepared_result, result_store=self.validate_result_store,
         )
@@ -942,6 +942,36 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
                 self.assertEqual(caught.exception.response, self.http[code])
                 compare.assert_not_called()
 
+    def test_706_out_of_scope_and_unknown_refs_have_identical_404s(self):
+        for ref in ("706", "999"):
+            with self.subTest(ref=ref):
+                vector, case, frame = self.post_context("matching_success")
+                vector = deepcopy(vector)
+                vector["negotiated"]["world_scope"] = []
+                case["publication"]["proof"]["dispatch_ref"] = ref
+                _rebind_result_proof(case)
+                compare = Mock()
+                with self.assertRaises(ReceiverError) as caught:
+                    self.compare_prepared_post(vector, case, frame, self.authority_records, compare)
+                self.assertEqual(caught.exception.response, self.http["ADM_TARGET_NOT_FOUND"])
+                compare.assert_not_called()
+
+    def test_706_visible_global_dispatch_is_a_conflict(self):
+        ref = self.wire["701"]["poll_item"]["assignment"]["dispatch_ref"]
+        for clear_world_scope in (False, True):
+            with self.subTest(clear_world_scope=clear_world_scope):
+                vector, case, frame = self.post_context("matching_success")
+                if clear_world_scope:
+                    vector = deepcopy(vector)
+                    vector["negotiated"]["world_scope"] = []
+                case["publication"]["proof"]["dispatch_ref"] = ref
+                _rebind_result_proof(case)
+                compare = Mock()
+                with self.assertRaises(ReceiverError) as caught:
+                    self.compare_prepared_post(vector, case, frame, self.authority_records, compare)
+                self.assertEqual(caught.exception.response, self.http["ADM_IDEMPOTENCY_CONFLICT"])
+                compare.assert_not_called()
+
     def test_706_bare_checks_store_before_invalid_success_frame(self):
         vector, case, frame = self.post_context("matching_success")
         case["body"].update(completed_at=None, game_ledger_id="")
@@ -1166,7 +1196,12 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
                         record[path[-1]] = replacement
 
                     compare_receipt = Mock()
-                    with self.assertRaisesRegex(AssertionError, "publication authority"):
+                    refusal = (
+                        assert_stage_error(self, "Dispatch visibility", "result proof dispatch_ref is not visible")
+                        if mutation == "wrong scope"
+                        else self.assertRaisesRegex(AssertionError, "publication authority")
+                    )
+                    with refusal:
                         self.compare_prepared_post(changed, case, frame, records, compare_receipt)
                     compare_receipt.assert_not_called()
 
