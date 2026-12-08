@@ -1,6 +1,8 @@
 //! Source identities for Pocaro's Recifar investigation.
 use super::world_callbacks::Callback;
 
+pub mod gong;
+
 pub const QUEST: &str = "oteryn:quest.authored.make_believe_quest";
 pub const THALASSARA: &str = "oteryn:quest-progress/make-believe/thalassara";
 pub const CULT_CORPSE_USE: &str =

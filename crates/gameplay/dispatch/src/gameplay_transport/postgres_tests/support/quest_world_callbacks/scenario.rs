@@ -131,6 +131,7 @@ fn scenario_case(
     let pirate_torch = name == super::super::pirate_torch_journey_fixtures::NAME;
     let cook_journey = name == super::super::cook_journey_fixtures::NAME;
     let recifar = name == super::super::recifar_fixtures::NAME;
+    let recifar_gong = recifar && variant == super::super::recifar_fixtures::GONG_VARIANT;
     let within_tides = name == super::super::shards_research_fixtures::WITHIN_TIDES;
     let seal_chapter = name == super::super::shards_research_fixtures::SEALING;
     let shards_research = within_tides || seal_chapter || name == super::super::shards_research_fixtures::NAME;
@@ -392,6 +393,8 @@ fn scenario_case(
         super::super::qd_world_fixtures::start(name)?
     } else if koshei {
         super::super::koshei_the_deathless_journey_fixtures::STAGING
+    } else if recifar_gong {
+        super::super::recifar_fixtures::GONG_APPROACH
     } else if recifar {
         super::super::recifar_fixtures::START
     } else if seal_chapter {
@@ -2803,6 +2806,11 @@ fn scenario_case(
                 &callback,
             ))
             .await?;
+        } else if recifar_gong {
+            owner.admit_premium(id(40), admitted.game_session_id);
+            pin_scenario_future!(super::super::recifar_fixtures::exercise_gong(
+                &mut owner, &mut admitted, &h,
+            )).await?;
         } else if recifar {
             owner.admit_premium(id(40), admitted.game_session_id);
             pin_scenario_future!(super::super::recifar_fixtures::exercise(

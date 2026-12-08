@@ -28,6 +28,9 @@ pub enum NativeRule {
     },
     SoulWarRemorse,
     SoulWarEnergy,
+    MakeBelieveGong {
+        interaction: super::make_believe::gong::Interaction,
+    },
     CitadelCrystals {
         interaction: shards_laboratory::Interaction,
     },
@@ -42,6 +45,7 @@ impl NativeRule {
             Self::UnnaturalDance { .. } => unnatural_selection::QUEST,
             Self::IceSealPaint { .. } => ice_islands_seals::QUEST,
             Self::SoulWarRemorse | Self::SoulWarEnergy => super::soul_war::source_items::QUEST,
+            Self::MakeBelieveGong { .. } => super::make_believe::QUEST,
             Self::CitadelCrystals { .. } => shards_laboratory::QUEST,
         }
     }
@@ -61,6 +65,7 @@ impl NativeRule {
             Self::SoulWarRemorse => vec![super::soul_war::source_items::REMORSE],
             Self::SoulWarEnergy => super::soul_war::source_items::ENERGY_TRACKS.to_vec(),
             Self::IceSealPaint { .. } => ice_islands_seals::TRACKS.to_vec(),
+            Self::MakeBelieveGong { .. } => super::make_believe::gong::TRACKS.to_vec(),
             Self::CitadelCrystals { .. } => shards_laboratory::TRACKS.to_vec(),
         }
     }
@@ -82,6 +87,10 @@ impl NativeRule {
                 out.extend_from_slice(&6479_u16.to_be_bytes());
                 out.push(interaction.action_code());
             }
+            Self::MakeBelieveGong { interaction } => {
+                out.extend_from_slice(&6479_u16.to_be_bytes());
+                out.push(interaction.action_code());
+            }
         }
     }
 
@@ -93,7 +102,7 @@ impl NativeRule {
             Self::UnnaturalDance { tile } => tile >= 1 && tile <= 9,
             Self::IceSealPaint { seal } => seal < ice_islands_seals::targets::TARGET_COUNT,
             Self::SoulWarRemorse | Self::SoulWarEnergy => true,
-            Self::CitadelCrystals { .. } => true,
+            Self::CitadelCrystals { .. } | Self::MakeBelieveGong { .. } => true,
         }
     }
 
@@ -143,6 +152,18 @@ impl NativeRule {
         }
         let read = |key: &str| values.get(key).copied().ok_or(QuestRefusal::NotSupported);
         let next = match self {
+            Self::MakeBelieveGong { interaction } => interaction
+                .apply(
+                    [
+                        read(tracks[0])?,
+                        read(tracks[1])?,
+                        read(tracks[2])?,
+                        read(tracks[3])?,
+                        read(tracks[4])?,
+                    ],
+                    now,
+                )?
+                .to_vec(),
             Self::CitadelCrystals { interaction } => interaction
                 .apply(
                     [

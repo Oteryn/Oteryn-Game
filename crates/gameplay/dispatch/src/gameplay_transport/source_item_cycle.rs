@@ -56,6 +56,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .and_then(|map| map.facts.next_movement_decay_time()),
                     )
                     .chain(self.states.quest_callbacks.next_encounter_due_us())
+                    .chain(self.states.quest_callbacks.next_gong_due_us())
                     .chain(
                         self.rooms()
                             .gate_monster_ai()
@@ -233,6 +234,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         }
                         15 => {
                             self.drain_make_believe_arrivals().await;
+                            self.drain_recifar_gong().await;
                         }
                         _ => {
                             if self.ensure_source_map_initialized().await {

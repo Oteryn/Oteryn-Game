@@ -13,6 +13,7 @@ use oteryn_protocol_oteryn::{
 };
 
 pub(super) const NAME: &str = "make-believe-recifar-disguise";
+pub(super) const GONG_VARIANT: &str = "gong";
 const STORY: &str = "oteryn:quest-progress/make-believe/story";
 const CUSTODIAN: &str = "oteryn:creature.moonsilver_custodian";
 const INITIATE: Position = at(34108, 32589, -7);
@@ -20,6 +21,9 @@ const WRONG_CORPSE: Position = at(34107, 32589, -7);
 const CORPSE_APPROACH: Position = at(34107, 32590, -7);
 pub(super) const START: Position = at(34108, 32621, -7);
 const DIG_SITE: Position = at(34093, 32372, -8);
+pub(super) const GONG_APPROACH: Position = at(34091, 32366, -8);
+const EXCAVATION_APPROACH: Position = at(34138, 32633, -7);
+const EXCAVATION: Position = at(34138, 32647, -7);
 
 const fn at(x: u16, y: u16, floor: i8) -> Position {
     Position { x, y, floor }
@@ -28,13 +32,36 @@ const fn at(x: u16, y: u16, floor: i8) -> Position {
 pub(super) fn world(
     native: &crate::content::native_gameplay::NativeGameplayState,
 ) -> TestResult<crate::map::boot::BundleWorld> {
-    super::qc_pinned_world::crop(native, START, &[INITIATE, DIG_SITE])
+    super::qc_pinned_world::crop(
+        native,
+        START,
+        &[INITIATE, DIG_SITE, EXCAVATION_APPROACH, EXCAVATION],
+    )
 }
 
 pub(super) async fn exercise(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     h: &Harness,
+) -> TestResult {
+    prepare_quest_stage(owner, admitted, h, 3).await?;
+    exercise_disguise(owner, admitted, h).await
+}
+
+pub(super) async fn exercise_gong(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    prepare_quest_stage(owner, admitted, h, 5).await?;
+    solve_gong(owner, admitted).await
+}
+
+async fn prepare_quest_stage(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    stage: i64,
 ) -> TestResult {
     super::fresh_session_fixtures::publish_open_world_policy(h).await?;
     super::shards_research_fixtures::enable_native_views(owner, admitted)?;
@@ -49,7 +76,7 @@ pub(super) async fn exercise(
         h,
         owner,
         admitted,
-        &[(STORY.into(), 3), (THALASSARA.into(), 3)],
+        &[(STORY.into(), 3), (THALASSARA.into(), stage)],
         119,
     )
     .await?;
@@ -58,8 +85,16 @@ pub(super) async fn exercise(
     owner
         .refresh_quest_session(admitted.game_session_id, false)
         .await;
+    Ok(())
+}
+
+async fn exercise_disguise(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
     let actor = admitted.runtime_actor.ok_or("Recifar player")?;
-    step_to_gate(owner, admitted).await?;
+    step_to_gate(owner, admitted, StepDirection::West).await?;
     assert_eq!(stage(owner, admitted).await?, 3);
     assert_eq!(
         owner
@@ -119,6 +154,15 @@ pub(super) async fn exercise(
         3,
         "the corpse appearance alone can never earn entry"
     );
+    let live_guard = {
+        let mut runtime = owner.runtime.lock().await;
+        let pin = runtime.content_pin().clone();
+        runtime
+            .realize_native_qualification_spawn(pin, CULT_INITIATE, local(INITIATE))
+            .map_err(debug)?
+            .actor
+    };
+    assert_native_guard_target(owner, live_guard, Some(actor)).await?;
     owner.clock_origin = owner
         .clock_origin
         .checked_sub(std::time::Duration::from_secs(2))
@@ -128,6 +172,7 @@ pub(super) async fn exercise(
         world_object::UseDisposition::Committed
     );
     assert_eq!(stage(owner, admitted).await?, 4);
+    assert_native_guard_target(owner, live_guard, None).await?;
     {
         let runtime = owner.runtime.lock().await;
         let states = owner.states.spell_states.lock().await;
@@ -152,7 +197,10 @@ pub(super) async fn exercise(
     .await?;
     assert!(journal.contains("wearing the cult robes"), "{journal}");
     super::classic_quests_fixtures::travel(owner, admitted, START).await?;
-    assert_eq!(step_to_gate(owner, admitted).await?, StepDisposition::Moved);
+    assert_eq!(
+        step_to_gate(owner, admitted, StepDirection::West).await?,
+        StepDisposition::Moved
+    );
     assert_eq!(stage(owner, admitted).await?, 5);
     {
         let runtime = owner.runtime.lock().await;
@@ -195,13 +243,10 @@ pub(super) async fn exercise(
         admitted,
         "Make Believe",
         "Infiltrate the Cult",
-        true,
+        false,
     )
     .await?;
-    assert!(
-        journal.contains("gong and the three coloured mechanisms"),
-        "{journal}"
-    );
+    assert!(journal.contains("Strike the gong"), "{journal}");
     Ok(())
 }
 
@@ -228,6 +273,7 @@ async fn stage(
 async fn step_to_gate(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
+    direction: StepDirection,
 ) -> TestResult<StepDisposition> {
     owner.clock_origin = owner
         .clock_origin
@@ -239,7 +285,7 @@ async fn step_to_gate(
         admitted,
         command,
         world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
-        world_spatial::encode_step_intent(StepDirection::West),
+        world_spatial::encode_step_intent(direction),
     )
     .await?;
     world_spatial::decode_step_result(&reply).map_err(debug)
@@ -326,4 +372,221 @@ async fn corpse_use(
     };
     *admitted = next;
     result
+}
+
+async fn solve_gong(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+) -> TestResult {
+    use super::classic_quests_fixtures::travel;
+    use crate::gameplay_transport::connection::FreshAdmissionAuthority as _;
+    use protocol::presentation::{PresentationEventKind, PresentationSource};
+    use std::time::Duration;
+
+    const GONG: Position = at(34091, 32367, -8);
+    const COLORS: [(Position, Position, u32); 3] = [
+        (at(34091, 32365, -8), at(34091, 32366, -8), 14),
+        (at(34094, 32365, -8), at(34094, 32366, -8), 13),
+        (at(34088, 32365, -8), at(34088, 32366, -8), 15),
+    ];
+
+    let actor = admitted.runtime_actor.ok_or("gong player")?;
+    let session = admitted.game_session_id;
+    travel(owner, admitted, EXCAVATION_APPROACH).await?;
+    step_to_gate(owner, admitted, StepDirection::South).await?;
+    assert_eq!(
+        owner
+            .runtime
+            .lock()
+            .await
+            .read_actor_position(actor)
+            .map_err(debug)?
+            .position(),
+        local(EXCAVATION_APPROACH),
+        "the dig-site portal requires a solved sequence"
+    );
+    travel(owner, admitted, GONG_APPROACH).await?;
+    assert_eq!(
+        use_world(owner, admitted, COLORS[0].0).await?,
+        world_object::UseDisposition::Rejected
+    );
+
+    for attempt in 0..2 {
+        travel(owner, admitted, GONG_APPROACH).await?;
+        let (cursor, _) = owner
+            .observe_sounds(actor, session, u64::MAX)
+            .await
+            .ok_or("exact live presentation cursor")?;
+        assert_eq!(
+            use_world(owner, admitted, GONG).await?,
+            world_object::UseDisposition::Committed
+        );
+        assert_eq!(
+            use_world(owner, admitted, COLORS[0].0).await?,
+            world_object::UseDisposition::Rejected,
+            "a button cannot interrupt the demonstration"
+        );
+        let stop = oteryn_foundation::CancellationToken::new();
+        let swept = std::sync::Arc::new(tokio::sync::Notify::new());
+        let run_owner = Box::pin(crate::durability::DurabilityRoot::with_background_holder(
+            crate::gameplay_transport::source_item_cycle::SOURCE_OWNER_SWEEP_COMPLETE.scope(
+                std::sync::Arc::clone(&swept),
+                owner.run_source_owner_cycles(&stop),
+            ),
+        ));
+        let lights = Box::pin(async {
+            let result: TestResult<Vec<usize>> = async {
+                loop {
+                    swept.notified().await;
+                    let (_, pulses) = owner
+                        .observe_sounds(actor, session, cursor)
+                        .await
+                        .ok_or("private gong presentation")?;
+                    let colors: Vec<_> = pulses
+                        .into_iter()
+                        .filter_map(|event| match event.kind {
+                            PresentationEventKind::MagicEffect {
+                                position,
+                                effect_id,
+                                source: PresentationSource::Own,
+                            } => COLORS.iter().position(|(target, _, id)| {
+                                let at = local(*target);
+                                *id == effect_id
+                                    && (position.x, position.y, position.floor)
+                                        == (at.x, at.y, at.floor)
+                            }),
+                            _ => None,
+                        })
+                        .collect();
+                    if colors.len() >= 5 {
+                        return Ok(colors);
+                    }
+                }
+            }
+            .await;
+            stop.cancel();
+            result
+        });
+        let (_, colors) = tokio::time::timeout(Duration::from_secs(15), async {
+            tokio::join!(run_owner, lights)
+        })
+        .await?;
+        let colors = colors?;
+        assert_eq!(
+            colors.len(),
+            5,
+            "the client can see every cue, including recurrent colours"
+        );
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        if attempt == 0 {
+            let (wrong, approach, _) = COLORS[(colors[0] + 1) % COLORS.len()];
+            travel(owner, admitted, approach).await?;
+            assert_eq!(
+                use_world(owner, admitted, wrong).await?,
+                world_object::UseDisposition::Committed
+            );
+            assert_eq!(
+                use_world(owner, admitted, wrong).await?,
+                world_object::UseDisposition::Rejected,
+                "a wrong key retires the attempt"
+            );
+            assert_eq!(stage(owner, admitted).await?, 5);
+            continue;
+        }
+        for (index, color) in colors.into_iter().enumerate() {
+            let (target, approach, _) = COLORS[color];
+            travel(owner, admitted, approach).await?;
+            assert_eq!(
+                use_world(owner, admitted, target).await?,
+                world_object::UseDisposition::Committed
+            );
+            assert_eq!(
+                stage(owner, admitted).await?,
+                if index == 4 { 6 } else { 5 }
+            );
+        }
+    }
+
+    travel(owner, admitted, EXCAVATION_APPROACH).await?;
+    assert_eq!(
+        step_to_gate(owner, admitted, StepDirection::South).await?,
+        StepDisposition::Moved
+    );
+    assert_eq!(
+        owner
+            .runtime
+            .lock()
+            .await
+            .read_actor_position(actor)
+            .map_err(debug)?
+            .position(),
+        local(EXCAVATION)
+    );
+    let journal = native_journal_description_and_resume(
+        owner,
+        admitted,
+        "Make Believe",
+        "Infiltrate the Cult",
+        true,
+    )
+    .await?;
+    assert!(
+        journal.contains("admits you to the eastern excavation"),
+        "{journal}"
+    );
+    Ok(())
+}
+
+async fn use_world(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    at: Position,
+) -> TestResult<world_object::UseDisposition> {
+    let target = super::questpc8_authored_programmes_fixtures::object_target(
+        owner,
+        crate::map::overlay::TilePos {
+            x: at.x,
+            y: at.y,
+            floor: at.floor,
+        },
+        1,
+    )?;
+    let command = admitted.continuity.next_command_id;
+    super::questpc8_authored_programmes_fixtures::use_target(owner, admitted, command, &target)
+        .await
+}
+
+async fn assert_native_guard_target(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    guard: crate::foundation::ExactActorRef,
+    expected: Option<crate::foundation::ExactActorRef>,
+) -> TestResult {
+    for _ in 0..4 {
+        owner.clock_origin = owner
+            .clock_origin
+            .checked_sub(std::time::Duration::from_secs(1))
+            .ok_or("Recifar guard think clock")?;
+        Box::pin(owner.drain_monster_melee_at(owner.owner_now())).await;
+        let states = owner.states.spell_states.lock().await;
+        if states
+            .monster_melee
+            .creature_ai
+            .state(guard)
+            .is_some_and(|ai| ai.target() == expected)
+        {
+            return Ok(());
+        }
+    }
+    let states = owner.states.spell_states.lock().await;
+    let actual = states
+        .monster_melee
+        .creature_ai
+        .state(guard)
+        .ok_or("the native dispatcher admitted the Recifar guard's AI")?
+        .target();
+    assert_eq!(
+        actual, expected,
+        "the guard uses the live Recifar disguise when choosing its target"
+    );
+    Ok(())
 }

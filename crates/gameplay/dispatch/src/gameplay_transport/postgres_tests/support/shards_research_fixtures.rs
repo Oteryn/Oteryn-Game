@@ -289,7 +289,7 @@ pub(super) async fn exercise(
     talk(owner, admitted, saraki, 3502, "moon").await?;
     assert_eq!(stage(h).await?, 1);
 
-    talk(owner, admitted, saraki, 3503, "moon").await?;
+    talk_expecting(owner, admitted, saraki, 3503, "moon", NpcIntentDisposition::Rejected).await?;
     assert_eq!(stage(h).await?, 1, "Saraki requires real observations");
     travel(owner, admitted, SUNDARA).await?;
     talk(owner, admitted, sundara, 3504, "hi").await?;
@@ -790,8 +790,19 @@ pub(super) async fn investigate_asuri(
     owner.refresh_quest_session(admitted.game_session_id, false).await;
     let offer = talk(owner, admitted, tarun, 3603, "asuri").await?;
     assert!(offer.join(" ").contains("return to the palace"));
-    talk(owner, admitted, tarun, 3604, "no").await?;
-    talk_expecting(owner, admitted, tarun, 3605, "yes", NpcIntentDisposition::Rejected).await?;
+    let decline = talk(owner, admitted, tarun, 3604, "no").await?;
+    assert_eq!(decline, ["As you wish."]);
+    let stale_acceptance = talk(owner, admitted, tarun, 3605, "yes").await?;
+    assert!(stale_acceptance.is_empty());
+    let investigation_started: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM game_character_quest_tracks
+         WHERE track_key=$1 AND character_id=encode($2,'hex')::uuid AND value>0)",
+    )
+    .bind(STORY)
+    .bind(id(41).as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    assert!(!investigation_started, "a discarded offer cannot begin the investigation");
     talk(owner, admitted, tarun, 3606, "asuri").await?;
     talk(owner, admitted, tarun, 3607, "yes").await?;
     let track = || async {
@@ -849,10 +860,20 @@ pub(super) async fn seal_with_saved_blessed_flask(
     assert!(owner.session_premium_gate(admitted.game_session_id).await.premium_current());
     super::qengine_outfit_stories_fixtures::earn_level(owner, admitted, owner.character, 250)
         .await?;
-    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
-        h, owner, admitted, &[(STORY.into(), 16)], 121,
-    ).await?;
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites_and_completions(
+        h,
+        owner,
+        admitted,
+        &[(STORY.into(), 16)],
+        &[
+            "oteryn:quest.grimvale_quest".into(),
+            "oteryn:quest.within_the_tides_quest".into(),
+        ],
+        121,
+    )
+    .await?;
     owner.refresh_quest_session(admitted.game_session_id, false).await;
+    assert_eq!(stage(h).await?, 16);
     let fence = owner.current_quest_fence(admitted.game_session_id).await
         .map_err(|()| "blessed flask inventory fence")?.ok_or("blessed flask inventory fence")?;
     input_item(owner, fence.item_fence(), &Offering {

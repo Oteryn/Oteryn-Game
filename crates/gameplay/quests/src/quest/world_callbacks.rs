@@ -1501,11 +1501,11 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                     .iter()
                     .any(|r| r.ground.is_some()))
                 && (!callback.has_state_writes() || callback.native_rule.is_some())
-                && !matches!(
-                    callback.native_rule,
-                    Some(NativeRule::CitadelCrystals { interaction })
-                        if interaction.accepts(callback)
-                ))
+                && !match callback.native_rule {
+                    Some(NativeRule::CitadelCrystals { interaction }) => interaction.accepts(callback),
+                    Some(NativeRule::MakeBelieveGong { interaction }) => interaction.accepts(callback),
+                    _ => false,
+                })
             || (callback.opening_only
                 && (callback.trigger != Trigger::Use
                     || callback.lever.is_none()

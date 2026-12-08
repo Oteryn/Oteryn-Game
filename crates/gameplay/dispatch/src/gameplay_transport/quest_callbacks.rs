@@ -147,6 +147,7 @@ pub(super) struct PendingCallbacks {
     pub(super) lose_source_boss_commit_ack: std::sync::atomic::AtomicBool,
     #[cfg(test)]
     pub(super) interrupt_source_boss_before_projection: std::sync::atomic::AtomicBool,
+    gong: std::sync::Mutex<make_believe::GongPulses>,
     source_boss_parties: std::sync::Arc<court_warlock::PublishingParties>,
     timed: std::sync::Mutex<scheduler::QuestScheduler<timed_encounter::TimedEncounter>>,
     encounters: std::sync::Mutex<encounter::EncounterVisits>,
@@ -208,6 +209,10 @@ impl Drop for PaidCallbackClose<'_> {
 }
 
 impl PendingCallbacks {
+    pub(super) fn next_gong_due_us(&self) -> Option<u64> {
+        self.gong.lock().ok()?.next_due_us()
+    }
+
     #[cfg(test)]
     pub(super) fn discard_session_projection(&self, session: GameSessionId) -> bool {
         self.records

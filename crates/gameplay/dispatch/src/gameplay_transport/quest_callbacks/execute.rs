@@ -2237,6 +2237,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         && let QuestCause::Use(command) = cause {
                         mead_blackout = Some((command, committed.changes.clone()));
                     }
+                    if fresh_effects
+                        && let Some(oteryn_gameplay_quests::quest::native_rules::NativeRule::MakeBelieveGong { interaction }) = callback.native_rule
+                        && let Some(pattern) = interaction.commit_pattern(&committed.changes)
+                    {
+                        self.start_recifar_gong(runtime, states, actor, session, pattern);
+                    }
                     self.apply_committed_quest_copy(session, fresh, committed);
                     if callback.effects.encounter.is_some()
                         && !self.refresh_grizzly_kill_snapshot_in_turn(runtime, session)

@@ -120,3 +120,108 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 }
+
+use oteryn_gameplay_quests::quest::make_believe::gong::{self, Colour, LENGTH, PULSE_INTERVAL_US};
+use std::collections::BTreeMap;
+
+#[derive(Default)]
+pub(super) struct GongPulses {
+    playing: BTreeMap<GameSessionId, Demonstration>,
+}
+
+struct Demonstration {
+    actor: ExactActorRef,
+    sequence: [Colour; LENGTH],
+    next: usize,
+    due: u64,
+}
+
+impl GongPulses {
+    pub(super) fn next_due_us(&self) -> Option<u64> {
+        self.playing.values().map(|active| active.due).min()
+    }
+
+    fn start(&mut self, actor: ExactActorRef, session: GameSessionId, pattern: i64, now: u64) {
+        let Some(sequence) = gong::order(pattern) else {
+            return;
+        };
+        self.playing.insert(
+            session,
+            Demonstration {
+                actor,
+                sequence,
+                next: 0,
+                due: now,
+            },
+        );
+    }
+
+    fn show_due(&mut self, runtime: &ChannelRuntimeV1, states: &mut ChannelSpellStates, now: u64) {
+        self.playing.retain(|&session, active| {
+            if !runtime
+                .player_control_facts(active.actor, session)
+                .is_ok_and(|facts| facts.control_loss.is_none())
+                || states.is_dead(active.actor)
+                || !runtime.read_actor_position(active.actor).is_ok_and(|at| {
+                    let at = at.position();
+                    at.floor == 8 && at.x.abs_diff(34091) <= 7 && at.y.abs_diff(32367) <= 7
+                })
+            {
+                return false;
+            }
+            if now < active.due {
+                return true;
+            }
+            let colour = active.sequence[active.next];
+            let cue = match colour {
+                Colour::Red => 14,
+                Colour::Blue => 13,
+                Colour::Green => 15,
+            };
+            states.sounds.record_item_effect(
+                runtime,
+                active.actor,
+                local(colour.position()),
+                cue,
+                true,
+            );
+            active.next += 1;
+            active.due = now.saturating_add(PULSE_INTERVAL_US);
+            active.next < LENGTH
+        });
+    }
+}
+
+impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) fn start_recifar_gong(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &mut ChannelSpellStates,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        pattern: i64,
+    ) {
+        if let Ok(mut pulses) = self.states.quest_callbacks.gong.lock() {
+            let now = self.owner_now().get();
+            pulses.start(actor, session, pattern, now);
+            pulses.show_due(runtime, states, now);
+            states.owner_wake.notify_one();
+        }
+    }
+
+    pub(in crate::gameplay_transport) async fn drain_recifar_gong(&self) {
+        if !self
+            .states
+            .quest_callbacks
+            .gong
+            .lock()
+            .is_ok_and(|pulses| !pulses.playing.is_empty())
+        {
+            return;
+        }
+        let (runtime, mut states) = self.lock_callback_guards().await;
+        if let Ok(mut pulses) = self.states.quest_callbacks.gong.lock() {
+            pulses.show_due(&runtime, &mut states, self.owner_now().get());
+        }
+    }
+}

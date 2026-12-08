@@ -679,12 +679,27 @@ fn make_believe_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
             name: "Infiltrate the Cult".into(),
             track: recifar.key.clone(),
             start_value: 3,
-            end_value: 5,
-            journal: QuestJournal::PerStage([
-                (3, "Use the body of a Cult Initiate in Recifar to borrow its robes."),
-                (4, "While wearing the cult robes, enter the camp's teleport."),
-                (5, "Investigate the gong and the three coloured mechanisms inside the dig site."),
-            ].into_iter().map(|(stage, text)| (stage, JournalText::Text(text.into()))).collect()),
+            end_value: 6,
+            journal: QuestJournal::PerStage(
+                [
+                    (
+                        3,
+                        "Use the body of a Cult Initiate in Recifar to borrow its robes.",
+                    ),
+                    (
+                        4,
+                        "While wearing the cult robes, enter the camp's teleport.",
+                    ),
+                    (
+                        5,
+                        "Strike the gong and use the three coloured mechanisms in the order shown.",
+                    ),
+                    (6, "The cult now admits you to the eastern excavation."),
+                ]
+                .into_iter()
+                .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                .collect(),
+            ),
         });
     }
     Some(QuestLogQuest {
