@@ -43,7 +43,7 @@ fn admin_placement_roles_claim_permit_and_close_refusal() -> TestResult {
             .execute(&mut *control)
             .await?;
         let status: String = sqlx::query_scalar("SELECT game_admin_lock_effect_attempt($1,$2)")
-            .bind(&request)
+            .bind(request)
             .bind(AGENT)
             .fetch_one(&mut *control)
             .await?;
@@ -84,7 +84,7 @@ fn admin_placement_roles_claim_permit_and_close_refusal() -> TestResult {
              FROM admin_effect_attempts a
              WHERE a.request_id=($1->>'request_id')::uuid AND a.agent_id=$2 AND a.envelope=$1",
         )
-        .bind(&request)
+        .bind(request)
         .bind(AGENT)
         .fetch_one(&mut *runtime)
         .await?;
