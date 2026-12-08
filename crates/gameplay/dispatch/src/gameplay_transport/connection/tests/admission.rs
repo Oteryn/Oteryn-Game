@@ -594,8 +594,16 @@ fn operator_publication_reloads_through_the_authenticated_connection_writer() ->
             async fn admit(&self, attempt: FreshAdmissionAttempt<'_>) -> Result<AdmittedSession, AdmissionRefusal> { self.inner.admit(attempt).await }
             async fn client_bulletin(&self) -> Option<String> { self.reads.set(self.reads.get() + 1); self.source.load().await }
         }
-        let path = std::env::temp_dir().join(format!("oteryn-wire-bulletin-{}.json", std::process::id()));
-        let source = std::sync::Arc::new(BulletinSource::new(path.clone()));
+        use std::os::unix::fs::PermissionsExt;
+        let directory = std::env::temp_dir().join(format!(
+            "oteryn-wire-bulletin-{}.d",
+            std::process::id()
+        ));
+        std::fs::create_dir(&directory)?;
+        std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700))?;
+        let path = directory.join("bulletin.json");
+        let source = std::sync::Arc::new(BulletinSource::new(path.clone())
+            .map_err(|error| std::io::Error::other(format!("{error:?}")))?);
         let authority = Published { inner: Authority::new(Ok(())), source: source.clone(), reads: Cell::new(0) };
         for title in ["First publication", "Operator replacement"] {
             let document = format!(r#"{{"news":[{{"title":"{title}","body":"Live notice"}}],"events":[{{"year":2027,"month":1,"day":12,"title":"Gathering","body":"Town square"}}]}}"#);
@@ -611,6 +619,7 @@ fn operator_publication_reloads_through_the_authenticated_connection_writer() ->
         assert!(frames.is_empty());
         assert_eq!(refused.reads.get(), 0);
         std::fs::remove_file(path)?;
+        std::fs::remove_dir(directory)?;
         Ok(())
     })
 }
