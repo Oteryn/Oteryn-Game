@@ -30,6 +30,7 @@ pub struct WeaponProficiencyPanel {
     pub page: Option<oteryn_client_runtime::weapon_proficiency::ProficiencyPage>,
     pub requested_offset: u32,
     pub feedback: Option<&'static str>,
+    pub recovery_guidance: Option<&'static str>,
 }
 
 impl WeaponProficiencyPanel {

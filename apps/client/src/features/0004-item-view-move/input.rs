@@ -22,7 +22,20 @@ impl PlayLink {
 impl PlayLink {
     pub fn item_drag_begin(&self, item: oteryn_client_ui::inventory::movement::DragItem) -> bool {
         let mut mailbox = lock(&self.mailbox);
-        !mailbox.inventory_shutdown && mailbox.item_movement.begin(item)
+        !mailbox.inventory_shutdown
+            && !mailbox.logout_pending()
+            && mailbox.item_movement.begin(item)
+    }
+    #[cfg(bevy_shell)]
+    pub(crate) fn item_drag_refresh(
+        &self,
+        item: oteryn_client_ui::inventory::movement::DragItem,
+    ) -> bool {
+        let mut mailbox = lock(&self.mailbox);
+        !mailbox.inventory_shutdown
+            && !mailbox.logout_pending()
+            && mailbox.item_movement.dragged.is_some_and(|old| old.handle == item.handle)
+            && mailbox.item_movement.begin(item)
     }
     pub fn item_drag_abort(&self) {
         lock(&self.mailbox).item_movement.abort();
@@ -38,7 +51,7 @@ impl PlayLink {
         single: bool,
     ) {
         let mut mailbox = lock(&self.mailbox);
-        if mailbox.inventory_shutdown {
+        if mailbox.inventory_shutdown || mailbox.logout_pending() {
             return;
         }
         let counted = mailbox.item_count_selected;
@@ -72,7 +85,7 @@ impl PlayLink {
     }
     pub fn item_move_confirm(&self, count: Option<u32>) {
         let mut mailbox = lock(&self.mailbox);
-        if mailbox.inventory_shutdown {
+        if mailbox.inventory_shutdown || mailbox.logout_pending() {
             return;
         }
         let request = if let Some(count) = count {

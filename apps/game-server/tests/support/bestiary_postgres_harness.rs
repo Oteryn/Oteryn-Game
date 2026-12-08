@@ -70,10 +70,10 @@ pub(crate) struct Database {
 }
 
 impl Database {
-    pub(crate) async fn create_at(
+    pub(crate) async fn create(
         admin_url: String,
         name: &str,
-        migration_limit: Option<i64>,
+        migrator: &sqlx::migrate::Migrator,
     ) -> TestResult<Self> {
         if !admin_url.starts_with("postgresql://oteryn_test_admin:")
             || !admin_url.rsplit_once('@').is_some_and(|(_, host)| {
@@ -110,12 +110,7 @@ impl Database {
             if version != oteryn_gameplay_durability::CANONICAL_POSTGRES_SERVER_VERSION_NUM {
                 return Err("canonical target is PostgreSQL 18.6".into());
             }
-            let migrator = &oteryn_gameplay_durability::GAME_MIGRATOR;
-            if let Some(version) = migration_limit {
-                migrator.run_to(version, &mut connection).await?;
-            } else {
-                migrator.run(&mut connection).await?;
-            }
+            migrator.run(&mut connection).await?;
             connection.close().await?;
             Ok(())
         }
@@ -272,7 +267,7 @@ impl Harness {
     )]
     pub(crate) async fn create_appearance(admin: String, tag: &str) -> TestResult<Self> {
         // Resolve the real migration before constructing any recovery/admission authority.
-        // Database::create_at runs this same embedded migrator before opening the native root.
+        // Database::create runs this same embedded migrator before opening the native root.
         let expected_checksum = oteryn_gameplay_durability::GAME_MIGRATOR
             .iter()
             .find(|migration| migration.version == 93)
@@ -325,7 +320,8 @@ impl Harness {
         seed_session: bool,
         birth_vocation: Option<&'static str>,
     ) -> TestResult<Self> {
-        let database = Database::create_at(admin, tag, None).await?;
+        let database =
+            Database::create(admin, tag, &oteryn_gameplay_durability::GAME_MIGRATOR).await?;
         let cleanup = database.clone();
         let tag = tag.to_owned();
         let setup = tokio::task::LocalSet::new()

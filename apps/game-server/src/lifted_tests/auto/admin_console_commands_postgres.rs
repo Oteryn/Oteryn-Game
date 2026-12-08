@@ -13,8 +13,7 @@ use oteryn_admin_agent::{
     store::PostgresStore,
 };
 use oteryn_admin_contracts::{
-    ErrorCode, Operation, Request, Response, Target, schemas, sign, signed_bytes,
-    verify_signature,
+    ErrorCode, Operation, Request, Response, Target, schemas, sign, signed_bytes, verify_signature,
 };
 use serde_json::{Value, json};
 use std::{

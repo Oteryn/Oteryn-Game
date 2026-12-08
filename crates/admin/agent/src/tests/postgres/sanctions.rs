@@ -921,15 +921,8 @@ async fn rollback_sanction_preview_restart(pool: &sqlx::PgPool) -> Result<(), Wi
             assert!(body.is_none());
             assert_eq!(projection, *first);
 
-            let restarted = Agent::new(
-                agent.config.clone(),
-                agent.policy.clone(),
-                crate::tests::channel::agent()?.transport,
-                agent.read_pool.clone(),
-                agent.store.clone(),
-                agent.clock.clone(),
-                agent.signing_key.clone(),
-            );
+            let mut restarted = agent.clone();
+            restarted.transport = crate::tests::channel::agent()?.transport;
             drop(agent);
             agent = restarted;
             agent.clock.0 += 1;

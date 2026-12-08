@@ -854,7 +854,7 @@ pub(super) async fn current_interpretation(
     Ok(Some((revision, interpretation)))
 }
 
-fn uuid_string(value: &[u8; 16]) -> String {
+pub(super) fn uuid_string(value: &[u8; 16]) -> String {
     let hex: String = value.iter().map(|byte| format!("{byte:02x}")).collect();
     format!(
         "{}-{}-{}-{}-{}",

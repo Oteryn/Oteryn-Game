@@ -3,12 +3,55 @@ use super::*;
 use crate::character_services_v2::{
     ListPendingCharacterCommandsV2, PendingCharacterCommandsV2, ReadCharacterCommandIntentV2,
 };
+use crate::transfer_placement::{WORLD_TRANSFER_COMMAND, WorldTransferRecoveryEvidence};
 impl<C: ReportClock, S: CommandSource, D: Decider> Consumer<C, S, D> {
     /// No new loop or writer when disabled; v1 construction remains unchanged.
     pub fn with_services(mut self, enabled: bool) -> Self {
         self.services_enabled = enabled;
         self.services_wire = enabled;
         self
+    }
+    /// Enable publication of verified historical World transfer receipts.
+    pub fn with_world_transfer_receipts(mut self, enabled: bool) -> Self {
+        self.world_transfer_receipts_enabled = enabled;
+        self
+    }
+    /// Explicit deployment negotiation for the successor evidence endpoint.
+    pub fn with_world_transfer_recovery(mut self, enabled: bool) -> Self {
+        self.world_transfer_recovery_enabled = enabled;
+        self
+    }
+
+    pub(super) async fn publish_world_transfer_recovery(
+        &mut self,
+        evidence: &WorldTransferRecoveryEvidence,
+    ) -> Step {
+        let started = self.clock.elapsed();
+        let Ok(body) = evidence.encode() else {
+            return Step::Settled(Settle::Retry);
+        };
+        let result = self
+            .source
+            .exchange(Operation::PublishWorldTransferRecoveryEvidenceV1, &body)
+            .await
+            .and_then(|raw| {
+                WorldTransferRecoveryEvidence::verify_ack(&body, &raw)
+                    .map_err(|_| Failure::InvalidResponse)
+            });
+        self.log(
+            "PublishWorldTransferRecoveryEvidenceV1",
+            Some(WORLD_TRANSFER_COMMAND),
+            result
+                .as_ref()
+                .err()
+                .map_or("accepted", |failure| failure.label()),
+            started,
+        );
+        match result {
+            Ok(()) => Step::Settled(Settle::Done),
+            Err(failure) if failure.backs_off() => Step::Throttled,
+            Err(_) => Step::Settled(Settle::Retry),
+        }
     }
     pub(super) fn next_wire(&mut self) {
         if self.services_enabled {

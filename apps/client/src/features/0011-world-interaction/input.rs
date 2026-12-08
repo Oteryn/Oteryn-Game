@@ -158,7 +158,7 @@ impl PlayView {
             }
         }
         let mut mailbox = lock(&link.mailbox);
-        if mailbox.world_context.pending {
+        if mailbox.logout_pending() || mailbox.world_context.pending {
             return false;
         }
         let mut position = menu.tile.map(|tile| oteryn_session::ActorPosition {

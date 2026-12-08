@@ -1,4 +1,5 @@
 //! Versioned, gameplay-independent admin control-plane wire contract.
+pub mod adm_g10;
 mod broadcast_publish;
 mod catalog;
 mod character_disconnect;
@@ -9,16 +10,23 @@ mod effect;
 mod envelope;
 #[cfg(test)]
 mod gpo2_tests;
+mod gpo_9;
+#[cfg(test)]
+mod gpo_9_tests;
 mod host_lifecycle;
 mod json;
 mod node_admin;
 mod node_identity;
 #[cfg(test)]
 mod node_identity_tests;
+mod placement;
+#[cfg(test)]
+mod restore_lifecycle_tests;
 mod schema;
 mod sql_read;
 mod staff_rename;
 mod wire_versions;
+mod world_lifecycle;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 pub use broadcast_publish::*;
 pub use catalog::*;
@@ -29,12 +37,14 @@ pub use character_rescue::*;
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 pub use effect::*;
 pub use envelope::*;
+pub use gpo_9::*;
 pub use host_lifecycle::*;
 pub use json::parse_json;
 pub use node_admin::*;
 pub use node_identity::{
     NodeEnrollResult, NodeIdentityParams, NodeIdentityPreviewDigest, NodeRemoveResult,
 };
+pub use placement::*;
 pub use schema::{result_schema_v2, schemas};
 use serde::Serialize;
 use serde_json::Value;
@@ -42,6 +52,7 @@ use sha2::{Digest, Sha256};
 pub use sql_read::*;
 pub use staff_rename::{NamelockRef, StaffRenameParams, StaffRenameResult, staff_rename_reference};
 pub use wire_versions::*;
+pub use world_lifecycle::*;
 
 pub const CONTRACT: &str = "oteryn.admin-control.v1";
 pub type WireError = Box<dyn std::error::Error + Send + Sync>;

@@ -105,6 +105,9 @@ pub(in crate::play) async fn send_vip<T: crate::play::Stepper>(
         if let Ok(Some((page, membership))) = refreshed {
             outbox.publish_vip(&page, membership, false);
         } else {
+            if let Err(error @ oteryn_session::SessionError::LogoutInterrupted { .. }) = refreshed {
+                return Err(error);
+            }
             outbox.publish_vip(&response, None, true);
             refreshed?;
         }

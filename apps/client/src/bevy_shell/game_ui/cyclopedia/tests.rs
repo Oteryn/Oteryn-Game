@@ -910,3 +910,9 @@ fn character_reentry_generation_fences_delayed_old_achievement_tab_reply() -> Te
 
 #[path = "displayed_page_cases.rs"]
 mod displayed_page_cases;
+
+#[path = "achievement_handoff_tests.rs"]
+mod achievement_handoff_tests;
+
+#[path = "achievement_paging_tests.rs"]
+mod achievement_paging_tests;

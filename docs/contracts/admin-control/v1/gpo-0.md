@@ -2,8 +2,12 @@
 
 ## Commit-time authority
 
-ACCEPTED for test, pre-production and staging. A deployment starts at revision
-zero. New mutation owners use the strict API with an authenticated ADM command
+Accepted for test, pre-production and staging. Migration 3636 installs the
+revision-zero foundation. Migration 3688 enables the control role to install an
+authority snapshot. Migration 3691 reapplies the activation checks and function
+compatibly when 3688 has already run. A deployment stays at revision zero until
+Game control installs its first snapshot. New mutation owners use the strict API
+with an authenticated ADM command
 and the exact targets they resolved under their domain locks. Each target
 contains the signed selectors, with additional resolved scope fields where
 applicable. World and Channel are separate fields. Legacy ADM-01 executors
@@ -174,10 +178,12 @@ malformed explicit reply or one without a shared result revision ends the
 session.
 
 The highest shared result schema revision applies to fresh deliveries.
-Revision 1 keeps its bare envelope and signature. Revision 2 adds the required
+Revision 1 keeps its bare envelope. The agent maps ADM5 refusal codes to
+legacy codes and re-signs when a downgrade is needed. Revision 2 adds the required
 numeric `result_schema_revision` member with value `2` to the existing
 envelope and covers it in the signature. Operation payload schemas stay
-selected by operation and version. See the [revision 2 schema].
+selected by operation and version. The [revision 2 schema] also includes the
+ADM5 result payloads and typed refusal codes.
 Acknowledgment stays `{"status":"recorded"}`. Retained signed deliveries retry
 byte for byte when their revision is shared in the current session.
 
@@ -195,9 +201,7 @@ ready: result-schema-revision
 The [mutation fixtures] pin the World State preview and approval evidence,
 ledger outcomes, and deferred plan. Fixture set SHA-256 is
 `623ac2a40e5cab1cd7af456bf7bcadbc3148d66e03a6566ad141eaa56fdb81ea` (`LC_ALL=C sha256sum *.json | sha256sum`).
-Migration 3636 installs the inert ADM4 foundation. Forward migration 3688
-enables Game control to provision the authority snapshot. A migrated database
-stays at revision zero until Game control installs its first snapshot.
+Use the full migration chain when qualifying a fresh database.
 
 [mutation fixtures]: ../../fixtures/adm-gpo-0-mutations/
 [revision 2 schema]: revisions/2/result.schema.json

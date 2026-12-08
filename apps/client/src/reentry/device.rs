@@ -184,10 +184,14 @@ impl Reentry {
         Option<watch::Receiver<Option<bool>>>,
         oteryn_platform_client::native_login::NativeLoginError,
     > {
+        let retire_receipts =
+            crate::play::feature_0195_weapon_proficiency::protocol::receipt::device_receipt_retirement();
         let Some(config) = self.client.native_login.as_mut() else {
+            retire_receipts();
             return Ok(None);
         };
         config.device_sessions.block_remembered()?;
+        retire_receipts();
         let options = config.session_options.get_or_insert_with(|| {
             config
                 .preference_path

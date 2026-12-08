@@ -145,6 +145,12 @@ pub struct PlatformConfig {
     #[serde(default)]
     pub services_v2_enabled: bool,
     pub character_services: Option<AccountCharactersConfig>,
+    /// Reconcile historical World transfer receipts through the v2 command consumer.
+    #[serde(default)]
+    pub world_transfer_receipts_enabled: bool,
+    /// Publish successor recovery evidence and fence expired lost World moves.
+    #[serde(default)]
+    pub world_transfer_recovery_enabled: bool,
     /// Dedicated Bazaar transport credentials. An omitted table is an
     /// unconfigured deployment dependency, not a feature-off decision.
     /// A configured producer defaults enabled; explicit false pauses new work.
@@ -391,6 +397,7 @@ pub struct JournalConfig {
 pub struct AdminConfig {
     pub socket_path: PathBuf,
     pub agent_uid: u32,
+    pub(crate) value_changes: Option<super::admin_socket::adm_g10::Config>,
 }
 
 /// `oteryn-game-server serve --config <path>`.
@@ -598,6 +605,14 @@ impl NodeConfig {
                 || config.platform.account_characters.is_none())
         {
             return reject("platform.character_services");
+        }
+        if config.platform.world_transfer_receipts_enabled && !config.platform.services_v2_enabled {
+            return reject("platform.world_transfer_receipts_enabled");
+        }
+        if config.platform.world_transfer_recovery_enabled
+            && !config.platform.world_transfer_receipts_enabled
+        {
+            return reject("platform.world_transfer_recovery_enabled");
         }
         config.validate()?;
         Ok(config)
@@ -2142,6 +2157,44 @@ source_authority = "oteryn:game:primary"
         assert!(NodeConfig::parse_with_services_flag(all.as_bytes(), Some("TRUE")).is_err());
         assert!(NodeConfig::parse_with_services_flag(NODE.as_bytes(), Some("true")).is_err());
     }
+
+    #[test]
+    fn world_transfer_receipt_publication_requires_explicit_v2_configuration() {
+        let with_services = NODE
+            .replace("\n[launch]", COMMANDS)
+            .replace("\n[launch]", PROJECTION)
+            .replace("\n[launch]", SERVICES);
+        let default = NodeConfig::parse_with_services_flag(with_services.as_bytes(), Some("true"))
+            .expect("services enabled");
+        assert!(!default.platform.world_transfer_receipts_enabled);
+        let enabled = with_services.replace(
+            "[platform]",
+            "[platform]\nworld_transfer_receipts_enabled = true",
+        );
+        let config = NodeConfig::parse_with_services_flag(enabled.as_bytes(), Some("true"))
+            .expect("receipt publication explicitly enabled");
+        assert!(config.platform.world_transfer_receipts_enabled);
+        assert!(!config.platform.world_transfer_recovery_enabled);
+        assert!(NodeConfig::parse_with_services_flag(enabled.as_bytes(), Some("false")).is_err());
+        let recovery_only = with_services.replace(
+            "[platform]",
+            "[platform]\nworld_transfer_recovery_enabled = true",
+        );
+        assert!(
+            NodeConfig::parse_with_services_flag(recovery_only.as_bytes(), Some("true")).is_err()
+        );
+        let recovery = enabled.replace(
+            "[platform]",
+            "[platform]\nworld_transfer_recovery_enabled = true",
+        );
+        assert!(
+            NodeConfig::parse_with_services_flag(recovery.as_bytes(), Some("true"))
+                .expect("receipt recovery explicitly enabled")
+                .platform
+                .world_transfer_recovery_enabled
+        );
+    }
+
     #[test]
     fn character_services_v2_projection_requires_shared_fence_and_distinct_credentials() {
         let all = NODE

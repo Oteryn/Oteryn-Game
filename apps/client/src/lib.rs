@@ -161,7 +161,8 @@ impl ClientBootstrap {
     ) -> Result<(play::PlayView, play::PlayLink), GameplayEntryError> {
         let unavailable = || GameplayEntryError::Rejected(PublicClass::SessionUnavailable);
         let mut view = admitted.play_view().map_err(|_error| unavailable())?;
-        let (link, commands, events) = play::play_channel();
+        let (link, commands, events) =
+            play::PlayLink::admitted_play_channel(admitted.world_id(), admitted.character_id());
         if self.shared_frontend {
             view.use_shared_frontend();
             link.use_shared_frontend();
