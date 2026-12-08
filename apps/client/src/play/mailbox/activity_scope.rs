@@ -182,16 +182,15 @@ impl Mailbox {
                 self.stash.preferences_edit = crate::play::feature_0017_attack::view::next_edit();
             }
             self.stash.pending = false;
-            self.stash.container_stow = Default::default();
-            self.stash_stow_source = None;
-            #[cfg(any(test, bevy_shell))]
-            if self
-                .stash_price
-                .as_ref()
-                .is_some_and(|(_, price)| price.is_none())
-            {
-                self.stash_price = None;
-            }
+        }
+        self.stash.container_stow = Default::default();
+        #[cfg(any(test, bevy_shell))]
+        if self
+            .stash_price
+            .as_ref()
+            .is_some_and(|(_, price)| price.is_none())
+        {
+            self.stash_price = None;
         }
         self.mount_pending = None;
         if !owned.contains(&ExchangeSlot::ChannelSwitch) {

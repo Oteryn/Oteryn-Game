@@ -63,7 +63,6 @@ pub enum PlayCommand {
     /// Leave the game (capability 21 `LOGOUT_INTENT`).
     Logout,
     TaskBoard(oteryn_client_runtime::task_board::TaskBoardCommand),
-    Stash(oteryn_client_runtime::stash::StashCommand),
     #[cfg(any(test, bevy_shell))]
     StashPrices {
         row: [u8; 16],

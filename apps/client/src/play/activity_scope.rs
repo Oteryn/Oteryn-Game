@@ -180,8 +180,12 @@ fn reset_scope<T: Stepper>(
     let look_receipt = mailbox.look_receipt;
     let hud_resource = mailbox.hud_resource.for_destination();
     let own_vocation_id = mailbox.cyclopedia_character.own_vocation_id;
-    retire_source_requests(mailbox, binding);
     use super::mailbox::logout::ExchangeSlot;
+    let carry_stash_receipt = binding.is_some() && mailbox.owns_exchange_slot(ExchangeSlot::Stash);
+    retire_source_requests(mailbox, binding);
+    let stash_receipt = carry_stash_receipt
+        .then(|| mailbox.stash_receipt_feedback.take())
+        .flatten();
     let mut world_field = (!mailbox.owns_exchange_slot(ExchangeSlot::House))
         .then(|| std::mem::take(&mut mailbox.properties.house.fields[0]));
     if let Some(scope) = &scope {
@@ -214,6 +218,7 @@ fn reset_scope<T: Stepper>(
         });
     let own_statistics = mailbox.cyclopedia_character.own_statistics;
     mailbox.reset_scope_state();
+    mailbox.stash.feedback = stash_receipt;
     mailbox.hud_resource = hud_resource;
     mailbox.cyclopedia_character.own_vocation_id = own_vocation_id;
     mailbox.cyclopedia_character.own_statistics = own_statistics;

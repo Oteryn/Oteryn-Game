@@ -351,7 +351,7 @@ mod marker_scope;
 #[path = "audit_c02.rs"]
 mod audit_c02;
 #[path = "tests_audit.rs"]
-mod tests_audit;
+pub(in crate::play) mod tests_audit;
 #[path = "tests_audit_resources.rs"]
 mod tests_audit_resources;
 

@@ -24,7 +24,7 @@ fn wire_test(
         .map_err(|_| "audit wire test panicked")?
 }
 
-async fn wire_admission(
+pub(in crate::play) async fn wire_admission(
     generation: u64,
     caps: &[u32],
     queued: Option<oteryn_session::AdmissionQueue>,

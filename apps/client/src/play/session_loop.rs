@@ -575,14 +575,6 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 }
                 Err(error) => error,
             },
-            Ok(PlayCommand::Stash(command)) => match outbox.stash_execute(&mut session, &command).await {
-                Ok(response) => {
-                    outbox.stash_result(&response);
-                    publish(&mut session, &outbox, &mut held);
-                    continue;
-                }
-                Err(error) => error,
-            },
             Ok(PlayCommand::TargetWalk(position)) => match outbox.target_walk_run(&mut session, position).await {
                 Ok(()) => {
                     publish(&mut session, &outbox, &mut held);

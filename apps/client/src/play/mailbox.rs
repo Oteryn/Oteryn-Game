@@ -232,7 +232,9 @@ pub(super) struct Mailbox {
     pub(super) quest_shutdown: bool,
     pub(super) stash: oteryn_client_ui::stash::StashPanel,
     pub(super) stash_previous_order: Option<(bool, Option<u32>)>,
-    pub(super) stash_stow_source: Option<oteryn_session::ItemEntry>,
+    pub(super) stash_receipt_feedback: Option<String>,
+    #[cfg(test)]
+    pub(super) stash_fixture_response: Option<oteryn_client_runtime::stash::StashResponse>,
     #[cfg(any(test, bevy_shell))]
     /// Handle of the inspected row and its confirmed quote, or None while awaiting the server.
     pub(super) stash_price: Option<([u8; 16], Option<String>)>,

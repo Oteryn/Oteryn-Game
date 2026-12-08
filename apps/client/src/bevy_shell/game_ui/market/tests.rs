@@ -117,7 +117,7 @@ fn closing_native_market_returns_to_open_stash() -> TestResult {
         assert!(play.link.market_panel().open);
         assert!(!play.link.stash_panel().open);
     }
-    assert!(matches!(commands.try_recv()?, PlayCommand::Stash(_)));
+    assert!(outbox.stash_fixture_request(commands.try_recv()?).is_some());
     sync(&mut app)?;
     let close = button(&mut app, root, Kind::Close)?;
     app.world_mut().trigger(Activate { entity: close });

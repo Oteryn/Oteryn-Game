@@ -441,7 +441,12 @@ fn sweep_stash_paging_ignores_unrelated_feedback() -> Result<(), Error> {
         lock(&case.link.mailbox).stash.feedback = Some("Row prices updated".into());
         press(&mut app, next, false);
         let request = case.outbox.scope_command(&case.receiver);
-        if let Ok(PlayCommand::Stash(request)) = &request {
+        let stash = request
+            .as_ref()
+            .ok()
+            .cloned()
+            .and_then(|marker| case.outbox.stash_fixture_request(marker));
+        if let Some(request) = &stash {
             assert_eq!(request.intent.page, 1);
             press(&mut app, next, false);
             case.idle("in-flight stash paging");
@@ -456,7 +461,7 @@ fn sweep_stash_paging_ignores_unrelated_feedback() -> Result<(), Error> {
         }
         case.before_init(&mut app, next, false)?;
         assert!(
-            matches!(request, Ok(PlayCommand::Stash(_))),
+            stash.is_some(),
             "stash feedback swallowed Next: {request:?}"
         );
     }

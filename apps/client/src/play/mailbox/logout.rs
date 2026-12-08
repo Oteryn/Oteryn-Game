@@ -251,9 +251,14 @@ pub(in crate::play) trait ExchangeProjection: std::fmt::Debug + Send {
     }
 
     /// The reverse-page probe may fail after a committed stash mutation. The
-    /// legacy path retains that mutation's receipt at features/0062-stash/reverse.rs:143.
+    /// legacy path retains that mutation's receipt at features/0062-stash/reverse.rs:143 in the legacy implementation.
     fn recover_stash_reverse_probe_decode(&self) -> bool {
         false
+    }
+
+    #[cfg(all(test, bevy_shell))]
+    fn stash_fixture_request(&self) -> Option<oteryn_client_runtime::stash::StashCommand> {
+        None
     }
 
     fn reserve(&mut self, mailbox: &mut Mailbox, id: ExchangeId) -> bool;
@@ -1056,7 +1061,13 @@ impl ExchangeRegistry {
                 }) =>
             {
                 if let Some(entry) = mailbox.exchanges.entries.remove(&id) {
-                    Self::release(mailbox, id, entry, Release::Retired);
+                    let reason =
+                        if entry.request.kind.durable() && entry.progress.command_id().is_some() {
+                            Release::Uncertain
+                        } else {
+                            Release::Retired
+                        };
+                    Self::release(mailbox, id, entry, reason);
                 }
                 return Err(error);
             }
@@ -1192,6 +1203,23 @@ impl Outbox {
         &self,
     ) -> Option<WireExchange<ExchangeCommand>> {
         ExchangeRegistry::next_wire(&mut lock(&self.0), None)
+    }
+
+    #[cfg(all(test, bevy_shell))]
+    pub(crate) fn stash_fixture_request(
+        &self,
+        marker: PlayCommand,
+    ) -> Option<oteryn_client_runtime::stash::StashCommand> {
+        let PlayCommand::RegisteredExchange { epoch, serial } = marker else {
+            return None;
+        };
+        lock(&self.0)
+            .exchanges
+            .entries
+            .get(&ExchangeId { epoch, serial })?
+            .request
+            .projection
+            .stash_fixture_request()
     }
 
     #[cfg(test)]
