@@ -15,13 +15,19 @@ use crate::play::{
 };
 use oteryn_session::spell_catalog::SpellCatalogEntry;
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, num::NonZeroU32};
+use std::{collections::BTreeMap, num::NonZeroU32, time::Instant};
+
+use oteryn_session::wheel_presentation::COMMAND_TYPE_WHEEL_GIFT_OF_LIFE_STATUS;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PassiveAbility {
     BattleInstinct,
     Harmony,
     Serene,
+    GiftOfLife,
+    /// A saved passive that this client does not recognize.
+    #[serde(other)]
+    Unknown,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SpellAim {
@@ -207,6 +213,7 @@ pub(crate) struct ItemCooldownRead {
 pub(crate) struct BarActionsState {
     pub scope: u64,
     pub saved: BarActions,
+    gift_status_scope: Option<u64>,
     pub parameters_selected: bool,
     pub self_origin_selected: bool,
     pub parameter_feedback: Option<(String, std::time::Instant)>,
@@ -373,6 +380,127 @@ fn activate_inner(
     true
 }
 
+/// Called under the mailbox lock so admission, enqueue and provenance share one scope.
+pub(in crate::play) fn refresh_gift_status(
+    mailbox: &mut Mailbox,
+    commands: &tokio::sync::mpsc::UnboundedSender<PlayCommand>,
+) {
+    use oteryn_session::activity_scope::ActivityScope;
+
+    if mailbox.wheel_shutdown
+        || mailbox.world_input_blocked()
+        || mailbox.server_modal.is_active()
+        || mailbox
+            .activity_scope
+            .as_ref()
+            .is_some_and(|snapshot| matches!(snapshot.scope, ActivityScope::Instance { .. }))
+    {
+        return;
+    }
+    let panel = &mut mailbox.wheel;
+    if panel.retry.is_some()
+        || panel.gems.review.is_some()
+        || panel.gems.pending.is_some()
+        || panel.diagram.pending.is_some()
+    {
+        return;
+    }
+    let Some(command) = oteryn_client_ui::wheel_allocation::gift_status_query(panel) else {
+        return;
+    };
+    if commands.send(PlayCommand::Wheel(command)).is_ok() {
+        mailbox.bar_actions.gift_status_scope = Some(mailbox.chat.scope);
+    } else {
+        panel.pending = None;
+    }
+}
+
+enum GiftStatus {
+    Unavailable,
+    Unknown,
+    Checking,
+    Inactive,
+    Ready(u8),
+    Cooldown { stage: u8, seconds: u64 },
+}
+
+fn gift_status_at(mailbox: &Mailbox, now: Instant) -> GiftStatus {
+    let panel = &mailbox.wheel;
+    if !panel.selected {
+        return GiftStatus::Unavailable;
+    }
+    if mailbox.bar_actions.gift_status_scope != Some(mailbox.chat.scope)
+        || mailbox.wheel_shutdown
+        || mailbox.logout_pending()
+    {
+        return GiftStatus::Unknown;
+    }
+    if panel
+        .pending
+        .as_ref()
+        .is_some_and(|request| request.kind == COMMAND_TYPE_WHEEL_GIFT_OF_LIFE_STATUS)
+    {
+        return GiftStatus::Checking;
+    }
+    match panel.gift_status {
+        Some((0, _)) => GiftStatus::Inactive,
+        Some((stage @ 1..=3, seconds)) => {
+            let Some(deadline) = panel
+                .gift_status_refresh_at
+                .filter(|deadline| *deadline > now)
+            else {
+                return GiftStatus::Unknown;
+            };
+            if seconds == 0 {
+                GiftStatus::Ready(stage)
+            } else {
+                let remaining = deadline.duration_since(now);
+                GiftStatus::Cooldown {
+                    stage,
+                    seconds: remaining.as_secs() + u64::from(remaining.subsec_nanos() > 0),
+                }
+            }
+        }
+        _ => GiftStatus::Unknown,
+    }
+}
+
+pub(super) fn gift_status_label(mailbox: &Mailbox, compact: bool, numbers: bool) -> String {
+    use oteryn_client_ui::localization::tr as translate;
+
+    let status: String = match gift_status_at(mailbox, Instant::now()) {
+        GiftStatus::Unavailable if compact => tr!("Unavailable").into(),
+        GiftStatus::Unavailable => tr!("Unavailable in this session").into(),
+        GiftStatus::Unknown if compact => tr!("Unknown").into(),
+        GiftStatus::Unknown => format!(
+            "{}\n{}",
+            tr!("Unknown"),
+            translate("Press to refresh status.")
+        ),
+        GiftStatus::Checking => translate("Checking status…").into(),
+        GiftStatus::Inactive => tr!("Inactive").into(),
+        GiftStatus::Ready(_) if compact => tr!("Ready").into(),
+        GiftStatus::Ready(stage) => {
+            translate("Stage {stage} · Ready").replace("{stage}", &stage.to_string())
+        }
+        GiftStatus::Cooldown { seconds, .. } if compact && numbers => {
+            translate("{seconds} s").replace("{seconds}", &seconds.to_string())
+        }
+        GiftStatus::Cooldown { .. } if compact => tr!("Cooldown").into(),
+        GiftStatus::Cooldown { stage, seconds } => {
+            translate("Stage {stage} · Cooldown {seconds} s")
+                .replace("{stage}", &stage.to_string())
+                .replace("{seconds}", &seconds.to_string())
+        }
+    };
+    let name = if compact {
+        translate("Gift")
+    } else {
+        translate("Gift of Life")
+    };
+    format!("{name}\n{status}")
+}
+
 fn activate_action(
     mailbox: &mut Mailbox,
     commands: &tokio::sync::mpsc::UnboundedSender<PlayCommand>,
@@ -516,6 +644,11 @@ fn activate_action(
         BarAction::Text { text, .. } => {
             send_text_cast(mailbox, commands, text);
         }
+        BarAction::Passive {
+            ability: PassiveAbility::GiftOfLife,
+        } => {
+            refresh_gift_status(mailbox, commands);
+        }
         BarAction::Passive { .. } => {
             mailbox.spell_bar.feedback = "Passive status: no cast command is sent".into();
         }
@@ -568,6 +701,8 @@ pub(in crate::play) fn label(mailbox: &Mailbox, action: &BarAction) -> String {
             if *send_automatically { "Say" } else { "Insert" }
         ),
         BarAction::Passive { ability } => match ability {
+            PassiveAbility::GiftOfLife => gift_status_label(mailbox, false, true),
+            PassiveAbility::Unknown => tr!("Unknown").into(),
             PassiveAbility::BattleInstinct => mailbox.battle_instinct_status.snapshot.map_or_else(
                 || "Battle Instinct\nUnknown".into(),
                 |state| {

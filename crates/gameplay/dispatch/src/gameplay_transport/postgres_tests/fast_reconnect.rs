@@ -45,6 +45,7 @@ enum Case {
     GraceExpired,
     PreparedStale,
     Reconnect,
+    OfflineExecutorBoundary,
     Replay,
     Expiry,
     ExpiryDuringRefresh,
@@ -249,6 +250,11 @@ fn rotate_fixture_key(path: &std::path::Path) -> std::io::Result<()> {
     std::fs::write(path, [80; 32])
 }
 
+#[test]
+fn offline_boundary_preserves_fresh_admission_and_reconnect() -> TestResult {
+    scenario(Case::OfflineExecutorBoundary)
+}
+
 fn scenario(case: Case) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
@@ -258,6 +264,21 @@ fn scenario(case: Case) -> TestResult {
             Harness::create_with_admission_seed(admin, "spine_reconnect_issue", case != Case::Death, false)
                 .await?;
         let result: TestResult = async {
+            let mut operator = if case == Case::OfflineExecutorBoundary {
+                let mut tx = harness.pool.begin().await?;
+                sqlx::query("SET LOCAL ROLE oteryn_game_offline_admin")
+                    .execute(&mut *tx)
+                    .await?;
+                let can_execute: bool = sqlx::query_scalar(
+                    "SELECT has_function_privilege(current_user, 'game_admin_offline_status(bytea)', 'EXECUTE')",
+                )
+                .fetch_one(&mut *tx)
+                .await?;
+                assert!(!can_execute, "offline operator can execute the World status writer");
+                Some(tx)
+            } else {
+                None
+            };
             let refresh_pause = (case == Case::ExpiryDuringRefresh).then(|| {
                 std::sync::Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()))
             });
@@ -518,7 +539,7 @@ fn scenario(case: Case) -> TestResult {
                     refused(&harness, &wrong, admitted, material, 92).await?;
                     reconnect(&owner, admitted, material, 93).await?;
                 }
-                Case::Reconnect | Case::Replay | Case::Rotate => {
+                Case::Reconnect | Case::OfflineExecutorBoundary | Case::Replay | Case::Rotate => {
                     let (resumed, successor) = reconnect(&owner, admitted, material, 92).await?;
                     assert_stored_hash(&harness, resumed, &successor).await?;
                     if case == Case::Replay || case == Case::Rotate {
@@ -531,6 +552,9 @@ fn scenario(case: Case) -> TestResult {
                     }
                 }
                 Case::Issue | Case::OptionalIssuance => {}
+            }
+            if let Some(tx) = operator.take() {
+                tx.rollback().await?;
             }
             eprintln!("PG_EXECUTED spine_reconnect_assertions");
             Ok(())

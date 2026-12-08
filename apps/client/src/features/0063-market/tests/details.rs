@@ -4,6 +4,7 @@ use oteryn_client_ui::market::details::{Filter, Query, Reply, Statistics, Ware};
 type Error = Box<dyn std::error::Error + Send + Sync>;
 #[derive(Default)]
 pub(super) struct Peer {
+    accept_reply_action: Option<u8>,
     remainder: Option<oteryn_client_runtime::market::market::MarketRow>,
     refreshed: bool,
 }
@@ -166,7 +167,11 @@ impl Stepper for Peer {
         Ok(oteryn_client_runtime::market::MarketResponse {
             status: oteryn_session::CommandStatus::Accepted,
             reply: Some(oteryn_client_runtime::market::market::MarketReply {
-                action: command.0.action,
+                action: if code == 6 {
+                    self.accept_reply_action.unwrap_or(command.0.action)
+                } else {
+                    command.0.action
+                },
                 code,
                 offer: [0; 16],
                 rows,
@@ -429,6 +434,15 @@ fn market_inspection_browse_waits_for_the_book_slot() -> Result<(), Error> {
 
 #[test]
 fn market_legacy_code_six_refreshes_the_live_book() -> Result<(), Error> {
+    legacy_code_six_refreshes_book(8)
+}
+
+#[test]
+fn market_action_zero_code_six_refreshes_the_live_book() -> Result<(), Error> {
+    legacy_code_six_refreshes_book(0)
+}
+
+fn legacy_code_six_refreshes_book(accept_reply_action: u8) -> Result<(), Error> {
     use crate::combat_input::PlayCommand;
     use oteryn_client_runtime::market::{
         MarketResponse,
@@ -478,6 +492,7 @@ fn market_legacy_code_six_refreshes_the_live_book() -> Result<(), Error> {
     );
     let remainder = MarketRow { amount: 1, ..row };
     let mut peer = Peer {
+        accept_reply_action: Some(accept_reply_action),
         remainder: Some(remainder.clone()),
         ..Default::default()
     };
@@ -487,7 +502,9 @@ fn market_legacy_code_six_refreshes_the_live_book() -> Result<(), Error> {
         peer.refreshed,
         "code 6 must refresh a book loaded through legacy Browse"
     );
-    assert_eq!(link.market_panel().rows, vec![remainder]);
-    assert!(link.market_panel().selected_offer.is_none());
+    let panel = link.market_panel();
+    assert_eq!(panel.rows, vec![remainder]);
+    assert!(panel.selected_offer.is_none());
+    assert_eq!(panel.amount, 1);
     Ok(())
 }

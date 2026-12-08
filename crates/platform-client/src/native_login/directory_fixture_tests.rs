@@ -157,27 +157,48 @@ fn directory_three_channels_and_empty_are_accepted_through_request_path() -> Tes
         let empty = runtime.block_on(client.fetch_directory(CancellationToken::new()))?;
         assert!(empty.worlds.is_empty(), "{set}");
         assert_eq!(empty.epoch.get(), empty_epoch, "{set}");
+        if set == CHANNELS {
+            assert!(
+                empty.epoch.get() > populated.epoch.get(),
+                "a changed directory advances its epoch"
+            );
+        }
     }
     Ok(())
 }
 
 #[test]
 fn directory_three_channels_all_encode_as_gateway_logins() -> TestResult {
-    let directory = parse_directory(&vector("directory-three-channels.json")?)?;
     let attempt_ref = AttemptRef::generate()?;
-    for channel in &directory.worlds[0].channels {
-        let login = GatewayLogin {
-            attempt_ref: &attempt_ref,
-            character_id: "01890a5d-ac96-774b-bcce-b302099a8058",
-            channel_id: Some(channel.channel_ref.as_str()),
-            client_build: "directory-fixture-test",
-        };
-        gateway_request::GatewayOffer::new(login.client_build, None)?.login(
-            "synthetic-ticket",
-            &login,
-            GATEWAY_PROTOCOL_VERSION,
-        )?;
+    for set in [BASE, CHANNELS] {
+        let directory = parse_directory(&vector_in(set, "directory-three-channels.json")?)?;
+        for channel in &directory.worlds[0].channels {
+            let login = GatewayLogin {
+                attempt_ref: &attempt_ref,
+                character_id: "01890a5d-ac96-774b-bcce-b302099a8058",
+                channel_id: Some(channel.channel_ref.as_str()),
+                client_build: "directory-fixture-test",
+            };
+            gateway_request::GatewayOffer::new(login.client_build, None)?.login(
+                "synthetic-ticket",
+                &login,
+                GATEWAY_PROTOCOL_VERSION,
+            )?;
+        }
     }
+    Ok(())
+}
+
+#[test]
+fn directory_status_only_503_is_an_http_status_error() -> TestResult {
+    let runtime = runtime()?;
+    let server = spawn_server(&runtime, vec![(503, "", String::new())])?;
+    assert_eq!(
+        runtime
+            .block_on(directory_client(&server)?.fetch_directory(CancellationToken::new()))
+            .err(),
+        Some(PlatformClientError::HttpStatus(503))
+    );
     Ok(())
 }
 
@@ -253,29 +274,49 @@ fn directory_vector_sets_keep_the_platform_pin_predicates() -> TestResult {
         for case in manifest["cases"].as_array().ok_or("cases")? {
             assert_eq!(case["method"], "GET", "{set}");
             assert_eq!(case["path"], "/v1/client/directory", "{set}");
-            let response = case["response"].as_str().ok_or("response")?;
-            assert!(
-                listed.remove(response),
-                "{set}: {response} is missing or repeated"
-            );
-            let headers = &case["response_headers"];
-            assert_eq!(headers["cache-control"], "no-store, private", "{set}");
-            assert_eq!(headers["pragma"], "no-cache", "{set}");
-            assert!(
-                headers["vary"]
-                    .as_str()
-                    .ok_or("vary")?
-                    .eq_ignore_ascii_case("authorization"),
-                "{set}: {response} must vary by Authorization"
-            );
-            assert_eq!(headers["content-type"], "application/json", "{set}");
-            if case["status"] == 503 {
-                assert_eq!(headers["retry-after"], "60", "{set}");
+            if set == BASE {
+                let response = case["response"].as_str().ok_or("response")?;
+                assert!(
+                    listed.remove(response),
+                    "{set}: {response} is missing or repeated"
+                );
+                let headers = &case["response_headers"];
+                assert_eq!(headers["cache-control"], "no-store, private", "{set}");
+                assert_eq!(headers["pragma"], "no-cache", "{set}");
+                assert!(
+                    headers["vary"]
+                        .as_str()
+                        .ok_or("vary")?
+                        .eq_ignore_ascii_case("authorization"),
+                    "{set}: {response} must vary by Authorization"
+                );
+                assert_eq!(headers["content-type"], "application/json", "{set}");
+                if case["status"] == 503 {
+                    assert_eq!(headers["retry-after"], "60", "{set}");
+                } else {
+                    assert_eq!(case["status"], 200, "{set}");
+                    let vary = match response {
+                        "directory-three-channels.json" | "directory-empty.json" => "Authorization",
+                        _ => "authorization",
+                    };
+                    assert_eq!(headers["vary"], vary, "{set}");
+                }
             } else {
-                assert_eq!(case["status"], 200, "{set}");
+                if let Some(response) = case["response"].as_str() {
+                    assert!(listed.contains(response), "{set}: {response} is not listed");
+                }
+                if case["status"] == 200 {
+                    let headers = &case["response_headers"];
+                    assert_eq!(headers["cache-control"], "no-store, private", "{set}");
+                    assert_eq!(headers["pragma"], "no-cache", "{set}");
+                    assert_eq!(headers["vary"], "authorization", "{set}");
+                    assert_eq!(headers["content-type"], "application/json", "{set}");
+                }
             }
         }
-        assert!(listed.is_empty(), "{set}: vector without a case");
+        if set == BASE {
+            assert!(listed.is_empty(), "{set}: vector without a case");
+        }
     }
     assert_eq!(manifest()?["cases"].as_array().ok_or("cases")?.len(), 7);
     assert_eq!(

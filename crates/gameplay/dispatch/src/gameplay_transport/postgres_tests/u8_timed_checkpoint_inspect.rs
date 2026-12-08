@@ -2,7 +2,7 @@
 
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session};
-use crate::foundation::{ChannelContentPin, ExactActorRef, GameSessionId, MessageType};
+use crate::foundation::{ChannelContentPin, ExactActorRef, GameSessionId};
 use crate::gameplay_transport::{
     ComposedFreshAdmission,
     connection::*,
@@ -178,17 +178,10 @@ async fn case(admin: String) -> TestResult {
         drop(server);
         let mut bytes = Vec::new();
         client.read_to_end(&mut bytes).await?;
-        let length =
-            u32::from_be_bytes(bytes.get(..4).ok_or("wire result length")?.try_into()?) as usize;
-        let envelope = crate::foundation::decode_wire_envelope(
-            bytes.get(4..4 + length).ok_or("wire result frame")?,
-        )?;
-        assert_eq!(envelope.message_type(), MessageType::CommandResult);
-        let result = oteryn_protocol_oteryn::decode_command_result(envelope.payload())?;
-        assert_eq!(result.command_id, 1);
+        let result = super::a2_timed_inspect_wire::command_result_by_id(&bytes, 1)?;
         assert_eq!(result.status, crate::foundation::CommandStatus::Rejected);
         assert_eq!(
-            decode_timed_item_result(result.payload).map_err(debug)?,
+            decode_timed_item_result(&result.payload).map_err(debug)?,
             TimedItemResult::refused(TimedDisposition::Rejected)
         );
         sqlx::query(

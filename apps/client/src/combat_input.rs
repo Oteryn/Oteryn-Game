@@ -28,6 +28,29 @@ impl<T> std::ops::Deref for PendingNpcCommand<T> {
     }
 }
 
+/// The reply belongs to the command carrying this token, even if the editor reads it later.
+#[derive(Debug, Clone, Default)]
+pub struct ChatCompletion(std::sync::Arc<std::sync::OnceLock<bool>>);
+
+impl PartialEq for ChatCompletion {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for ChatCompletion {}
+
+impl ChatCompletion {
+    #[cfg(bevy_shell)]
+    pub(crate) fn accepted(&self) -> Option<bool> {
+        self.0.get().copied()
+    }
+
+    pub(crate) fn finish(&self, accepted: bool) {
+        let _ = self.0.set(accepted);
+    }
+}
+
 /// What the shell asks of the session task.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlayCommand {
@@ -96,5 +119,6 @@ pub enum PlayCommand {
     /// Dismiss the oldest retained line at the local Session owner, without a wire command.
     ChatClearOldest,
     ChatPublic(oteryn_session::ChatIntent),
+    ChatComposer(oteryn_session::ChatIntent, ChatCompletion),
     MovementSpeech(oteryn_session::ChatIntent),
 }

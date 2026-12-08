@@ -109,7 +109,7 @@ fn vertical_world(
     if hole_landing.is_some_and(|(_, authored_coin)| authored_coin) {
         lower.tiles[0].items.push(Item {
             palette: 5,
-            depth: 1,
+            depth: 0,
             attrs: Attrs::default(),
         });
     }

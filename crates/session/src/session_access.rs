@@ -181,7 +181,13 @@ impl<S: SessionStream> Session<S> {
         .map_err(|error| AdmissionError::after_acceptance(accepted_session, error))?;
         session.bulletin = bulletin;
         session.admission_connection_trace = accepted_fields.connection_trace;
+        session.admission_channel_id = Some(*accepted_fields.channel_id.as_bytes());
         Ok(session)
+    }
+
+    /// The World and Channel identified by the node in its fresh admission response.
+    pub fn admission_route(&self) -> Option<([u8; 16], [u8; 16])> {
+        Some((self.world_id, self.admission_channel_id?))
     }
 
     /// The server trace attached to fresh admission, if one was sent.

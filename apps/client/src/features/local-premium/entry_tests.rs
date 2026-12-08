@@ -53,6 +53,7 @@ fn premium_panel_opens_from_real_services_selection_and_refreshes_without_paymen
             &client,
             &config,
             CancellationToken::new(),
+            None,
         ))?;
         assert_eq!(shown.load(Ordering::SeqCst), 2);
         let authority = mock.authority.lock().map_err(|_| "lock")?;

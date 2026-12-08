@@ -24,7 +24,9 @@ pub(super) fn request_market(
     automatic: bool,
 ) -> Option<MarketCommand> {
     if panel.pending.is_some() {
-        panel.feedback = Some(tr!("Waiting for the server"));
+        if !automatic {
+            panel.feedback.get_or_insert(tr!("Waiting for the server"));
+        }
         return None;
     }
     if matches!(panel.details.pending, Some(details::Query::Book { .. }))
@@ -34,7 +36,9 @@ pub(super) fn request_market(
                 Intent::CreateOffer | Intent::AcceptOffer | Intent::CancelOffer
             ))
     {
-        panel.feedback = Some(tr!("Waiting for the server"));
+        if !automatic {
+            panel.feedback.get_or_insert(tr!("Waiting for the server"));
+        }
         return None;
     }
     let old_page = panel.page;
@@ -50,13 +54,23 @@ pub(super) fn request_market(
             if !automatic && matches!(command.0.action, 1..=4) {
                 panel.details.feedback = None;
             }
+            // An explicit request or a previous status message leaves the reply
+            // free to report its outcome. Automatic reads retain prior errors.
+            if !automatic
+                || panel.feedback == Some(tr!("Waiting for the server"))
+                || panel.feedback == Some(confirmation(false))
+                || panel.feedback == Some(confirmation(true))
+            {
+                panel.feedback = None;
+            }
             panel.pending = Some(command.clone());
-            panel.feedback = None;
             Some(command)
         }
         Err(message) => {
             panel.page = old_page;
-            panel.feedback = Some(message);
+            if !automatic || panel.feedback.is_none() {
+                panel.feedback = Some(message);
+            }
             None
         }
     }
@@ -144,11 +158,15 @@ pub fn apply_result(panel: &mut MarketPanel, response: &MarketResponse) -> bool 
     let Some(pending) = panel.pending.take() else {
         return false;
     };
+    let request = pending.0;
     let Some(reply) = &response.reply else {
-        panel.feedback = Some(tr!("The server refused the market request"));
+        reply_feedback(
+            panel,
+            request.action,
+            tr!("The server refused the market request"),
+        );
         return false;
     };
-    let request = pending.0;
     let sale = panel.sale_definition(request);
     if reply.action != request.action && reply.action != 0 && request.action >= 5 {
         panel.pending = Some(pending);
@@ -157,7 +175,7 @@ pub fn apply_result(panel: &mut MarketPanel, response: &MarketResponse) -> bool 
     }
     let settlement_pending = reply.code == 15 && matches!(reply.action, 3 | 4);
     if reply.code != 1 && !settlement_pending {
-        if request.action == 8 && reply.action == 8 && reply.code == 6 {
+        if request.action == 8 && reply.code == 6 {
             panel.selected_offer = None;
             panel.amount = 1;
             // The page is stale. Only the next book can establish the live remainder.
@@ -167,11 +185,15 @@ pub fn apply_result(panel: &mut MarketPanel, response: &MarketResponse) -> bool 
         if reply.code == 3 && sale.is_some() {
             panel.details.invalidate_depot_count();
         }
-        panel.feedback = Some(refusal(reply.code));
+        reply_feedback(panel, request.action, refusal(reply.code));
         return false;
     }
     if reply.action != request.action {
-        panel.feedback = Some(tr!("The market response did not match the request"));
+        reply_feedback(
+            panel,
+            request.action,
+            tr!("The market response did not match the request"),
+        );
         return false;
     }
     panel.view = match reply.action {
@@ -209,12 +231,26 @@ pub fn apply_result(panel: &mut MarketPanel, response: &MarketResponse) -> bool 
         panel.rows.clone_from(&reply.rows);
     }
     panel.selected_offer = None;
-    panel.feedback = Some(if settlement_pending {
+    reply_feedback(panel, request.action, confirmation(settlement_pending));
+    true
+}
+
+fn reply_feedback(panel: &mut MarketPanel, action: u8, message: &'static str) {
+    // Explicit reads clear feedback at admission. An automatic refresh can arrive while an earlier refusal is visible.
+    if action >= 5
+        || panel.feedback.is_none()
+        || panel.feedback == Some(tr!("Waiting for the server"))
+    {
+        panel.feedback = Some(message);
+    }
+}
+
+fn confirmation(settlement_pending: bool) -> &'static str {
+    if settlement_pending {
         tr!("Expired offers are still settling. Refresh to check again.")
     } else {
         tr!("The server confirmed the market request")
-    });
-    true
+    }
 }
 
 pub(super) fn refusal(code: u8) -> &'static str {

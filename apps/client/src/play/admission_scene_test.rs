@@ -1,4 +1,4 @@
-use super::test_support::Stack;
+use super::test_support::{CHANNEL, Stack, WORLD};
 use oteryn_renderer::TileCoord;
 use oteryn_session::test_support::wire::{
     self, DomainSnapshot, world_map, world_spatial_entities as entities,
@@ -11,7 +11,7 @@ fn id(value: u8) -> [u8; 16] {
     bytes
 }
 
-fn frames() -> Result<Vec<Vec<u8>>, Box<dyn std::error::Error>> {
+fn frames(world: [u8; 16], channel: [u8; 16]) -> Result<Vec<Vec<u8>>, Box<dyn std::error::Error>> {
     use entities::*;
     let caps = [4, 6, 18, 286];
     let own = WorldSpatialEntity {
@@ -78,8 +78,8 @@ fn frames() -> Result<Vec<Vec<u8>>, Box<dyn std::error::Error>> {
         .map_err(|error| format!("{error:?}"))?;
     let mut frames = vec![wire::encode_server_accepted(&wire::ServerAcceptedValue {
         game_session_id: wire::GameSessionId::decode(&id(3))?,
-        world_id: wire::WorldId::decode(&id(4))?,
-        channel_id: wire::ChannelId::decode(&id(5))?,
+        world_id: wire::WorldId::decode(&world)?,
+        channel_id: wire::ChannelId::decode(&channel)?,
         connection_generation: 1,
         current_server_sequence: 0,
         next_command_id: 1,
@@ -121,7 +121,8 @@ fn review_admitted_first_scene_projects_wire_entities_and_presentations()
         .stack_size(64 << 20)
         .spawn(|| -> Result<(), String> {
             let run = || -> Result<(), Box<dyn std::error::Error>> {
-                let stack = Stack::start_with_frames(Vec::new(), frames()?)?;
+                let (world, channel) = route_ids()?;
+                let stack = Stack::start_with_frames(Vec::new(), frames(world, channel)?)?;
                 let client = crate::ClientBootstrap::new()?.with_native_login(stack.config());
                 let admission = client.request_gameplay_entry()?;
                 let view = admission.play_view()?;
@@ -138,4 +139,37 @@ fn review_admitted_first_scene_projects_wire_entities_and_presentations()
         .join()
         .map_err(|_| "admission scene test thread failed")?
         .map_err(Into::into)
+}
+
+fn route_ids() -> Result<([u8; 16], [u8; 16]), &'static str> {
+    Ok((
+        super::parse_uuid_v7(WORLD).ok_or("World ID")?,
+        super::parse_uuid_v7(CHANNEL).ok_or("Channel ID")?,
+    ))
+}
+
+#[test]
+fn node_acceptance_must_match_the_confirmed_world_and_channel()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::GameplayEntryError;
+    crate::account_services::test_server::test_thread(|| {
+        let (world, channel) = route_ids()?;
+        let mut unexpected = Vec::new();
+        for (field, world, channel) in [("World", id(4), channel), ("Channel", world, id(5))] {
+            let stack = Stack::start_with_frames(Vec::new(), frames(world, channel)?)?;
+            let client = crate::ClientBootstrap::new()?.with_native_login(stack.config());
+            let result = client.request_gameplay_entry();
+            if !matches!(result, Err(GameplayEntryError::TopologyUnavailable)) {
+                unexpected.push((field, result.as_ref().err().cloned()));
+            }
+            drop(result);
+            client.shutdown();
+            stack.finish();
+        }
+        assert!(
+            unexpected.is_empty(),
+            "node route mismatch escaped admission refusal: {unexpected:?}"
+        );
+        Ok(())
+    })
 }
