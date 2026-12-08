@@ -27,12 +27,7 @@ fn trade_refresh(panel: &mut MarketPanel) -> Option<TradeRefresh> {
         panel.details.book_has_next = false;
         TradeRefresh::Book(book)
     } else {
-        let feedback = panel.feedback;
-        let command = panel.request_automatic_refresh()?;
-        if refused_accept {
-            panel.feedback = feedback;
-        }
-        TradeRefresh::Market(command)
+        TradeRefresh::Market(panel.request_automatic_refresh()?)
     };
     if refused_accept {
         panel.clear_accept_refresh();
