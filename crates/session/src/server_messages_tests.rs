@@ -303,5 +303,5 @@ fn raid_subscribe_and_ack_require_the_server_message_stream() -> Result<(), BoxE
             assert!(session.is_usable());
         }
         Ok(())
-    })
+    })?
 }

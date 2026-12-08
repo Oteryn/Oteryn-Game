@@ -337,7 +337,10 @@ fn refusal_detail_needs_capability_66() {
 
 #[test]
 fn negotiated_refusal_detail_check_follows_the_selected_carrier() {
-    let native = [CAPABILITY_REFUSAL_DETAIL_V1, CAPABILITY_COMMAND_REFUSAL_DETAIL_V1];
+    let native = [
+        CAPABILITY_REFUSAL_DETAIL_V1,
+        CAPABILITY_COMMAND_REFUSAL_DETAIL_V1,
+    ];
     let legacy = [CAPABILITY_REFUSAL_DETAIL_V1];
     assert!(check_negotiated_refusal_detail(&[], &[]).is_ok());
     assert!(check_negotiated_refusal_detail(&[0x08, 0x01], &[]).is_ok());

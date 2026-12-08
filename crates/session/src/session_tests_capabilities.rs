@@ -343,7 +343,7 @@ fn gated_refusal_detail_must_match_the_negotiated_carrier() -> Result<(), BoxErr
                 assert_eq!(result?.status, CommandStatus::Rejected);
                 assert!(usable);
                 Ok::<(), BoxError>(())
-            })
+            })?
         })?
         .join()
         .map_err(|_| "refusal detail thread panicked")?
@@ -413,7 +413,7 @@ fn context_use_result_must_decode() -> Result<(), BoxError> {
                 assert_eq!(result?.status, CommandStatus::Rejected);
                 assert!(usable);
                 Ok::<(), BoxError>(())
-            })
+            })?
         })?
         .join()
         .map_err(|_| "context use thread panicked")?
