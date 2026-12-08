@@ -48,6 +48,7 @@ impl Outbox {
         // The ordinary use owns the result; refresh advisory multiaction data afterwards.
         mailbox.bar_actions.item_cooldowns.clear();
         match result {
+            Ok(Response::Silent) => Ok(()),
             Ok(Response::Feedback(text)) => {
                 #[cfg(bevy_shell)]
                 crate::play::feature_local_text_messages::view::record_look(

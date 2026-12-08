@@ -1,4 +1,5 @@
 use super::{StorePage, StorePanel};
+use oteryn_client_runtime::cui3::refusal_detail::{RefusalDetail, split_command_refusal_detail};
 use oteryn_client_runtime::cui3::store::{self, *};
 use oteryn_client_runtime::server_mechanic::{
     CommandStatus, ServerMechanicCommand, ServerMechanicResponse,
@@ -201,8 +202,26 @@ pub fn request(
     panel.feedback = None;
     Some(command)
 }
+pub(super) fn store_refusal(result: &ServerMechanicResponse) -> Option<RefusalDetail> {
+    if !matches!(
+        result.status,
+        CommandStatus::Rejected | CommandStatus::DuplicateReplay
+    ) {
+        return None;
+    }
+    match split_command_refusal_detail(&result.payload).ok()? {
+        ([], detail) => detail,
+        _ => None,
+    }
+}
+
 pub fn apply_result(panel: &mut StorePanel, result: &ServerMechanicResponse) {
     if super::extensions::apply(panel, result) {
+        if panel.pending_action == store::COMMAND_TYPE_NAME_INPUT
+            && store_refusal(result) == Some(RefusalDetail::InvalidRequest)
+        {
+            panel.feedback = Some("The Store name request was invalid".into());
+        }
         return;
     }
     if panel.pending_action == store::browse::COMMAND_TYPE {
@@ -215,6 +234,33 @@ pub fn apply_result(panel: &mut StorePanel, result: &ServerMechanicResponse) {
     let inbox_query = std::mem::take(&mut panel.inbox_query_pending);
     if panel.pending_action == store::cosmetic_tokens::BALANCE {
         panel.cosmetic_tokens = None;
+    }
+    let feedback = match (panel.pending_action, store_refusal(result)) {
+        (COMMAND_TYPE_STORE_CATALOGUE_PAGE, Some(RefusalDetail::InvalidCursor)) => {
+            if let Some(page) = &mut panel.catalogue {
+                page.next_page_cursor.clear();
+            }
+            Some("The Store catalogue changed. Reopen the first page.")
+        }
+        (COMMAND_TYPE_STORE_CATALOGUE_PAGE, Some(RefusalDetail::CatalogueUnavailable)) => {
+            Some("The Store catalogue is currently unavailable")
+        }
+        (COMMAND_TYPE_STORE_INBOX_CLAIM, Some(RefusalDetail::Unavailable))
+            if inbox_query.is_none() =>
+        {
+            Some(
+                "The claim result is unavailable. Check your inventory and refresh the Store Inbox before trying again.",
+            )
+        }
+        (_, Some(RefusalDetail::InvalidRequest)) => Some("The Store request was invalid"),
+        (_, Some(RefusalDetail::AuthorityChanged)) => {
+            Some("You no longer have control for this Store action")
+        }
+        _ => None,
+    };
+    if let Some(feedback) = feedback {
+        panel.feedback = Some(feedback.into());
+        return;
     }
     if !matches!(
         result.status,

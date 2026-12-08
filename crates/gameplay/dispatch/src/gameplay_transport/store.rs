@@ -27,6 +27,9 @@ use crate::foundation::{CommandId, CommandRef};
 use crate::native_admission_source::store::{ProtocolError, PurchaseResult, PurchaseStoreOffer, StoreClient};
 use oteryn_gameplay_economy::store as rules;
 use oteryn_protocol_oteryn::CommandStatus;
+use oteryn_protocol_oteryn::refusal_detail::{
+    RefusalDetail, append_command_refusal_detail, command_refusal_detail_selected,
+};
 use oteryn_protocol_oteryn::store as wire;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -277,6 +280,12 @@ pub(super) async fn execute(
     command_type: u32,
     payload: &[u8],
 ) -> (CommandStatus, Vec<u8>) {
+    let selected = admitted.continuity.selected_capabilities.as_slice();
+    let reject = |reason| {
+        let mut payload = Vec::new();
+        append_command_refusal_detail(&mut payload, selected, reason);
+        (CommandStatus::Rejected, payload)
+    };
     let encoded = match command_type {
         wire::cosmetic_tokens::BALANCE => {
             if !payload.is_empty() || !admitted.continuity.selected_capabilities.contains(wire::cosmetic_tokens::CAPABILITY) { return REJECTED; }
@@ -300,13 +309,14 @@ pub(super) async fn execute(
                 return REJECTED;
             }
             let Ok(query) = wire::browse::Query::decode(payload) else {
-                return REJECTED;
+                return reject(RefusalDetail::InvalidRequest);
             };
             if recent && query.category != "featured" {
-                return REJECTED;
+                return reject(RefusalDetail::InvalidRequest);
             }
-            let Some(page) = browse::execute(owner, admitted, &query, recent).await else {
-                return REJECTED;
+            let page = match browse::execute(owner, admitted, &query, recent).await {
+                Ok(page) => page,
+                Err(reason) => return reject(reason),
             };
             if !recent && query.cursor.is_empty() && let Some(active) = CATALOGUE.as_ref() {
                 prey_retry::recover_on_open(owner, admitted).await;
@@ -315,13 +325,15 @@ pub(super) async fn execute(
             page.encode()
         }
         wire::browse::COMMAND_TYPE_BANNERS => {
-            if !payload.is_empty()
-                || !admitted
-                    .continuity
-                    .selected_capabilities
-                    .contains(wire::browse::CAPABILITY_HOME_V1)
+            if !admitted
+                .continuity
+                .selected_capabilities
+                .contains(wire::browse::CAPABILITY_HOME_V1)
             {
                 return REJECTED;
+            }
+            if !payload.is_empty() {
+                return reject(RefusalDetail::InvalidRequest);
             }
             browse::banners().encode()
         }
@@ -334,7 +346,7 @@ pub(super) async fn execute(
                 return REJECTED;
             }
             let Ok(name) = wire::decode_name_input(payload) else {
-                return REJECTED;
+                return reject(RefusalDetail::InvalidRequest);
             };
             let valid = crate::domain::character_name::CharacterName::parse(name).is_ok();
             Ok(vec![u8::from(valid)])
@@ -346,8 +358,11 @@ pub(super) async fn execute(
                 wire::decode_inbox_query(payload).map(|after| (after, true))
             };
             if let Some((after, paged)) = query {
+                if admitted.controller.is_none() || admitted.item_fence.is_none() {
+                    return reject(RefusalDetail::AuthorityChanged);
+                }
                 let Some(page) = Box::pin(inbox::project(owner, admitted, after)).await else {
-                    return REJECTED;
+                    return reject(RefusalDetail::Unavailable);
                 };
                 if paged {
                     wire::encode_inbox_page(&page)
@@ -356,17 +371,20 @@ pub(super) async fn execute(
                 }
             } else {
                 let Ok(request) = wire::decode_inbox_claim_request(payload) else {
-                    return REJECTED;
+                    return reject(RefusalDetail::InvalidRequest);
                 };
+                if admitted.controller.is_none() || admitted.item_fence.is_none() {
+                    return reject(RefusalDetail::AuthorityChanged);
+                }
                 let Some(receipt) = claim::execute(owner, admitted, command_id, request).await else {
-                    return REJECTED;
+                    return reject(RefusalDetail::Unavailable);
                 };
                 wire::encode_claim_receipt(&receipt)
             }
         }
         wire::COMMAND_TYPE_STORE_CATALOGUE_PAGE => {
             let Ok(request) = wire::decode_catalogue_request(payload) else {
-                return REJECTED;
+                return reject(RefusalDetail::InvalidRequest);
             };
             let catalogue=if matches!(request.category.as_str(),"houses.hirelings"|"houses.hireling-dresses") {
                 if !admitted.continuity.selected_capabilities.contains(oteryn_protocol_oteryn::hireling::management::CAPABILITY_HIRELING_MANAGEMENT_V1) {return REJECTED}
@@ -374,15 +392,29 @@ pub(super) async fn execute(
             } else if request.category == catalogue::BLESSING_CATEGORY {
                 BLESSING_CATALOGUE.as_ref()
             } else if wire::cosmetic_tokens::eligible(&request.category) {COSMETIC_CATALOGUE.as_ref()} else {CATALOGUE.as_ref()};
-            let Some(catalogue)=catalogue else {return REJECTED};
+            let Some(catalogue) = catalogue else {
+                return reject(RefusalDetail::CatalogueUnavailable);
+            };
+            // The legacy route treated the cursor as an arbitrary lexicographic lower bound.
+            // An opted-in continuation must name an offer in the requested catalogue category.
+            if command_refusal_detail_selected(selected)
+                && !request.page_cursor.is_empty()
+                && !catalogue.rules.offer(&request.page_cursor)
+                    .is_some_and(|offer| offer.category == request.category)
+            {
+                return reject(RefusalDetail::InvalidCursor);
+            }
             if let Some(active) = CATALOGUE.as_ref() {
                 if request.page_cursor.is_empty() {
                     prey_retry::recover_on_open(owner, admitted).await;
                 }
                 let _ = resume_removed_item(owner, admitted, active, command_id).await;
             }
+            if admitted.controller.is_none() {
+                return reject(RefusalDetail::AuthorityChanged);
+            }
             let Some(page) = catalogue_page(owner, admitted, catalogue, &request).await else {
-                return REJECTED;
+                return reject(RefusalDetail::Unavailable);
             };
             wire::encode_catalogue_page(&page)
         }
@@ -398,11 +430,19 @@ pub(super) async fn execute(
             wire::encode_purchase_result(&result)
         }
         wire::COMMAND_TYPE_STORE_HISTORY_PAGE => {
-            let Ok(request) = wire::decode_coin_history_request(payload) else { return REJECTED; };
-            let Some(account) = admitted.controller.map(|controller| controller.account_id) else { return REJECTED; };
-            let Some(platform) = owner.store.as_ref() else { return REJECTED; };
+            let Ok(request) = wire::decode_coin_history_request(payload) else {
+                return reject(RefusalDetail::InvalidRequest);
+            };
+            let Some(account) = admitted.controller.map(|controller| controller.account_id) else {
+                return reject(RefusalDetail::AuthorityChanged);
+            };
+            let Some(platform) = owner.store.as_ref() else {
+                return reject(RefusalDetail::Unavailable);
+            };
             let mut client = platform.lock().await;
-            let Some(page) = coin_history::page(&mut client, &uuid_text(&account), &request).await else { return REJECTED; };
+            let Some(page) = coin_history::page(&mut client, &uuid_text(&account), &request).await else {
+                return reject(RefusalDetail::Unavailable);
+            };
             wire::encode_coin_history_page(&page)
         }
         wire::COMMAND_TYPE_STORE_PURCHASE_HISTORY_PAGE => {
@@ -414,22 +454,22 @@ pub(super) async fn execute(
                 return REJECTED;
             }
             let Ok(request) = wire::decode_history_request(payload) else {
-                return REJECTED;
+                return reject(RefusalDetail::InvalidRequest);
             };
             let after = if request.page_cursor.is_empty() {
                 None
             } else {
                 let Some(cursor) = parse_history_cursor(&request.page_cursor) else {
-                    return REJECTED;
+                    return reject(RefusalDetail::InvalidCursor);
                 };
                 Some(cursor)
             };
             let Some(account) = admitted.controller.map(|controller| controller.account_id) else {
-                return REJECTED;
+                return reject(RefusalDetail::AuthorityChanged);
             };
             let Ok(mut rows) = owner.root.store_purchase_history_page(account, after, 33).await
             else {
-                return REJECTED;
+                return reject(RefusalDetail::Unavailable);
             };
             let next_page_cursor = if rows.len() == 33 {
                 format_history_cursor(rows[31].purchased_at_ms, &rows[31].purchase_request_id)
@@ -454,7 +494,13 @@ pub(super) async fn execute(
         }
         _ => return REJECTED,
     };
-    encoded.map_or(REJECTED, |bytes| (CommandStatus::Accepted, bytes))
+    match encoded {
+        Ok(bytes) => (CommandStatus::Accepted, bytes),
+        Err(_) if matches!(command_type,
+            wire::COMMAND_TYPE_STORE_PURCHASE | wire::cosmetic_tokens::PURCHASE | wire::cosmetic_tokens::BALANCE
+        ) => REJECTED,
+        Err(_) => reject(RefusalDetail::Unavailable),
+    }
 }
 
 const TWIST_OF_FATE_OFFER: &str = "store:blessing:twist_of_fate";
@@ -1290,16 +1336,23 @@ async fn gameplay_fence(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
 ) -> Option<CurrentCharacterGameplayFence> {
-    let expected = admitted.item_fence?;
+    browse_fence(owner, admitted).await.ok()
+}
+
+async fn browse_fence(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> Result<CurrentCharacterGameplayFence, RefusalDetail> {
+    let expected = admitted.item_fence.ok_or(RefusalDetail::AuthorityChanged)?;
     let (current, _) = FreshAdmissionStore::from_root(owner.root.clone())
         .current_session_at(admitted.game_session_id)
         .await
         .inspect_err(super::flag_checkout_ref)
-        .ok()?;
+        .map_err(|_| RefusalDetail::Unavailable)?;
     if current.session_state() != super::GameSessionState::Active
         || super::item_fence_of(current) != Some(expected)
     {
-        return None;
+        return Err(RefusalDetail::AuthorityChanged);
     }
     let revision = owner
         .root
@@ -1310,9 +1363,12 @@ async fn gameplay_fence(
                 super::flag_checkout_ref(error);
             }
         })
-        .ok()?
+        .map_err(|error| match error {
+            CharacterAuthorityError::Rejected => RefusalDetail::AuthorityChanged,
+            _ => RefusalDetail::Unavailable,
+        })?
         .revision;
-    Some(CurrentCharacterGameplayFence {
+    Ok(CurrentCharacterGameplayFence {
         expected_character_revision: revision,
         character_id: expected.character_id,
         game_session_id: expected.game_session_id,
@@ -1358,7 +1414,7 @@ fn parse_history_cursor(text: &str) -> Option<(u64, [u8; 16])> {
     {
         return None;
     }
-    let milliseconds = milliseconds.parse().ok()?;
+    let milliseconds = u64::try_from(milliseconds.parse::<i64>().ok()?).ok()?;
     let mut id = [0; 16];
     for (index, byte) in id.iter_mut().enumerate() {
         *byte = u8::from_str_radix(identifier.get(index * 2..index * 2 + 2)?, 16).ok()?;

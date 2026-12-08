@@ -4,11 +4,15 @@ use super::store_fixtures::{FakePlatform, Ledger, serve, uuid};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::foundation::CommandStatus;
 use crate::gameplay_transport::ComposedFreshAdmission;
-use crate::gameplay_transport::capabilities::{BUNDLE_WORLD_OFFERED_CAPABILITIES, OfferedCapability, SelectedCapabilities};
-use crate::gameplay_transport::connection::{AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority};
+use crate::gameplay_transport::capabilities::{
+    BUNDLE_WORLD_OFFERED_CAPABILITIES, OfferedCapability, SelectedCapabilities,
+};
+use crate::gameplay_transport::connection::{
+    AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority,
+};
+use crate::native_admission_source::store::StoreClient;
 use oteryn_protocol_oteryn::refusal_detail::{RefusalDetail, split_command_refusal_detail};
 use oteryn_protocol_oteryn::store as wire;
-use crate::native_admission_source::store::StoreClient;
 use std::sync::{Arc, Mutex as SyncMutex};
 
 fn offers() -> &'static [OfferedCapability] {
@@ -37,8 +41,7 @@ fn store_action_distinguishes_invalid_request_from_missing_authority() -> TestRe
 
 fn scenario(name: &str, is_browse: bool) -> TestResult {
     run(async |admin| {
-        let harness =
-            Harness::create_with_admission_seed(admin, name, true, false).await?;
+        let harness = Harness::create_with_admission_seed(admin, name, true, false).await?;
         prepare_current_session(&harness).await?;
         let seal = harness.recovery.seal_current().map_err(debug)?;
         let authority = harness
@@ -98,25 +101,46 @@ async fn browse(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
 ) -> TestResult {
-    let mut query = wire::browse::Query { category: "featured".into(), search: "no matches expected 4e8df4b9".into(), sort: 0, cursor: String::new() };
+    let mut query = wire::browse::Query {
+        category: "featured".into(),
+        search: "no matches expected 4e8df4b9".into(),
+        sort: 0,
+        cursor: String::new(),
+    };
     let good = query.encode().map_err(debug)?;
     query.cursor = format!("{}:32", "0".repeat(64));
     let bad = query.encode().map_err(debug)?;
     let kind = wire::browse::COMMAND_TYPE;
-    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-        offers(), &[66, wire::CAPABILITY_STORE_V1],
-    ).ok_or("legacy Store browse selection")?;
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(offers(), &[66, wire::CAPABILITY_STORE_V1])
+            .ok_or("legacy Store browse selection")?;
     let cases = [(kind, bad.clone()), (kind, good.clone())];
     let legacy = serve(owner, admitted, &cases).await?;
     assert_eq!(legacy[0], (CommandStatus::Rejected, vec![]));
     assert_eq!(legacy[1].0, CommandStatus::Accepted);
-    assert!(wire::browse::Page::decode(&legacy[1].1).map_err(debug)?.products.is_empty());
-    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-        offers(), &[66, wire::CAPABILITY_STORE_V1, 744],
-    ).ok_or("Store refusal selection")?;
+    assert!(
+        wire::browse::Page::decode(&legacy[1].1)
+            .map_err(debug)?
+            .products
+            .is_empty()
+    );
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(offers(), &[66, wire::CAPABILITY_STORE_V1, 744])
+            .ok_or("Store refusal selection")?;
+    let first = admitted.continuity.next_command_id;
     let selected = serve(owner, admitted, &cases).await?;
     assert_refusal(&selected[0], RefusalDetail::InvalidCursor)?;
     assert_eq!(selected[1], legacy[1]);
+    let (_, output) = super::daily_reward_fixtures::serve_from(
+        owner,
+        admitted,
+        first,
+        &[(kind, cases[0].1.as_slice())],
+    )
+    .await?;
+    let replay = super::daily_reward_fixtures::results(&output)?;
+    assert_eq!(replay[0].1, CommandStatus::DuplicateReplay);
+    assert_eq!(replay[0].2, selected[0].1);
     owner.active_generation = None;
     let result = serve(owner, admitted, &[(kind, good)]).await?;
     assert_refusal(&result[0], RefusalDetail::CatalogueUnavailable)?;
@@ -129,21 +153,31 @@ async fn action(
     admitted: &mut AdmittedSession,
 ) -> TestResult {
     let kind = wire::COMMAND_TYPE_STORE_HISTORY_PAGE;
-    let request = wire::encode_coin_history_request(&wire::StoreHistoryRequest { page_cursor: String::new() }).map_err(debug)?;
-    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-        offers(), &[66, wire::CAPABILITY_STORE_V1],
-    ).ok_or("legacy Store action selection")?;
+    let request = wire::encode_coin_history_request(&wire::StoreHistoryRequest {
+        page_cursor: String::new(),
+    })
+    .map_err(debug)?;
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(offers(), &[66, wire::CAPABILITY_STORE_V1])
+            .ok_or("legacy Store action selection")?;
     let malformed = [(kind, vec![0xff])];
     let legacy = serve(owner, admitted, &malformed).await?;
     assert_eq!(legacy[0], (CommandStatus::Rejected, vec![]));
-    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-        offers(), &[66, wire::CAPABILITY_STORE_V1, 744],
-    ).ok_or("Store refusal selection")?;
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(offers(), &[66, wire::CAPABILITY_STORE_V1, 744])
+            .ok_or("Store refusal selection")?;
     let invalid = serve(owner, admitted, &malformed).await?;
     assert_refusal(&invalid[0], RefusalDetail::InvalidRequest)?;
     let mut without_controller = *admitted;
     without_controller.controller = None;
-    let result = owner.store_command(without_controller, admitted.continuity.next_command_id, kind, request).await;
+    let result = owner
+        .store_command(
+            without_controller,
+            admitted.continuity.next_command_id,
+            kind,
+            request,
+        )
+        .await;
     assert_refusal(&result, RefusalDetail::AuthorityChanged)?;
     eprintln!("STORE-ACTION-REFUSAL POSTGRES_CASE_COMPLETED");
     Ok(())
@@ -151,6 +185,9 @@ async fn action(
 
 fn assert_refusal(result: &(CommandStatus, Vec<u8>), reason: RefusalDetail) -> TestResult {
     assert_eq!(result.0, CommandStatus::Rejected);
-    assert_eq!(split_command_refusal_detail(&result.1).map_err(debug)?, (&[][..], Some(reason)));
+    assert_eq!(
+        split_command_refusal_detail(&result.1).map_err(debug)?,
+        (&[][..], Some(reason))
+    );
     Ok(())
 }

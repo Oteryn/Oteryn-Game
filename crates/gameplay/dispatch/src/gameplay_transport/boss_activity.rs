@@ -198,7 +198,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             };
         }
         let owner = ActivityHandoffOwner::new(self.root.clone());
-        let definition = match owner
+        let definition = owner
             .read_boss_room_with_pin(
                 self.character,
                 self.holder,
@@ -206,8 +206,14 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 &intent.boss_key,
                 origin_pin,
             )
-            .await
-        {
+            .await;
+        #[cfg(test)]
+        let definition = if BOSS_ROOM_READ_DEADLINE.try_with(|()| ()).is_ok() {
+            Err(DurabilityError::RootPassDeadlineExceeded)
+        } else {
+            definition
+        };
+        let definition = match definition {
             Ok(Some(definition)) => definition,
             Ok(None) => return refusal(ActivityRefusal::ContentUnavailable),
             Err(error) => return boss_room_read_error(kind, error),
@@ -616,11 +622,12 @@ mod tests {
     }
 
     #[test]
-    fn boss_lever_selected_preflight_uses_busy_payload()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let (status, payload) =
-            boss_room_read_error(wire::COMMAND_TYPE_BOSS_LEVER, DurabilityError::RootPassDeadlineExceeded)
-                .ok_or("boss lever must return a result")?;
+    fn boss_lever_selected_preflight_uses_busy_payload() -> Result<(), Box<dyn std::error::Error>> {
+        let (status, payload) = boss_room_read_error(
+            wire::COMMAND_TYPE_BOSS_LEVER,
+            DurabilityError::RootPassDeadlineExceeded,
+        )
+        .ok_or("boss lever must return a result")?;
         assert_eq!(status, CommandStatus::Rejected);
         assert_eq!(payload, wire::COMMAND_BUSY_REFUSAL);
         Ok(())
@@ -663,5 +670,6 @@ mod tests {
 
 #[cfg(test)]
 tokio::task_local! {
+    pub(super) static BOSS_ROOM_READ_DEADLINE: ();
     pub(super) static PRE_BOSS_PAD_QUALIFICATION: super::logout::RetryBarrier;
 }

@@ -810,7 +810,8 @@ fn scenario(case: Case) -> TestResult {
             );
         }
         if case == Case::RefusalDetail {
-            use super::daily_reward_fixtures::{results, serve};
+            use super::daily_reward_fixtures::{results, serve, serve_from};
+            use crate::gameplay_transport::boss_activity::BOSS_ROOM_READ_DEADLINE;
             let kind = wire::COMMAND_TYPE_BOSS_LEVER;
             let unknown = wire::encode_boss_key("oteryn:boss.unpublished_room").map_err(debug)?;
             let command = [(kind, unknown.as_slice())];
@@ -822,10 +823,7 @@ fn scenario(case: Case) -> TestResult {
             assert_eq!(wire::decode_boss_activity_reply(&missing[0].2).map_err(debug)?,
                 BossActivityReply::Refused(BossActivityRefusal::ContentUnavailable));
 
-            let mut blocker = h.pool.begin().await?;
-            sqlx::query("LOCK TABLE game_boss_room_catalogue IN ACCESS EXCLUSIVE MODE")
-                .execute(&mut *blocker).await?;
-            let (end, output) = serve(&owner, &mut admitted, &command).await?;
+            let (end, output) = BOSS_ROOM_READ_DEADLINE.scope((), serve(&owner, &mut admitted, &command)).await?;
             let busy_legacy = results(&output)?;
             assert_eq!(busy_legacy.len(), 1, "{end}");
             assert_eq!(busy_legacy[0].2, missing[0].2);
@@ -834,12 +832,14 @@ fn scenario(case: Case) -> TestResult {
             admitted.continuity.selected_capabilities = SelectedCapabilities::select(
                 BUNDLE_WORLD_OFFERED_CAPABILITIES, &supported,
             ).ok_or("arena refusal selection")?;
-            let (end, output) = serve(&owner, &mut admitted, &command).await?;
+            let id = admitted.continuity.next_command_id;
+            let (end, output) = BOSS_ROOM_READ_DEADLINE.scope((), serve(&owner, &mut admitted, &command)).await?;
             let busy_selected = results(&output)?;
             assert_eq!(busy_selected.len(), 1, "{end}");
             assert_eq!(busy_selected[0].1, CommandStatus::Rejected);
             assert_eq!(busy_selected[0].2, wire::COMMAND_BUSY_REFUSAL);
-            blocker.rollback().await?;
+            let (_, replay) = serve_from(&owner, &mut admitted, id, &command).await?;
+            assert_eq!(results(&replay)?[0].2, busy_selected[0].2);
             let (_, output) = serve(&owner, &mut admitted, &command).await?;
             assert_eq!(results(&output)?[0].2, missing[0].2);
             assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_activity_handoff_groups")

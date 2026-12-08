@@ -170,7 +170,7 @@ fn scenario(contend: bool, missing_bait: bool) -> TestResult {
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&harness.pool).await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
-        let inventory = if missing_bait { &[(rod, 1)][..] } else { &[(rod, 1), ("oteryn:item.tibia.i3492", 3)][..] };
+        let inventory = if missing_bait { &[(rod, 1), (bag, 1)][..] } else { &[(rod, 1), ("oteryn:item.tibia.i3492", 3)][..] };
         super::item_look_fixtures::seed_main_backpack(&harness, inventory).await?;
         super::achievement_granters::seed_gathering(&harness).await?;
         let mut admitted = deps.admitted;
@@ -206,9 +206,11 @@ fn scenario(contend: bool, missing_bait: bool) -> TestResult {
         if missing_bait {
             use crate::foundation::CommandStatus;
             use oteryn_protocol_oteryn::refusal_detail::{RefusalDetail, split_command_refusal_detail};
-            let (next, outcome, actual) = exchange(&owner, admitted, 1, &payload, reference(rod)).await?;
-            admitted = next;
-            assert_eq!(outcome, UseDisposition::NothingToUse);
+            let rod = reference(rod).ok_or("rod definition")?;
+            let outcome = UseDisposition::NothingToUse;
+            let expected = oteryn_protocol_oteryn::world_object::encode_use_result(outcome).map_err(debug)?;
+            let (status, legacy, _) = fishing_wire_reply(&owner, &mut admitted, &intent, rod).await?;
+            assert_eq!((status, legacy.as_slice()), (CommandStatus::Accepted, expected.as_slice()));
             admitted.continuity.selected_capabilities = SelectedCapabilities::select(
                 owner.offered_capabilities(), &[4, 6, 11, 15, 18, 66, 744],
             ).ok_or("fishing refusal selection")?;
@@ -216,28 +218,30 @@ fn scenario(contend: bool, missing_bait: bool) -> TestResult {
             let mut missing = false;
             for _ in 0..128 {
                 let command_id = admitted.continuity.next_command_id;
-                let command = [(2, actual.as_slice())];
-                let (_, reply) = FISHING_CREDIT_ATTEMPTS.scope(std::cell::Cell::new(0), async {
-                    let reply = super::daily_reward_fixtures::serve(&owner, &mut admitted, &command).await?;
+                let (status, reply, actual) = FISHING_CREDIT_ATTEMPTS.scope(std::cell::Cell::new(0), async {
+                    let reply = fishing_wire_reply(&owner, &mut admitted, &intent, rod).await?;
                     assert_eq!(FISHING_CREDIT_ATTEMPTS.with(std::cell::Cell::get), 1);
                     Ok::<_, Box<dyn std::error::Error>>(reply)
                 }).await?;
-                let replies = super::daily_reward_fixtures::results(&reply)?;
-                assert_eq!(replies[0].1, CommandStatus::Accepted);
-                let (body, detail) = split_command_refusal_detail(&replies[0].2).map_err(debug)?;
-                assert_eq!(body, oteryn_protocol_oteryn::world_object::encode_use_result(outcome).map_err(debug)?);
+                assert_eq!(status, CommandStatus::Accepted);
+                let (body, detail) = split_command_refusal_detail(&reply).map_err(debug)?;
+                assert_eq!(body, expected);
                 match detail {
                     Some(RefusalDetail::FishingNoCatch) => miss = true,
                     Some(RefusalDetail::FishingMissingBait) => missing = true,
                     _ => return Err(format!("missing fishing refusal detail: {detail:?}").into()),
                 }
-                let (_, replay) = super::daily_reward_fixtures::serve_from(&owner, &mut admitted, command_id, &command).await?;
+                let (_, replay) = super::daily_reward_fixtures::serve_from(&owner, &mut admitted, command_id, &[(2, &actual)]).await?;
                 let replay = super::daily_reward_fixtures::results(&replay)?;
                 assert_eq!(replay[0].1, CommandStatus::DuplicateReplay);
-                assert_eq!(replay[0].2, replies[0].2);
+                assert_eq!(replay[0].2, reply);
                 if miss && missing { break; }
             }
             assert!(miss && missing);
+            let (_, wrong_rod, _) = fishing_wire_reply(
+                &owner, &mut admitted, &intent, reference(bag).ok_or("bag definition")?,
+            ).await?;
+            assert_eq!(split_command_refusal_detail(&wrong_rod).map_err(debug)?.1, None);
             assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_craft_records").fetch_one(&harness.pool).await?, 0);
             eprintln!("FISHING-REFUSALS POSTGRES_CASE_COMPLETED");
             drop(owner);
@@ -336,6 +340,79 @@ fn scenario(contend: bool, missing_bait: bool) -> TestResult {
         drop(seal);
         harness.cleanup().await
     })
+}
+
+// Use the handle published by this connection's own inventory snapshot. A handle
+// captured before reconnect may name no item even though the rod is still carried.
+async fn fishing_wire_reply(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut crate::gameplay_transport::connection::AdmittedSession,
+    intent: &UseIntent,
+    rod: std::num::NonZeroU32,
+) -> TestResult<(crate::foundation::CommandStatus, Vec<u8>, Vec<u8>)> {
+    use crate::foundation::{MessageType, decode_wire_envelope};
+    use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
+    use oteryn_protocol_oteryn::item_view::{STATE_DOMAIN_CHARACTER_INVENTORY, decode_character_inventory};
+    use oteryn_protocol_oteryn::{ClientCommandValue, decode_command_result, decode_snapshot_chunk, encode_client_command};
+    use tokio::io::AsyncWriteExt;
+
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let before = *admitted;
+    let id = before.continuity.next_command_id;
+    let serving = async {
+        let end = serve_admitted(&mut server, before, owner, IDLE_LIVENESS).await;
+        drop(server);
+        end
+    };
+    let driving = async move {
+        let handle = loop {
+            let bytes = super::item_look_fixtures::read_frame(&mut client).await?;
+            let envelope = decode_wire_envelope(&bytes).map_err(debug)?;
+            if envelope.message_type() != MessageType::SnapshotChunk {
+                continue;
+            }
+            let (_, domains) = decode_snapshot_chunk(envelope.payload()).map_err(debug)?;
+            if let Some(domain) = domains.iter().find(|domain| domain.domain_id == STATE_DOMAIN_CHARACTER_INVENTORY) {
+                let inventory = decode_character_inventory(domain.payload).map_err(debug)?;
+                break inventory.entries.iter().find(|entry| entry.item_definition_ref == rod)
+                    .map(|entry| entry.handle).ok_or("current fishing tool handle")?;
+            }
+        };
+        let payload = encode_item_use_intent(&UseIntent {
+            target: UseTarget::Item(handle),
+            ..intent.clone()
+        }).map_err(debug)?;
+        let bytes = encode_client_command(before.continuity.connection_generation, &ClientCommandValue {
+            command_id: id, command_type: 2, payload: &payload,
+        })?;
+        client.write_u32(u32::try_from(bytes.len())?).await?;
+        client.write_all(&bytes).await?;
+        loop {
+            let bytes = super::item_look_fixtures::read_frame(&mut client).await?;
+            let envelope = decode_wire_envelope(&bytes).map_err(debug)?;
+            if envelope.message_type() == MessageType::CommandResult {
+                let reply = decode_command_result(envelope.payload()).map_err(debug)?;
+                if reply.command_id == id {
+                    client.shutdown().await?;
+                    return Ok::<_, Box<dyn std::error::Error>>((reply.status, reply.payload.to_vec(), payload));
+                }
+            }
+        }
+    };
+    tokio::select! {
+        pair = tokio::time::timeout(std::time::Duration::from_secs(30), async { tokio::join!(serving, driving) }) => {
+            let (end, reply) = pair?;
+            let ConnectionEnd::AdmittedThenDisconnected(current) = end else {
+                return Err(format!("fishing dispatch ended: {end:?}").into());
+            };
+            *admitted = current;
+            reply
+        }
+        result = super::item_craft_fixtures::maintain_ready(owner) => {
+            result?;
+            Err("fishing readiness driver ended".into())
+        }
+    }
 }
 
 #[test]

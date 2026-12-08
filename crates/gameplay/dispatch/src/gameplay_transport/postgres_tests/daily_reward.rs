@@ -123,9 +123,43 @@ async fn refusal_case(
         assert_eq!(retried.1, CommandStatus::DuplicateReplay);
         assert_eq!(retried.2, original.2);
     }
+    sqlx::query("INSERT INTO game_character_daily_reward_access (character_id, tokens) VALUES(encode($1,'hex')::uuid,1)")
+        .bind(id(41).as_slice()).execute(&harness.pool).await?;
+    let stale_generation = crate::foundation::ConnectionGeneration::new(
+        admitted.continuity.connection_generation + 1,
+    ).map_err(debug)?;
+    let (_, output) = crate::gameplay_transport::daily_reward::DAILY_CLAIM_WRITE_GENERATION
+        .scope(stale_generation, serve(owner, admitted, &claims))
+        .await?;
+    let stale = results(&output)?;
+    assert_eq!(stale.len(), 2);
+    for (_, status, payload) in stale {
+        assert_eq!(status, CommandStatus::Rejected);
+        assert_eq!(split_command_refusal_detail(&payload).map_err(debug)?, (&[8, 7][..], Some(RefusalDetail::AuthorityChanged)));
+    }
+
+    owner.runtime.lock().await.record_control_loss(
+        actor, session, oteryn_gameplay_entities::ControlLossMark { epoch: 1, grace_deadline: i64::MAX }
+    ).map_err(debug)?;
+    let response = serve(owner, admitted, &[(6321, &[]), (6322, &[])]).await;
+    owner.runtime.lock().await.restore_control(actor, session, 1).map_err(debug)?;
+    let (_, output) = response?;
+    let control = results(&output)?;
+    assert_eq!(control.len(), 2);
+    assert_eq!(control[0].1, CommandStatus::Rejected);
+    assert_eq!(split_command_refusal_detail(&control[0].2).map_err(debug)?, (&[8, 7][..], Some(RefusalDetail::NoPlayerControl)));
+    assert_eq!((control[1].1, control[1].2.as_slice()), (CommandStatus::Rejected, &[][..]));
+    let tokens: i64 = sqlx::query_scalar("SELECT tokens FROM game_character_daily_reward_access")
+        .fetch_one(&harness.pool).await?;
+    assert_eq!(tokens, 1);
     let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_daily_reward_claims")
         .fetch_one(&harness.pool).await?;
     assert_eq!(receipts, 0);
+    let (_, output) = serve(owner, admitted, &[(6321, &[])]).await?;
+    let committed = results(&output)?;
+    assert_eq!(committed[0].1, CommandStatus::Accepted);
+    assert_eq!(committed[0].2.get(..4), Some(&[8, 1, 18, 16][..]));
+    assert_eq!(committed[0].2.len(), wire::MAX_DAILY_REWARD_RESULT_BYTES);
     eprintln!("DAILY-REFUSAL POSTGRES_CASE_COMPLETED");
     Ok(())
 }
@@ -835,6 +869,7 @@ fn scenario_mode(premium: bool, mode: u8) -> TestResult {
             },
             wire::COMMAND_TYPE_DAILY_REWARD_CLAIM,
             &[],
+            stale.continuity.selected_capabilities.as_slice(),
         )
         .await;
         assert_eq!(refused, Some(vec![8, 5]));
