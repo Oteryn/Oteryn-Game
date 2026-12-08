@@ -79,10 +79,12 @@ impl DurabilityRoot {
                     let current = assert_item_only_fence(&mut tx, &fence, &node)
                         .await?
                         .is_ok()
-                        || (matches!(&request.action, HouseManagementAction::ReplaceGuildAcl { .. })
-                            && active_house_session_account(&mut tx, &node, &fence)
-                                .await?
-                                .is_some());
+                        || (matches!(
+                            &request.action,
+                            HouseManagementAction::ReplaceGuildAcl { .. }
+                        ) && active_house_session_account(&mut tx, &node, &fence)
+                            .await?
+                            .is_some());
                     if !current {
                         return Ok(Err(HouseManagementError::Rejected));
                     }
