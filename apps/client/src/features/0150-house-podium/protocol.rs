@@ -46,12 +46,13 @@ pub(in crate::play) fn command(panel: &Panel, intent: Intent) -> Result<FeatureC
                     .map_err(|_| tr!("Choose direction 0, 1, 2 or 3"))?,
                 key: panel.fields[3].trim().into(),
             };
-            let payload = if panel.full
-                && panel
-                    .appearance
-                    .iter()
-                    .any(|field| !field.trim().is_empty())
-            {
+            let full_set = panel.full
+                && (panel.loaded_appearance
+                    || panel.appearance.iter().any(|field| !field.trim().is_empty()));
+            let payload = if full_set {
+                if !panel.flagged {
+                    return Err("Renown appearance editing is unavailable in this session".into());
+                }
                 let appearance = appearance(panel)?;
                 if !appearance.valid_for(request.display_kind) {
                     return Err(
@@ -132,6 +133,7 @@ pub(in crate::play) fn apply(
     if let Some(wire::SetResult::Refused(reason)) = set_result {
         panel.artwork = None;
         panel.revision = None;
+        panel.loaded_appearance = false;
         if reason == wire::SetRefusal::Changed {
             clear_projection(panel);
         }
@@ -140,7 +142,10 @@ pub(in crate::play) fn apply(
     }
     if empty_refusal || !accepted(result) {
         panel.artwork = None;
-        panel.revision = None;
+        if command.kind != wire::preview::COMMAND_PREVIEW {
+            panel.revision = None;
+            panel.loaded_appearance = false;
+        }
         if matches!(command.kind, wire::COMMAND_QUERY | wire::COMMAND_PROJECTION) {
             clear_projection(panel);
         }
@@ -171,6 +176,7 @@ pub(in crate::play) fn apply(
         match set_result {
             Some(wire::SetResult::Accepted { revision }) => {
                 panel.revision = Some(revision);
+                panel.loaded_appearance = wire::SetRequest::decode_full(&command.payload).is_some();
                 panel.summary.clear();
                 panel.projection.clear();
                 panel.feedback =
@@ -179,6 +185,7 @@ pub(in crate::play) fn apply(
             }
             Some(wire::SetResult::Refused(_)) | None => {
                 panel.revision = None;
+                panel.loaded_appearance = false;
                 panel.feedback = tr!("Invalid podium reply").into();
             }
         }
@@ -194,10 +201,9 @@ pub(in crate::play) fn apply(
     match decoded {
         Some(projection) => {
             let flags = projection.as_ref().and_then(|(_, flags, _)| *flags);
-            panel.appearance = projection
-                .as_ref()
-                .and_then(|(_, _, renown)| renown.as_ref())
-                .map_or_else(Default::default, |appearance| {
+            let renown = projection.as_ref().and_then(|(_, _, renown)| renown.as_ref());
+            panel.loaded_appearance = renown.is_some();
+            panel.appearance = renown.map_or_else(Default::default, |appearance| {
                     [
                         match appearance.outfit_sex {
                             Some(wire::OutfitSex::Female) => "1".into(),
@@ -254,6 +260,7 @@ pub(in crate::play) fn apply(
         }
         None => {
             panel.revision = None;
+            panel.loaded_appearance = false;
             panel.feedback = tr!("Invalid podium projection").into();
         }
     }

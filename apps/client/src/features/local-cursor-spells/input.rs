@@ -32,6 +32,7 @@ impl PlayView {
                         39 => 0,
                         _ => continue,
                     };
+                    self.logout_line = None;
                     self.cursor_spell = self
                         .cursor_spell
                         .map_or(0, NonZeroU32::get)

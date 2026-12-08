@@ -50,7 +50,7 @@ pub fn authenticate(
     } else {
         300
     };
-    if issued > now.saturating_add(30)
+    if issued > now.saturating_add(i64::from(MAX_FUTURE_ISSUE_SECONDS))
         || now >= expires
         || expires <= issued
         || expires.saturating_sub(issued) > max_lifetime
@@ -98,7 +98,7 @@ pub fn authorize(
     }
     let rule = p.operations.get(&r.operation).ok_or(E::AdmForbidden)?;
     if !rule.allowed_permissions.contains(&r.actor.permission)
-        || (!op.is_global_read()
+        || (!(op.is_global_read() || op == Operation::DbMigrationsApply)
             && (rule.worlds.is_empty()
                 || r.target
                     .world_id

@@ -10,6 +10,7 @@ use oteryn_client_runtime::{
     },
     raw_feature::FeatureCommand,
 };
+use oteryn_client_ui::localization::{Language, with_language};
 use oteryn_session::{
     AppliedDelta, LogoutResult, SessionError, SessionEvent, StepDirection, StepOutcome,
     activity_scope::{ActivityScope, ActivityScopeSnapshot, encode_activity_scope},
@@ -40,11 +41,13 @@ struct Peer {
     destination: Option<ActivityScopeSnapshot>,
     events: Vec<SessionEvent>,
     id: u64,
+    achievement_filter: bool,
 }
 
 impl Stepper for Peer {
     fn feature_selected(&self, capability: u32) -> bool {
         matches!(capability, 199 | filtered::CAPABILITY)
+            || (self.achievement_filter && capability == 738)
     }
 
     fn game_session_id(&self) -> Option<[u8; 16]> {
@@ -130,27 +133,50 @@ type Exchanges = mpsc::UnboundedReceiver<Exchange>;
 fn run_opening_case(
     test: impl AsyncFnOnce(&mut App, &mut Exchanges) -> TestResult + Send + 'static,
 ) -> TestResult {
+    run_opening_case_with(Language::En, None, test)
+}
+
+fn run_opening_case_with(
+    language: Language,
+    achievement_character: Option<&'static str>,
+    test: impl AsyncFnOnce(&mut App, &mut Exchanges) -> TestResult + Send + 'static,
+) -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
             let run = || -> TestResult {
                 let (mut app, commands, outbox) = fixture()?;
+                if let Some(character) = achievement_character {
+                    app.world()
+                        .non_send::<HostOwner>()
+                        .play
+                        .as_ref()
+                        .ok_or("play")?
+                        .link
+                        .world_channels(character, "", &[]);
+                }
                 let runtime = tokio::runtime::Builder::new_current_thread()
                     .enable_all()
                     .build()?;
-                runtime.block_on(async {
-                    let (exchanges, mut received) = mpsc::unbounded_channel();
-                    let peer = Peer {
-                        exchanges,
-                        destination: None,
-                        events: vec![],
-                        id: 0,
-                    };
-                    let task = tokio::spawn(crate::play::run_session(peer, commands, outbox));
-                    tokio::time::timeout(Duration::from_secs(10), test(&mut app, &mut received))
+                with_language(language, || {
+                    runtime.block_on(async {
+                        let (exchanges, mut received) = mpsc::unbounded_channel();
+                        let peer = Peer {
+                            exchanges,
+                            destination: None,
+                            events: vec![],
+                            id: 0,
+                            achievement_filter: achievement_character.is_some(),
+                        };
+                        let task = tokio::spawn(crate::play::run_session(peer, commands, outbox));
+                        tokio::time::timeout(
+                            Duration::from_secs(10),
+                            test(&mut app, &mut received),
+                        )
                         .await??;
-                    task.abort();
-                    Ok(())
+                        task.abort();
+                        Ok(())
+                    })
                 })
             };
             run().map_err(|error| error.to_string())
@@ -190,6 +216,168 @@ fn present(app: &mut App) -> TestResult {
         .tick(&play.link)
         .map_err(|error| format!("{error:?}"))?;
     Ok(())
+}
+
+const ACHIEVEMENT_CHARACTER: &str = "01890a5d-ac96-774b-bcce-b302099a8058";
+
+async fn open_achievement_page(app: &mut App, received: &mut Exchanges) -> TestResult {
+    use oteryn_client_runtime::{
+        account_achievements::{AccountAchievementRow, AccountAchievementsResult},
+        cyclopedia_character::achievements::{AchievementPage, Completion, FilteredRequest},
+    };
+
+    next_exchange(received)
+        .await?
+        .reply(CommandStatus::Rejected, vec![])?;
+    while pending(app)? {
+        tokio::task::yield_now().await;
+    }
+    present(app)?;
+    app.update();
+    click(app, Kind::Tab(Tab::Character(CharacterTab::Achievements)))?;
+    let first = received.recv().await.ok_or("initial achievement request")?;
+    assert_eq!((first.command.capability, first.command.kind), (738, 6478));
+    assert_eq!(
+        first.command.payload,
+        FilteredRequest {
+            completion: Completion::Completed,
+            page: 0,
+            target: None,
+        }
+        .encode()
+    );
+    first.reply(CommandStatus::Rejected, vec![])?;
+    while pending(app)? {
+        tokio::task::yield_now().await;
+    }
+    app.update();
+    let button = parent_of_caption(app, "Alle")
+        .or_else(|| parent_of_caption(app, "All"))
+        .ok_or("all achievements filter control")?;
+    app.world_mut().trigger(Activate { entity: button });
+    let all = received.recv().await.ok_or("all achievements request")?;
+    assert_eq!((all.command.capability, all.command.kind), (738, 6478));
+    assert_eq!(
+        all.command.payload,
+        FilteredRequest {
+            completion: Completion::All,
+            page: 0,
+            target: None
+        }
+        .encode()
+    );
+    all.reply(
+        CommandStatus::Accepted,
+        AchievementPage {
+            character: oteryn_platform_client::native_login::parse_uuid_v7(ACHIEVEMENT_CHARACTER)
+                .ok_or("own Character UUID")?,
+            name: "Test Hero".into(),
+            page: AccountAchievementsResult {
+                page: 0,
+                has_more: false,
+                total_points: 0,
+                fact_count: 0,
+                rows: vec![AccountAchievementRow {
+                    key: "oteryn:achievement/explorer".into(),
+                    name: "Explorer".into(),
+                    description: "Discover a new place".into(),
+                    grade: 1,
+                    points: 7,
+                    earned_at: 0,
+                    secret: false,
+                }],
+            },
+        }
+        .encode()
+        .map_err(|_| "encode achievement page")?,
+    )?;
+    while pending(app)? {
+        tokio::task::yield_now().await;
+    }
+    app.update();
+    Ok(())
+}
+
+#[test]
+fn cyclopedia_achievement_controls_and_incomplete_row_r60_german() -> TestResult {
+    run_opening_case_with(
+        Language::De,
+        Some(ACHIEVEMENT_CHARACTER),
+        async |app, received| {
+            open_achievement_page(app, received).await?;
+            let labels = texts(app);
+            let expected = [
+                "Alle",
+                "abgeschlossen",
+                "Nicht abgeschlossen",
+                "Zurück",
+                "Weiter",
+                "Seite 1",
+                "Explorer | Stufe 1 | 7 Punkte | Nicht abgeschlossen\nDiscover a new place",
+            ];
+            let missing: Vec<_> = expected
+                .into_iter()
+                .filter(|label| !labels.iter().any(|text| text == label))
+                .collect();
+            assert!(missing.is_empty(), "Missing {missing:?} among {labels:?}");
+            Ok(())
+        },
+    )
+}
+
+#[test]
+fn cyclopedia_achievement_refusals_r60_german() -> TestResult {
+    use oteryn_client_runtime::cyclopedia_character::achievements::{Completion, FilteredRequest};
+
+    run_opening_case_with(
+        Language::De,
+        Some(ACHIEVEMENT_CHARACTER),
+        async |app, received| {
+            open_achievement_page(app, received).await?;
+            let mut incorrect = Vec::new();
+            for status in [CommandStatus::Rejected, CommandStatus::DuplicateReplay] {
+                let button = parent_of_caption(app, "Nicht abgeschlossen")
+                    .or_else(|| parent_of_caption(app, "Not Completed"))
+                    .ok_or("incomplete filter control")?;
+                app.world_mut().trigger(Activate { entity: button });
+                let request = received
+                    .recv()
+                    .await
+                    .ok_or("filtered achievement request")?;
+                assert_eq!(
+                    (request.command.capability, request.command.kind),
+                    (738, 6478)
+                );
+                assert_eq!(
+                    request.command.payload,
+                    FilteredRequest {
+                        completion: Completion::Incomplete,
+                        page: 0,
+                        target: None,
+                    }
+                    .encode()
+                );
+                app.update();
+                request.reply(status, vec![])?;
+                while pending(app)? {
+                    tokio::task::yield_now().await;
+                }
+                app.update();
+                let labels = texts(app);
+                if !labels
+                    .iter()
+                    .any(|text| text == "Du kannst die Erfolge dieses Charakters nicht ansehen.")
+                {
+                    incorrect.push((status, labels));
+                }
+            }
+            assert!(
+                incorrect.is_empty(),
+                "Missing German refusal: {incorrect:?}"
+            );
+            Ok(())
+        },
+    )
 }
 
 #[test]

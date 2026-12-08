@@ -138,6 +138,10 @@ pub fn panel_text(p: &WeaponProficiencyPanel) -> String {
             ));
         }
     }
+    if let Some(guidance) = p.recovery_guidance {
+        catalogue.push_str(guidance);
+        catalogue.push('\n');
+    }
     catalogue.push_str(&state);
     let state = catalogue.as_str();
     match p.feedback {

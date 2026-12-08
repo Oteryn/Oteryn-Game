@@ -87,13 +87,20 @@ repeated transport nonce is refused. Game retries publication of the original
 result through the ADM delivery journal. A fresh status observation
 uses a new query identity.
 
-The operation is absent from hello until the local agent policy includes a rule
-and at least one configured World is in that rule. To enable it in an approved
-environment, configure a separate `oteryn_game_admin_read` connection after
-migration `3650`, environment-specific issuer and result trust, and a World
-allowlist in the agent policy. The fixture contains the policy shape and
-test-only keys. Platform checks the environment and delivery binding, requires
-a trusted signed result, and validates the version 1 body before recording it.
+Game-side activation requires migration `3650`, a separate
+`oteryn_game_admin_read` connection, environment-specific issuer and result
+trust, and a policy rule for a served World. The fixture policy and test-only
+keys exercise local Game admission. A compatible Platform receiver checks
+environment, delivery binding, result signature and the version 1 body.
+
+Omit `bazaar.custody.status.get` from the agent policy for the pinned Platform receiver.
+The operation is absent from the pinned hello catalogue. A policy opt-in
+would cause the receiver to reject the entire `/hello` with
+`400 ADM_UNKNOWN_OPERATION`. Enable the policy only with a receiver that
+supports the operation and its version.
+[Pinned phase-2 catalogue](https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/catalog.rs#L220-L240)
+· [Other advertised operations](https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/catalog.rs#L384-L394)
+· [Pinned hello validation](https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/http.rs#L340-L368)
 [Signed fixtures](fixtures/gpo-14-a/custody-status.json)
 
 ## 2. Settlement reconciliation and delegated ownership repair

@@ -117,15 +117,15 @@ build_revision = "test-build"
             .await
             .is_err()
     );
-    let mut agent = Agent {
+    let mut agent = Agent::new(
         config,
         policy,
-        transport: LocalOnly,
-        read_pool: Some(read_pool),
-        store: PostgresStore { pool: store_pool },
-        clock: FixedClock(clock),
-        signing_key: ed25519_dalek::SigningKey::from_bytes(&[8; 32]),
-    };
+        LocalOnly,
+        Some(read_pool),
+        PostgresStore { pool: store_pool },
+        FixedClock(clock),
+        ed25519_dalek::SigningKey::from_bytes(&[8; 32]),
+    );
     let listing = u(200);
     let sale = u(205);
     let (asset, hold, escrow): (String, String, String) = sqlx::query_as(

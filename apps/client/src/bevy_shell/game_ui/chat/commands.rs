@@ -1,4 +1,4 @@
-use crate::play::PlayLink;
+use crate::play::{PlayLink, feature_0007_chat::input::ChatSubmission};
 use oteryn_client_ui::chat::{ChannelTab, ConsoleTab, Mode};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -13,13 +13,11 @@ pub(super) fn submit(
     current: u64,
     mode: Mode,
     text: &str,
-) -> bool {
-    if generation != current || link.chat_panel().pending {
-        return false;
+) -> Option<ChatSubmission> {
+    if generation != current {
+        return None;
     }
-    link.chat_text(text.to_owned());
-    link.chat_request(mode, "");
-    link.chat_panel().pending
+    link.submit_chat_composer(mode, text)
 }
 
 pub(super) fn select(link: &PlayLink, tab: &Tab) {

@@ -415,6 +415,8 @@ fn explicit_character_with_device_quick_login(unknown: bool) -> TestResult {
                     "OTERYN_PLATFORM_URL" => Some(fixture.platform_url.as_str()),
                     "OTERYN_GATEWAY_URL" => Some(fixture.gateway_url.as_str()),
                     "OTERYN_OAUTH_CLIENT_ID" => Some(fixture.oauth_client_id.as_str()),
+                    "OTERYN_WORLD" => Some(fixture.world_ref.as_str()),
+                    "OTERYN_CHANNEL" => Some(fixture.channel_ref.as_str()),
                     "OTERYN_CHARACTER_ID" => Some(preselect),
                     _ => None,
                 }
@@ -444,7 +446,7 @@ fn explicit_character_with_device_quick_login(unknown: bool) -> TestResult {
                 );
                 assert_eq!(requests.len(), 1, "unexpected request after the roster");
             } else {
-                assert_eq!(result?, (second_id.to_owned(), None));
+                assert_eq!(result?, (second_id.to_owned(), Some(fixture.channel_ref)));
                 assert_eq!(requests.len(), 2);
                 assert!(requests[1].starts_with("POST /api/v1/game-auth/device-sessions/tickets "));
                 server.finish().await?;

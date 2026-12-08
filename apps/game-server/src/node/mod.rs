@@ -18,10 +18,13 @@ mod scheduler_diagnostics;
 pub mod serve;
 pub(crate) mod world_admission;
 
+#[cfg(feature = "test-support")]
+pub use admin_socket::adm_g10::AdmG10Route;
 #[cfg(test)]
 pub(crate) use admin_socket::conformance_socket;
 pub use admin_socket::gpo_3::execute_character_session_disconnect;
 pub use admin_socket::staff_rename::StaffRenameRoute;
+pub use admin_socket::{OfflineCharacterAdminReply, execute_offline_character_admin};
 pub use admin_socket::{RescuePlacementMap, execute_character_rescue};
 
 pub use oteryn_gameplay_node_files::{operator_files, secure_file};

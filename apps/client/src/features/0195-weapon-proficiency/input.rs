@@ -1,7 +1,34 @@
+use super::protocol::receipt::{SubmissionStamp, submission_stamp};
 use crate::combat_input::PlayCommand;
 use crate::play::{PlayLink, mailbox::lock};
+use oteryn_client_runtime::raw_feature::{FeatureCommand, GatedCommandResult};
+use oteryn_client_runtime::weapon_proficiency::CAPABILITY_WEAPON_PROFICIENCY_V1;
 use oteryn_client_ui::weapon_proficiency::{Intent, request};
 use oteryn_input_actions::NormalizedInputEvent;
+
+/// A proficiency mutation and the device generation at submission.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProficiencySubmission {
+    pub(in crate::play) command: FeatureCommand,
+    pub(in crate::play) stamp: SubmissionStamp,
+}
+
+impl ProficiencySubmission {
+    pub(in crate::play) fn queued(
+        command: FeatureCommand,
+        stamp: Option<SubmissionStamp>,
+    ) -> PlayCommand {
+        if let Some(stamp) = stamp
+            && command.capability == CAPABILITY_WEAPON_PROFICIENCY_V1
+            && GatedCommandResult::is_proficiency_mutation(command.kind)
+        {
+            PlayCommand::ProficiencySubmission(Self { command, stamp })
+        } else {
+            PlayCommand::Feature(command)
+        }
+    }
+}
+
 impl PlayLink {
     pub fn weapon_proficiency_tick(&self, now: std::time::Instant) {
         let mut mailbox = lock(&self.mailbox);
@@ -87,9 +114,20 @@ impl PlayLink {
         }
     }
     pub fn weapon_proficiency_request(&self, intent: Intent) {
+        // Receipt recovery takes the receipt store before the mailbox.
+        let stamp = submission_stamp();
         let mut mailbox = lock(&self.mailbox);
+        // Unbound play channels have no admitted identity for receipt recovery.
+        let stamp = mailbox
+            .connection
+            .proficiency_character
+            .as_ref()
+            .map(|_| stamp);
         if let Some(command) = request(&mut mailbox.weapon_proficiency, intent)
-            && self.commands.send(PlayCommand::Feature(command)).is_err()
+            && self
+                .commands
+                .send(ProficiencySubmission::queued(command, stamp))
+                .is_err()
         {
             mailbox.weapon_proficiency.pending = false;
             mailbox.weapon_proficiency.feedback = Some(tr!("The session has ended"));
@@ -122,7 +160,10 @@ impl PlayLink {
         action: super::view::ProficiencyAction,
     ) -> bool {
         use super::view::ProficiencyAction;
+        // The Bevy close path already holds the recovery store while closing the panel.
+        let stamp = (!matches!(action, ProficiencyAction::Close)).then(submission_stamp);
         let mut mailbox = lock(&self.mailbox);
+        let stamp = mailbox.connection.proficiency_character.as_ref().and(stamp);
         let p = &mut mailbox.weapon_proficiency;
         if !p.open || p != expected {
             return false;
@@ -242,7 +283,11 @@ impl PlayLink {
         let Some(command) = request(p, intent) else {
             return false;
         };
-        if self.commands.send(PlayCommand::Feature(command)).is_err() {
+        if self
+            .commands
+            .send(ProficiencySubmission::queued(command, stamp))
+            .is_err()
+        {
             p.pending = false;
             p.feedback = Some(tr!("The session has ended"));
             return false;

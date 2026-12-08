@@ -6,6 +6,7 @@ use oteryn_client_runtime::{
     character_info::PageRequest,
     cyclopedia_character::{
         CharacterTab,
+        achievements::Completion,
         gallery::{self, owned::Query as GalleryQuery},
         items::{self as item_wire, Location},
     },
@@ -56,10 +57,23 @@ enum CharacterReply {
     },
     Achievements {
         page: u32,
-        refresh: bool,
+        read: AchievementRead,
+    },
+    FilteredAchievements {
+        completion: Completion,
+        page: u32,
+        character: [u8; 16],
+        generation: u64,
     },
     KillCredits(PageRequest),
     Augments(oteryn_client_runtime::cyclopedia_character::offence::Query),
+}
+
+#[derive(Debug, Clone)]
+enum AchievementRead {
+    Refresh,
+    Collect,
+    Browse,
 }
 
 impl PreparedRequest {
@@ -88,18 +102,35 @@ impl PreparedRequest {
         let mut staged = idle(panel);
         // Capture an item summary before capability 199 is published. Dispatch checks support.
         staged.selected |= intent == Intent::Items;
-        let next_achievement = intent == Intent::Next && staged.tab == CharacterTab::Achievements;
-        let command = if next_achievement {
-            super::achievement_next_request(&mut staged)?
-        } else {
-            request(&mut staged, intent)?
+        let (command, read) = match (staged.tab, intent) {
+            (CharacterTab::Achievements, Intent::Next)
+                if staged.achievements.catalog.collecting =>
+            {
+                (
+                    super::achievement_next_request(&mut staged)?,
+                    AchievementRead::Collect,
+                )
+            }
+            (CharacterTab::Achievements, Intent::Next | Intent::Previous) => {
+                use crate::account_achievements::Intent as Page;
+                let page = if intent == Intent::Next {
+                    Page::Next
+                } else {
+                    Page::Previous
+                };
+                (
+                    super::achievement_request(&mut staged, page)?,
+                    AchievementRead::Browse,
+                )
+            }
+            _ => (request(&mut staged, intent)?, AchievementRead::Refresh),
         };
         let reply = match intent {
             Intent::OwnVocation => Reply::Vocation,
             Intent::Items | Intent::ItemsNext | Intent::ItemsPrevious => {
                 Self::holdings_reply(&staged, false, None)?
             }
-            _ => Reply::Character(Self::character_reply(&staged, intent, next_achievement)?),
+            _ => Reply::Character(Self::character_reply(&staged, intent, read)?),
         };
         Some(Self::new(panel, command, reply))
     }
@@ -107,7 +138,7 @@ impl PreparedRequest {
     fn character_reply(
         staged: &CyclopediaCharacterPanel,
         intent: Intent,
-        next_achievement: bool,
+        read: AchievementRead,
     ) -> Option<CharacterReply> {
         Some(match intent {
             Intent::ProfileBadges | Intent::ProfileInspection => CharacterReply::Profile {
@@ -123,9 +154,19 @@ impl PreparedRequest {
             },
             Intent::KillCredits(_) => CharacterReply::KillCredits(staged.kill_credits.pending?),
             Intent::SpellAugments(_) => CharacterReply::Augments(staged.augments.requested?),
+            _ if staged.achievement_pending
+                && staged.achievement_requested_completion.is_some() =>
+            {
+                CharacterReply::FilteredAchievements {
+                    completion: staged.achievement_requested_completion?,
+                    page: staged.achievements.pending?,
+                    character: staged.target.or(staged.achievement_character)?,
+                    generation: staged.profile_generation,
+                }
+            }
             _ if staged.achievement_pending => CharacterReply::Achievements {
                 page: staged.achievements.pending?,
-                refresh: !next_achievement,
+                read,
             },
             _ => {
                 CharacterReply::Tab {
@@ -311,9 +352,30 @@ impl PreparedRequest {
         }
     }
 
+    pub fn is_legacy_achievement_read(&self) -> bool {
+        matches!(
+            self.reply,
+            Reply::Character(CharacterReply::Achievements { .. })
+        )
+    }
+
+    /// A legacy achievement page contains account facts, even for a character target.
+    pub fn achievement_format_matches(&self, panel: &CyclopediaCharacterPanel) -> bool {
+        match &self.reply {
+            Reply::Character(CharacterReply::Achievements { .. }) => {
+                panel.achievement_completion.is_none()
+            }
+            Reply::Character(CharacterReply::FilteredAchievements { .. }) => {
+                panel.achievement_completion.is_some()
+            }
+            _ => true,
+        }
+    }
+
     /// An activity destination can negotiate a different selection from the source.
     pub fn supported_by(&self, panel: &CyclopediaCharacterPanel) -> bool {
         panel.selected
+            && self.achievement_format_matches(panel)
             && match &self.reply {
                 Reply::Vocation => panel.extensions.vocation,
                 Reply::Blessings { details, holdings } => {
@@ -325,6 +387,14 @@ impl PreparedRequest {
                     owned.is_some() == panel.gallery.owned_selected
                 }
                 Reply::Character(CharacterReply::KillCredits(_)) => panel.kill_credits.selected,
+                Reply::Character(CharacterReply::FilteredAchievements {
+                    character,
+                    generation,
+                    ..
+                }) => {
+                    Some(*character) == panel.target.or(panel.achievement_character)
+                        && *generation == panel.profile_generation
+                }
                 Reply::Character(_) => true,
             }
     }
@@ -360,9 +430,12 @@ impl PreparedRequest {
             Reply::Character(CharacterReply::Profile { .. }) => p.profile_pending = false,
             Reply::Character(CharacterReply::Protection) => p.protection.awaiting = false,
             Reply::Character(CharacterReply::Gallery { .. }) => p.gallery.cancel_request(),
-            Reply::Character(CharacterReply::Achievements { .. }) => {
+            Reply::Character(
+                CharacterReply::Achievements { .. } | CharacterReply::FilteredAchievements { .. },
+            ) => {
                 p.achievement_pending = false;
                 p.achievements.pending = None;
+                p.achievement_requested_completion = None;
             }
             Reply::Character(CharacterReply::KillCredits(_)) => p.kill_credits.cancel(),
             Reply::Character(CharacterReply::Augments(_)) => p.augments.requested = None,
@@ -446,8 +519,32 @@ impl PreparedRequest {
                 CharacterReply::Gallery { offset, owned } => {
                     super::gallery::apply_reply(p, offset, owned, result, keep_gallery_on_refusal);
                 }
-                CharacterReply::Achievements { page, .. } => {
-                    super::achievements::apply_reply(p, page, self.target, result);
+                CharacterReply::Achievements { page, read } => {
+                    super::achievements::apply_reply(
+                        p,
+                        page,
+                        self.target,
+                        result,
+                        matches!(read, AchievementRead::Browse),
+                    );
+                }
+                CharacterReply::FilteredAchievements {
+                    completion,
+                    page,
+                    character,
+                    generation,
+                } => {
+                    if generation == p.profile_generation {
+                        super::achievement_filter::apply_reply(
+                            p,
+                            completion,
+                            page,
+                            Some(character),
+                            result,
+                        );
+                    } else {
+                        p.pending = false;
+                    }
                 }
                 CharacterReply::KillCredits(page) => {
                     p.pending = false;
@@ -547,17 +644,22 @@ impl CharacterReply {
                 p.gallery.pending_offset = Some(offset);
                 p.gallery.pending_owned = owned;
             }
-            Self::Achievements { page, refresh } => {
+            Self::Achievements { page, read } => {
                 p.tab = CharacterTab::Achievements;
                 p.achievement_pending = true;
                 p.achievements.pending = Some(page);
                 p.achievements.error = None;
-                if refresh {
+                if matches!(read, AchievementRead::Refresh) {
                     p.achievement_profile = None;
                     p.achievements.selected = true;
                     p.achievements.catalog.enabled = true;
                     p.achievements.catalog.begin();
                 }
+            }
+            Self::FilteredAchievements {
+                completion, page, ..
+            } => {
+                super::achievement_filter::mark_pending(p, completion, page);
             }
             Self::KillCredits(page) => p.kill_credits.pending = Some(page),
             Self::Augments(query) => {
@@ -579,5 +681,6 @@ fn idle(panel: &CyclopediaCharacterPanel) -> CyclopediaCharacterPanel {
     staged.kill_credits.cancel();
     staged.achievements.pending = None;
     staged.achievement_pending = false;
+    staged.achievement_requested_completion = None;
     staged
 }

@@ -3,6 +3,9 @@ mod own_actor;
 use super::*;
 
 impl<S: SessionStream + Send> Stepper for Session<S> {
+    fn set_logout_gate(&mut self, gate: oteryn_session::LogoutGate) {
+        Session::set_logout_gate(self, gate);
+    }
     fn game_session_id(&self) -> Option<[u8; 16]> {
         Some(*self.join_snapshot().game_session_id.as_bytes())
     }
@@ -135,6 +138,14 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
         request: &oteryn_client_runtime::wheel_allocation::WheelCommand,
     ) -> Result<oteryn_client_runtime::wheel_allocation::WheelResponse, SessionError> {
         oteryn_client_runtime::wheel_allocation::send(self, request).await
+    }
+    async fn wheel_with_refresh(
+        &mut self,
+        request: &oteryn_client_runtime::wheel_allocation::WheelCommand,
+        refresh_allowed: impl Fn() -> bool + Send,
+    ) -> Result<oteryn_client_runtime::wheel_allocation::WheelResponse, SessionError> {
+        oteryn_client_runtime::wheel_allocation::send_with_refresh(self, request, refresh_allowed)
+            .await
     }
     fn exiva_selected(&self) -> bool {
         self.is_selected(147)
@@ -364,6 +375,13 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
         command: &oteryn_client_runtime::raw_feature::FeatureCommand,
     ) -> Result<oteryn_session::GatedCommandResult, SessionError> {
         oteryn_client_runtime::raw_feature::send(self, command).await
+    }
+    async fn proficiency_mutation(
+        &mut self,
+        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+        stamp: crate::play::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp,
+    ) -> Result<oteryn_session::GatedCommandResult, SessionError> {
+        oteryn_client_runtime::raw_feature::send_if(self, command, move || stamp.acquire()).await
     }
     fn actor_cooldown_snapshot(&self) -> Option<oteryn_session::ActorCooldownUpdate> {
         Session::actor_cooldown_snapshot(self).cloned()

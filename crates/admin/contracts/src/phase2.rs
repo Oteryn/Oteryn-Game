@@ -76,6 +76,12 @@ bounded_integer!(DecisionRevision, u64, "u64", 1, 9_007_199_254_740_991u64);
 bounded_integer!(LogLimit, u16, "u16", 1, 2000);
 bounded_integer!(PageLimit, u16, "u16", 1, 100);
 bounded_integer!(UnixMillis, u64, "u64", 0, 9_007_199_254_740_991u64);
+
+impl UnixMillis {
+    pub fn value(self) -> u64 {
+        self.0
+    }
+}
 bounded_rows!(AnalyticsRows, 10000);
 bounded_rows!(LogLines, 2000);
 bounded_rows!(PageRows, 100);

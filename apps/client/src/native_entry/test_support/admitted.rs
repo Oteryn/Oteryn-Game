@@ -10,8 +10,10 @@ pub(crate) fn admitted_frames() -> Vec<Vec<u8>> {
         1, 147, 79, 16, 124, 0, 112, 1, 128, 91, 59, 17, 34, 51, 68, 1,
     ];
     let mut accepted = bytes(10, &id);
-    accepted.extend(bytes(18, &id));
-    accepted.extend(bytes(26, &id));
+    let world = super::parse_uuid_v7(super::WORLD).unwrap_or_default();
+    let channel = super::parse_uuid_v7(super::CHANNEL).unwrap_or_default();
+    accepted.extend(bytes(18, &world));
+    accepted.extend(bytes(26, &channel));
     accepted.extend([32, 1, 40, 0, 48, 1, 56, 1, 64, 1, 72, 1]);
     let mut accepted_frame = vec![8, 2];
     accepted_frame.extend(bytes(34, &accepted));

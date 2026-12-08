@@ -70,6 +70,14 @@ fn r5_rope_instance_probe_parks_after_exhausting_holder_contention() -> TestResu
 }
 
 #[test]
+fn r5_rope_craft_fallback_parks_after_exhausting_holder_contention() -> TestResult {
+    agent_rope_case_for_tools(
+        super::vertical_move_fixtures::RopeUse::GroundHandleCraftBusy,
+        &[(3003, 386)],
+    )
+}
+
+#[test]
 fn secret_agent_ropes_from_a_covered_spot_by_object() -> TestResult {
     agent_rope_case(super::vertical_move_fixtures::RopeUse::CoveredObject)
 }

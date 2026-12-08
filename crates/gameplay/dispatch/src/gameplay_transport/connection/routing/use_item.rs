@@ -499,6 +499,42 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 ).await.map_err(|_| issued_unknown)?.map_err(|()| issued_unknown)? {
                     return Ok(Dispatch::Use(outcome));
                 }
+                // A projected instance can be House furniture. Give its owner the
+                // first check before carried-item probes present the House fence to
+                // the Channel lane. The destroy owner proves the named House and custody.
+                let projected_instance = admitted.item_fence.is_some_and(|fence| {
+                    matches!(fence.runtime_scope, crate::foundation::RuntimeScopeRefV1::Instance { .. })
+                }) && match intent.use_with_map_item {
+                    Some(oteryn_protocol_oteryn::world_object::MapUseTarget::Item(handle)) => {
+                        matches!(
+                            item_view.as_ref().and_then(|view| view.table().resolve_on_map(handle)),
+                            Some(ItemKey::Instance(_))
+                        )
+                    }
+                    _ => false,
+                };
+                let destroy = || transport::house_destroy::dispatch_map_use(
+                    authority,
+                    actor,
+                    UseCommand {
+                        game_session_id: admitted.game_session_id,
+                        command_id: command.command_id,
+                        item_fence: admitted.item_fence,
+                    },
+                    intent.clone(),
+                    item_view.as_ref(),
+                );
+                if projected_instance {
+                    if let Some(outcome) = destroy().await {
+                        return Ok(Dispatch::Use(outcome));
+                    }
+                    // The House owner may already have sent its write.
+                    if ledger.is_some_and(|ledger| {
+                        ledger.targeted_item_use_pending(admitted.game_session_id)
+                    }) || authority.item_use_pending(actor, admitted.game_session_id).await {
+                        return Err(issued_unknown);
+                    }
+                }
                 // Converter and catalyst failures can hide a sent, unacknowledged commit.
                 if let (Some(source), Some(target)) = (source, target)
                     && let Some(outcome) = authority.use_coin_converter(actor, UseCommand { game_session_id: admitted.game_session_id, command_id: command.command_id, item_fence: admitted.item_fence }, source, target).await.map_err(|()| issued_unknown)?
@@ -588,11 +624,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 {
                     return Ok(Dispatch::Use(outcome));
                 }
-                if let Some(outcome) = transport::house_destroy::dispatch_map_use(authority, actor, UseCommand {
-                    game_session_id: admitted.game_session_id,
-                    command_id: command.command_id,
-                    item_fence: admitted.item_fence,
-                }, intent.clone(), item_view.as_ref()).await {
+                if !projected_instance && let Some(outcome) = destroy().await {
                     return Ok(Dispatch::Use(outcome));
                 }
                 // House destroy binds before its durable write, so a missing result with a

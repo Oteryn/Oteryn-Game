@@ -474,8 +474,51 @@ fn pair(commands: &mut Commands, skins: &Skins, parent: Entity, key: Key, panel:
         "Forge selected pair",
         forge_action_enabled(panel),
     );
+    if panel.preview.selected && panel.preview.item(panel.first_item).is_some() {
+        let button = commands
+            .spawn((
+                source::button(skins.buttons.clone(), 150.),
+                EffectsControl(key),
+            ))
+            .observe(activate_effects)
+            .id();
+        if !panel.editing() || panel.preview.pending.is_some() {
+            commands.entity(button).insert(InteractionDisabled);
+        }
+        let caption = commands
+            .spawn(source::button_caption(
+                tr!("Tier effects"),
+                skins.font.clone(),
+            ))
+            .id();
+        commands.entity(button).add_child(caption);
+        commands.entity(actions).add_child(button);
+    }
     dialog(commands, skins, parent, key, panel);
 }
+#[derive(Component)]
+struct EffectsControl(Key);
+
+fn activate_effects(
+    event: On<Activate>,
+    controls: Query<(&EffectsControl, Has<InteractionDisabled>)>,
+    guard: ModalGuard,
+    owner: NonSend<HostOwner>,
+    state: Res<State>,
+) {
+    if let Ok((control, false)) = controls.get(event.entity)
+        && let Some((key, panel)) = &state.snapshot
+        && *key == control.0
+        && key.generation == owner.generation()
+        && !owner.modal_active()
+        && guard.allows(event.entity)
+        && let Some(play) = &owner.play
+        && !play.view.gameplay_input_blocked(&play.link)
+    {
+        play.link.forge_dispatch_bound(panel, Intent::Effects);
+    }
+}
+
 fn dialog(commands: &mut Commands, skins: &Skins, parent: Entity, key: Key, panel: &Panel) {
     if let Some(content) = &panel.resource_dialog.content
         && !matches!(content, Content::Result(Reply::CurrentDust { .. }))

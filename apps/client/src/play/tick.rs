@@ -20,6 +20,9 @@ impl PlayView {
         const UNAVAILABLE: PlayEnd = PlayEnd::Ended(PublicClass::SessionUnavailable);
         self.sync_outfit_palette(link)
             .map_err(|_error| UNAVAILABLE)?;
+        if link.logout_pending() {
+            self.cancel_logout_step();
+        }
         while let Some(event) = link.poll() {
             match event {
                 PlayEvent::ActionFeedback(line) => self.action_line = line,
@@ -56,6 +59,11 @@ impl PlayView {
                 }
                 PlayEvent::Ended(class) => return Err(PlayEnd::Ended(class)),
             }
+        }
+        if link.logout_pending() {
+            self.inputs.clear();
+            self.cancel_touch_controls();
+            return Ok(());
         }
         link.pump_store_inbox_refresh();
         link.cyclopedia_atlas_pump();
@@ -164,7 +172,6 @@ impl PlayView {
                         break;
                     }
                 }
-                Input::Logout => link.request_logout(),
                 Input::Arrow(_) if link.death_reset_pending() => break,
                 Input::Arrow(_) => match self.send_step().map_err(|_error| UNAVAILABLE)? {
                     Some(direction) => {

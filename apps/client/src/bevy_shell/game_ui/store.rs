@@ -13,7 +13,7 @@ use bevy::{
     input_focus::InputFocus, prelude::*, text::EditableText, ui::InteractionDisabled,
     ui_widgets::Activate,
 };
-use oteryn_client_runtime::cui3::store::StoreCataloguePage;
+use oteryn_client_runtime::cui3::store::{self as wire, StoreCataloguePage};
 use oteryn_client_ui::{
     purchase_history,
     store::{self, StorePanel},
@@ -249,6 +249,16 @@ fn project(
         && let Some(play) = &owner.play
     {
         play.link.store_request(6187, Vec::new());
+    } else if !snapshot.store.pending
+        && snapshot.store.pending_action == wire::COMMAND_TYPE_STORE_PURCHASE
+        && snapshot
+            .store
+            .purchase
+            .as_ref()
+            .is_some_and(|receipt| receipt.code == wire::StorePurchaseCode::Accepted)
+        && let Some(play) = &owner.play
+    {
+        play.link.store_browse_page(&snapshot.store, 0);
     }
     state.seen = Some(snapshot);
 }

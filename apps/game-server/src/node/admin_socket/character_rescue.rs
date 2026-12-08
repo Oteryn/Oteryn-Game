@@ -46,6 +46,7 @@ pub async fn execute_character_rescue(
         registration: map.registration,
         generation: map.generation,
         staff_rename_recovery: None,
+        value_changes: None,
     };
     let input = match Input::decode(&scope, &envelope) {
         Ok(input) => input,
@@ -77,7 +78,7 @@ struct Input<'a> {
 }
 
 impl<'a> Input<'a> {
-    fn decode(scope: &Scope, envelope: &'a NodeAdminRequest) -> Result<Self, Reply> {
+    fn decode(scope: &Scope<'_>, envelope: &'a NodeAdminRequest) -> Result<Self, Reply> {
         let r = &envelope.request;
         let NodeCommand::CharacterRescueTeleport(params) =
             NodeCommand::decode(r).map_err(refused)?
@@ -137,7 +138,7 @@ impl<'a> Input<'a> {
 
 async fn execute_transaction(
     holder: &mut PgConnection,
-    scope: &Scope,
+    scope: &Scope<'_>,
     map: &RescuePlacementMap<'_>,
     envelope: &NodeAdminRequest,
     input: Input<'_>,
@@ -319,7 +320,7 @@ async fn execute_transaction(
 
 async fn authorize_effect(
     tx: &mut PgConnection,
-    scope: &Scope,
+    scope: &Scope<'_>,
     envelope: &NodeAdminRequest,
     intent: &str,
 ) -> Result<(String, String), Reply> {
@@ -426,7 +427,7 @@ async fn check_controls(tx: &mut PgConnection, envelope: &NodeAdminRequest) -> R
 
 async fn check_map(
     tx: &mut PgConnection,
-    scope: &Scope,
+    scope: &Scope<'_>,
     map: &RescuePlacementMap<'_>,
 ) -> Result<(), Reply> {
     let valid: bool =
@@ -473,7 +474,7 @@ struct Placement {
 
 async fn read_placement(
     tx: &mut PgConnection,
-    scope: &Scope,
+    scope: &Scope<'_>,
     input: &Input<'_>,
 ) -> Result<Placement, Reply> {
     // Lock the canonical root against portfolio changes and World transfer. The relation
@@ -559,7 +560,7 @@ struct Destination {
 
 async fn destination(
     tx: &mut PgConnection,
-    scope: &Scope,
+    scope: &Scope<'_>,
     map: &RescuePlacementMap<'_>,
     input: &Input<'_>,
     dry_run: bool,
@@ -585,7 +586,7 @@ async fn destination(
 }
 
 impl Destination {
-    fn is_safe_on(&self, map: &RescuePlacementMap<'_>, scope: &Scope) -> bool {
+    fn is_safe_on(&self, map: &RescuePlacementMap<'_>, scope: &Scope<'_>) -> bool {
         use crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle;
 
         let cells = map.cells;
@@ -657,7 +658,7 @@ struct Plan {
 }
 
 fn plan(
-    scope: &Scope,
+    scope: &Scope<'_>,
     input: &Input<'_>,
     placement: Placement,
     destination: Destination,
