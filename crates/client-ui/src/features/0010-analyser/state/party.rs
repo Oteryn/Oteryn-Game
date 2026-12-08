@@ -158,7 +158,7 @@ fn apply_result(panel: &mut Panel, reply: &GatedCommandResult, shared: bool) {
     if panel.party_pending_revision != panel.party_revision {
         return;
     }
-    if let Some(message) = super::super::protocol::refusal_feedback(reply.status, &reply.payload) {
+    if let Some(message) = super::protocol::refusal_feedback(reply.status, &reply.payload) {
         panel.party_feedback = Some(message);
         return;
     }
