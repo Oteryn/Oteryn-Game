@@ -48,6 +48,8 @@ impl PlayView {
                         .or_else(|| pushed.activity_scope.as_ref().map(|scope| scope.session))
                     {
                         link.scope_presented(session);
+                    } else if pushed.scope_changed {
+                        link.unbound_scope_presented();
                     }
                     self.enqueue(pushed.sounds);
                 }

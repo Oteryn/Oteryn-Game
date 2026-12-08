@@ -88,25 +88,62 @@ async fn wire_admission(
             oteryn_session::write_frame(&mut peer, &refusal).await?;
         } else {
             oteryn_session::write_frame(&mut peer, &accepted).await?;
-            for frame in wire::encode_single_chunk_snapshot(
-                generation,
-                1,
-                40,
-                &[
-                    DomainSnapshot {
-                        domain_id: 1,
-                        revision: 1,
-                        snapshot_type: 2,
-                        payload: &snapshot,
-                    },
-                    DomainSnapshot {
-                        domain_id: 2,
-                        revision: 0,
-                        snapshot_type: 1,
-                        payload: &[],
-                    },
-                ],
-            )? {
+            let inventory = caps
+                .contains(&4)
+                .then(|| wire::item_view::encode_character_inventory(&Default::default()))
+                .transpose()
+                .map_err(SessionError::ItemView)?;
+            let map = caps
+                .contains(&18)
+                .then(|| {
+                    wire::world_map::encode_world_map_snapshot(
+                        &wire::world_map::WorldMapViewSnapshot {
+                            header: wire::world_map::MapViewHeader {
+                                content_generation: [1; 32],
+                                bundle_digest: [2; 32],
+                                reset_epoch: 1,
+                                origin: position,
+                                first_visible_floor: wire::world_map::first_visible_floor_start(
+                                    position.floor,
+                                ),
+                            },
+                            tiles: Vec::new(),
+                        },
+                    )
+                })
+                .transpose()
+                .map_err(|error| format!("{error:?}"))?;
+            let mut domains = vec![DomainSnapshot {
+                domain_id: 1,
+                revision: 1,
+                snapshot_type: 2,
+                payload: &snapshot,
+            }];
+            if !caps.contains(&18) {
+                domains.push(DomainSnapshot {
+                    domain_id: 2,
+                    revision: 0,
+                    snapshot_type: 1,
+                    payload: &[],
+                });
+            }
+            if let Some(inventory) = &inventory {
+                domains.push(DomainSnapshot {
+                    domain_id: 9,
+                    revision: 1,
+                    snapshot_type: 1,
+                    payload: inventory,
+                });
+            }
+            if let Some(map) = &map {
+                domains.push(DomainSnapshot {
+                    domain_id: 17,
+                    revision: 1,
+                    snapshot_type: 1,
+                    payload: map,
+                });
+            }
+            for frame in wire::encode_single_chunk_snapshot(generation, 1, 40, &domains)? {
                 oteryn_session::write_frame(&mut peer, &frame).await?;
             }
         }

@@ -65,7 +65,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
     outbox: Outbox,
     mut modal: super::feature_0450_server_modal::protocol::Driver,
 ) {
-    session.set_logout_gate(super::mailbox::lock(&outbox.0).logout.clone());
+    session.set_logout_gate(super::mailbox::lock(&outbox.0).logout_gate());
     modal = modal.with_outbox(&outbox);
     outbox.performance_reset();
     let commands = std::sync::Arc::new(std::sync::Mutex::new(commands));
@@ -263,6 +263,24 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 }
             }
             publish(&mut session, &outbox, &mut held);
+        }
+        if let Some(exchange) = outbox.next_exchange() {
+            let result = session
+                .feature_exchange(&exchange.command, exchange.stamp, &exchange.progress)
+                .await;
+            if let Err(error) = outbox.hold_exchange_reply(exchange.id, result) {
+                if publish_scope_transition(&error, &mut session, &outbox, &mut held, &mut modal) {
+                    continue;
+                }
+                outbox.end(public_class(&error));
+                return;
+            }
+            if outbox.publish_exchange_reply(exchange.id) {
+                outbox.logged_out();
+                return;
+            }
+            publish(&mut session, &outbox, &mut held);
+            continue;
         }
         let command = bar_fallback
             .take()

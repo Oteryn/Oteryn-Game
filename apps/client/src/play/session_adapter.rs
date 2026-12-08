@@ -4,7 +4,7 @@ use super::*;
 
 impl<S: SessionStream + Send> Stepper for Session<S> {
     fn set_logout_gate(&mut self, gate: oteryn_session::LogoutGate) {
-        Session::set_logout_gate(self, gate);
+        Session::set_legacy_logout_gate(self, gate);
     }
     fn game_session_id(&self) -> Option<[u8; 16]> {
         Some(*self.join_snapshot().game_session_id.as_bytes())
@@ -375,6 +375,26 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
         command: &oteryn_client_runtime::raw_feature::FeatureCommand,
     ) -> Result<oteryn_session::GatedCommandResult, SessionError> {
         oteryn_client_runtime::raw_feature::send(self, command).await
+    }
+    async fn feature_exchange(
+        &mut self,
+        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+        stamp: Option<
+            crate::play::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp,
+        >,
+        progress: &oteryn_session::ExchangeProgress,
+    ) -> Result<oteryn_session::GatedCommandResult, SessionError> {
+        self.gated_exchange_if(
+            command.capability,
+            command.kind,
+            &command.payload,
+            Some(move || match stamp {
+                Some(stamp) => Some(Some(stamp.acquire()?)),
+                None => Some(None),
+            }),
+            progress,
+        )
+        .await
     }
     async fn proficiency_mutation(
         &mut self,

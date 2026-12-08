@@ -440,19 +440,28 @@ fn accepted(result: &GatedCommandResult) -> bool {
     )
 }
 
+impl Mailbox {
+    pub(in crate::play) fn retire_death_scope(&mut self) {
+        self.death.pending = false;
+        self.death.occurrence_query = self
+            .death
+            .occurrence_query
+            .filter(|(_, query)| matches!(query, OccurrenceQuery::Finished));
+        self.death.refresh = self.death.selected;
+    }
+}
+
 pub(in crate::play) fn receive_command(
     mailbox: &mut Mailbox,
     commands: &mut UnboundedReceiver<PlayCommand>,
 ) -> Result<PlayCommand, TryRecvError> {
     if mailbox.activity_reset_commands {
-        while commands.try_recv().is_ok() {}
-        mailbox.cancel_activity_requests();
-        mailbox.death.pending = false;
-        mailbox.death.occurrence_query = mailbox
-            .death
-            .occurrence_query
-            .filter(|(_, query)| matches!(query, OccurrenceQuery::Finished));
-        mailbox.death.refresh = mailbox.death.selected;
+        while let Ok(command) = commands.try_recv() {
+            if matches!(command, PlayCommand::Logout) && mailbox.logout_pending() {
+                mailbox.activity_reset_commands = false;
+                return Ok(command);
+            }
+        }
         mailbox.activity_reset_commands = false;
     }
     let blocked = mailbox.world_input_blocked();

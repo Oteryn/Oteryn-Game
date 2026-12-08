@@ -38,6 +38,7 @@ impl Outbox {
         self.inventory_end();
         self.container_end();
         let mut mailbox = lock(&self.0);
+        mailbox.terminate_exchanges();
         mailbox.end_custom_hotkeys();
         if let Some(launcher) = &mailbox.connection.coin_shop {
             launcher.end();
@@ -180,7 +181,7 @@ impl PlayLink {
     pub(crate) fn stalled_logout(&self, now: std::time::Instant) -> Option<std::time::Instant> {
         let mailbox = lock(&self.mailbox);
         mailbox
-            .logout
+            .logout_gate()
             .requested_at()
             .filter(|sent| {
                 now.saturating_duration_since(*sent) >= std::time::Duration::from_secs(5)
@@ -200,14 +201,15 @@ impl PlayLink {
 
     #[cfg(bevy_shell)]
     pub(crate) fn force_disconnect(&self, sent: std::time::Instant) -> bool {
-        let mailbox = lock(&self.mailbox);
-        let current = mailbox.logout.requested_at() == Some(sent)
+        let mut mailbox = lock(&self.mailbox);
+        let current = mailbox.logout_gate().requested_at() == Some(sent)
             || mailbox
                 .traffic
                 .as_ref()
                 .and_then(|traffic| traffic.last_read())
                 == Some(sent);
-        if current && let Some(task) = &mailbox.connection.session_task {
+        if current && let Some(task) = mailbox.connection.session_task.clone() {
+            mailbox.terminate_exchanges();
             task.abort();
         }
         current
@@ -280,6 +282,7 @@ impl Drop for PlayLink {
         }
         self.channel_switch_close();
         let mut mailbox = lock(&self.mailbox);
+        mailbox.terminate_exchanges();
         mailbox.end_custom_hotkeys();
         if let Some(launcher) = &mailbox.connection.coin_shop {
             launcher.end();

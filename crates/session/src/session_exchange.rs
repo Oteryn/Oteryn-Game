@@ -10,11 +10,18 @@ use std::{
     task::{Poll, ready},
 };
 
+enum FirstWriteDenied {
+    Submission,
+    Exchange,
+}
+
 async fn write_guarded_frame<S: SessionStream, G>(
     stream: &mut S,
     body: &[u8],
-    acquire: impl Fn() -> Option<G>,
-) -> Result<bool, SessionError> {
+    acquire: impl Fn() -> Result<G, FirstWriteDenied>,
+    sent: impl FnOnce(),
+) -> Result<Result<(), FirstWriteDenied>, SessionError> {
+    let mut sent = Some(sent);
     let prefix = FrameLength::new(
         u32::try_from(body.len()).map_err(|_| FoundationProtocolError::FrameTooLarge)?,
     )?
@@ -23,23 +30,28 @@ async fn write_guarded_frame<S: SessionStream, G>(
     let written = poll_fn(move |cx| {
         // A pending transport accepted no bytes. Recheck on its next poll, without
         // holding the caller's guard across an await or abandoning a partial frame.
-        let Some(_guard) = acquire() else {
-            return Poll::Ready(Ok(None));
+        let _guard = match acquire() {
+            Ok(guard) => guard,
+            Err(denied) => return Poll::Ready(Ok(Err(denied))),
         };
-        let result = ready!(Pin::new(&mut *writer).poll_write(cx, &prefix));
-        Poll::Ready(result.map(Some))
+        let written = ready!(Pin::new(&mut *writer).poll_write(cx, &prefix))?;
+        if written == 0 {
+            return Poll::Ready(Err(io::Error::from(io::ErrorKind::WriteZero)));
+        }
+        if let Some(sent) = sent.take() {
+            sent();
+        }
+        Poll::Ready(Ok(Ok(written)))
     })
     .await?;
-    let Some(written) = written else {
-        return Ok(false);
+    let written = match written {
+        Ok(written) => written,
+        Err(denied) => return Ok(Err(denied)),
     };
-    if written == 0 {
-        return Err(io::Error::from(io::ErrorKind::WriteZero).into());
-    }
     stream.write_all(&prefix[written..]).await?;
     stream.write_all(body).await?;
     stream.flush().await?;
-    Ok(true)
+    Ok(Ok(()))
 }
 
 fn proficiency_submission(command_type: u32) -> Option<Submission> {
@@ -127,6 +139,31 @@ impl<S: SessionStream> Session<S> {
     /// Attach the shell's gate before the worker begins serving commands.
     pub fn set_logout_gate(&mut self, gate: LogoutGate) {
         self.logout_gate = gate;
+        self.legacy_logout_results = false;
+    }
+
+    /// Compatibility for adapters whose reducers still reserve state outside the exchange owner.
+    pub fn set_legacy_logout_gate(&mut self, gate: LogoutGate) {
+        self.logout_gate = gate;
+        self.legacy_logout_results = true;
+    }
+
+    pub(super) fn legacy_result_gate(&self, command_type: u32) -> Result<(), SessionError> {
+        if self.legacy_logout_results && self.logout_gate.permit(command_type).is_none() {
+            return Err(SessionError::LogoutInterrupted { sent: true });
+        }
+        Ok(())
+    }
+
+    async fn claim_for_adapter(&mut self, domain_id: u32) -> Result<SessionEvent, SessionError> {
+        let (event, queued) = self.read_claimed_delta(domain_id).await?;
+        if self.legacy_logout_results && self.logout_gate.is_closed() {
+            if !queued {
+                self.queue_event(event)?;
+            }
+            return Err(SessionError::LogoutInterrupted { sent: true });
+        }
+        Ok(event)
     }
 
     pub fn decode_use_receipt(&self, payload: &[u8]) -> Result<UseReceipt, SessionError> {
@@ -265,7 +302,7 @@ impl<S: SessionStream> Session<S> {
         let world_spatial_delta =
             if result.status == CommandStatus::Accepted && disposition == StepDisposition::Moved {
                 match self
-                    .read_claimed_delta(world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY)
+                    .claim_for_adapter(world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY)
                     .await?
                 {
                     SessionEvent::WorldSpatial(delta) => Some(delta),
@@ -370,7 +407,7 @@ impl<S: SessionStream> Session<S> {
             && disposition == SpellCastDisposition::Cast
         {
             match self
-                .read_claimed_delta(actor_spell::STATE_DOMAIN_ACTOR_VITALS)
+                .claim_for_adapter(actor_spell::STATE_DOMAIN_ACTOR_VITALS)
                 .await?
             {
                 SessionEvent::ActorVitals(delta) => Some(delta),
@@ -399,9 +436,12 @@ impl<S: SessionStream> Session<S> {
         command_type: u32,
         payload: &[u8],
     ) -> Result<ReceivedResult, SessionError> {
-        self.send_and_read_result_if(command_type, payload, None::<fn() -> Option<()>>)
+        let result = self
+            .send_and_read_result_if(command_type, payload, None::<fn() -> Option<()>>, None)
             .await?
-            .ok_or(SessionError::SessionUnusable)
+            .ok_or(SessionError::SessionUnusable)?;
+        self.legacy_result_gate(command_type)?;
+        Ok(result)
     }
 
     pub(super) async fn send_and_read_result_if<G>(
@@ -409,6 +449,7 @@ impl<S: SessionStream> Session<S> {
         command_type: u32,
         payload: &[u8],
         acquire: Option<impl Fn() -> Option<G>>,
+        exchange: Option<&ExchangeProgress>,
     ) -> Result<Option<ReceivedResult>, SessionError> {
         let command_id = self.next_command_id;
         // Consumed before the write: an attempted (possibly half-written) command's id is never
@@ -421,27 +462,47 @@ impl<S: SessionStream> Session<S> {
             command_type,
             payload,
         })?;
-        let gate = self.logout_gate.clone();
-        if !bounded(
+        let gate = &self.logout_gate;
+        if let Err(denied) = bounded(
             self.deadline,
             "ClientCommand write",
-            write_guarded_frame(&mut self.stream, &frame, || {
-                // Keep the existing submission fence outermost. The logout lock only
-                // covers the first write poll, ordering it with the shell's activation.
-                let submission = match &acquire {
-                    Some(acquire) => Some(acquire()?),
-                    None => None,
-                };
-                Some((submission, gate.permit(command_type)?))
-            }),
+            write_guarded_frame(
+                &mut self.stream,
+                &frame,
+                || {
+                    // Device/submission retirement is still the outer fence.
+                    let submission = match &acquire {
+                        Some(acquire) => Some(acquire().ok_or(FirstWriteDenied::Submission)?),
+                        None => None,
+                    };
+                    let permit = gate
+                        .permit(command_type)
+                        .ok_or(FirstWriteDenied::Exchange)?;
+                    if exchange.is_some_and(|progress| !progress.permits_first_write(gate)) {
+                        return Err(FirstWriteDenied::Exchange);
+                    }
+                    Ok((submission, permit))
+                },
+                || {
+                    if let Some(progress) = exchange {
+                        progress.sent(command_id);
+                    }
+                },
+            ),
         )
         .await?
         {
             self.next_command_id = command_id;
-            return if gate.permit(command_type).is_none() {
-                Err(SessionError::LogoutInterrupted { sent: false })
-            } else {
-                Ok(None)
+            return match denied {
+                FirstWriteDenied::Exchange => Err(SessionError::LogoutInterrupted { sent: false }),
+                FirstWriteDenied::Submission
+                    if exchange.is_none()
+                        && self.legacy_logout_results
+                        && gate.permit(command_type).is_none() =>
+                {
+                    Err(SessionError::LogoutInterrupted { sent: false })
+                }
+                FirstWriteDenied::Submission => Ok(None),
             };
         }
 
@@ -493,14 +554,6 @@ impl<S: SessionStream> Session<S> {
                     actual: result.command_id,
                 });
             }
-            // Always consume the correlated frame to keep the stream sequenced.
-            // Authoritative pushes are separate from the retired command's reply.
-            // A committed House transfer still needs its destination snapshot.
-            if command_type != property_services::house_transfer::COMMAND_TYPE_HOUSE_TRANSFER
-                && gate.permit(command_type).is_none()
-            {
-                return Err(SessionError::LogoutInterrupted { sent: true });
-            }
             return Ok(Some(ReceivedResult {
                 command_id,
                 status: result.status,
@@ -515,31 +568,24 @@ impl<S: SessionStream> Session<S> {
     /// the first delta of that domain applied after the command's result, by revision alone.
     /// Deltas of other domains apply and queue on the way. `ServerSequence` and revision checks
     /// run for each frame.
-    pub(super) async fn read_claimed_delta(
+    async fn read_claimed_delta(
         &mut self,
         domain_id: u32,
-    ) -> Result<SessionEvent, SessionError> {
+    ) -> Result<(SessionEvent, bool), SessionError> {
         loop {
             let (server_sequence, payload) = self
                 .read_sequenced("StateDelta", MessageType::StateDelta)
                 .await?;
             let event = self.apply_pushed_delta(server_sequence, &payload).await?;
             if event.domain_id() == domain_id {
-                if self.logout_gate.is_closed() {
-                    self.queue_event(event)?;
-                    return Err(SessionError::LogoutInterrupted { sent: true });
-                }
-                return Ok(event);
+                return Ok((event, false));
             }
             if domain_id == actor_spell::STATE_DOMAIN_ACTOR_VITALS
                 && let SessionEvent::GiftOfLife { vitals, .. } = &event
             {
                 let claimed = vitals.clone();
                 self.queue_event(event)?;
-                if self.logout_gate.is_closed() {
-                    return Err(SessionError::LogoutInterrupted { sent: true });
-                }
-                return Ok(SessionEvent::ActorVitals(claimed));
+                return Ok((SessionEvent::ActorVitals(claimed), true));
             }
             self.queue_event(event)?;
         }
@@ -654,3 +700,7 @@ pub(super) fn terminal_protocol_error(
         connection_trace: error.connection_trace,
     }))
 }
+
+#[cfg(test)]
+#[path = "session_exchange_tests.rs"]
+mod first_write_tests;

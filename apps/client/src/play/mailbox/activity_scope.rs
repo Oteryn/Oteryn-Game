@@ -5,6 +5,7 @@ use super::{Mailbox, Pushed, SessionEvent};
 
 impl Mailbox {
     pub(in crate::play) fn cancel_activity_requests(&mut self) {
+        self.retire_death_scope();
         if let Some(cancel) = self.channel_probe_cancel.take() {
             cancel.cancel();
             self.channel_probe_refreshed = None;
@@ -12,9 +13,6 @@ impl Mailbox {
         if self.logout_pending() {
             self.discard_cyclopedia_requests();
         }
-        self.logout.reopen();
-        #[cfg(bevy_shell)]
-        self.training_logout_batch.clear();
         #[cfg(any(bevy_shell, test))]
         {
             self.multi_training_offered = false;
@@ -307,10 +305,14 @@ impl Mailbox {
                 self.cyclopedia_character.own_statistics,
             )
         });
-        self.cancel_activity_requests();
+        let newly_retired =
+            crate::play::activity_scope::retire_source_requests(self, Some(receipt.session));
+        if self.exchange_destination_waiting(Some(receipt.session)) {
+            self.pushed.scope_session = Some(receipt.session);
+        }
         // Destination ChatLog sequences and notices start over at the handoff.
         self.chat.console.reset_extensions();
-        self.activity_reset_commands = true;
+        self.activity_reset_commands |= newly_retired;
         self.map = None;
         self.action_feedback = Some(Some(match receipt.scope {
             ActivityScope::Instance { .. } => {
@@ -457,11 +459,9 @@ fn handoff_releases_hud_stamina_query_without_deselecting_it()
 
 #[cfg(test)]
 #[test]
-fn logout_can_be_requested_after_handoff_discards_the_queued_command() {
+fn legacy_drain_preserves_logout_requested_after_handoff() {
     let (link, mut commands, outbox) = super::play_channel();
     lock(&outbox.0).activity_reset_commands = true;
-    link.request_logout();
-    assert!(outbox.death_command(&mut commands).is_err());
     link.request_logout();
     assert!(matches!(
         outbox.death_command(&mut commands),

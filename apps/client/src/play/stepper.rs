@@ -279,6 +279,14 @@ super::feature_0014_container_tree::protocol::session_trait! {
     {
         async { Err(SessionError::CapabilityNotSelected { capability: 0 }) }
     }
+    fn feature_exchange(
+        &mut self,
+        _command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+        _stamp: Option<super::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp>,
+        _progress: &oteryn_session::ExchangeProgress,
+    ) -> impl Future<Output = Result<oteryn_session::GatedCommandResult, SessionError>> + Send {
+        async { Err(SessionError::SessionUnusable) }
+    }
     fn proficiency_mutation(
         &mut self,
         command: &oteryn_client_runtime::raw_feature::FeatureCommand,

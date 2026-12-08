@@ -33,7 +33,7 @@ fn discard_source_commands(
     }
 }
 
-fn discard_scope_commands(mailbox: &mut mailbox::Mailbox) {
+pub(super) fn discard_scope_commands(mailbox: &mut mailbox::Mailbox) {
     if let Some(receiver) = mailbox.command_receiver.upgrade() {
         let mut receiver = receiver.lock().unwrap_or_else(PoisonError::into_inner);
         discard_source_commands(mailbox, &mut receiver);
@@ -50,7 +50,7 @@ impl Outbox {
         if mailbox.scope_pending {
             return Err(discard_source_commands(&mut mailbox, &mut receiver));
         }
-        if mailbox.activity_reset_commands {
+        if mailbox.activity_reset_commands && !mailbox.logout_pending() {
             discard_source_commands(&mut mailbox, &mut receiver);
         }
         if mailbox.logout_pending() {
@@ -99,7 +99,7 @@ impl Outbox {
 
     pub(super) fn reset_unbound_scope(&self) {
         let mut mailbox = lock(&self.0);
-        retire_source_requests(&mut mailbox);
+        retire_source_requests(&mut mailbox, None);
         mailbox.reset_server_message_namespace();
         mailbox.activity_reset_commands = true;
     }
@@ -118,7 +118,7 @@ impl Outbox {
             && (mailbox.scope_session.is_some() || scope.is_some());
         if reset {
             let reset_modal = mailbox.scope_session.is_some();
-            reset_scope(&mut mailbox, scope, session);
+            reset_scope(&mut mailbox, binding, scope, session);
             mailbox.scope_reset_modal = reset_modal;
         }
         mailbox.scope_session = binding.or(mailbox.scope_session);
@@ -146,16 +146,22 @@ impl Outbox {
         true
     }
 }
-fn retire_source_requests(mailbox: &mut mailbox::Mailbox) {
-    discard_scope_commands(mailbox);
-    mailbox.cancel_activity_requests();
+pub(super) fn retire_source_requests(
+    mailbox: &mut mailbox::Mailbox,
+    destination: Option<[u8; 16]>,
+) -> bool {
+    if !mailbox.commit_exchange_handoff(destination) {
+        return false;
+    }
     if let Some(launcher) = &mailbox.connection.coin_shop {
         launcher.cancel_active();
     }
+    true
 }
 
 fn reset_scope<T: Stepper>(
     mailbox: &mut mailbox::Mailbox,
+    binding: Option<[u8; 16]>,
     scope: Option<ActivityScopeSnapshot>,
     session: &T,
 ) {
@@ -199,7 +205,7 @@ fn reset_scope<T: Stepper>(
     let look_receipt = mailbox.look_receipt;
     let hud_resource = mailbox.hud_resource.for_destination();
     let own_vocation_id = mailbox.cyclopedia_character.own_vocation_id;
-    retire_source_requests(mailbox);
+    retire_source_requests(mailbox, binding);
     let own_statistics = mailbox.cyclopedia_character.own_statistics;
     mailbox.reset_scope_state();
     mailbox.hud_resource = hud_resource;
@@ -238,8 +244,13 @@ fn reset_scope<T: Stepper>(
 }
 
 impl PlayLink {
+    pub(super) fn unbound_scope_presented(&self) {
+        lock(&self.mailbox).present_exchange_destination(None);
+    }
+
     pub(super) fn scope_presented(&self, session: [u8; 16]) {
         let mut mailbox = lock(&self.mailbox);
+        mailbox.present_exchange_destination(Some(session));
         if mailbox.scope_pending
             && mailbox
                 .scope_session

@@ -13,7 +13,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 mod activity_scope;
 mod diagonal;
 mod events;
-mod logout;
+pub(super) mod logout;
 mod own_identity;
 
 /// What the session task reports to the shell.
@@ -125,8 +125,6 @@ pub(super) struct Mailbox {
     pub(super) containers: oteryn_client_ui::container_tree::ContainerPanel,
     #[cfg(any(bevy_shell, test))]
     pub(super) multi_training_offered: bool,
-    #[cfg(bevy_shell)]
-    training_logout_batch: Vec<crate::character_selection::TrainingSelection>,
     pub(super) world_context: oteryn_client_ui::world_interaction::menu::State,
     pub(super) use_with_pending: bool,
     pub(super) inventory: oteryn_client_ui::inventory::InventoryPanel,
@@ -252,9 +250,7 @@ pub(super) struct Mailbox {
     pub(super) pushed: Pushed,
     /// Combat answers not yet polled; the oldest is dropped past [`MAX_COMBAT_REPORTS`].
     combat: VecDeque<CombatReport>,
-    pub(super) logout: oteryn_session::LogoutGate,
-    #[cfg(bevy_shell)]
-    logout_generation: u64,
+    exchanges: logout::ExchangeRegistry,
     /// The latest refused logout not yet polled.
     logout_refused: Option<Option<LogoutResult>>,
     ended: Option<PlayEvent>,
@@ -323,9 +319,7 @@ impl Mailbox {
         self.server_modal.clear();
         let mut destination = Self {
             connection: std::mem::take(&mut self.connection),
-            logout: self.logout.clone(),
-            #[cfg(bevy_shell)]
-            logout_generation: self.logout_generation,
+            exchanges: std::mem::take(&mut self.exchanges),
             player_typing_shutdown: self.player_typing_shutdown,
             deferred_support: std::mem::take(&mut self.deferred_support),
             server_modal: std::mem::take(&mut self.server_modal),
