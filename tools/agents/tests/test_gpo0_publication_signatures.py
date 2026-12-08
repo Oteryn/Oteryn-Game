@@ -3,7 +3,7 @@
 import hashlib
 import json
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 
 _WIRE = "fixtures/delivery-dispositions/wire.json"
 _CONTRACT = "delivery-dispositions.md"
@@ -220,7 +220,7 @@ class Gpo0PublicationSignatureTests(unittest.TestCase):
                 with self.assertRaisesRegex(AssertionError, "invalid publication signature"):
                     self.check_publication(documents, lock, dispatch, index, agent_id, epoch)
 
-    def check_control_statement(self, documents, lock, name):
+    def check_control_statement(self, documents, lock, name, *, db_now="2026-11-05T12:00:10Z"):
         for path, data in documents.items():
             self.assertIn(_lock_row(path, data), lock.splitlines())
         path, exchange_path, member = _CONTROL_STATEMENTS[name]
@@ -238,11 +238,16 @@ class Gpo0PublicationSignatureTests(unittest.TestCase):
         )
         if name in ("704 ingress continuation", "704 frame recovery"):
             grant = json.loads(documents[_WIRE])["704"]["poll_item"]["history"]["grant"]
-            attested_at = datetime.fromisoformat(statement["attested_at"])
+            now = datetime.fromisoformat(db_now)
             self.assertTrue(
-                datetime.fromisoformat(grant["issued_at"]) <= attested_at
+                datetime.fromisoformat(grant["issued_at"]) <= now
                 < datetime.fromisoformat(grant["expires_at"]),
-                "704 control statement must be within the disclosure grant",
+                "704 disclosure grant must be live at the database clock",
+            )
+            attested_at = datetime.fromisoformat(statement["attested_at"])
+            self.assertLessEqual(
+                abs(attested_at - now), timedelta(seconds=30),
+                "704 control statement violates database clock freshness",
             )
         if name == "706 bare recovery":
             self.assertTrue(
@@ -315,10 +320,20 @@ class Gpo0PublicationSignatureTests(unittest.TestCase):
                 with self.assertRaisesRegex(AssertionError, "invalid control signature"):
                     self.check_control_statement(documents, lock, "701 recovery")
 
+    def test_resigned_704_control_statements_accept_clock_skew_outside_grant(self):
+        for name in ("704 ingress continuation", "704 frame recovery"):
+            for attested_at, db_now in (
+                ("2026-11-05T11:59:59Z", "2026-11-05T12:00:10Z"),
+                ("2026-11-05T12:01:00Z", "2026-11-05T12:00:45Z"),
+            ):
+                with self.subTest(statement=name, attested_at=attested_at):
+                    documents, lock = self.control_statement_mutation(name, attested_at=attested_at)
+                    self.check_control_statement(documents, lock, name, db_now=db_now)
+
     def test_resigned_control_statements_reject_stale_or_misbound_values(self):
         cases = (
-            ("704 ingress continuation", "attested_at", "2026-11-05T11:54:59Z", "disclosure grant"),
-            ("704 frame recovery", "attested_at", "2026-11-05T11:54:59Z", "disclosure grant"),
+            ("704 ingress continuation", "attested_at", "2026-11-05T11:54:59Z", "database clock freshness"),
+            ("704 frame recovery", "attested_at", "2026-11-05T11:54:59Z", "database clock freshness"),
             ("706 bare recovery", "attested_at", "2026-11-05T11:55:00Z", "database clock freshness"),
             ("install confirmation", "admission_generation", 8, "install admission_generation"),
             ("install confirmation", "environment", "test", "install environment"),

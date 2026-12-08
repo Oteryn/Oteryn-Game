@@ -123,23 +123,30 @@ def _enforce_integer_formats(schema):
 
 
 def _rfc3339_instant(stamp):
+    # time 0.3.55 consumes exactly one UTF-8 byte as the separator.
     match = re.fullmatch(
-        r"([0-9]{4}-[0-9]{2}-[0-9]{2})[Tt]([0-9]{2}:[0-9]{2}):([0-5][0-9]|60)"
+        r"([0-9]{4})(-[0-9]{2}-[0-9]{2})[\x00-\x7f]([0-9]{2}:[0-9]{2}):([0-5][0-9]|60)"
         r"(?:\.([0-9]+))?([Zz]|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])",
         stamp,
     )
     if match is None:
         raise ValueError("expected RFC3339 date, time with seconds, and offset")
-    date, minute, second, fraction, offset = match.groups()
+    year, month_day, minute, second, fraction, offset = match.groups()
     leap_second = second == "60"
     second = "59" if leap_second else second
+    # Use an equivalent Gregorian cycle so datetime can handle year 0000
+    # and UTC offsets that cross the ends of Python's supported year range.
+    cycle, year_in_cycle = divmod(int(year) - 2000, 400)
+    date = f"{2000 + year_in_cycle}{month_day}"
     instant = datetime.fromisoformat(f"{date}T{minute}:{second}{offset.upper()}").astimezone(timezone.utc)
+    utc_day = instant.toordinal() + cycle * 146_097
+    utc_second = utc_day * 86_400 + instant.hour * 3600 + instant.minute * 60 + instant.second
     if leap_second:
         # The receiver represents a leap second as the last nanosecond of its UTC month.
         if (instant.hour, instant.minute, instant.day) != (23, 59, monthrange(instant.year, instant.month)[1]):
             raise ValueError("invalid RFC3339 leap second")
-        return instant, 999_999_999
-    return instant, int((fraction or "").ljust(9, "0")[:9])
+        return utc_second, 999_999_999
+    return utc_second, int((fraction or "").ljust(9, "0")[:9])
 
 
 def _require_valid_result(condition, reason):
@@ -316,6 +323,23 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
 
     def test_prepared_bare_post_requires_attested_receipt(self):
         vector = self.vector("prepared_bare_post_requires_attested_receipt")
+        self.check_prepared_bare_post_requires_attested_receipt(vector)
+
+    def test_706_resigned_rejection_with_rfc3339_variants_reaches_comparison(self):
+        for completed_at in (
+            "2026-11-05 12:00:00Z",
+            "2026-11-05t12:00:00.1234567890z",
+            "2026-11-05_12:00:00Z",
+        ):
+            with self.subTest(completed_at=completed_at):
+                vector = deepcopy(self.vector("prepared_bare_post_requires_attested_receipt"))
+                case = vector["posts"]["signed_rejection"]
+                case["body"]["completed_at"] = completed_at
+                _sign_with_original_fixture_key(case["body"])
+                _rebind_result_proof(case)
+                self.check_prepared_bare_post_requires_attested_receipt(vector)
+
+    def check_prepared_bare_post_requires_attested_receipt(self, vector):
         frame = self.check_frame(vector["attested_history"])
         evidence = frame["payload"]["evidence"]
         receipt_bytes = base64.urlsafe_b64decode(frame["payload"]["receipt_base64url"] + "===")
