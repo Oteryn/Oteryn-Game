@@ -246,6 +246,19 @@ impl SnapshotState {
                                 ),
                             )?;
                         }
+                        if domain_id == quick_loot::STATE_DOMAIN_QUICK_LOOT {
+                            if !selected_capabilities
+                                .contains(&quick_loot::CAPABILITY_QUICK_LOOT_FILTER_SNAPSHOT_V1)
+                            {
+                                return Err(SessionError::UnselectedDomain { domain_id });
+                            }
+                            if snapshot_type != quick_loot::SNAPSHOT_TYPE_QUICK_LOOT_FILTERS_V1 {
+                                return Err(SessionError::UnregisteredSnapshotType {
+                                    domain_id,
+                                    snapshot_type,
+                                });
+                            }
+                        }
                         if matches!(
                             domain_id,
                             npc_service::STATE_DOMAIN_NPC_TRADE_WINDOW

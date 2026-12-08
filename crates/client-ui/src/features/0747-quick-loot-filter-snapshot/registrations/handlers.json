@@ -1,0 +1,23 @@
+{
+  "mechanic": "0747-quick-loot-filter-snapshot",
+  "kind": "handlers",
+  "id": "0747-quick-loot-filter-snapshot-push",
+  "status": "supported",
+  "commands": [],
+  "direction": "server_to_client",
+  "capability": 747,
+  "entry_owner": "native",
+  "entry": "play/session_initialize.rs::initialize_admission",
+  "push_messages": [
+    "QuickLootFilterSnapshotV1"
+  ],
+  "reducer": "features/0098-quick-loot/protocol.rs::Outbox::quick_loot_restore_filters",
+  "test": "bevy_shell/game_ui/bestiary/gap_tests.rs::bestiary_saved_loot_filter_offers_remove_on_relog",
+  "not_applicable": {
+    "state": "Uses the existing Quick Loot filter lists and mode.",
+    "protocol": "Uses the snapshot stored at session admission.",
+    "view": "Uses the existing Bestiary and Quick Loot controls.",
+    "input": "Uses the existing filter edit commands.",
+    "settings": "Loaded from the Character preferences."
+  }
+}

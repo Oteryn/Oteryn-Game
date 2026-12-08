@@ -112,25 +112,24 @@ fn scenario_with_loot_snapshot(
                 let overlay = wire::world_object::encode_world_object_overlay_snapshot(&[])
                     .map_err(|e| format!("{e:?}"))?;
                 let mut domains = vec![
-                        wire::DomainSnapshot {
-                            domain_id: wire::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
-                            revision: 1,
-                            snapshot_type: spatial_type,
-                            payload: &spatial,
-                        },
-                        wire::DomainSnapshot {
-                            domain_id: wire::world_object::STATE_DOMAIN_WORLD_OBJECT_OVERLAY,
-                            revision: 1,
-                            snapshot_type:
-                                wire::world_object::SNAPSHOT_TYPE_WORLD_OBJECT_OVERLAY_V1,
-                            payload: &overlay,
-                        },
+                    wire::DomainSnapshot {
+                        domain_id: wire::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+                        revision: 1,
+                        snapshot_type: spatial_type,
+                        payload: &spatial,
+                    },
+                    wire::DomainSnapshot {
+                        domain_id: wire::world_object::STATE_DOMAIN_WORLD_OBJECT_OVERLAY,
+                        revision: 1,
+                        snapshot_type: wire::world_object::SNAPSHOT_TYPE_WORLD_OBJECT_OVERLAY_V1,
+                        payload: &overlay,
+                    },
                 ];
                 if let Some(payload) = loot_snapshot {
                     domains.push(wire::DomainSnapshot {
-                        domain_id: 63,
+                        domain_id: loot::STATE_DOMAIN_QUICK_LOOT,
                         revision: 1,
-                        snapshot_type: 1,
+                        snapshot_type: loot::SNAPSHOT_TYPE_QUICK_LOOT_FILTERS_V1,
                         payload,
                     });
                 }
@@ -472,14 +471,44 @@ fn bestiary_saved_loot_filter_offers_remove_on_relog() -> Result<(), Error> {
     ]);
     // Active mode Accept, skipped ref 42, accepted ref 43.
     let snapshot = &[0x08, 2, 0x12, 1, 42, 0x1a, 1, 43];
-    scenario_with_loot_snapshot(&[4, 6, 67, 98, 609], exchanges, Some(snapshot), |app| {
-        open_bestiary(app)?;
-        ready(app, |app| labels(app).contains("Toad leg"))?;
-        assert!(labels(app).contains("Remove from Skip List"), "the saved drop must be removable before any edit");
-        let mirror = link(app)?.discovery_panel().loot;
-        assert_eq!(mirror.active_filter_mode, Some(loot::QuickLootFilterMode::Accept));
-        assert!(mirror.accepted.contains(&43));
-        click(app, Kind::LootFilter { row: 1, mode: loot::QuickLootFilterMode::Skip, remove: true }).map_err(|error| error.to_string())?;
-        ready(app, |app| labels(app).contains("Add to Skip List"))
-    })
+    assert!(
+        oteryn_session::CLIENT_SUPPORTED_CAPABILITIES
+            .contains(&loot::CAPABILITY_QUICK_LOOT_FILTER_SNAPSHOT_V1)
+    );
+    scenario_with_loot_snapshot(
+        &[
+            4,
+            6,
+            67,
+            98,
+            609,
+            loot::CAPABILITY_QUICK_LOOT_FILTER_SNAPSHOT_V1,
+        ],
+        exchanges,
+        Some(snapshot),
+        |app| {
+            open_bestiary(app)?;
+            ready(app, |app| labels(app).contains("Toad leg"))?;
+            assert!(
+                labels(app).contains("Remove from Skip List"),
+                "the saved drop must be removable before any edit"
+            );
+            let mirror = link(app)?.discovery_panel().loot;
+            assert_eq!(
+                mirror.active_filter_mode,
+                Some(loot::QuickLootFilterMode::Accept)
+            );
+            assert!(mirror.accepted.contains(&43));
+            click(
+                app,
+                Kind::LootFilter {
+                    row: 1,
+                    mode: loot::QuickLootFilterMode::Skip,
+                    remove: true,
+                },
+            )
+            .map_err(|error| error.to_string())?;
+            ready(app, |app| labels(app).contains("Add to Skip List"))
+        },
+    )
 }
