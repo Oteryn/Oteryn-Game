@@ -7606,7 +7606,7 @@
                   "monsters": [
                     {
                       "position": {
-                        "x": 33706,
+                        "x": 33705,
                         "y": 32803,
                         "floor": -5
                       },
@@ -7614,16 +7614,16 @@
                     },
                     {
                       "position": {
-                        "x": 33704,
-                        "y": 32802,
+                        "x": 33707,
+                        "y": 32804,
                         "floor": -5
                       },
                       "creature": "oteryn:creature.emerald_damselfly"
                     },
                     {
                       "position": {
-                        "x": 33705,
-                        "y": 32802,
+                        "x": 33707,
+                        "y": 32805,
                         "floor": -5
                       },
                       "creature": "oteryn:creature.emerald_damselfly"

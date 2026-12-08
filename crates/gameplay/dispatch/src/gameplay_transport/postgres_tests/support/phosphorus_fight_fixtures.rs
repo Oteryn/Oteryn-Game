@@ -163,7 +163,7 @@ async fn hit_phosphorus(
                 target: FIRST.as_bytes(),
                 occurrence: admitted.game_session_id.as_bytes(),
                 binding: b"phosphorus-protection",
-                damage,
+                damage: i64::try_from(damage)?,
             },
         )
         .map_err(debug)?;
@@ -226,7 +226,10 @@ pub(super) async fn exercise_selected(
         let runtime = owner.runtime.lock().await;
         runtime.companion_policy(FIRST).map_err(debug)?.maximum_health * 175 / 100
     };
-    assert_eq!(owner.runtime.lock().await.live_creature_health(boss), Some(expected));
+    assert_eq!(
+        owner.runtime.lock().await.live_creature_health(boss),
+        Some(u64::try_from(expected)?)
+    );
     let augur = subject(owner, "oteryn:creature.moonsilver_augur").await?;
     assert!(owner.runtime.lock().await.live_creature_health(augur).is_some());
     let (before, after) = hit_phosphorus(owner, admitted, boss, 9920).await?;
