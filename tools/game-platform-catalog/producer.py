@@ -34,6 +34,9 @@ KNOWN_CAPABILITIES = frozenset(
     }
 )
 MAX_FILE_BYTES = 256 * 1024 * 1024
+ACHIEVEMENT_MAX_FILE_BYTES = 2 * 1024 * 1024
+ACHIEVEMENT_ID_RE = re.compile(r"^oteryn:achievement/[a-z0-9]+(_[a-z0-9]+)*$")
+ACHIEVEMENT_VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 MAX_CAPABILITIES = 256
 MAX_ENTITIES = 200_000
 MAX_RELATIONS = 1_000_000
@@ -729,30 +732,37 @@ def _reject_duplicate_object_pairs(pairs: list[tuple[str, Any]]) -> dict:
     return result
 
 
-def load_json_file(path: Path) -> Any:
+def load_json_file(path: Path, max_bytes: int | None = None) -> Any:
+    if max_bytes is None:
+        max_bytes = MAX_FILE_BYTES
     try:
         size = path.stat().st_size
     except OSError as exc:
         raise CatalogValidationError(f"cannot stat input file: {path}") from exc
-    if size > MAX_FILE_BYTES:
+    if size > max_bytes:
         raise CatalogValidationError("input exceeds file size limit")
     try:
-        raw = path.read_bytes()
+        with path.open("rb") as handle:
+            raw = handle.read(max_bytes + 1)
+        if len(raw) > max_bytes:
+            raise CatalogValidationError("input exceeds file size limit")
         text = raw.decode("utf-8", errors="strict")
         return json.loads(text, object_pairs_hook=_reject_duplicate_object_pairs)
     except UnicodeDecodeError as exc:
         raise CatalogValidationError("input is not valid UTF-8") from exc
-    except json.JSONDecodeError as exc:
-        raise CatalogValidationError(f"input is not valid JSON: {exc.msg}") from exc
+    except CatalogValidationError:
+        raise
+    except (RecursionError, ValueError) as exc:
+        raise CatalogValidationError(f"input is not valid JSON: {exc}") from exc
 
 
-def _stage_snapshot(path: Path, snapshot: dict) -> str:
+def _stage_snapshot(path: Path, snapshot: dict, max_bytes: int) -> str:
     digest = hashlib.sha256()
     total = 0
     with path.open("wb") as handle:
         for chunk in _iter_canonical_json_bytes(snapshot):
             total += len(chunk)
-            if total + 1 > MAX_FILE_BYTES:
+            if total + 1 > max_bytes:
                 raise CatalogValidationError("snapshot exceeds file size limit")
             handle.write(chunk)
             digest.update(chunk)
@@ -901,6 +911,10 @@ def _publication_storage(output: Path, sidecar: Path) -> Path:
 
 def write_snapshot_files(snapshot: dict, output: Path) -> None:
     verify_snapshot(snapshot)
+    _write_artifact_pair(snapshot, output, MAX_FILE_BYTES)
+
+
+def _write_artifact_pair(snapshot: dict, output: Path, max_bytes: int) -> None:
     output = output.parent.resolve() / output.name
     if output.name.casefold().endswith(".sha256") or any(
         part.casefold() == ".catalogue" or part.casefold().startswith(".catalogue.")
@@ -919,7 +933,7 @@ def write_snapshot_files(snapshot: dict, output: Path) -> None:
             staging = Path(temporary)
             pair = staging / "pair"
             pair.mkdir()
-            artifact_hex = _stage_snapshot(pair / output.name, snapshot)
+            artifact_hex = _stage_snapshot(pair / output.name, snapshot, max_bytes)
             (pair / sidecar.name).write_bytes((artifact_hex + "\n").encode("ascii"))
             with _publication_lock(output.parent):
                 storage = _publication_storage(output, sidecar)
@@ -929,6 +943,70 @@ def write_snapshot_files(snapshot: dict, output: Path) -> None:
                     _activate_pair(pair, storage, output.name, artifact_hex)
     except OSError as exc:
         raise CatalogValidationError(f"cannot write output file: {output}") from exc
+
+
+def verify_achievement_catalogue(catalogue: Any, expected_revision: str | None = None) -> None:
+    fields = {"contract_version", "source_revision", "catalogue_revision", "achievements"}
+    if not isinstance(catalogue, dict) or set(catalogue) != fields:
+        raise CatalogValidationError("invalid achievement catalogue fields")
+    if type(catalogue["contract_version"]) is not int or catalogue["contract_version"] != 1:
+        raise CatalogValidationError("invalid achievement contract version")
+    source = _require_string(catalogue["source_revision"], "source_revision", SHA_RE)
+    if expected_revision is not None and source != expected_revision:
+        raise CatalogValidationError("achievement catalogue source revision mismatch")
+    _require_string(catalogue["catalogue_revision"], "catalogue_revision", DIGEST_RE)
+    rows = catalogue["achievements"]
+    if not isinstance(rows, list) or not 1 <= len(rows) <= 4096:
+        raise CatalogValidationError("achievement catalogue row limit")
+    previous = ""
+    for row in rows:
+        if not isinstance(row, dict) or set(row) != {"achievement_id", "name", "version", "featureable"}:
+            raise CatalogValidationError("invalid achievement catalogue entry fields")
+        key = _require_string(row["achievement_id"], "achievement_id", ACHIEVEMENT_ID_RE)
+        if len(key) > 160 or key <= previous:
+            raise CatalogValidationError("achievement IDs must be bounded, unique and sorted")
+        previous = key
+        _require_string(row["version"], "version", ACHIEVEMENT_VERSION_RE)
+        name = _require_string(row["name"], "name")
+        if len(name.encode("utf-8")) > 128 or any(
+            ord(char) < 32 or 127 <= ord(char) <= 159 for char in name
+        ):
+            raise CatalogValidationError("invalid achievement name")
+        if not isinstance(row["featureable"], bool):
+            raise CatalogValidationError("invalid achievement featureable flag")
+
+
+def require_private_achievement_output(path: Path) -> None:
+    if path.name.casefold() in {"game-platform-catalog.json", "game-platform-catalog.json.sha256"}:
+        raise CatalogValidationError("private achievement catalogue cannot use a public upload filename")
+
+
+def write_achievement_catalogue_files(catalogue: Any, output: Path, expected_revision: str) -> None:
+    require_private_achievement_output(output)
+    verify_achievement_catalogue(catalogue, expected_revision)
+    _write_artifact_pair(catalogue, output, ACHIEVEMENT_MAX_FILE_BYTES)
+
+
+def verify_achievement_catalogue_files(path: Path) -> dict:
+    # Open the snapshot once so a concurrent publication cannot mix parsed and verified bytes.
+    with path.open("rb") as handle:
+        raw = handle.read(ACHIEVEMENT_MAX_FILE_BYTES + 1)
+    if len(raw) > ACHIEVEMENT_MAX_FILE_BYTES:
+        raise CatalogValidationError("achievement catalogue exceeds file size limit")
+    try:
+        catalogue = json.loads(raw.decode("utf-8"), object_pairs_hook=_reject_duplicate_object_pairs)
+    except CatalogValidationError:
+        raise
+    except (RecursionError, ValueError) as exc:
+        raise CatalogValidationError("achievement catalogue is not valid UTF-8 JSON") from exc
+    verify_achievement_catalogue(catalogue)
+    if raw != canonical_json_bytes(catalogue) + b"\n":
+        raise CatalogValidationError("achievement catalogue is not canonical")
+    with path.with_name(path.name + ".sha256").open("rb") as handle:
+        sidecar = handle.read(66)
+    if sidecar != (hashlib.sha256(raw).hexdigest() + "\n").encode("ascii"):
+        raise CatalogValidationError("achievement catalogue sidecar mismatch")
+    return catalogue
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -947,6 +1025,13 @@ def _build_parser() -> argparse.ArgumentParser:
         "verify", help="verify a previously emitted snapshot"
     )
     verify.add_argument("snapshot", type=Path)
+
+    achievement = subparsers.add_parser("produce-achievement-catalogue")
+    achievement.add_argument("source", type=Path)
+    achievement.add_argument("output", type=Path)
+    achievement.add_argument("source_revision")
+    check_achievement = subparsers.add_parser("verify-achievement-catalogue")
+    check_achievement.add_argument("snapshot", type=Path)
     return parser
 
 
@@ -958,11 +1043,20 @@ def main(argv: list[str] | None = None) -> int:
             write_snapshot_files(snapshot, args.output)
             print(snapshot["payload_digest"])
             return 0
+        if args.command == "produce-achievement-catalogue":
+            catalogue = load_json_file(args.source, ACHIEVEMENT_MAX_FILE_BYTES)
+            write_achievement_catalogue_files(catalogue, args.output, args.source_revision)
+            print(catalogue["catalogue_revision"])
+            return 0
+        if args.command == "verify-achievement-catalogue":
+            catalogue = verify_achievement_catalogue_files(args.snapshot)
+            print(catalogue["catalogue_revision"])
+            return 0
         snapshot = load_json_file(args.snapshot)
         verify_snapshot(snapshot)
         print(snapshot["payload_digest"])
         return 0
-    except CatalogValidationError as exc:
+    except (CatalogValidationError, UnicodeError, OSError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
 
