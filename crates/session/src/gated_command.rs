@@ -1,5 +1,6 @@
 //! Optional capability command exchange through the existing command sequencing owner.
 use super::*;
+use oteryn_protocol_oteryn::{depot_search, guild, guild_bank, guild_war, house, house_move_out};
 
 #[path = "features/0011-world-interaction/protocol.rs"]
 pub mod world_context;
@@ -92,6 +93,8 @@ impl<S: SessionStream> Session<S> {
             payload: result.payload,
         };
         self.poison_on_error(appearance_state::validate_result(command_type, &result))?;
+        let validation = self.validate_native_reply(command_type, &result);
+        self.poison_on_error(validation)?;
         if command_type == property_services::house_transfer::COMMAND_TYPE_HOUSE_TRANSFER {
             let handoff = self.house_handoff(payload, &result).await;
             self.poison_on_error(handoff)?;
@@ -135,6 +138,72 @@ impl<S: SessionStream> Session<S> {
         }
         Ok(result)
     }
+    fn validate_native_reply(
+        &self,
+        command_type: u32,
+        result: &GatedCommandResult,
+    ) -> Result<(), SessionError> {
+        let payload = &result.payload;
+        if result.status == CommandStatus::Rejected && payload.is_empty() {
+            return Ok(());
+        }
+        let malformed = || SessionError::from(FoundationProtocolError::MalformedEnvelope);
+        let command_refusal_selected =
+            refusal_detail::command_refusal_detail_selected(self.selected_capabilities());
+        let valid = match command_type {
+            house::COMMAND_TYPE_HOUSE_INTENT | house::COMMAND_TYPE_HOUSE_GUILD_ACL => {
+                let (body, detail) = refusal_detail::split_command_refusal_detail(payload)
+                    .map_err(SessionError::ItemView)?;
+                detail.is_none()
+                    || (command_refusal_selected
+                        && result.status == CommandStatus::Accepted
+                        && body == house::encode_house_result(house::HouseDisposition::Rejected, 0))
+            }
+            house_move_out::COMMAND_TYPE_HOUSE_MOVE_OUT
+            | house_move_out::COMMAND_TYPE_HOUSE_MOVE_OUT_QUERY
+            | house::COMMAND_TYPE_GUILDHALL_LEADERSHIP
+                if result.status == CommandStatus::Rejected =>
+            {
+                command_refusal_selected
+                    && matches!(
+                        refusal_detail::split_command_refusal_detail(payload),
+                        Ok(([], Some(_)))
+                    )
+            }
+            house_move_out::COMMAND_TYPE_HOUSE_MOVE_OUT
+            | house_move_out::COMMAND_TYPE_HOUSE_MOVE_OUT_QUERY => {
+                house_move_out::decode_house_move_out_reply(payload).is_ok()
+            }
+            house::COMMAND_TYPE_GUILDHALL_LEADERSHIP => {
+                guild::decode_guild_intent_result(payload).is_ok()
+            }
+            guild_bank::COMMAND_TYPE_GUILD_BANK_INTENT
+            | guild_bank::COMMAND_TYPE_GUILD_BANK_QUERY => {
+                let reply =
+                    guild_bank::decode_guild_bank_reply(payload).map_err(|_| malformed())?;
+                self.is_selected(guild_bank::CAPABILITY_GUILD_BANK_ENTRY_SOURCE_V1)
+                    || reply.entries.iter().all(|entry| {
+                        matches!(entry.source, guild_bank::GuildBankEntrySource::Actor(_))
+                    })
+            }
+            guild_war::COMMAND_TYPE_GUILD_WAR_INTENT => {
+                let reply = guild_war::decode_guild_war_result(payload).map_err(|_| malformed())?;
+                reply.stakes.is_none()
+                    || self.is_selected(guild_war::CAPABILITY_GUILD_WAR_STAKES_V1)
+            }
+            depot_search::COMMAND_TYPE_DEPOT_SEARCH => {
+                let reply = depot_search::decode_reply(payload).map_err(|_| malformed())?;
+                self.is_selected(depot_search::CAPABILITY_DEPOT_SEARCH_LOCATIONS_V1)
+                    || reply
+                        .results
+                        .iter()
+                        .all(|row| row.locations.is_empty() && !row.locations_truncated)
+            }
+            _ => true,
+        };
+        valid.then_some(()).ok_or_else(malformed)
+    }
+
     fn publish_parameter_spell_result(
         &mut self,
         reply: &GatedCommandResult,

@@ -147,6 +147,8 @@ mod e2e_w24;
 mod item_movement_tests;
 #[path = "features/0004-item-view-move/tests/e2e_i05.rs"]
 mod item_replay_i05_tests;
+#[path = "tests/native_reply_validation.rs"]
+mod native_reply_validation;
 #[path = "tests/negotiated_gated_commands.rs"]
 mod negotiated_gated_commands;
 #[path = "tests/npc_conversation_replay.rs"]
