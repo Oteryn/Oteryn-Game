@@ -82,7 +82,7 @@ fn public_request_failure_blocks_all_auth() -> TestResult {
 }
 
 #[test]
-fn invalid_pair_cannot_start_auth() -> TestResult {
+pub(super) fn invalid_pair_cannot_start_auth() -> TestResult {
     run("missing-channel", vec![vec![Step::Http(PUBLIC, public()?)]])?;
     run(
         "",
@@ -207,7 +207,7 @@ fn empty_owner_roster_can_create_without_ticket() -> TestResult {
 }
 
 #[test]
-fn post_auth_roster_mismatch_blocks_ticket() -> TestResult {
+pub(super) fn post_auth_roster_mismatch_blocks_ticket() -> TestResult {
     let mut steps = prefix()?;
     steps.extend([
         Step::Http(ROSTER, roster("019a5f4a-3000-7000-8000-000000000011")),
@@ -219,7 +219,7 @@ fn post_auth_roster_mismatch_blocks_ticket() -> TestResult {
 }
 
 #[test]
-fn post_auth_channel_removed_blocks_ticket() -> TestResult {
+pub(super) fn post_auth_channel_removed_blocks_ticket() -> TestResult {
     let mut steps = prefix()?;
     steps.extend([
         Step::Http(ROSTER, roster(WORLD)),

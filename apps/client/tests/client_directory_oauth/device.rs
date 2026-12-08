@@ -170,9 +170,9 @@ fn cancel_and_late_replies_cannot_advance_entry() -> TestResult {
 #[test]
 fn neither_ticket_route_can_bypass_any_entry_gate() -> TestResult {
     fail_public(refused(503), "temporarily unavailable")?;
-    invalid_pair_cannot_start_auth()?;
-    post_auth_channel_removed_blocks_ticket()?;
-    post_auth_roster_mismatch_blocks_ticket()?;
+    browser::invalid_pair_cannot_start_auth()?;
+    browser::post_auth_channel_removed_blocks_ticket()?;
+    browser::post_auth_roster_mismatch_blocks_ticket()?;
     with_tls(|| {
         run_device(vec![Step::Http(PUBLIC, refused(503))])?;
         run_with(
