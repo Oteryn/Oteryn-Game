@@ -145,6 +145,12 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
     } = join;
     let generation = admitted.continuity.connection_generation;
     let selected = admitted.continuity.selected_capabilities;
+    // Validate retained ingress before publishing the House snapshot.
+    let mut commands = crate::gameplay_transport::session_ingress::SessionCommandStream::open(
+        authority.session_commands(),
+        &admitted,
+    )
+    .ok_or_else(|| Box::new(ServeEnd::Disconnected.finish(admitted)))?;
     let mut staged = admitted;
     let mut snapshot_started = false;
     let bootstrap = async {
@@ -245,11 +251,6 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             .await
             .map_err(|end| Box::new(end.finish(admitted)))?;
     }
-    let mut commands = crate::gameplay_transport::session_ingress::SessionCommandStream::open(
-        authority.session_commands(),
-        &admitted,
-    )
-    .ok_or_else(|| Box::new(ServeEnd::Disconnected.finish(admitted)))?;
     let mut podium = None::<PodiumWalk>;
     let (frames, mut liveness, mut cadence) = repaired_io.unwrap_or_else(|| {
         let mut cadence = tokio::time::interval_at(

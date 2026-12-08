@@ -587,8 +587,9 @@ async fn next_login(
             _ => None,
         })
         .ok_or("current lease generation")?;
-    let transport =
-        crate::foundation::AuthenticatedTransportRefV1::decode(&[10; 16]).map_err(debug)?;
+    // Logout leaves the previous transport reference reserved.
+    let transport = crate::foundation::AuthenticatedTransportRefV1::decode(session.as_bytes())
+        .map_err(debug)?;
     let mut nonce = [10; 32];
     nonce[..16].copy_from_slice(session.as_bytes());
     source.published_runtime_request(session, transport, nonce)
