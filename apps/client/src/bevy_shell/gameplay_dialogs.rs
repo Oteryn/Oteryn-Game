@@ -366,14 +366,19 @@ impl HostOwner {
                                 return false;
                             };
                             if !menu.tile.is_some_and(|tile| {
-                                play.view.world_context(tile, &play.link).is_some_and(|current| {
-                                    current.target == menu.target && current.binding == menu.binding
-                                })
+                                play.view
+                                    .world_context(tile, &play.link)
+                                    .is_some_and(|current| {
+                                        current.target == menu.target
+                                            && current.binding == menu.binding
+                                    })
                             }) {
                                 return false;
                             }
                             match &menu.target {
-                                Target::Object(target) => return play.link.rotate_house_context(target),
+                                Target::Object(target) => {
+                                    return play.link.rotate_house_context(target);
+                                }
                                 Target::Item(handle) if play.link.item_rotate_available() => {
                                     use oteryn_session::world_context::world_object::UseTarget;
                                     return play.link.item_rotate(&UseTarget::Item(*handle));

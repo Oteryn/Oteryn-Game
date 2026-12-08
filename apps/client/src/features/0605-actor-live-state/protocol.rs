@@ -1,13 +1,12 @@
+use crate::combat_input::PlayCommand;
 use crate::play::{
-    Outbox, Stepper,
+    Outbox, PlayLink, Stepper,
     mailbox::{Mailbox, lock},
 };
-#[cfg(bevy_shell)]
-use crate::{combat_input::PlayCommand, play::PlayLink};
 use oteryn_client_runtime::raw_feature::FeatureCommand;
+use oteryn_client_ui::actor_live_state::{self, state::QueryError};
 #[cfg(bevy_shell)]
-use oteryn_client_ui::{actor_live_state, player_status};
-use oteryn_client_ui::actor_live_state::state::QueryError;
+use oteryn_client_ui::player_status;
 use oteryn_session::{
     CommandStatus, EntityKind, EntityRef, GatedCommandResult, SessionEvent, WorldSpatialEntity,
     live_status::*,
@@ -86,7 +85,9 @@ impl PlayLink {
         }
         state.follow_pending || state.shield_pending
     }
+}
 
+impl PlayLink {
     pub(in crate::play) fn queue_follow_state(&self, mailbox: &mut Mailbox) {
         let state = &mut mailbox.actor_live_state;
         if state.selected && !state.follow_pending {
@@ -104,7 +105,6 @@ impl PlayLink {
 }
 
 impl Outbox {
-    #[cfg(bevy_shell)]
     pub(in crate::play) async fn refresh_shield_after_cast(
         &self,
         session: &mut impl Stepper,
@@ -341,7 +341,7 @@ mod audit_lane02 {
             let mut mailbox = lock(&link.mailbox);
             mailbox.target_move_selected = true;
             mailbox.actor_live_state.selected = true;
-            mailbox.entities_wire.push(actor.clone());
+            mailbox.entities_wire.push(actor);
         }
         let mut view =
             PlayView::new(TileCoord::new(100, 100), 7, &[])?.with_entities(vec![actor])?;

@@ -123,11 +123,14 @@ impl Outbox {
 impl crate::play::PlayLink {
     pub(crate) fn take_potion_utterance(&self) -> Option<(oteryn_session::ActorPosition, String)> {
         let mut mailbox = lock(&self.mailbox);
-        if mailbox.world_context.feedback_at.is_some() || mailbox.world_input_blocked() {
+        if mailbox.world_context.feedback_at.is_some() {
+            return None;
+        }
+        let text = mailbox.world_context.feedback.take()?;
+        if mailbox.world_input_blocked() {
             return None;
         }
         let position = mailbox.wire.own_native()?;
-        let text = mailbox.world_context.feedback.take()?;
         Some((position, text))
     }
 }

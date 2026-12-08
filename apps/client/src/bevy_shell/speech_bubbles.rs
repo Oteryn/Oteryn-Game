@@ -70,7 +70,7 @@ pub(super) fn project(
     }
     state
         .texts
-        .retain_visible(|name| panel.console.communication.allows(name));
+        .retain_visible(|name| name.is_empty() || panel.console.communication.allows(name));
     if let Some((position, text)) = play.link.take_potion_utterance() {
         state.texts.add(
             &Speech {

@@ -109,6 +109,7 @@ fn accepted_house_bid_refreshes_auction_fields() -> Result<(), Box<dyn std::erro
         .init_asset::<Font>()
         .init_asset::<Image>()
         .init_resource::<InputFocus>()
+        .add_message::<bevy::input::keyboard::KeyboardInput>()
         .insert_non_send(owner);
     install(&mut app);
     app.update();
