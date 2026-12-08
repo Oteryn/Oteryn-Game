@@ -4,7 +4,7 @@
 
 use super::*;
 use oteryn_protocol_oteryn::refusal_detail::{
-    RefusalDetail, append_refusal_detail, append_use_refusal_detail,
+    RefusalDetail, append_command_refusal_detail, append_refusal_detail, append_use_refusal_detail,
 };
 
 /// `payload` with the refusal detail the session selected capability 66 for.
@@ -418,6 +418,15 @@ pub(super) fn encode(
         }
         Dispatch::Guild(payload) | Dispatch::Highscores(HighscoresReply::Result(payload)) => {
             (CommandStatus::Accepted, std::mem::take(payload))
+        }
+        Dispatch::Highscores(HighscoresReply::Refused(detail)) => {
+            let mut payload = Vec::new();
+            append_command_refusal_detail(
+                &mut payload,
+                session.selected_capabilities.as_slice(),
+                *detail,
+            );
+            (CommandStatus::Rejected, payload)
         }
         Dispatch::Unregistered
             if command.command_type
