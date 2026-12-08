@@ -120,6 +120,18 @@
           "initial": 0,
           "minimum": 0,
           "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/rakesh-lair",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/rakesh-defeated",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
         }
       ],
       "stages": [
@@ -2462,6 +2474,255 @@
                   "x": 33874,
                   "y": 32661,
                   "floor": -5
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "niral-moonfang",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/authored-shards/niral-moonfang",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "npc": "oteryn:npc.niral",
+              "keywords": [
+                "moon"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 11,
+                  "maximum": 11,
+                  "set": 12
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "requires_premium": true,
+              "reply": [
+                "Rakesh Moonfang lost control of the moonsilver. Enter his lair in the southern part of the temple's moon wing and put an end to his suffering."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/niral.lua:87-97"
+              ],
+              "npc_area": {
+                "minimum": {
+                  "x": 33028,
+                  "y": 32913,
+                  "floor": -9
+                },
+                "maximum": {
+                  "x": 33028,
+                  "y": 32913,
+                  "floor": -9
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "rakesh-lair",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/rakesh-lair",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "step_in",
+              "selector": {
+                "position": {
+                  "x": 33039,
+                  "y": 32964,
+                  "floor": -8
+                },
+                "appearance": null,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33039,
+                    "y": 32964,
+                    "floor": -8
+                  },
+                  "ordinal": 1,
+                  "appearance": 34111
+                }
+              },
+              "teleport": {
+                "x": 33045,
+                "y": 32988,
+                "floor": -8
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 12,
+                  "maximum": 12,
+                  "set": 12,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/rakesh-lair",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": true,
+              "success_message": "You enter Rakesh Moonfang's lair.",
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/werepanther_boss_map_33035_32967_7.otbm",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/summer_update_2026/bosses/rakesh_moonfang.lua:1-27",
+                "content/world/placements/region-z08-x129-y128.b3"
+              ],
+              "failure_message": "Niral must first send you to face Rakesh.",
+              "effects": {
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33045,
+                      "y": 32988,
+                      "floor": -8
+                    }
+                  }
+                },
+                "encounter": {
+                  "minimum_level": 250,
+                  "players": [
+                    {
+                      "from": {
+                        "x": 33039,
+                        "y": 32964,
+                        "floor": -8
+                      },
+                      "to": {
+                        "x": 33045,
+                        "y": 32988,
+                        "floor": -8
+                      }
+                    }
+                  ],
+                  "monsters": [
+                    {
+                      "position": {
+                        "x": 33048,
+                        "y": 32990,
+                        "floor": -8
+                      },
+                      "creature": "oteryn:creature.rakesh_moonfang"
+                    }
+                  ],
+                  "room_min": {
+                    "x": 33042,
+                    "y": 32985,
+                    "floor": -8
+                  },
+                  "room_max": {
+                    "x": 33052,
+                    "y": 32995,
+                    "floor": -8
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "rakesh-moonfang",
+          "completes": false,
+          "trigger": {
+            "kind": "kill",
+            "counter": {
+              "key": "oteryn:quest-transition/native-kills/shards-rakesh-moonfang",
+              "creature": "oteryn:creature.rakesh_moonfang",
+              "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/rakesh-defeated",
+              "gate": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+              "gate_value": 12,
+              "minimum": 0,
+              "maximum": 1,
+              "advance_gate_to": 13,
+              "encounter_source": "oteryn:quest-callback/authored-shards/rakesh-lair",
+              "death_area": {
+                "minimum": [
+                  33042,
+                  32985,
+                  8
+                ],
+                "maximum": [
+                  33052,
+                  32995,
+                  8
+                ]
+              }
+            }
+          }
+        },
+        {
+          "key": "niral-seal",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/authored-shards/niral-seal",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "npc": "oteryn:npc.niral",
+              "keywords": [
+                "moon",
+                "seal"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 13,
+                  "maximum": 13,
+                  "set": 14
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/rakesh-defeated",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "requires_premium": true,
+              "reply": [
+                "Take an empty crystal flask to the volcano. Equip your Moon Mirror to reach the blue lava and bring it to me to bless."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/niral.lua:75-84"
+              ],
+              "npc_area": {
+                "minimum": {
+                  "x": 33028,
+                  "y": 32913,
+                  "floor": -9
+                },
+                "maximum": {
+                  "x": 33028,
+                  "y": 32913,
+                  "floor": -9
                 }
               }
             }

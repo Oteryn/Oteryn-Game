@@ -604,6 +604,15 @@ pub(super) fn valid(callback: &Callback) -> bool {
         return false;
     }
 
+    let personal_portal = matches!(
+        effects.step_in_transition,
+        Some(StepInTransition::Teleport { destination })
+            if callback.personal_room_entry().is_some()
+                && effects.encounter.as_ref().is_some_and(|encounter| {
+                    matches!(encounter.players.as_slice(), [member] if member.to == destination)
+                })
+                && callback.teleport == Some(destination)
+    );
     if let Some(transition) = effects.step_in_transition
         && (callback.trigger != Trigger::StepIn
             || callback.actor_kind != ActorKind::Player
@@ -622,7 +631,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 }
                 StepInTransition::Teleport { destination } => {
                     !(-15..=0).contains(&destination.floor)
-                        || !callback.is_read_only()
+                        || (!callback.is_read_only() && !personal_portal)
                         || !callback.return_on_failure
                 }
             })
@@ -1171,7 +1180,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
                         && effects.party_transfer.is_none()
                         && callback.has_state())))
                 || !callback.passages.is_empty()
-                || (callback.teleport.is_some() && !callback.starts_merchant_wave()))
+                || (callback.teleport.is_some() && !merchant_wave && !personal_portal))
             && !(effects.encounter.is_some() && super::asura_authored::admitted(callback)))
     {
         return false;

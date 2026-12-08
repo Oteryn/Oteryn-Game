@@ -19,7 +19,7 @@ const KNIFE: u32 = 9598;
 const TIDE_VEIL: u32 = 53692;
 const WHISPER_REED: u32 = 53693;
 const CITADEL_KEY: u32 = 54262;
-const CONTACTS: [&str; 7] = [
+const CONTACTS: [&str; 8] = [
     "oteryn:npc.saraki",
     "oteryn:npc.sundara",
     "oteryn:npc.tarisu",
@@ -27,6 +27,7 @@ const CONTACTS: [&str; 7] = [
     "oteryn:npc.udu",
     "oteryn:npc.sharai",
     "oteryn:npc.javala",
+    "oteryn:npc.niral",
 ];
 
 const fn at(x: u16, y: u16, floor: i8) -> Position {
@@ -61,6 +62,9 @@ const VIOLET: Position = at(33877, 32687, -9);
 const SEALED_DOOR: Position = at(33874, 32686, -9);
 const SMALL_APPARATUS: Position = at(33874, 32661, -9);
 const LARGE_APPARATUS: Position = at(33868, 32663, -9);
+const NIRAL: Position = at(33028, 32914, -9);
+const RAKESH_APPROACH: Position = at(33038, 32964, -8);
+const RAKESH_LAIR: Position = at(33045, 32988, -8);
 
 pub(super) fn world(
     native: &crate::content::native_gameplay::NativeGameplayState,
@@ -91,6 +95,9 @@ pub(super) fn world(
             SEALED_DOOR,
             SMALL_APPARATUS,
             LARGE_APPARATUS,
+            NIRAL,
+            RAKESH_APPROACH,
+            RAKESH_LAIR,
         ],
     )
 }
@@ -205,7 +212,7 @@ pub(super) async fn exercise(
             .ok_or("Marapur research capabilities")?;
     let (bytes, _) = super::qc_pinned_world::artifact()?;
     let npcs = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?.npcs;
-    let [saraki, sundara, tarisu, dhira, udu, sharai, javala] =
+    let [saraki, sundara, tarisu, dhira, udu, sharai, javala, niral] =
         install_published(owner, admitted, CONTACTS, &npcs).await?;
     let actor = admitted.runtime_actor.ok_or("Marapur player")?;
     super::qengine_outfit_stories_fixtures::earn_level(owner, admitted, owner.character, 250)
@@ -328,7 +335,8 @@ pub(super) async fn exercise(
     assert!(journal.contains("Emerald Gardens"), "{journal}");
     visit_citadel(owner, admitted, h, sharai).await?;
     open_lower_citadel(owner, admitted, h, javala).await?;
-    investigate_laboratory(owner, admitted, h, sharai).await
+    investigate_laboratory(owner, admitted, h, sharai).await?;
+    defeat_rakesh(owner, admitted, h, niral).await
 }
 
 async fn visit_citadel(
@@ -561,5 +569,78 @@ async fn investigate_laboratory(
         owner, admitted, "Shards of a Broken Moon", "The Citadel Laboratory", true,
     ).await?;
     assert!(journal.contains("Niral in Oskayaat"), "{journal}");
+    Ok(())
+}
+
+async fn defeat_rakesh(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    niral: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
+) -> TestResult {
+    use super::quest_world_callbacks_fixtures::local;
+
+    const RAKESH: &str = "oteryn:creature.rakesh_moonfang";
+    const SPAWN: Position = at(33048, 32990, -8);
+    let actor = admitted.runtime_actor.ok_or("Rakesh player")?;
+    let creature = |runtime: &crate::foundation::ChannelRuntimeV1| {
+        runtime.positioned_melee_census().map(|actors| {
+            actors.into_iter().find_map(|(candidate, position, session)| {
+                (session.is_none() && position.position() == local(SPAWN)
+                    && runtime.live_creature_health(candidate).is_some())
+                    .then_some(candidate)
+            })
+        })
+    };
+
+    travel(owner, admitted, RAKESH_APPROACH).await?;
+    let command = admitted.continuity.next_command_id;
+    step(owner, admitted, command, StepDirection::East).await?;
+    {
+        let runtime = owner.runtime.lock().await;
+        assert_eq!(runtime.read_actor_position(actor).map_err(debug)?.position(), local(RAKESH_APPROACH));
+        assert_eq!(creature(&runtime).map_err(debug)?, None);
+    }
+    assert_eq!(stage(h).await?, 11);
+    travel(owner, admitted, NIRAL).await?;
+    talk(owner, admitted, niral, 3530, "hi").await?;
+    talk(owner, admitted, niral, 3531, "moon").await?;
+    assert_eq!(stage(h).await?, 12);
+    travel(owner, admitted, RAKESH_APPROACH).await?;
+    let command = admitted.continuity.next_command_id;
+    step(owner, admitted, command, StepDirection::East).await?;
+    let target = {
+        let runtime = owner.runtime.lock().await;
+        assert_eq!(runtime.read_actor_position(actor).map_err(debug)?.position(), local(RAKESH_LAIR));
+        let target = creature(&runtime).map_err(debug)?.ok_or("live Rakesh Moonfang")?;
+        assert_eq!(runtime.live_creature_health(target), Some(25_500));
+        target
+    };
+    super::questpc7_native_deaths_fixtures::lethal_creature(
+        owner, admitted, target, 3532, RAKESH,
+    ).await?;
+    assert_eq!(stage(h).await?, 13);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM game_character_quest_receipts WHERE transition_key=$1",
+        ).bind("oteryn:quest-transition/native-kills/shards-rakesh-moonfang")
+            .fetch_one(&h.pool).await?,
+        1,
+    );
+    travel(owner, admitted, at(33043, 32985, -8)).await?;
+    let command = admitted.continuity.next_command_id;
+    step(owner, admitted, command, StepDirection::South).await?;
+    assert_eq!(
+        owner.runtime.lock().await.read_actor_position(actor).map_err(debug)?.position(),
+        local(at(33040, 32962, -8)),
+    );
+    travel(owner, admitted, NIRAL).await?;
+    talk(owner, admitted, niral, 3533, "hi").await?;
+    talk(owner, admitted, niral, 3534, "moon").await?;
+    assert_eq!(stage(h).await?, 14);
+    let journal = native_journal_description_and_resume(
+        owner, admitted, "Shards of a Broken Moon", "Defeat Rakesh Moonfang", true,
+    ).await?;
+    assert!(journal.contains("blue lava"), "{journal}");
     Ok(())
 }

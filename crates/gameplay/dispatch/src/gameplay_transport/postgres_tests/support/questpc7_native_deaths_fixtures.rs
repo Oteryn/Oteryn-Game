@@ -161,7 +161,11 @@ pub(super) async fn lethal_creature(
         let lease = runtime
             .bound_attacker_lease(actor, admitted.game_session_id)
             .map_err(debug)?;
-        let health = runtime.companion_snapshot(target).map_err(debug)?.health;
+        let health = i64::try_from(
+            runtime
+                .live_creature_health(target)
+                .ok_or_else(|| format!("no live creature for {creature}"))?,
+        )?;
         runtime
             .borrow_exact_actor_commit_at(now)
             .commit_swing_damage_for_bound_attacker(

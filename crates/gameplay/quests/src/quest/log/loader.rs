@@ -892,6 +892,23 @@ fn marapur_research_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest
                     .collect(),
                 ),
             },
+            QuestLogMission {
+                name: "Defeat Rakesh Moonfang".into(),
+                track: track.key.clone(),
+                start_value: 11,
+                end_value: 14,
+                journal: QuestJournal::PerStage(
+                    [
+                        (11, "Speak to Niral in Oskayaat about the moonsilver."),
+                        (12, "Enter the portal in the southern wing of the temple and defeat Rakesh Moonfang."),
+                        (13, "Report Rakesh's defeat to Niral."),
+                        (14, "Niral showed you how to seal the moonsilver. Bring a crystal flask of blue lava from the volcano for Niral to bless."),
+                    ]
+                    .into_iter()
+                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                    .collect(),
+                ),
+            },
         ],
     })
 }
