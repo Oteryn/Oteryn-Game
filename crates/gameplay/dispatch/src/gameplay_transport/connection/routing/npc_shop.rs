@@ -8,7 +8,7 @@ use super::super::{
 use super::Dispatch;
 use crate::foundation::CommandStatus;
 use oteryn_protocol_oteryn::ClientCommandView;
-use oteryn_protocol_oteryn::npc_shop::{decode_npc_shop_intent_for, encode_npc_shop_result};
+use oteryn_protocol_oteryn::npc_shop::{self as wire, decode_npc_shop_intent_for, encode_npc_shop_result};
 use transport::npc_shop::NpcShopStep;
 
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
@@ -18,6 +18,18 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     command: ClientCommandView<'_>,
     item_view: &mut Option<SessionItemView>,
 ) -> Option<Dispatch> {
+    if command.payload.first() == Some(&wire::SHOP_RECEIPT_QUERY_TAG)
+        && admitted.continuity.selected_capabilities.contains(wire::CAPABILITY_NPC_SHOP_RECEIPT_V1)
+    {
+        let reply = match wire::decode_receipt_query(command.payload) {
+            Some(key) => authority.npc_shop_receipt(*admitted, key).await,
+            None => None,
+        };
+        return Some(match reply {
+            Some(reply) => Dispatch::Reply(CommandStatus::Accepted, reply.encode()),
+            None => Dispatch::Reply(CommandStatus::Rejected, Vec::new()),
+        });
+    }
     if let Some(ledger) = authority.session_commands() {
         let reference = crate::foundation::CommandRef::new(
             admitted.game_session_id,

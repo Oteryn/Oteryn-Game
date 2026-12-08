@@ -304,6 +304,10 @@ fn command_refusal_detail_fits_the_fully_composed_bundle_selection() -> Result<(
             selected.contains(CAPABILITY_COMMAND_REFUSAL_DETAIL_V1),
             "fully composed bundle omitted capability 744"
         );
+        assert!(
+            selected.contains(oteryn_protocol_oteryn::npc_shop::CAPABILITY_NPC_SHOP_RECEIPT_V1)
+        );
+        assert!(selected.contains(oteryn_protocol_oteryn::server_modal::CAPABILITY_BED_RECEIPT_V1));
         eprintln!(
             "fully composed bundle selected {} of {SELECTED_CAPACITY} capabilities",
             selected.as_slice().len()

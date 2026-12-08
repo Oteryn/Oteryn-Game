@@ -279,8 +279,56 @@ pub(super) fn quote_window(
     Some(enriched)
 }
 
+pub(super) fn offer_receipt(
+    offered: Vec<super::capabilities::OfferedCapability>,
+) -> Vec<super::capabilities::OfferedCapability> {
+    use oteryn_protocol_oteryn::npc_shop::{CAPABILITY_NPC_SHOP_RECEIPT_V1, CAPABILITY_NPC_SHOP_V1};
+
+    super::capabilities::retain_receipt_offer(
+        offered, CAPABILITY_NPC_SHOP_RECEIPT_V1, CAPABILITY_NPC_SHOP_V1,
+    )
+}
+
+pub(super) async fn read_receipt(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: super::AdmittedSession,
+    key: oteryn_protocol_oteryn::command_receipt::ReceiptKey,
+) -> Option<oteryn_protocol_oteryn::npc_shop::ReceiptReply> {
+    use super::weapon_proficiency_receipt::{house_origin, receipt_controller_current};
+    use crate::foundation::{CommandId, CommandRef, GameSessionId};
+    use oteryn_protocol_oteryn::npc_shop::ReceiptReply;
+
+    let fence = admitted.item_fence?;
+    let transport = admitted.controller?.transport;
+    if !receipt_controller_current(owner, admitted).await {
+        return None;
+    }
+    let original = CommandRef::new(
+        GameSessionId::decode(key.original_session.as_bytes()).ok()?,
+        CommandId::new(key.original_command_id.get()).ok()?,
+    );
+    let result = owner.root.read_npc_sell_all_receipt(
+        owner.character, owner.holder, fence, house_origin(admitted, &fence), transport, original,
+    ).await.ok()?;
+    if !receipt_controller_current(owner, admitted).await {
+        return None;
+    }
+    Some(match result {
+        Some((units, gold)) => ReceiptReply::Sold { units, gold },
+        None => ReceiptReply::NotFound,
+    })
+}
+
 macro_rules! authority_methods {
     () => {
+        fn npc_shop_receipt(
+            &self,
+            _admitted: $crate::gameplay_transport::AdmittedSession,
+            _key: oteryn_protocol_oteryn::command_receipt::ReceiptKey,
+        ) -> impl std::future::Future<Output = Option<oteryn_protocol_oteryn::npc_shop::ReceiptReply>> {
+            async { None }
+        }
+
         fn npc_quote_window(
             &self,
             session: crate::foundation::GameSessionId,
@@ -314,6 +362,14 @@ macro_rules! authority_methods {
 pub(super) use authority_methods;
 macro_rules! composed_methods {
     () => {
+        async fn npc_shop_receipt(
+            &self,
+            admitted: $crate::gameplay_transport::AdmittedSession,
+            key: oteryn_protocol_oteryn::command_receipt::ReceiptKey,
+        ) -> Option<oteryn_protocol_oteryn::npc_shop::ReceiptReply> {
+            $crate::gameplay_transport::npc_shop::read_receipt(self, admitted, key).await
+        }
+
         fn npc_quote_window(
             &self,
             session: crate::foundation::GameSessionId,
