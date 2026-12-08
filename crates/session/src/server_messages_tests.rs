@@ -266,7 +266,7 @@ fn raid_subscribe_and_ack_require_the_server_message_stream() -> Result<(), BoxE
         CAPABILITY_RAID_SCHEDULE_V1, COMMAND_TYPE_RAID_NOTICE_ACK, COMMAND_TYPE_RAID_SUBSCRIBE,
     };
     use oteryn_protocol_oteryn::zones_nologout::CAPABILITY_ZONES_NOLOGOUT_V1;
-    const SUPPORTED: &[u32] = &[CAPABILITY_RAID_SCHEDULE_V1, CAPABILITY_ZONES_NOLOGOUT_V1];
+    const SUPPORTED: &[u32] = &[CAPABILITY_ZONES_NOLOGOUT_V1, CAPABILITY_RAID_SCHEDULE_V1];
     const SELECTED: &[u32] = &[CAPABILITY_RAID_SCHEDULE_V1];
     block_on(async {
         let (client, mut server) = tokio::io::duplex(64 * 1024);

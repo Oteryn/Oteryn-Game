@@ -323,8 +323,8 @@ async fn refused_sort(
 
 #[test]
 fn gated_refusal_detail_must_match_the_negotiated_carrier() -> Result<(), BoxError> {
-    const LEGACY: &[u32] = &[4, 6, 12, 14, 146, 66];
-    const NATIVE: &[u32] = &[4, 6, 12, 14, 146, 66, 744];
+    const LEGACY: &[u32] = &[4, 6, 12, 14, 66, 146];
+    const NATIVE: &[u32] = &[4, 6, 12, 14, 66, 146, 744];
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(|| {
