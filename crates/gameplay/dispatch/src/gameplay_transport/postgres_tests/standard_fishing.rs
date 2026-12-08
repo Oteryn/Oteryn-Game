@@ -20,7 +20,7 @@ fn m09_fishing_checkout_busy_queues_and_credits_once() -> TestResult {
 }
 
 #[test]
-fn fishing_use_route_distinguishes_miss_from_missing_bait() -> TestResult {
+fn fishing_use_route_missing_bait_never_trains() -> TestResult {
     run_fishing_case(false, true)
 }
 
@@ -34,7 +34,7 @@ fn run_fishing_case(contend: bool, missing_bait: bool) -> TestResult {
     }
     let started = std::time::Instant::now();
     std::thread::Builder::new()
-        .stack_size(256 << 20)
+        .stack_size(if missing_bait { 64 << 20 } else { 256 << 20 })
         .spawn(move || scenario(contend, missing_bait).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "fishing e2e panic")??;
@@ -214,30 +214,22 @@ fn scenario(contend: bool, missing_bait: bool) -> TestResult {
             admitted.continuity.selected_capabilities = SelectedCapabilities::select(
                 owner.offered_capabilities(), &[4, 6, 11, 15, 18, 66, 744],
             ).ok_or("fishing refusal selection")?;
-            let mut miss = false;
-            let mut missing = false;
-            for _ in 0..128 {
+            for _ in 0..4 {
                 let command_id = admitted.continuity.next_command_id;
                 let (status, reply, actual) = FISHING_CREDIT_ATTEMPTS.scope(std::cell::Cell::new(0), async {
                     let reply = fishing_wire_reply(&owner, &mut admitted, &intent, rod).await?;
-                    assert_eq!(FISHING_CREDIT_ATTEMPTS.with(std::cell::Cell::get), 1);
+                    assert_eq!(FISHING_CREDIT_ATTEMPTS.with(std::cell::Cell::get), 0);
                     Ok::<_, Box<dyn std::error::Error>>(reply)
                 }).await?;
                 assert_eq!(status, CommandStatus::Accepted);
                 let (body, detail) = split_command_refusal_detail(&reply).map_err(debug)?;
                 assert_eq!(body, expected);
-                match detail {
-                    Some(RefusalDetail::FishingNoCatch) => miss = true,
-                    Some(RefusalDetail::FishingMissingBait) => missing = true,
-                    _ => return Err(format!("missing fishing refusal detail: {detail:?}").into()),
-                }
+                assert_eq!(detail, Some(RefusalDetail::FishingMissingBait));
                 let (_, replay) = super::daily_reward_fixtures::serve_from(&owner, &mut admitted, command_id, &[(2, &actual)]).await?;
                 let replay = super::daily_reward_fixtures::results(&replay)?;
                 assert_eq!(replay[0].1, CommandStatus::DuplicateReplay);
                 assert_eq!(replay[0].2, reply);
-                if miss && missing { break; }
             }
-            assert!(miss && missing);
             let (_, wrong_rod, _) = fishing_wire_reply(
                 &owner, &mut admitted, &intent, reference(bag).ok_or("bag definition")?,
             ).await?;
@@ -473,6 +465,11 @@ fn m09_gathering_wire_mechanical_sewer_water_reaches_complete_classifier() -> Te
     run_gathering(9306, 4597, Some(4609), Some(9307), true)
 }
 #[test]
+fn fishing_use_route_missing_mechanical_nail_never_trains() -> TestResult {
+    run_gathering_at(9306, 4597, Some(4597), None, false, true, SculptureSetup::MissingBait)
+}
+
+#[test]
 fn m09_gathering_wire_mechanical_water_outside_sewers_returns_nothing_to_use() -> TestResult {
     run_gathering_at(9306, 4597, Some(4597), None, false, false, SculptureSetup::Base)
 }
@@ -526,6 +523,7 @@ fn review_all_marble_tiers_keep_the_sculptor_inscription() -> TestResult {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SculptureSetup {
     Base,
+    MissingBait,
     Carried,
     NestedMaterial,
     FullBackpackNestedMaterial,
@@ -647,7 +645,11 @@ fn run_gathering_at(
     }
     let started = std::time::Instant::now();
     std::thread::Builder::new()
-        .stack_size(256 << 20)
+        .stack_size(if matches!(setup, SculptureSetup::MissingBait) {
+            64 << 20
+        } else {
+            256 << 20
+        })
         .spawn(move || {
             gathering_scenario(
                 tool, target, after, yield_item, committed, in_sewers, setup,
@@ -869,6 +871,10 @@ fn gathering_scenario(
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
         let supplies = if item_target { (water, 1) } else { (bait_key, 3) };
         let mut entries = vec![(rod, 1), supplies];
+        if setup == SculptureSetup::MissingBait {
+            assert!(sewer);
+            entries = vec![(rod, 1), (oteryn_gameplay_items::fishing::WORM, 3)];
+        }
         match setup {
             SculptureSetup::FullBackpackNestedMaterial | SculptureSetup::FullBackpackNestedDropped | SculptureSetup::FullBackpackNestedTerrain => {
                 entries.push((bag, 1));
@@ -1049,6 +1055,26 @@ fn gathering_scenario(
             }),
             use_with_position: None,
         };
+        if setup == SculptureSetup::MissingBait {
+            use crate::foundation::CommandStatus;
+            use crate::gameplay_transport::item_craft::FISHING_CREDIT_ATTEMPTS;
+            use oteryn_protocol_oteryn::refusal_detail::{RefusalDetail, split_command_refusal_detail};
+            admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+                owner.offered_capabilities(), &[4, 6, 11, 15, 18, 66, 744],
+            ).ok_or("fishing refusal selection")?;
+            let (status, bytes, _) = FISHING_CREDIT_ATTEMPTS.scope(std::cell::Cell::new(0), async {
+                let reply = fishing_wire_reply(&owner, &mut admitted, &intent, reference(rod).ok_or("rod")?).await?;
+                assert_eq!(FISHING_CREDIT_ATTEMPTS.with(std::cell::Cell::get), 0);
+                Ok::<_, Box<dyn std::error::Error>>(reply)
+            }).await?;
+            assert_eq!(status, CommandStatus::Accepted);
+            assert_eq!(split_command_refusal_detail(&bytes).map_err(debug)?.1, Some(RefusalDetail::FishingMissingBait));
+            assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_craft_records").fetch_one(&harness.pool).await?, 0);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         // A pickup may already be prepared when the tool changes/removes the map item.
         let mut stale_pickup = if target_id == 7441 && !item_target {
             let definition = crate::gameplay_transport::item_look::typed_definition(

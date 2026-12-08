@@ -203,7 +203,7 @@ impl Plan {
     }
 
     pub(in crate::gameplay_transport) fn finish(
-        self,
+        &mut self,
         projected: &PartyResult,
         index: &ItemDefinitionIndex,
     ) -> Option<Vec<u8>> {
@@ -219,7 +219,7 @@ impl Plan {
         let members = projected
             .members
             .iter()
-            .zip(self.measurements)
+            .zip(std::mem::take(&mut self.measurements))
             .map(|(member, measurement)| match measurement {
                 Some((totals, observed_index)) => totals.member(
                     member.handle,

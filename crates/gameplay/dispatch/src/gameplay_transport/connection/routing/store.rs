@@ -27,6 +27,13 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             command.payload.to_vec(),
         )
         .await;
+    let write = crate::gameplay_transport::current_write();
+    if command.command_type == wire::COMMAND_TYPE_STORE_INBOX_CLAIM
+        && status == CommandStatus::Rejected
+        && write.has_issued_write()
+    {
+        return Dispatch::Interrupted(write);
+    }
     Dispatch::Reply(status, payload)
 }
 

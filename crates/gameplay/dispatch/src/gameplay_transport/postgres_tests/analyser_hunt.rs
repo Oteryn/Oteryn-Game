@@ -26,6 +26,20 @@ fn analyser_npc_mean_buy_price_through_route() -> super::TestResult {
 
 #[test]
 fn analyser_party_write_distinguishes_leadership_and_invalid_valuation() -> super::TestResult {
+    analyser_party_write(None)
+}
+
+#[test]
+fn analyser_party_mutations_rollback_when_reply_projection_fails() -> super::TestResult {
+    analyser_party_write(Some(false))
+}
+
+#[test]
+fn analyser_party_mutations_reconcile_lost_commit_ack() -> super::TestResult {
+    analyser_party_write(Some(true))
+}
+
+fn analyser_party_write(lose_ack: Option<bool>) -> super::TestResult {
     use super::admitted_wire_fixtures::drive;
     use super::cyclopedia_fixtures::support::exchange;
     use super::kill_reward_e2e_fixtures::scenario_thread::run_async;
@@ -49,7 +63,7 @@ fn analyser_party_write_distinguishes_leadership_and_invalid_valuation() -> supe
     let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    run_async(|admin| async move {
+    run_async(move |admin| async move {
         let h =
             Harness::create_with_admission_seed(admin, "analyser_refusals", true, false).await?;
         prepare_current_session(&h).await?;
@@ -169,9 +183,28 @@ fn analyser_party_write_distinguishes_leadership_and_invalid_valuation() -> supe
             "SELECT hunt_interval, NOT hunt_uses_leader_prices AND hunt_leader_prices = '[]'::jsonb FROM game_parties",
         ).fetch_one(&h.pool).await?;
         assert_eq!((interval, market), (0, true));
-        for request in [HuntRequest::Reset, valuation(known)] {
+        for request in [
+            HuntRequest::Reset,
+            valuation(known),
+            HuntRequest::Valuation(ValuationSource::Market, vec![]),
+        ] {
+            use crate::gameplay_transport::party_command::{
+                FULL_PARTY_HUNT_HANDLES, LOSE_PARTY_HUNT_COMMIT_ACK,
+            };
             let (kind, payload) = request.encode()?;
-            drive(&owner, &mut admitted, async |peer| {
+            if lose_ack == Some(false) {
+                let command = admitted.continuity.next_command_id;
+                let reply = FULL_PARTY_HUNT_HANDLES.scope(
+                    (), exchange(&owner, &mut admitted, command, kind, &payload)
+                ).await?;
+                assert_eq!(reply.0, CommandStatus::Rejected);
+                let (interval, market): (i64, bool) = sqlx::query_as(
+                    "SELECT hunt_interval, NOT hunt_uses_leader_prices AND hunt_leader_prices = '[]'::jsonb FROM game_parties",
+                ).fetch_one(&h.pool).await?;
+                assert_eq!((interval, market), (0, true));
+                continue;
+            }
+            let send = drive(&owner, &mut admitted, async |peer| {
                 let id = peer.next;
                 let bytes = peer.send(id, kind, &payload).await?;
                 assert_eq!(peer.send(id, kind, &payload).await?, bytes);
@@ -179,15 +212,24 @@ fn analyser_party_write_distinguishes_leadership_and_invalid_valuation() -> supe
                 assert_eq!(reply.number, 1);
                 assert_eq!(
                     reply.source,
-                    if matches!(request, HuntRequest::Reset) {
-                        ValuationSource::Market
-                    } else {
+                    if matches!(request, HuntRequest::Valuation(ValuationSource::Leader, _)) {
                         ValuationSource::Leader
+                    } else {
+                        ValuationSource::Market
                     }
                 );
                 Ok(())
-            })
-            .await?;
+            });
+            if lose_ack == Some(true) {
+                LOSE_PARTY_HUNT_COMMIT_ACK
+                    .scope(std::cell::Cell::new(true), send)
+                    .await?;
+            } else {
+                send.await?;
+            }
+            let interval: i64 = sqlx::query_scalar("SELECT hunt_interval FROM game_parties")
+                .fetch_one(&h.pool).await?;
+            assert_eq!(interval, 1);
         }
         assert_eq!(details, expected, "party write refusal details");
         drop(owner);

@@ -1,7 +1,7 @@
 //! IDLEKICK: controlled server time through the production connection/router.
 use super::*;
 use crate::gameplay_transport::capabilities::{
-    PRODUCTION_OFFERED_CAPABILITIES, SelectedCapabilities,
+    BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
 };
 use oteryn_protocol_oteryn::tutorial_notices::{TutorialNotice, decode_tutorial_notice};
 use std::time::Duration;
@@ -65,6 +65,31 @@ impl FreshAdmissionAuthority for IdleAuthority {
         self.steps.set(self.steps.get() + 1);
         StepOutcome::rejected()
     }
+    async fn observe_combat_state(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+    ) -> Option<ActorCombatState> {
+        Some(ActorCombatState {
+            target: None,
+            modes: FightModes::DEFAULT,
+            in_fight: false,
+        })
+    }
+
+    async fn prey_command_detailed(
+        &self,
+        _: AdmittedSession,
+        _: u64,
+        bytes: &[u8],
+    ) -> crate::gameplay_transport::prey::PreyWireResult {
+        use oteryn_protocol_oteryn::{prey, refusal_detail::RefusalDetail};
+        assert_eq!(
+            prey::decode_request(bytes),
+            Ok(prey::Request::ListReroll { slot: 3 })
+        );
+        Err(RefusalDetail::SlotLocked)
+    }
     async fn logout(&self, _: AdmittedSession) -> LogoutReply {
         self.logouts.set(self.logouts.get() + 1);
         if self.unknown.get() {
@@ -86,6 +111,7 @@ struct Client {
     probes: u64,
     warnings: usize,
     sequence: u64,
+    result: Option<(CommandStatus, Vec<u8>)>,
 }
 
 impl Client {
@@ -108,6 +134,10 @@ impl Client {
             self.sequence = envelope.server_sequence();
             assert_eq!(delta.new_revision, self.warnings as u64);
         }
+        if envelope.message_type() == MessageType::CommandResult {
+            let result = oteryn_protocol_oteryn::decode_command_result(envelope.payload())?;
+            self.result = Some((result.status, result.payload.to_vec()));
+        }
         Ok(envelope.message_type())
     }
 
@@ -127,7 +157,7 @@ async fn scenario(
 ) -> Result<ConnectionEnd, Box<dyn Error>> {
     scenario_from(
         SessionContinuity::FRESH,
-        notices,
+        if notices { &[31] } else { &[] },
         Instant::now(),
         true,
         body,
@@ -137,7 +167,7 @@ async fn scenario(
 
 async fn scenario_from(
     continuity: SessionContinuity,
-    notices: bool,
+    caps: &[u32],
     origin: Instant,
     exemptions_available: bool,
     body: impl AsyncFnOnce(&mut Client, &IdleAuthority, Instant) -> Result<(), Box<dyn Error>>,
@@ -148,8 +178,8 @@ async fn scenario_from(
     let mut admitted = positioned()?;
     admitted.continuity = continuity;
     admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-        PRODUCTION_OFFERED_CAPABILITIES,
-        if notices { &[31] } else { &[] },
+        &crate::gameplay_transport::prey::offered(BUNDLE_WORLD_OFFERED_CAPABILITIES, true),
+        caps,
     )
     .ok_or("capabilities")?;
     let (mut server, stream) = tokio::io::duplex(1 << 16);
@@ -178,6 +208,7 @@ async fn scenario_from(
             probes: 0,
             warnings: 0,
             sequence: 0,
+            result: None,
         };
         client.until(MessageType::SnapshotCommit).await?;
         body(&mut client, &authority, base).await
@@ -217,7 +248,7 @@ fn idle_kick_unavailable_exemptions_defer_setup_and_tick_without_resetting_deadl
     run(async {
         let end = scenario_from(
             SessionContinuity::FRESH,
-            true,
+            &[31],
             Instant::now(),
             false,
             async |client, owner, base| {
@@ -411,7 +442,7 @@ fn idle_kick_reconnect_preserves_deadline_and_does_not_repeat_warning() -> Resul
         continuity.connection_generation += 1;
         let end = scenario_from(
             continuity,
-            true,
+            &[31],
             origin.get(),
             true,
             async |client, owner, base| {
@@ -556,4 +587,89 @@ fn idle_kick_queries_unknown_and_malformed_input_do_not_extend_deadline()
         assert!(matches!(end, ConnectionEnd::AdmittedThenLoggedOut(_)));
         Ok(())
     })
+}
+
+#[test]
+fn idle_kick_refused_combat_and_prey_preserve_warning_and_deadline() -> Result<(), Box<dyn Error>> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| run(refused_combat_and_prey()).map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "idle refusal scenario panicked")??;
+    Ok(())
+}
+
+async fn refused_combat_and_prey() -> Result<(), Box<dyn Error>> {
+    use oteryn_protocol_oteryn::{ClientCommandValue, attack, encode_client_command};
+    tokio::time::pause();
+    let limited = u64::from(attack::MAX_ATTACK_TARGET_CHANGES_PER_SECOND) + 1;
+    for caps in [&[6, 17, 31][..], &[6, 17, 31, 66, 140, 744][..]] {
+        let end = scenario_from(
+            SessionContinuity::FRESH,
+            caps,
+            Instant::now(),
+            true,
+            async |client, owner, base| {
+                owner.now.set(base + Duration::from_secs(900));
+                client.tick().await?;
+                assert_eq!(client.warnings, 1);
+                owner.now.set(base + Duration::from_secs(930));
+                let target =
+                    attack::encode_attack_target_intent(None).map_err(|e| format!("{e:?}"))?;
+                for id in 1..=limited {
+                    let frame = encode_client_command(
+                        client.generation,
+                        &ClientCommandValue {
+                            command_id: id,
+                            command_type: attack::COMMAND_TYPE_ATTACK_TARGET_INTENT,
+                            payload: if id == limited { &target } else { &[255] },
+                        },
+                    )?;
+                    client.stream.write_all(&framed(&frame)).await?;
+                    client.until(MessageType::CommandResult).await?;
+                }
+                use oteryn_protocol_oteryn::refusal_detail::{
+                    RefusalDetail, split_command_refusal_detail,
+                };
+                let (status, bytes) = client.result.take().ok_or("target reply")?;
+                assert_eq!(status, CommandStatus::Rejected);
+                assert_eq!(
+                    split_command_refusal_detail(&bytes).map_err(|e| format!("{e:?}"))?,
+                    (
+                        &[][..],
+                        caps.contains(&744).then_some(RefusalDetail::RateLimited)
+                    )
+                );
+                if caps.contains(&140) {
+                    let request = oteryn_protocol_oteryn::prey::encode_request(
+                        &oteryn_protocol_oteryn::prey::Request::ListReroll { slot: 3 },
+                    )
+                    .map_err(|e| format!("{e:?}"))?;
+                    let frame = encode_client_command(
+                        client.generation,
+                        &ClientCommandValue {
+                            command_id: limited + 1,
+                            command_type: oteryn_protocol_oteryn::prey::COMMAND_TYPE_PREY,
+                            payload: &request,
+                        },
+                    )?;
+                    client.stream.write_all(&framed(&frame)).await?;
+                    client.until(MessageType::CommandResult).await?;
+                    let (status, bytes) = client.result.take().ok_or("Prey reply")?;
+                    assert_eq!(status, CommandStatus::Rejected);
+                    assert_eq!(
+                        split_command_refusal_detail(&bytes).map_err(|e| format!("{e:?}"))?,
+                        (&[][..], Some(RefusalDetail::SlotLocked))
+                    );
+                }
+                owner.now.set(base + Duration::from_secs(960));
+                assert!(client.receive().await.is_err());
+                assert_eq!((client.warnings, owner.logouts.get()), (1, 1));
+                Ok(())
+            },
+        )
+        .await?;
+        assert!(matches!(end, ConnectionEnd::AdmittedThenLoggedOut(_)));
+    }
+    Ok(())
 }

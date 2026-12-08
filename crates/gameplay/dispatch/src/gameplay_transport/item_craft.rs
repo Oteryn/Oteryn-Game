@@ -656,18 +656,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return disposition(UseDisposition::NothingToUse);
             };
             let rod = rod.item.item_instance_id;
-            let worm = entries
-                .clone()
-                .find(|entry| {
-                    entry.item.definition.production_key == oteryn_gameplay_items::fishing::WORM
+            let bait = if mechanical_sewer {
+                oteryn_gameplay_items::fishing::NAIL
+            } else {
+                oteryn_gameplay_items::fishing::WORM
+            };
+            let fish_refusal = |reason| {
+                Some(UseOutcome {
+                    disposition: UseDisposition::NothingToUse,
+                    refusal_detail: Some(reason),
+                    ..UseOutcome::rejected()
                 })
-                .map(|entry| entry.item.item_instance_id);
-            let nail = entries
+            };
+            let Some(consumable) = entries
                 .clone()
-                .find(|entry| {
-                    entry.item.definition.production_key == oteryn_gameplay_items::fishing::NAIL
-                })
-                .map(|entry| entry.item.item_instance_id);
+                .find(|entry| entry.item.definition.production_key == bait)
+                .map(|entry| entry.item.item_instance_id)
+            else {
+                return fish_refusal(RefusalDetail::FishingMissingBait);
+            };
             let now = u64::try_from(self.clock_origin.elapsed().as_micros()).unwrap_or(u64::MAX);
             let skill = {
                 let runtime = self.runtime.lock().await;
@@ -697,19 +704,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             catch_roll = roll;
             fishing_skill = skill;
             attempt.fishing_try = Some(now);
-            let fish_refusal = |reason| {
-                Some(UseOutcome {
-                    disposition: UseDisposition::NothingToUse,
-                    refusal_detail: Some(reason),
-                    ..UseOutcome::rejected()
-                })
-            };
             if !oteryn_gameplay_items::fishing::catches(skill, roll) {
                 return fish_refusal(RefusalDetail::FishingNoCatch);
             }
-            let Some(consumable) = (if mechanical_sewer { nail } else { worm }) else {
-                return fish_refusal(RefusalDetail::FishingMissingBait);
-            };
             request.tool = Some(rod);
             request.source = consumable;
             #[cfg(test)]

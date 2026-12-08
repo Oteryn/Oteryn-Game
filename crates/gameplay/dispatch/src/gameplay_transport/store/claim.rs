@@ -1,5 +1,6 @@
 //! Claim an exact native Inbox item using the Platform-issued CLAIM identity.
-use super::{ComposedFreshAdmission, gameplay_fence, receipt_outbox, uuid_text, wire};
+use super::{ComposedFreshAdmission, gameplay_fence, uuid_text, wire};
+use crate::durability::DurabilityError;
 use crate::foundation::{CommandId, CommandRef};
 use crate::gameplay_transport::connection::AdmittedSession;
 use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
@@ -29,12 +30,12 @@ pub(super) async fn execute(
         )
     };
     let platform = owner.store.as_ref()?;
-    let (delivery, operation, item) = if let Some(binding) = read().await.inspect_err(super::flag_claim_checkout).ok()? {
-        binding
+    let (delivery, operation, item, discovered) = if let Some((delivery, operation, item)) = read().await.inspect_err(super::flag_claim_checkout).ok()? {
+        (delivery, operation, item, false)
     } else {
-        // The outbox worker discovers claims across all pages. A command can
-        // find a newly issued claim on the first page within its remaining budget.
-        let account = uuid_text(&account);
+        // The outbox worker scans all pages. A foreground claim can discover
+        // its Platform operation without persisting anything before retrieval.
+        let account_text = uuid_text(&account);
         let intent = timeout_at(deadline, async {
             let page = platform
                 .lock()
@@ -54,7 +55,7 @@ pub(super) async fn execute(
                 else {
                     continue;
                 };
-                if intent.account_id == account
+                if intent.account_id == account_text
                     && intent.entitlement_id == request.fulfilment_unit_id
                 {
                     return Some(intent);
@@ -64,8 +65,15 @@ pub(super) async fn execute(
         })
         .await
         .ok()??;
-        receipt_outbox::remember_claim(owner.root, &intent).await?;
-        read().await.inspect_err(super::flag_claim_checkout).ok()??
+        if intent.unit_kind != "ITEM" || intent.quantity != Some(1) {
+            return None;
+        }
+        let delivery = super::uuid_bytes(intent.delivery_operation_id.as_deref()?)?;
+        let operation = super::uuid_bytes(&intent.operation_id)?;
+        let item = owner.root
+            .read_store_claim_item(account, character, world, request.fulfilment_unit_id.clone(), delivery, operation)
+            .await.inspect_err(super::flag_claim_checkout).ok()??;
+        (delivery, operation, item, true)
     };
     if owner
         .root
@@ -78,13 +86,16 @@ pub(super) async fn execute(
     }
 
     let source = owner.root.read_store_claim_source(delivery).await.inspect_err(super::flag_claim_checkout).ok()?;
+    let mut check_binding = false;
     let (receipt, unit) = if let Some(source) = source {
+        // A normal Inbox move can predate discovery of the Platform CLAIM.
+        check_binding = discovered;
         source
     } else {
         let command = CommandRef::new(admitted.game_session_id, CommandId::new(command_id).ok()?);
         let native = owner.active_generation?.native_gameplay()?;
         let permit = super::super::flag_lane_checkout(owner.try_spell_lane_permit().await.checkout_outcome())?;
-        owner
+        let result = owner
             .root
             .commit_store_inbox_retrieval(
                 &permit,
@@ -95,16 +106,44 @@ pub(super) async fn execute(
                 &NativeItemWeights(native).for_admission(owner),
                 item,
                 delivery,
+                operation,
             )
-            .await
-            .inspect_err(super::super::flag_checkout_ref)
-            .ok()?
-            .ok()??
+            .await;
+        #[cfg(test)]
+        let result = if matches!(&result, Ok(Ok(Some(_))))
+            && super::LOSE_INBOX_CLAIM_COMMIT_ACK.try_with(|()| ()).is_ok()
+        {
+            Err(DurabilityError::CommitOutcomeUnknown)
+        } else {
+            result
+        };
+        match result {
+            Ok(result) => result.ok()??,
+            Err(DurabilityError::CommitOutcomeUnknown) => {
+                super::super::command_write::record_unresolved();
+                check_binding = discovered;
+                owner.root.read_store_claim_source(delivery).await
+                    .inspect_err(super::flag_claim_checkout).ok()??
+            }
+            Err(error) => {
+                super::super::flag_checkout_ref(&error);
+                return None;
+            }
+        }
     };
 
+    super::super::command_write::record_committed();
     // The worker republishes from the durable move when this attempt runs out
     // of time or the original generation needs reconciliation.
     let _ = timeout_at(deadline, async {
+        if check_binding {
+            owner.root.remember_store_claim_operation(
+                delivery, operation, receipt.account_id.clone(), request.fulfilment_unit_id.clone(),
+            ).await.ok()?;
+            if read().await.ok()?? != (delivery, operation, item) {
+                return None;
+            }
+        }
         let intent = platform
             .lock()
             .await
