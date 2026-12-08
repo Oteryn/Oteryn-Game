@@ -240,6 +240,33 @@ impl LostMarket {
         self.assert_still_reconnectable(owner).await
     }
 
+    /// A client cannot claim the retained reply that recovery synthesizes: the
+    /// server never sent sequence `last_applied + 1`, so resume refuses the claim
+    /// and leaves the ordinal pending for an honest successor.
+    pub(super) async fn assert_unsent_sequence_rejected(
+        &self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        nonce: u8,
+    ) -> TestResult {
+        let token = self.recovery_token(nonce, true)?;
+        let attempt = ResumeAttempt {
+            game_session_id: self.session.game_session_id,
+            recovery_material: token.as_bytes(),
+            transport: AuthenticatedTransportRefV1::decode(&[nonce; 16]).map_err(debug)?,
+            last_applied_server_sequence: self.last_applied.checked_add(1).ok_or("sequence")?,
+            supported_capabilities: self.session.continuity.selected_capabilities.as_slice(),
+        };
+        let result = owner.resume(attempt).await;
+        assert!(matches!(result, Err(AdmissionRefusal::Rejected)));
+        assert!(
+            owner
+                .states
+                .command_ingress
+                .pending_reconciliation(self.command)
+        );
+        self.assert_still_reconnectable(owner).await
+    }
+
     async fn replace_receipt_binding(
         &self,
         pool: &PgPool,

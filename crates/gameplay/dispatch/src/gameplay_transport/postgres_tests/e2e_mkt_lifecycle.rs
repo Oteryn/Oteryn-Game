@@ -291,6 +291,7 @@ async fn exercise(h: &Harness) -> TestResult {
     }
     lost.assert_foreign_generation_rejected(&owner, &h.pool, 82)
         .await?;
+    lost.assert_unsent_sequence_rejected(&owner, 83).await?;
     let replay = lost.replay(&owner, cancelled, 84).await;
     eprintln!("Market cancel successor replay={replay:?}");
     assert_eq!(super::market_fixtures::snapshot(h).await?, before);
