@@ -323,12 +323,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         tool: [u8; 16],
         binding: [u8; 32],
     ) -> Option<bool> {
-        let pass = self.root.checkout_semantic_pass().checkout_outcome();
-        let super::CheckoutOutcome::Acquired(pass) = pass else {
-            return None;
+        let pass = match self.root.checkout_semantic_pass().checkout_outcome() {
+            super::CheckoutOutcome::Acquired(pass) => pass,
+            super::CheckoutOutcome::Busy(busy) => {
+                super::flag_busy(busy);
+                return None;
+            }
+            super::CheckoutOutcome::Failed(error) => {
+                super::report_checkout_failure(&error);
+                return None;
+            }
         };
         let mut context = (fence, command, tool, binding);
-        pass.run_with_context(&mut context, |holder, deadline, context| {
+        let done = pass.run_with_context(&mut context, |holder, deadline, context| {
             Box::pin(async move {
                 let mut tx = storage::begin_spell_owner_transaction(holder, deadline).await?;
                 let (fence, command, tool, binding) = context;
@@ -346,8 +353,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(done)
             })
         })
-        .await
-        .ok()
+        .await;
+        match done {
+            Ok(done) => Some(done),
+            Err(error) => {
+                super::flag_checkout_ref(&error);
+                None
+            }
+        }
     }
 
     pub(super) async fn resolve_field_removal(
