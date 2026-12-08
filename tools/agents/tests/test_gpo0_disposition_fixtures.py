@@ -104,13 +104,21 @@ def _noncanonical_publications(publication):
 
 
 def _assert_disposition_proof(publication, frame, dispatch, publisher_agent_id, publishing_epoch,
-                              *, public_key=None, signature_label=None):
-    from tools.agents.tests.test_gpo0_error_stage_conformance import receive_post
+                              *, policies, now=None, signature_label=None):
+    from tools.agents.tests.test_gpo0_error_stage_conformance import receive_post, trusted_registry_key
+
+    publisher = (publisher_agent_id, publishing_epoch)
+
+    def publication_authority():
+        return publisher, trusted_registry_key(
+            policies["key_examples"], environment=policies["negotiation"]["environment"],
+            purpose="agent_result", now=now or policies["publication_now"], owner=publisher,
+        )
 
     # Isolated proof vectors supply an already authorized dispatch, including recovery grants.
     return receive_post(
         "disposition", _jcs(frame), negotiated=True, publication=publication, dispatch=dispatch,
-        publisher=(publisher_agent_id, publishing_epoch), public_key=public_key,
+        publisher=publisher, publication_authority=publication_authority,
         signature_label=signature_label, visible_dispatch_refs={dispatch["dispatch_ref"]},
     )
 
@@ -263,7 +271,7 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
                 self.assertEqual(bundle["receipt_base64url"], frame["payload"]["receipt_base64url"])
                 self.check_historical_receipt(bundle, replay_ref=ref)
                 self.check_replay_disclosure_grant(poll, frame)
-            for publication in item["publication"]:
+            for index, publication in enumerate(item["publication"]):
                 proof = publication["proof"]
                 self.assertTrue(self.check("publication_proof", proof))
                 self.assertEqual(publication["header_base64url"], _b64(_jcs(proof)))
@@ -271,17 +279,15 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
                 self.assertEqual(proof["body_sha256"], _digest(_jcs(frame)))
                 self.assertEqual(proof["dispatch_ref"], ref)
 
-                from tools.agents.tests.test_gpo0_publication_signatures import FIXTURE_RESULT_KEYS
-
-                publisher = proof["publisher_agent_id"], proof["publishing_epoch"]
-                _assert_disposition_proof(
-                    publication, frame, poll["assignment"], *publisher,
-                    public_key=FIXTURE_RESULT_KEYS[publisher],
-                )
+                assignment = poll["assignment"]
+                # The fixture's first publisher owns the assignment. Its rollover POST is agent-b/11.
+                publisher = ("agent-b", 11) if index else (assignment["agent_id"], assignment["owner_epoch"])
+                _assert_disposition_proof(publication, frame, assignment, *publisher, policies=self.policies)
 
     def check_historical_receipt(
         self, bundle, *, replay_ref="704", policies=None, world_state_result_schema=None,
     ):
+        from tools.agents.tests.test_gpo0_error_stage_conformance import ReceiverError, trusted_registry_key
         from tools.agents.tests.test_gpo0_publication_signatures import (
             verify_control_signature,
             verify_signed_object,
@@ -295,7 +301,7 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         environment = policies["negotiation"]["environment"]
         self.assertEqual(evidence["issuer"], f"platform/{environment}")
         registry = policies["key_examples"]
-        self.assertTrue(verify_control_signature(evidence, registry, environment),
+        self.assertTrue(verify_control_signature(evidence, policies, now=evidence["attested_at"]),
                         "invalid historical evidence signature")
 
         # The control exchanges and 706 settlement reuse the 704 original issuance.
@@ -307,8 +313,8 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
             original_agent = issuance["original_agent_id"]
             original_epoch = issuance["original_owner_epoch"]
         else:
-            original_agent = registry["agent"]["agent_id"]
-            original_epoch = registry["agent"]["owner_epoch"]
+            # 705's original delivery is the agent-a/10 issuance in the conformance vector.
+            original_agent, original_epoch = "agent-a", 10
         for field, expected in (
             ("route", f"world/{original['target']['world_id']}"),
             ("original_agent_id", original_agent),
@@ -362,12 +368,14 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
             schema = _load(ROOT / "result.schema.json")
             self.assertTrue(_check_schema(receipt, schema, schema["$defs"]), "historical agent receipt schema")
             self.assertEqual(receipt["agent_id"], original_agent, "historical receipt claimant mismatch")
-            keys = [
-                entry["public_key"] for entry in registry.values()
-                if entry["environment"] == environment and entry["purpose"] == "agent_result"
-                and (entry["agent_id"], entry["owner_epoch"]) == (original_agent, original_epoch)
-            ]
-            self.assertTrue(len(keys) == 1 and verify_signed_object(receipt, keys[0]),
+            try:
+                public_key = trusted_registry_key(
+                    registry, environment=environment, purpose="agent_result",
+                    owner=(original_agent, original_epoch), now=receipt["completed_at"],
+                )
+            except ReceiverError as error:
+                self.fail(f"untrusted historical agent receipt key: {error}")
+            self.assertTrue(verify_signed_object(receipt, public_key),
                             "invalid historical agent receipt signature")
 
             # portal-rs/crates/admin/src/control/result_schema.rs:185-222 binds the terminal
@@ -391,6 +399,31 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
             self.assertIn(field, receipt, f"historical receipt {field} missing")
             self.assertEqual(receipt[field], expected, f"historical receipt {field} mismatch")
         return receipt
+
+    def test_705_checks_agent_key_at_original_completion(self):
+        bundle = self.wire["705"]["poll_item"]["history"]
+        for validity in ({"not_before": "2026-11-05T12:00:01Z"},
+                         {"not_after": "2026-11-05T12:00:00Z"}, {"revoked": True}):
+            with self.subTest(validity=validity):
+                policies = deepcopy(self.policies)
+                policies["key_examples"]["agent"]["validity"].update(validity)
+                with self.assertRaisesRegex(AssertionError, "untrusted historical agent receipt key"):
+                    self.check_historical_receipt(bundle, replay_ref="705", policies=policies)
+
+    def test_historical_evidence_consumers_refuse_revoked_control_key(self):
+        control = _load(FIXTURES / "control.json")
+        policies = deepcopy(self.policies)
+        policies["key_examples"]["control"].setdefault("validity", {})["revoked"] = True
+        for ref, bundle in (
+            ("704", self.wire["704"]["poll_item"]["history"]),
+            ("705", self.wire["705"]["poll_item"]["history"]),
+            ("704", control["attest_receipt"]["request"]),
+            ("704", control["bridge_bare_delivery"]["request"]),
+            ("704", control["recover_bare_disposition"]["frame"]["payload"]),
+        ):
+            with self.subTest(ref=ref, bundle_kind=bundle.get("kind")):
+                with self.assertRaisesRegex(AssertionError, "invalid historical evidence signature"):
+                    self.check_historical_receipt(bundle, replay_ref=ref, policies=policies)
 
     def test_historical_evidence_rejects_one_bit_signature_changes(self):
         control = _load(FIXTURES / "control.json")
@@ -432,11 +465,9 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         self.assertIsNotNone(world_id)
         self.assertEqual(assignment["route"], f"world/{world_id}", "704 assignment route")
         self.assertEqual(frame["route"], assignment["route"])
-        from tools.agents.tests.test_gpo0_publication_signatures import FIXTURE_RESULT_KEYS
-
         for publication, publisher in zip(item["publication"], (("agent-a", 10), ("agent-b", 11)), strict=True):
             proof = _assert_disposition_proof(
-                publication, frame, assignment, *publisher, public_key=FIXTURE_RESULT_KEYS[publisher],
+                publication, frame, assignment, *publisher, policies=self.policies,
             )
             for field in ("dispatch_ref", "route"):
                 self.assertEqual(proof[field], assignment[field], f"704 publication {field}")
@@ -550,11 +581,12 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         dispatch = item["poll_item"]["assignment"]
         changed = item["changed_bytes"]
         _assert_disposition_proof(publications[0], item["frame"], dispatch,
-                                  dispatch["agent_id"], dispatch["owner_epoch"])
+                                  dispatch["agent_id"], dispatch["owner_epoch"], policies=self.policies)
         _assert_disposition_proof(publications[1], item["frame"], dispatch,
-                                  successor["publisher_agent_id"], successor["publishing_epoch"])
+                                  successor["publisher_agent_id"], successor["publishing_epoch"],
+                                  policies=self.policies)
         _assert_disposition_proof(changed, changed["frame"], dispatch,
-                                  dispatch["agent_id"], dispatch["owner_epoch"])
+                                  dispatch["agent_id"], dispatch["owner_epoch"], policies=self.policies)
 
     def test_successor_proof_keeps_the_collision_body(self):
         item = self.wire["701"]
@@ -575,6 +607,7 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
                 item = deepcopy(self.wire["701"])
                 publication = (*item["publication"], item["changed_bytes"])[index]
                 publication["proof"]["purpose"] = "result"
+                publication["proof"]["signature"] = _sign_fixture(publication["proof"], "33" if index == 1 else "22")
                 publication["header_base64url"] = _b64(_jcs(publication["proof"]))
                 with self.assertRaisesRegex(AssertionError, "disposition proof purpose"):
                     self.check_701_disposition_proofs(item, successor)
@@ -1242,6 +1275,13 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
     def test_bare_recovery_consumes_exact_operator_authorization(self):
         self.check_bare_recovery_operator_authorization(_load(FIXTURES / "control.json"))
 
+    def test_bare_operator_recovery_requires_trusted_publication(self):
+        policies = deepcopy(self.policies)
+        policies["key_examples"]["successor_agent"]["validity"]["revoked"] = True
+        with patch.object(self, "policies", policies):
+            with self.assertRaisesRegex(AssertionError, "inactive result key"):
+                self.test_bare_recovery_consumes_exact_operator_authorization()
+
     def test_706_rejects_invalid_or_misbound_staff_session_hash(self):
         for id_hash, message in (
             ("invalid", "706 staff session id_hash must encode 32 bytes"),
@@ -1255,6 +1295,8 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
                     self.check_bare_recovery_operator_authorization(exchanges)
 
     def check_bare_recovery_operator_authorization(self, exchanges):
+        from tools.agents.tests.test_gpo0_publication_signatures import verify_control_signature
+
         recovery = exchanges["recover_bare_disposition"]
         original = exchanges["lookup_bare_issuance"]["response"]["request"]
         mapping = exchanges["bridge_bare_delivery"]["response"]
@@ -1320,6 +1362,8 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         self.check_historical_receipt(frame["payload"])
         self.assertEqual(frame["payload"], self.wire["704"]["frame"]["payload"])
         attestation = request["recovery"]
+        self.assertTrue(verify_control_signature(attestation, self.policies, now=recovery["db_now"]),
+                        "invalid control signature")
         self.assertEqual(attestation["body_sha256"], _digest(_jcs(frame)))
         for field in ("dispatch_ref", "request_fingerprint", "route", "disposition_id"):
             self.assertEqual(attestation[field], frame[field])
@@ -1338,6 +1382,8 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         self.assertEqual(request["publisher_agent_id"], proof["publisher_agent_id"])
         self.assertEqual(request["publishing_epoch"], proof["publishing_epoch"])
         self.assertGreater(proof["publishing_epoch"], mapping["original_owner_epoch"])
+        _assert_disposition_proof(publication, frame, mapping, "agent-b", 11,
+                                  policies=self.policies, now=recovery["db_now"])
         self.assertEqual(set(recovery["refusals"]["cases"]), {
             "missing", "ambiguous", "wrong_request", "wrong_dispatch_digest", "wrong_capability",
             "expires_at_db_now", "already_consumed", "inactive_admin", "lost_capability",

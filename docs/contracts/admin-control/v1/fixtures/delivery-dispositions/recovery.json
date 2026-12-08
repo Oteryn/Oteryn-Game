@@ -167,7 +167,6 @@
       "path": "/internal/v1/admin-control/results",
       "db_now": "2026-11-05T12:00:20Z",
       "authenticated_agent_id": "agent-a",
-      "world_scope": ["019a5620-0000-7000-8000-000000000011"],
       "hello_ref": "policies.json#/negotiation",
       "route_owners_ref": "policies.json#/route_owners",
       "result_key_ref": "policies.json#/key_examples/agent",

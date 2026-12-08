@@ -25,7 +25,9 @@
     "world_scope": ["019a5620-0000-7000-8000-000000000011"]
   },
   "current_admission_generation": 7,
+  "publication_now": "2026-11-05T12:00:20Z",
   "bare_result_binding": {
+    "agent_id": "agent-a",
     "receiver_now": "2026-11-05T12:00:20Z",
     "db_now": "2026-11-05T12:00:20Z",
     "validity": {
@@ -51,7 +53,12 @@
       "key_id": "fixture-control",
       "purpose": "control_evidence",
       "environment": "staging",
-      "public_key": "11l5O7wTooGagnx2rbb7qKSa7gB_SfLQmS2ZuCWtLEg"
+      "public_key": "11l5O7wTooGagnx2rbb7qKSa7gB_SfLQmS2ZuCWtLEg",
+      "validity": {
+        "not_before": "2026-11-05T11:59:00Z",
+        "not_after": "2026-11-05T13:00:00Z",
+        "revoked": false
+      }
     },
     "agent": {
       "key_id": "fixture-result-a",

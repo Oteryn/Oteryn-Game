@@ -187,10 +187,14 @@ def _check_result_key_window(validity, now):
 
     # portal-rs/crates/admin/src/control/signer.rs:200-207
     # Revocation removes the configured key from the current binding.
-    if validity.get("revoked") is not False or not (
-        _rfc3339_instant(validity["not_before"])[0] <= _rfc3339_instant(now)[0]
-        < _rfc3339_instant(validity["not_after"])[0]
-    ):
+    try:
+        active = validity["revoked"] is False and (
+            _rfc3339_instant(validity["not_before"])[0] <= _rfc3339_instant(now)[0]
+            < _rfc3339_instant(validity["not_after"])[0]
+        )
+    except (KeyError, TypeError, ValueError):
+        active = False
+    if not active:
         raise ReceiverError("Signer trust", "publication authority: inactive result key")
 
 
@@ -206,6 +210,24 @@ def _check_current_result_key(public_key, validity, now):
     except (TypeError, ValueError) as error:
         raise ReceiverError("Signer trust", "publication authority: missing or weak result key") from error
     _check_result_key_window(validity, now)
+
+
+def trusted_registry_key(registry, *, environment, purpose, now, key_id=None, owner=None):
+    # The pin uses a single key in the authenticated agent's binding (http.rs:82-96,501-511).
+    # Revision one extends that binding with environment, key purpose, ID and agent/epoch.
+    keys = [
+        key for key in registry.values()
+        if (key.get("environment"), key.get("purpose")) == (environment, purpose)
+        and (key_id is None or key.get("key_id") == key_id)
+        and (owner is None or (type(key.get("owner_epoch")) is int
+                              and (key.get("agent_id"), key["owner_epoch"]) == owner))
+    ]
+    if len(keys) != 1:
+        raise ReceiverError("Signer trust", "publication authority: missing or ambiguous key binding")
+    key = keys[0]
+    public_key = key.get("public_key")
+    _check_current_result_key(public_key, key.get("validity", {}), now)
+    return public_key
 
 
 def authenticate_publication_session(hello, key, *, claimant, environment, generation, now):
@@ -225,9 +247,11 @@ def authenticate_publication_session(hello, key, *, claimant, environment, gener
         raise ReceiverError("Signer trust", "publication authority: negotiated result key")
     if key.get("owner_epoch") != epoch:
         raise ReceiverError("Authority/scope", "publication authority: result key epoch differs from current session")
-    public_key = key.get("public_key")
-    _check_current_result_key(public_key, key.get("validity", {}), now)
-    return (claimant, epoch), public_key
+    publisher = (claimant, epoch)
+    return publisher, trusted_registry_key(
+        {"negotiated": key}, environment=environment, purpose="agent_result",
+        now=now, key_id=hello["result_key_id"], owner=publisher,
+    )
 
 
 def visible_original_dispatch_refs(wire, bridge, publisher, world_scope):

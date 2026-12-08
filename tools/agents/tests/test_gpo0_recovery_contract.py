@@ -34,10 +34,7 @@ from tools.agents.tests.test_gpo0_error_stage_conformance import (
     receive_post,
     visible_original_dispatch_refs,
 )
-from tools.agents.tests.test_gpo0_publication_signatures import (
-    FIXTURE_RESULT_KEYS,
-    verify_signed_object,
-)
+from tools.agents.tests.test_gpo0_publication_signatures import verify_control_signature, verify_signed_object
 
 ROOT = Path(__file__).resolve().parents[3]
 CONTRACT = ROOT / "docs/contracts/admin-control/v1/delivery-dispositions.md"
@@ -80,15 +77,16 @@ def _rebind_result_proof(case):
     publication["header_base64url"] = _b64(_jcs(proof))
 
 
-def _check_historical_settlement_proof(exchanges):
+def _check_historical_settlement_proof(exchanges, policies):
     recovery = exchanges["recover_bare_disposition"]
     request = recovery["request"]
     dispatch = exchanges["bridge_bare_delivery"]["response"]
     _assert_disposition_proof(recovery.get("publication", {}), recovery["frame"], dispatch,
                               request["publisher_agent_id"], request["publishing_epoch"],
-                              public_key=FIXTURE_RESULT_KEYS[("agent-b", 11)],
+                              policies=policies, now=recovery["db_now"],
                               signature_label="historical proof")
 
+    assert verify_control_signature(request["recovery"], policies, now=recovery["db_now"]), "invalid control signature"
     publication = recovery["publication"]
     proof = publication["proof"]
     assert proof["contract"] == "oteryn.admin-publication.v1", "historical proof contract mismatch"
@@ -258,18 +256,29 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         self.check_lookup(vector)
         frame = self.check_frame(vector)
         self.check_disposition_posts(vector)
+        disposition_fixtures.Gpo0DispositionFixtureTests.check_historical_receipt(
+            self, frame["payload"], policies=self.authority_records["policies.json"],
+        )
         publications = self.wire[vector["dispatch_ref"]]["publication"]
         matches = [entry for entry in publications
                    if (entry["proof"]["publisher_agent_id"], entry["proof"]["publishing_epoch"]) == ("agent-a", 10)]
         self.assertEqual(len(matches), 1, "lost-ack retry requires the original agent-a/10 proof")
         dispatch = self.wire[vector["dispatch_ref"]]["poll_item"]["assignment"]
         _assert_disposition_proof(matches[0], frame, dispatch, "agent-a", 10,
-                                  public_key=FIXTURE_RESULT_KEYS[("agent-a", 10)])
+                                  policies=self.authority_records["policies.json"])
         proof = matches[0]["proof"]
         self.assertEqual(proof["purpose"], "disposition")
         self.assertEqual(proof["body_sha256"], vector["frame_sha256"])
         for field in ("dispatch_ref", "route", "request_fingerprint"):
             self.assertEqual(proof[field], frame[field])
+
+    def test_recovery_traces_refuse_revoked_evidence(self):
+        records = deepcopy(self.authority_records)
+        records["policies.json"]["key_examples"]["control"]["validity"]["revoked"] = True
+        for check in (self.test_ack_lost_after_accept, self.test_rollover_between_ingress_and_staging):
+            with self.subTest(trace=check.__name__), patch.object(self, "authority_records", records):
+                with self.assertRaisesRegex(AssertionError, "invalid historical evidence signature"):
+                    check()
 
     def test_rollover_between_ingress_and_staging(self):
         vector = self.vector("rollover_between_ingress_and_staging")
@@ -287,12 +296,20 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         self.check_lookup(vector)
         frame = self.check_frame(vector)
         self.check_disposition_posts(vector)
+        policies = self.authority_records["policies.json"]
+        disposition_fixtures.Gpo0DispositionFixtureTests.check_historical_receipt(
+            self, frame["payload"], policies=policies,
+        )
         self.assertIn("recover_disposition", vector)
         exchange = vector["recover_disposition"]
         self.assertTrue(_check_schema(exchange, self.schema["recover_disposition_exchange"], self.schema),
                         "rollover recovery exchange must match the contract schema")
         request = exchange["request"]
         statement = request["recovery"]
+        ingress = self.authority_records["control.json"]["continue_ingress"]["request"]["ingress"]
+        for proof in (ingress, statement):
+            self.assertTrue(verify_control_signature(proof, policies, now=policies["publication_now"]),
+                            "invalid control signature")
         self.assertEqual(statement["body_sha256"], vector["frame_sha256"])
         for field in ("dispatch_ref", "route", "request_fingerprint", "disposition_id"):
             self.assertEqual(statement[field], frame[field])
@@ -310,7 +327,7 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         publisher = request["publisher_agent_id"], request["publishing_epoch"]
         for publication in matches:
             _assert_disposition_proof(publication, frame, item["poll_item"]["assignment"], *publisher,
-                                      public_key=FIXTURE_RESULT_KEYS[publisher])
+                                      policies=policies)
 
     def bare_post_decision(self, fence, settlement, agreement, body, recorded_body):
         recorded_agreement = "not_recorded"
@@ -453,7 +470,7 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
                     self.assertEqual(case["response"], {"status": 200, "body": {"status": "recorded"}})
         self.assertEqual(terminal_transitions, 1)
 
-    def check_prepared_dispatch(self, vector, frame, records):
+    def check_prepared_dispatch(self, vector, frame, records, hello):
         state = vector["negotiated"]
         owners, issuance, audit, bridge = (
             _authority_record(records, state[field]) for field in (
@@ -467,7 +484,7 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         world = request["target"]["world_id"]
         route = f"world/{world}"
         fingerprint = _digest(_jcs(request))
-        self.assertIn(world, state["world_scope"], "publication authority: route scope")
+        self.assertIn(world, hello["world_scope"], "publication authority: route scope")
         self.assertEqual((frame["route"], evidence["route"]), (route, route),
                          "publication authority: original route")
         self.assertEqual(owners.get(route), {"agent_id": agent, "owner_epoch": epoch},
@@ -502,7 +519,7 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         }, "publication authority: original publication fence")
         return bridge["response"], request
 
-    def check_bare_publication_authority(self, body, records, binding):
+    def check_bare_publication_authority(self, body, records, binding, *, delivered_epochs=None):
         # portal-rs/crates/admin/src/control/http.rs:520-522
         # portal-rs/crates/admin/src/control/store.rs:1594-1604
         issuance = records["control.json"].get("lookup_bare_issuance", {}).get("response", {})
@@ -510,7 +527,8 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         agent, epoch = issuance.get("original_agent_id"), issuance.get("original_owner_epoch")
         _require_valid_result(
             (body["request_id"], body["agent_id"]) == (request.get("request_id"), agent)
-            and issuance.get("delivered_event_id") and epoch is not None,
+            and issuance.get("delivered_event_id") and epoch is not None
+            and (delivered_epochs is None or delivered_epochs == (epoch,)),
             "publication authority: missing delivered audit for request and claimant",
             stage="Delivery ownership",
         )
@@ -567,11 +585,12 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         wire_body = case["wire_body"] if "wire_body" in case else _jcs(case["body"])
         key = _authority_record(records, "policies.json#/key_examples/agent")
         state = vector.get("negotiated", {}) if negotiated else {}
-        claimant = state.get("authenticated_agent_id", key["agent_id"])
         binding = None if negotiated else records["policies.json"]["bare_result_binding"]
-        issuance = None
+        claimant = state.get("authenticated_agent_id", key["agent_id"]) if negotiated else binding["agent_id"]
+        issuance = hello = None
 
         def publication_authority():
+            nonlocal hello
             self.assertIn("negotiated", vector, "publication authority: missing negotiated state")
             hello = _authority_record(records, state["hello_ref"])
             negotiated_key = _authority_record(records, state["result_key_ref"])
@@ -587,14 +606,14 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         def dispatch_visibility(publisher):
             bridge = _authority_record(records, "control.json#/bridge_bare_delivery/response")
             return bridge, visible_original_dispatch_refs(records["wire.json"], bridge, publisher,
-                                                          state.get("world_scope"))
+                                                          hello.get("world_scope"))
 
         def authority(body):
             nonlocal issuance
             if not negotiated:
                 issuance, phase2 = self.check_bare_publication_authority(body, records, binding)
                 return None, issuance["request"], binding["db_now"], phase2
-            dispatch, request = self.check_prepared_dispatch(vector, frame, records)
+            dispatch, request = self.check_prepared_dispatch(vector, frame, records, hello)
             _require_valid_result(
                 (body["request_id"], body["admin_operation_id"], body["agent_id"]) ==
                 (request["request_id"], request["admin_operation_id"], dispatch["original_agent_id"]),
@@ -973,17 +992,33 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
                         vector, case, frame, "Signer trust", "inactive result key",
                     )
 
+    def test_706_uses_authenticated_hello_scope_before_receipt_comparison(self):
+        for scope in (None, []):
+            with self.subTest(scope=scope):
+                vector, case, frame = self.post_context("matching_success")
+                records = deepcopy(self.authority_records)
+                hello = records["policies.json"]["negotiation"]
+                if scope is None:
+                    del hello["world_scope"]
+                else:
+                    hello["world_scope"] = scope
+                compare = Mock(return_value=(True, "matches"))
+                with self.assertRaises(ReceiverError) as caught:
+                    self.compare_prepared_post(vector, case, frame, records, compare)
+                self.assertEqual(caught.exception.response, self.http["ADM_TARGET_NOT_FOUND"])
+                compare.assert_not_called()
+
     def test_706_missing_negotiated_scope_hides_assigned_refs(self):
         for ref in ("704", "701", "999"):
             with self.subTest(ref=ref):
                 vector, case, frame = self.post_context("matching_success")
-                vector = deepcopy(vector)
-                del vector["negotiated"]["world_scope"]
+                records = deepcopy(self.authority_records)
+                del records["policies.json"]["negotiation"]["world_scope"]
                 case["publication"]["proof"]["dispatch_ref"] = ref
                 _rebind_result_proof(case)
                 compare = Mock()
                 with self.assertRaises(ReceiverError) as caught:
-                    self.compare_prepared_post(vector, case, frame, self.authority_records, compare)
+                    self.compare_prepared_post(vector, case, frame, records, compare)
                 self.assertEqual(caught.exception.response, self.http["ADM_TARGET_NOT_FOUND"])
                 compare.assert_not_called()
 
@@ -1005,13 +1040,13 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         for ref in ("706", "999"):
             with self.subTest(ref=ref):
                 vector, case, frame = self.post_context("matching_success")
-                vector = deepcopy(vector)
-                vector["negotiated"]["world_scope"] = []
+                records = deepcopy(self.authority_records)
+                records["policies.json"]["negotiation"]["world_scope"] = []
                 case["publication"]["proof"]["dispatch_ref"] = ref
                 _rebind_result_proof(case)
                 compare = Mock()
                 with self.assertRaises(ReceiverError) as caught:
-                    self.compare_prepared_post(vector, case, frame, self.authority_records, compare)
+                    self.compare_prepared_post(vector, case, frame, records, compare)
                 self.assertEqual(caught.exception.response, self.http["ADM_TARGET_NOT_FOUND"])
                 compare.assert_not_called()
 
@@ -1020,14 +1055,14 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         for clear_world_scope in (False, True):
             with self.subTest(clear_world_scope=clear_world_scope):
                 vector, case, frame = self.post_context("matching_success")
+                records = deepcopy(self.authority_records)
                 if clear_world_scope:
-                    vector = deepcopy(vector)
-                    vector["negotiated"]["world_scope"] = []
+                    records["policies.json"]["negotiation"]["world_scope"] = []
                 case["publication"]["proof"]["dispatch_ref"] = ref
                 _rebind_result_proof(case)
                 compare = Mock()
                 with self.assertRaises(ReceiverError) as caught:
-                    self.compare_prepared_post(vector, case, frame, self.authority_records, compare)
+                    self.compare_prepared_post(vector, case, frame, records, compare)
                 self.assertEqual(caught.exception.response, self.http["ADM_IDEMPOTENCY_CONFLICT"])
                 compare.assert_not_called()
 
@@ -1060,7 +1095,8 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         self.validate_result_store(body)
         body["error"]["message"] += "x"
         _sign_with_original_fixture_key(body)
-        _, request = self.check_prepared_dispatch(vector, frame, self.authority_records)
+        hello = _authority_record(self.authority_records, vector["negotiated"]["hello_ref"])
+        _, request = self.check_prepared_dispatch(vector, frame, self.authority_records, hello)
         key = _authority_record(self.authority_records, vector["negotiated"]["result_key_ref"])["public_key"]
         self.assertEqual(len(_jcs(body)), 1_048_577)
         self.assertTrue(verify_signed_object(body, key))
@@ -1159,7 +1195,7 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
                 proof["signature"] = encoded
                 publication["header_base64url"] = _b64(_jcs(proof))
                 with assert_stage_error(self, "Signature", "disposition proof signature encoding"):
-                    _check_historical_settlement_proof(exchanges)
+                    _check_historical_settlement_proof(exchanges, self.authority_records["policies.json"])
 
     def test_recovery_vector_digest_hashes_utf8_json(self):
         name = "synthetic_recovery"
@@ -1223,7 +1259,7 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
              "wire.json#/705/historical_signing_audit"),
             ("dangling bridge", ("negotiated", "bridge_ref"), "control.json#/absent"),
             ("wrong principal", ("negotiated", "authenticated_agent_id"), "agent-b"),
-            ("wrong scope", ("negotiated", "world_scope"), []),
+            ("wrong scope", ("policies.json", "negotiation", "world_scope"), []),
             ("fabricated generation", ("negotiated", "delivery_admission_generation"), 7),
             ("install confirmed", ("negotiated", "install_confirmed"), True),
             ("wrong work status", ("negotiated", "work_status_before"), "Pending"),
@@ -1425,11 +1461,18 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         _corrupt_signature(publication["proof"])
         publication["header_base64url"] = _b64(_jcs(publication["proof"]))
         with assert_stage_error(self, "Signature", "historical proof signature"):
-            _check_historical_settlement_proof(exchanges)
+            _check_historical_settlement_proof(exchanges, self.authority_records["policies.json"])
+
+    def test_706_historical_settlement_requires_trusted_successor_key(self):
+        records = deepcopy(self.authority_records)
+        records["policies.json"]["key_examples"]["successor_agent"]["validity"]["revoked"] = True
+        with patch.object(self, "authority_records", records):
+            with assert_stage_error(self, "Signer trust", "publication authority"):
+                self.test_bare_dispatch_706_uses_audited_phase_two_v1_issuance()
 
     def test_bare_dispatch_706_uses_audited_phase_two_v1_issuance(self):
         exchanges = json.loads((FIXTURES / "control.json").read_text(encoding="utf-8"))
-        _check_historical_settlement_proof(exchanges)
+        _check_historical_settlement_proof(exchanges, self.authority_records["policies.json"])
         sequence = self.vector("prepared_bare_post_requires_attested_receipt")
         fallback = self.vector("install_failure_after_mapping_commit_then_fallback_retry_settles")
         original = self.wire[sequence["attested_history"]["dispatch_ref"]]
@@ -1475,4 +1518,4 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         proof["signature"] = _sign_fixture(proof, "33")
         publication["header_base64url"] = _b64(_jcs(proof))
         with assert_stage_error(self, "Params", "disposition proof purpose"):
-            _check_historical_settlement_proof(mutated)
+            _check_historical_settlement_proof(mutated, self.authority_records["policies.json"])

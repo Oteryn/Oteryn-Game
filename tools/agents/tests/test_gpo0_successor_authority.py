@@ -2,6 +2,7 @@
 
 import unittest
 from copy import deepcopy
+from unittest.mock import patch
 
 from tools.agents.tests import test_gpo0_disposition_fixtures as disposition_fixtures
 from tools.agents.tests.test_gpo0_disposition_fixtures import (
@@ -14,7 +15,7 @@ from tools.agents.tests.test_gpo0_disposition_fixtures import (
     _noncanonical_publications,
 )
 from tools.agents.tests.test_gpo0_error_stage_conformance import assert_stage_error
-from tools.agents.tests.test_gpo0_publication_signatures import FIXTURE_RESULT_KEYS
+from tools.agents.tests.test_gpo0_publication_signatures import verify_control_signature
 
 # The section around the canonical proofs and the bare recovery example in
 # delivery-dispositions.md specify these route-owner transitions.
@@ -46,6 +47,8 @@ class Gpo0SuccessorAuthorityTests(unittest.TestCase):
         publisher = {field: request[field] for field in PUBLISHER_FIELDS}
         self.assertEqual(tuple(publisher.values()), CURRENT_OWNER, f"{ref} recovery requester")
         statement = request["recovery"]
+        now = exchange.get("db_now", self.policies["publication_now"])
+        self.assertTrue(verify_control_signature(statement, self.policies, now=now), "invalid control signature")
         binding = {
             "dispatch_ref": ref,
             "route": ROLLOVER_ROUTES[ref],
@@ -60,9 +63,9 @@ class Gpo0SuccessorAuthorityTests(unittest.TestCase):
         return {field: value for field, value in (statement | publisher).items()
                 if field in FRAME_GRANT_FIELDS}
 
-    def check_successor_post(self, publication, frame, dispatch, grant):
+    def check_successor_post(self, publication, frame, dispatch, grant, *, now=None):
         proof = _assert_disposition_proof(publication, frame, dispatch, *CURRENT_OWNER,
-                                          public_key=FIXTURE_RESULT_KEYS[CURRENT_OWNER])
+                                          policies=self.policies, now=now)
         for field in ("dispatch_ref", "body_sha256", *PUBLISHER_FIELDS):
             self.assertEqual(proof[field], grant[field], f"POST does not match frame grant {field}")
         self.assertEqual(frame["disposition_id"], grant["disposition_id"])
@@ -88,6 +91,10 @@ class Gpo0SuccessorAuthorityTests(unittest.TestCase):
         generation = self.policies["negotiation"]["admission_generation"]
         self.assertEqual(assignment["admission_generation"], generation)
         ingress = continuation["request"]["ingress"]
+        self.assertTrue(
+            verify_control_signature(ingress, self.policies, now=self.policies["publication_now"]),
+            "invalid control signature",
+        )
         expected = {
             "dispatch_ref": "704",
             "route": ROLLOVER_ROUTES["704"],
@@ -129,7 +136,7 @@ class Gpo0SuccessorAuthorityTests(unittest.TestCase):
         grant = recovery["grant"]
         self.assertEqual({field: grant[field] for field in FRAME_GRANT_FIELDS}, expected_grant,
                          "706 committed frame grant")
-        self.check_successor_post(recovery["publication"], frame, mapping, grant)
+        self.check_successor_post(recovery["publication"], frame, mapping, grant, now=recovery["db_now"])
 
     def test_rollover_authority(self):
         with self.subTest(dispatch="701"):
@@ -138,6 +145,37 @@ class Gpo0SuccessorAuthorityTests(unittest.TestCase):
             self.check_704(self.control["continue_ingress"], self.rollover, self.wire["704"])
         with self.subTest(dispatch="706"):
             self.check_706(self.control)
+
+    def test_rollover_requires_trusted_successor_key(self):
+        for mutation in ({"validity": {"revoked": True}},
+                         {"validity": {"not_after": "2026-11-05T12:00:20Z"}},
+                         {"agent_id": "agent-c"}, {"owner_epoch": 12}):
+            with self.subTest(mutation=mutation):
+                policies = deepcopy(self.policies)
+                key = policies["key_examples"]["successor_agent"]
+                key.update({**mutation, "validity": key["validity"] | mutation.get("validity", {})})
+                for ref, post in (
+                    ("701", lambda: self.check_701(self.control["recover_disposition"])),
+                    ("704", lambda: self.check_704(self.control["continue_ingress"], self.rollover, self.wire["704"])),
+                    ("706", lambda: self.check_706(self.control)),
+                ):
+                    with self.subTest(dispatch=ref):
+                        with patch.object(self, "policies", policies):
+                            with assert_stage_error(self, "Signer trust", "publication authority"):
+                                post()
+
+    def test_rollover_refuses_corrupt_control_statements(self):
+        for check, original, member in (
+            (self.check_701, self.control["recover_disposition"], "recovery"),
+            (lambda exchange: self.check_704(exchange, self.rollover, self.wire["704"]),
+             self.control["continue_ingress"], "ingress"),
+        ):
+            with self.subTest(member=member):
+                exchange = deepcopy(original)
+                statement = exchange["request"][member]
+                statement["signature"] = disposition_fixtures._flip_signature(statement["signature"])
+                with self.assertRaisesRegex(AssertionError, "invalid control signature"):
+                    check(exchange)
 
     def test_701_rejects_wrong_grantee(self):
         for field, value in (("publisher_agent_id", "agent-c"), ("publishing_epoch", 12)):

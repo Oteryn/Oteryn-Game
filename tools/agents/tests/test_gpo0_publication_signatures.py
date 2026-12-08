@@ -128,15 +128,21 @@ def verify_signed_object(value, public_key):
     return verify_ed25519(key, _jcs(unsigned), signature)
 
 
-def verify_control_signature(statement, registry, environment):
+def verify_control_signature(statement, policies, *, now):
     """Resolve the control-evidence key for the authenticated environment."""
-    keys = [
-        entry["public_key"] for entry in registry.values()
-        if entry["environment"] == environment
-        and entry["key_id"] == statement.get("signer_key_id")
-        and entry["purpose"] == "control_evidence"
-    ]
-    return len(keys) == 1 and verify_signed_object(statement, keys[0])
+    from tools.agents.tests.test_gpo0_error_stage_conformance import ReceiverError, trusted_registry_key
+
+    key_id = statement.get("signer_key_id")
+    if not key_id:
+        return False
+    try:
+        key = trusted_registry_key(
+            policies["key_examples"], environment=policies["negotiation"]["environment"],
+            purpose="control_evidence", key_id=key_id, now=now,
+        )
+    except ReceiverError:
+        return False
+    return verify_signed_object(statement, key)
 
 
 def _publication(wire, dispatch, index):
@@ -164,7 +170,7 @@ class Gpo0PublicationSignatureTests(unittest.TestCase):
         from tools.agents.tests import test_gpo0_disposition_fixtures as checks
 
         cls.checks = checks
-        cls.documents = {path: (checks.ROOT / path).read_bytes() for path in (_WIRE, _CONTRACT)}
+        cls.documents = {path: (checks.ROOT / path).read_bytes() for path in (_WIRE, _CONTRACT, _POLICIES)}
         cls.control_documents = {
             path: (checks.ROOT / path).read_bytes() for path in (_CONTROL, _RECOVERY, _POLICIES, _WIRE, _CONTRACT)
         }
@@ -189,8 +195,19 @@ class Gpo0PublicationSignatureTests(unittest.TestCase):
         self.assertIn(mirror, documents[_CONTRACT])
         checks._assert_disposition_proof(
             publication, frame, wire[dispatch]["poll_item"]["assignment"], agent_id, epoch,
-            public_key=FIXTURE_RESULT_KEYS[agent_id, epoch], signature_label="invalid publication",
+            policies=json.loads(documents[_POLICIES]), signature_label="invalid publication",
         )
+
+    def test_701_and_704_publications_refuse_revoked_keys(self):
+        for dispatch, name, index, agent, epoch in _POSTS:
+            with self.subTest(dispatch=dispatch, post=name):
+                policies = json.loads(self.control_documents[_POLICIES])
+                entry = "agent" if agent == "agent-a" else "successor_agent"
+                policies["key_examples"][entry]["validity"]["revoked"] = True
+                documents = {**self.documents, _POLICIES: self.checks._jcs(policies)}
+                with self.assertRaisesRegex(AssertionError, "inactive result key"):
+                    self.check_publication(documents, self.updated_control_lock(documents),
+                                           dispatch, index, agent, epoch)
 
     def test_701_and_704_proofs_verify(self):
         for dispatch, post, index, agent_id, epoch in _POSTS:
@@ -235,8 +252,10 @@ class Gpo0PublicationSignatureTests(unittest.TestCase):
             self.assertEqual(exchange["handler_request"][member], statement)
         policies = json.loads(documents[_POLICIES])
         negotiated = policies["negotiation"]
+        if name == "706 bare recovery":
+            db_now = exchange["db_now"]
         self.assertTrue(
-            verify_control_signature(statement, policies["key_examples"], negotiated["environment"]),
+            verify_control_signature(statement, policies, now=db_now),
             "invalid control signature",
         )
         if name in ("704 ingress continuation", "704 frame recovery"):
@@ -247,8 +266,6 @@ class Gpo0PublicationSignatureTests(unittest.TestCase):
                 < datetime.fromisoformat(grant["expires_at"]),
                 "704 disclosure grant must be live at the database clock",
             )
-        if name == "706 bare recovery":
-            db_now = exchange["db_now"]
         self.assertTrue(
             self.checks._control_statement_is_fresh(statement["attested_at"], db_now),
             f"{name} control statement violates database clock freshness",
@@ -303,6 +320,17 @@ class Gpo0PublicationSignatureTests(unittest.TestCase):
         documents, lock = self.control_statement_mutation(name, signature=signature)
         with self.assertRaisesRegex(AssertionError, "invalid control signature"):
             self.check_control_statement(documents, lock, name)
+
+    def test_control_statements_require_trusted_key_window(self):
+        for name in _CONTROL_STATEMENTS:
+            for validity in ({"revoked": True}, {"not_after": "2026-11-05T12:00:10Z"},
+                             {"not_before": "2026-11-05T12:01:11Z"}):
+                with self.subTest(statement=name, validity=validity):
+                    policies = json.loads(self.control_documents[_POLICIES])
+                    policies["key_examples"]["control"].setdefault("validity", {}).update(validity)
+                    documents = {**self.control_documents, _POLICIES: self.checks._jcs(policies)}
+                    with self.assertRaisesRegex(AssertionError, "invalid control signature"):
+                        self.check_control_statement(documents, self.updated_control_lock(documents), name)
 
     def test_control_rejects_mutated_key_registry(self):
         for field, replacement in (

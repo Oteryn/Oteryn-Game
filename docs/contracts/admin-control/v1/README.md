@@ -113,20 +113,29 @@ operation explicitly in the pinned policy.
 
 ### Sanction executors
 
-The agent advertises `sanction.ban.character`, `sanction.ban.account`,
-`sanction.mute`, `sanction.unmute`, `sanction.revoke` and
-`sanction.notation.add`. Enable each operation in the pinned policy. Mute,
-unmute, and notation use R2. Both bans and ban revocation use R3 and require an
+For new ADM sanctions, use `sanction.ban.character`, `sanction.mute`,
+`sanction.unmute`, `sanction.revoke` and `sanction.notation.add`.
+Enable each operation you need in the pinned policy.
+Restrict `sanction.revoke` issuance to the `ban_character` profile. Mute,
+unmute, and notation use R2. Character ban applies and lifts use R3 and require an
 unexpired step-up. R3 sanction dry runs use the intent's `params.operation_id`
 for the rolled-back decision and echo the preview's separate
 `admin_operation_id` in the envelope. The signed envelope carries
 `result: null` and the projected effects in `dry_run_preview`. Sanction
 commands reject Node selectors.
 
-Character bans bind the Character and its current account. Account bans and
-account-targeted notations require scope over every World in the live
-portfolio. Ban and mute decisions must be effective and unexpired at Game
-execution time. Bans may omit expiry. Mute and unmute bind the complete MUTE
+The pinned hello catalogue recognizes `sanction.ban.account` and
+`sanction.revoke`. The pinned command lookup refuses `sanction.ban.account`,
+and parameter validation refuses `sanction.revoke` with `profile: "ban_account"`.
+Recover historical ADM account-ban apply and lift receipts under the
+[delivery disposition rules](delivery-dispositions.md#replay-authorization-exactly-once-acceptance-and-successor-recovery).
+[Pinned hello catalogue][platform-sanction-catalogue] · [Pinned hello filter][platform-hello-filter] ·
+[Pinned apply refusal][platform-account-apply] · [Pinned lift refusal][platform-account-lift]
+
+Character bans bind the Character and its current account. Account-targeted
+notations require scope over every World in the live portfolio. Character ban
+and mute decisions must be effective and unexpired at Game execution time.
+Character bans may omit expiry. Mute and unmute bind the complete MUTE
 Enforcement Command and require its policy revision to be supported by Game.
 Mute duration uses the signed staff mute maximum.
 Revocation advances the same stream from the requested prior revision.
@@ -171,11 +180,11 @@ Q denotes a query and C denotes a command. The table lists minimum risk tiers.
 | `player.kick` | C | R2 | `game.player.moderate` | 2 |
 | `player.message` | C | R2 | `game.player.moderate` | 2 |
 | `player.teleport` | C | R2 | `game.player.moderate` | 2 |
-| `sanction.ban.account` | C | R3 | `game.sanction.ban` | 2 |
+| `sanction.ban.account` (legacy receipt recovery) | C | R3 | `game.sanction.ban` | 2 |
 | `sanction.ban.character` | C | R3 | `game.sanction.ban` | 2 |
 | `sanction.mute` | C | R2 | `game.sanction.write` | 2 |
 | `sanction.notation.add` | C | R2 | `game.sanction.write` | 2 |
-| `sanction.revoke` | C | R3 | `game.sanction.ban` | 2 |
+| `sanction.revoke` (`ban_character` issuance, `ban_account` legacy receipt recovery) | C | R3 | `game.sanction.ban` | 2 |
 | `sanction.unmute` | C | R2 | `game.sanction.write` | 2 |
 | `world.broadcast` | C | R2 | `game.world.ops` | 2 |
 | `world.motd.set` | C | R2 | `game.world.ops` | 2 |
@@ -219,12 +228,14 @@ rules apply to the data returned by a future executor.
   countdown of 1–3,600 seconds and returns the restarted node IDs, save receipt,
   and final state. Drain and restart use envelope progress updates. World state
   takes an optional session-kick flag and expected revision.
-- Sanction decisions carry the enforcement operation ID, stream ID, and
+- Route new account-ban applies and lifts to Platform enforcement.
+  Use ADM for Character ban applies and lifts in the Game Enforcement store.
+- ADM sanction decisions carry the enforcement operation ID, stream ID, and
   decision revision. Lifts also carry the prior decision revision. The operation
   ID binds to the envelope's `admin_operation_id`. Mute expires, while an omitted
   or null ban expiry represents a permanent ban. Mute and unmute use the
-  existing Enforcement Command v1 MUTE payload. Ban and revoke use the
-  character and account ban profiles through ADM.
+  existing Enforcement Command v1 MUTE payload. Character ban applies use
+  `sanction.ban.character`, and lifts use `sanction.revoke` with `profile: "ban_character"`.
   The operations use the distinct IDs and permissions in ADM-01. Notations are staff
   notes of up to 1,024 characters. ADM decision summaries carry the profile,
   resulting state and runtime effect. The enforcement consumer owns ordering,
@@ -384,3 +395,7 @@ against the closed `node-admin.command.schema.json` operation union.
 [platform-result-errors]: https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/http.rs#L151-L174
 [platform-result-lookup]: https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/http.rs#L500-L522
 [platform-delivery-epoch]: https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/store.rs#L1594-L1604
+[platform-sanction-catalogue]: https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/catalog.rs#L229-L233
+[platform-hello-filter]: https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/http.rs#L340-L368
+[platform-account-apply]: https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/commands.rs#L1462-L1464
+[platform-account-lift]: https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/commands.rs#L1501-L1508
