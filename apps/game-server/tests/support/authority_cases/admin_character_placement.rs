@@ -882,7 +882,7 @@ async fn admit_recovery(h: &Harness) -> TestResult {
     drop(seal);
     let transition = h
         .recovery
-        .begin_recovery(predecessor, id(96 + u8::try_from(predecessor)?), issued_at)
+        .begin_recovery(predecessor, id(95 + u8::try_from(predecessor)?), issued_at)
         .map_err(fixture::debug)?;
     h.root
         .reconcile_character_recovery(&transition)
