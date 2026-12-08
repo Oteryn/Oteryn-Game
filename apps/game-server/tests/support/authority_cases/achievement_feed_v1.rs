@@ -4,7 +4,8 @@ use crate::bestiary_postgres_harness::{
 use crate::durability::account_achievement::{
     AchievementCatalogueLookup, AchievementGrantRequest, AchievementSourceEvent,
 };
-use crate::native_admission_source::public_projections::v2::{Body, Family};
+use crate::durability::DurabilityRoot;
+use crate::native_admission_source::public_projections::v2::{Body, Family, encode};
 use oteryn_gameplay_progression::achievement_catalogue::VersionedCatalogue;
 use serde_json::{Value, json};
 use sqlx::Executor;
@@ -103,6 +104,68 @@ async fn change_root(h: &Harness, statement: &'static str) -> TestResult {
         .await?;
     tx.commit().await?;
     Ok(())
+}
+
+#[test]
+fn g4_runtime_catalogue_sync_publishes_achievements() -> TestResult {
+    run("g4_runtime", async |h| {
+        grant(h, KEY, 66).await?;
+
+        let mut tx = h.pool.begin().await?;
+        tx.execute("SET LOCAL ROLE oteryn_game_runtime").await?;
+        let (role, can_update_epoch): (String, bool) = sqlx::query_as(
+            "SELECT current_user::text, has_any_column_privilege('game_public_projection_epoch', 'UPDATE')",
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        assert_eq!(role, "oteryn_game_runtime");
+        assert!(!can_update_epoch);
+        tx.rollback().await?;
+
+        // DurabilityRoot opens its own transactions, so apply the same role to each connection.
+        let root = DurabilityRoot::connect_test_runtime(&format!(
+            "{}?options=-c%20role%3Doteryn_game_runtime",
+            h.database.url
+        ))?;
+        assert!(root.maintain_ready_once().await?);
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = root.open_character_authority(&seal).await.map_err(debug)?;
+        root.sync_public_achievement_catalogue(&authority)
+            .await
+            .map_err(debug)?;
+
+        let family = Family::CharacterAchievements;
+        let snapshot = root
+            .next_public_v2(&authority, family, &[])
+            .await
+            .map_err(debug)?
+            .ok_or("runtime catalogue sync did not make an achievement head publishable")?;
+        let Body::Achievements(rows) = &snapshot.body else {
+            return Err("expected an achievement snapshot".into());
+        };
+        let [row] = rows.as_slice() else {
+            return Err("expected one character achievement row".into());
+        };
+        let catalogue = VersionedCatalogue::embedded().map_err(debug)?;
+        assert_eq!(row.catalogue_revision, catalogue.revision);
+        assert_eq!(row.earned.len(), 1);
+        assert_eq!(row.earned[0].key, KEY);
+        encode("oteryn:game:primary", &snapshot).map_err(debug)?;
+
+        root.ack_public_v2(&authority, &snapshot)
+            .await
+            .map_err(debug)?;
+        root.sync_public_achievement_catalogue(&authority)
+            .await
+            .map_err(debug)?;
+        assert!(
+            root.next_public_v2(&authority, family, &[])
+                .await
+                .map_err(debug)?
+                .is_none()
+        );
+        Ok(())
+    })
 }
 
 #[test]

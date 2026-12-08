@@ -43,11 +43,16 @@ impl super::DurabilityRoot {
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = super::begin_semantic_transaction(holder, deadline).await?;
             super::assert_recovery_fence(&mut tx, &recovery).await?;
-            sqlx::query("SELECT 1 FROM game_public_projection_epoch WHERE epoch_scope=1 FOR SHARE")
+            sqlx::query("SELECT 1 FROM game_public_projection_epoch WHERE epoch_scope=1")
                 .fetch_one(&mut *tx).await?;
             let actual:Option<(String,serde_json::Value)>=sqlx::query_as("SELECT revision,entries FROM game_public_v2_achievement_catalogue WHERE singleton").fetch_optional(&mut *tx).await?;
             if actual.as_ref().is_none_or(|(r,e)| r!=&revision || e!=&entries) {
                 sqlx::query("INSERT INTO game_public_v2_achievement_catalogue(singleton,revision,entries) VALUES(true,$1,$2) ON CONFLICT(singleton) DO UPDATE SET revision=EXCLUDED.revision,entries=EXCLUDED.entries WHERE (game_public_v2_achievement_catalogue.revision,game_public_v2_achievement_catalogue.entries) IS DISTINCT FROM (EXCLUDED.revision,EXCLUDED.entries)").bind(revision).bind(entries).execute(&mut *tx).await?;
+                // Commit the trigger's coverage invalidation before the refresh
+                // takes the epoch lock followed by the catalogue lock.
+                super::commit_semantic_transaction(tx, deadline).await?;
+                tx = super::begin_semantic_transaction(holder, deadline).await?;
+                super::assert_recovery_fence(&mut tx, &recovery).await?;
             }
             // Catalogue updates leave coverage incomplete until every bounded page
             // (including retained suppressions) has been captured under this revision.
