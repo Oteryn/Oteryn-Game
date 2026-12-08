@@ -721,6 +721,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(())
         };
         check_time(sample_time().await?)?;
+        // The client can only resume from what the server already sent. Check the
+        // claim against the predecessor's sequence before recovery synthesizes an
+        // unsent retained result and raises the continuity sequence.
+        if attempt.last_applied_server_sequence > lost.continuity.server_sequence {
+            return Err(Rejected);
+        }
         // Recover under authenticated replacement authority and the original loss epoch.
         let recovered_npc = tokio::time::timeout(std::time::Duration::from_secs(10), async {
             self.recover_pending_soul_war_source_use(actor, lost.game_session_id)
@@ -822,10 +828,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             (facts, runtime.binding().source_revision())
         };
         if facts.control_loss.map(|mark| mark.epoch) != Some(epoch.get()) {
-            return Err(Rejected);
-        }
-        // The client can only resume from what the server already sent.
-        if attempt.last_applied_server_sequence > lost.continuity.server_sequence {
             return Err(Rejected);
         }
         let now = sample_time().await?;
