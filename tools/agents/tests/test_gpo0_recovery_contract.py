@@ -32,6 +32,7 @@ from tools.agents.tests.test_gpo0_error_stage_conformance import (
     authenticate_publication_session,
     check_result_ingress,
     receive_post,
+    trusted_registry_key,
     visible_original_dispatch_refs,
 )
 from tools.agents.tests.test_gpo0_publication_signatures import verify_control_exchange_signature, verify_signed_object
@@ -599,10 +600,9 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
             nonlocal hello
             self.assertIn("negotiated", vector, "publication authority: missing negotiated state")
             hello = _authority_record(records, state["hello_ref"])
-            negotiated_key = _authority_record(records, state["result_key_ref"])
             environment = frame["payload"]["evidence"]["issuer"].removeprefix("platform/")
             return authenticate_publication_session(
-                hello, negotiated_key, claimant=state["authenticated_agent_id"], environment=environment,
+                hello, policies["key_examples"], claimant=state["authenticated_agent_id"], environment=environment,
                 generation=state["current_admission_generation"],
                 now=state["db_now"],
             )
@@ -874,12 +874,15 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         ):
             with self.subTest(state=state):
                 records = deepcopy(self.authority_records)
-                binding = records["policies.json"]["bare_result_binding"]
+                policies = records["policies.json"]
+                binding = policies["bare_result_binding"]
+                key = trusted_registry_key(
+                    policies["key_examples"], environment=binding["environment"], purpose="agent_result",
+                    key_id=binding["result_key"], owner=(binding["agent_id"], None), now=binding["receiver_now"],
+                )
                 binding["db_now"] = "2026-11-05T12:00:21Z"
-                records["policies.json"]["key_examples"]["agent"]["validity"].update(validity)
-                self.assertTrue(verify_signed_object(
-                    case["body"], records["policies.json"]["key_examples"]["agent"]["public_key"],
-                ))
+                policies["key_examples"]["agent"]["validity"].update(validity)
+                self.assertTrue(verify_signed_object(case["body"], key))
                 compare = Mock()
                 with self.assertRaises(ReceiverError) as caught:
                     self.compare_prepared_post(vector, case, frame, records, compare, negotiated=False)
@@ -907,7 +910,7 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
                     if mutation == "changed owner":
                         keys["agent"]["agent_id"] = "agent-c"
                     elif mutation == "swapped records":
-                        keys["agent"], keys["successor_agent"] = keys["successor_agent"], keys["agent"]
+                        keys["agent"] = {**keys["successor_agent"], "key_id": keys["agent"]["key_id"]}
                         body = case["body"]
                         body["signature"] = _sign_fixture(body, "33")
                         case["body_sha256"] = _digest(_jcs(body))
@@ -976,7 +979,7 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
                     vector, case, frame = self.post_context("matching_success")
                     state = vector["negotiated"]
                     records = deepcopy(self.authority_records)
-                    key = _authority_record(records, state["result_key_ref"])
+                    key = records["policies.json"]["key_examples"]["agent"]
                     key["validity"][field] = state["db_now"] if value is None else value
                     case["publication"]["proof"]["dispatch_ref"] = ref
                     _rebind_result_proof(case)
@@ -995,7 +998,7 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         compare.assert_called_once()
 
         records["policies.json"]["key_examples"]["successor_agent"]["validity"]["revoked"] = False
-        key = _authority_record(records, vector["negotiated"]["result_key_ref"])
+        key = records["policies.json"]["key_examples"]["agent"]
         key["validity"]["revoked"] = True
         compare.reset_mock()
         with self.assertRaises(ReceiverError) as caught:
@@ -1006,7 +1009,7 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
     def test_706_requires_explicit_boolean_revocation_status(self):
         vector, case, frame = self.post_context("matching_success")
         records = deepcopy(self.authority_records)
-        key = _authority_record(records, vector["negotiated"]["result_key_ref"])
+        key = records["policies.json"]["key_examples"]["agent"]
         validity = key["validity"]
         for revoked in (None, 0, ...):
             with self.subTest(revoked=revoked):
@@ -1123,8 +1126,12 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         body["error"]["message"] += "x"
         _sign_with_original_fixture_key(body)
         hello = _authority_record(self.authority_records, vector["negotiated"]["hello_ref"])
-        _, request = self.check_prepared_dispatch(vector, frame, self.authority_records, hello)
-        key = _authority_record(self.authority_records, vector["negotiated"]["result_key_ref"])["public_key"]
+        dispatch, request = self.check_prepared_dispatch(vector, frame, self.authority_records, hello)
+        key = trusted_registry_key(
+            self.authority_records["policies.json"]["key_examples"], environment=hello["environment"],
+            purpose="agent_result", key_id=hello["result_key_id"],
+            owner=(dispatch["original_agent_id"], dispatch["original_owner_epoch"]), now=vector["negotiated"]["db_now"],
+        )
         self.assertEqual(len(_jcs(body)), 1_048_577)
         self.assertTrue(verify_signed_object(body, key))
         self.qualify_prepared_result(body, request, vector["negotiated"]["db_now"])
@@ -1279,8 +1286,8 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
             ("wrong generation", ("negotiated", "current_admission_generation"), 8),
             ("dangling hello", ("negotiated", "hello_ref"), "policies.json#/absent"),
             ("dangling owners", ("negotiated", "route_owners_ref"), "policies.json#/absent"),
-            ("dangling key", ("negotiated", "result_key_ref"), "policies.json#/absent"),
-            ("wrong key use", ("negotiated", "result_key_ref"), "policies.json#/key_examples/control"),
+            ("dangling key", ("policies.json", "negotiation", "result_key_id"), "absent"),
+            ("wrong key use", ("policies.json", "negotiation", "result_key_id"), "fixture-control"),
             ("dangling issuance", ("negotiated", "issuance_ref"), "control.json#/absent"),
             ("wrong signing audit", ("negotiated", "signing_audit_ref"),
              "wire.json#/705/historical_signing_audit"),

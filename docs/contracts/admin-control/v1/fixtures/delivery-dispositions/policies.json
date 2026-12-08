@@ -31,7 +31,7 @@
     "environment": "staging",
     "receiver_now": "2026-11-05T12:00:20Z",
     "db_now": "2026-11-05T12:00:20Z",
-    "result_key": "agent",
+    "result_key": "fixture-result-a",
     "allowed_worlds": ["019a5620-0000-7000-8000-000000000011"],
     "allowed_nodes": []
   },
@@ -44,6 +44,10 @@
       "agent_id": "agent-a",
       "owner_epoch": 10
     }
+  },
+  "result_key_ids": {
+    "agent-a": {"10": "fixture-result-a"},
+    "agent-b": {"11": "fixture-result-b"}
   },
   "key_examples": {
     "control": {

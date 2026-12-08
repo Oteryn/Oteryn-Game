@@ -105,7 +105,9 @@ def _noncanonical_publications(publication):
 
 def _assert_disposition_proof(publication, frame, dispatch, publisher_agent_id, publishing_epoch,
                               *, policies, now=None, signature_label=None):
-    from tools.agents.tests.test_gpo0_error_stage_conformance import receive_post, trusted_registry_key
+    from tools.agents.tests.test_gpo0_error_stage_conformance import (
+        receive_post, result_key_id_for_epoch, trusted_registry_key,
+    )
 
     publisher = (publisher_agent_id, publishing_epoch)
 
@@ -113,6 +115,7 @@ def _assert_disposition_proof(publication, frame, dispatch, publisher_agent_id, 
         return publisher, trusted_registry_key(
             policies["key_examples"], environment=policies["negotiation"]["environment"],
             purpose="agent_result", now=now or policies["publication_now"], owner=publisher,
+            key_id=result_key_id_for_epoch(policies, *publisher),
         )
 
     # Isolated proof vectors supply an already authorized dispatch, including recovery grants.
@@ -287,7 +290,9 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
     def check_historical_receipt(
         self, bundle, *, replay_ref="704", policies=None, world_state_result_schema=None,
     ):
-        from tools.agents.tests.test_gpo0_error_stage_conformance import ReceiverError, trusted_registry_key
+        from tools.agents.tests.test_gpo0_error_stage_conformance import (
+            ReceiverError, result_key_id_for_epoch, trusted_registry_key,
+        )
         from tools.agents.tests.test_gpo0_publication_signatures import (
             verify_control_signature,
             verify_signed_object,
@@ -371,6 +376,7 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
             try:
                 public_key = trusted_registry_key(
                     registry, environment=environment, purpose="agent_result",
+                    key_id=result_key_id_for_epoch(policies, original_agent, original_epoch),
                     owner=(original_agent, original_epoch), now=receipt["completed_at"],
                 )
             except ReceiverError as error:
@@ -868,6 +874,7 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
             ReceiverError,
             authenticate_publication_session,
             receive_post,
+            result_key_id_for_epoch,
             visible_original_dispatch_refs,
         )
 
@@ -875,7 +882,6 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         if not isinstance(publications, list) or len(publications) != 1:
             raise ReceiverError("Outer header decode", "705 requires exactly one disposition proof")
         dispatch = item["poll_item"]["assignment"]
-        key = self.policies["key_examples"]["agent"]
         hello = self.policies["negotiation"]
         claimant = "agent-a"
         if authenticated_publisher is None:
@@ -884,12 +890,12 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
             # The agent-b probes model a separately authenticated session with its own key.
             claimant, epoch = authenticated_publisher
             authenticated_hello = dict(hello, verified_agent_id=claimant, session_epoch=epoch,
-                                       result_key_id="fixture-result-b", world_scope=[])
-            key = self.policies["key_examples"]["successor_agent"]
+                                       result_key_id=result_key_id_for_epoch(self.policies, claimant, epoch),
+                                       world_scope=[])
 
         def publication_authority():
             return authenticate_publication_session(
-                authenticated_hello, key, claimant=claimant, environment="staging",
+                authenticated_hello, self.policies["key_examples"], claimant=claimant, environment="staging",
                 generation=self.policies["current_admission_generation"],
                 now=self.policies["clock"]["db_now"],
             )

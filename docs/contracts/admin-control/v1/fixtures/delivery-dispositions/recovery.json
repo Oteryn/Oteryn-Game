@@ -170,7 +170,6 @@
       "authenticated_agent_id": "agent-a",
       "hello_ref": "policies.json#/negotiation",
       "route_owners_ref": "policies.json#/route_owners",
-      "result_key_ref": "policies.json#/key_examples/agent",
       "current_admission_generation": 7,
       "install_confirmed": false,
       "issuance_ref": "control.json#/lookup_bare_issuance/response",

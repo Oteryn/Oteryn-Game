@@ -79,7 +79,7 @@ The **historical evidence** is a closed object signed by the dedicated Game cont
 
 Platform configures a registry in `PORTAL_ADMIN_CONTROL_KEY_REGISTRY_JSON`; Game control configures the corresponding public registry and a dedicated signing seed path in its control service. Keep the existing per-agent result seed in the Game agent's configuration. Register environment, key ID, purpose, Ed25519 public key, validity interval, retirement and revocation; associate result keys with agent ID and assigned epochs. IDs are immutable and unique per environment. Use explicit values such as `control-staging-1` and `result-staging-agent-a-1`; `fixture-control` denotes the synthetic control key. The control-evidence key is distinct from all per-agent result keys and is never usable for request signing or ordinary results.
 
-Resolve `signer_key_id` in signed evidence and control statements by environment, ID and the required control-evidence purpose. The existing proof and bare result envelope have no key ID field. Resolve the publication key from the authenticated current agent/epoch and negotiated key binding. Resolve a historical result key from the attested original agent/epoch and verify its signature at original completion. An epoch names one result key. Rotation installs a distinct key and advances the publisher epoch before new issuance. Keep retired keys verify-only on the half-open 30-day window starting at retirement. Evidence or results signed within the original validity interval remain verifiable during that window, subject to their own time and authorization checks. Revocation immediately blocks all further use of the key for trust decisions, including historical verification. Retain existing acceptance and provenance for audit. A missing, ambiguous, expired-history or revoked binding requires control reconciliation. [Pinned single-key configuration][platform-keys]
+Resolve `signer_key_id` in signed evidence and control statements by environment, ID and the required control-evidence purpose. The existing proof and bare result envelope have no key ID field. For bare results use the authenticated agent binding's key ID. For negotiated publication use the authenticated session's key ID. For successor recovery and historical agent results use the key ID assigned to the authenticated publisher or original delivery epoch, respectively. Resolve each selector against the same registry and refuse null, missing, off-registry or ambiguous IDs. Bindings store selectors only. The registry supplies ownership, key bytes, validity and revocation. Verify historical result signatures at original completion. An epoch names one result key. Rotation installs a distinct key and advances the publisher epoch before new issuance. Keep retired keys verify-only on the half-open 30-day window starting at retirement. Evidence or results signed within the original validity interval remain verifiable during that window, subject to their own time and authorization checks. Revocation immediately blocks all further use of the key for trust decisions, including historical verification. Retain existing acceptance and provenance for audit. A missing, ambiguous, expired-history or revoked binding requires control reconciliation. [Pinned single-key configuration][platform-keys]
 
 Check the control-evidence key at `attested_at` for retained evidence and at the accepting transaction's recorded `db_now` for a control exchange. A later publication uses its own clock to validate the publisher's result key. The exchange clock is fixture metadata outside the signed wire statement. Apply the same half-open validity rule as the pinned result verifier (`portal-rs/crates/admin/src/control/signer.rs:198–207,356–371`).
 
@@ -337,7 +337,7 @@ For bridged dispatch `706`, the operator authorization binds dispatch digest `3A
 
 ### Recovery sequence vectors
 
-These are contract state vectors. They reuse the existing signed wire fixtures and add no wire members. For the replay traces use the original live disclosure grant throughout. For the fallback trace keep the original claimant and its publication epoch valid and preserve the mapped dispatch. SHA-256 `zZOAWSUxD5QiCbVnmPJb5c3e6IAV50cixG2CmX33UkM` is over the JCS of the JSON object below.
+These are contract state vectors. They reuse the existing signed wire fixtures and add no wire members. For the replay traces use the original live disclosure grant throughout. For the fallback trace keep the original claimant and its publication epoch valid and preserve the mapped dispatch. SHA-256 `fHAQ-Y5i9maErILCkaCvegxQn0i7MiwzmayIt7oV__E` is over the JCS of the JSON object below.
 
 ```json
 {
@@ -512,7 +512,6 @@ These are contract state vectors. They reuse the existing signed wire fixtures a
       "authenticated_agent_id": "agent-a",
       "hello_ref": "policies.json#/negotiation",
       "route_owners_ref": "policies.json#/route_owners",
-      "result_key_ref": "policies.json#/key_examples/agent",
       "current_admission_generation": 7,
       "install_confirmed": false,
       "issuance_ref": "control.json#/lookup_bare_issuance/response",

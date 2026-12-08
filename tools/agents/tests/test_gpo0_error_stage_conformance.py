@@ -6,7 +6,7 @@ import re
 import unicodedata
 import unittest
 from contextlib import contextmanager
-from functools import cache
+from functools import cache, partial
 from pathlib import Path
 from uuid import UUID
 
@@ -212,31 +212,44 @@ def _check_current_result_key(public_key, validity, now):
     _check_result_key_window(validity, now)
 
 
-def registered_key(registry, *, environment, purpose, key_id=None, owner=None, entry=None):
-    # The pin uses a single key in the authenticated agent's binding (http.rs:82-96,501-511).
-    # Revision one extends that binding with environment, key purpose, ID and agent/epoch.
-    agent_id, epoch = owner if owner is not None else (None, None)
+def trusted_registry_key(registry, *, environment, purpose, key_id, now, owner=None,
+                         epoch_stage="Signer trust"):
+    # portal-rs/crates/admin/src/control/http.rs:82-96,136-137,501-511,757-783
+    # Revision one stores key material in the registry. Bindings carry only selectors.
+    if not isinstance(key_id, str) or not key_id:
+        raise ReceiverError("Signer trust", "publication authority: missing key selector")
     keys = [
-        key for name, key in registry.items()
-        if (entry is None or name == entry)
-        and (key.get("environment"), key.get("purpose")) == (environment, purpose)
-        and (key_id is None or key.get("key_id") == key_id)
-        and (owner is None or key.get("agent_id") == agent_id)
-        and (epoch is None or (type(key.get("owner_epoch")) is int and key["owner_epoch"] == epoch))
+        key for key in registry.values()
+        if (key.get("environment"), key.get("key_id")) == (environment, key_id)
     ]
     if len(keys) != 1:
         raise ReceiverError("Signer trust", "publication authority: missing or ambiguous key binding")
-    return keys[0]
-
-
-def trusted_registry_key(registry, *, environment, purpose, now, key_id=None, owner=None):
-    key = registered_key(registry, environment=environment, purpose=purpose, key_id=key_id, owner=owner)
+    key = keys[0]
+    if key.get("purpose") != purpose:
+        raise ReceiverError("Signer trust", "publication authority: wrong key purpose")
+    if owner is not None:
+        agent_id, epoch = owner
+        registered_epoch = key.get("owner_epoch")
+        if key.get("agent_id") != agent_id:
+            raise ReceiverError("Signer trust", "publication authority: wrong key owner")
+        if type(registered_epoch) is not int or (epoch is not None and registered_epoch != epoch):
+            raise ReceiverError(epoch_stage, "publication authority: result key epoch differs from current session")
+        if sum(
+            (row.get("environment"), row.get("purpose"), row.get("agent_id"), row.get("owner_epoch"))
+            == (environment, purpose, agent_id, registered_epoch)
+            for row in registry.values()
+        ) != 1:
+            raise ReceiverError("Signer trust", "publication authority: ambiguous result key epoch")
     public_key = key.get("public_key")
     _check_current_result_key(public_key, key.get("validity", {}), now)
     return public_key
 
 
-def authenticate_publication_session(hello, key, *, claimant, environment, generation, now):
+def result_key_id_for_epoch(policies, agent_id, epoch):
+    return policies.get("result_key_ids", {}).get(agent_id, {}).get(str(epoch))
+
+
+def authenticate_publication_session(hello, registry, *, claimant, environment, generation, now):
     # portal-rs/crates/admin/src/control/http.rs:82-96,218-223,275-286,379-391,501-511
     # Revision one also binds the current publisher to the persisted hello and key registry.
     version = "oteryn.admin-dispatch.v1"
@@ -247,17 +260,10 @@ def authenticate_publication_session(hello, key, *, claimant, environment, gener
             or hello["admission_generation"] != generation
             or type(epoch) is not int or not 1 <= epoch < 2**53):
         raise ReceiverError("Authority/scope", "publication authority: negotiated hello binding")
-    try:
-        key = registered_key(
-            {"negotiated": key}, environment=environment, purpose="agent_result",
-            key_id=hello["result_key_id"], owner=(claimant, None),
-        )
-    except ReceiverError as error:
-        raise ReceiverError("Signer trust", "publication authority: negotiated result key") from error
-    if type(key.get("owner_epoch")) is not int or key["owner_epoch"] != epoch:
-        raise ReceiverError("Authority/scope", "publication authority: result key epoch differs from current session")
-    public_key = key.get("public_key")
-    _check_current_result_key(public_key, key.get("validity", {}), now)
+    public_key = trusted_registry_key(
+        registry, environment=environment, purpose="agent_result", key_id=hello.get("result_key_id"),
+        owner=(claimant, epoch), now=now, epoch_stage="Authority/scope",
+    )
     return (claimant, epoch), public_key
 
 
@@ -400,14 +406,12 @@ def receive_post(endpoint, wire_body, *, negotiated=False, publication=None, cla
             raise ReceiverError("Authority/scope", "publication authority: result claimant")
         # portal-rs/crates/admin/src/control/http.rs:505-509
         if not negotiated:
-            key = registered_key(
-                bare_result_policies["key_examples"], entry=binding["result_key"],
-                environment=binding["environment"],
+            result_key = partial(
+                trusted_registry_key, bare_result_policies["key_examples"],
+                key_id=binding.get("result_key"), environment=binding["environment"],
                 purpose="agent_result", owner=(claimant, None),
             )
-            public_key = key.get("public_key")
-            validity = key.get("validity", {})
-            _check_current_result_key(public_key, validity, binding["receiver_now"])
+            public_key = result_key(now=binding["receiver_now"])
 
     # portal-rs/crates/admin/src/control/http.rs:244-268
     # The negotiated extension has its own closed publication proof type.
@@ -422,15 +426,14 @@ def receive_post(endpoint, wire_body, *, negotiated=False, publication=None, cla
     # portal-rs/crates/admin/src/control/http.rs:501-511
     # portal-rs/crates/admin/src/control/signer.rs:348-371
     if proof is not None:
-        if publication_authority is not None:
-            authenticated_publisher, public_key = publication_authority()
+        authenticated_publisher, public_key = publication_authority()
         label = signature_label or ("result proof" if endpoint == "results" else f"{dispatch['dispatch_ref']} publication")
         try:
             if len(_unb64(proof["signature"])) != 64:
                 raise ValueError("expected a 64-byte Ed25519 signature")
         except (KeyError, ValueError, TypeError) as error:
             raise ReceiverError("Signature", f"invalid {purpose} proof signature encoding") from error
-        if public_key is not None and not verify_signed_object(proof, public_key):
+        if not verify_signed_object(proof, public_key):
             raise ReceiverError("Signature", f"{label} signature verification failed")
     if endpoint == "results" and not verify_signed_object(body, public_key):
         raise ReceiverError("Signature", "result body signature verification failed")
@@ -464,7 +467,7 @@ def receive_post(endpoint, wire_body, *, negotiated=False, publication=None, cla
             publisher = dispatch["original_agent_id"], dispatch["original_owner_epoch"]
         else:
             # portal-rs/crates/admin/src/control/http.rs:535-539
-            _check_result_key_window(validity, db_now)
+            result_key(now=db_now)
     if proof is not None:
         # portal-rs/crates/admin/src/control/http.rs:244-268
         # Visible dispatch scope and fingerprint responses are revision-one contract rules.

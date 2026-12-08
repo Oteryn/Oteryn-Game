@@ -159,7 +159,7 @@ class Gpo0PinnedSequencesTests(unittest.TestCase):
             if mutation == "changed owner":
                 keys["agent"]["agent_id"] = "agent-c"
             elif mutation == "swapped records":
-                keys["agent"], keys["successor_agent"] = keys["successor_agent"], keys["agent"]
+                keys["agent"] = {**keys["successor_agent"], "key_id": keys["agent"]["key_id"]}
             else:
                 keys["agent"]["validity"]["revoked"] = True
             work = {"status": "delivered", "recorded": None}

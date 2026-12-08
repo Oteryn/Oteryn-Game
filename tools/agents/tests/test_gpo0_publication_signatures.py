@@ -132,13 +132,10 @@ def verify_control_signature(statement, policies, *, now):
     """Resolve the control-evidence key for the authenticated environment."""
     from tools.agents.tests.test_gpo0_error_stage_conformance import ReceiverError, trusted_registry_key
 
-    key_id = statement.get("signer_key_id")
-    if not key_id:
-        return False
     try:
         key = trusted_registry_key(
             policies["key_examples"], environment=policies["negotiation"]["environment"],
-            purpose="control_evidence", key_id=key_id, now=now,
+            purpose="control_evidence", key_id=statement.get("signer_key_id"), now=now,
         )
     except ReceiverError:
         return False
