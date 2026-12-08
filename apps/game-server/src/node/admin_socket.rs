@@ -6,7 +6,8 @@ use super::{
     uuid_bytes, uuid_text,
     world_admission::{AdmissionError, AdmissionFence, set_world_admission},
 };
-use crate::durability::character_authority::ReconciledCharacterAuthority;
+use crate::character_recovery_fence::SealedCharacterRecoveryFence;
+use crate::durability::character_authority::lock_character_recovery_seal;
 use crate::durability::runtime_scope_assignment::NodeRegistrationFact;
 use crate::durability::{CheckoutOutcome, DurabilityError, DurabilityRoot};
 use crate::foundation::WorldId;
@@ -215,7 +216,7 @@ pub async fn execute_offline_character_admin(
     root: &DurabilityRoot,
     envelope: NodeAdminRequest,
     scope: crate::foundation::RuntimeScopeRefV1,
-    seal: &crate::character_recovery_fence::SealedCharacterRecoveryFence<'_>,
+    seal: &SealedCharacterRecoveryFence<'_>,
 ) -> OfflineCharacterAdminReply {
     use crate::durability::runtime_scope_assignment::AssignmentState;
     use crate::foundation::RuntimeScopeRefV1;
@@ -268,11 +269,11 @@ pub async fn execute_offline_character_admin(
         stats_set: true,
         ..adm_g10::Config::default()
     };
-    let Ok(authority) = root.open_character_authority(seal).await else {
-        return Node(refused(E::AdmTargetUnavailable));
-    };
     let content;
     let value_changes = if op == Operation::PlayerStatsSet {
+        let Ok(authority) = root.open_character_authority(seal).await else {
+            return Node(refused(E::AdmTargetUnavailable));
+        };
         let Ok((controller, _)) =
             super::serve::activate_content(root, world_id, channel_id, 0).await
         else {
@@ -302,7 +303,7 @@ pub async fn execute_offline_character_admin(
     timeout(
         COMMAND_TIMEOUT,
         DurabilityRoot::with_holder_owner(async {
-            let recovery = (op != Operation::PlayerStatsSet).then_some(&authority);
+            let recovery = (op != Operation::PlayerStatsSet).then_some(seal);
             let reply = execute_with_recovery(root, &scope, envelope.clone(), recovery).await;
             if let Reply::NotIssued { code } = reply
                 && !code.retryable()
@@ -456,7 +457,7 @@ async fn execute_with_recovery(
     root: &DurabilityRoot,
     scope: &Scope<'_>,
     envelope: NodeAdminRequest,
-    recovery: Option<&ReconciledCharacterAuthority<'_, '_>>,
+    recovery: Option<&SealedCharacterRecoveryFence<'_>>,
 ) -> Reply {
     if envelope.request.operation == Operation::CharacterSessionDisconnect.name() {
         return gpo_3::execute_on_route(root, scope, envelope).await;
@@ -502,7 +503,7 @@ async fn prepare<'a>(
     holder: &'a mut PgConnection,
     scope: &Scope<'_>,
     input: Validated,
-    recovery: Option<&ReconciledCharacterAuthority<'_, '_>>,
+    recovery: Option<&SealedCharacterRecoveryFence<'_>>,
 ) -> Result<Prepared<'a>, Reply> {
     let request = &input.envelope.request;
     let mut tx = holder.begin().await.map_err(read_error)?;
@@ -562,8 +563,7 @@ async fn prepare<'a>(
     }
 
     if let Some(recovery) = recovery {
-        recovery
-            .lock_current(root, &mut tx)
+        lock_character_recovery_seal(&mut tx, recovery)
             .await
             .map_err(|_| refused(E::AdmTargetUnavailable))?;
     }

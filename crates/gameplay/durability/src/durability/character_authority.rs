@@ -72,15 +72,6 @@ impl ReconciledCharacterAuthority<'_, '_> {
         Ok(self.record.clone())
     }
 
-    /// Hold the same recovery admission through the caller's character write.
-    pub async fn lock_current(
-        &self,
-        root: &DurabilityRoot,
-        tx: &mut sqlx::PgTransaction<'_>,
-    ) -> Result<()> {
-        assert_recovery_fence(tx, &self.record_for(root)?).await?;
-        Ok(())
-    }
 }
 
 pub(super) async fn current_gameplay_fence_in_transaction(
@@ -659,6 +650,14 @@ async fn insert_recovery_admission(
         .bind(predecessor_digest)
         .execute(&mut **tx).await?;
     Ok(())
+}
+
+/// Match the local seal to the current admission and hold it through an offline write.
+pub async fn lock_character_recovery_seal(
+    tx: &mut sqlx::PgTransaction<'_>,
+    seal: &SealedCharacterRecoveryFence<'_>,
+) -> std::result::Result<(), DurabilityError> {
+    assert_recovery_fence(tx, seal.record()).await
 }
 
 /// Compare the latest admission with `record`, holding it FOR SHARE.
