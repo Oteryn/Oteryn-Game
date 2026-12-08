@@ -16,6 +16,7 @@ struct InfoExchange {
     query: Query,
     revision: Option<u64>,
     budget_before: Option<(Option<u64>, QuestTitleRefresh)>,
+    spellbook_page: Option<oteryn_client_runtime::spell_catalog::spellbook_details::Page>,
 }
 
 impl InfoExchange {
@@ -34,7 +35,7 @@ impl InfoExchange {
             command,
             stamp: None,
             recovery: None,
-            projection: Box::new(Self { query, revision, budget_before: None }),
+            projection: Box::new(Self { query, revision, budget_before: None, spellbook_page: None }),
         })
     }
 }
@@ -66,6 +67,7 @@ impl ExchangeProjection for InfoExchange {
     }
     fn current(&self, mailbox: &Mailbox, _: ExchangeId) -> bool {
         mailbox.server_info.pending.contains(&self.query)
+            && self.spellbook_page.as_ref().is_none_or(|page| mailbox.spellbook_details.page.as_ref() == Some(page))
             && self.revision.is_none_or(|revision| mailbox.quest.state.revision == Some(revision))
     }
     fn revoke_action(&mut self, _: &mut Mailbox, _: ExchangeId) {}
@@ -87,6 +89,26 @@ impl ExchangeProjection for InfoExchange {
             mailbox.server_info.quest_title_refresh = budget;
         }
     }
+}
+
+pub(in crate::play) fn spellbook_enrichment(mailbox: &Mailbox) -> Vec<ExchangeRequest<crate::play::mailbox::logout::ExchangeCommand>> {
+    let Some(page) = mailbox.spellbook_details.page.as_ref() else { return Vec::new() };
+    let ids: Vec<_> = page.entries.iter().map(|entry| entry.spell.cast_index)
+        .filter(|id| !mailbox.spellbook_details.info.contains_key(id))
+        .collect();
+    ids.chunks(16)
+        .filter_map(|ids| {
+            let query = Query::Spells(ids.to_vec());
+            let mut request = InfoExchange::request(query.clone(), None, ExchangeKind::ReadContinuation)?;
+            request.projection = Box::new(InfoExchange {
+                query,
+                revision: None,
+                budget_before: None,
+                spellbook_page: Some(page.clone()),
+            });
+            Some(request.into())
+        })
+        .collect()
 }
 
 impl Mailbox {
@@ -183,10 +205,6 @@ impl Outbox {
         }
     }
 
-    pub(in crate::play) fn cancel_server_info_query(&self, query: &Query) {
-        lock(&self.0).server_info.pending.retain(|pending| pending != query);
-    }
-
     pub(in crate::play) fn server_info_initialize(&self, selected: bool) {
         let mut m = lock(&self.0);
         m.server_info = server_info::Panel {
@@ -198,6 +216,7 @@ impl Outbox {
         m.spell_catalog.info.clear();
         m.spellbook_details.info.clear();
     }
+    #[cfg(test)]
     pub(in crate::play) fn server_info_result(
         &self,
         query: &Query,
@@ -213,26 +232,7 @@ impl Outbox {
         }
         lock(&self.0).apply_server_info(query, result);
     }
-    pub(in crate::play) fn server_info_spell_commands(
-        &self,
-    ) -> Vec<oteryn_client_runtime::raw_feature::FeatureCommand> {
-        let mut m = lock(&self.0);
-        let ids: Vec<_> = m
-            .spellbook_details
-            .page
-            .as_ref()
-            .map(|p| {
-                p.entries
-                    .iter()
-                    .map(|e| e.spell.cast_index)
-                    .filter(|id| !m.spellbook_details.info.contains_key(id))
-                    .collect()
-            })
-            .unwrap_or_default();
-        ids.chunks(16)
-            .filter_map(|ids| server_info::request(&mut m.server_info, Query::Spells(ids.to_vec())))
-            .collect()
-    }
+
 }
 
 #[cfg(all(test, bevy_shell))]

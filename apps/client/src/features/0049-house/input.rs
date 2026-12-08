@@ -1,3 +1,5 @@
+#[path = "input/exchange.rs"]
+mod exchange;
 #[path = "input/ownership.rs"]
 pub(in crate::play) mod ownership;
 use crate::combat_input::PlayCommand;
@@ -182,15 +184,13 @@ pub(in crate::play) fn submit(
     commands: &UnboundedSender<PlayCommand>,
     selection: usize,
 ) {
-    let panel = &mut mailbox.properties.house;
-    match prepare(panel, selection) {
+    let mut panel = mailbox.properties.house.clone();
+    match prepare(&mut panel, selection) {
         Ok(command) => {
-            if commands.send(PlayCommand::Feature(command)).is_err() {
-                panel.model.pending = None;
-                panel.model.feedback = tr!("The session has ended").into();
-            }
+            let mutation = matches!(selection, 2..=6 | 8 | 16 | 17 | 19);
+            exchange::enqueue(mailbox, commands, command, exchange::Reservation::Catalogue(Box::new(panel)), mutation);
         }
-        Err(message) => panel.model.feedback = message,
+        Err(message) => mailbox.properties.house.model.feedback = message,
     }
 }
 #[cfg(all(test, bevy_shell))]
@@ -251,15 +251,12 @@ impl PlayLink {
         {
             return;
         }
-        let panel = &mut mailbox.properties.house.model;
-        match oteryn_client_ui::house::request(panel, None, true) {
+        let mut prepared = mailbox.properties.house.clone();
+        match oteryn_client_ui::house::request(&mut prepared.model, None, true) {
             Ok(command) => {
-                if self.commands.send(PlayCommand::Feature(command)).is_err() {
-                    panel.pending = None;
-                    panel.feedback = tr!("The session has ended").into();
-                }
+                exchange::enqueue(&mut mailbox, &self.commands, command, exchange::Reservation::Catalogue(Box::new(prepared)), false);
             }
-            Err(message) => panel.feedback = message.into(),
+            Err(message) => mailbox.properties.house.model.feedback = message.into(),
         }
     }
 
@@ -277,7 +274,8 @@ impl PlayLink {
     #[cfg(bevy_shell)]
     pub(crate) fn house_browse_all(&self, start: bool) {
         let mut mailbox = lock(&self.mailbox);
-        let panel = &mut mailbox.properties.house.model;
+        let mut prepared = mailbox.properties.house.clone();
+        let panel = &mut prepared.model;
         if !panel.selected {
             return;
         }
@@ -289,20 +287,16 @@ impl PlayLink {
         }
         let first = panel.page_after.is_some();
         if !first && panel.page.cursor.is_none() {
-            panel.collecting = false;
+            mailbox.properties.house.model.collecting = false;
             return;
         }
         match oteryn_client_ui::house::request(panel, None, !first) {
             Ok(command) => {
-                if self.commands.send(PlayCommand::Feature(command)).is_err() {
-                    panel.pending = None;
-                    panel.collecting = false;
-                    panel.feedback = "The session has ended".into();
-                }
+                exchange::enqueue(&mut mailbox, &self.commands, command, exchange::Reservation::Catalogue(Box::new(prepared)), false);
             }
             Err(error) => {
-                panel.collecting = false;
-                panel.feedback = error.into();
+                mailbox.properties.house.model.collecting = false;
+                mailbox.properties.house.model.feedback = error.into();
             }
         }
     }

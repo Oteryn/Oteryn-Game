@@ -2,18 +2,24 @@ use crate::play::{
     Outbox, feature_0199_cyclopedia_character::input::refresh_inbox_summary_after_claim,
     mailbox::lock,
 };
-impl Outbox {
-    pub(in crate::play) fn store_modal_answered(
-        &self,
-        answer: oteryn_client_runtime::server_modal::Answer,
-    ) {
-        let mut mailbox = lock(&self.0);
-        if mailbox.store.hireling_modal_id == Some(answer.dialog_id) {
-            mailbox.store.hireling_modal_id = None;
-            mailbox.store.confirmed_purchase = None;
-            mailbox.store.feedback = None;
+impl crate::play::mailbox::Mailbox {
+    pub(in crate::play) fn apply_store_modal_answer(&mut self, answer: oteryn_client_runtime::server_modal::Answer) {
+        if self.store.hireling_modal_id == Some(answer.dialog_id) {
+            self.store.hireling_modal_id = None;
+            self.store.confirmed_purchase = None;
+            self.store.feedback = None;
         }
     }
+}
+
+#[cfg(test)]
+impl Outbox {
+    pub(in crate::play) fn store_modal_answered(&self, answer: oteryn_client_runtime::server_modal::Answer) {
+        lock(&self.0).apply_store_modal_answer(answer);
+    }
+}
+
+impl Outbox {
     pub(in crate::play) fn store_initialize(&self, selected: bool, hireling_modal_selected: bool) {
         let mut mailbox = lock(&self.0);
         mailbox.store.selected = selected;

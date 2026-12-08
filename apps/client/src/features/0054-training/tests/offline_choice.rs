@@ -244,10 +244,8 @@ async fn play(choice: bool) -> Result<(), Error> {
         link.training_edit(0, "4242".into());
         click(&link, form, "Offline")?;
         exchange(&mut peer, 66, &[8, 0x92, 0x21], Accepted, &confirmed).await?;
-        ready(&link).await?;
-        assert!(completion());
-        drop(link);
         task.await?;
+        assert!(completion());
     }
     Ok(())
 }

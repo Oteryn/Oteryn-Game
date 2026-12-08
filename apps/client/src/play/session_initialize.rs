@@ -38,6 +38,15 @@ pub(super) fn initialize<T: Stepper>(
     session: &T,
     outbox: &Outbox,
 ) -> Result<(), oteryn_session::SessionError> {
+    {
+        let mut mailbox = super::mailbox::lock(&outbox.0);
+        let panel = &mut mailbox.server_modal.panel;
+        panel.selected = session.feature_selected(450);
+        panel.defaults = session.feature_selected(505);
+        panel.input = session.feature_selected(
+            oteryn_session::property_services::server_modal::input::CAPABILITY_SERVER_MODAL_INPUT_V1,
+        );
+    }
     outbox.diagonal_initialize(
         session.feature_selected(oteryn_session::CAPABILITY_DIAGONAL_MOVEMENT_V1),
     );

@@ -1,6 +1,5 @@
 //! Session task phases: receive one shell command, service the session, and publish its result.
 use super::feature_0195_weapon_proficiency::protocol::receipt;
-use super::feature_0450_server_modal::protocol::Completion as ModalCompletion;
 use super::mailbox::logout::{ExchangeCommand, ExchangeReply, ExchangeSlot, WireExchange};
 use super::{
     Outbox, feature_0043_vip::protocol::send_vip, public_class, session_stepper::publish,
@@ -91,6 +90,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
         }
         if outbox.take_scope_modal_reset() {
             reset_modal(&session, &outbox, &mut modal);
+            modal.query_presented_scope();
         }
         if outbox.scope_needs_initialize() {
             if let Err(error) = super::session_initialize::initialize_scope(&session, &outbox) {
@@ -151,27 +151,8 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 }
             }
         }
-        match if scope_waiting
-            || outbox.logout_pending()
-            || outbox.owns_exchange_slot(ExchangeSlot::Modal)
-        {
-            Ok(None)
-        } else {
-            modal.poll(&mut session).await
-        } {
-            Ok(Some(ModalCompletion::Answered(answer))) => outbox.store_modal_answered(answer),
-            Ok(Some(ModalCompletion::LoggedOut)) => {
-                outbox.logged_out();
-                return;
-            }
-            Ok(None) => {}
-            Err(error) => {
-                if publish_scope_transition(&error, &mut session, &outbox, &mut held, &mut modal) {
-                    continue;
-                }
-                outbox.end(public_class(&error));
-                return;
-            }
+        if !scope_waiting && !outbox.logout_pending() {
+            modal.drive_registered();
         }
         if !scope_waiting && !outbox.logout_pending() && session.feature_selected(451) {
             outbox.register_personal_map_marks(std::time::Instant::now());
@@ -216,6 +197,10 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                         continue 'session;
                     }
                     outbox.end(public_class(&error));
+                    return;
+                }
+                if outbox.publish_exchange_before_drain(exchange.id) {
+                    outbox.logged_out();
                     return;
                 }
                 // Hold the correlated reply before a pushed handoff can retire it, and publish
@@ -287,20 +272,6 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                     let mount_accepted = command.capability == 502 && result.status == oteryn_session::CommandStatus::Accepted;
                     match command.capability {
                         502 if !mount_accepted => outbox.mount_result(result.status),
-                        449 => {
-                            outbox.spellbook_details_result(&result);
-                            for info_command in outbox.server_info_spell_commands() {
-                                let query=oteryn_session::server_info::Query::decode(&info_command.payload);
-                                if outbox.logout_pending() {
-                                    if let Some(query) = query { outbox.cancel_server_info_query(&query); }
-                                    continue;
-                                }
-                                match session.feature(&info_command).await {
-                                    Ok(info_result)=>if let Some(query)=query {outbox.server_info_result(&query,&info_result);},
-                                    Err(error)=>{if publish_scope_transition(&error,&mut session,&outbox,&mut held,&mut modal) {break;}outbox.end(public_class(&error));return;}
-                                }
-                            }
-                        },
                         463 => outbox.bar_item_cooldowns_result(item_scope, &result),
                         oteryn_session::animus_mastery::CAPABILITY_ANIMUS_MASTERY_XP_V1
                             if command.kind == oteryn_session::animus_mastery::COMMAND_TYPE_ANIMUS_MASTERY_XP_QUERY =>
@@ -310,12 +281,6 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                         oteryn_session::daily_reward::CAPABILITY_DAILY_REWARD_ACCESS_V1
                             if command.kind == oteryn_session::daily_reward::details::COMMAND_TYPE_WITH_RESET =>
                                 outbox.daily_reward_details_result(&result),
-                        oteryn_session::property_services::loop_training::CAPABILITY_OFFLINE_TRAINING_CHOICE_V1
-                            if outbox.training_choice_result(&command, &result) =>
-                        {
-                            outbox.logged_out();
-                            return;
-                        }
                         _ => {
                             if let Some(reply) = cyclopedia_reply {
                                 outbox.cyclopedia_reply(reply, &result);
@@ -488,9 +453,6 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                     return;
                 }
                 Ok(refused) => {
-                    if !outbox.owns_exchange_slot(ExchangeSlot::Modal) {
-                        reset_modal(&session, &outbox, &mut modal);
-                    }
                     outbox.logout_refused(refused);
                     publish(&mut session, &outbox, &mut held);
                     continue;

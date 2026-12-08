@@ -1,0 +1,189 @@
+use super::*;
+
+impl Outbox {
+    pub(in crate::play) fn begin_exchange_admission(&self) {
+        ExchangeRegistry::begin_admission(&mut lock(&self.0));
+    }
+
+    /// Worker-owned registration for admission reads and receipt recovery.
+    #[allow(
+        dead_code,
+        reason = "worker registration is used by the consumer lanes"
+    )]
+    pub(in crate::play) fn register_worker_exchange<C: Into<ExchangeCommand>>(
+        &self,
+        request: ExchangeRequest<C>,
+    ) -> Option<ExchangeId> {
+        let mut mailbox = lock(&self.0);
+        let receiver = mailbox.command_receiver.upgrade();
+        mailbox.register_exchange_if(
+            || {
+                receiver.is_none_or(|receiver| {
+                    !receiver
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .is_closed()
+                })
+            },
+            request,
+        )
+    }
+
+    pub(in crate::play) fn owns_exchange_slot(&self, slot: ExchangeSlot) -> bool {
+        lock(&self.0).owns_exchange_slot(slot)
+    }
+
+    pub(in crate::play) fn next_registered_exchange(
+        &self,
+    ) -> Option<WireExchange<ExchangeCommand>> {
+        ExchangeRegistry::next_wire(&mut lock(&self.0), None)
+    }
+
+    pub(in crate::play) fn take_worker_exchange(
+        &self,
+        id: ExchangeId,
+    ) -> Option<WireExchange<ExchangeCommand>> {
+        ExchangeRegistry::next_wire(&mut lock(&self.0), Some(id))
+    }
+
+    #[cfg(all(test, bevy_shell))]
+    pub(crate) fn stash_fixture_request(
+        &self,
+        marker: PlayCommand,
+    ) -> Option<oteryn_client_runtime::stash::StashCommand> {
+        let PlayCommand::RegisteredExchange { epoch, serial } = marker else {
+            return None;
+        };
+        lock(&self.0)
+            .exchanges
+            .entries
+            .get(&ExchangeId { epoch, serial })?
+            .request
+            .projection
+            .stash_fixture_request()
+    }
+
+    #[cfg(test)]
+    pub(in crate::play) fn fixture_take_ordered_slot(
+        &self,
+        slot: ExchangeSlot,
+    ) -> Option<WireExchange> {
+        let id = {
+            let mailbox = lock(&self.0);
+            mailbox.exchanges.entries.iter().find_map(|(&id, entry)| {
+                (entry.order.is_some() && entry.request.projection.slot() == Some(slot))
+                    .then_some(id)
+            })?
+        };
+        Self::feature_for_test(self.take_ordered_exchange(id.epoch, id.serial)?)
+    }
+
+    #[cfg(all(test, bevy_shell))]
+    pub(crate) fn fixture_admission_open(&self) -> bool {
+        !lock(&self.0).scope_initialize
+    }
+
+    #[cfg(test)]
+    pub(crate) fn fixture_feature_command(&self, marker: PlayCommand) -> Option<FeatureCommand> {
+        self.take_fifo_feature(marker).map(|wire| wire.command)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn fixture_next_feature(&self) -> Option<FeatureCommand> {
+        self.next_exchange().map(|wire| wire.command)
+    }
+
+    #[cfg(test)]
+    pub(in crate::play) fn settle_fixture_feature(
+        &self,
+        route: impl Fn(&FeatureCommand) -> bool,
+        result: &GatedCommandResult,
+    ) -> bool {
+        let mut mailbox = lock(&self.0);
+        let Some((&id, entry)) = mailbox.exchanges.entries.iter_mut().find(|(_, entry)| {
+            matches!(&entry.request.command, ExchangeCommand::Feature(command) if route(command))
+        }) else {
+            return false;
+        };
+        entry.held = Some(ExchangeReply::Feature(result.clone()));
+        ExchangeRegistry::publish(&mut mailbox, id);
+        true
+    }
+
+    #[cfg(test)]
+    pub(in crate::play) fn next_exchange(&self) -> Option<WireExchange> {
+        Self::feature_for_test(self.next_registered_exchange()?)
+    }
+
+    #[cfg(test)]
+    pub(in crate::play) fn take_fifo_feature(&self, marker: PlayCommand) -> Option<WireExchange> {
+        let PlayCommand::RegisteredExchange { epoch, serial } = marker else {
+            return None;
+        };
+        Self::feature_for_test(self.take_ordered_exchange(epoch, serial)?)
+    }
+
+    #[cfg(test)]
+    fn feature_for_test(wire: WireExchange<ExchangeCommand>) -> Option<WireExchange> {
+        let ExchangeCommand::Feature(command) = wire.command else {
+            return None;
+        };
+        Some(WireExchange {
+            id: wire.id,
+            command,
+            stamp: wire.stamp,
+            progress: wire.progress,
+            decoder: wire.decoder,
+        })
+    }
+
+    #[cfg(test)]
+    pub(in crate::play) fn hold_exchange_reply(
+        &self,
+        id: ExchangeId,
+        result: Result<GatedCommandResult, SessionError>,
+    ) -> Result<(), SessionError> {
+        self.hold_registered_reply(id, result.map(ExchangeReply::Feature))
+    }
+
+    pub(in crate::play) fn hold_registered_reply(
+        &self,
+        id: ExchangeId,
+        result: Result<ExchangeReply, SessionError>,
+    ) -> Result<(), SessionError> {
+        ExchangeRegistry::hold(&mut lock(&self.0), id, result)
+    }
+
+    #[cfg(test)]
+    pub(in crate::play) fn publish_exchange_reply(&self, id: ExchangeId) -> bool {
+        let mut mailbox = lock(&self.0);
+        ExchangeRegistry::publish(&mut mailbox, id);
+        mailbox.exchanges.terminal_end
+    }
+
+    pub(in crate::play) fn publish_exchange_before_drain(&self, id: ExchangeId) -> bool {
+        let mut mailbox = lock(&self.0);
+        let terminal_receipt = mailbox.exchanges.entries.get(&id).is_some_and(|entry| {
+            entry
+                .held
+                .as_ref()
+                .is_some_and(|reply| entry.request.projection.ends_before_drain(&mailbox, reply))
+        });
+        if terminal_receipt {
+            ExchangeRegistry::publish(&mut mailbox, id);
+        }
+        mailbox.exchanges.terminal_end
+    }
+
+    /// Reduce, reserve and take an eligible child in one transaction. The caller then
+    /// dispatches the returned attempt before issuing any other session command.
+    pub(in crate::play) fn publish_exchange_reply_and_next(
+        &self,
+        id: ExchangeId,
+    ) -> (bool, Option<WireExchange<ExchangeCommand>>) {
+        let mut mailbox = lock(&self.0);
+        let child = ExchangeRegistry::publish(&mut mailbox, id)
+            .and_then(|id| ExchangeRegistry::next_wire(&mut mailbox, Some(id)));
+        (mailbox.exchanges.terminal_end, child)
+    }
+}

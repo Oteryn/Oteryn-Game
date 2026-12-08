@@ -21,6 +21,19 @@ pub(in crate::play) fn command(panel: &Panel, intent: Intent) -> Result<FeatureC
         payload,
     })
 }
+pub(super) fn committed(command: &FeatureCommand, result: &GatedCommandResult) -> bool {
+    if !accepted(result) {
+        return false;
+    }
+    let (Ok(reply), Ok(request)) = (
+        wire::decode_house_transfer_ack(&result.payload),
+        wire::decode_house_transfer_intent(&command.payload),
+    ) else {
+        return false;
+    };
+    reply.house.as_deref() == (!request.exit).then_some(request.house.as_str())
+}
+
 pub(in crate::play) fn apply(
     panel: &mut Panel,
     command: &FeatureCommand,

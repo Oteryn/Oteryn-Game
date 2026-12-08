@@ -740,8 +740,11 @@ fn atlas_paging(caption: &str, geometry_list: bool) -> Result<(), Error> {
                 .cyclopedia_map
                 .speed_bonus = Some(10);
             press(&mut app, next, false);
-            let request = case.outbox.scope_command(&case.receiver);
-            if let Ok(PlayCommand::Feature(request)) = &request {
+            let marker = case.outbox.scope_command(&case.receiver);
+            let request = marker
+                .ok()
+                .and_then(|marker| case.outbox.fixture_feature_command(marker));
+            if let Some(request) = &request {
                 press(&mut app, next, false);
                 case.idle("in-flight atlas paging");
                 let payload = if geometry_list {
@@ -777,7 +780,7 @@ fn atlas_paging(caption: &str, geometry_list: bool) -> Result<(), Error> {
             }
             case.before_init(&mut app, next, false)?;
             assert!(
-                matches!(request, Ok(PlayCommand::Feature(_))),
+                request.is_some(),
                 "unrelated speed update swallowed {caption}: {request:?}"
             );
         }

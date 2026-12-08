@@ -33,8 +33,8 @@ pub(super) fn apply_feature_result(
             outbox.properties_result(command, result)
         }
         53 => outbox.world_event_result(result),
-        54 | 55 | 115 | 150 | 207 | 511 | 596 => outbox.properties_result(command, result),
-        39 | 49 | 134 | 515 | 614 => outbox.properties_result(command, result),
+        55 | 115 | 150 | 207 | 511 | 596 => outbox.properties_result(command, result),
+        39 | 134 => outbox.properties_result(command, result),
         CAPABILITY_CYCLOPEDIA_RAID_WARNINGS_V1 => {
             outbox.cyclopedia_raid_warnings_result(result);
         }
@@ -42,7 +42,7 @@ pub(super) fn apply_feature_result(
             outbox.premium_game_result(command, result)
         }
         97 | 149 => outbox.properties_result(command, result),
-        59 | 86 | 99 => outbox.properties_result(command, result),
+        59 | 99 => outbox.properties_result(command, result),
         76 | 103 | 146 | 152 | 447 | 585 => outbox.properties_result(command, result),
         oteryn_client_runtime::imbuement_details::CAPABILITY_IMBUEMENT_AFFORDABILITY_V1 => {
             outbox.imbue_details_result(command, result)
@@ -58,7 +58,6 @@ pub(super) fn apply_feature_result(
         197 => outbox.cyclopedia_tracker_result(result),
         225 => outbox.boss_difficulty_result(result),
         497 => outbox.sanction_record_result(result),
-        512 => outbox.channel_switch_result(command, result),
         504 => outbox.tutorial_vocation_result(result),
         250 => outbox.hireling_management_result(result),
         272 => outbox.market_funds_result(result),

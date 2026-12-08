@@ -20,6 +20,16 @@ struct Peer {
     exchanges: Arc<Script>,
 }
 impl Stepper for Peer {
+    async fn feature_exchange(
+        &mut self,
+        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+        _: Option<crate::play::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp>,
+        progress: &oteryn_session::ExchangeProgress,
+    ) -> std::result::Result<oteryn_session::GatedCommandResult, oteryn_session::SessionError> {
+        let reply = self.feature(command).await?;
+        crate::play::tests::tests_audit::fixture_feature_exchange(command, progress, reply)
+    }
+
     fn feature_selected(&self, capability: u32) -> bool {
         capability == 86
     }
@@ -69,7 +79,11 @@ impl Stepper for Peer {
 }
 async fn ready(link: &PlayLink) -> Result<(), Error> {
     tokio::time::timeout(Duration::from_secs(3), async {
-        while !link.house_transfer_panel().selected || link.house_transfer_panel().pending {
+        while {
+            let mailbox = crate::play::mailbox::lock(&link.mailbox);
+            let panel = &mailbox.properties.house_transfer;
+            mailbox.scope_initialize || !panel.selected || panel.pending
+        } {
             tokio::task::yield_now().await;
         }
     })
