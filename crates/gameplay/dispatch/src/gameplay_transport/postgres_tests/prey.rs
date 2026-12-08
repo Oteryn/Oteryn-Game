@@ -31,10 +31,13 @@ fn prey_route_distinguishes_cards_quote_and_slot_refusals() -> TestResult {
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| (|| {
-            scenario(Some(false))?;
-            scenario(Some(true))
-        })().map_err(|e| e.to_string()))?
+        .spawn(|| {
+            (|| {
+                scenario(Some(true))?;
+                scenario(Some(false))
+            })()
+            .map_err(|e| e.to_string())
+        })?
         .join()
         .map_err(|_| "Prey refusal scenario panicked")??;
     eprintln!("PREY_REFUSALS POSTGRES_CASE_COMPLETED");
@@ -177,14 +180,17 @@ fn scenario(refusals: Option<bool>) -> TestResult {
             if selected {
                 supported.push(CAPABILITY_COMMAND_REFUSAL_DETAIL_V1);
             }
-            admitted.continuity.selected_capabilities =
-                SelectedCapabilities::select(
-                    &crate::gameplay_transport::prey::offered(
+            admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+                &crate::gameplay_transport::prey::offered(
+                    &crate::gameplay_transport::daily_reward::offered(
                         crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
                         true,
                     ),
-                    &supported,
-                ).ok_or("Prey refusal capability")?;
+                    true,
+                ),
+                &supported,
+            )
+            .ok_or("Prey refusal capability")?;
         } else {
             admitted.continuity.selected_capabilities =
                 SelectedCapabilities::select(&offered, &supported).ok_or("prey capability")?;
@@ -636,23 +642,53 @@ async fn verify_refusals(
     use oteryn_protocol_oteryn::refusal_detail::{
         RefusalDetail as Reason, command_refusal_detail_selected, split_command_refusal_detail,
     };
-    assert_eq!(command_refusal_detail_selected(admitted.continuity.selected_capabilities.as_slice()), selected);
+    assert_eq!(
+        command_refusal_detail_selected(admitted.continuity.selected_capabilities.as_slice()),
+        selected
+    );
     let slot = 1;
-    let offered = wire::encode_request(&wire::Request::OfferedToday { slot, after: String::new() }).map_err(debug)?;
+    let offered = wire::encode_request(&wire::Request::OfferedToday {
+        slot,
+        after: String::new(),
+    })
+    .map_err(debug)?;
     let offers = exchange(owner, admitted, &[(2, &offered)]).await?;
     assert_eq!(offers[0].0, CommandStatus::Accepted);
-    let offer = wire::decode_reply(&offers[0].1).map_err(debug)?.offered_today.into_iter()
-        .find(|offer| offer.occupied_slot == 0).ok_or("offered creature")?;
+    let offer = wire::decode_reply(&offers[0].1)
+        .map_err(debug)?
+        .offered_today
+        .into_iter()
+        .find(|offer| offer.occupied_slot == 0)
+        .ok_or("offered creature")?;
     let request = |expected_price_gold| wire::Request::PickAgain {
-        slot, creature: offer.creature.clone(), expected_price_gold,
+        slot,
+        creature: offer.creature.clone(),
+        expected_price_gold,
     };
-    let expected = [Reason::SlotLocked, Reason::WrongSlotState, Reason::NotOffered,
-        Reason::InsufficientPreyCards, Reason::QuoteChanged, Reason::InsufficientFunds,
-        Reason::InvalidRequest];
-    let mut payloads = [wire::Request::ListReroll { slot: 3 }, wire::Request::BonusReroll { slot },
-        wire::Request::Select { slot, index: u8::try_from(state.slots[0].creatures.len() + 1)? },
-        wire::Request::SetOption { slot, option: 2 }, request(offer.price_gold + 1), request(offer.price_gold)]
-        .iter().map(wire::encode_request).collect::<Result<Vec<_>, _>>().map_err(debug)?;
+    let expected = [
+        Reason::SlotLocked,
+        Reason::WrongSlotState,
+        Reason::NotOffered,
+        Reason::InsufficientPreyCards,
+        Reason::QuoteChanged,
+        Reason::InsufficientFunds,
+        Reason::InvalidRequest,
+    ];
+    let mut payloads = [
+        wire::Request::ListReroll { slot: 3 },
+        wire::Request::BonusReroll { slot },
+        wire::Request::Select {
+            slot,
+            index: u8::try_from(state.slots[0].creatures.len() + 1)?,
+        },
+        wire::Request::SetOption { slot, option: 2 },
+        request(offer.price_gold + 1),
+        request(offer.price_gold),
+    ]
+    .iter()
+    .map(wire::encode_request)
+    .collect::<Result<Vec<_>, _>>()
+    .map_err(debug)?;
     payloads.push(vec![0xff]);
     let mut reasons = Vec::new();
     for (command, payload) in (3..).zip(&payloads) {
@@ -668,18 +704,38 @@ async fn verify_refusals(
     }
     let query = wire::encode_request(&wire::Request::Query).map_err(debug)?;
     let values = exchange(owner, admitted, &[(10, &query)]).await?;
-    assert_eq!(values[0], (CommandStatus::Accepted, wire::encode_reply(state).map_err(debug)?));
-    let spends: i64 = sqlx::query_scalar("SELECT count(*) FROM game_account_prey_wildcard_entries WHERE kind='SPEND'")
-        .fetch_one(&h.pool).await?;
-    let fees: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_fee_burns WHERE cause_kind=12")
-        .fetch_one(&h.pool).await?;
+    assert_eq!(
+        values[0],
+        (
+            CommandStatus::Accepted,
+            wire::encode_reply(state).map_err(debug)?
+        )
+    );
+    let spends: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_account_prey_wildcard_entries WHERE kind='SPEND'",
+    )
+    .fetch_one(&h.pool)
+    .await?;
+    let fees: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM game_item_fee_burns WHERE cause_kind=12")
+            .fetch_one(&h.pool)
+            .await?;
     assert_eq!((spends, fees), (0, 0));
-    let invalid_tier = wire::encode_request(&wire::Request::SetTier { slot, tier: state.slots[0].allowed_tier + 1 }).map_err(debug)?;
+    let invalid_tier = wire::encode_request(&wire::Request::SetTier {
+        slot,
+        tier: state.slots[0].allowed_tier + 1,
+    })
+    .map_err(debug)?;
     let results = exchange(owner, admitted, &[(11, &invalid_tier)]).await?;
     assert_eq!(results[0].0, CommandStatus::Accepted);
-    assert_eq!(wire::decode_reply(&results[0].1).map_err(debug)?.status, wire::STATUS_INVALID_TIER);
-    assert_eq!(exchange(owner, admitted, &[(11, &invalid_tier)]).await?[0],
-        (CommandStatus::DuplicateReplay, results[0].1.clone()));
+    assert_eq!(
+        wire::decode_reply(&results[0].1).map_err(debug)?.status,
+        wire::STATUS_INVALID_TIER
+    );
+    assert_eq!(
+        exchange(owner, admitted, &[(11, &invalid_tier)]).await?[0],
+        (CommandStatus::DuplicateReplay, results[0].1.clone())
+    );
     sqlx::query("INSERT INTO game_account_prey_unlocks(account_id,world_id,unlock_kind,target,source,claiming_character_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'PREY_SLOT_PERMANENT',3,'STORE_CLAIM',encode($3,'hex')::uuid)")
         .bind(id(40).as_slice()).bind(id(42).as_slice()).bind(id(41).as_slice()).execute(&h.pool).await?;
     assert!(owner.admit_prey(*admitted).await);
@@ -688,15 +744,20 @@ async fn verify_refusals(
     assert_eq!(results[0].0, CommandStatus::Accepted);
     let active = wire::decode_reply(&results[0].1).map_err(debug)?;
     let duplicate = wire::encode_request(&wire::Request::SelectAny {
-        slot: 3, creature: active.slots[0].selected.clone(),
-    }).map_err(debug)?;
+        slot: 3,
+        creature: active.slots[0].selected.clone(),
+    })
+    .map_err(debug)?;
     let duplicate = exchange(owner, admitted, &[(13, &duplicate)]).await?;
     assert_eq!(duplicate[0].0, CommandStatus::Rejected);
     let (body, reason) = split_command_refusal_detail(&duplicate[0].1).map_err(debug)?;
     assert!(body.is_empty());
     reasons.push(reason);
-    let expected: Vec<_> = expected.into_iter().chain([Reason::AlreadySelected])
-        .map(|reason| selected.then_some(reason)).collect();
+    let expected: Vec<_> = expected
+        .into_iter()
+        .chain([Reason::AlreadySelected])
+        .map(|reason| selected.then_some(reason))
+        .collect();
     assert_eq!(reasons, expected, "Prey refusal reasons");
     Ok(())
 }

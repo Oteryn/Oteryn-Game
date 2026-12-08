@@ -64,7 +64,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await;
         revision.observe_loop_training();
-        if outcome?.0.status == 0 {
+        if outcome.map_err(Error::from)?.0.status == 0 {
             Ok(())
         } else {
             Err(Error::AuthorityRejected)

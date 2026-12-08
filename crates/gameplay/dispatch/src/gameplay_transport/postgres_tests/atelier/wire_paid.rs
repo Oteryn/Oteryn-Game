@@ -286,8 +286,8 @@ fn wheel_atelier_wire_share_fresh_exhaustion_but_keep_replay_and_queries_open() 
 
 #[test]
 fn atelier_v2_route_preserves_distinct_writer_and_vessel_refusals() -> TestResult {
-    check(Case::RefusalDetail(false))?;
-    check(Case::RefusalDetail(true))
+    check(Case::RefusalDetail(true))?;
+    check(Case::RefusalDetail(false))
 }
 
 fn check(case: Case) -> TestResult {
@@ -577,7 +577,11 @@ fn scenario_with_cut(case: Case, interrupt_commit: Option<bool>) -> TestResult {
         let room = pin.qualified_room().clone();
         let (channel_pin, resource_bundle) = if matches!(
             case,
-            Case::Resources | Case::ResourcesUnselected | Case::Reshape | Case::ReshapeChoice | Case::RefusalDetail(_)
+            Case::Resources
+                | Case::ResourcesUnselected
+                | Case::Reshape
+                | Case::ReshapeChoice
+                | Case::RefusalDetail(_)
         ) {
             let (channel_pin, bundle) = resources::bundle_fixture(&h, &pin, world).await?;
             (channel_pin, Some(bundle))
@@ -676,7 +680,10 @@ fn scenario_with_cut(case: Case, interrupt_commit: Option<bool>) -> TestResult {
             crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
                 .current_session_at(session)
                 .await?;
-        if matches!(case, Case::Resources | Case::Reshape | Case::ReshapeChoice | Case::RefusalDetail(_)) {
+        if matches!(
+            case,
+            Case::Resources | Case::Reshape | Case::ReshapeChoice | Case::RefusalDetail(_)
+        ) {
             deps.runtime
                 .lock()
                 .await
@@ -723,12 +730,11 @@ fn scenario_with_cut(case: Case, interrupt_commit: Option<bool>) -> TestResult {
         } else {
             &[wire::CAPABILITY_WHEEL_ALLOCATION_V1]
         };
-        admitted.continuity.selected_capabilities =
-            if matches!(case, Case::Resources | Case::Reshape | Case::ReshapeChoice | Case::RefusalDetail(_)) {
-                crate::gameplay_transport::connection::fresh_capability_selection(
-                    &owner,
-                    capabilities,
-                )
+        admitted.continuity.selected_capabilities = if matches!(
+            case,
+            Case::Resources | Case::Reshape | Case::ReshapeChoice | Case::RefusalDetail(_)
+        ) {
+            crate::gameplay_transport::connection::fresh_capability_selection(&owner, capabilities)
                 .await
             } else {
                 SelectedCapabilities::select(owner.offered_capabilities(), capabilities)
@@ -819,7 +825,11 @@ fn scenario_with_cut(case: Case, interrupt_commit: Option<bool>) -> TestResult {
             1
         };
         let mutation = match case {
-            Case::Resources | Case::ResourcesUnselected | Case::Reshape | Case::ReshapeChoice | Case::RefusalDetail(_) => {
+            Case::Resources
+            | Case::ResourcesUnselected
+            | Case::Reshape
+            | Case::ReshapeChoice
+            | Case::RefusalDetail(_) => {
                 return Err("resource query reached a mutation planner".into());
             }
             Case::Reveal
@@ -960,7 +970,11 @@ fn scenario_with_cut(case: Case, interrupt_commit: Option<bool>) -> TestResult {
             "paid resources stay with the existing item and stash owners"
         );
         let expected_fee = match case {
-            Case::Resources | Case::ResourcesUnselected | Case::Reshape | Case::ReshapeChoice | Case::RefusalDetail(_) => {
+            Case::Resources
+            | Case::ResourcesUnselected
+            | Case::Reshape
+            | Case::ReshapeChoice
+            | Case::RefusalDetail(_) => {
                 return Err("resource query reached mutation verification".into());
             }
             Case::Reveal
@@ -1058,7 +1072,11 @@ fn scenario_with_cut(case: Case, interrupt_commit: Option<bool>) -> TestResult {
             .bind(request.occurrence.as_slice()).fetch_optional(&h.pool).await?;
         assert_eq!(fee, expected_fee);
         let advertised_fee = match case {
-            Case::Resources | Case::ResourcesUnselected | Case::Reshape | Case::ReshapeChoice | Case::RefusalDetail(_) => {
+            Case::Resources
+            | Case::ResourcesUnselected
+            | Case::Reshape
+            | Case::ReshapeChoice
+            | Case::RefusalDetail(_) => {
                 return Err("resource query reached a paid quote".into());
             }
             Case::Reveal
@@ -1501,38 +1519,76 @@ async fn verify_refusals<'a>(
     };
     use wire::v2;
     let detail_field = |reason: Reason| [(REFUSAL_DETAIL_FIELD as u8) << 3, reason as u8];
-    assert_eq!(command_refusal_detail_selected(admitted.continuity.selected_capabilities.as_slice()), selected);
+    assert_eq!(
+        command_refusal_detail_selected(admitted.continuity.selected_capabilities.as_slice()),
+        selected
+    );
     let board = send_atelier(owner, admitted, v2::COMMAND_TYPE_ATELIER_V2_QUERY, &[]).await?;
     let initial = v2::decode_reply(&board).map_err(debug)?;
     assert!(!initial.refused);
     assert_eq!(v2::encode_reply(&initial).map_err(debug)?, board);
-    let gem = initial.gems.iter().find(|gem| gem.quality == 1 && !gem.locked).ok_or("regular gem")?.id;
-    let lock = |occurrence, expected_revision, locked| v2::encode_set_lock(&wire::SetLockRequest {
-        occurrence: id(occurrence), expected_revision, gem, locked,
-    }).map_err(debug);
-    let bytes = send_atelier(owner, admitted, v2::COMMAND_TYPE_ATELIER_V2_SET_LOCK,
-        &lock(180, initial.revision, true)?).await?;
+    let gem = initial
+        .gems
+        .iter()
+        .find(|gem| gem.quality == 1 && !gem.locked)
+        .ok_or("regular gem")?
+        .id;
+    let lock = |occurrence, expected_revision, locked| {
+        v2::encode_set_lock(&wire::SetLockRequest {
+            occurrence: id(occurrence),
+            expected_revision,
+            gem,
+            locked,
+        })
+        .map_err(debug)
+    };
+    let bytes = send_atelier(
+        owner,
+        admitted,
+        v2::COMMAND_TYPE_ATELIER_V2_SET_LOCK,
+        &lock(180, initial.revision, true)?,
+    )
+    .await?;
     let locked = v2::decode_reply(&bytes).map_err(debug)?;
     assert!(!locked.refused);
     let footprint = scope_footprint(h).await?;
     let mutate = v2::encode_mutate(&v2::MutateRequest {
-        occurrence: id(181), expected_revision: locked.revision, mutation: v2::Mutation::Dismantle { gem },
-    }).map_err(debug)?;
+        occurrence: id(181),
+        expected_revision: locked.revision,
+        mutation: v2::Mutation::Dismantle { gem },
+    })
+    .map_err(debug)?;
     let replace = v2::encode_replace_vessel(&v2::ReplaceVesselRequest {
-        occurrence: id(182), expected_wheel_revision: locked.wheel_revision + 1, slot: 0, gem: Some(gem),
-    }).map_err(debug)?;
+        occurrence: id(182),
+        expected_wheel_revision: locked.wheel_revision + 1,
+        slot: 0,
+        gem: Some(gem),
+    })
+    .map_err(debug)?;
     let mut boards = Vec::new();
     for (kind, payload, reason) in [
-        (v2::COMMAND_TYPE_ATELIER_V2_MUTATE, mutate, Reason::GemLocked),
-        (v2::COMMAND_TYPE_ATELIER_V2_REPLACE_VESSEL, replace, Reason::StaleRevision),
+        (
+            v2::COMMAND_TYPE_ATELIER_V2_MUTATE,
+            mutate,
+            Reason::GemLocked,
+        ),
+        (
+            v2::COMMAND_TYPE_ATELIER_V2_REPLACE_VESSEL,
+            replace,
+            Reason::StaleRevision,
+        ),
     ] {
         advance_ex_action(owner)?;
         let bytes = send_atelier(owner, admitted, kind, &payload).await?;
         boards.push((bytes, detail_field(reason)));
     }
-    let missing = v2::encode_resolve(v2::ResolveReshape { offer: id(183), take: true });
+    let missing = v2::encode_resolve(v2::ResolveReshape {
+        offer: id(183),
+        take: true,
+    });
     let resolve = send_atelier(owner, admitted, v2::COMMAND_TYPE_RESOLVE_RESHAPE, &missing).await?;
-    let invalid = send_atelier_status(owner, admitted, v2::COMMAND_TYPE_ATELIER_V2_QUERY, &[0xff]).await?;
+    let invalid =
+        send_atelier_status(owner, admitted, v2::COMMAND_TYPE_ATELIER_V2_QUERY, &[0xff]).await?;
     assert_eq!(invalid.0, CommandStatus::Rejected);
     assert_eq!(scope_footprint(h).await?, footprint);
     let mut details = Vec::new();
@@ -1551,30 +1607,68 @@ async fn verify_refusals<'a>(
     details.push(resolve.len() - resolution.len());
     assert!(invalid.1.is_empty() || invalid.1 == detail_field(Reason::InvalidRequest));
     details.push(invalid.1.len());
-    assert_eq!(details, [if selected { 2 } else { 0 }; 4], "Atelier refusal details");
+    assert_eq!(
+        details,
+        [if selected { 2 } else { 0 }; 4],
+        "Atelier refusal details"
+    );
 
-    let unlocked = v2::decode_reply(&send_atelier(owner, admitted, v2::COMMAND_TYPE_ATELIER_V2_SET_LOCK,
-        &lock(184, locked.revision, false)?).await?).map_err(debug)?;
+    advance_ex_action(owner)?;
+    let unlocked = v2::decode_reply(
+        &send_atelier(
+            owner,
+            admitted,
+            v2::COMMAND_TYPE_ATELIER_V2_SET_LOCK,
+            &lock(184, locked.revision, false)?,
+        )
+        .await?,
+    )
+    .map_err(debug)?;
     assert!(!unlocked.refused);
     advance_ex_action(owner)?;
     let reshape = v2::encode_reshape(&v2::ReshapeRequest {
-        occurrence: id(185), expected_revision: unlocked.revision, gem, position: 1,
-    }).map_err(debug)?;
-    let paid = send_atelier(owner, admitted, v2::COMMAND_TYPE_ATELIER_V2_RESHAPE, &reshape).await?;
+        occurrence: id(185),
+        expected_revision: unlocked.revision,
+        gem,
+        position: 1,
+    })
+    .map_err(debug)?;
+    let paid = send_atelier(
+        owner,
+        admitted,
+        v2::COMMAND_TYPE_ATELIER_V2_RESHAPE,
+        &reshape,
+    )
+    .await?;
     let (mut paid_board, offer) = v2::decode_choice_reply(&paid).map_err(debug)?;
     assert!(!paid_board.refused);
     let offer = offer.ok_or("paid reshape offer")?;
     let footprint = scope_footprint(h).await?;
     let premium = owner.premium_coordinator;
     owner.premium_coordinator = Some(free);
-    let replay = send_atelier(owner, admitted, v2::COMMAND_TYPE_ATELIER_V2_RESHAPE, &reshape).await?;
+    let replay = send_atelier(
+        owner,
+        admitted,
+        v2::COMMAND_TYPE_ATELIER_V2_RESHAPE,
+        &reshape,
+    )
+    .await?;
     paid_board.premium = false;
-    assert_eq!(replay, v2::encode_choice_reply(&paid_board, Some(&offer)).map_err(debug)?);
+    assert_eq!(
+        replay,
+        v2::encode_choice_reply(&paid_board, Some(&offer)).map_err(debug)?
+    );
     assert_eq!(scope_footprint(h).await?, footprint);
     owner.premium_coordinator = premium;
-    let keep = v2::encode_resolve(v2::ResolveReshape { offer: offer.id, take: false });
+    let keep = v2::encode_resolve(v2::ResolveReshape {
+        offer: offer.id,
+        take: false,
+    });
     for _ in 0..2 {
-        assert_eq!(send_atelier(owner, admitted, v2::COMMAND_TYPE_RESOLVE_RESHAPE, &keep).await?, [0]);
+        assert_eq!(
+            send_atelier(owner, admitted, v2::COMMAND_TYPE_RESOLVE_RESHAPE, &keep).await?,
+            [0]
+        );
     }
     Ok(())
 }

@@ -1,6 +1,8 @@
 //! Commands and confirmed views share the session's capability, ordering and replay checks.
 use oteryn_session::{
-    CharacterId, wheel_presentation,
+    CharacterId, FoundationProtocolError,
+    refusal_detail::{REFUSAL_DETAIL_FIELD, RefusalDetail, command_refusal_detail_selected},
+    wheel_presentation,
     world_context::world_object::CAPABILITY_GAMEPLAY_OCCURRENCES_V1,
 };
 pub use oteryn_session::{CommandStatus, atelier, wheel};
@@ -88,6 +90,64 @@ pub struct WheelResponse {
     pub gift_activation: Option<Result<Vec<u8>, CommandStatus>>,
 }
 
+impl WheelResponse {
+    /// Includes an outer refusal retained in a replay as well as a board or resolution refusal.
+    pub fn atelier_outcome(
+        &self,
+        reshape_choice_selected: bool,
+    ) -> Option<(bool, Option<RefusalDetail>)> {
+        atelier_outcome(
+            self.kind,
+            self.status,
+            &self.payload,
+            reshape_choice_selected,
+            true,
+        )
+        .ok()
+        .flatten()
+    }
+}
+
+fn atelier_outcome(
+    kind: u32,
+    status: CommandStatus,
+    payload: &[u8],
+    reshape_choice_selected: bool,
+    refusal_detail_selected: bool,
+) -> Result<Option<(bool, Option<RefusalDetail>)>, SessionError> {
+    use atelier::v2;
+    let resolve = kind == v2::COMMAND_TYPE_RESOLVE_RESHAPE;
+    if !resolve
+        && !(v2::COMMAND_TYPE_ATELIER_V2_QUERY..=v2::COMMAND_TYPE_ATELIER_V2_RESHAPE)
+            .contains(&kind)
+    {
+        return Ok(None);
+    }
+    let outcome = match status {
+        CommandStatus::DuplicateOutcomeExpired => return Ok(None),
+        // A replay whose original payload cannot be shown has an empty fallback.
+        CommandStatus::DuplicateReplay if payload.is_empty() => return Ok(None),
+        CommandStatus::Rejected => {
+            v2::decode_outer_refusal(payload, refusal_detail_selected).map(|detail| (true, detail))
+        }
+        CommandStatus::DuplicateReplay
+            if payload.first() == Some(&((REFUSAL_DETAIL_FIELD as u8) << 3)) =>
+        {
+            v2::decode_outer_refusal(payload, refusal_detail_selected).map(|detail| (true, detail))
+        }
+        CommandStatus::Accepted | CommandStatus::DuplicateReplay if resolve => {
+            v2::decode_resolution_result(payload, refusal_detail_selected)
+        }
+        CommandStatus::Accepted | CommandStatus::DuplicateReplay => {
+            v2::decode_board_result(payload, reshape_choice_selected, refusal_detail_selected)
+                .map(|(reply, _, detail)| (reply.refused, detail))
+        }
+    };
+    outcome
+        .map(Some)
+        .map_err(|_| SessionError::Protocol(FoundationProtocolError::MalformedEnvelope))
+}
+
 fn query_payload(result: GatedCommandResult) -> Result<Vec<u8>, CommandStatus> {
     match result.status {
         CommandStatus::Accepted | CommandStatus::DuplicateReplay => Ok(result.payload),
@@ -145,6 +205,15 @@ pub async fn send_with_refresh<S: SessionStream>(
     let result = session
         .gated_command(request_capability, request.kind, &request.payload)
         .await?;
+    let choice_selected = session.is_selected(atelier::v2::CAPABILITY_GEM_RESHAPE_CHOICE);
+    let detail_selected = command_refusal_detail_selected(session.selected_capabilities());
+    atelier_outcome(
+        request.kind,
+        result.status,
+        &result.payload,
+        choice_selected,
+        detail_selected,
+    )?;
     let mut response = WheelResponse {
         kind: request.kind,
         status: result.status,
@@ -187,6 +256,16 @@ pub async fn send_with_refresh<S: SessionStream>(
                     &atelier::v2::encode_query(),
                 )
                 .await
+                .and_then(|result| {
+                    atelier_outcome(
+                        atelier::v2::COMMAND_TYPE_ATELIER_V2_QUERY,
+                        result.status,
+                        &result.payload,
+                        choice_selected,
+                        detail_selected,
+                    )?;
+                    Ok(result)
+                })
         } else {
             session
                 .gated_command(
