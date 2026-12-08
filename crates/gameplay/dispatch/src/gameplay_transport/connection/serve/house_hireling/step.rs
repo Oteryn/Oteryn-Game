@@ -2,6 +2,13 @@
 use super::*;
 #[path = "logout.rs"]
 mod logout;
+#[cfg(test)]
+#[allow(
+    dead_code,
+    reason = "the auto-mounted podium matrix runs on only one PostgreSQL shard"
+)]
+#[path = "../../../postgres_tests/house_podium_eof/queue.rs"]
+mod podium_eof_tests;
 
 // The original House podium input grace also applies to buffered STEP turns.
 const DUE_INPUT_GRACE: std::time::Duration = std::time::Duration::from_millis(50);
@@ -594,7 +601,15 @@ impl Queue {
                             scan.allows(&self.held[index].frame, generation, buffered_id)
                         })
                     {
+                        #[cfg(test)]
+                        if walk.is_some() && step.is_none() {
+                            podium_eof_tests::held_admitted();
+                        }
                         return std::task::Poll::Ready(Ready::Held(index));
+                    }
+                    #[cfg(test)]
+                    if reading && held_ready.is_some() && walk.is_some() && step.is_none() {
+                        podium_eof_tests::held_declined();
                     }
                     let mut deferred_frame = None;
                     if reading && held_ready.is_none() {
@@ -645,6 +660,8 @@ impl Queue {
                 Ready::Probe => return Ok(Event::Probe),
                 Ready::Services => return Ok(Event::Services),
                 Ready::PodiumWalk(wake, frame) => {
+                    #[cfg(test)]
+                    podium_eof_tests::podium_granted(wake);
                     if let Some(frame) = frame {
                         self.frames.put_back(Ok(frame));
                     }
