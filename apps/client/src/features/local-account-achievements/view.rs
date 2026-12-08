@@ -1,4 +1,7 @@
-use super::input::send_page;
+use super::{
+    input::submit_intent,
+    protocol::{AccountRead, submit},
+};
 use crate::play::{PlayLink, mailbox::lock};
 use oteryn_client_runtime::account_achievements::{
     ACCOUNT_ACHIEVEMENTS_PAGE_ROWS, AchievementCompletion,
@@ -182,25 +185,17 @@ pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::
                 }
                 _ => None,
             };
-            if let Some(intent) = intent
-                && let Some(page) = oteryn_client_ui::account_achievements::request(panel, intent)
-            {
-                send_page(panel, commands, page);
+            if let Some(intent) = intent {
+                submit_intent(mailbox, commands, intent);
             }
         },
     }
 }
 
-/// While the complete list loads, each frame asks for its next page, as the native window did.
+/// Resume collecting when the window opens with a partial list.
 pub(in crate::play) fn tick(
     mailbox: &mut crate::play::mailbox::Mailbox,
     commands: &tokio::sync::mpsc::UnboundedSender<crate::combat_input::PlayCommand>,
 ) {
-    if !mailbox.achievements.open {
-        return;
-    }
-    let panel = &mut mailbox.achievements;
-    if let Some(page) = oteryn_client_ui::account_achievements::catalog_next_request(panel) {
-        send_page(panel, commands, page);
-    }
+    submit(mailbox, commands, AccountRead::Collect);
 }
