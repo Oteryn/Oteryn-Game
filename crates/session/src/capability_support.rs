@@ -277,6 +277,8 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     actor_spell::CAPABILITY_DEATH_OCCURRENCE_V1,
     oteryn_protocol_oteryn::trade_details::CAPABILITY_NPC_PACKED_QUOTES_V1,
     oteryn_protocol_oteryn::refusal_detail::CAPABILITY_COMMAND_REFUSAL_DETAIL_V1,
+    oteryn_protocol_oteryn::npc_shop::CAPABILITY_NPC_SHOP_RECEIPT_V1,
+    oteryn_protocol_oteryn::server_modal::CAPABILITY_BED_RECEIPT_V1,
 ];
 
 /// Capabilities supported by the raw command/snapshot/delta routes, including opt-in

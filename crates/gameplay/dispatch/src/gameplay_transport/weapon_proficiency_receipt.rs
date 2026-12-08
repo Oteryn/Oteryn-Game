@@ -63,7 +63,7 @@ macro_rules! composed_methods {
 }
 pub(super) use composed_methods;
 
-async fn receipt_controller_current(
+pub(super) async fn receipt_controller_current(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
 ) -> bool {
@@ -75,7 +75,7 @@ async fn receipt_controller_current(
             || actor_is_current(&*owner.runtime.lock().await, admitted))
 }
 
-fn house_origin(
+pub(super) fn house_origin(
     admitted: AdmittedSession,
     fence: &CurrentCharacterItemFence,
 ) -> Option<ChannelId> {

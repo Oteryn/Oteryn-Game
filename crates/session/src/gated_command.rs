@@ -161,3 +161,77 @@ impl<S: SessionStream> Session<S> {
         })
     }
 }
+
+impl<S: SessionStream> Session<S> {
+    /// Capture before submitting a sale or bed answer. Keep the key across re-admission.
+    pub fn next_command_receipt_key(
+        &self,
+    ) -> Result<oteryn_protocol_oteryn::command_receipt::ReceiptKey, SessionError> {
+        self.ensure_usable()?;
+        let original_command_id = std::num::NonZeroU64::new(self.next_command_id)
+            .filter(|id| id.get() < u64::MAX)
+            .ok_or(SessionError::CommandIdExhausted)?;
+        Ok(oteryn_protocol_oteryn::command_receipt::ReceiptKey {
+            original_session: self.join_snapshot.game_session_id,
+            original_command_id,
+        })
+    }
+
+    /// Read a committed sell-all by its original command key.
+    pub async fn npc_shop_receipt(
+        &mut self,
+        key: oteryn_protocol_oteryn::command_receipt::ReceiptKey,
+    ) -> Result<Option<oteryn_protocol_oteryn::npc_shop::ReceiptReply>, SessionError> {
+        use oteryn_protocol_oteryn::npc_shop as wire;
+
+        self.command_receipt(
+            wire::CAPABILITY_NPC_SHOP_RECEIPT_V1,
+            wire::CAPABILITY_NPC_SHOP_V1,
+            wire::COMMAND_TYPE_NPC_SHOP,
+            &wire::encode_receipt_query(key),
+            wire::ReceiptReply::decode,
+        )
+        .await
+    }
+
+    /// Read historical sleep evidence without touching the current modal.
+    pub async fn bed_sleep_receipt(
+        &mut self,
+        key: oteryn_protocol_oteryn::command_receipt::ReceiptKey,
+    ) -> Result<Option<oteryn_protocol_oteryn::server_modal::BedReceiptReply>, SessionError> {
+        use oteryn_protocol_oteryn::server_modal as wire;
+
+        self.command_receipt(
+            wire::CAPABILITY_BED_RECEIPT_V1,
+            wire::CAPABILITY_SERVER_MODAL_V1,
+            wire::COMMAND_TYPE_SERVER_MODAL_QUERY,
+            &wire::encode_bed_receipt_query(key),
+            wire::BedReceiptReply::decode,
+        )
+        .await
+    }
+
+    async fn command_receipt<T>(
+        &mut self,
+        extension: u32,
+        parent: u32,
+        kind: u32,
+        payload: &[u8],
+        decode: impl FnOnce(&[u8]) -> Option<T>,
+    ) -> Result<Option<T>, SessionError> {
+        if !self.is_selected(extension) {
+            return Err(SessionError::CapabilityNotSelected {
+                capability: extension,
+            });
+        }
+        let result = self.gated_command(parent, kind, payload).await?;
+        if result.status == CommandStatus::Rejected {
+            return Ok(None);
+        }
+        self.poison_on_error(
+            decode(&result.payload)
+                .map(Some)
+                .ok_or_else(|| FoundationProtocolError::MalformedEnvelope.into()),
+        )
+    }
+}

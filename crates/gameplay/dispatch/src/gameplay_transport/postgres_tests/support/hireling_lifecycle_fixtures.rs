@@ -424,7 +424,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
                     .copied()
                     .filter(|offer| {
                         OFFERS.iter().any(|existing| existing.id == offer.id)
-                            || [11, 18, 92, 450].contains(&offer.id)
+                            || [11, 18, 92, 450, oteryn_protocol_oteryn::server_modal::CAPABILITY_BED_RECEIPT_V1].contains(&offer.id)
                     })
                     .collect()
             })

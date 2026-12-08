@@ -260,3 +260,51 @@ pub fn decode_npc_shop_result(payload: &[u8]) -> WireResult<NpcShopResult> {
 #[allow(clippy::expect_used)]
 #[path = "npc_shop_tests.rs"]
 mod tests;
+
+pub const CAPABILITY_NPC_SHOP_RECEIPT_V1: u32 = 745;
+
+// A leading zero is an invalid protobuf key for the original intent.
+pub const SHOP_RECEIPT_QUERY_TAG: u8 = 0;
+
+pub fn encode_receipt_query(key: crate::command_receipt::ReceiptKey) -> [u8; 25] {
+    key.encode(SHOP_RECEIPT_QUERY_TAG)
+}
+
+pub fn decode_receipt_query(bytes: &[u8]) -> Option<crate::command_receipt::ReceiptKey> {
+    crate::command_receipt::ReceiptKey::decode(bytes, SHOP_RECEIPT_QUERY_TAG)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReceiptReply {
+    NotFound,
+    Sold { units: u32, gold: u64 },
+}
+
+impl ReceiptReply {
+    pub fn encode(self) -> Vec<u8> {
+        match self {
+            Self::NotFound => vec![0],
+            Self::Sold { units, gold } => {
+                let mut bytes = Vec::with_capacity(13);
+                bytes.push(1);
+                bytes.extend(units.to_be_bytes());
+                bytes.extend(gold.to_be_bytes());
+                bytes
+            }
+        }
+    }
+
+    pub fn decode(bytes: &[u8]) -> Option<Self> {
+        match bytes {
+            [0] => Some(Self::NotFound),
+            [1, sale @ ..] => {
+                let (units, gold) = sale.split_at_checked(4)?;
+                let units = u32::from_be_bytes(units.try_into().ok()?);
+                let gold = u64::from_be_bytes(gold.try_into().ok()?);
+                (units > 0 && units <= MAX_SELL_ALL_UNITS && gold <= MAX_SELL_ALL_GOLD_UNITS)
+                    .then_some(Self::Sold { units, gold })
+            }
+            _ => None,
+        }
+    }
+}
