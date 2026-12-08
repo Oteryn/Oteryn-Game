@@ -31,6 +31,8 @@ def _b64(data):
 
 
 def _unb64(encoded):
+    if not isinstance(encoded, str) or not encoded.isascii():
+        raise ValueError("invalid base64url")
     try:
         decoded = base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4))
     except ValueError as error:
@@ -100,26 +102,15 @@ def _noncanonical_publications(publication):
             yield field, mutation, changed
 
 
-def _assert_disposition_proof(publication, frame, dispatch, publisher_agent_id, publishing_epoch, *, public_key=None):
-    from tools.agents.tests.test_gpo0_error_stage_conformance import ReceiverError, decode_publication
-    from tools.agents.tests.test_gpo0_publication_signatures import verify_signed_object
+def _assert_disposition_proof(publication, frame, dispatch, publisher_agent_id, publishing_epoch,
+                              *, public_key=None, signature_label=None):
+    from tools.agents.tests.test_gpo0_error_stage_conformance import receive_post
 
-    proof = decode_publication(publication)
-    try:
-        if len(_unb64(proof["signature"])) != 64:
-            raise ValueError("expected a 64-byte Ed25519 signature")
-    except (KeyError, TypeError, ValueError) as error:
-        raise ReceiverError("Signature", "invalid disposition proof signature encoding") from error
-    if public_key is not None and not verify_signed_object(proof, public_key):
-        raise ReceiverError("Signature", f"{dispatch['dispatch_ref']} publication signature verification failed")
-    if proof.get("purpose") != "disposition":
-        raise ReceiverError("Params", "disposition proof purpose must be disposition")
-    for field in ("dispatch_ref", "route", "request_fingerprint"):
-        if not proof.get(field) == dispatch[field] == frame[field]:
-            raise ReceiverError("Params", f"disposition proof {field} mismatch")
-    for field, expected in (("publisher_agent_id", publisher_agent_id), ("publishing_epoch", publishing_epoch)):
-        if proof.get(field) != expected:
-            raise ReceiverError("Params", f"disposition proof {field} mismatch")
+    return receive_post(
+        "disposition", _jcs(frame), publication=publication, dispatch=dispatch,
+        publisher=(publisher_agent_id, publishing_epoch), public_key=public_key,
+        signature_label=signature_label,
+    )
 
 
 def _check_schema(value, shape, definitions):
@@ -277,7 +268,17 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
                 self.assertEqual(proof["body_sha256"], _digest(_jcs(frame)))
                 self.assertEqual(proof["dispatch_ref"], ref)
 
-    def check_historical_receipt(self, bundle, *, replay_ref="704"):
+                from tools.agents.tests.test_gpo0_publication_signatures import FIXTURE_RESULT_KEYS
+
+                publisher = proof["publisher_agent_id"], proof["publishing_epoch"]
+                _assert_disposition_proof(
+                    publication, frame, poll["assignment"], *publisher,
+                    public_key=FIXTURE_RESULT_KEYS[publisher],
+                )
+
+    def check_historical_receipt(
+        self, bundle, *, replay_ref="704", policies=None, world_state_result_schema=None,
+    ):
         from tools.agents.tests.test_gpo0_publication_signatures import (
             verify_control_signature,
             verify_signed_object,
@@ -286,15 +287,29 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         evidence = bundle["evidence"]
         receipt_bytes = _unb64(bundle["receipt_base64url"])
         self.assertEqual(evidence["receipt_sha256"], _digest(receipt_bytes))
-        environment = self.policies["negotiation"]["environment"]
+        if policies is None:
+            policies = self.policies
+        environment = policies["negotiation"]["environment"]
         self.assertEqual(evidence["issuer"], f"platform/{environment}")
-        registry = self.policies["key_examples"]
+        registry = policies["key_examples"]
         self.assertTrue(verify_control_signature(evidence, registry, environment),
                         "invalid historical evidence signature")
 
         # The control exchanges and 706 settlement reuse the 704 original issuance.
         original = self.wire[replay_ref]["historical_request"]
+        # portal-rs/crates/admin/src/control/http.rs:520-529 and
+        # portal-rs/crates/admin/src/control/store.rs:1594-1604 bind to the delivered request and claimant epoch.
+        if replay_ref == "704":
+            issuance = _load(FIXTURES / "control.json")["lookup_bare_issuance"]["response"]
+            original_agent = issuance["original_agent_id"]
+            original_epoch = issuance["original_owner_epoch"]
+        else:
+            original_agent = registry["agent"]["agent_id"]
+            original_epoch = registry["agent"]["owner_epoch"]
         for field, expected in (
+            ("route", f"world/{original['target']['world_id']}"),
+            ("original_agent_id", original_agent),
+            ("original_owner_epoch", original_epoch),
             ("original_request_id", original["request_id"]),
             ("admin_operation_id", original["admin_operation_id"]),
             ("original_request_fingerprint", _digest(_jcs(original))),
@@ -302,13 +317,47 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         ):
             self.assertEqual(evidence[field], expected, f"historical evidence {field} mismatch")
 
-        if evidence["receipt_kind"] == "agent_result":
-            receipt = json.loads(receipt_bytes)
-            self.assertEqual(receipt_bytes, _jcs(receipt), "historical receipt canonical bytes")
+        # The results route uses portal-rs/crates/admin/src/control/http.rs:249-251 and
+        # portal-rs/crates/internal-api/src/guard.rs:356-359 for object validation.
+        # portal-rs/crates/admin/src/control/canonical.rs:6-15,60-65 defines JCS and
+        # rejects duplicates. Retained-byte equality also rejects collapsed duplicates.
+        try:
+            receipt = json.loads(receipt_bytes.decode("utf-8"))
+            canonical = _jcs(receipt)
+        except ValueError as error:
+            self.fail(f"invalid historical receipt JSON: {error}")
+        self.assertEqual(receipt_bytes, canonical, "historical receipt canonical bytes")
+
+        if evidence["receipt_kind"] == "node_receipt":
+            # Game b0dc1d21 crates/admin/contracts/src/node_admin.rs:86-102 defines the
+            # closed completed node receipt. Its claimant is recorded in delivery evidence.
+            definitions = _load(FIXTURES / "node-admin.reply.schema.json")["$defs"]
+            if world_state_result_schema is not None:
+                definitions.update(world_state_result_schema["$defs"], WorldStateResult=world_state_result_schema)
+            recorded = _load(FIXTURES / "node-reply.json")["receipt"]
+            self.assertTrue(_check_schema(receipt, definitions["NodeReceipt"], definitions),
+                            "historical node receipt schema")
+            self.assertEqual(receipt.keys(), recorded.keys(), "historical node receipt schema")
+            # portal-rs/crates/admin/src/control/result_schema.rs:193-222 checks the IDs
+            # and completion. portal-rs/crates/admin/src/control/result_schema.rs:284-294
+            # echoes the requested World state in a success.
+            expected_fields = {
+                "request_id": original["request_id"],
+                "operation_id": original["admin_operation_id"],
+                "ledger_id": recorded["ledger_id"],
+                "completed_at": recorded["completed_at"],
+                "preview": None,
+            }
+            self.assertEqual(receipt["result"]["operation"], original["operation"],
+                             "historical receipt operation mismatch")
+            self.assertEqual(receipt["result"]["result"]["state"], original["params"]["state"],
+                             "historical receipt state mismatch")
+        else:
+            # portal-rs/crates/admin/src/control/signer.rs:156-181 defines the closed result
+            # envelope. portal-rs/crates/admin/src/control/http.rs:501-511 binds the claimant
+            # and portal-rs/crates/admin/src/control/signer.rs:348-371 verifies its signature.
             schema = _load(ROOT / "result.schema.json")
             self.assertTrue(_check_schema(receipt, schema, schema["$defs"]), "historical agent receipt schema")
-            original_agent = evidence["original_agent_id"]
-            original_epoch = evidence["original_owner_epoch"]
             self.assertEqual(receipt["agent_id"], original_agent, "historical receipt claimant mismatch")
             keys = [
                 entry["public_key"] for entry in registry.values()
@@ -318,10 +367,13 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
             self.assertTrue(len(keys) == 1 and verify_signed_object(receipt, keys[0]),
                             "invalid historical agent receipt signature")
 
-            # The original 705 ops.alerts.ack dispatch records this refusal (wire fixture construction).
+            # portal-rs/crates/admin/src/control/result_schema.rs:185-222 binds the terminal
+            # result to the original request. portal-rs/crates/admin/src/control/store.rs:1129-1136
+            # binds the ledger and status.
+            # The original 705 ops.alerts.ack dispatch records this specific refusal.
             expected_fields = {
-                "request_id": evidence["original_request_id"],
-                "admin_operation_id": evidence["admin_operation_id"],
+                "request_id": original["request_id"],
+                "admin_operation_id": original["admin_operation_id"],
                 "game_ledger_id": "019a5620-0000-7000-8000-000000000034",
                 "audit_event_ids": [],
                 "effective_revision": None,
@@ -332,9 +384,10 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
                 "dry_run_preview": None,
                 "progress": None,
             }
-            for field, expected in expected_fields.items():
-                self.assertIn(field, receipt, f"historical receipt {field} missing")
-                self.assertEqual(receipt[field], expected, f"historical receipt {field} mismatch")
+        for field, expected in expected_fields.items():
+            self.assertIn(field, receipt, f"historical receipt {field} missing")
+            self.assertEqual(receipt[field], expected, f"historical receipt {field} mismatch")
+        return receipt
 
     def test_historical_evidence_rejects_one_bit_signature_changes(self):
         control = _load(FIXTURES / "control.json")
@@ -376,8 +429,12 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         self.assertIsNotNone(world_id)
         self.assertEqual(assignment["route"], f"world/{world_id}", "704 assignment route")
         self.assertEqual(frame["route"], assignment["route"])
-        for publication in item["publication"]:
-            proof = publication["proof"]
+        from tools.agents.tests.test_gpo0_publication_signatures import FIXTURE_RESULT_KEYS
+
+        for publication, publisher in zip(item["publication"], (("agent-a", 10), ("agent-b", 11)), strict=True):
+            proof = _assert_disposition_proof(
+                publication, frame, assignment, *publisher, public_key=FIXTURE_RESULT_KEYS[publisher],
+            )
             for field in ("dispatch_ref", "route"):
                 self.assertEqual(proof[field], assignment[field], f"704 publication {field}")
 
@@ -634,6 +691,72 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
                     with self.assertRaisesRegex(AssertionError, f"historical evidence {field}"):
                         self.check_historical_receipt(bundle)
 
+    def test_node_receipt_consumers_reject_resigned_receipt_for_replay(self):
+        control = _load(FIXTURES / "control.json")
+        replay = self.wire["704"]
+        for consumer, original in (
+            ("704 replay", replay["poll_item"]["history"]),
+            ("attestation", control["attest_receipt"]["request"]),
+            ("bridge", control["bridge_bare_delivery"]["request"]),
+            ("706 settlement", control["recover_bare_disposition"]["frame"]["payload"]),
+        ):
+            with self.subTest(consumer=consumer):
+                bundle = deepcopy(original)
+                receipt = json.loads(_unb64(bundle["receipt_base64url"]))
+                receipt["request_id"] = replay["request"]["request_id"]
+                receipt_bytes = _jcs(receipt)
+                bundle["receipt_base64url"] = _b64(receipt_bytes)
+                evidence = bundle["evidence"]
+                evidence["receipt_sha256"] = _digest(receipt_bytes)
+                evidence["signature"] = _sign_fixture(evidence, "44")
+                with self.assertRaisesRegex(AssertionError, "historical receipt request_id mismatch"):
+                    self.check_historical_receipt(bundle)
+
+    def test_node_receipt_rejects_resigned_shape_and_outcome_mismatches(self):
+        replay = self.wire["704"]
+        original = replay["frame"]["payload"]
+        replay_id = replay["request"]["request_id"]
+        for field, changes, suffix, message in (
+            ("operation_id", {"operation_id": replay_id}, b"", "receipt operation_id mismatch"),
+            ("ledger_id", {"ledger_id": replay_id}, b"", "receipt ledger_id mismatch"),
+            ("completed_at", {"completed_at": "2026-11-05T12:00:01.000000Z"}, b"", "receipt completed_at mismatch"),
+            ("open envelope", {"agent_id": "agent-a"}, b"", "node receipt schema"),
+            ("nonterminal", {"result": None}, b"", "node receipt schema"),
+            ("dry_run", {"preview": {"digest": _digest(b"[]"), "effects": []}}, b"", "receipt preview mismatch"),
+            ("wrong operation", {"result": {"operation": "world.motd.set", "result": {
+                "text": "Maintenance",
+            }}}, b"", "receipt operation mismatch"),
+            ("wrong result state", {"result": {"operation": "world.state.set", "result": {
+                "state": "closed", "previous_state": "open", "sessions_kicked": 0,
+            }}}, b"", "receipt state mismatch"),
+            ("noncanonical bytes", {}, b" ", "receipt canonical bytes"),
+            ("invalid UTF-8", {}, b"\xff", "invalid historical receipt JSON"),
+        ):
+            with self.subTest(field=field):
+                bundle = deepcopy(original)
+                receipt = json.loads(_unb64(bundle["receipt_base64url"]))
+                receipt.update(changes)
+                receipt_bytes = _jcs(receipt) + suffix
+                bundle["receipt_base64url"] = _b64(receipt_bytes)
+                evidence = bundle["evidence"]
+                evidence["receipt_sha256"] = _digest(receipt_bytes)
+                evidence["signature"] = _sign_fixture(evidence, "44")
+                with self.assertRaisesRegex(AssertionError, message):
+                    self.check_historical_receipt(bundle)
+
+    def test_node_receipt_rejects_resigned_evidence_for_other_claimant(self):
+        original = self.wire["704"]["frame"]["payload"]
+        for field, value in (
+            ("original_agent_id", "agent-b"), ("original_owner_epoch", 11), ("route", "global"),
+        ):
+            with self.subTest(field=field):
+                bundle = deepcopy(original)
+                evidence = bundle["evidence"]
+                evidence[field] = value
+                evidence["signature"] = _sign_fixture(evidence, "44")
+                with self.assertRaisesRegex(AssertionError, f"historical evidence {field} mismatch"):
+                    self.check_historical_receipt(bundle)
+
     def check_issued_request_bytes(self, request, fingerprint):
         self.assertEqual(request["signer_key_id"], "platform-admin-signer-1", "issuer key ID")
         self.assertEqual(request["signature"], _sign_platform_fixture(request), "issuer signature")
@@ -704,8 +827,9 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
                 with self.assertRaisesRegex(AssertionError, "705 original signing audit"):
                     self.check_705_original_signing_audit(item)
 
-    def check_705_disposition_proof(self, item):
+    def check_705_disposition_proof(self, item, *, authenticated_publisher=None):
         from tools.agents.tests.test_gpo0_error_stage_conformance import ReceiverError
+        from tools.agents.tests.test_gpo0_publication_signatures import FIXTURE_RESULT_KEYS
 
         publications = item.get("publication", [])
         if len(publications) != 1:
@@ -715,8 +839,9 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         self.assertEqual((key["agent_id"], key["owner_epoch"]), (dispatch["agent_id"], dispatch["owner_epoch"]))
         self.assertEqual(key["purpose"], "agent_result")
         self.assertEqual(key["key_id"], self.policies["negotiation"]["result_key_id"])
+        public_key = key["public_key"] if authenticated_publisher is None else FIXTURE_RESULT_KEYS[authenticated_publisher]
         _assert_disposition_proof(publications[0], item["frame"], dispatch,
-                                  dispatch["agent_id"], dispatch["owner_epoch"], public_key=key["public_key"])
+                                  dispatch["agent_id"], dispatch["owner_epoch"], public_key=public_key)
 
     def test_705_disposition_proof_is_bound_to_its_dispatch(self):
         self.check_705_disposition_proof(self.wire["705"])
@@ -769,10 +894,53 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
                     publication["proof"][field] = replacement
                     publication["proof"]["signature"] = _sign_fixture(publication["proof"], "22")
                     publication["header_base64url"] = _b64(_jcs(publication["proof"]))
-                    stage = "Params"
+                    stage = {
+                        "route": "Fingerprint/idempotency",
+                        "request_fingerprint": "Fingerprint/idempotency",
+                        "publisher_agent_id": "Authority/scope",
+                        "publishing_epoch": "Authority/scope",
+                        "purpose": "Params",
+                    }[field]
                     message = f"disposition proof {field}"
                 with assert_stage_error(self, stage, message):
                     self.check_705_disposition_proof(item)
+
+    def test_705_visible_dispatch_fingerprint_conflict(self):
+        from tools.agents.tests.test_gpo0_error_stage_conformance import ReceiverError
+
+        item = deepcopy(self.wire["705"])
+        publication = item["publication"][0]
+        proof = publication["proof"]
+        proof["request_fingerprint"] = _digest(_jcs(self.wire["701"]["request"]))
+        proof["signature"] = _sign_fixture(proof, "22")
+        publication["header_base64url"] = _b64(_jcs(proof))
+        with self.assertRaisesRegex(ReceiverError, "disposition proof request_fingerprint") as caught:
+            self.check_705_disposition_proof(item)
+        self.assertEqual(caught.exception.response, self.http["ADM_IDEMPOTENCY_CONFLICT"])
+
+    def test_705_publisher_outside_visible_scope_is_forbidden(self):
+        from tools.agents.tests.test_gpo0_error_stage_conformance import ReceiverError
+
+        item = deepcopy(self.wire["705"])
+        publication = item["publication"][0]
+        proof = publication["proof"]
+        proof["publisher_agent_id"] = self.collision_proofs()[1]["publisher_agent_id"]
+        proof["signature"] = _sign_fixture(proof, "22")
+        publication["header_base64url"] = _b64(_jcs(proof))
+        with self.assertRaisesRegex(ReceiverError, "disposition proof publisher_agent_id") as caught:
+            self.check_705_disposition_proof(item)
+        self.assertEqual(caught.exception.response, self.http["ADM_FORBIDDEN"])
+
+        successor = self.collision_proofs()[1]
+        proof["publishing_epoch"] = successor["publishing_epoch"]
+        proof["request_fingerprint"] = _digest(_jcs(self.wire["701"]["request"]))
+        proof["signature"] = _sign_fixture(proof, "33")
+        publication["header_base64url"] = _b64(_jcs(proof))
+        with self.assertRaisesRegex(ReceiverError, "disposition proof publisher_agent_id") as caught:
+            self.check_705_disposition_proof(
+                item, authenticated_publisher=(successor["publisher_agent_id"], successor["publishing_epoch"]),
+            )
+        self.assertEqual(caught.exception.response, self.http["ADM_FORBIDDEN"])
 
     def test_changed_bytes_keep_id_and_refuse_the_second_body(self):
         item = self.wire["701"]
@@ -814,9 +982,11 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         self.assertEqual(self.http["bare_ack"], {"status": 200, "body_utf8": '{"status":"recorded"}'})
         self.assertTrue(self.check("disposition_ack", json.loads(self.http["disposition_ack"]["body_utf8"])))
         recovery = _load(FIXTURES / "recovery.json")
-        for post in recovery["prepared_bare_post_requires_attested_receipt"]["posts"].values():
+        sequence = recovery["prepared_bare_post_requires_attested_receipt"]
+        for index, name in enumerate(sequence["post_order"]):
+            post = sequence["posts"][name]
             negotiated = self.http["bare_ack"] if post["receipt_agreement"] == "matches" else self.http["ADM_IDEMPOTENCY_CONFLICT"]
-            legacy = self.http["bare_ack"] if post["receipt_agreement"] == "matches" else self.http["legacy_receipt_mismatch"]
+            legacy = self.http["legacy_illegal_transition"] if index else self.http["bare_ack"]
             for expected, key in ((negotiated, "response"), (legacy, "v1_response")):
                 self.assertEqual(post[key], {"status": expected["status"], "body": json.loads(expected["body_utf8"])})
 

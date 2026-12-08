@@ -228,12 +228,9 @@
         "fence_after": "prepared",
         "dispatch_ref_after": "706",
         "v1_response": {
-          "status": 409,
+          "status": 200,
           "body": {
-            "error": {
-              "code": "ADM_IDEMPOTENCY_CONFLICT",
-              "retryable": false
-            }
+            "status": "recorded"
           }
         },
         "publication": {
@@ -294,7 +291,7 @@
           "status": 409,
           "body": {
             "error": {
-              "code": "ADM_IDEMPOTENCY_CONFLICT",
+              "code": "ADM_PRECONDITION_FAILED",
               "retryable": false
             }
           }
@@ -351,9 +348,12 @@
         "fence_after": "prepared",
         "dispatch_ref_after": "706",
         "v1_response": {
-          "status": 200,
+          "status": 409,
           "body": {
-            "status": "recorded"
+            "error": {
+              "code": "ADM_PRECONDITION_FAILED",
+              "retryable": false
+            }
           }
         },
         "publication": {

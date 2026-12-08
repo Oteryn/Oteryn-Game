@@ -175,7 +175,8 @@ class Gpo0PublicationSignatureTests(unittest.TestCase):
         checks = self.checks
         for path, data in documents.items():
             self.assertIn(_lock_row(path, data), lock.splitlines())
-        publication, frame = _publication(json.loads(documents[_WIRE]), dispatch, index)
+        wire = json.loads(documents[_WIRE])
+        publication, frame = _publication(wire, dispatch, index)
         proof = publication["proof"]
         self.assertTrue(checks._check_schema(proof, self.schema["publication_proof"], self.schema))
         self.assertEqual(publication["header_base64url"], checks._b64(checks._jcs(proof)))
@@ -186,8 +187,10 @@ class Gpo0PublicationSignatureTests(unittest.TestCase):
             f'`{proof["signature"]}`'.encode()
         )
         self.assertIn(mirror, documents[_CONTRACT])
-        key = FIXTURE_RESULT_KEYS[agent_id, epoch]
-        self.assertTrue(verify_signed_object(proof, key), "invalid publication signature")
+        checks._assert_disposition_proof(
+            publication, frame, wire[dispatch]["poll_item"]["assignment"], agent_id, epoch,
+            public_key=FIXTURE_RESULT_KEYS[agent_id, epoch], signature_label="invalid publication",
+        )
 
     def test_701_and_704_proofs_verify(self):
         for dispatch, post, index, agent_id, epoch in _POSTS:

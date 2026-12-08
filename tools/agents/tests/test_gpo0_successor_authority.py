@@ -3,6 +3,7 @@
 import unittest
 from copy import deepcopy
 
+from tools.agents.tests import test_gpo0_disposition_fixtures as disposition_fixtures
 from tools.agents.tests.test_gpo0_disposition_fixtures import (
     FIXTURES,
     _assert_disposition_proof,
@@ -60,9 +61,8 @@ class Gpo0SuccessorAuthorityTests(unittest.TestCase):
                 if field in FRAME_GRANT_FIELDS}
 
     def check_successor_post(self, publication, frame, dispatch, grant):
-        _assert_disposition_proof(publication, frame, dispatch, *CURRENT_OWNER,
-                                  public_key=FIXTURE_RESULT_KEYS[CURRENT_OWNER])
-        proof = publication["proof"]
+        proof = _assert_disposition_proof(publication, frame, dispatch, *CURRENT_OWNER,
+                                          public_key=FIXTURE_RESULT_KEYS[CURRENT_OWNER])
         for field in ("dispatch_ref", "body_sha256", *PUBLISHER_FIELDS):
             self.assertEqual(proof[field], grant[field], f"POST does not match frame grant {field}")
         self.assertEqual(frame["disposition_id"], grant["disposition_id"])
@@ -104,6 +104,7 @@ class Gpo0SuccessorAuthorityTests(unittest.TestCase):
         self.assertEqual(continuation["response"], {"status": "recorded"})
 
         frame = item["frame"]
+        disposition_fixtures.Gpo0DispositionFixtureTests.check_historical_receipt(self, frame["payload"])
         grant = self.check_frame_recovery("704", vector["recover_disposition"], frame)
         self.assertEqual(vector["post_authorization"], "frame_recovery")
         self.assertEqual(vector["publisher_epoch"], CURRENT_OWNER[1])
@@ -117,6 +118,10 @@ class Gpo0SuccessorAuthorityTests(unittest.TestCase):
         self.check_original_owner("706", mapping, "original_agent_id", "original_owner_epoch")
         recovery = exchanges["recover_bare_disposition"]
         frame = recovery["frame"]
+        disposition_fixtures.Gpo0DispositionFixtureTests.check_historical_receipt(
+            self, exchanges["bridge_bare_delivery"]["request"],
+        )
+        disposition_fixtures.Gpo0DispositionFixtureTests.check_historical_receipt(self, frame["payload"])
         expected_grant = self.check_frame_recovery("706", recovery, frame)
         handler = recovery["handler_request"]
         self.assertEqual(tuple(handler[field] for field in PUBLISHER_FIELDS), CURRENT_OWNER,

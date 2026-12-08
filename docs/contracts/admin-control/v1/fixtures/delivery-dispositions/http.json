@@ -59,6 +59,14 @@
     "status": 404,
     "body_utf8": "{\"error\":{\"code\":\"ADM_TARGET_NOT_FOUND\",\"retryable\":false}}"
   },
+  "legacy_unknown_request": {
+    "status": 409,
+    "body_utf8": "{\"error\":{\"code\":\"ADM_AGENT_SUPERSEDED\",\"retryable\":false}}"
+  },
+  "legacy_foreign_request": {
+    "status": 409,
+    "body_utf8": "{\"error\":{\"code\":\"ADM_AGENT_SUPERSEDED\",\"retryable\":false}}"
+  },
   "disposition_ack": {
     "status": 200,
     "body_utf8": "{\"body_sha256\":\"mEhgF4jxXnp_5UQT-zxLCxAah3gaTX_pG-cBsF_agS8\",\"dispatch_ref\":\"701\",\"disposition_id\":\"019a5620-0000-7000-8000-000000000061\",\"status\":\"recorded\"}"
@@ -87,9 +95,9 @@
     "status": 404,
     "body_utf8": ""
   },
-  "legacy_receipt_mismatch": {
+  "legacy_illegal_transition": {
     "status": 409,
-    "body_utf8": "{\"error\":{\"code\":\"ADM_IDEMPOTENCY_CONFLICT\",\"retryable\":false}}"
+    "body_utf8": "{\"error\":{\"code\":\"ADM_PRECONDITION_FAILED\",\"retryable\":false}}"
   },
   "legacy_mapped_progress": {
     "status": 409,
