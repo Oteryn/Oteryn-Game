@@ -17,6 +17,7 @@ pub enum WheelAllocationReply {
 /// else ends the request without one.
 pub(super) enum FencedWheelChange {
     Done(Option<WheelRefusal>),
+    RecordedRefusal(Vec<u8>, WheelRefusal),
     Rejected(RefusalDetail),
     Unavailable,
 }
@@ -93,15 +94,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 super::atelier::GemBuildCommand::Wheel(Box::new(request)),
                 removal_permitted,
                 Some(item_fence),
+                None,
             )
             .await;
         match change {
-            Ok(super::atelier::GemBuildOutcome::Wheel(outcome)) => {
-                FencedWheelChange::Done(match *outcome {
-                    WheelCommitOutcome::Refused(reason) => Some(reason),
-                    _ => None,
-                })
-            }
+            Ok(super::atelier::GemBuildOutcome::Wheel(outcome)) => match *outcome {
+                WheelCommitOutcome::Refused(reason) => FencedWheelChange::Done(Some(reason)),
+                WheelCommitOutcome::RecordedVesselRefusal { reason, reply } => reply.map_or(
+                    FencedWheelChange::Rejected(RefusalDetail::Unavailable),
+                    |bytes| FencedWheelChange::RecordedRefusal(bytes, reason),
+                ),
+                _ => FencedWheelChange::Done(None),
+            },
             Err(Error::InvalidInput | Error::ConflictingOccurrence) => {
                 FencedWheelChange::Rejected(RefusalDetail::InvalidRequest)
             }
@@ -163,16 +167,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         occurrence,
                         expected_wheel_revision: request.expected_revision,
                         slots,
-                        vessels: request
-                            .vessels
-                            .map(crate::durability::character_wheel::WheelVesselIntent::LegacyCells),
+                        vessels: request.vessels.map(
+                            crate::durability::character_wheel::WheelVesselIntent::LegacyCells,
+                        ),
                     },
                 )
                 .await
             {
                 FencedWheelChange::Done(refusal) => refusal.is_some(),
                 FencedWheelChange::Rejected(_) => return WheelAllocationReply::Rejected,
-                FencedWheelChange::Unavailable => {
+                FencedWheelChange::Unavailable | FencedWheelChange::RecordedRefusal(..) => {
                     return WheelAllocationReply::Unavailable;
                 }
             }

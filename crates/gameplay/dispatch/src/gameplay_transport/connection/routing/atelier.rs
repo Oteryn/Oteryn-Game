@@ -17,6 +17,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             AtelierWireReply::Payload(bytes) | AtelierWireReply::RefusedPayload(bytes, _) => {
                 Dispatch::Reply(CommandStatus::Accepted, bytes)
             }
+            AtelierWireReply::RecordedRefusal(reply) => {
+                Dispatch::Reply(CommandStatus::Accepted, reply.legacy)
+            }
             AtelierWireReply::Rejected => Dispatch::Unregistered,
             AtelierWireReply::RejectedWithDetail(reason) => {
                 let mut payload = Vec::new();

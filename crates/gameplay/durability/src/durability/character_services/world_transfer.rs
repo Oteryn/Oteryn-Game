@@ -26,8 +26,7 @@ pub(super) async fn refusal(
     if housing {
         return Ok(Some("CHAR_CMD_HOUSING_NOT_PREPARED"));
     }
-    // An unfinished Prey Store purchase (List Expansion or Permanent Slot) still
-    // needs its original World-bound Store delivery.
+    // Pending character services and expansion purchases need their original World-bound delivery.
     let blocked: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM game_guild_members WHERE character_id=$1::uuid)
          OR EXISTS (SELECT 1 FROM game_account_guild_leadership WHERE character_id=$1::uuid)
@@ -38,6 +37,10 @@ pub(super) async fn refusal(
          OR EXISTS (SELECT 1 FROM game_item_character_depot_locations WHERE character_id=$1::uuid)
          OR EXISTS (SELECT 1 FROM game_item_character_inbox_locations WHERE character_id=$1::uuid)
          OR EXISTS (SELECT 1 FROM game_character_stash_balances WHERE character_id=$1::uuid AND quantity>0)
+         OR EXISTS (
+             SELECT 1 FROM game_store_character_service_reservations
+             WHERE character_id=$1::uuid AND state=1
+         )
          OR EXISTS (
              SELECT 1 FROM game_prey_expansion_purchases p WHERE p.character_id=$1::uuid
              AND CASE WHEN p.slot_account_id IS NULL THEN NOT EXISTS (
