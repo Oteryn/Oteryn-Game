@@ -8,7 +8,8 @@ pub(super) struct Draft {
     base: Option<ProficiencyCatalogueEntry>,
     waiting: Option<(usize, Option<usize>)>,
     pub(super) applying: bool,
-    close: bool,
+    // A pending Close can have been requested with no notice visible.
+    close: Option<Option<RecoveryPresentation>>,
     ask_close: bool,
     feedback: String,
 }
@@ -42,15 +43,15 @@ pub(super) fn perform(
     panel: &WeaponProficiencyPanel,
     kind: Kind,
 ) {
-    let Some(play) = &owner.play else {
+    let Some(play) = &mut owner.play else {
         return;
     };
     let link = &play.link;
-    let acknowledge_notice = matches!(kind, Kind::AcknowledgeNotice);
+    let recovery_control = matches!(kind, Kind::AcknowledgeNotice | Kind::LogoutToReconnect);
     let d = &mut state.draft;
-    if d.applying && !acknowledge_notice {
+    if d.applying && !recovery_control {
         if matches!(kind, Kind::Close) {
-            d.close = true;
+            d.close.get_or_insert_with(|| state.recovery_notice.clone());
             d.feedback = tr!("Waiting for the server").into();
             state.dirty = true;
         }
@@ -59,7 +60,7 @@ pub(super) fn perform(
     // Save and close records the intent against the displayed draft; advance rechecks
     // the catalogue before sending, even if the refresh reply has already arrived.
     let save_after_refresh = panel.pending && matches!(kind, Kind::SaveClose);
-    if !acknowledge_notice
+    if !recovery_control
         && ((!save_after_refresh && link.weapon_proficiency_panel() != *panel)
             || (panel.pending
                 && !matches!(
@@ -77,11 +78,13 @@ pub(super) fn perform(
             }
         }
         Kind::LogoutToReconnect => {
-            if panel.recovery_guidance.is_some() {
+            if state.recovery_guidance.is_some_and(|observed| {
+                link.weapon_proficiency_recovery_guidance_is_current(observed)
+            }) {
                 if owner.settings.preferences.miscellaneous.confirm_logout {
                     owner.request_logout_confirmation();
                 } else {
-                    link.request_logout();
+                    play.view.logout();
                 }
             }
         }
@@ -136,12 +139,12 @@ pub(super) fn perform(
                 return;
             }
             d.applying = true;
-            d.close = matches!(kind, Kind::SaveClose);
+            d.close = matches!(kind, Kind::SaveClose).then(|| state.recovery_notice.clone());
             d.ask_close = false;
             if panel.pending {
                 d.feedback = tr!("Waiting for the server").into();
             } else {
-                send_next(link, d, panel, state.recovery_notice.as_ref());
+                send_next(link, d, panel);
             }
         }
         Kind::Reset | Kind::CancelClose => {
@@ -186,18 +189,13 @@ pub(super) fn perform(
         }
     }
 }
-fn send_next(
-    link: &crate::play::PlayLink,
-    d: &mut Draft,
-    panel: &WeaponProficiencyPanel,
-    observed: Option<&RecoveryPresentation>,
-) {
+fn send_next(link: &crate::play::PlayLink, d: &mut Draft, panel: &WeaponProficiencyPanel) {
     if let Some((&level, &perk)) = d.choices.first_key_value() {
         if link.weapon_proficiency_action_bound(panel, ModelAction::Perk(level, perk)) {
             d.waiting = Some((level, perk));
         } else {
             d.applying = false;
-            d.close = false;
+            d.close = None;
             d.feedback =
                 "The server observation no longer permits this draft. Reset and review it again."
                     .into();
@@ -206,8 +204,8 @@ fn send_next(
         d.applying = false;
         d.base = None;
         d.feedback = "Draft confirmed by the server.".into();
-        if std::mem::take(&mut d.close) {
-            link.close_weapon_proficiency(panel, observed);
+        if let Some(observed) = d.close.take() {
+            link.close_weapon_proficiency(panel, observed.as_ref());
         }
     }
 }
@@ -251,7 +249,7 @@ pub(super) fn advance(
     }
     if panel.recovery_guidance.is_some() && d.waiting.is_some() {
         d.applying = false;
-        d.close = false;
+        d.close = None;
         d.waiting = None;
         d.feedback.clear();
         state.dirty = true;
@@ -263,7 +261,7 @@ pub(super) fn advance(
         .is_none_or(|(base, current)| !same_catalogue(base, current, d.waiting.is_some()))
     {
         d.applying = false;
-        d.close = false;
+        d.close = None;
         d.waiting = None;
         d.feedback = "The weapon catalogue changed; remaining choices were not sent.".into();
         state.dirty = true;
@@ -279,14 +277,14 @@ pub(super) fn advance(
             != perk
         {
             d.applying = false;
-            d.close = false;
+            d.close = None;
             d.feedback =
                 "The server did not confirm the draft; remaining choices were not sent.".into();
             return;
         }
         d.choices.remove(&level);
     }
-    send_next(&play.link, d, panel, state.recovery_notice.as_ref());
+    send_next(&play.link, d, panel);
 }
 pub(super) fn render(
     commands: &mut Commands,

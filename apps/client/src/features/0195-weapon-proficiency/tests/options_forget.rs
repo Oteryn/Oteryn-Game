@@ -520,3 +520,387 @@ async fn proficiency_stale_submission_stamp_never_reaches_wire() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn proficiency_forget_removes_recovery_logout() -> TestResult {
+    use crate::play::feature_0195_weapon_proficiency::protocol::receipt;
+
+    proficiency_recovery_thread(|| {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(async {
+                for remember in [false, true] {
+                    for marker_failure in [false, true] {
+                        for interrupted in [false, true] {
+                            tokio::time::timeout(Duration::from_secs(5), async {
+                                let character = format!(
+                                    "forget-guidance-{remember}-{marker_failure}-{interrupted}"
+                                );
+                                retain_paid_submission(&character, WORLD_A).await?;
+                                let world =
+                                    oteryn_platform_client::native_login::parse_uuid_v7(WORLD_A)
+                                        .ok_or("receipt fixture WorldId")?;
+                                let (link, commands, outbox) =
+                                    crate::play::PlayLink::admitted_play_channel(
+                                        WORLD_A, &character,
+                                    );
+                                let (wire, _sent) = tokio::sync::mpsc::unbounded_channel();
+                                let (ready, settled) = tokio::sync::oneshot::channel();
+                                let task = tokio::spawn(run_session(
+                                    OptionsPeer {
+                                        peer: Peer {
+                                            paid: Arc::default(),
+                                            receipt: Some(ReceiptPeer {
+                                                probes: None,
+                                                session: 2,
+                                                next_command_id: 31,
+                                                response: Some(if interrupted {
+                                                    LookupReply::Handoff
+                                                } else {
+                                                    LookupReply::Rejected
+                                                }),
+                                                selected: true,
+                                                queries: Arc::default(),
+                                                ready: Some(ready),
+                                            }),
+                                        },
+                                        handoff: false,
+                                        hold_map_marks: false,
+                                        probe: None,
+                                        interrupt_mutation: None,
+                                        wire,
+                                    },
+                                    commands,
+                                    outbox.clone(),
+                                ));
+                                settled.await?;
+                                if interrupted {
+                                    assert!(outbox.scope_waiting());
+                                    link.scope_presented(receipt_session(9));
+                                }
+                                while outbox.scope_waiting()
+                                    || !link.weapon_proficiency_panel().state_selected
+                                {
+                                    tokio::task::yield_now().await;
+                                }
+                                link.test_proficiency_forget_guidance(
+                                    remember,
+                                    marker_failure,
+                                    |apply, app| {
+                                        receipt::with_device_forget_fixture(
+                                            (world, character),
+                                            || apply(app),
+                                        );
+                                    },
+                                )
+                                .await?;
+                                task.await?;
+                                Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())
+                            })
+                            .await??;
+                        }
+                    }
+                }
+                Ok(())
+            })
+    })
+}
+
+type WireError = Box<dyn std::error::Error + Send + Sync>;
+
+struct PausedWriter {
+    stream: tokio::io::DuplexStream,
+    frames_before_barrier: usize,
+    started: Option<tokio::sync::oneshot::Sender<()>>,
+    resume: Option<tokio::sync::oneshot::Receiver<()>>,
+}
+
+impl tokio::io::AsyncRead for PausedWriter {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buffer: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.stream).poll_read(cx, buffer)
+    }
+}
+
+impl tokio::io::AsyncWrite for PausedWriter {
+    fn poll_write(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        bytes: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        use std::{future::Future, pin::Pin, task::ready};
+        if self.frames_before_barrier == 0 {
+            if let Some(started) = self.started.take() {
+                let _ = started.send(());
+            }
+            if let Some(resume) = &mut self.resume {
+                ready!(Pin::new(resume).poll(cx)).map_err(std::io::Error::other)?;
+                self.resume = None;
+            }
+        }
+        Pin::new(&mut self.stream).poll_write(cx, bytes)
+    }
+
+    fn poll_flush(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::task::ready!(std::pin::Pin::new(&mut self.stream).poll_flush(cx))?;
+        self.frames_before_barrier = self.frames_before_barrier.saturating_sub(1);
+        std::task::Poll::Ready(Ok(()))
+    }
+
+    fn poll_shutdown(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.stream).poll_shutdown(cx)
+    }
+}
+
+async fn shaping_wire_peer(
+    mut peer: tokio::io::DuplexStream,
+    caps: &[u32],
+    operation: ModificationOperation,
+) -> Result<Vec<ModificationRequest>, WireError> {
+    use oteryn_client_runtime::weapon_proficiency_state::Slot;
+    use oteryn_session::{read_frame, test_support::wire, write_frame};
+
+    read_frame(&mut peer).await?;
+    write_frame(
+        &mut peer,
+        &wire::encode_server_accepted(&wire::ServerAcceptedValue {
+            game_session_id: wire::GameSessionId::decode(&receipt_session(1))?,
+            world_id: wire::WorldId::decode(&receipt_session(2))?,
+            channel_id: wire::ChannelId::decode(&receipt_session(3))?,
+            connection_generation: 1,
+            current_server_sequence: 0,
+            next_command_id: 1,
+            schema_revision: 1,
+            selected_capabilities: caps,
+        })?,
+    )
+    .await?;
+    use wire::{item_view, world_spatial_entities as spatial};
+    let actor_position = wire::world_spatial::ActorPosition {
+        x: 100,
+        y: 100,
+        floor: 7,
+    };
+    let own_identity = receipt_session(4);
+    let actors =
+        spatial::encode_world_spatial_entities_snapshot(&spatial::WorldSpatialEntitiesSnapshot {
+            content_generation: [7; 32],
+            actor_position,
+            own_identity,
+            entities: vec![spatial::WorldSpatialEntity {
+                entity: spatial::EntityRef {
+                    identity: own_identity,
+                    generation: 1,
+                },
+                kind: spatial::EntityKind::Player,
+                position: actor_position,
+                display_name: None,
+                motion: None,
+                detail: spatial::EntityDetail::Actor {
+                    direction: StepDirection::South,
+                    appearance_ref: 1,
+                    health_percent: 100,
+                },
+            }],
+        })
+        .map_err(|error| format!("{error:?}"))?;
+    let inventory = item_view::encode_character_inventory(&Default::default())
+        .map_err(|error| format!("{error:?}"))?;
+    let container = item_view::encode_open_container(&Default::default())
+        .map_err(|error| format!("{error:?}"))?;
+    let overlay = wire::world_object::encode_world_object_overlay_snapshot(&[])
+        .map_err(|error| format!("{error:?}"))?;
+    for frame in wire::encode_single_chunk_snapshot(
+        1,
+        1,
+        0,
+        &[
+            wire::DomainSnapshot {
+                domain_id: 1,
+                revision: 1,
+                snapshot_type: 2,
+                payload: &actors,
+            },
+            wire::DomainSnapshot {
+                domain_id: 2,
+                revision: 1,
+                snapshot_type: 1,
+                payload: &overlay,
+            },
+            wire::DomainSnapshot {
+                domain_id: 9,
+                revision: 0,
+                snapshot_type: 1,
+                payload: &inventory,
+            },
+            wire::DomainSnapshot {
+                domain_id: 11,
+                revision: 0,
+                snapshot_type: 1,
+                payload: &container,
+            },
+        ],
+    )? {
+        write_frame(&mut peer, &frame).await?;
+    }
+    let mut state = State {
+        definition: 258,
+        revision: 123,
+        slots: [
+            (operation != ModificationOperation::Modify { level: 0 }).then(|| Slot {
+                level: 0,
+                rank: 1,
+                current: "Attack +1".into(),
+                next: "Attack +2".into(),
+                maximum: "Attack +10".into(),
+                offers: if matches!(operation, ModificationOperation::ReshapeChoose { .. }) {
+                    vec!["Defence +2".into(), "Skill +2".into(), "Health +2".into()]
+                } else {
+                    Vec::new()
+                },
+            }),
+            None,
+        ],
+        modify_dust: [250, 1000],
+        rank_dust: [25; 10],
+        reshape_dust: 100,
+        clear_dust: 10,
+        orbs: 1,
+    }
+    .encode()
+    .ok_or("shaping state")?;
+    if caps.contains(&736) {
+        state.extend([42; 16]);
+    }
+    let catalogue = catalogue().encode().ok_or("catalogue")?;
+    let mut seen_catalogue = false;
+    let mut mutations = Vec::new();
+    for sequence in 1.. {
+        let frame = read_frame(&mut peer).await?;
+        let command = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+        let (status, payload) = match command.command_type {
+            660 => (CommandStatus::Accepted, catalogue.as_slice()),
+            732 => (CommandStatus::Accepted, state.as_slice()),
+            kind => {
+                mutations.push(
+                    ModificationRequest::decode(kind, command.payload).ok_or("shaping mutation")?,
+                );
+                (CommandStatus::Rejected, &[][..])
+            }
+        };
+        write_frame(
+            &mut peer,
+            &wire::encode_command_result(1, sequence, command.command_id, status, payload)?,
+        )
+        .await?;
+        if command.command_type == 660 && std::mem::replace(&mut seen_catalogue, true) {
+            break;
+        }
+    }
+    Ok(mutations)
+}
+
+#[test]
+fn proficiency_forget_fences_mutation_frame_write() -> TestResult {
+    use crate::play::feature_0195_weapon_proficiency::protocol::receipt;
+    use oteryn_session::{Admission, Session, test_support::wire};
+
+    proficiency_recovery_thread(|| {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(async {
+                let mut observed = Vec::new();
+                for caps in [&[4, 6, 195, 448][..], &[4, 6, 195, 448, 736][..]] {
+                    for operation in [
+                        ModificationOperation::Modify { level: 0 },
+                        ModificationOperation::RankUp,
+                        ModificationOperation::OrbRank,
+                        ModificationOperation::ReshapeOffer,
+                        ModificationOperation::ReshapeChoose { choice: Some(2) },
+                        ModificationOperation::ReshapeChoose { choice: None },
+                        ModificationOperation::Clear,
+                    ] {
+                        tokio::time::timeout(Duration::from_secs(5), async {
+                            let character = format!("forget-mutation-write-{caps:?}-{operation:?}");
+                            let (link, commands, outbox) =
+                                crate::play::PlayLink::admitted_play_channel(WORLD_A, &character);
+                            let world =
+                                oteryn_platform_client::native_login::parse_uuid_v7(WORLD_A)
+                                    .ok_or("receipt fixture WorldId")?;
+                            let (stream, peer) = tokio::io::duplex(8192);
+                            let (started, writing) = tokio::sync::oneshot::channel();
+                            let (release, resume) = tokio::sync::oneshot::channel();
+                            let server = tokio::spawn(shaping_wire_peer(peer, caps, operation));
+                            let session = Session::admit(
+                                PausedWriter {
+                                    stream,
+                                    // Bootstrap, catalogue, shaping selection, and the 736 placement probe.
+                                    frames_before_barrier: 3 + usize::from(caps.contains(&736)),
+                                    started: Some(started),
+                                    resume: Some(resume),
+                                },
+                                Admission {
+                                    appearance_items: None,
+                                    schema_revision: 1,
+                                    character_id: wire::CharacterId::decode(&receipt_session(4))?,
+                                    admission_material: b"forget-mutation",
+                                    client_build_id: "forget-mutation",
+                                    supported_capabilities: caps,
+                                    deadline: Duration::from_secs(5),
+                                },
+                            )
+                            .await;
+                            let session = match session {
+                                Ok(session) => session,
+                                Err(error) => {
+                                    return Err(format!(
+                                        "admission: {error:?}, peer: {:?}",
+                                        server.await
+                                    )
+                                    .into());
+                                }
+                            };
+                            let task = tokio::spawn(run_session(session, commands, outbox));
+                            while !link.weapon_proficiency_panel().state_selected {
+                                tokio::task::yield_now().await;
+                            }
+                            link.test_proficiency_forget_while_writing(
+                                operation,
+                                writing,
+                                release,
+                                |apply, app| {
+                                    receipt::with_device_forget_fixture((world, character), || {
+                                        apply(app)
+                                    });
+                                },
+                            )
+                            .await?;
+                            let sent = server.await??;
+                            if !sent.is_empty() {
+                                observed.push((caps, operation, sent));
+                            }
+                            task.await?;
+                            Ok::<_, WireError>(())
+                        })
+                        .await??;
+                    }
+                }
+                assert!(
+                    observed.is_empty(),
+                    "old mutations reached the transport: {observed:?}"
+                );
+                Ok(())
+            })
+    })
+}

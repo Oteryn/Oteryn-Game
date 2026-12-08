@@ -2,7 +2,45 @@
 use super::*;
 
 use oteryn_protocol_oteryn::weapon_proficiency_receipt::{self, Reply, Request, Submission};
-use std::num::NonZeroU64;
+use std::{
+    future::poll_fn,
+    io,
+    num::NonZeroU64,
+    pin::Pin,
+    task::{Poll, ready},
+};
+
+async fn write_guarded_frame<S: SessionStream, G>(
+    stream: &mut S,
+    body: &[u8],
+    acquire: impl Fn() -> Option<G>,
+) -> Result<bool, SessionError> {
+    let prefix = FrameLength::new(
+        u32::try_from(body.len()).map_err(|_| FoundationProtocolError::FrameTooLarge)?,
+    )?
+    .to_prefix();
+    let writer = &mut *stream;
+    let written = poll_fn(move |cx| {
+        // A pending transport accepted no bytes. Recheck on its next poll, without
+        // holding the caller's guard across an await or abandoning a partial frame.
+        let Some(_guard) = acquire() else {
+            return Poll::Ready(Ok(None));
+        };
+        let result = ready!(Pin::new(&mut *writer).poll_write(cx, &prefix));
+        Poll::Ready(result.map(Some))
+    })
+    .await?;
+    let Some(written) = written else {
+        return Ok(false);
+    };
+    if written == 0 {
+        return Err(io::Error::from(io::ErrorKind::WriteZero).into());
+    }
+    stream.write_all(&prefix[written..]).await?;
+    stream.write_all(body).await?;
+    stream.flush().await?;
+    Ok(true)
+}
 
 fn proficiency_submission(command_type: u32) -> Option<Submission> {
     match command_type {
@@ -349,6 +387,17 @@ impl<S: SessionStream> Session<S> {
         command_type: u32,
         payload: &[u8],
     ) -> Result<ReceivedResult, SessionError> {
+        self.send_and_read_result_if(command_type, payload, None::<fn() -> Option<()>>)
+            .await?
+            .ok_or(SessionError::SessionUnusable)
+    }
+
+    pub(super) async fn send_and_read_result_if<G>(
+        &mut self,
+        command_type: u32,
+        payload: &[u8],
+        acquire: Option<impl Fn() -> Option<G>>,
+    ) -> Result<Option<ReceivedResult>, SessionError> {
         let command_id = self.next_command_id;
         // Consumed before the write: an attempted (possibly half-written) command's id is never
         // reused.
@@ -360,12 +409,26 @@ impl<S: SessionStream> Session<S> {
             command_type,
             payload,
         })?;
-        bounded(
-            self.deadline,
-            "ClientCommand write",
-            write_frame(&mut self.stream, &frame),
-        )
-        .await?;
+        if let Some(acquire) = acquire {
+            if !bounded(
+                self.deadline,
+                "ClientCommand write",
+                write_guarded_frame(&mut self.stream, &frame, acquire),
+            )
+            .await?
+            {
+                // A cancelled write made no bytes visible and did not reserve an ID.
+                self.next_command_id = command_id;
+                return Ok(None);
+            }
+        } else {
+            bounded(
+                self.deadline,
+                "ClientCommand write",
+                write_frame(&mut self.stream, &frame),
+            )
+            .await?;
+        }
 
         loop {
             let (message_type, server_sequence, result_payload) =
@@ -415,13 +478,13 @@ impl<S: SessionStream> Session<S> {
                     actual: result.command_id,
                 });
             }
-            return Ok(ReceivedResult {
+            return Ok(Some(ReceivedResult {
                 command_id,
                 status: result.status,
                 error_code: result.error_code,
                 server_sequence,
                 payload: result.payload.to_vec(),
-            });
+            }));
         }
     }
 

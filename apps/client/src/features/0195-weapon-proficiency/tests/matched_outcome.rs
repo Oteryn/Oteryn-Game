@@ -171,26 +171,119 @@ fn check_matched_outcome_after_reset(
 #[cfg(bevy_shell)]
 #[test]
 fn proficiency_dismiss_advances_each_ordered_pair_of_recovered_outcomes() -> TestResult {
-    check_recovered_outcome_pair(false)
+    check_recovered_outcome_pair(false, None)
 }
 
 #[cfg(bevy_shell)]
 #[test]
 fn proficiency_close_keeps_the_next_recovered_outcome() -> TestResult {
-    check_recovered_outcome_pair(true)
+    check_recovered_outcome_pair(true, None)
 }
 
 #[cfg(bevy_shell)]
 impl crate::play::Outbox {
-    pub(crate) fn test_proficiency_set_recovery_guidance(&self) {
-        crate::play::mailbox::lock(&self.0)
-            .weapon_proficiency
-            .recovery_guidance = Some("Log out and reconnect to check the outcome.");
+    pub(crate) fn test_proficiency_publish_paced_actor(&self) {
+        use oteryn_session::{
+            ActorPosition, EntityDetail, EntityKind, EntityRef, WorldSpatialEntity,
+        };
+        let identity = [42; 16];
+        self.own_identity(Some(identity));
+        self.appearances(vec![oteryn_session::VisibleAppearance {
+            entity: WorldSpatialEntity {
+                motion: Some(Default::default()),
+                display_name: None,
+                kind: EntityKind::Player,
+                entity: EntityRef {
+                    identity,
+                    generation: 1,
+                },
+                position: ActorPosition {
+                    x: 100,
+                    y: 100,
+                    floor: 7,
+                },
+                detail: EntityDetail::Actor {
+                    direction: StepDirection::North,
+                    appearance_ref: 1,
+                    health_percent: 100,
+                },
+            },
+            look: None,
+            light: None,
+            forge_stacks: None,
+        }]);
+    }
+
+    pub(crate) fn test_proficiency_logout_refused(&self) {
+        self.logout_refused(Some(LogoutResult::InFight {
+            retry_after_ms: 2_001,
+        }));
+    }
+
+    pub(crate) fn test_proficiency_set_recovery_guidance(&self, character: &str) -> TestResult {
+        use crate::play::feature_0195_weapon_proficiency::protocol::receipt;
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(async {
+                retain_paid_submission(character, WORLD_A).await?;
+                let mut peer = Peer {
+                    paid: Arc::default(),
+                    receipt: Some(ReceiptPeer {
+                        probes: None,
+                        session: 2,
+                        next_command_id: 60,
+                        response: Some(LookupReply::Rejected),
+                        selected: true,
+                        queries: Arc::default(),
+                        ready: None,
+                    }),
+                };
+                let mut admission = receipt::Admission::new(self);
+                assert!(receipt::recover(&mut peer, self, &mut admission).await?);
+                assert!(receipt::block_unresolved_mutation(
+                    self,
+                    &admission,
+                    &FeatureCommand {
+                        capability: 195,
+                        kind: 379,
+                        payload: Vec::new()
+                    },
+                    receipt::submission_stamp(),
+                ));
+                Ok(())
+            })
     }
 }
 
 #[cfg(bevy_shell)]
-fn check_recovered_outcome_pair(close: bool) -> TestResult {
+impl crate::play::PlayView {
+    pub(crate) fn test_proficiency_apply_north_glide(
+        &mut self,
+    ) -> Result<(), oteryn_renderer::BatchError> {
+        let mut step = crate::play::tests::moved_to(100, 99, 7);
+        step.step_wait_ms = 60_000;
+        self.apply(&step)?;
+        assert!(self.walk_started().is_some());
+        Ok(())
+    }
+
+    pub(crate) fn test_proficiency_finish_glide(&mut self) {
+        if let Some((glide, start)) = &mut self.walk {
+            *start -= glide.duration();
+        }
+    }
+}
+
+#[cfg(bevy_shell)]
+impl crate::play::PlayLink {
+    pub(crate) fn test_proficiency_recovered_pair(control: &'static str) -> Result<(), String> {
+        check_recovered_outcome_pair(true, Some(control)).map_err(|error| error.to_string())
+    }
+}
+
+#[cfg(bevy_shell)]
+fn check_recovered_outcome_pair(close: bool, deferred: Option<&'static str>) -> TestResult {
     use crate::play::feature_0195_weapon_proficiency::protocol::receipt;
     use oteryn_client_runtime::weapon_proficiency::{SelectPerkReply, SelectPerkResult};
 
@@ -233,7 +326,8 @@ fn check_recovered_outcome_pair(close: bool) -> TestResult {
                         if close && (first, second) != (0, 1) {
                             continue;
                         }
-                        let character = format!("queued-receipts-{close}-{first}-{second}");
+                        let character =
+                            format!("queued-receipts-{close}-{first}-{second}-{deferred:?}");
                         let admit =
                             || crate::play::PlayLink::admitted_play_channel(WORLD_A, &character);
                         let mut session = 1;
@@ -293,7 +387,17 @@ fn check_recovered_outcome_pair(close: bool) -> TestResult {
                             expected.push((key, outcome(kind).1));
                             session += 1;
                         }
-                        let (link, _commands, outbox) = admit();
+                        let (link, commands, outbox) = admit();
+                        if let Some(control) = deferred {
+                            link.test_proficiency_deferred_close(
+                                commands,
+                                &outbox,
+                                control,
+                                expected[0].1,
+                                expected[1].1,
+                            )?;
+                            continue;
+                        }
                         if close {
                             outbox.weapon_proficiency_initialize(true);
                             link.test_proficiency_close_recovery_head(
@@ -306,7 +410,7 @@ fn check_recovered_outcome_pair(close: bool) -> TestResult {
                             .weapon_proficiency
                             .open = true;
                         for (key, text) in expected {
-                            let (_, notice) =
+                            let (_, notice, _) =
                                 link.weapon_proficiency_presentation().ok_or("open panel")?;
                             let notice = notice.ok_or("queued recovery outcome")?;
                             assert_eq!(notice.text.as_ref(), text, "{first} then {second}");
@@ -447,6 +551,174 @@ fn check_unresolved_recovery(
                     tokio::time::timeout(Duration::from_secs(2), task).await??;
                 }
                 Ok(())
+            })
+    })
+}
+
+#[cfg(bevy_shell)]
+#[test]
+fn proficiency_recovered_select_preserves_newer_catalogue() -> TestResult {
+    use crate::combat_input::ProficiencySubmission;
+    use crate::play::feature_0195_weapon_proficiency::protocol::receipt;
+    use oteryn_client_runtime::weapon_proficiency::{SelectPerkReply, SelectPerkResult};
+
+    struct Readmission {
+        peer: Peer,
+        initial: Option<tokio::sync::oneshot::Receiver<()>>,
+    }
+
+    impl Stepper for Readmission {
+        fn feature_selected(&self, capability: u32) -> bool {
+            matches!(capability, 287 | 500) || self.peer.feature_selected(capability)
+        }
+
+        fn game_session_id(&self) -> Option<[u8; 16]> {
+            self.peer.game_session_id()
+        }
+
+        async fn feature(
+            &mut self,
+            command: &FeatureCommand,
+        ) -> Result<GatedCommandResult, SessionError> {
+            if command.capability == 500 {
+                if let Some(release) = self.initial.take() {
+                    release.await.map_err(|_| SessionError::SessionUnusable)?;
+                }
+                return Ok(GatedCommandResult {
+                    command_id: 1,
+                    status: CommandStatus::Rejected,
+                    server_sequence: 1,
+                    payload: Vec::new(),
+                });
+            }
+            let mut result = self.peer.feature(command).await?;
+            if command.kind == 660 {
+                let mut current = catalogue();
+                current.entries[0].levels[0].selected = Some(1);
+                result.payload = current.encode().ok_or(SessionError::SessionUnusable)?;
+            }
+            Ok(result)
+        }
+
+        fn feature_snapshot(&self, domain: u32) -> Option<Vec<u8>> {
+            use oteryn_session::spell_catalog::{SpellCatalogEntry, encode_catalog};
+            if domain != 100 {
+                return None;
+            }
+            encode_catalog(&[SpellCatalogEntry {
+                cast_index: 1,
+                name: "Light Healing".into(),
+                words: "exura".into(),
+                level: 8,
+                mana: 20,
+                mana_percent: false,
+                soul: 0,
+                learned: true,
+                available: true,
+                cooldown_groups: vec![1],
+                rune_item: None,
+                needs_direction: None,
+                target_or_direction: None,
+            }])
+            .ok()
+        }
+
+        async fn step(&mut self, direction: StepDirection) -> Result<StepOutcome, SessionError> {
+            self.peer.step(direction).await
+        }
+
+        async fn serve(&mut self, duration: Duration) -> Result<(), SessionError> {
+            self.peer.serve(duration).await
+        }
+
+        fn drain(&mut self) -> Vec<SessionEvent> {
+            self.peer.drain()
+        }
+
+        async fn logout(&mut self) -> Result<Option<LogoutResult>, SessionError> {
+            self.peer.logout().await
+        }
+
+        async fn combat(&mut self, command: CombatCommand) -> Result<CombatReport, SessionError> {
+            self.peer.combat(command).await
+        }
+    }
+
+    proficiency_recovery_thread(|| {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(async {
+                tokio::time::timeout(Duration::from_secs(5), async {
+                    let admit = || {
+                        crate::play::PlayLink::admitted_play_channel(WORLD_A, "historical-select")
+                    };
+                    let peer = |session, response| Peer {
+                        paid: Arc::default(),
+                        receipt: Some(ReceiptPeer {
+                            probes: None,
+                            session,
+                            next_command_id: 31,
+                            response,
+                            selected: true,
+                            queries: Arc::default(),
+                            ready: None,
+                        }),
+                    };
+                    let (link, commands, outbox) = admit();
+                    link.commands
+                        .send(ProficiencySubmission::queued(
+                            FeatureCommand {
+                                capability: 195,
+                                kind: 378,
+                                payload: vec![0, 0, 1, 2, 0, 0],
+                            },
+                            Some(receipt::submission_stamp()),
+                        ))
+                        .map_err(|_| "queue original Select")?;
+                    run_session(peer(1, None), commands, outbox).await;
+
+                    let (link, commands, outbox) = admit();
+                    let (release, initial) = tokio::sync::oneshot::channel();
+                    let task = tokio::spawn(run_session(
+                        Readmission {
+                            peer: peer(
+                                2,
+                                Some(LookupReply::Decoded(Reply::Selected(SelectPerkReply {
+                                    result: SelectPerkResult::Accepted,
+                                    selections: vec![Some(0)],
+                                }))),
+                            ),
+                            initial: Some(initial),
+                        },
+                        commands,
+                        outbox,
+                    ));
+                    while !link.weapon_proficiency_panel().selected {
+                        tokio::task::yield_now().await;
+                    }
+                    link.bevy_item_details_link().test_proficiency_open_text()?;
+                    assert!(link.weapon_proficiency_panel().pending);
+                    release
+                        .send(())
+                        .map_err(|_| "release initial server info")?;
+                    let notice = loop {
+                        if let Some(notice) = link.weapon_proficiency_recovery_text() {
+                            break notice;
+                        }
+                        tokio::task::yield_now().await;
+                    };
+                    assert_eq!(notice.as_ref(), "Selection: Accepted; levels: [Some(0)]");
+                    let panel = link.weapon_proficiency_panel();
+                    assert_eq!(
+                        panel.catalogue.ok_or("new catalogue")?.entries[0].levels[0].selected,
+                        Some(1)
+                    );
+                    drop(link);
+                    task.await?;
+                    Ok(())
+                })
+                .await?
             })
     })
 }

@@ -365,6 +365,13 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
     ) -> Result<oteryn_session::GatedCommandResult, SessionError> {
         oteryn_client_runtime::raw_feature::send(self, command).await
     }
+    async fn proficiency_mutation(
+        &mut self,
+        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+        stamp: crate::play::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp,
+    ) -> Result<oteryn_session::GatedCommandResult, SessionError> {
+        oteryn_client_runtime::raw_feature::send_if(self, command, move || stamp.acquire()).await
+    }
     fn actor_cooldown_snapshot(&self) -> Option<oteryn_session::ActorCooldownUpdate> {
         Session::actor_cooldown_snapshot(self).cloned()
     }

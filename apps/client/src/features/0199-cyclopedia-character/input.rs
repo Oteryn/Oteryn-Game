@@ -326,9 +326,15 @@ fn enqueue_request(
         },
         prepared,
     };
+    // After presentation the opening survives, but its destination capabilities have not
+    // been published. Dispatch checks the captured format and character once they are known.
+    let awaiting_achievement_format = mailbox.scope_initialize
+        && entry.context.kind == Kind::FilteredAchievements
+        && entry.context.uses_window_queue();
     if commands.is_closed()
         || entry.prepared.captured().is_some_and(|prepared| {
-            !(entry.context.uses_window_queue() && prepared.is_item_summary())
+            !(awaiting_achievement_format
+                || (entry.context.uses_window_queue() && prepared.is_item_summary()))
                 && !prepared.supported_by(panel)
         })
     {

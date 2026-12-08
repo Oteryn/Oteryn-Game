@@ -20,16 +20,31 @@ use std::{
 const MAX_NON_DEFINITIVE_REPLIES: u8 = 3;
 pub(in crate::play) type Character = ([u8; 16], String);
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy)]
 struct Outstanding {
     key: [u8; 41],
     kind: u32,
     weapon: u32,
     attempts: u8,
+    guidance: Option<SubmissionStamp>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::play) struct SubmissionStamp(u64);
+pub struct SubmissionStamp(u64);
+
+impl SubmissionStamp {
+    pub(in crate::play) fn acquire(self) -> Option<impl Drop> {
+        let retained = pending();
+        (self.0 == device_generation(&retained)).then_some(retained)
+    }
+}
+
+#[cfg(bevy_shell)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct RecoveryGuidance {
+    generation: SubmissionStamp,
+    key: [u8; 41],
+}
 
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct RecoveryPresentation {
@@ -126,7 +141,7 @@ fn clear_outstanding(character: &Character, outstanding: Outstanding) -> bool {
     let Entry::Occupied(entry) = pending.keys.entry(character.clone()) else {
         return false;
     };
-    if *entry.get() != outstanding {
+    if entry.get().key != outstanding.key {
         return false;
     }
     entry.remove();
@@ -190,6 +205,29 @@ pub(in crate::play) fn recovery_presentation(
     pending().presentation(character).cloned()
 }
 
+fn guided_key(retained: &Retained, mailbox: &Mailbox) -> Option<Outstanding> {
+    let character = mailbox.connection.proficiency_character.as_ref()?;
+    let outstanding = retained.keys.get(character)?;
+    (mailbox.weapon_proficiency.recovery_guidance.is_some()
+        && outstanding.guidance == Some(SubmissionStamp(device_generation(retained))))
+    .then_some(*outstanding)
+}
+
+fn clear_stale_guidance(retained: &Retained, mailbox: &mut Mailbox) {
+    if guided_key(retained, mailbox).is_none() {
+        mailbox.weapon_proficiency.recovery_guidance = None;
+    }
+}
+
+pub(in crate::play) fn panel(
+    link: &crate::play::PlayLink,
+) -> oteryn_client_ui::weapon_proficiency::WeaponProficiencyPanel {
+    let retained = pending();
+    let mut mailbox = lock(&link.mailbox);
+    clear_stale_guidance(&retained, &mut mailbox);
+    mailbox.weapon_proficiency.clone()
+}
+
 #[cfg(bevy_shell)]
 impl crate::play::PlayLink {
     pub(crate) fn weapon_proficiency_presentation(
@@ -197,9 +235,10 @@ impl crate::play::PlayLink {
     ) -> Option<(
         oteryn_client_ui::weapon_proficiency::WeaponProficiencyPanel,
         Option<RecoveryPresentation>,
+        Option<RecoveryGuidance>,
     )> {
         let retained = pending();
-        let mailbox = lock(&self.mailbox);
+        let mut mailbox = lock(&self.mailbox);
         if !mailbox.weapon_proficiency.open {
             return None;
         }
@@ -209,7 +248,24 @@ impl crate::play::PlayLink {
             .as_ref()
             .and_then(|character| retained.presentation(character))
             .cloned();
-        Some((mailbox.weapon_proficiency.clone(), record))
+        clear_stale_guidance(&retained, &mut mailbox);
+        let guidance = guided_key(&retained, &mailbox).map(|outstanding| RecoveryGuidance {
+            generation: SubmissionStamp(device_generation(&retained)),
+            key: outstanding.key,
+        });
+        Some((mailbox.weapon_proficiency.clone(), record, guidance))
+    }
+
+    pub(crate) fn weapon_proficiency_recovery_guidance_is_current(
+        &self,
+        observed: RecoveryGuidance,
+    ) -> bool {
+        let retained = pending();
+        let mailbox = lock(&self.mailbox);
+        mailbox.weapon_proficiency.open
+            && observed.generation.0 == device_generation(&retained)
+            && guided_key(&retained, &mailbox)
+                .is_some_and(|outstanding| outstanding.key == observed.key)
     }
 
     pub(crate) fn acknowledge_weapon_proficiency_recovery(&self, observed: &RecoveryPresentation) {
@@ -277,14 +333,20 @@ pub(in crate::play) fn block_unresolved_mutation(
     if !is_mutation(command) {
         return false;
     }
-    let retained = pending();
+    let mut retained = pending();
     if stamp.0 != device_generation(&retained) {
         return false;
     }
     let blocked = admission
         .character
         .as_ref()
-        .is_some_and(|character| retained.keys.contains_key(character));
+        .and_then(|character| retained.keys.get_mut(character));
+    let blocked = if let Some(outstanding) = blocked {
+        outstanding.guidance = Some(stamp);
+        true
+    } else {
+        false
+    };
     let mut mailbox = lock(&outbox.0);
     let panel = &mut mailbox.weapon_proficiency;
     panel.recovery_guidance = blocked.then_some(
@@ -368,6 +430,7 @@ pub(in crate::play) async fn exchange<T: Stepper>(
             kind: command.kind,
             weapon,
             attempts: 0,
+            guidance: None,
         };
         let mut retained = pending();
         if stamp.0 != device_generation(&retained) {
@@ -386,7 +449,7 @@ pub(in crate::play) async fn exchange<T: Stepper>(
         return Ok(probe);
     };
 
-    let result = session.feature(command).await;
+    let result = session.proficiency_mutation(command, stamp).await;
     if result.is_ok()
         || matches!(
             result,
@@ -426,8 +489,10 @@ pub(in crate::play) async fn recover<T: Stepper>(
             return Ok(false);
         }
         panel.pending = true;
-        panel.command_kind = outstanding.kind;
-        panel.weapon = outstanding.weapon;
+        if outstanding.kind != COMMAND_TYPE_PROFICIENCY_SELECT_PERK {
+            panel.command_kind = outstanding.kind;
+            panel.weapon = outstanding.weapon;
+        }
         // A later handoff can interrupt a fresh mutation on the same admission.
         admission.lookup_sent = Some(outstanding.key);
         (outstanding, device_generation(&retained))
@@ -505,14 +570,30 @@ fn complete(
     let submission = result
         .clone()
         .into_proficiency_submission_result(&outstanding.key);
+    if !accepted(&submission) {
+        return false;
+    }
     let mut outcome = None;
-    if !accepted(&submission)
-        || !outbox.apply_weapon_proficiency_result(&submission, |panel| {
-            panel.mutation_uncertain = false;
-            panel.recovery_guidance = None;
-            outcome = panel.result.take();
-        })
-    {
+    if outstanding.kind == COMMAND_TYPE_PROFICIENCY_SELECT_PERK {
+        use oteryn_client_ui::weapon_proficiency::{WeaponProficiencyPanel, apply_result};
+        // A receipt describes the old submission. Only a live Select reply owns the catalogue.
+        let mut historical = WeaponProficiencyPanel {
+            command_kind: outstanding.kind,
+            ..Default::default()
+        };
+        if !apply_result(&mut historical, &submission) {
+            return false;
+        }
+        outcome = historical.result;
+        let mut mailbox = lock(&outbox.0);
+        mailbox.weapon_proficiency.pending = false;
+        mailbox.weapon_proficiency.mutation_uncertain = false;
+        mailbox.weapon_proficiency.recovery_guidance = None;
+    } else if !outbox.apply_weapon_proficiency_result(&submission, |panel| {
+        panel.mutation_uncertain = false;
+        panel.recovery_guidance = None;
+        outcome = panel.result.take();
+    }) {
         return false;
     }
     entry.remove();
@@ -569,6 +650,7 @@ fn proficiency_matching_receipt_completes_once_for_each_submission_kind()
             kind,
             weapon: 258,
             attempts: 1,
+            guidance: None,
         };
         pending().keys.insert(character.clone(), outstanding);
         {
