@@ -16,28 +16,33 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream};
 
 use super::{
     Dependencies, TestResult, antidup,
+    e2e_shop_restart::{
+        drain_retired_holder, publish_ready, replace_scope, replacement_capabilities, reset_content,
+    },
+    e2e_shop_rows as rows,
     fixture::{self, Harness, debug, id},
     house_transfer_fixtures::{RecoverySource, prepare_owned_session},
     item_look_fixtures::seed_main_backpack,
-    item_mutation_receipt::resume_replay_command,
+    item_mutation_receipt::resume_replay_command_with_snapshot,
     kill_reward_e2e_fixtures::scenario_thread,
     maintain_ready,
 };
 use crate::{
     content::{
         ProjectV2DefinitionRef, ProjectV2Family, ProjectV2ServiceOffer,
-        ProjectV2ServiceOfferDirection,
+        ProjectV2ServiceOfferDirection, item_ref::ItemDefinitionIndex,
     },
     durability::{
-        fresh_admission::{ExpiredLossReleaseV1, FreshAdmissionStore},
+        fresh_admission::FreshAdmissionStore,
         npc_trade::with_lost_npc_trade_ack,
+        runtime_scope_assignment::{NodeIncarnationProof, RuntimeScopeAssignment},
     },
     foundation::{
-        AuthenticatedTransportRefV1, ChannelContentPin, CharacterId, CommandId, CommandRef,
-        GameSessionId, GameSessionState,
+        AuthenticatedTransportRefV1, ChannelContentPin, ChannelRuntimeV1, CharacterId, CommandId,
+        CommandRef, GameSessionId, GameSessionState, RuntimeScopeRefV1,
     },
     gameplay_transport::{
-        ComposedFreshAdmission, canonical_uuid,
+        ComposedFreshAdmission,
         capabilities::{BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities},
         connection::{
             AdmittedSession, ConnectionEnd, ConnectionIdentifiers, ControlLossResult,
@@ -56,6 +61,7 @@ const MEAT: &str = "oteryn:item.tibia.i3577";
 const PLATE: &str = "oteryn:item.tibia.i3357";
 const PRICE: u32 = 7;
 const QUANTITY: u32 = 2;
+const RESTART_NONCE: u8 = 81;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Recovery {
@@ -143,18 +149,15 @@ async fn scenario(h: &Harness, side: NpcTradeSide, recovery: Recovery) -> TestRe
         MEAT
     };
     if recovery == Recovery::Refuse {
-        seed_main_backpack(
-            h,
-            &[(GOLD, 60), (PLATE, 1), (PLATE, 1), (PLATE, 1), (PLATE, 1)],
-        )
-        .await?;
+        // At level one, the fourth plate fits and the fifth exceeds carry weight.
+        seed_main_backpack(h, &[(GOLD, 60), (PLATE, 1), (PLATE, 1), (PLATE, 1)]).await?;
         rows::set_level_one(&h.pool).await?;
     } else {
         seed_main_backpack(h, &[(GOLD, 60), (MEAT, 5)]).await?;
     }
 
     let before = rows::value(&h.pool, item).await?;
-    let before_inventory = antidup::totals(&h.pool).await?;
+    assert!(rows::audit_outbox(&h.pool).await?.is_empty());
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
         .root
@@ -163,30 +166,16 @@ async fn scenario(h: &Harness, side: NpcTradeSide, recovery: Recovery) -> TestRe
         .map_err(debug)?;
     let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
     let (content, pin) = if recovery == Recovery::Restart {
-        // Fresh entry settles training against the seeded Character's content revision.
         super::death_ml_loss_composed_fixtures::production_generation_with_pin(world, "content-1")?
     } else {
         crate::content::native_gameplay::test_support::activated_with_loot_tables(world, None)
     };
-    let channel_pin = || {
-        ChannelContentPin::from_activation(
-            world,
-            pin.activation_sequence(),
-            pin.identity().server_artifact_digest(),
-            pin.identity().client_artifact_digest(),
-            pin.frame_binding().digest(),
-            pin.qualified_room().map_revision_digest(),
-            (2, 0, 7),
-        )
-    };
-    let build = || {
-        Dependencies::with_content(
-            channel_pin(),
-            crate::content::qualify_native_entry_room(world).map_err(debug)?,
-            crate::spell::cast::v1_spell_book().map_err(debug)?,
-        )
-    };
-    let deps = build()?;
+    let channel_pin = |sequence| super::e2e_shop_restart::channel_pin(&pin, sequence);
+    let deps = Dependencies::with_content(
+        channel_pin(pin.activation_sequence()),
+        pin.qualified_room().clone(),
+        crate::spell::cast::v1_spell_book().map_err(debug)?,
+    )?;
     let active = content.active().ok_or("active shop content")?;
     if recovery == Recovery::Restart {
         // Fresh entry initializes equipment against the durable content activation.
@@ -261,34 +250,24 @@ async fn scenario(h: &Harness, side: NpcTradeSide, recovery: Recovery) -> TestRe
     let [npc] = super::classic_quests_fixtures::install(&owner, &admitted, [NPC]).await?;
 
     let ordinal = admitted.continuity.next_command_id + 2;
-    let quantity = if recovery == Recovery::Refuse {
-        1
-    } else {
-        QUANTITY
-    };
     let (lost, payload, last_sequence) =
-        first_stream(&owner, admitted, npc, side, quantity, recovery).await?;
+        first_stream(&owner, admitted, npc, side, recovery, &h.pool).await?;
+    if recovery == Recovery::Refuse {
+        return Ok(());
+    }
+
     let reference = CommandRef::new(
         admitted.game_session_id,
         CommandId::new(ordinal).map_err(debug)?,
     );
     let settled = rows::value(&h.pool, item).await?;
     let receipts = rows::receipts(&h.pool, reference).await?;
-    if recovery == Recovery::Refuse {
-        assert!(
-            receipts.is_empty(),
-            "capacity refusal left a durable receipt"
-        );
-        assert_eq!(settled, before);
-        assert_eq!(antidup::totals(&h.pool).await?, before_inventory);
-        return Ok(());
-    }
-
+    let committed_audit = rows::assert_trade_audit(&h.pool, reference).await?;
     let (side_tag, direction) = match side {
         NpcTradeSide::Buy => (1, 1),
         NpcTradeSide::Sell => (2, -1),
     };
-    let units = i64::from(quantity);
+    let units = i64::from(QUANTITY);
     let gold = units * i64::from(PRICE);
     assert_eq!(
         receipts,
@@ -328,7 +307,7 @@ async fn scenario(h: &Harness, side: NpcTradeSide, recovery: Recovery) -> TestRe
     assert!(published.current_transport().is_none());
 
     if recovery == Recovery::Live {
-        let (_, replay) = resume_replay_command(
+        let (_, replay, chunks) = resume_replay_command_with_snapshot(
             &owner,
             lost,
             reference,
@@ -338,33 +317,38 @@ async fn scenario(h: &Harness, side: NpcTradeSide, recovery: Recovery) -> TestRe
         )
         .await?;
         assert_eq!(replay, [0x08, 0x01]);
+        let index = pinned_index(&*owner.runtime.lock().await, owner.active_generation)
+            .ok_or("pinned item definitions")?;
+        assert_eq!(
+            snapshot_backpack(index, &chunks)?,
+            settled.backpack,
+            "replacement client must see the settled trade"
+        );
     } else {
         reject_bad_signature(&owner, lost, reference, last_sequence).await?;
-        drop(owner);
-        drop(deps);
-        drop(authority);
-        drop(seal);
+        assert!(
+            store
+                .recovery_runtime_publication(lost.game_session_id)
+                .await?
+                .is_some()
+        );
+        let successor = fixture::registered_node(&h.root, 2).await?;
+        assert_ne!(successor.fact(), owner.holder.fact());
+        let scope = RuntimeScopeRefV1::channel(owner.world_id, owner.channel_id);
+        let moved = replace_scope(h, scope, &successor).await?;
+        publish_ready(h, &successor, &moved).await?;
+        super::e2e_shop_restart::replace_source_custody(h, &successor).await?;
+        let runtime = replacement_runtime(
+            &successor,
+            &moved.assignment,
+            channel_pin(pin.activation_sequence()),
+        )?;
+        let mut restarted = deps.owner_from(&h.root, &successor, &authority);
+        restarted.runtime = (&runtime).into();
+        restarted.evidence = &source.evidence;
+        restarted.active_generation = Some(active);
+        restarted.required_capabilities = replacement_capabilities(&moved.assignment)?;
 
-        // Start a fresh composition over the same store. No lost-session entry,
-        // NPC window, receipt reservation or serialized runtime is carried over.
-        let seal = h.recovery.seal_current().map_err(debug)?;
-        let authority = h
-            .root
-            .open_character_authority(&seal)
-            .await
-            .map_err(debug)?;
-        let restarted = build()?;
-        // Dependencies prepares a synthetic player slot for wire fixtures.
-        // A freshly booted runtime must start without that slot.
-        restarted
-            .runtime
-            .lock()
-            .await
-            .remove_terminal_session(restarted.admitted.game_session_id, restarted.actor)
-            .map_err(debug)?;
-        let mut owner = restarted.owner(h, &authority);
-        owner.evidence = &source.evidence;
-        owner.active_generation = Some(active);
         let committed_rows = rows::trade_effects(&h.pool).await?;
         let deadline = published
             .current_original_grace_deadline()
@@ -374,7 +358,27 @@ async fn scenario(h: &Harness, side: NpcTradeSide, recovery: Recovery) -> TestRe
             now < deadline,
             "restart must reach resume before grace expiry"
         );
-        refuse_resume_after_restart(&owner, lost, last_sequence).await?;
+        let before_attempt =
+            rows::reconnect_attempt(&h.pool, lost.game_session_id, [RESTART_NONCE; 16]).await?;
+        assert_eq!(before_attempt, (None, 0, false));
+        refuse_resume_after_restart(&restarted, lost, last_sequence).await?;
+        assert_eq!(
+            rows::reconnect_attempt(&h.pool, lost.game_session_id, [RESTART_NONCE; 16]).await?,
+            before_attempt,
+            "restart refusal must not reserve a reconnect transport or spend an attempt"
+        );
+        assert_eq!(
+            rows::audit_outbox(&h.pool).await?,
+            committed_audit,
+            "restart refusal changed the audit outbox"
+        );
+        assert!(
+            store
+                .recovery_runtime_publication(lost.game_session_id)
+                .await?
+                .is_none(),
+            "replacement scope must fence out the old session's recovery policy"
+        );
         assert_eq!(rows::trade_effects(&h.pool).await?, committed_rows);
         assert_eq!(rows::value(&h.pool, item).await?, settled);
         assert_eq!(rows::receipts(&h.pool, reference).await?, receipts);
@@ -400,10 +404,36 @@ async fn scenario(h: &Harness, side: NpcTradeSide, recovery: Recovery) -> TestRe
             Some(deadline)
         );
 
-        // The rebuilt runtime has no actor to retire. End the old durable
-        // session through the fenced release once its original grace expires.
-        release_after_original_grace(&store, lost).await?;
-        let fresh_backpack = fresh_login_backpack(&owner, lost).await?;
+        // A scope replacement leaves the old claim in place. The normal boot
+        // reset drain can retire a crash-left claim once the original grace ends.
+        drop(owner);
+        let (reset_content, reset_pin) =
+            reset_content(h, &restarted, pin.activation_sequence()).await?;
+        let (ready, reset_epoch) =
+            drain_retired_holder(h, &restarted, reset_pin.qualified_room(), deadline).await?;
+        assert_eq!(
+            store
+                .current_session(lost.game_session_id)
+                .await?
+                .session_state(),
+            GameSessionState::Terminal
+        );
+        let fresh_pin =
+            super::e2e_shop_restart::channel_pin(&reset_pin, pin.activation_sequence() + 2);
+        let fresh_deps = Dependencies::with_content(
+            fresh_pin.clone(),
+            reset_pin.qualified_room().clone(),
+            crate::spell::cast::v1_spell_book().map_err(debug)?,
+        )?;
+        let runtime = replacement_runtime(&successor, &ready.assignment, fresh_pin)?;
+        let mut fresh = fresh_deps.owner_from(&h.root, &successor, &authority);
+        fresh.runtime = (&runtime).into();
+        fresh.evidence = &source.evidence;
+        fresh.active_generation = reset_content.active();
+        fresh.reset_epoch = reset_epoch;
+        fresh.required_capabilities = replacement_capabilities(&ready.assignment)?;
+        let fresh_backpack =
+            fresh_login_backpack(&fresh, lost, ready.assignment.ownership_generation).await?;
         assert_eq!(fresh_backpack, settled.backpack);
     }
     let after = rows::value(&h.pool, item).await?;
@@ -412,6 +442,7 @@ async fn scenario(h: &Harness, side: NpcTradeSide, recovery: Recovery) -> TestRe
         "conservation across the complete flow"
     );
     assert_eq!(after, settled);
+    assert_eq!(rows::audit_outbox(&h.pool).await?, committed_audit);
     assert_eq!(rows::receipts(&h.pool, reference).await?, receipts);
     assert_eq!(antidup::totals(&h.pool).await?, committed_inventory);
     Ok(())
@@ -442,8 +473,8 @@ async fn first_stream(
     admitted: AdmittedSession,
     npc: EntityRef,
     side: NpcTradeSide,
-    quantity: u32,
     recovery: Recovery,
+    pool: &sqlx::PgPool,
 ) -> TestResult<(AdmittedSession, Vec<u8>, u64)> {
     let (mut server, client) = tokio::io::duplex(1 << 20);
     let mut client = BufReader::new(client);
@@ -528,10 +559,18 @@ async fn first_stream(
             catalogue_revision,
             offer_index: 0,
             side,
-            quantity,
+            quantity: if recovery == Recovery::Refuse {
+                1
+            } else {
+                QUANTITY
+            },
             expected_unit_price: PRICE,
         })
         .map_err(debug)?;
+        if recovery == Recovery::Refuse {
+            capacity_purchases(&mut client, admitted, ordinal, &payload, pool).await?;
+            return Ok((payload, last_sequence));
+        }
         send_command(
             client.get_mut(),
             generation,
@@ -540,26 +579,16 @@ async fn first_stream(
             &payload,
         )
         .await?;
-        let mut refusal = false;
         while !client.fill_buf().await?.is_empty() {
             let frame = read_frame(&mut client).await?;
             let envelope = decode_wire_envelope(&frame).map_err(debug)?;
             last_sequence = last_sequence.max(envelope.server_sequence());
-            if envelope.message_type() == MessageType::CommandResult {
-                let result = decode_command_result(envelope.payload()).map_err(debug)?;
-                assert_eq!(result.command_id, ordinal);
-                assert!(
-                    recovery == Recovery::Refuse,
-                    "lost-ack ordinal received a terminal result"
-                );
-                assert!(!refusal, "duplicate capacity result");
-                assert_eq!(result.status, CommandStatus::Rejected);
-                assert_eq!(result.payload, [0x08, 0x06]);
-                refusal = true;
-                client.get_mut().shutdown().await?;
-            }
+            assert_ne!(
+                envelope.message_type(),
+                MessageType::CommandResult,
+                "lost-ack ordinal received a terminal result"
+            );
         }
-        assert_eq!(refusal, recovery == Recovery::Refuse);
         Ok::<_, Box<dyn std::error::Error>>((payload, last_sequence))
     };
     let (lost, (payload, last_sequence)) = tokio::time::timeout(Duration::from_secs(35), async {
@@ -567,6 +596,96 @@ async fn first_stream(
     })
     .await??;
     Ok((lost, payload, last_sequence))
+}
+
+async fn capacity_purchases(
+    client: &mut BufReader<DuplexStream>,
+    admitted: AdmittedSession,
+    ordinal: u64,
+    payload: &[u8],
+    pool: &sqlx::PgPool,
+) -> TestResult {
+    let before = rows::value(pool, PLATE).await?;
+    let reference = |command_id| {
+        Ok::<_, Box<dyn std::error::Error>>(CommandRef::new(
+            admitted.game_session_id,
+            CommandId::new(command_id).map_err(debug)?,
+        ))
+    };
+    let generation = admitted.continuity.connection_generation;
+    assert_eq!(
+        purchase_result(client, generation, ordinal, payload).await?,
+        (CommandStatus::Accepted, vec![0x08, 0x01]),
+        "the plate purchase with spare carry weight must commit"
+    );
+    let bought = rows::value(pool, PLATE).await?;
+    assert_eq!(
+        rows::receipts(pool, reference(ordinal)?).await?,
+        [(1, 1, i64::from(PRICE), i64::from(PRICE), 0, NPC.into())]
+    );
+    assert_eq!(
+        bought.backpack,
+        (before.backpack.0 - i64::from(PRICE), before.backpack.1 + 1)
+    );
+    assert_eq!(bought.receipt_count, before.receipt_count + 1);
+    assert_eq!(bought.conserved, before.conserved);
+    let audit = rows::assert_trade_audit(pool, reference(ordinal)?).await?;
+    let inventory = antidup::totals(pool).await?;
+
+    assert_eq!(
+        purchase_result(client, generation, ordinal + 1, payload).await?,
+        (CommandStatus::Rejected, vec![0x08, 0x06]),
+        "the same plate purchase above carry weight must be rejected"
+    );
+    client.get_mut().shutdown().await?;
+    while !client.fill_buf().await?.is_empty() {
+        let frame = read_frame(client).await?;
+        let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+        assert_ne!(
+            envelope.message_type(),
+            MessageType::CommandResult,
+            "duplicate capacity result"
+        );
+    }
+    assert!(
+        rows::receipts(pool, reference(ordinal + 1)?)
+            .await?
+            .is_empty(),
+        "capacity refusal left a durable receipt"
+    );
+    assert_eq!(rows::value(pool, PLATE).await?, bought);
+    assert_eq!(antidup::totals(pool).await?, inventory);
+    assert_eq!(
+        rows::audit_outbox(pool).await?,
+        audit,
+        "capacity refusal changed the audit outbox"
+    );
+    Ok(())
+}
+
+async fn purchase_result(
+    client: &mut BufReader<DuplexStream>,
+    generation: u64,
+    command_id: u64,
+    payload: &[u8],
+) -> TestResult<(CommandStatus, Vec<u8>)> {
+    send_command(
+        client.get_mut(),
+        generation,
+        command_id,
+        wire::COMMAND_TYPE_NPC_TRADE_INTENT,
+        payload,
+    )
+    .await?;
+    loop {
+        let frame = read_frame(client).await?;
+        let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+        if envelope.message_type() == MessageType::CommandResult {
+            let result = decode_command_result(envelope.payload()).map_err(debug)?;
+            assert_eq!(result.command_id, command_id);
+            return Ok((result.status, result.payload.to_vec()));
+        }
+    }
 }
 
 struct Replacement(AuthenticatedTransportRefV1);
@@ -626,13 +745,60 @@ async fn reject_bad_signature(
     Ok(())
 }
 
+fn replacement_runtime(
+    successor: &NodeIncarnationProof,
+    assignment: &RuntimeScopeAssignment,
+    pin: ChannelContentPin,
+) -> TestResult<tokio::sync::Mutex<ChannelRuntimeV1>> {
+    Ok(tokio::sync::Mutex::new(
+        ChannelRuntimeV1::from_committed_scope_assignment(
+            assignment.scope,
+            successor.fact().node_id(),
+            successor.fact().registration_revision(),
+            assignment.ownership_generation,
+            assignment.source_revision,
+            &assignment.decision_identity,
+            2,
+            pin,
+        )
+        .map_err(debug)?,
+    ))
+}
+
 async fn refuse_resume_after_restart(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     lost: AdmittedSession,
     last_sequence: u64,
 ) -> TestResult {
     maintain_ready(owner.root).await?;
-    let nonce = 81;
+    check_resume_refusal(owner, lost, last_sequence).await?;
+    // Present only the stale loss marker, with no original actor or command ledger.
+    // This drives the durable fencing path even if a restarted owner sees stale continuity.
+    assert!(
+        owner
+            .states
+            .lost
+            .lock()
+            .map_err(|_| "lost lock")?
+            .insert(lost.game_session_id, lost)
+            .is_none()
+    );
+    let refusal = check_resume_refusal(owner, lost, last_sequence).await;
+    owner
+        .states
+        .lost
+        .lock()
+        .map_err(|_| "lost lock")?
+        .remove(&lost.game_session_id);
+    refusal
+}
+
+async fn check_resume_refusal(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    lost: AdmittedSession,
+    last_sequence: u64,
+) -> TestResult {
+    let nonce = RESTART_NONCE;
     let transport = Replacement(AuthenticatedTransportRefV1::decode(&[nonce; 16]).map_err(debug)?);
     let resume = resume_frame(lost, &RecoverySource::token(nonce)?, last_sequence)?;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
@@ -652,28 +818,6 @@ async fn refuse_resume_after_restart(
     Ok(())
 }
 
-async fn release_after_original_grace(
-    store: &FreshAdmissionStore,
-    lost: AdmittedSession,
-) -> TestResult {
-    let account = canonical_uuid(&lost.controller.ok_or("lost controller")?.account_id);
-    loop {
-        match store
-            .release_expired_loss(lost.game_session_id, &account)
-            .await?
-        {
-            ExpiredLossReleaseV1::NotExpired { deadline, now } => {
-                tokio::time::sleep(Duration::from_secs(u64::try_from(deadline - now)?)).await;
-            }
-            ExpiredLossReleaseV1::Released { .. } => break,
-            other => return Err(format!("original grace release: {other:?}").into()),
-        }
-    }
-    let retired = store.current_session(lost.game_session_id).await?;
-    assert_eq!(retired.session_state(), GameSessionState::Terminal);
-    Ok(())
-}
-
 struct FreshIdentifiers(GameSessionId, AuthenticatedTransportRefV1);
 
 impl ConnectionIdentifiers for FreshIdentifiers {
@@ -688,6 +832,7 @@ impl ConnectionIdentifiers for FreshIdentifiers {
 async fn fresh_login_backpack(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     lost: AdmittedSession,
+    generation: u64,
 ) -> TestResult<(i64, i64)> {
     maintain_ready(owner.root).await?;
     let index = pinned_index(&*owner.runtime.lock().await, owner.active_generation)
@@ -697,7 +842,7 @@ async fn fresh_login_backpack(
         GameSessionId::decode(&id(nonce)).map_err(debug)?,
         AuthenticatedTransportRefV1::decode(&[nonce; 16]).map_err(debug)?,
     );
-    let token = RecoverySource::fresh_token(nonce)?;
+    let token = RecoverySource::fresh_token_for_generation(nonce, id(40), id(41), generation)?;
     let bootstrap = encode_client_bootstrap(&ClientBootstrapValue {
         schema_revision: 1,
         character_id: CharacterId::decode(
@@ -749,7 +894,7 @@ async fn fresh_login_backpack(
             begin.connection_generation(),
             accepted.connection_generation
         );
-        let mut inventory = None;
+        let mut chunks = Vec::new();
         loop {
             let frame = read_frame(&mut client).await?;
             let envelope = decode_wire_envelope(&frame).map_err(debug)?;
@@ -758,41 +903,47 @@ async fn fresh_login_backpack(
                 accepted.connection_generation
             );
             match envelope.message_type() {
-                MessageType::SnapshotChunk => {
-                    let (_, domains) = decode_snapshot_chunk(envelope.payload()).map_err(debug)?;
-                    for domain in domains {
-                        if domain.domain_id == STATE_DOMAIN_CHARACTER_INVENTORY {
-                            assert!(inventory.is_none(), "duplicate inventory snapshot");
-                            inventory =
-                                Some(decode_character_inventory(domain.payload).map_err(debug)?);
-                        }
-                    }
-                }
+                MessageType::SnapshotChunk => chunks.push(envelope.payload().to_vec()),
                 MessageType::SnapshotCommit => break,
                 kind => return Err(format!("unexpected fresh snapshot frame: {kind:?}").into()),
             }
         }
-        let inventory = inventory.ok_or("fresh inventory snapshot")?;
-        assert!(inventory.main_backpack.is_some());
-        let (mut gold, mut meat) = (0, 0);
-        for entry in inventory.entries {
-            let (key, _) = index
-                .definition_at(entry.item_definition_ref)
-                .ok_or("snapshot item definition")?;
-            match key {
-                GOLD => gold += i64::from(entry.count.get()),
-                MEAT => meat += i64::from(entry.count.get()),
-                other => return Err(format!("unexpected main backpack item: {other}").into()),
-            }
-        }
+        let backpack = snapshot_backpack(index, &chunks)?;
         client.shutdown().await?;
-        Ok::<_, Box<dyn std::error::Error>>((gold, meat))
+        Ok::<_, Box<dyn std::error::Error>>(backpack)
     };
     let (_, backpack) = tokio::time::timeout(Duration::from_secs(35), async {
         tokio::try_join!(serving, driving)
     })
     .await??;
     Ok(backpack)
+}
+
+fn snapshot_backpack(index: &ItemDefinitionIndex, chunks: &[Vec<u8>]) -> TestResult<(i64, i64)> {
+    let mut inventory = None;
+    for chunk in chunks {
+        let (_, domains) = decode_snapshot_chunk(chunk).map_err(debug)?;
+        for domain in domains {
+            if domain.domain_id == STATE_DOMAIN_CHARACTER_INVENTORY {
+                assert!(inventory.is_none(), "duplicate inventory snapshot");
+                inventory = Some(decode_character_inventory(domain.payload).map_err(debug)?);
+            }
+        }
+    }
+    let inventory = inventory.ok_or("inventory snapshot")?;
+    assert!(inventory.main_backpack.is_some());
+    let (mut gold, mut meat) = (0, 0);
+    for entry in inventory.entries {
+        let (key, _) = index
+            .definition_at(entry.item_definition_ref)
+            .ok_or("snapshot item definition")?;
+        match key {
+            GOLD => gold += i64::from(entry.count.get()),
+            MEAT => meat += i64::from(entry.count.get()),
+            other => return Err(format!("unexpected main backpack item: {other}").into()),
+        }
+    }
+    Ok((gold, meat))
 }
 
 async fn await_snapshot(
@@ -806,117 +957,5 @@ async fn await_snapshot(
             assert_eq!(envelope.connection_generation(), generation);
             return Ok(envelope.server_sequence());
         }
-    }
-}
-
-mod rows {
-    use super::{TestResult, id};
-    use crate::foundation::CommandRef;
-    use sqlx::PgPool;
-
-    #[derive(Debug, PartialEq, Eq)]
-    pub(super) struct Value {
-        pub backpack: (i64, i64),
-        pub layout: serde_json::Value,
-        pub receipt_count: i64,
-        pub conserved: (i64, serde_json::Value),
-    }
-
-    pub(super) async fn value(pool: &PgPool, item: &str) -> TestResult<Value> {
-        // All live instances in the isolated database include goods held in escrow.
-        // NPC shops have no stock or wallet rows. Their side of the exchange is
-        // recorded as burns and mints in game_npc_trade_lines.
-        let (backpack_gold, backpack_units, layout, receipt_count, conserved_gold, conserved_units) = sqlx::query_as(
-            "WITH live AS (
-            SELECT item_instance_id, definition_production_key AS key, quantity,
-                   game_item_coin_worth(definition_production_key) AS worth
-            FROM game_item_instances WHERE lifecycle = 1
-        ), pack AS (
-            SELECT l.*, placement_ordinal FROM live l JOIN game_item_container_entries USING (item_instance_id)
-            WHERE parent_item_instance_id = encode($1,'hex')::uuid
-        ), trade AS (
-            SELECT l.*, i.definition_production_key AS key
-            FROM game_npc_trade_lines l JOIN game_item_instances i USING (item_instance_id)
-        ), item_balance AS (
-            SELECT key, sum(units) AS units FROM (
-                SELECT key, quantity AS units FROM live WHERE worth IS NULL
-                UNION ALL
-                SELECT definition_key, quantity FROM game_character_stash_balances
-                UNION ALL
-                SELECT key, quantity_before - quantity_after FROM trade WHERE coin_worth IS NULL
-            ) AS holdings GROUP BY key HAVING sum(units) <> 0
-        )
-        SELECT
-            COALESCE((SELECT sum(quantity * worth) FROM pack), 0)::bigint,
-            COALESCE((SELECT sum(quantity) FROM pack WHERE key = $2), 0)::bigint,
-            COALESCE((SELECT jsonb_agg(to_jsonb(pack) ORDER BY placement_ordinal) FROM pack), '[]'::jsonb),
-            (SELECT count(*) FROM game_npc_trades),
-            (COALESCE((SELECT sum(quantity * worth) FROM live), 0)
-             + COALESCE((SELECT sum(balance) FROM game_account_bank_balances), 0)
-             + COALESCE((SELECT sum(balance) FROM game_guild_bank_balances), 0)
-             + COALESCE((SELECT sum(escrow_gold) FROM game_market_offers), 0)
-             + COALESCE((SELECT sum(amount) FROM game_bazaar_gold_holds), 0)
-             + COALESCE((SELECT sum(held_gold) FROM game_coin_market_offers), 0)
-             + COALESCE((SELECT sum(held_gold) FROM game_coin_operations), 0)
-             + COALESCE((SELECT sum(coin_worth * (quantity_before - quantity_after)) FROM trade), 0)
-             + COALESCE((SELECT sum(bank_debit_gold_units) FROM game_npc_trades), 0))::bigint,
-            COALESCE((SELECT jsonb_object_agg(key, units) FROM item_balance), '{}'::jsonb)",
-        )
-        .bind(id(70).as_slice())
-        .bind(item)
-        .fetch_one(pool)
-        .await?;
-        Ok(Value {
-            backpack: (backpack_gold, backpack_units),
-            layout,
-            receipt_count,
-            conserved: (conserved_gold, conserved_units),
-        })
-    }
-
-    pub(super) async fn trade_effects(pool: &PgPool) -> TestResult<serde_json::Value> {
-        // The database belongs to this scenario, so include rows outside the
-        // original command and dead instances that a second effect could leave.
-        Ok(sqlx::query_scalar(
-            "SELECT jsonb_build_object(
-                'receipts', (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)) FROM game_npc_trades t),
-                'settlement_lines', (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)) FROM game_npc_trade_lines t),
-                'items', (SELECT jsonb_agg(to_jsonb(i) ORDER BY item_instance_id) FROM game_item_instances i),
-                'gold_movements', (SELECT jsonb_agg(to_jsonb(g) ORDER BY id) FROM game_gold_movements g),
-                'bank_balances', (SELECT jsonb_agg(to_jsonb(b) ORDER BY to_jsonb(b)) FROM game_account_bank_balances b)
-            )",
-        )
-        .fetch_one(pool)
-        .await?)
-    }
-
-    type Receipt = (i16, i64, i64, i64, i64, String);
-
-    pub(super) async fn receipts(pool: &PgPool, reference: CommandRef) -> TestResult<Vec<Receipt>> {
-        Ok(sqlx::query_as(
-            "SELECT side, quantity, unit_price, total_gold_units, bank_debit_gold_units, npc_key
-         FROM game_npc_trades
-         WHERE game_session_id = encode($1,'hex')::uuid AND command_id = $2",
-        )
-        .bind(reference.game_session_id().as_bytes().as_slice())
-        .bind(i64::try_from(reference.command_id().get())?)
-        .fetch_all(pool)
-        .await?)
-    }
-
-    pub(super) async fn set_level_one(pool: &PgPool) -> TestResult {
-        let mut tx = pool.begin().await?;
-        sqlx::query("SET LOCAL session_replication_role = replica")
-            .execute(&mut *tx)
-            .await?;
-        let updated = sqlx::query(
-        "UPDATE game_character_progression_state SET level = 1 WHERE character_id = encode($1,'hex')::uuid",
-    )
-    .bind(id(41).as_slice())
-    .execute(&mut *tx)
-    .await?;
-        assert_eq!(updated.rows_affected(), 1);
-        tx.commit().await?;
-        Ok(())
     }
 }
