@@ -486,6 +486,7 @@ mod soulpit_preflight_tests {
                 position: at,
                 eligible: true,
                 invisible: false,
+                recifar_disguise: false,
                 health: 100,
                 damage: 1,
             }

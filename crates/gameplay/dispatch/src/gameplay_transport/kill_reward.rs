@@ -4605,8 +4605,13 @@ impl DurableKillSettle<'_, '_, '_, '_> {
         };
         let bestiary = CreatureDeathBestiaryInput {
             race: row.race.clone(),
-            corpse_source: if entry.creature == "oteryn:creature.koshei_the_deathless" {
-                // The donor amulet samples this corpse even though Koshei has no Bestiary race.
+            corpse_source: if matches!(
+                entry.creature.as_str(),
+                "oteryn:creature.koshei_the_deathless"
+                    | oteryn_gameplay_quests::quest::make_believe::CULT_INITIATE
+                    | oteryn_gameplay_quests::quest::make_believe::MOONSILVER_CUSTODIAN
+            ) {
+                // Quest USE qualifies these remains through their original Creature identity.
                 admission.active_generation.and_then(|generation| {
                     generation
                         .native_gameplay()?

@@ -29,6 +29,7 @@ impl NativeFixture {
             position,
             eligible: true,
             invisible: false,
+            recifar_disguise: false,
             health: u64::from(self.vitals.health),
             damage: 0,
         }];

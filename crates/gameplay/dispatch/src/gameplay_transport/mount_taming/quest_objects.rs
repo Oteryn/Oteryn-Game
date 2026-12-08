@@ -1,6 +1,6 @@
 //! Closed carried-tool callbacks routed through the existing World receipt owner.
 use oteryn_gameplay_quests::quest::{
-    rottin_walls, targuna_ram,
+    rottin_walls, shards_laboratory, targuna_ram,
     world_callbacks::{Callback, ItemOnTarget},
 };
 
@@ -23,6 +23,11 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                     || crate::gameplay_transport::quest_callbacks::threatened_dreams::is_light_use(
                         callback,
                     )
+                    || callback
+                        .effects
+                        .item_presence
+                        .as_ref()
+                        .is_some_and(|presence| shards_laboratory::is_seal_rune(callback, presence))
                     || matches!(
                         callback.key.as_str(),
                         "oteryn:quest-callback/druid-ceiron-waterskin"
@@ -79,6 +84,7 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                             | "oteryn:quest-callback/authored-shards/tide-north-garden"
                             | "oteryn:quest-callback/authored-shards/tide-south-garden"
                             | "oteryn:quest-callback/authored-shards/unlock-citadel-door"
+                            | "oteryn:quest-callback/authored-shards/volcano-blue-lava"
                             | "oteryn:quest-callback/authored-shattered-isles-ring"
                             | "oteryn:quest-callback/authored-shattered-isles-s4"
                             | "oteryn:quest-callback/authored-threatened-dreams/book-table-1"

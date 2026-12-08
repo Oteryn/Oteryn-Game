@@ -81,6 +81,27 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     {
         return Ok(Dispatch::Use(outcome));
     }
+    if let Ok(UseIntent {
+        target: UseTarget::Item(handle),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    }) = &decoded
+        && let Some(key) = item_view.as_ref().and_then(|view| match view.resolve(*handle)? {
+            key @ ItemKey::Entity(_) => Some(key),
+            _ => view.table().resolve_on_map(*handle),
+        })
+        && let Some(outcome) = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            authority.use_quest_corpse(actor, UseCommand {
+                game_session_id: admitted.game_session_id,
+                command_id: command.command_id,
+                item_fence: admitted.item_fence,
+            }, key, command.payload),
+        ).await.map_err(|_| issued_unknown)?.map_err(|()| issued_unknown)?
+    {
+        return Ok(Dispatch::Use(outcome));
+    }
     // A plain spatial USE opens a corpse through the read-only item view.
     // The carried-item receipt and rune probes have no source for this handle.
     if let Ok(UseIntent {

@@ -1112,6 +1112,7 @@ mod tests {
             position: position(1),
             eligible: true,
             invisible: false,
+            recifar_disguise: false,
             health: 100,
             damage: 0,
         }];

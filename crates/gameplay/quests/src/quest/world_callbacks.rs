@@ -1419,7 +1419,8 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 !definition.strip_prefix("oteryn:item.tibia.i").is_some_and(|id| !id.is_empty() && id.bytes().all(|c| c.is_ascii_digit()) && id.parse::<u32>().is_ok_and(|id| id > 0))
                     || callback.trigger != Trigger::Use
                     || !callback.requires_world_admission
-                    || !callback.item_on_target.as_ref().is_some_and(|item| item.selected_instance)
+                    || !(callback.item_on_target.as_ref().is_some_and(|item| item.selected_instance)
+                        || super::make_believe::qualifies_corpse_use(callback))
                     || callback.reversible
                     || callback.opening_only
                     || callback.activation.is_some()

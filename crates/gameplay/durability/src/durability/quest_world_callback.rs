@@ -554,20 +554,29 @@ pub(super) async fn consume(
     else {
         return Ok(false);
     };
-    let exact = callback
-        .item_on_target
-        .as_ref()
-        .is_some_and(|item| item.selected_instance);
+    let direct_corpse =
+        callback.key == oteryn_gameplay_quests::quest::make_believe::CULT_CORPSE_USE;
+    let exact = direct_corpse
+        || callback
+            .item_on_target
+            .as_ref()
+            .is_some_and(|item| item.selected_instance);
     if exact != context.selected_tool.is_some()
         || context.selected_tool.as_ref().is_some_and(|tool| {
             (tool.bare || tool.direct)
                 && !callback.fixed_horn_target()
                 && callback.effects.direct_use_area.is_none()
+                && !direct_corpse
         })
     {
         return Ok(false);
     }
     if !context_is_current(tx, permit, fence, context).await? {
+        return Ok(false);
+    }
+    if direct_corpse
+        && !definition_target::require_cult_corpse(tx, permit, fence, callback, context).await?
+    {
         return Ok(false);
     }
     if !completed_quests::require(tx, fence, &callback.required_completed_quests).await? {

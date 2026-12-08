@@ -1144,15 +1144,16 @@ impl DurabilityRoot {
             .map_err(|_| CharacterProgressionError::InvalidInput)?
             .flatten();
         let world_reward = callback.as_ref().and_then(|c| c.item_reward().as_ref());
-        let world_disguise = callback
-            .as_ref()
-            .and_then(|c| c.effects.requires_item_disguise.as_ref());
+        let world_disguise = callback.as_ref().is_some_and(|c| {
+            c.effects.requires_item_disguise.is_some()
+                || c.key == oteryn_gameplay_quests::quest::make_believe::CULT_PORTAL
+        });
         let step_world_reward = callback
             .as_ref()
             .is_some_and(|c| c.has_fenced_step_reward());
-        if (reward_callback.is_some() || world_reward.is_some() || world_disguise.is_some())
+        if (reward_callback.is_some() || world_reward.is_some() || world_disguise)
             != reward_admission.is_some()
-            || (world_disguise.is_some() && !matches!(request.cause, QuestCause::Step(_)))
+            || (world_disguise && !matches!(request.cause, QuestCause::Step(_)))
             || (reward_callback.is_some()
                 && !matches!(request.cause, QuestCause::Command(_))
                 && !native_claim)
@@ -2236,6 +2237,16 @@ impl DurabilityRoot {
                     {
                         tx.rollback().await?;
                         return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
+                    }
+                    if callback.as_ref().is_some_and(|world| world.key == oteryn_gameplay_quests::quest::make_believe::CULT_PORTAL) {
+                        let valid = reward_admission.as_ref().is_some_and(|admission| {
+                            admission.actor_conditions.is_some_and(|proof| proof.permits_recifar(fence, &request, admission.native.source_digest()))
+                                && admission.weights.generation_digest() == admission.native.source_digest()
+                        });
+                        if !valid {
+                            tx.rollback().await?;
+                            return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
+                        }
                     }
                     // Historical receipts already returned. A fresh journal change must
                     // carry the live condition owner's exact STEP/item-look proof.

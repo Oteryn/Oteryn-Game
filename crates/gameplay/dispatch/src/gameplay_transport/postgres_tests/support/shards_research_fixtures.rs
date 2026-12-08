@@ -211,7 +211,7 @@ async fn stage(h: &Harness) -> TestResult<i64> {
     .await?)
 }
 
-fn enable_native_views(
+pub(super) fn enable_native_views(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
 ) -> TestResult {
@@ -769,6 +769,10 @@ pub(super) async fn investigate_asuri(
     const MISSION: &str = "The Moonlight Aster's Letter";
     super::fresh_session_fixtures::publish_open_world_policy(h).await?;
     enable_native_views(owner, admitted)?;
+    assert!(
+        owner.session_premium_gate(admitted.game_session_id).await.premium_current(),
+        "Tarun's investigation begins on a Premium account"
+    );
 
     let (bytes, _) = super::qc_pinned_world::artifact()?;
     let npcs = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?.npcs;
@@ -842,6 +846,7 @@ pub(super) async fn seal_with_saved_blessed_flask(
 ) -> TestResult {
     super::fresh_session_fixtures::publish_open_world_policy(h).await?;
     enable_native_views(owner, admitted)?;
+    assert!(owner.session_premium_gate(admitted.game_session_id).await.premium_current());
     super::qengine_outfit_stories_fixtures::earn_level(owner, admitted, owner.character, 250)
         .await?;
     super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(

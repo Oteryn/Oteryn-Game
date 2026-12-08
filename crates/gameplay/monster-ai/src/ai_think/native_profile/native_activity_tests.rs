@@ -191,6 +191,7 @@ fn srx3_native_monster_uses_symmetric_eleven_tile_source_perception() -> Result<
             position: at(111, 111),
             eligible: true,
             invisible: false,
+            recifar_disguise: false,
             health: 100,
             damage: 0,
         }];
@@ -423,6 +424,7 @@ fn srx3_plagirath_registered_spell_flag_selects_actual_native_target_without_pro
             position: at(101, 100),
             eligible: true,
             invisible: false,
+            recifar_disguise: false,
             health: 100,
             damage: 0,
         }];
@@ -505,6 +507,7 @@ fn srx3_native_cross_floor_target_list_keeps_thinks_without_attack_target() -> R
                 position: player_at,
                 eligible: true,
                 invisible: false,
+                recifar_disguise: false,
                 health: 100,
                 damage: 0,
             });

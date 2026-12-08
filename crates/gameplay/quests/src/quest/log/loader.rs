@@ -667,6 +667,26 @@ fn make_believe_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
             ),
         });
     }
+    if let Some(recifar) = lowered
+        .catalogue()
+        .track(super::super::make_believe::THALASSARA)
+        && lowered
+            .catalogue()
+            .transition(super::super::make_believe::CULT_CORPSE_USE)
+            .is_some()
+    {
+        missions.push(QuestLogMission {
+            name: "Infiltrate the Cult".into(),
+            track: recifar.key.clone(),
+            start_value: 3,
+            end_value: 5,
+            journal: QuestJournal::PerStage([
+                (3, "Use the body of a Cult Initiate in Recifar to borrow its robes."),
+                (4, "While wearing the cult robes, enter the camp's teleport."),
+                (5, "Investigate the gong and the three coloured mechanisms inside the dig site."),
+            ].into_iter().map(|(stage, text)| (stage, JournalText::Text(text.into()))).collect()),
+        });
+    }
     Some(QuestLogQuest {
         key: track.quest.clone(),
         title: "Make Believe".into(),

@@ -111,6 +111,42 @@ pub(super) struct SelectedGroundTarget {
 }
 
 impl QuestWorldContext {
+    /// Direct corpse USE binds the selected ground instance and its exact wire intent.
+    pub fn with_direct_ground_use(
+        self,
+        intent: Vec<u8>,
+        target: [u8; 16],
+        actor_position: [i32; 3],
+        target_position: [i32; 3],
+    ) -> Option<QuestWorldToolContext> {
+        if target == [0; 16] || intent.len() > 4096 {
+            return None;
+        }
+        let decoded = decode_use_intent_target(&USE_CAPABILITIES, &intent).ok()?;
+        if !matches!(decoded.target, UseTarget::Item(_))
+            || decoded.use_with.is_some()
+            || decoded.use_with_position.is_some()
+            || decoded.use_with_map_item.is_some()
+        {
+            return None;
+        }
+        Some(QuestWorldToolContext {
+            world: self,
+            paid_arrivals: Vec::new(),
+            selected_tool: Some(SelectedQuestTool {
+                source: target,
+                intent,
+                direct: true,
+                bare: true,
+                target: Some(SelectedGroundTarget {
+                    item: target,
+                    actor_position,
+                    target_position,
+                }),
+            }),
+        })
+    }
+
     /// The current map-handle owner supplies the Ground instance and actor position.
     pub fn with_selected_ground_tool(
         self,

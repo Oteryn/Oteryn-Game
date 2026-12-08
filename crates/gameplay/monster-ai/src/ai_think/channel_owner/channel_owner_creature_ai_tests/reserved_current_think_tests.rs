@@ -23,6 +23,7 @@ fn current_players(channel: &Channel) -> [TargetCandidate; 1] {
         position: channel.position(channel.player),
         eligible: true,
         invisible: false,
+        recifar_disguise: false,
         health: 100,
         damage: 0,
     }]

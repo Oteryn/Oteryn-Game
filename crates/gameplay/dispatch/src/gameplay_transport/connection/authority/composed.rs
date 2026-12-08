@@ -1590,6 +1590,17 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         self.offer_multi_training(admitted, target).await
     }
 
+    async fn use_quest_corpse(
+        &self,
+        actor: ExactActorRef,
+        command: connection::UseCommand,
+        item: item_view::ItemKey,
+        intent: &[u8],
+    ) -> Result<Option<UseOutcome>, ()> {
+        self.use_cult_initiate_corpse(actor, command, item, intent)
+            .await
+    }
+
     async fn use_map_item(
         &self,
         actor: ExactActorRef,

@@ -1114,6 +1114,107 @@
               }
             }
           }
+        },
+        {
+          "key": "cult-disguise",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/cult-initiate-corpse",
+              "selector": {
+                "target_definition": "oteryn:item.tibia.i54568"
+              },
+              "use_range": 1,
+              "success_message": "You put on the Cult Initiate’s robes.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/summer_update_2026/cult_initiate.lua:1-21",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world-monster.xml:47679-47681",
+                "https://www.tibiawiki.com.br/index.php?title=Make_Believe_Quest&oldid=440735#Infiltrate_the_cult"
+              ],
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "use",
+              "actor_kind": "player",
+              "requires_world_admission": true,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 4
+                }
+              ],
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": false
+            }
+          }
+        },
+        {
+          "key": "recifar-portal",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/recifar-portal",
+              "selector": {
+                "position": {
+                  "x": 34107,
+                  "y": 32621,
+                  "floor": -7
+                },
+                "native": {
+                  "position": {
+                    "x": 34107,
+                    "y": 32621,
+                    "floor": -7
+                  },
+                  "ordinal": 1,
+                  "appearance": 36973
+                }
+              },
+              "teleport": {
+                "x": 34093,
+                "y": 32372,
+                "floor": -8
+              },
+              "return_on_failure": true,
+              "failure_message": "The cult will only admit one of its own.",
+              "success_message": "A gong and three coloured mechanisms lie ahead.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/Thalassara_34010_32470_7_1530.otbm",
+                "https://www.tibiawiki.com.br/index.php?title=Make_Believe_Quest&oldid=440735#Infiltrate_the_cult"
+              ],
+              "effects": {
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 34090,
+                      "y": 32370,
+                      "floor": -8
+                    }
+                  }
+                },
+                "restore_disguise": true
+              },
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "requires_world_admission": true,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 4,
+                  "maximum": 4,
+                  "set": 5
+                }
+              ],
+              "reversible": false,
+              "passages": [],
+              "offerings": []
+            }
+          }
         }
       ],
       "sources": [

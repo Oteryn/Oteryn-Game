@@ -122,9 +122,12 @@ pub(super) async fn earn_map_fragments(
     let accepted = talk(owner, admitted, stone, 2232, "yes").await?;
     assert!(accepted.iter().any(|line| line.contains("metal")), "{accepted:?}");
     assert_eq!(progress(owner, admitted, authority, STONE_TRACK).await?, 1);
-    talk_expecting(
-        owner, admitted, stone, 2233, "mission", NpcIntentDisposition::Rejected,
-    ).await?;
+    let reminder =
+        talk_expecting(owner, admitted, stone, 2233, "mission", NpcIntentDisposition::Ok).await?;
+    assert!(
+        reminder.iter().any(|line| line.contains("suffering stones yet")),
+        "{reminder:?}"
+    );
     assert_eq!(progress(owner, admitted, authority, STONE_TRACK).await?, 1);
     assert_eq!(quantity(h, MAP_PARTS[2]).await?, 0);
     relocate(owner, actor, session, west(AGARIC)).await?;

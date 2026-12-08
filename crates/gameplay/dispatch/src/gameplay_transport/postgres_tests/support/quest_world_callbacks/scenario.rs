@@ -130,6 +130,7 @@ fn scenario_case(
     let annual_vintage = name == super::super::annual_vintage_journey_fixtures::NAME;
     let pirate_torch = name == super::super::pirate_torch_journey_fixtures::NAME;
     let cook_journey = name == super::super::cook_journey_fixtures::NAME;
+    let recifar = name == super::super::recifar_fixtures::NAME;
     let within_tides = name == super::super::shards_research_fixtures::WITHIN_TIDES;
     let seal_chapter = name == super::super::shards_research_fixtures::SEALING;
     let shards_research = within_tides || seal_chapter || name == super::super::shards_research_fixtures::NAME;
@@ -270,7 +271,7 @@ fn scenario_case(
         || qd_world
         || engenc_asura
         || cook_journey
-        || shards_research
+        || shards_research || recifar
         || full_bewitched
         || annual_vintage
         || pirate_torch
@@ -391,6 +392,8 @@ fn scenario_case(
         super::super::qd_world_fixtures::start(name)?
     } else if koshei {
         super::super::koshei_the_deathless_journey_fixtures::STAGING
+    } else if recifar {
+        super::super::recifar_fixtures::START
     } else if seal_chapter {
         super::super::shards_research_fixtures::SEAL_APPROACH
     } else if within_tides {
@@ -661,7 +664,7 @@ fn scenario_case(
         super::super::qd_world_fixtures::callback(name)?
     } else if koshei {
         super::super::koshei_the_deathless_journey_fixtures::callback()?
-    } else if annual_vintage || full_bewitched || pirate_torch || cook_journey || shards_research {
+    } else if annual_vintage || full_bewitched || pirate_torch || cook_journey || shards_research || recifar {
         // These journeys replace the starter crop with their packed World cells.
         callback("qready1-bewitched-contribution")?
     } else if engenc_asura {
@@ -1502,6 +1505,10 @@ fn scenario_case(
                 name,
                 generation.native_gameplay().ok_or("qd native policies")?,
             )?
+        } else if recifar {
+            super::super::recifar_fixtures::world(
+                generation.native_gameplay().ok_or("native Recifar source")?,
+            )?
         } else if shards_research {
             super::super::shards_research_fixtures::world(
                 generation.native_gameplay().ok_or("Marapur research source")?,
@@ -2244,7 +2251,7 @@ fn scenario_case(
                 || annual_vintage
                 || pirate_torch
                 || cook_journey
-                || shards_research
+                || shards_research || recifar
                 || callback.effects.encounter.is_some()
             {
                 16
@@ -2265,7 +2272,7 @@ fn scenario_case(
             .initialize_pinned_test_position(deps.actor, origin)
             .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
-        let premium = if koshei || cook_journey || name.starts_with("authored-")
+        let premium = if koshei || cook_journey || recifar || shards_research || name.starts_with("authored-")
             || paradox_source_probe
             || name == "nx6-wayfarer"
             || name == "m07-carrot-premium"
@@ -2433,7 +2440,7 @@ fn scenario_case(
             || annual_vintage
             || pirate_torch
             || cook_journey
-            || shards_research
+            || shards_research || recifar
         {
             let journal =
                 oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
@@ -2796,6 +2803,11 @@ fn scenario_case(
                 &callback,
             ))
             .await?;
+        } else if recifar {
+            owner.admit_premium(id(40), admitted.game_session_id);
+            pin_scenario_future!(super::super::recifar_fixtures::exercise(
+                &mut owner, &mut admitted, &h,
+            )).await?;
         } else if seal_chapter {
             owner.admit_premium(id(40), admitted.game_session_id);
             pin_scenario_future!(super::super::shards_research_fixtures::seal_with_saved_blessed_flask(

@@ -631,7 +631,9 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 }
                 StepInTransition::Teleport { destination } => {
                     !(-15..=0).contains(&destination.floor)
-                        || (!callback.is_read_only() && !personal_portal)
+                        || (!callback.is_read_only()
+                            && !personal_portal
+                            && callback.key != super::super::make_believe::CULT_PORTAL)
                         || !callback.return_on_failure
                 }
             })

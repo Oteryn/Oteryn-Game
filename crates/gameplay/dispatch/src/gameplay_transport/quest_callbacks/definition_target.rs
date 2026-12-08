@@ -1,6 +1,6 @@
 //! Ground handles share the World callback's selected-tool transaction.
 use super::*;
-use crate::durability::item_use::ItemUseInventory;
+use crate::durability::{item_use::ItemUseInventory, quest_world_callback::QuestWorldToolContext};
 use crate::foundation::{
     SourceActorReservation, SourceActorReservationProof, source_reservation_seal,
 };
@@ -68,7 +68,13 @@ pub(super) struct PendingGroundUse {
     retained: bool,
     character: crate::domain::CharacterId,
     request: QuestTransitionRequest,
-    intent: Vec<u8>,
+    receipt: GroundUseReceipt,
+}
+
+#[derive(Clone)]
+enum GroundUseReceipt {
+    Tool(Vec<u8>),
+    World(Box<QuestWorldToolContext>),
 }
 
 pub(super) struct GroundUseGuard<'a, 'r> {
@@ -198,13 +204,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 (
                     pending.character,
                     pending.request.clone(),
-                    pending.intent.clone(),
+                    pending.receipt.clone(),
                     pending.retained,
                 )
             }),
             Err(_) => return false,
         };
-        let Some((character, request, intent, retained)) = pending else {
+        let Some((character, request, receipt, retained)) = pending else {
             return true;
         };
         let QuestCause::Use(command) = request.cause else {
@@ -218,11 +224,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return false;
         };
         let _revision = self.revision_sequencer.acquire(character).await;
-        let disposition = match self
-            .root
-            .reconcile_quest_ground_use(self.character, character, request, intent)
-            .await
-        {
+        let answer = match receipt {
+            GroundUseReceipt::Tool(intent) => {
+                self.root
+                    .reconcile_quest_ground_use(self.character, character, request, intent)
+                    .await
+            }
+            GroundUseReceipt::World(context) => {
+                let Some(callback) = self
+                    .callback_content()
+                    .iter()
+                    .find(|callback| callback.key == request.transition_key)
+                else {
+                    return false;
+                };
+                self.root
+                    .reconcile_world_callback_use(
+                        self.character,
+                        character,
+                        command,
+                        callback,
+                        &context,
+                    )
+                    .await
+                    .map(|receipt| receipt.map(|_| true))
+            }
+        };
+        let disposition = match answer {
             Ok(Some(true)) => UseDisposition::Committed,
             Ok(None) => UseDisposition::Rejected,
             Ok(Some(false)) | Err(_) => return false,
@@ -495,7 +523,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 retained,
                 character: current.character_id,
                 request: request.clone(),
-                intent: encoded.to_vec(),
+                receipt: GroundUseReceipt::Tool(encoded.to_vec()),
             });
             (callback, context, request)
         };
@@ -586,6 +614,235 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
+fn bound_corpse(
+    runtime: &ChannelRuntimeV1,
+    key: super::super::item_view::ItemKey,
+) -> Option<crate::foundation::VisibleRuntimeCorpse> {
+    use super::super::item_view::ItemKey;
+    match key {
+        ItemKey::Instance(item) => runtime
+            .visible_corpses()
+            .into_iter()
+            .find(|corpse| corpse.item.item_instance_id == item),
+        ItemKey::Entity(identity) => runtime.bound_corpse(identity),
+        _ => None,
+    }
+}
+
+impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(in crate::gameplay_transport) async fn use_cult_initiate_corpse(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        key: super::super::item_view::ItemKey,
+        intent: &[u8],
+    ) -> Result<Option<UseOutcome>, ()> {
+        use oteryn_gameplay_quests::quest::make_believe::{
+            CULT_CORPSE, CULT_CORPSE_USE, THALASSARA, recifar,
+        };
+        use sha2::{Digest, Sha256};
+        let find = |runtime: &ChannelRuntimeV1| bound_corpse(runtime, key);
+        let Some(corpse) = find(&*self.runtime.lock().await) else {
+            return Ok(None);
+        };
+        if corpse.item.production_key != CULT_CORPSE
+            || !recifar(corpse.position.x, corpse.position.y, corpse.position.floor)
+        {
+            return Ok(None);
+        }
+        if !self
+            .states
+            .quest_sessions
+            .lock()
+            .map_err(|_| ())?
+            .get(&command.game_session_id)
+            .and_then(|session| session.copy.as_ref())
+            .is_some_and(|copy| copy.tracks().get(THALASSARA) == Some(&3))
+        {
+            return Ok(None);
+        }
+        let result = |disposition| {
+            Ok(Some(UseOutcome {
+                disposition,
+                ..UseOutcome::rejected()
+            }))
+        };
+        let (Some(catalogue), Some(map), Some(fence), Some(permit)) = (
+            self.quest_catalogue.as_ref(),
+            self.bundle_map(),
+            command.item_fence,
+            self.optional_spell_lane_permit().await,
+        ) else {
+            return result(UseDisposition::Rejected);
+        };
+        let Some(current) = self
+            .current_quest_fence(command.game_session_id)
+            .await
+            .map_err(|_| ())?
+        else {
+            return result(UseDisposition::Rejected);
+        };
+        if current.item_fence() != fence {
+            return result(UseDisposition::Rejected);
+        }
+        let Some(callback) = self
+            .callback_content()
+            .iter()
+            .find(|callback| callback.key == CULT_CORPSE_USE)
+        else {
+            return result(UseDisposition::Rejected);
+        };
+        let command_ref = CommandRef::new(
+            command.game_session_id,
+            CommandId::new(command.command_id).map_err(|_| ())?,
+        );
+        let request = QuestTransitionRequest {
+            transition_key: callback.key.clone(),
+            cause: QuestCause::Use(command_ref),
+        };
+        let retained = self.states.command_ingress.pending(command_ref);
+        let mut revision = self.revision_sequencer.acquire(current.character_id).await;
+        let context = {
+            let (mut runtime, states) = self.lock_callback_guards().await;
+            self.states
+                .quest_callbacks
+                .finish_cancelled_ground_uses(&mut runtime);
+            if runtime.owner_fence().is_err()
+                || !runtime
+                    .player_control_facts(actor, command.game_session_id)
+                    .is_ok_and(|facts| facts.control_loss.is_none())
+                || find(&runtime).as_ref() != Some(&corpse)
+                || states.is_dead(actor)
+                || !states.spell_idle(&runtime, actor, command.game_session_id)
+            {
+                return result(UseDisposition::Rejected);
+            }
+            let at = runtime.read_actor_position(actor).map_err(|_| ())?;
+            let position = at.position();
+            if position.floor != corpse.position.floor
+                || position.x.abs_diff(corpse.position.x) > 1
+                || position.y.abs_diff(corpse.position.y) > 1
+            {
+                return result(UseDisposition::TooFar);
+            }
+            if !self
+                .states
+                .world_gate
+                .lock()
+                .is_ok_and(|mut gate| gate.admit(actor, self.clock_origin.elapsed()))
+            {
+                return result(UseDisposition::Exhausted);
+            }
+            let context = QuestWorldContext {
+                map_revision: crate::map::overlay::map_revision(map.overlay.base()),
+                content_revision: format!(
+                    "sha256:{}",
+                    hex(&runtime.content_pin().server_artifact_digest())
+                ),
+                placement_context: runtime.content_pin().frame_binding_digest().to_vec(),
+                reset_epoch: self.reset_epoch,
+                actor_placement: actor.placement_identity(),
+                movement_revision: at.revision(),
+                party: Vec::new(),
+            }
+            .with_direct_ground_use(
+                intent.to_vec(),
+                corpse.item.item_instance_id,
+                [position.x, position.y, i32::from(position.floor)],
+                [
+                    corpse.position.x,
+                    corpse.position.y,
+                    i32::from(corpse.position.floor),
+                ],
+            )
+            .ok_or(())?;
+            let proof = GroundUseProof {
+                actor,
+                command: command_ref,
+                fence: current,
+                at,
+                binding: Sha256::digest(intent).into(),
+                affected: Vec::new(),
+            };
+            let mut uses = self
+                .states
+                .quest_callbacks
+                .ground_uses
+                .lock()
+                .map_err(|_| ())?;
+            let std::collections::hash_map::Entry::Vacant(entry) =
+                uses.entry(command.game_session_id)
+            else {
+                return Err(());
+            };
+            let mut reservation = runtime
+                .prepare_source_actor_reservation(&proof)
+                .map_err(|_| ())?;
+            runtime
+                .reserve_source_actors(&mut reservation, &proof)
+                .map_err(|_| ())?;
+            entry.insert(PendingGroundUse {
+                turn: GroundUseTurn(proof, reservation),
+                retained,
+                character: current.character_id,
+                request: request.clone(),
+                receipt: GroundUseReceipt::World(Box::new(context.clone())),
+            });
+            context
+        };
+        let outcome = revision
+            .commit_world_callback_with_items_selected(
+                self.root,
+                self.character,
+                self.holder,
+                current,
+                request,
+                std::sync::Arc::clone(catalogue),
+                &permit,
+                context,
+                self.active_generation
+                    .and_then(|generation| generation.native_gameplay()),
+                None,
+                &self.premium_coordinator,
+            )
+            .await
+            .map_err(|_| ())?;
+        drop(revision);
+        drop(permit);
+        let committed = matches!(
+            outcome,
+            QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_)
+        );
+        let disposition = if committed {
+            UseDisposition::Committed
+        } else {
+            UseDisposition::Rejected
+        };
+        {
+            let mut runtime = self.runtime.lock().await;
+            if retained {
+                self.states
+                    .command_ingress
+                    .complete_item_use(command_ref, disposition)
+                    .ok_or(())?;
+            }
+            if !self.finish_ground_use(command_ref, &mut runtime) {
+                return Err(());
+            }
+        }
+        if committed {
+            self.refresh_quest_session(command.game_session_id, false)
+                .await;
+            if let Some(message) = &callback.success_message {
+                self.states
+                    .chat
+                    .push_quest_feedback(command.game_session_id, message);
+            }
+        }
+        result(disposition)
+    }
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn use_koshei_corpse(
         &self,
@@ -593,15 +850,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         key: super::super::item_view::ItemKey,
     ) -> Option<UseOutcome> {
-        use super::super::item_view::ItemKey;
-        let find = |runtime: &ChannelRuntimeV1| match key {
-            ItemKey::Instance(item) => runtime
-                .visible_corpses()
-                .into_iter()
-                .find(|corpse| corpse.item.item_instance_id == item),
-            ItemKey::Entity(identity) => runtime.bound_corpse(identity),
-            _ => None,
-        };
+        let find = |runtime: &ChannelRuntimeV1| bound_corpse(runtime, key);
         let corpse = find(&*self.runtime.lock().await)?;
         if corpse.item.production_key != "oteryn:item.tibia.i7535" {
             return None;

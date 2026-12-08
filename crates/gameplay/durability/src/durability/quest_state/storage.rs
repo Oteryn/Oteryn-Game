@@ -174,6 +174,18 @@ impl DurabilityRoot {
         if callback.key != oteryn_gameplay_quests::quest::koshei_amulet::TOMB_ENTRY {
             return Err(CharacterProgressionError::InvalidInput);
         }
+        self.reconcile_world_callback_use(authority, character, command, callback, context).await
+    }
+
+    /// Recover only a receipt with the exact original World use proof.
+    pub async fn reconcile_world_callback_use(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        character: CharacterId,
+        command: CommandRef,
+        callback: &oteryn_gameplay_quests::quest::world_callbacks::Callback,
+        context: &super::super::quest_world_callback::QuestWorldToolContext,
+    ) -> Result<Option<CommittedQuestTransition>> {
         let request = QuestTransitionRequest {
             transition_key: callback.key.clone(),
             cause: QuestCause::Use(command),

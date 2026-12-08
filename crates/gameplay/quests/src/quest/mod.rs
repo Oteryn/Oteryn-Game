@@ -68,6 +68,7 @@ pub mod loader;
 pub mod log;
 #[cfg(test)]
 mod m07_offering_counter_tests;
+pub mod make_believe;
 pub mod map_marks;
 pub mod monk_shrines;
 pub mod native_kill_goals;
