@@ -432,7 +432,7 @@ where
         deadline,
         holder_waiter,
         park,
-        write,
+        mut write,
     } = input;
     // Also fence direct/previously buffered dispatch; this is before integrity,
     // command reservation, replay acknowledgement or any owner invocation.
@@ -589,7 +589,7 @@ where
             .ok_or(ServeEnd::Disconnected)?;
     }
     let replayed = match receipt {
-        Some(Ok(receipt)) => receipt.route_if_not_issued(),
+        Some(Ok(receipt)) => receipt.route_if_not_issued(&mut write),
         Some(Err(busy)) if park != Some(ParkWake::Expired) => {
             admission.receipt_pending |= write.is_not_issued();
             if write.is_not_issued() {
@@ -743,7 +743,7 @@ where
             .await
             {
                 Ok(Ok(replay)) => replay
-                    .route_if_not_issued()
+                    .route_if_not_issued(&mut write)
                     .or_else(|| issued_item.then_some(Dispatch::Interrupted(write))),
                 Err(_) => Some(Dispatch::Interrupted(WriteState::ReceiptReadFailed(
                     ReceiptReadFailure::Deadline,

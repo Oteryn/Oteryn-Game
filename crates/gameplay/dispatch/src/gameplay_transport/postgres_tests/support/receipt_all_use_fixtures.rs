@@ -166,16 +166,18 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     } else {
         pin.into_channel_pin()
     };
-    let deps = Dependencies::with_content(
+    let mut deps = Dependencies::with_content(
         channel_pin,
         room.clone(),
         crate::spell::cast::v1_spell_book().map_err(debug)?,
     )?;
+    if with_map {
+        deps.combat_room = Some(room.clone());
+    }
     let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(generation);
     if with_map {
         owner.movement_cells = room.movement_cells().into();
-        owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&room));
     }
     let quests = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
         .map_err(debug)?;
