@@ -358,8 +358,8 @@ fn scenario_with_lost_ack(lost_ack: bool, equipped_checkpoint: bool) -> TestResu
                 .bind(id(41).as_slice()).bind(id(70).as_slice()).bind(id(seed).as_slice()).bind(id(42).as_slice()).bind(ordinal.to_string()).bind(id(seed+2).as_slice()).execute(&mut *tx).await?;
         }
         if equipped_checkpoint {
-            sqlx::query("INSERT INTO game_character_equipment_slots(character_id,slot,item_instance_id,world_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,2,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid)")
-                .bind(id(41).as_slice()).bind(id(100).as_slice()).bind(id(42).as_slice()).bind(id(102).as_slice()).execute(&mut *tx).await?;
+            sqlx::query("INSERT INTO game_character_equipment_slots(character_id,slot,item_instance_id,world_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,7,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid)")
+                .bind(id(41).as_slice()).bind(id(90).as_slice()).bind(id(42).as_slice()).bind(id(92).as_slice()).execute(&mut *tx).await?;
         } else {
             sqlx::query("INSERT INTO game_item_container_entries(character_id,parent_item_instance_id,item_instance_id,world_id,placement_ordinal,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,3,encode($5,'hex')::uuid)")
                 .bind(id(41).as_slice()).bind(id(70).as_slice()).bind(id(100).as_slice()).bind(id(42).as_slice()).bind(id(102).as_slice()).execute(&mut *tx).await?;
@@ -370,7 +370,7 @@ fn scenario_with_lost_ack(lost_ack: bool, equipped_checkpoint: bool) -> TestResu
 
         let selected = crate::gameplay_transport::capabilities::SelectedCapabilities::select(
             crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
-            &[4, 6, 15, CAPABILITY_TIMED_ITEM_V1],
+            &[4, 6, 12, 15, CAPABILITY_TIMED_ITEM_V1],
         )
         .ok_or("selection")?;
         let admitted = AdmittedSession {
@@ -385,7 +385,12 @@ fn scenario_with_lost_ack(lost_ack: bool, equipped_checkpoint: bool) -> TestResu
         authority::exercise(&owner, &h, admitted).await?;
         let intent = TimedItemIntent {
             action: TimedAction::Use,
-            target: live_item_handle(&owner, &admitted, id(100)).await?,
+            target: live_item_handle(
+                &owner,
+                &admitted,
+                if equipped_checkpoint { id(90) } else { id(100) },
+            )
+            .await?,
             expected_revision: 0,
             npc: None,
         };
@@ -433,41 +438,33 @@ fn scenario_with_lost_ack(lost_ack: bool, equipped_checkpoint: bool) -> TestResu
                 1,
             );
             let binding: [u8; 32] = Sha256::digest(&payload).into();
-            assert_eq!(
-                sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_timed_commands WHERE session_id=encode($1,'hex')::uuid AND transaction_id=encode($2,'hex')::uuid")
-                    .bind(lost.game_session_id.as_bytes().as_slice())
-                    .bind(transaction.as_slice())
-                    .fetch_one(&h.pool).await?,
-                1
-            );
             let ingress = &owner.states.command_ingress;
             assert!(ingress.pending_reconciliation(reference));
             let (pending, original, receipt) = ingress.pending_use_receipt(lost.game_session_id, lost.item_fence).flatten().ok_or("timed receipt")?;
             assert_eq!(pending, reference);
             assert_eq!(original, payload);
             assert!(matches!(receipt, UseReceipt::TimedItem { transaction: retained_transaction, binding: retained_binding, reply: TimedReply::Standalone } if retained_transaction == transaction && retained_binding == binding));
+            let timed_key = if equipped_checkpoint {
+                "oteryn:item.tibia.i6529"
+            } else {
+                "oteryn:item.tibia.i3081"
+            };
+            let timed_item = if equipped_checkpoint { id(90) } else { id(100) };
             let definition = crate::durability::item_mint::TypedDefinitionRef {
                 family: "Item".into(),
-                production_key: "oteryn:item.tibia.i3081".into(),
+                production_key: timed_key.into(),
                 revision_ref: index
-                    .revision("oteryn:item.tibia.i3081")
+                    .revision(timed_key)
                     .ok_or("timed item revision")?
                     .into(),
             };
             let (definition, target) =
                 crate::gameplay_transport::timed_item::facts(native, &definition)
                     .ok_or("timed item facts")?;
-            owner
-                .states
-                .timed_items
-                .sessions
-                .lock()
-                .await
-                .entry(lost.game_session_id)
-                .or_default()
-                .items
-                .insert(
-                    id(100),
+            if !equipped_checkpoint {
+                owner.states.timed_items.sessions.lock().await
+                .entry(lost.game_session_id).or_default().items.insert(
+                    timed_item,
                     crate::gameplay_transport::timed_item::ItemClock {
                         at_ms: 0,
                         pending: Some((
@@ -480,7 +477,7 @@ fn scenario_with_lost_ack(lost_ack: bool, equipped_checkpoint: bool) -> TestResu
                                     1,
                                 ),
                                 binding,
-                                item: id(100),
+                                item: timed_item,
                                 expected_revision: 0,
                                 definition,
                                 target,
@@ -493,6 +490,7 @@ fn scenario_with_lost_ack(lost_ack: bool, equipped_checkpoint: bool) -> TestResu
                         )),
                     },
                 );
+            }
             owner.root.await_ready().await?;
             assert_eq!(
                 owner
@@ -523,19 +521,28 @@ fn scenario_with_lost_ack(lost_ack: bool, equipped_checkpoint: bool) -> TestResu
             assert!(!ingress.pending_reconciliation(reference));
             assert_eq!(result_value(&replay)?.disposition, TimedDisposition::Ok);
             assert_eq!(
-                sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_timed_state_writes WHERE item_instance_id=encode($1,'hex')::uuid")
-                    .bind(id(100).as_slice()).fetch_one(&h.pool).await?,
-                1
+                sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_timed_commands WHERE session_id=encode($1,'hex')::uuid AND transaction_id=encode($2,'hex')::uuid")
+                    .bind(lost.game_session_id.as_bytes().as_slice())
+                    .bind(transaction.as_slice())
+                    .fetch_one(&h.pool).await?,
+                1,
+                "authenticated recovery observes the committed receipt"
             );
             assert_eq!(
-                sqlx::query_as::<_, (Option<i32>, String)>(
-                    "SELECT charges,state_revision::text FROM game_item_timed_states WHERE item_instance_id=encode($1,'hex')::uuid"
-                )
-                .bind(id(100).as_slice())
-                .fetch_one(&h.pool)
-                .await?,
-                (Some(4), "1".into())
+                sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_timed_state_writes WHERE item_instance_id=encode($1,'hex')::uuid")
+                    .bind(timed_item.as_slice()).fetch_one(&h.pool).await?,
+                1
             );
+            let (charges, remaining, revision) = sqlx::query_as::<_, (Option<i32>, Option<i64>, String)>(
+                "SELECT charges,remaining_ms,state_revision::text FROM game_item_timed_states WHERE item_instance_id=encode($1,'hex')::uuid"
+            ).bind(timed_item.as_slice()).fetch_one(&h.pool).await?;
+            if equipped_checkpoint {
+                assert_eq!(charges, None);
+                assert!(remaining.is_some_and(|remaining| remaining < 14_400_000));
+            } else {
+                assert_eq!((charges, remaining), (Some(4), None));
+            }
+            assert_eq!(revision, "1");
             eprintln!("TIMED_ITEM_LOST_ACK_OK");
             return Ok(());
         }

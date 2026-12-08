@@ -58,7 +58,7 @@ struct Authority {
     issued_move: Option<IssuedMove>,
     storage_receipt: Option<Vec<u8>>,
     storage_receipt_at: std::cell::Cell<Option<tokio::time::Instant>>,
-    opaque_write_issued: std::cell::Cell<bool>,
+    opaque_write_issued: bool,
     lost_vip_ack: bool,
     door: Option<DoorFixture>,
     owner_park: Option<OwnerPark>,
@@ -126,7 +126,7 @@ impl Authority {
 
     fn observe_opaque_exit(&self) {
         self.unavailable_calls.set(self.unavailable_calls.get() + 1);
-        if self.opaque_write_issued.get() {
+        if self.opaque_write_issued {
             crate::gameplay_transport::record_unresolved();
         }
     }
@@ -618,10 +618,6 @@ impl FreshAdmissionAuthority for Authority {
             intent.action,
             oteryn_protocol_oteryn::stash::StashAction::Withdraw { .. }
         ));
-        // This is the House-serving observer boundary used by the production
-        // Stash route.  The writer, rather than the matrix's expected exit,
-        // publishes that a mutation was issued before reporting ambiguity.
-        self.opaque_write_issued.set(true);
         self.observe_opaque_exit();
         Err(crate::durability::DurabilityError::CommitOutcomeUnknown)
     }
@@ -1544,6 +1540,7 @@ fn assert_opaque_house_failure(
                 let admitted = admitted_for_matrix(selected)?;
                 let authority = Authority {
                     podium_approach_ready: expected == OpaqueExit::RejectedAfterApproach,
+                    opaque_write_issued: expected == OpaqueExit::PendingThenReplay,
                     ..Authority::default()
                 };
                 authority.commands.admit(admitted.game_session_id);

@@ -107,7 +107,7 @@ async fn case(admin: String) -> TestResult {
             .ok_or("current fence")?;
         let selected = crate::gameplay_transport::capabilities::SelectedCapabilities::select(
             crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
-            &[CAPABILITY_TIMED_ITEM_V1],
+            &[4, 6, CAPABILITY_TIMED_ITEM_V1],
         )
         .ok_or("timed capability")?;
         let mut admitted = dependencies.admitted;
@@ -115,6 +115,10 @@ async fn case(admin: String) -> TestResult {
         admitted.continuity.selected_capabilities = selected;
 
         dependencies.loss(&harness, -1).await?;
+        assert_eq!(
+            owner.expire_session_control_loss(admitted).await,
+            crate::gameplay_transport::connection::GraceExpiryResult::Released
+        );
         assert!(
             owner
                 .current_quest_fence(session)

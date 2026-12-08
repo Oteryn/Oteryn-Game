@@ -13,30 +13,28 @@ use oteryn_protocol_oteryn::timed_item::{
 struct FailedInventoryAfterTimedResult;
 
 impl FreshAdmissionAuthority for FailedInventoryAfterTimedResult {
-    fn admit(
+    async fn admit(
         &self,
         _attempt: FreshAdmissionAttempt<'_>,
-    ) -> impl Future<Output = Result<AdmittedSession, AdmissionRefusal>> {
-        async { Err(AdmissionRefusal::Unavailable) }
+    ) -> Result<AdmittedSession, AdmissionRefusal> {
+        Err(AdmissionRefusal::Unavailable)
     }
 
-    fn timed_item(
+    async fn timed_item(
         &self,
         _actor: ExactActorRef,
         _command: UseCommand,
         _payload: &[u8],
         _target: Option<crate::gameplay_transport::item_view::ItemKey>,
-    ) -> impl Future<Output = Option<Vec<u8>>> {
-        async {
-            encode_timed_item_result(TimedItemResult {
-                disposition: TimedDisposition::Ok,
-                revision: 7,
-                remaining_ms: Some(10),
-                charges: None,
-                ..TimedItemResult::refused(TimedDisposition::Rejected)
-            })
-            .ok()
-        }
+    ) -> Option<Vec<u8>> {
+        encode_timed_item_result(TimedItemResult {
+            disposition: TimedDisposition::Ok,
+            revision: 7,
+            remaining_ms: Some(10),
+            charges: None,
+            ..TimedItemResult::refused(TimedDisposition::Rejected)
+        })
+        .ok()
     }
 }
 

@@ -1030,7 +1030,17 @@ async fn run(
                     exchange.await?
                 };
                 let (_, disposition, _) = result;
-                assert_eq!(disposition, UseDisposition::Committed, "{tool}");
+                // The synthetic probe hook keeps the instance holder busy until the
+                // command's retry budget is spent, so the real caller reports Exhausted.
+                let probe_exhausted = crate::gameplay_transport::item_craft::rope::ROPE_INSTANCE_PROBE_BUSY
+                    .try_with(std::cell::Cell::get)
+                    .is_ok();
+                let expected = if probe_exhausted {
+                    UseDisposition::Exhausted
+                } else {
+                    UseDisposition::Committed
+                };
+                assert_eq!(disposition, expected, "{tool}");
                 continue;
             }
             let operation = crate::gameplay_transport::item_craft::dispatch(

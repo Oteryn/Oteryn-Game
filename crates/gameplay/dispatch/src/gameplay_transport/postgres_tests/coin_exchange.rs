@@ -1199,14 +1199,14 @@ fn magic_converter_wire_scenario() -> TestResult {
         admitted.item_fence = Some(fence);
         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
             owner.offered_capabilities(),
-            &[4, 6, 11, 14, 15, 18, 171],
+            &[4, 6, 11, 12, 14, 15, 18, 171],
         )
         .ok_or("capabilities")?;
         for (command, wire, target, enabled) in [
-            (2, plain.as_slice(), None, true),
-            (4, plain.as_slice(), None, false),
-            (6, targeted.as_slice(), Some(platinum), true),
-            (8, targeted.as_slice(), Some(platinum), false),
+            (1, plain.as_slice(), None, true),
+            (2, plain.as_slice(), None, false),
+            (3, targeted.as_slice(), Some(platinum), true),
+            (4, targeted.as_slice(), Some(platinum), false),
         ] {
             let magic = if enabled {
                 magic_inactive
@@ -1263,7 +1263,7 @@ fn magic_converter_wire_scenario() -> TestResult {
             );
         }
         assert_eq!(converter_row(&h, 180).await?, ("oteryn:item.tibia.i28525".into(), 1, Some(500)));
-        for command_id in [2, 4, 6, 8] {
+        for command_id in [1, 2, 3, 4] {
             let transaction = crate::gameplay_transport::npc_trade_command::derived(
                 b"oteryn:magic-converter-toggle:v1",
                 session,

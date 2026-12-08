@@ -18,7 +18,7 @@ async fn move_item(
         },
         ItemMoveSelection {
             equip_drop: true,
-            container_tree: false,
+            container_tree: true,
             world_interaction: false,
             manual_sort: false,
         },
@@ -52,7 +52,7 @@ pub(super) async fn exercise(
     admitted.continuity.selected_capabilities =
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(
             crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
-            &[4, 6, 12, CAPABILITY_TIMED_ITEM_V1],
+            &[4, 6, 12, 15, CAPABILITY_TIMED_ITEM_V1],
         )
         .ok_or("equip selection")?;
     admitted = move_item(
