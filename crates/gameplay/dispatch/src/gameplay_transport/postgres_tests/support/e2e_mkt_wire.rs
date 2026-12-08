@@ -152,7 +152,12 @@ impl LostMarket {
         }).await?
     }
 
-    pub(super) async fn assert_receipt(&self, pool: &PgPool, offer: [u8; 16]) -> TestResult {
+    pub(super) async fn assert_receipt_code(
+        &self,
+        pool: &PgPool,
+        code: u8,
+        offer: [u8; 16],
+    ) -> TestResult {
         let outcome: Vec<u8> = sqlx::query_scalar(
             "SELECT outcome FROM game_market_operations
              WHERE occurrence=decode('0101','hex')||$1||$2",
@@ -161,7 +166,7 @@ impl LostMarket {
         .bind(self.command.command_id().get().to_be_bytes().as_slice())
         .fetch_one(pool)
         .await?;
-        assert_eq!(outcome, [&[1][..], &offer].concat());
+        assert_eq!(outcome, [&[code][..], &offer].concat());
         Ok(())
     }
 
@@ -336,9 +341,10 @@ impl LostMarket {
         Ok(())
     }
 
-    pub(super) async fn replay(
+    pub(super) async fn replay_code(
         &self,
         owner: &ComposedFreshAdmission<'_, '_, '_>,
+        code: u8,
         offer: [u8; 16],
         nonce: u8,
     ) -> TestResult {
@@ -400,7 +406,7 @@ impl LostMarket {
                 payload,
                 encode_reply(&MarketReply {
                     action: self.request.action,
-                    code: 1,
+                    code,
                     offer,
                     rows: Vec::new(),
                 })

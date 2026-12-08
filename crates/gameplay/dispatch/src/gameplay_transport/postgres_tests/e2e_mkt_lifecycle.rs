@@ -45,7 +45,18 @@ const EMPTY: MarketRequest = MarketRequest {
 
 #[test]
 fn e2e_mkt_cancel_and_expiry_return_escrow_once() -> TestResult {
-    let name = "e2e_mkt_cancel_and_expiry_return_escrow_once";
+    run_case("e2e_mkt_cancel_and_expiry_return_escrow_once", false)
+}
+
+/// A cancel of an already-closed offer commits refusal code 6. After a lost
+/// commit acknowledgement, resume replays that refusal byte for byte and
+/// applies no second Market effect.
+#[test]
+fn e2e_mkt_cancel_refusal_lost_ack_replays_code_6() -> TestResult {
+    run_case("e2e_mkt_cancel_refusal_lost_ack_replays_code_6", true)
+}
+
+fn run_case(name: &'static str, refusal: bool) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
@@ -57,7 +68,8 @@ fn e2e_mkt_cancel_and_expiry_return_escrow_once() -> TestResult {
         .stack_size(64 << 20)
         .spawn(move || {
             let result = run(async |admin| {
-                tokio::time::timeout(Duration::from_secs(120), scenario(admin)).await?
+                tokio::time::timeout(Duration::from_secs(120), scenario(admin, name, refusal))
+                    .await?
             });
             done.send(result.map_err(|error| error.to_string()))
         })?;
@@ -71,14 +83,14 @@ fn e2e_mkt_cancel_and_expiry_return_escrow_once() -> TestResult {
     result.map_err(Into::into)
 }
 
-async fn scenario(admin: String) -> TestResult {
-    let h = Harness::create_with_admission_seed(admin, "e2e_mkt_lifecycle", false, false).await?;
-    let result = exercise(&h).await;
+async fn scenario(admin: String, name: &str, refusal: bool) -> TestResult {
+    let h = Harness::create_with_admission_seed(admin, name, false, false).await?;
+    let result = exercise(&h, refusal).await;
     h.cleanup().await?;
     result
 }
 
-async fn exercise(h: &Harness) -> TestResult {
+async fn exercise(h: &Harness, refusal: bool) -> TestResult {
     let evidence = RecoverySource::start(h).await?;
     prepare_owned_session(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
@@ -265,8 +277,18 @@ async fn exercise(h: &Harness) -> TestResult {
         offer: cancelled,
         ..EMPTY
     };
+    // Refusal case: close the offer first, so the lost cancel commits code 6.
+    let code = if refusal {
+        assert_eq!(
+            exchange(&owner, &mut seller, cancel).await?.offer,
+            cancelled
+        );
+        6
+    } else {
+        1
+    };
     let lost = LostMarket::execute(&owner, &h.pool, seller, cancel, 74).await?;
-    lost.assert_receipt(&h.pool, cancelled).await?;
+    lost.assert_receipt_code(&h.pool, code, cancelled).await?;
     assert_return(h, cancelled, 200, 3).await?;
     let before = super::market_fixtures::snapshot(h).await?;
     let operations = || {
@@ -292,11 +314,11 @@ async fn exercise(h: &Harness) -> TestResult {
     lost.assert_foreign_generation_rejected(&owner, &h.pool, 82)
         .await?;
     lost.assert_unsent_sequence_rejected(&owner, 83).await?;
-    let replay = lost.replay(&owner, cancelled, 84).await;
+    let replay = lost.replay_code(&owner, code, cancelled, 84).await;
     eprintln!("Market cancel successor replay={replay:?}");
     assert_eq!(super::market_fixtures::snapshot(h).await?, before);
     assert_eq!(operations().await?, committed);
-    lost.assert_receipt(&h.pool, cancelled).await?;
+    lost.assert_receipt_code(&h.pool, code, cancelled).await?;
     assert_return(h, cancelled, 200, 3).await?;
     assert_return(h, expired, 201, 4).await?;
     assert_eq!(live_stock(h).await?, (2, 2));
