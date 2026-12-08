@@ -14,8 +14,11 @@ use oteryn_gameplay_durability::{
     admin_effects::{
         Attempt, AttemptError, EffectLedgerRead, read_effect_ledger, register_effect_attempt,
     },
-    durability::runtime_scope_assignment::{
-        AssignmentCommand, AssignmentOutcome, AssignmentRequest, ControlActor, OperationKey,
+    durability::{
+        CheckoutOutcome, DurabilityRoot,
+        runtime_scope_assignment::{
+            AssignmentCommand, AssignmentOutcome, AssignmentRequest, ControlActor, OperationKey,
+        },
     },
 };
 use serde_json::{Value, json};
@@ -27,54 +30,86 @@ const OTHER_WORLD: u8 = 85;
 const ACCOUNT: u8 = 40;
 
 #[test]
-fn admin_placement_roles_claim_permit_and_close_refusal() -> TestResult {
-    run_case("placement_roles", async |h| {
-        let (draft, _) = setup(h, true).await?;
-        install_policy(h).await?;
-        install_grants(h, &draft, true).await?;
+fn admin_placement_control_role_commits_channel_and_world() -> TestResult {
+    run_case("placement_control_ch", async |h| {
+        exercise_control_placement(h, true).await
+    })?;
+    run_case("placement_control_world", async |h| {
+        exercise_control_placement(h, false).await
+    })
+}
+
+async fn exercise_control_placement(h: &Harness, channel: bool) -> TestResult {
+    let (draft, _) = setup(h, channel).await?;
+    install_policy(h).await?;
+    install_grants(h, &draft, true).await?;
+
+    // Startup options set the effective role on every pooled connection used by the CLI executor.
+    let control = DurabilityRoot::connect_test_runtime(&format!(
+        "{}?options[role]=oteryn_game_control", h.database.url
+    ))?;
+    assert!(control.maintain_ready_once().await?);
+    let CheckoutOutcome::Acquired(mut connection) = control.checkout_ready().checkout_outcome()
+    else {
+        return Err("could not check out a control connection".into());
+    };
+    let role: String = sqlx::query_scalar("SELECT current_user::text")
+        .fetch_one(&mut *connection)
+        .await?;
+    assert_eq!(role, "oteryn_game_control");
+    assert_eq!(
+        connection
+            .return_to_pool_observed_until(std::time::Instant::now() + std::time::Duration::from_secs(5))
+            .await,
+        sqlx::pool::PoolConnectionReturnDisposition::ReturnedToIdle
+    );
+
+    let seal = h.recovery.seal_current().map_err(fixture::debug)?;
+    let scope = scope(WORLD, CHANNEL)?;
+    let deliver = async |request: &Request| -> TestResult<NodeReceipt> {
         assert!(matches!(
-            register(h, &draft).await?,
+            register(h, request).await?,
             Ok(Attempt::Registered)
         ));
-        let request = Json(&draft);
-
-        let mut control = h.pool.begin().await?;
-        sqlx::query("SET LOCAL ROLE oteryn_game_control")
-            .execute(&mut *control)
-            .await?;
-        let status: String = sqlx::query_scalar("SELECT game_admin_lock_effect_attempt($1,$2)")
-            .bind(request)
-            .bind(AGENT)
-            .fetch_one(&mut *control)
-            .await?;
-        assert_eq!(status, "registered");
-        assert!(
-            sqlx::query_scalar::<_, bool>(
-                "SELECT game_character_lock_placement_policy(1,'owner_consent')",
-            )
-            .fetch_one(&mut *control)
-            .await?
-        );
-        let closed: bool = sqlx::query_scalar(
-            "SELECT game_character_placement_has_closed_attempt($1::uuid,$2)",
+        let reply = execute_offline_character_admin(
+            &control,
+            NodeAdminRequest {
+                agent_id: AGENT.into(),
+                request: request.clone(),
+            },
+            scope,
+            &seal,
         )
-        .bind(uuid(77))
-        .bind(effect_intent_digest(&draft).map_err(fixture::debug)?)
-        .fetch_one(&mut *control)
-        .await?;
-        assert!(!closed);
-        // Roll back the permit claim before the deferred receipt check at commit.
-        let claim = sqlx::query(
-            "INSERT INTO game_character_placement_commits(operation_id,reservation_ref,old_revision,new_revision)
-             VALUES ($1::uuid,$2::uuid,1,2)",
-        )
-        .bind(uuid(77))
-        .bind(uuid(78))
-        .execute(&mut *control)
-        .await?;
-        assert_eq!(claim.rows_affected(), 1);
-        control.rollback().await?;
+        .await;
+        match reply {
+            OfflineCharacterAdminReply::Node(reply) => complete(reply),
+            other => Err(format!("expected control placement receipt, got {other:?}").into()),
+        }
+    };
+    let preview = deliver(&draft).await?;
+    assert_eq!(projection(h).await?, (uuid(WORLD), "1".into(), 0));
+    let command = approve(h, &draft, preview).await?;
+    let receipt = deliver(&command).await?;
+    let expected_world = if channel { WORLD } else { OTHER_WORLD };
+    let receipt = serde_json::to_value(receipt)?;
+    let placement = &receipt["result"]["result"]["placement"];
+    assert_eq!(placement["world_id"], uuid(expected_world));
+    if channel {
+        assert_eq!(placement["channel_id"], uuid(DESTINATION));
+    }
+    assert_eq!(serde_json::to_value(deliver(&command).await?)?, receipt);
+    assert_eq!(projection(h).await?, (uuid(expected_world), "2".into(), 1));
 
+    if channel {
+        let mut refused = draft.clone();
+        refused.request_id = uuid(98);
+        refused.admin_operation_id = uuid(99);
+        signed(&mut refused)?;
+        assert!(matches!(
+            register(h, &refused).await?,
+            Ok(Attempt::Registered)
+        ));
+        let request = Json(&refused);
         let mut runtime = h.pool.begin().await?;
         sqlx::query("SET LOCAL ROLE oteryn_game_runtime")
             .execute(&mut *runtime)
@@ -91,8 +126,8 @@ fn admin_placement_roles_claim_permit_and_close_refusal() -> TestResult {
         runtime.commit().await?;
         assert_eq!(closure["status"], "no_effect");
         assert_eq!(closure["receipt"]["reason"], "ADM_PRECONDITION_FAILED");
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 #[test]
