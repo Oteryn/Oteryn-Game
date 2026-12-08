@@ -465,3 +465,17 @@ fn reshape_6214_session_exchange_is_gated_on_483() -> Result<(), BoxError> {
         .join()
         .map_err(|_| std::io::Error::other("reshape session thread"))?
 }
+
+#[test]
+fn malformed_follow_up_query_is_not_hidden_by_the_mutation_receipt() {
+    use oteryn_session::{FoundationProtocolError, SessionError};
+    let malformed = super::refresh_result(
+        Err(SessionError::Protocol(
+            FoundationProtocolError::MalformedEnvelope,
+        )),
+        true,
+    );
+    assert!(matches!(malformed, Err(SessionError::Protocol(_))));
+    let poisoned = super::refresh_result(Err(SessionError::SessionUnusable), true);
+    assert!(matches!(poisoned, Err(SessionError::SessionUnusable)));
+}
