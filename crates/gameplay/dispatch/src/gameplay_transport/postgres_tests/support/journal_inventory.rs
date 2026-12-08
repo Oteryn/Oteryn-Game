@@ -134,20 +134,36 @@ pub(super) fn world(
     world: crate::foundation::WorldId,
     channel: crate::foundation::ChannelId,
 ) -> TestResult<crate::map::boot::BundleWorld> {
+    world_with_remote_depot(world, channel, None)
+}
+
+pub(super) fn world_with_remote_depot(
+    world: crate::foundation::WorldId,
+    channel: crate::foundation::ChannelId,
+    remote_town: Option<u16>,
+) -> TestResult<crate::map::boot::BundleWorld> {
     let (bytes, mut pins) = crate::map::boot::tests::bundle_with_items(
         "oteryn:item.tibia.i1629",
         "oteryn:item.tibia.i1000",
     );
     let mut bundle = oteryn_world_bundle::bundle::read(&bytes).map_err(debug)?;
-    let tile = bundle
-        .sectors
-        .first_mut()
-        .ok_or("sector")?
-        .tiles
+    let tiles = &mut bundle.sectors.first_mut().ok_or("sector")?.tiles;
+    let locker = tiles
         .iter_mut()
         .find(|t| t.x == 7)
-        .ok_or("depot tile")?;
-    tile.items.last_mut().ok_or("depot placement")?.attrs.depot = Some(16);
+        .and_then(|tile| tile.items.last_mut())
+        .ok_or("depot placement")?;
+    locker.attrs.depot = Some(16);
+    if let Some(town) = remote_town {
+        let mut remote = locker.clone();
+        remote.attrs.depot = Some(town);
+        tiles
+            .iter_mut()
+            .find(|tile| tile.x == 2)
+            .ok_or("remote depot tile")?
+            .items
+            .push(remote);
+    }
     let bytes =
         oteryn_world_bundle::writer::write(&bundle.manifest, &bundle.sectors, &bundle.spawns)
             .map_err(debug)?;

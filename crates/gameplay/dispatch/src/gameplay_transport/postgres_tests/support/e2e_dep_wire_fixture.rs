@@ -25,6 +25,10 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncWriteExt, DuplexStream};
 
+#[path = "e2e_dep_wire_fixture/recovery_cases.rs"]
+mod recovery_cases;
+pub(super) use recovery_cases::RecoveryCheck;
+
 pub(super) const GOLD: &str = "oteryn:item.tibia.i3031";
 pub(super) const GOLD_COUNT: u32 = 23;
 const CAPABILITIES: &[u32] = &[4, 6, 18, 37];
@@ -34,6 +38,7 @@ pub(super) const DEADLINE: Duration = Duration::from_secs(30);
 pub(super) enum Case {
     LostAck { deposit: bool },
     MarketRestart,
+    Recovery(RecoveryCheck),
 }
 
 pub(super) fn timed(name: &'static str, case: Case) -> TestResult {
@@ -57,11 +62,16 @@ impl Drop for CaseTimer {
 
 async fn scenario(admin: String, case: Case) -> TestResult {
     let (relay, admin) = match case {
-        Case::LostAck { .. } => {
+        Case::LostAck { .. }
+        | Case::Recovery(
+            RecoveryCheck::ChangedBinding { .. }
+            | RecoveryCheck::ManualSort { .. }
+            | RecoveryCheck::UnknownRevision,
+        ) => {
             let (relay, admin) = Relay::start(admin).await?;
             (Some(relay), admin)
         }
-        Case::MarketRestart => (None, admin),
+        Case::MarketRestart | Case::Recovery(RecoveryCheck::Rollback) => (None, admin),
     };
     let h = Harness::create_with_admission_seed(admin, "e2e_dep_wire", true, false).await?;
     let recovery = RecoverySource::start(&h).await?;
@@ -86,7 +96,13 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         .ok_or("gold definition")?;
     let world_id = deps.admitted.world_id;
     let channel = deps.admitted.channel_id;
-    let world = super::journal_inventory::world(world_id, channel)?;
+    let remote_town = match case {
+        Case::Recovery(RecoveryCheck::ManualSort { cross_town: true }) => {
+            Some(recovery_cases::REMOTE_TOWN)
+        }
+        _ => None,
+    };
+    let world = super::journal_inventory::world_with_remote_depot(world_id, channel, remote_town)?;
     let cells = world
         .movement_cells(activated.qualified_room().movement_cells())
         .map_err(debug)?;
@@ -151,9 +167,32 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         .await?;
     admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
     admitted.first_entry = FirstEntryOutcome::Positioned;
+    let mut capabilities = CAPABILITIES.to_vec();
+    if matches!(case, Case::Recovery(_)) {
+        capabilities.extend([
+            items::CAPABILITY_ITEM_EQUIP_DROP_V1,
+            oteryn_protocol_oteryn::container_tree::CAPABILITY_CONTAINER_TREE_V1,
+            items::CAPABILITY_CONTAINER_MANUAL_SORT_V1,
+            CAPABILITY_CROSS_TOWN_DEPOT_V1,
+        ]);
+    }
     admitted.continuity.selected_capabilities =
-        SelectedCapabilities::select(owner.offered_capabilities(), CAPABILITIES)
+        SelectedCapabilities::select(owner.offered_capabilities(), &capabilities)
             .ok_or("depot capabilities")?;
+    if matches!(case, Case::Recovery(_)) {
+        for capability in [
+            items::CAPABILITY_CONTAINER_MANUAL_SORT_V1,
+            CAPABILITY_CROSS_TOWN_DEPOT_V1,
+        ] {
+            assert!(
+                admitted
+                    .continuity
+                    .selected_capabilities
+                    .contains(capability),
+                "required Depot test capability {capability}"
+            );
+        }
+    }
     deps.runtime
         .lock()
         .await
@@ -181,6 +220,9 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         Case::MarketRestart => {
             seed(&h, true).await?;
             market_restart(&h, &owner, &deps, admitted, gold).await
+        }
+        Case::Recovery(check) => {
+            recovery_cases::check(&h, &owner, admitted, relay.as_ref(), check, gold).await
         }
     };
     drop(owner);
