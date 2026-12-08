@@ -190,6 +190,9 @@ fn analyser_party_write_distinguishes_leadership_and_invalid_valuation() -> supe
             .await?;
         }
         assert_eq!(details, expected, "party write refusal details");
+        drop(owner);
+        drop(authority);
+        drop(seal);
         h.cleanup().await.map_err(debug)?;
         Ok(())
     })

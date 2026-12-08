@@ -423,6 +423,9 @@ fn highscores_catalogue_route_distinguishes_invalid_filter_and_unavailable_read(
             }
         }
         assert_eq!(details, expected, "highscores route refusal details");
+        drop(owner);
+        drop(authority);
+        drop(seal);
         h.cleanup().await.map_err(debug)?;
         Ok(())
     })
