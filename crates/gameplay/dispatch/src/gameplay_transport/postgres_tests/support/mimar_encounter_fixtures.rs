@@ -312,6 +312,14 @@ pub(super) async fn exercise(
     }
     travel(owner, admitted, LOWER_SOUTH).await?;
     let wall_clock = 1_800_000_000;
+    let story_revision = || {
+        sqlx::query_scalar::<_, String>(
+            "SELECT committed_character_revision::text FROM game_character_quest_tracks WHERE track_key=$1",
+        )
+        .bind(THALASSARA)
+        .fetch_one(&h.pool)
+    };
+    let fight_revision = story_revision().await?;
     let floor_timestamp = || {
         sqlx::query_scalar::<_, i64>(
             "SELECT value FROM game_character_quest_tracks WHERE track_key=$1",
@@ -351,6 +359,7 @@ pub(super) async fn exercise(
         step_to(owner, admitted, StepDirection::North, LOWER_NORTH).await?;
     }
     assert_eq!(floor_timestamp().await?, wall_clock + 30);
+    assert_eq!(story_revision().await?, fight_revision);
     fill_cannon(owner, admitted, LEFT_CANNON, at(33865, 32689, -15)).await?;
     let now = owner.owner_now().get() / 1_000;
     protected(&mut *owner.runtime.lock().await, 95_001, now)?;

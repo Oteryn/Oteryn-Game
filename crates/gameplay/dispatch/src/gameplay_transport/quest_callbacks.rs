@@ -2599,12 +2599,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         unchanged_step_source(map, at, key)
             && self.callback_content().iter().any(|callback| {
-                matches!(
-                    callback.key.as_str(),
-                    "oteryn:quest-callback/authored-make-believe/mimar-ascend"
-                        | "oteryn:quest-callback/authored-make-believe/mimar-descend-south"
-                        | "oteryn:quest-callback/authored-make-believe/mimar-descend-north"
-                ) && callback.trigger == Trigger::StepIn
+                oteryn_gameplay_quests::quest::make_believe::mimar_floor_portal(&callback.key)
+                    && callback.trigger == Trigger::StepIn
                     && callback.return_on_failure
                     && matches(map, callback, key)
             })

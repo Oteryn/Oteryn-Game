@@ -342,11 +342,11 @@ async fn run_trial(
     super::questpc7_native_deaths_fixtures::lethal_creature_with_quest_reactions(
         owner, admitted, boss, 9250, TIMIRA,
     ).await?;
+    assert_eq!(track("timira-defeated").await?, 1);
+    assert_eq!(track("story").await?, 10);
     owner.drain_quest_encounter_deadlines().await;
     assert!(see_peaceful_timira(owner, admitted).await?);
 
-    assert_eq!(track("timira-defeated").await?, 1);
-    assert_eq!(track("story").await?, 10);
     travel(owner, admitted, EXIT_APPROACH).await?;
     do_step(owner, admitted, StepDirection::South, EXIT_LANDING).await?;
 

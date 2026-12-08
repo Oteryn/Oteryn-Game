@@ -2215,6 +2215,12 @@ impl DurabilityRoot {
                         changes.retain(|change| change.before != change.after
                             || change.track != "oteryn:quest-progress/authored/within-the-tides/lovers-kusuma-entered");
                     }
+                    if oteryn_gameplay_quests::quest::make_believe::mimar_floor_portal(&request.transition_key) {
+                        // The floor crossing updates its cooldown. Keep the story revision
+                        // captured when the fight admitted the player.
+                        changes.retain(|change| change.before != change.after
+                            || change.track != oteryn_gameplay_quests::quest::make_believe::THALASSARA);
+                    }
                     let completes = catalogue.completes_after_claim_sets(transition, &stored, &changes);
                     // Repeat deaths can still qualify while leaving every quest track unchanged.
                     if matches!(&native, Some(Death(_)))

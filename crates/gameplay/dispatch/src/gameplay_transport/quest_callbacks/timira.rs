@@ -2,7 +2,8 @@
 use crate::combat::CapturedRewardPrincipal;
 use crate::foundation::{
     CarrierError, ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementFacing,
-    MovementLocalPosition, NpcPlacement, RuntimeScopeRefV1, ScopeOwnershipGeneration,
+    MovementLocalPosition, NpcPlacement, NpcPlacementError, RuntimeScopeRefV1,
+    ScopeOwnershipGeneration,
 };
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;
 
@@ -68,17 +69,25 @@ impl Ending {
             ) else {
                 return true;
             };
-            finale.npc = runtime
-                .place_dynamic_npc(
-                    PEACEFUL,
-                    NpcPlacement {
-                        x,
-                        y,
-                        floor,
-                        direction: MovementFacing::South,
-                    },
-                )
-                .ok();
+            let placement = NpcPlacement {
+                x,
+                y,
+                floor,
+                direction: MovementFacing::South,
+            };
+            let mut npc = runtime.place_dynamic_npc(PEACEFUL, placement);
+            // When the roster is full, Timira can reuse her own slot after
+            // the combat owner has settled the corpse and released its pin.
+            if matches!(
+                npc,
+                Err(NpcPlacementError::Carrier(CarrierError::CapacityExceeded))
+            ) && runtime.retains_corpse_projection(self.boss)
+                && !runtime.corpse_projection_pinned(self.boss)
+                && runtime.remove_encounter_actor(self.boss).is_ok()
+            {
+                npc = runtime.place_dynamic_npc(PEACEFUL, placement);
+            }
+            finale.npc = npc.ok();
         }
         false
     }

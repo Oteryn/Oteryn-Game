@@ -33,6 +33,15 @@ pub const LEFT_CANNON: &str = "oteryn:creature.energy_cannon";
 pub const RIGHT_CANNON: &str = "oteryn:creature.energy_cannon_right";
 pub const TRAPPED_SOUL: &str = "oteryn:creature.trapped_soul";
 
+pub fn mimar_floor_portal(key: &str) -> bool {
+    matches!(
+        key,
+        "oteryn:quest-callback/authored-make-believe/mimar-ascend"
+            | "oteryn:quest-callback/authored-make-believe/mimar-descend-south"
+            | "oteryn:quest-callback/authored-make-believe/mimar-descend-north"
+    )
+}
+
 /// The published excavation switch admits a party of one to five onto the
 /// native arena floor. Only this source uses the cannon encounter owner.
 pub fn mimar_encounter(callback: &Callback) -> bool {
