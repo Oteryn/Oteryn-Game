@@ -250,7 +250,8 @@ fn rotate_fixture_key(path: &std::path::Path) -> std::io::Result<()> {
     std::fs::write(path, [80; 32])
 }
 
-pub(super) fn executor_boundary() -> TestResult {
+#[test]
+fn offline_boundary_preserves_fresh_admission_and_reconnect() -> TestResult {
     scenario(Case::OfflineExecutorBoundary)
 }
 

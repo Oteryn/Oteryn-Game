@@ -9,14 +9,26 @@ fn operator_cannot_execute(signature: &'static str) -> TestResult {
         .spawn(move || -> Result<(), String> {
             runtime().map_err(debug)?.block_on(async {
                 let harness = Harness::create_with_admission_seed(admin, "offline_executor", false, false).await?;
-                let allowed: bool = sqlx::query_scalar(
-                    "SELECT has_function_privilege('oteryn_game_offline_admin', $1, 'EXECUTE')",
-                )
-                .bind(signature)
-                .fetch_one(&harness.pool)
-                .await?;
+                let (legacy, runtime, control, public, executor): (bool, bool, bool, bool, bool) =
+                    sqlx::query_as(
+                        "SELECT has_function_privilege('oteryn_game_offline_admin',p.oid,'EXECUTE'),
+                                has_function_privilege('oteryn_game_runtime',p.oid,'EXECUTE'),
+                                has_function_privilege('oteryn_game_control',p.oid,'EXECUTE'),
+                                EXISTS (
+                                  SELECT FROM aclexplode(COALESCE(p.proacl,acldefault('f',p.proowner))) a
+                                  WHERE a.grantee=0 AND a.privilege_type='EXECUTE'
+                                ),
+                                COALESCE(has_function_privilege(
+                                  to_regrole('oteryn_game_offline_executor')::oid,p.oid,'EXECUTE'),false)
+                         FROM pg_proc p WHERE p.oid=$1::text::regprocedure",
+                    )
+                    .bind(signature)
+                    .fetch_one(&harness.pool)
+                    .await?;
                 harness.cleanup().await?;
-                assert!(!allowed, "operator has EXECUTE on {signature}");
+                assert!(!legacy, "operator has EXECUTE on {signature}");
+                assert!(!runtime && !control && !public, "unexpected EXECUTE on {signature}");
+                assert!(executor, "executor must have EXECUTE on {signature}");
                 eprintln!("OFFLINE_EXECUTOR_ACL PG EXECUTED {signature}");
                 Ok::<(), Box<dyn std::error::Error>>(())
             }).map_err(debug)
@@ -127,10 +139,10 @@ impl ExecutorFixture<'_> {
     }
 
     async fn wait_on_audit(&self) -> TestResult {
-        self.wait_for_blocked_query("SELECT game_admin_offline_status%").await
+        self.wait_for_blocked_query("SELECT game_admin_offline_status%", true).await
     }
 
-    async fn wait_for_blocked_query(&self, query: &str) -> TestResult {
+    async fn wait_for_blocked_query(&self, query: &str, expected: bool) -> TestResult {
         tokio::time::timeout(Duration::from_millis(750), async {
             loop {
                 let waiting: bool = sqlx::query_scalar(
@@ -141,12 +153,31 @@ impl ExecutorFixture<'_> {
                 .bind(query)
                 .fetch_one(&self.harness.pool)
                 .await?;
-                if waiting {
+                if waiting == expected {
                     return Ok::<(), sqlx::Error>(());
                 }
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
         }).await??;
+        Ok(())
+    }
+
+    async fn hold_world(&self) -> TestResult {
+        use crate::bestiary_postgres_harness::{register, scope};
+        use crate::durability::runtime_scope_assignment::{
+            AssignmentCommand, AssignmentOutcome, AssignmentRequest, ControlActor, OperationKey,
+        };
+        let h = self.harness;
+        let next = register(&h.root, 2).await?;
+        let scope = scope()?;
+        let predecessor = h.root.read_runtime_scope_predecessor(scope).await
+            .map_err(debug)?.ok_or("test World assignment")?;
+        let assignment = h.writer.submit(&AssignmentRequest {
+            operation_key: OperationKey::from_bytes([9; 32]),
+            actor: ControlActor::new("oteryn_test_admin").map_err(debug)?,
+            command: AssignmentCommand::Replace { scope, predecessor, target: next.fact() },
+        }).await.map_err(debug)?;
+        assert!(matches!(assignment, AssignmentOutcome::Committed(_)));
         Ok(())
     }
 
@@ -365,10 +396,6 @@ fn executor_refuses_conflicting_replay() -> TestResult {
 
 #[test]
 fn executor_restart_recovers_receipt_in_held_world() -> TestResult {
-    use crate::bestiary_postgres_harness::{register, scope};
-    use crate::durability::runtime_scope_assignment::{
-        AssignmentCommand, AssignmentOutcome, AssignmentRequest, ControlActor, OperationKey,
-    };
     executor_case("executor_restart_recovers_receipt_in_held_world", async |fixture| {
         let executor = fixture.executor()?;
         let Committed::Status(first) = submit_status(&executor, &fixture.request).await.map_err(debug)? else {
@@ -376,18 +403,7 @@ fn executor_restart_recovers_receipt_in_held_world() -> TestResult {
         };
         drop(executor);
 
-        let h = fixture.harness;
-        let next = register(&h.root, 2).await?;
-        let scope = scope()?;
-        let predecessor = h.root.read_runtime_scope_predecessor(scope).await
-            .map_err(debug)?.ok_or("test World assignment")?;
-        let assignment = h.writer.submit(&AssignmentRequest {
-            operation_key: OperationKey::from_bytes([9; 32]),
-            actor: ControlActor::new("oteryn_test_admin").map_err(debug)?,
-            command: AssignmentCommand::Replace { scope, predecessor, target: next.fact() },
-        }).await.map_err(debug)?;
-        assert!(matches!(assignment, AssignmentOutcome::Committed(_)));
-
+        fixture.hold_world().await?;
         let restarted = fixture.executor()?;
         let mut fresh = fixture.request.clone();
         fresh.operation_id = uuid_text(&id(95));
@@ -429,10 +445,11 @@ fn executor_commit_uncertainty_reconciles() -> TestResult {
         let executor = fixture.executor()?;
         let (outcome, observed) = tokio::join!(
             submit_status(&executor, &fixture.request),
-            fixture.wait_for_blocked_query("COMMIT"),
+            fixture.wait_for_blocked_query("COMMIT", true),
         );
         observed?;
         assert!(matches!(outcome, Err(Failure::IssuedUnknown)));
+        fixture.wait_for_blocked_query("COMMIT", false).await?;
         blocker.rollback().await?;
         assert_eq!(fixture.audit_count().await?, 0);
         let recovered = fixture.executor()?;
@@ -452,7 +469,7 @@ fn executor_eof_after_commit_send_keeps_the_decision() -> TestResult {
             let _ = closed.await;
         });
         let close_peer = async {
-            fixture.wait_for_blocked_query("COMMIT").await?;
+            fixture.wait_for_blocked_query("COMMIT", true).await?;
             stop.send(()).map_err(|_| "executor completed before simulated EOF")?;
             blocker.rollback().await?;
             Ok::<(), Box<dyn std::error::Error>>(())
@@ -511,6 +528,94 @@ fn executor_socket_refuses_malformed_or_foreign_requests() -> TestResult {
                 Incoming::Refused(received) if received == reason
             ));
         }
+        let (_client, mut worker) = tokio::net::UnixStream::pair()?;
+        let rejected = receive(&mut worker, uid.wrapping_add(1), Some(&fixture.request.deployment)).await;
+        assert!(matches!(rejected, Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied));
+        assert_eq!(fixture.audit_count().await?, 0);
+        Ok(())
+    })
+}
+
+#[test]
+fn executor_arms_deadline_before_begin() -> TestResult {
+    executor_case("executor_arms_deadline_before_begin", async |fixture| {
+        // Stall authorization before the transaction can acquire the deciding slot.
+        let mut blocker = fixture.harness.pool.begin().await?;
+        sqlx::query("LOCK TABLE game_admin_offline_executor_actors IN ACCESS EXCLUSIVE MODE")
+            .execute(&mut *blocker)
+            .await?;
+        let executor = fixture.executor()?;
+        let (result, observed) = tokio::join!(
+            submit_status(&executor, &fixture.request),
+            fixture.wait_for_blocked_query("SELECT public.game_admin_offline_request%", true),
+        );
+        observed?;
+        assert!(matches!(result, Err(Failure::NotIssued(Refusal::PreparationTimedOut))));
+        blocker.rollback().await?;
+        assert_eq!(fixture.audit_count().await?, 0);
+        assert!(matches!(submit_status(&executor, &fixture.request).await, Ok(Committed::Status(_))));
+        Ok(())
+    })
+}
+
+#[test]
+fn executor_owns_commit_after_prepare() -> TestResult {
+    executor_case("executor_owns_commit_after_prepare", async |fixture| {
+        let mut direct = PgConnection::connect(&fixture.url).await?;
+        sqlx::query("SET transaction_timeout = '1s'")
+            .execute(&mut direct).await?;
+        let error = sqlx::query("SELECT game_admin_offline_status($1)")
+            .bind(oteryn_admin_contracts::canonical(&fixture.request).map_err(debug)?)
+            .execute(&mut direct).await
+            .err().ok_or("checked writer accepted an unowned transaction")?;
+        assert_eq!(error.as_database_error().and_then(|error| error.code()).as_deref(), Some("42501"));
+        assert_eq!(fixture.audit_count().await?, 0);
+        let executor = fixture.executor()?;
+        assert!(matches!(submit_status(&executor, &fixture.request).await, Ok(Committed::Status(_))));
+        assert_eq!(fixture.audit_count().await?, 1);
+        Ok(())
+    })
+}
+
+#[test]
+fn executor_ack_returns_durable_receipt() -> TestResult {
+    executor_case("executor_ack_returns_durable_receipt", async |fixture| {
+        let executor = fixture.executor()?;
+        let receipt = submit_status(&executor, &fixture.request).await.map_err(debug)?;
+        let (actor, effects): (String, serde_json::Value) = sqlx::query_as(
+            "SELECT admin_id,effects FROM admin_command_ledger WHERE ledger_id=$1::text::uuid",
+        )
+        .bind(&fixture.request.operation_id)
+        .fetch_one(&fixture.harness.pool)
+        .await?;
+        assert_eq!(actor, fixture.request.operator);
+        assert_eq!(effects[0]["world_admission_observed"], serde_json::to_value(receipt)?);
+        let mut next_worker = PgConnection::connect(&fixture.url).await?;
+        let slot = begin_sql_fixture(&mut next_worker).await?;
+        slot.rollback().await?;
+        Ok(())
+    })
+}
+
+#[test]
+fn executor_retry_rechecks_after_abort() -> TestResult {
+    executor_case("executor_retry_rechecks_after_abort", async |fixture| {
+        let blocker = fixture.pause_commit().await?;
+        let executor = fixture.executor()?;
+        let (result, observed) = tokio::join!(
+            submit_status(&executor, &fixture.request),
+            fixture.wait_for_blocked_query("COMMIT", true),
+        );
+        observed?;
+        assert!(matches!(result, Err(Failure::IssuedUnknown)));
+        fixture.wait_for_blocked_query("COMMIT", false).await?;
+        blocker.rollback().await?;
+        assert_eq!(fixture.audit_count().await?, 0);
+        drop(executor);
+        fixture.hold_world().await?;
+        let restarted = fixture.executor()?;
+        assert!(matches!(submit_status(&restarted, &fixture.request).await,
+            Err(Failure::NotIssued(Refusal::HeldWorld))));
         assert_eq!(fixture.audit_count().await?, 0);
         Ok(())
     })
