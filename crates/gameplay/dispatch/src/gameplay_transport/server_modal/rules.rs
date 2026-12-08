@@ -14,6 +14,7 @@ use oteryn_protocol_oteryn::{
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum Selection {
     HirelingStore(super::store::Selection),
+    HirelingRenameName(super::store::RenamePrompt),
     Bed(BedSelection),
 }
 

@@ -23,8 +23,10 @@ struct Entry {
     defaults: bool,
     /// The input the pending dialog asks for.
     input: Option<DialogInput>,
-    /// The value and "don't show again" choice of the last checked 490 answer.
+    /// The value and "don't show again" choice checked for the pending dialog.
     answer_input: Option<AnswerInput>,
+    /// The checked input bound to the last acknowledged answer.
+    answered_input: Option<AnswerInput>,
 }
 
 /// What a capability 490 answer adds to the button and choice, handed to the dialog's owner:
@@ -43,6 +45,16 @@ impl Entry {
         } else {
             Reply::Dialog(dialog).encode().ok()
         }
+    }
+
+    fn record_answer(&mut self, answer: Answer, terminal: bool) {
+        self.pending = None;
+        self.selection = None;
+        self.submitted = None;
+        self.input = None;
+        self.answered = Some(answer);
+        self.answered_terminal = terminal;
+        self.answered_input = self.answer_input.take();
     }
 }
 #[derive(Default)]
@@ -112,6 +124,7 @@ impl ModalHub {
         entry.answered_terminal = false;
         entry.submitted = None;
         entry.answer_input = None;
+        entry.answered_input = None;
         Some(bytes)
     }
 
@@ -154,11 +167,10 @@ impl ModalHub {
             return None;
         }
         let recorded: AnswerInput = (answer.value.clone(), answer.dont_show_again);
-        let Some(pending) = entry.pending.as_ref() else {
-            return (entry.answered == Some(answer.answer)
-                && entry.answer_input.as_ref() == Some(&recorded))
-            .then_some(());
-        };
+        if entry.answered == Some(answer.answer) {
+            return (entry.answered_input.as_ref() == Some(&recorded)).then_some(());
+        }
+        let pending = entry.pending.as_ref()?;
         if pending.id != answer.answer.dialog_id {
             return None;
         }
@@ -214,6 +226,29 @@ impl ModalHub {
         self.finish(root, answer, true)
     }
 
+    /// Acknowledge the checked input and publish the next rule dialog on the same root.
+    pub(super) fn advance_input_rule(
+        &self,
+        root: Root,
+        answer: Answer,
+        mut dialog: Dialog,
+        selection: super::rules::Selection,
+    ) -> Option<Vec<u8>> {
+        let mut state = self.state.lock().ok()?;
+        let State { next, entries } = &mut *state;
+        let entry = entries.get_mut(&root)?;
+        if entry.input.is_none() || entry.submitted != Some(answer) || !dialog.valid() {
+            return None;
+        }
+        dialog.id = next.checked_add(1)?;
+        let acknowledgement = Reply::Answered(answer).encode().ok()?;
+        *next = dialog.id;
+        entry.record_answer(answer, false);
+        entry.pending = Some(dialog);
+        entry.selection = Some(selection);
+        Some(acknowledgement)
+    }
+
     fn finish(&self, root: Root, answer: Answer, terminal: bool) -> Option<Vec<u8>> {
         let mut state = self.state.lock().ok()?;
         let entry = state.entries.get_mut(&root)?;
@@ -225,12 +260,7 @@ impl ModalHub {
         {
             return None;
         }
-        entry.pending = None;
-        entry.selection = None;
-        entry.submitted = None;
-        entry.input = None;
-        entry.answered = Some(answer);
-        entry.answered_terminal = terminal;
+        entry.record_answer(answer, terminal);
         accepted(answer, terminal).encode().ok()
     }
 
@@ -319,6 +349,7 @@ impl ModalHub {
                 }
                 entry.input = None;
                 entry.answer_input = None;
+                entry.answered_input = None;
                 entry.pending = Some(dialog.clone());
                 return entry.dialog_reply(&dialog);
             }
@@ -336,11 +367,7 @@ impl ModalHub {
                 if !entry.pending.as_ref()?.accepts(answer) {
                     return None;
                 }
-                entry.pending = None;
-                entry.selection = None;
-                entry.input = None;
-                entry.answered = Some(answer);
-                entry.answered_terminal = false;
+                entry.record_answer(answer, false);
                 Reply::Answered(answer)
             }
             _ => return None,
