@@ -24,7 +24,7 @@ offer=40,example::offered,example_available
 routing::example::route(authority, &session.admitted, command).await
 ```
 
-- `name` and `commands` are required. Commands are positive decimal `u32` ids registered
+- `name` is required. A fragment with a route requires `commands`. Commands are positive decimal `u32` ids registered
   by the owning protocol contract. Duplicate ids (including within one fragment) and
   duplicate names fail the build. Unknown or duplicate header fields also fail.
 - `transport` optionally mounts `src/gameplay_transport/<module>.rs`. Prefix with `pub `
@@ -39,6 +39,9 @@ routing::example::route(authority, &session.admitted, command).await
   ordering dependencies; current hooks are appearance (10), daily reward (20), Cyclopedia
   (30), charm progression (40), after the weather-source filter. This registry does not reorder owner transactions
   or actor lifecycle operations.
+- An offer-only fragment omits `commands` and `[route]`. Use `offer=order,path` for a hook
+  that derives its availability from the preceding offer set. It takes and returns the
+  offer vector.
 - `[route]` is copied verbatim into the generated match arm. A reply-only route can return
   `Dispatch::Reply(CommandStatus, Vec<u8>)`, using the existing command-result encoder.
   Effects, unknown commits, capability gates and result errors still belong to the mechanic.
