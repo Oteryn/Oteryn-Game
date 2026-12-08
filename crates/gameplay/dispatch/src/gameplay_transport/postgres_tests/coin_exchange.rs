@@ -1111,19 +1111,18 @@ fn converter_unknown_scenario() -> TestResult {
         let native = active.native_gameplay().ok_or("native")?;
         let index = native.item_index().ok_or("item index")?;
         let converter = index
-            .definition_ref("Item", "oteryn:item.tibia.i23722", "definition-r1")
+            .definition_ref("Item", "oteryn:item.tibia.i28525", "definition-r1")
             .ok_or("converter ref")?;
-        let gold_ref = index
-            .definition_ref("Item", "oteryn:item.tibia.i3031", "definition-r1")
-            .ok_or("gold ref")?;
+        let magic_active = index
+            .definition_ref("Item", "oteryn:item.tibia.i28526", "definition-r1")
+            .ok_or("active magic converter ref")?;
         let channel_pin = ChannelContentPin::from_activation(world, pin.activation_sequence(), pin.identity().server_artifact_digest(), pin.identity().client_artifact_digest(), pin.frame_binding().digest(), pin.qualified_room().map_revision_digest(), (2, 0, 7));
         let deps = Dependencies::with_content(channel_pin, crate::content::qualify_native_entry_room(world).map_err(debug)?, crate::spell::cast::v1_spell_book().map_err(debug)?)?;
         let mut owner = deps.owner(&h, &authority);
         let recovery_source = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
         owner.evidence = &recovery_source.evidence;
         owner.active_generation = Some(active);
-        let gold = "oteryn:item.tibia.i3031";
-        seed_converter_bag(&h, &[(162, "oteryn:item.tibia.i23722", 1, None), (164, gold, 100, None)]).await?;
+        seed_converter_bag(&h, &[(162, "oteryn:item.tibia.i28525", 1, None)]).await?;
         deps.initialize(&owner).await;
         deps.runtime.lock().await.initialize_first_entry_position(deps.actor).map_err(debug)?;
         let session = deps.admitted.game_session_id;
@@ -1145,16 +1144,16 @@ fn converter_unknown_scenario() -> TestResult {
         admitted.item_fence = Some(fence);
         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
             owner.offered_capabilities(),
-            &[4, 6, 11, 15, 18],
+            &[4, 6, 11, 12, 14, 15, 18, 171],
         )
         .ok_or("converter capabilities")?;
-        let (lost, actual) = super::rust_lottery_fixtures::exchange_targeted_lost_ack(
+        let (lost, actual) = super::rust_lottery_fixtures::exchange_magic_toggle_lost_ack(
             &owner,
             admitted,
             1,
             &payload,
-            Some(converter),
-            Some(gold_ref),
+            [converter, magic_active],
+            None,
         )
         .await?;
         let reference = crate::foundation::CommandRef::new(
@@ -1183,9 +1182,11 @@ fn converter_unknown_scenario() -> TestResult {
             oteryn_protocol_oteryn::world_object::decode_use_result(&replay).map_err(debug)?,
             UseDisposition::Committed
         );
-        assert_eq!(converter_row(&h, 162).await?.2, Some(499));
-        assert_eq!(quantity(&h, "3031").await?, 0);
-        assert_eq!(quantity(&h, "3035").await?, 1);
+        assert_eq!(
+            converter_row(&h, 162).await?,
+            ("oteryn:item.tibia.i28526".into(), 1, Some(500))
+        );
+        eprintln!("COIN_CONVERTER_UNKNOWN_OK disposition=DuplicateReplay definition=i28526 journal=once");
         drop(owner);
         drop(authority);
         drop(seal);

@@ -6,7 +6,7 @@ use crate::gameplay_transport::connection::{
     serve_admitted, ConnectionEnd, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS,
 };
 use oteryn_protocol_oteryn::world_object::{
-    encode_item_use_intent, MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget,
+    encode_item_use_intent, MapUseTarget, UseDisposition, UseIntent, UseTarget,
 };
 use tokio::io::AsyncWriteExt;
 
@@ -162,32 +162,18 @@ fn scenario() -> TestResult {
             SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 11, 15, 18])
                 .ok_or("craft capabilities")?;
         let last_sequence = admitted.continuity.server_sequence;
-        let mut placement = map.base().digest().to_vec();
-        placement.extend_from_slice(
-            &crate::map::view::placement_key(
-                crate::map::overlay::TilePos {
-                    x: 7,
-                    y: 0,
-                    floor: -7,
-                },
-                1,
-            )
-            .ok_or("oven placement")?
-            .to_be_bytes(),
-        );
         let mut intent = UseIntent {
             target: UseTarget::Item(std::num::NonZeroU64::MIN),
             use_with: None,
-            use_with_map_item: Some(MapUseTarget::Object(WorldObjectTarget {
-                placement,
-                expected_revision: 0,
-            })),
+            use_with_map_item: None,
             use_with_position: None,
         };
         let (mut server, mut client) = tokio::io::duplex(1 << 20);
         let dough_ref = reference(DOUGH).ok_or("dough ref")?;
+        let oven_ref = reference(OVEN).ok_or("oven ref")?;
         let client_task = async {
             let mut source = None;
+            let mut oven = None;
             loop {
                 let raw = super::item_look_fixtures::read_frame(&mut client).await?;
                 let envelope = crate::foundation::decode_wire_envelope(&raw)?;
@@ -198,6 +184,15 @@ fn scenario() -> TestResult {
                             let inventory = oteryn_protocol_oteryn::item_view::decode_character_inventory_with_equip_drop(domain.payload, false).map_err(debug)?;
                             source = inventory.entries.iter().find(|entry| entry.item_definition_ref == dough_ref).map(|entry| entry.handle).or(source);
                         }
+                        if domain.domain_id == oteryn_protocol_oteryn::world_map::STATE_DOMAIN_WORLD_MAP_VIEW {
+                            let snapshot = oteryn_protocol_oteryn::world_map::decode_world_map_snapshot(domain.payload).map_err(debug)?;
+                            oven = snapshot.tiles.iter().flat_map(|tile| &tile.items).find_map(|item| {
+                                (item.definition == oteryn_protocol_oteryn::world_map::MapDefinition::Item(oven_ref)).then_some(item.origin)
+                            }).and_then(|origin| match origin {
+                                oteryn_protocol_oteryn::world_map::MapOrigin::Handle(handle) => Some(handle),
+                                _ => None,
+                            }).or(oven);
+                        }
                     }
                 }
                 if envelope.message_type() == crate::foundation::MessageType::SnapshotCommit {
@@ -205,6 +200,7 @@ fn scenario() -> TestResult {
                 }
             }
             intent.target = UseTarget::Item(source.ok_or("carried dough handle")?);
+            intent.use_with_map_item = Some(MapUseTarget::Item(oven.ok_or("published oven handle")?));
             let payload = encode_item_use_intent(&intent).map_err(debug)?;
             let frame = oteryn_protocol_oteryn::encode_client_command(
                 1,
@@ -273,7 +269,7 @@ fn scenario() -> TestResult {
         .fetch_one(&harness.pool)
         .await?;
         assert_eq!((dough, bread, records), (0, 1, 1), "durable Craft effect occurs exactly once");
-        eprintln!("Y3_MINING_CRAFT_OWNER_OK status=DuplicateReplay recipe=i3604+i2535->i3600");
+        eprintln!("Y3_MINING_CRAFT_OWNER_OK mining=NothingToUse handoff=Craft status=DuplicateReplay recipe=i3604+i2535->i3600");
         drop(owner);
         drop(authority);
         drop(seal);

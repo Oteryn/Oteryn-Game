@@ -53,6 +53,15 @@ pub(super) fn scenario(carried: bool) -> TestResult {
         deps.initialize(&owner).await;
         let session = deps.admitted.game_session_id;
         let fence = current_fence(&owner, session).await?.item_fence();
+        let (current, _) =
+            crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
+                .current_session_at(session)
+                .await?;
+        deps.runtime
+            .lock()
+            .await
+            .bind_attacker_lease(deps.actor, session, current.current_character_lease())
+            .map_err(debug)?;
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
             .bind(id(41).as_slice()).execute(&h.pool).await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
@@ -112,6 +121,11 @@ pub(super) fn scenario(carried: bool) -> TestResult {
         let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
             return Err(format!("lost hotkey acknowledgement ended with {end:?}").into());
         };
+        let checkpointed: i64 = sqlx::query_scalar("SELECT remaining_ms FROM game_item_timed_states WHERE item_instance_id=encode($1,'hex')::uuid")
+            .bind(id(71).as_slice()).fetch_one(&h.pool).await?;
+        assert!(checkpointed <= before - 20_000, "the hotkey pre-write checkpoint advances the timed clock before receipt recovery");
+        assert!(checkpointed > before - 60_000, "the hotkey pre-write checkpoint advances only one bounded interval");
+        eprintln!("A1H_HOTKEY_PREWRITE_CHECKPOINT_OK carried={carried} remaining_ms={checkpointed}");
         let reference = crate::foundation::CommandRef::new(
             session,
             crate::foundation::CommandId::new(command_id).map_err(debug)?,
@@ -142,11 +156,7 @@ pub(super) fn scenario(carried: bool) -> TestResult {
         let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_equipment_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric")
             .bind(session.as_bytes().as_slice()).bind(command_id.to_string()).fetch_one(&h.pool).await?;
         assert_eq!(receipts, 1, "the hotkey equipment transaction commits once");
-        let after: i64 = sqlx::query_scalar("SELECT remaining_ms FROM game_item_timed_states WHERE item_instance_id=encode($1,'hex')::uuid")
-            .bind(id(71).as_slice()).fetch_one(&h.pool).await?;
-        assert!(after <= before - 20_000, "the pre-write checkpoint advances the timed clock");
-        assert!(after > before - 60_000, "the timed clock advances only one bounded interval");
-        eprintln!("A1H_POSTGRES_CASE_COMPLETED carried={carried}");
+        eprintln!("A1H_HOTKEY_DUPLICATE_REPLAY_OK carried={carried} receipts={receipts} equipped={equipped}");
         drop(owner);
         drop(authority);
         drop(seal);

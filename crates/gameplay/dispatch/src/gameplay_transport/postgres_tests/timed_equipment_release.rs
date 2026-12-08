@@ -144,6 +144,9 @@ fn exercise() -> TestResult {
                 item_view::decode_item_move_result(&payload).map_err(debug)?,
                 item_view::ItemMoveOutcome::Moved
             );
+            eprintln!(
+                "TIMED_EQUIPMENT_RECEIPT_RECOVERED command={command_id} worn={worn} outcome=Moved"
+            );
             assert!(checkpointed, "the concurrent timed checkpoint must settle");
             let runtime = owner.runtime.lock().await;
             let states = owner.states.spell_states.lock().await;
@@ -180,6 +183,9 @@ fn exercise() -> TestResult {
         let remaining = budget().await?.ok_or("forced grace checkpoint")?;
         assert!(remaining <= saved - i64::try_from(elapsed.as_millis())?);
         assert!(remaining > saved - 60_000);
+        eprintln!(
+            "TIMED_EQUIPMENT_GRACE_RELEASED remaining_ms={remaining} saved_ms={saved}"
+        );
         Ok(())
     })
 }
