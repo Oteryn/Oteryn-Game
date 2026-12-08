@@ -1,5 +1,6 @@
 //! Compatibility exports and the shell's chronological command vocabulary.
 use crate::input::StepDir;
+pub use crate::play::feature_0195_weapon_proficiency::input::ProficiencySubmission;
 pub use oteryn_client_runtime::combat::{CombatCommand, CombatReport, run_combat};
 use oteryn_client_runtime::world_interaction::{Selection, Target};
 
@@ -49,6 +50,7 @@ pub enum PlayCommand {
     LoyaltySkills(Vec<u8>),
     Wheel(oteryn_client_runtime::wheel_allocation::WheelCommand),
     Feature(oteryn_client_runtime::raw_feature::FeatureCommand),
+    ProficiencySubmission(ProficiencySubmission),
     SupportDelivery(
         oteryn_client_runtime::raw_feature::FeatureCommand,
         std::path::PathBuf,

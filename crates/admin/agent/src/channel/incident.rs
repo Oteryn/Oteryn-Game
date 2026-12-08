@@ -426,6 +426,10 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     ) -> Result<(), E> {
         // A queued ADM delivery contains only the signed request and its binding.
         // Never copy a private response into the generic outbox body.
+        let body = self
+            .result_schema_revision()?
+            .encode(body, &self.signing_key)
+            .map_err(|_| E::AdmInvalidParams)?;
         if !self.result_can_be_published(request, &body) {
             return Ok(());
         }

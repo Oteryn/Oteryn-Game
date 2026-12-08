@@ -9,7 +9,10 @@ impl Mailbox {
             cancel.cancel();
             self.channel_probe_refreshed = None;
         }
-        self.logout_requested = None;
+        if self.logout_pending() {
+            self.discard_cyclopedia_requests();
+        }
+        self.logout.reopen();
         #[cfg(bevy_shell)]
         self.training_logout_batch.clear();
         #[cfg(any(bevy_shell, test))]
@@ -18,12 +21,24 @@ impl Mailbox {
         }
         self.reset_wire_frame();
         self.chat.scope = self.chat.scope.wrapping_add(1);
-        // Every queued command belonged to the source namespace, including panel queries.
-        // Release their controls without inventing success or retrying a mutation.
+        self.cancel_queued_requests();
+    }
+
+    fn discard_cyclopedia_requests(&mut self) {
+        self.cyclopedia_active = None;
+        self.cyclopedia_requests.clear();
+        self.store_inbox_query_queued = false;
+    }
+
+    // Release controls for discarded commands without inventing success or retrying a mutation.
+    pub(super) fn cancel_queued_requests(&mut self) {
+        let logout = self.logout_pending();
         self.bar_actions.item_cooldown_read = None;
         self.bar_actions.deferred_item_read = None;
-        self.bar_actions.item_cooldowns.clear();
-        self.bar_actions.item_cooldown_rejected.clear();
+        if !logout {
+            self.bar_actions.item_cooldowns.clear();
+            self.bar_actions.item_cooldown_rejected.clear();
+        }
         self.battle.pending = false;
         self.battle.pending_command = None;
         self.reset_live_status();
@@ -36,6 +51,8 @@ impl Mailbox {
         self.chat.pending = false;
         self.quest_pending = false;
         self.quest_automatic_pending = false;
+        self.quest.pending_query = None;
+        self.quest.pending_missions = None;
         self.animus.pending = Default::default();
         self.arena.pending = Default::default();
         self.boss_capture = Default::default();
@@ -48,7 +65,12 @@ impl Mailbox {
         self.boss_encounter.pending_kind = 0;
         self.chat_public.pending = Default::default();
         self.reward_reset = None;
-        self.daily_reward.pending = Default::default();
+        self.daily_reward.pending = false;
+        if std::mem::take(&mut self.daily_reward.details_pending) {
+            self.daily_reward.details_attempted = false;
+        }
+        self.daily_reward.returner.pending = false;
+        self.daily_reward.returner_pending = None;
         #[cfg(bevy_shell)]
         {
             self.managed_move.active = None;
@@ -57,7 +79,11 @@ impl Mailbox {
         self.containers.pending = Default::default();
         self.depot.pending = Default::default();
         self.cyclopedia_character.pending = Default::default();
-        crate::play::feature_0199_cyclopedia_character::input::retire_scope(self);
+        if logout {
+            self.discard_cyclopedia_requests();
+        } else {
+            crate::play::feature_0199_cyclopedia_character::input::retire_scope(self);
+        }
         self.cyclopedia_character.inbox_items.cancel_request();
         self.cyclopedia_character.items.cancel_request();
         self.cyclopedia_character.gallery.cancel_request();
@@ -91,19 +117,26 @@ impl Mailbox {
         self.depot_search.pending = Default::default();
         self.hotkey_equip.pending = Default::default();
         self.bar_actions.equip_pending = false;
-        self.bar_actions.item_cooldown_read = None;
-        self.bar_actions.deferred_item_read = None;
-        self.bar_actions.item_cooldowns.clear();
-        self.bar_actions.item_cooldown_rejected.clear();
         self.potion_durations.pending = Default::default();
-        self.item_forge.scope_changed();
+        if logout {
+            self.item_forge.pending = false;
+            self.item_forge.submitted = None;
+            self.item_forge.preview.pending = None;
+        } else {
+            self.item_forge.scope_changed();
+        }
         self.store.abandon_browse();
         self.sanctions.pending = false;
         self.tutorial_vocation = oteryn_client_ui::tutorial_vocation::VocationPanel {
             selected: self.tutorial_vocation.selected,
             ..Default::default()
         };
-        self.weapon_proficiency.invalidate_observation();
+        if logout {
+            self.weapon_proficiency.pending = false;
+            self.weapon_proficiency.clear_confirmation = None;
+        } else {
+            self.weapon_proficiency.invalidate_observation();
+        }
         self.achievements.pending = Default::default();
         self.wheel.pending = Default::default();
         self.wheel.gems.invalidate();
@@ -117,7 +150,29 @@ impl Mailbox {
         self.skill_progress.pending = Default::default();
         self.party_effects.pending = Default::default();
         self.loyalty_skills.pending = Default::default();
-        self.stash.pending = Default::default();
+        if let Some((reverse, last_page)) = self.stash_previous_order.take()
+            && logout
+        {
+            self.stash.reverse = reverse;
+            self.stash.last_server_page = last_page;
+            self.stash.preferences_edit = crate::play::feature_0017_attack::view::next_edit();
+        }
+        self.stash.pending = false;
+        self.stash.container_stow = Default::default();
+        self.stash_stow_source = None;
+        #[cfg(any(test, bevy_shell))]
+        if self
+            .stash_price
+            .as_ref()
+            .is_some_and(|(_, price)| price.is_none())
+        {
+            self.stash_price = None;
+        }
+        self.mount_pending = None;
+        self.channel_switch.pending = false;
+        self.channel_switch.switching = None;
+        self.target_walk.pending = false;
+        self.target_walk.response = None;
         self.guild.pending = Default::default();
         self.task_board.pending = Default::default();
         self.task_board.fights = Default::default();

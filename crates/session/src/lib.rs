@@ -229,6 +229,8 @@ pub use oteryn_protocol_oteryn::forge_world_open;
 pub use oteryn_protocol_oteryn::imbuement;
 /// The capability-21 logout result a client reads, re-exported so it needs no protocol import.
 pub use oteryn_protocol_oteryn::logout::LogoutResult;
+mod logout_gate;
+pub use logout_gate::LogoutGate;
 pub use oteryn_protocol_oteryn::loyalty_skills;
 pub use oteryn_protocol_oteryn::mechanics_status;
 pub use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTradeSide};
@@ -408,6 +410,7 @@ pub struct Session<S> {
     world_object_overlay: Vec<WorldObjectOverlayEntry>,
     join_snapshot: JoinSnapshot,
     unusable: bool,
+    logout_gate: LogoutGate,
     last_refusal_detail: Option<item_movement::RefusalDetail>,
     first_command_id: u64,
     duplicates: Vec<DuplicateOutcome>,

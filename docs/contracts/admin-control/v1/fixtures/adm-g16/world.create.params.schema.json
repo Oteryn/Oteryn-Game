@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "WorldCreateParams",
+  "type": "object",
+  "properties": {
+    "bundle_digest": {
+      "$ref": "#/$defs/WorldLifecycleDigest"
+    },
+    "preview_digest": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/WorldLifecycleDigest"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "registry_snapshot_digest": {
+      "$ref": "#/$defs/WorldLifecycleDigest"
+    },
+    "ruleset_revision": {
+      "$ref": "#/$defs/WorldRulesetRevision"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "registry_snapshot_digest",
+    "bundle_digest",
+    "ruleset_revision"
+  ],
+  "$defs": {
+    "WorldLifecycleDigest": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048](?![\\s\\S])"
+    },
+    "WorldRulesetRevision": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:\\-]{1,128}(?![\\s\\S])"
+    }
+  }
+}

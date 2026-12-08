@@ -452,10 +452,14 @@ fn session_options(
 #[cfg(any(bevy_shell, test))]
 impl crate::NativeLoginConfig {
     /// Called by the explicit picker-cancel worker before it dismisses admission.
-    pub(crate) fn record_picker_opt_out(&self) -> Result<(), String> {
+    pub(crate) fn record_picker_opt_out(
+        &self,
+        on_fence_recorded: impl FnOnce(),
+    ) -> Result<(), String> {
         self.device_sessions
             .block_remembered()
             .map_err(|error| error.to_string())?;
+        on_fence_recorded();
         if let Some(path) = &self.preference_path {
             crate::play::MiscellaneousPreferences::disable_remember_device_at(
                 &path.with_extension("session-options.json"),

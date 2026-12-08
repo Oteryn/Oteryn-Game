@@ -87,7 +87,10 @@ impl Outbox {
             }
             let applied = apply_market_response(&mut m, &response);
             let refused_accept = m.market.open && m.market.accept_refresh_due();
-            if (changed && applied || refused_accept) && !m.market_shortcut.is_busy() {
+            if (changed && applied || refused_accept)
+                && !m.logout_pending()
+                && !m.market_shortcut.is_busy()
+            {
                 trade_refresh(&mut m.market)
             } else {
                 None

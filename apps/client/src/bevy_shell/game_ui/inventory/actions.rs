@@ -420,7 +420,7 @@ fn drop_slot(
         });
     if let Some(item) = source.drag(owner)
         && destination.is_some()
-        && play.link.item_drag_begin(item)
+        && play.link.item_drag_refresh(item)
     {
         play.link.drop_stack(
             destination,

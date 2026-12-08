@@ -70,7 +70,11 @@ pub(crate) struct Database {
 }
 
 impl Database {
-    async fn create(admin_url: String, name: &str) -> TestResult<Self> {
+    pub(crate) async fn create(
+        admin_url: String,
+        name: &str,
+        migrator: &sqlx::migrate::Migrator,
+    ) -> TestResult<Self> {
         if !admin_url.starts_with("postgresql://oteryn_test_admin:")
             || !admin_url.rsplit_once('@').is_some_and(|(_, host)| {
                 host.strip_prefix("127.0.0.1:")
@@ -106,9 +110,7 @@ impl Database {
             if version != oteryn_gameplay_durability::CANONICAL_POSTGRES_SERVER_VERSION_NUM {
                 return Err("canonical target is PostgreSQL 18.6".into());
             }
-            oteryn_gameplay_durability::GAME_MIGRATOR
-                .run(&mut connection)
-                .await?;
+            migrator.run(&mut connection).await?;
             connection.close().await?;
             Ok(())
         }
@@ -127,7 +129,7 @@ impl Database {
         }
     }
 
-    async fn cleanup(self) -> TestResult {
+    pub(crate) async fn cleanup(self) -> TestResult {
         let mut admin = sqlx::PgConnection::connect(&self.admin_url).await?;
         admin
             .execute(sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -318,7 +320,8 @@ impl Harness {
         seed_session: bool,
         birth_vocation: Option<&'static str>,
     ) -> TestResult<Self> {
-        let database = Database::create(admin, tag).await?;
+        let database =
+            Database::create(admin, tag, &oteryn_gameplay_durability::GAME_MIGRATOR).await?;
         let cleanup = database.clone();
         let tag = tag.to_owned();
         let setup = tokio::task::LocalSet::new()

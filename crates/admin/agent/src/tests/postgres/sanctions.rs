@@ -38,10 +38,10 @@ pub(super) async fn setup(pool: &sqlx::PgPool) -> Result<Agent<crate::tests::cha
             min_risk_class: op.minimum(), allowed_permissions: [op.permission().into()].into(), worlds: [WORLD.into()].into(),
         });
     }
-    Ok(Agent {
-        config, policy, transport: base.transport, read_pool: None,
-        store: PostgresStore { pool: writer }, clock: base.clock, signing_key: base.signing_key,
-    })
+    Ok(Agent::new(
+        config, policy, base.transport, None,
+        PostgresStore { pool: writer }, base.clock, base.signing_key,
+    ))
 }
 
 pub(super) fn command(op: Operation, target: Value, mut params: Value) -> Result<Request, WireError> {
@@ -390,7 +390,10 @@ fn postgres_node_delivery_journal_survives_agent_replacement() -> Result<(), Wir
                      VALUES($1::uuid,$2::uuid,$3,$4)")
             .bind(&node.admin_operation_id).bind(&node.request_id)
             .bind(binding).bind(receipt).execute(pool).await?;
-        let mut restarted = Agent { store: PostgresStore { pool: agent.store.pool.clone() }, ..agent };
+        let mut restarted = Agent::new(
+            agent.config, agent.policy, agent.transport, agent.read_pool,
+            agent.store, agent.clock, agent.signing_key,
+        );
         restarted.reconcile().await.map_err(code)?;
         let pending: i64 = sqlx::query_scalar("SELECT count(*) FROM admin_result_delivery WHERE request_id=$1::uuid AND retry_at <> 'infinity'")
             .bind(&node.request_id).fetch_one(pool).await?;
@@ -943,10 +946,8 @@ async fn rollback_sanction_preview_restart(pool: &sqlx::PgPool) -> Result<(), Wi
             assert!(body.is_none());
             assert_eq!(projection, *first);
 
-            let restarted = Agent {
-                transport: crate::tests::channel::agent()?.transport,
-                ..agent.clone()
-            };
+            let mut restarted = agent.clone();
+            restarted.transport = crate::tests::channel::agent()?.transport;
             drop(agent);
             agent = restarted;
             agent.clock.0 += 1;

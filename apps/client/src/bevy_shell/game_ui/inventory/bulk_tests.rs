@@ -922,3 +922,6 @@ mod expiry;
 mod nested;
 
 mod inscription_attribution;
+
+#[path = "bulk_tests/browse_feedback.rs"]
+mod browse_feedback;

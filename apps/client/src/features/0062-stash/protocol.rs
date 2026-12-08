@@ -43,6 +43,10 @@ impl Outbox {
     }
     pub(in crate::play) fn stash_result(&self, response: &StashResponse) {
         let mut mailbox = lock(&self.0);
+        if mailbox.logout_pending() {
+            return;
+        }
+        mailbox.stash_previous_order = None;
         #[cfg(any(test, bevy_shell))]
         mailbox.invalidate_stash_prices();
         oteryn_client_ui::stash::apply_result(&mut mailbox.stash, response);
@@ -57,6 +61,7 @@ impl Outbox {
 
 impl Mailbox {
     pub(in crate::play) fn stash_end(&mut self) {
+        self.stash_previous_order = None;
         self.stash_stow_source = None;
         #[cfg(any(test, bevy_shell))]
         self.invalidate_stash_prices();

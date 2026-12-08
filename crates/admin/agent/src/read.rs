@@ -6,6 +6,7 @@ pub(crate) mod backup;
 pub(crate) mod bazaar_custody;
 pub(crate) mod character_deletion_status;
 pub(crate) mod database;
+pub(crate) mod item_correction;
 pub(crate) mod ops;
 mod players;
 pub(crate) mod sql_read;
@@ -256,6 +257,16 @@ pub(crate) async fn execute(
         Operation::PlayerCharacterGet => R::PlayerCharacterGet(
             players::character(conn.ok_or(E::AdmTargetUnavailable)?, target).await?,
         ),
+        Operation::PlayerInventoryGet if request.operation_version == 2 => R::PlayerInventoryV2(
+            item_correction::read(
+                conn.ok_or(E::AdmTargetUnavailable)?,
+                config,
+                policy,
+                target,
+                parse(params)?,
+            )
+            .await?,
+        ),
         Operation::PlayerInventoryGet => R::PlayerInventoryGet(
             players::inventory(conn.ok_or(E::AdmTargetUnavailable)?, target, parse(params)?)
                 .await?,
@@ -269,15 +280,21 @@ pub(crate) async fn execute(
             )
             .await?,
         ),
-        Operation::AdminLedgerQuery => R::AdminLedgerQuery(
-            database::ledger(
+        Operation::AdminLedgerQuery => {
+            let mut page = database::ledger(
                 conn.ok_or(E::AdmTargetUnavailable)?,
                 target,
                 &worlds,
                 parse(params)?,
             )
-            .await?,
-        ),
+            .await?;
+            if request.operation_version == 1 {
+                for entry in &mut page.entries {
+                    entry.error_code = entry.error_code.map(E::legacy_result_code);
+                }
+            }
+            R::AdminLedgerQuery(page)
+        }
         _ => return Err(E::AdmUnknownOperation),
     };
     if let Some(tx) = tx {

@@ -69,6 +69,7 @@ impl Outbox {
             .await
     }
     async fn npc_shop_stale<T: Stepper>(
+        &self,
         session: &mut T,
         (npc, revision): (oteryn_session::EntityRef, u64),
         events: &mut Vec<SessionEvent>,
@@ -87,6 +88,9 @@ impl Outbox {
         let until = tokio::time::Instant::now() + Duration::from_secs(3);
         let mut after_acknowledgement = false;
         loop {
+            if self.logout_pending() {
+                return Ok(None);
+            }
             let observed = session.drain();
             let refreshed = observed.iter().rev().find_map(|event| {
                 let SessionEvent::NpcTradeWindow(delta) = event else {
@@ -121,14 +125,19 @@ impl Outbox {
     ) -> Result<(), oteryn_session::SessionError> {
         let mut events = Vec::new();
         let current = request_id.is_none_or(|id| lock(&self.0).npc_shop.request_id == Some(id));
-        let refresh = if let Some(quote) = stale_quote.filter(|_| current) {
-            Self::npc_shop_stale(session, quote, &mut events).await
+        let refresh = if let Some(quote) = stale_quote.filter(|_| current && !self.logout_pending()) {
+            self.npc_shop_stale(session, quote, &mut events).await
         } else {
             Ok(None)
         };
         // Preserve the balance read after each trade or Sell All reply.
         let balances =
-            if current && refresh.is_ok() && query_balances && session.feature_selected(272) {
+            if current
+                && refresh.is_ok()
+                && query_balances
+                && !self.logout_pending()
+                && session.feature_selected(272)
+            {
                 session.npc_resources().await.map(Some)
             } else {
                 Ok(None)

@@ -84,6 +84,7 @@ impl MailboxState {
         self.pending = None;
         self.replay = None;
         self.joined_refusal = None;
+        self.combat_pending = [false; 3];
     }
 
     pub(super) fn clear_vocation_refusal(&mut self) {

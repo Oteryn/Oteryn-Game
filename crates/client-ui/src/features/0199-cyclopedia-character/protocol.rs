@@ -27,6 +27,10 @@ pub enum Intent {
     GalleryPrevious,
     GallerySource(Option<cyclopedia_character::gallery::owned::Source>),
     Achievements,
+    AchievementPage {
+        completion: cyclopedia_character::achievements::Completion,
+        page: u8,
+    },
     Badges,
     SetBadgeVisibility {
         badge: u8,
@@ -101,6 +105,9 @@ pub fn request(p: &mut CyclopediaCharacterPanel, intent: Intent) -> Option<Featu
     ) {
         return super::gallery::request(p, intent);
     }
+    if let Intent::AchievementPage { completion, page } = intent {
+        return super::achievement_filter::request(p, completion, page);
+    }
     if matches!(
         intent,
         Intent::Achievements | Intent::SelectTab(cyclopedia_character::CharacterTab::Achievements)
@@ -159,7 +166,8 @@ pub fn request(p: &mut CyclopediaCharacterPanel, intent: Intent) -> Option<Featu
         | Intent::GalleryNext
         | Intent::GalleryPrevious
         | Intent::GallerySource(_)
-        | Intent::Achievements => return None,
+        | Intent::Achievements
+        | Intent::AchievementPage { .. } => return None,
         Intent::Badges => (
             387,
             cyclopedia_character::badge_visibility::Request::Query(p.target).encode(),

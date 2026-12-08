@@ -197,15 +197,16 @@ impl Mailbox {
             || self.death.awaiting_acknowledgement()
             || self.death_reset_commands
             || self.scope_pending
+            || self.logout_pending()
     }
 
-    fn cancel_death_gameplay_requests(&mut self) {
+    pub(in crate::play) fn cancel_world_gameplay_requests(&mut self) {
         self.battle.pending = false;
         self.battle.pending_command = None;
         self.reset_live_status();
         self.item_movement.pending = false;
         self.containers.bulk = Default::default();
-        self.browse_field.pending = false;
+        crate::play::feature_0230_browse_field::protocol::cancel_pending(&mut self.browse_field);
         self.world_context.pending = false;
         self.world_context.clear_targeting();
         self.world_context.rune_targeting = false;
@@ -235,7 +236,7 @@ impl Mailbox {
                 self.death.report_failure = None;
                 self.death.report_unavailable = false;
                 self.death_reset_commands = true;
-                self.cancel_death_gameplay_requests();
+                self.cancel_world_gameplay_requests();
                 self.daily_reward.pending = false;
                 self.target_walk.pending = false;
                 self.target_walk.response = None;
@@ -544,7 +545,7 @@ pub(in crate::play) fn receive_command(
         if matches!(command, PlayCommand::MovementSpeech(_)) {
             mailbox.chat_public.pending = false;
         }
-        mailbox.cancel_death_gameplay_requests();
+        mailbox.cancel_world_gameplay_requests();
     }
 }
 

@@ -234,15 +234,15 @@ async fn pg_combat_query(pool: &sqlx::PgPool) -> Result<(), WireError> {
     assert!(!raw_read);
 
     let base = crate::tests::channel::agent()?;
-    let mut agent = crate::channel::Agent {
-        store: PostgresStore { pool: pool.clone() },
-        read_pool: Some(read_pool),
-        config: base.config,
-        policy: base.policy,
-        transport: base.transport,
-        signing_key: base.signing_key,
-        clock: base.clock,
-    };
+    let mut agent = crate::channel::Agent::new(
+        base.config,
+        base.policy,
+        base.transport,
+        Some(read_pool),
+        PostgresStore { pool: pool.clone() },
+        base.clock,
+        base.signing_key,
+    );
     configure(&mut agent.config, &mut agent.policy);
     agent.config.analytics_combat_kills_enabled = true;
     let boundary = |seconds| {
@@ -460,15 +460,15 @@ async fn pg_house_query(pool: &sqlx::PgPool) -> Result<(), WireError> {
     .fetch_one(pool)
     .await?;
     let base = crate::tests::channel::agent()?;
-    let mut agent = crate::channel::Agent {
-        store: PostgresStore { pool: pool.clone() },
-        read_pool: Some(read_pool),
-        config: base.config,
-        policy: base.policy,
-        transport: base.transport,
-        signing_key: base.signing_key,
-        clock: base.clock,
-    };
+    let mut agent = crate::channel::Agent::new(
+        base.config,
+        base.policy,
+        base.transport,
+        Some(read_pool),
+        PostgresStore { pool: pool.clone() },
+        base.clock,
+        base.signing_key,
+    );
     configure(&mut agent.config, &mut agent.policy);
     agent.config.analytics_house_occupancy_enabled = true;
     agent.config.analytics_worlds.insert(
