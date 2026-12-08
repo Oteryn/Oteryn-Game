@@ -184,6 +184,8 @@ fn refresh_result(
             | SessionError::ScopeChanged
             | SessionError::LogoutInterrupted { .. }),
         ) => Err(error),
+        // A malformed reply is a protocol failure, not a lost read: it ends the session.
+        Err(error @ (SessionError::Protocol(_) | SessionError::SessionUnusable)) => Err(error),
         // A failed read cannot undo a received mutation. The session still owns
         // transport failure handling and rejects further traffic if poisoned.
         Err(_) if preserve_receipt => Ok(None),
