@@ -181,12 +181,12 @@ pub(super) async fn drain_retired_holder(
 pub(super) fn replacement_capabilities(
     assignment: &RuntimeScopeAssignment,
 ) -> TestResult<std::sync::Arc<BoundRequiredCapabilities>> {
-    Ok(BoundRequiredCapabilities::for_channel_boot(
+    BoundRequiredCapabilities::for_channel_boot(
         &[],
         assignment.scope,
         assignment.ownership_generation,
         "policy-1",
         offered_for_scope(false, None),
     )
-    .map_err(debug)?)
+    .map_err(debug)
 }
