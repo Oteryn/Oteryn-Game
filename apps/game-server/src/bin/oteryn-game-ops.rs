@@ -6,6 +6,8 @@
 //! incarnation, and writes the complete request for every database or fence
 //! mutation durably under its validated state directory before submitting it.
 
+mod offline;
+
 use oteryn_game_server::character_recovery_fence::CharacterRecoveryStore;
 use oteryn_game_server::content::{
     qualify_native_entry_room, qualify_native_entry_room_from_gameplay_manifest,
@@ -1787,6 +1789,9 @@ async fn dispatch(
     arguments: Arguments,
     connect: impl AsyncFn(&DatabaseConfig) -> Result<DurabilityRoot, Failure>,
 ) -> Outcome {
+    if arguments.words.first().map(String::as_str) == Some("offline") {
+        return offline::dispatch(&config, invoking, arguments, connect).await;
+    }
     if arguments.words.first().map(String::as_str) == Some("projection") {
         return projection(&config, arguments, connect).await;
     }
@@ -1809,7 +1814,7 @@ async fn dispatch(
         Some("assignment") => assignment(&operator, arguments).await,
         Some("content") => content(&operator, arguments).await,
         _ => Err(Failure::Usage(
-            "oteryn-game-ops --config <path> authorization|registration|s2|character|assignment|content|projection|public-projection ...",
+            "oteryn-game-ops --config <path> assignment|authorization|character|content|offline|projection|public-projection|registration|s2 ...",
         )),
     }
 }
@@ -1856,8 +1861,8 @@ fn main() -> ExitCode {
     let command = raw
         .iter()
         .find_map(|word| match word.as_str() {
-            "authorization" | "registration" | "s2" | "character" | "assignment" | "content"
-            | "projection" | "public-projection" => Some(word.as_str()),
+            "assignment" | "authorization" | "character" | "content" | "offline" | "projection"
+            | "public-projection" | "registration" | "s2" => Some(word.as_str()),
             _ => None,
         })
         .unwrap_or("unknown");

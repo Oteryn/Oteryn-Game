@@ -415,7 +415,8 @@ mod text_input;
 
 #[test]
 fn chat_input_sends_typing() -> Result<(), Box<dyn std::error::Error>> {
-    use super::{ChatState, Field, HostOwner};
+    use super::{Field, HostOwner, install};
+    use bevy::asset::AssetPlugin;
     use bevy::{
         input_focus::{FocusCause, InputFocus},
         prelude::*,
@@ -433,30 +434,29 @@ fn chat_input_sends_typing() -> Result<(), Box<dyn std::error::Error>> {
         view: crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,
         link,
     });
-    let generation = host.generation();
     let mut app = App::new();
-    app.insert_non_send(host)
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .init_asset::<Image>()
+        .init_asset::<Font>()
         .init_resource::<InputFocus>()
-        .insert_resource(ChatState {
-            generation: Some(generation),
-            ..default()
-        })
-        .insert_resource(crate::bevy_shell::ui::Skins {
-            buttons: oteryn_client_ui_bevy::ButtonImages {
-                up: default(),
-                down: default(),
-            },
-            checked: default(),
-            unchecked: default(),
-            frame: default(),
-            inset: default(),
-            font: default(),
-        })
-        .add_systems(Update, super::project);
+        .insert_non_send(host)
+        .add_systems(
+            Startup,
+            (crate::bevy_shell::ui::setup, super::super::setup).chain(),
+        )
+        .add_message::<bevy::input::keyboard::KeyboardInput>();
+    install(&mut app);
+    app.update();
+    app.world_mut()
+        .query_filtered::<&mut Node, With<super::super::GameRoot>>()
+        .single_mut(app.world_mut())?
+        .display = Display::Flex;
     let editor = app
         .world_mut()
-        .spawn((Field::Message, EditableText::new("")))
-        .id();
+        .query::<(Entity, &Field)>()
+        .iter(app.world())
+        .find_map(|(entity, field)| (*field == Field::Message).then_some(entity))
+        .ok_or("chat message field")?;
     app.world_mut()
         .resource_mut::<InputFocus>()
         .set(editor, FocusCause::Navigated);
@@ -474,8 +474,30 @@ fn chat_input_sends_typing() -> Result<(), Box<dyn std::error::Error>> {
             .set_text(text);
         app.update();
         if let Some(typing) = expected {
+            let PlayCommand::PlayerTyping(command) = commands
+                .try_recv()
+                .map_err(|error| format!("typing {typing} command missing: {error}"))?
+            else {
+                return Err("expected the composer typing command".into());
+            };
+            assert_eq!(command.typing, typing);
+            crate::play::feature_0233_player_typing::protocol::bevy_typing_result(
+                &outbox,
+                command,
+                oteryn_session::CommandStatus::Accepted,
+            );
+            app.update();
+            let expected = if typing {
+                "Typing started"
+            } else {
+                "Typing stopped"
+            };
             assert!(
-                matches!(commands.try_recv()?, PlayCommand::PlayerTyping(command) if command.typing == typing)
+                app.world_mut()
+                    .query::<&Text>()
+                    .iter(app.world())
+                    .any(|text| text.0 == expected),
+                "missing {expected}"
             );
         }
         assert!(commands.try_recv().is_err());
@@ -863,3 +885,45 @@ fn private_channel_reentry_deduplicates_membership_and_replayed_message()
 
 #[path = "tests/export.rs"]
 mod export;
+
+#[test]
+fn native_refusal_empty_chat_reply_reaches_the_composer()
+-> std::result::Result<(), crate::bevy_shell::game_ui::refusal_tests::Error> {
+    use super::super::refusal_tests::{Error, play, run, wait_for};
+    use oteryn_session::{CommandStatus, test_support::wire::chat};
+    run(|| {
+        oteryn_client_runtime::ClientRuntime::new()?.block_on(async {
+            let (link, commands, outbox) = play_channel();
+            let rooms = chat::encode_chat_rooms(ChatRoomSet::default());
+            let request = chat::encode_chat_intent(&ChatIntent::Say {
+                mode: ChatSpeechMode::Whisper,
+                text: "hello".into(),
+            })
+            .map_err(|error| format!("{error:?}"))?;
+            let peer = play(
+                commands,
+                outbox,
+                &[7],
+                None,
+                &[(12, 1, &rooms)],
+                vec![(13, request, CommandStatus::Rejected, vec![])],
+            )
+            .await?;
+            wait_for(|| link.chat_panel().selected).await?;
+            assert!(submit(&link, 7, 7, Mode::Whisper, "hello"));
+            let _transport = peer.await??;
+            wait_for(|| {
+                !link.chat_panel().pending
+                    || matches!(link.poll(), Some(crate::play::PlayEvent::Ended(_)))
+            })
+            .await?;
+            let panel = link.chat_panel();
+            assert!(panel.selected);
+            assert_eq!(
+                panel.feedback.as_deref(),
+                Some("The server rejected the chat command")
+            );
+            Ok::<(), Error>(())
+        })?
+    })
+}

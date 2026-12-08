@@ -5,6 +5,7 @@ mod character_disconnect;
 mod character_rescue;
 #[cfg(test)]
 mod character_rescue_tests;
+mod effect;
 mod envelope;
 #[cfg(test)]
 mod gpo2_tests;
@@ -25,6 +26,7 @@ pub use character_disconnect::{
 };
 pub use character_rescue::*;
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
+pub use effect::*;
 pub use envelope::*;
 pub use host_lifecycle::*;
 pub use json::parse_json;

@@ -230,6 +230,10 @@ fn ankh_opens_ownership_and_penalty_details() -> TestResult {
         assert_eq!(node.display, Display::Flex);
         assert!(text.0.contains("The Spiritual Shielding: missing"));
         assert!(text.0.contains("red or black skulls"));
+        assert!(
+            text.0
+                .contains("Skill and magic progress are preserved on death.")
+        );
         assert!(text.0.contains("Exact next-death losses"));
         app.update();
         app.world_mut().trigger(Activate { entity: button });
@@ -409,15 +413,20 @@ fn tutorial_vocation_server_capture_buttons_submit_and_close_in_bevy() -> TestRe
 
 #[test]
 fn blessings_store_button_browses_blessing_offers() -> TestResult {
-    check_blessings_store_button(false)
+    check_blessings_store_button(false, false)
 }
 
 #[test]
 fn blessings_store_button_loads_category_tree_on_first_entry() -> TestResult {
-    check_blessings_store_button(true)
+    check_blessings_store_button(true, false)
 }
 
-fn check_blessings_store_button(fresh: bool) -> TestResult {
+#[test]
+fn blessings_store_catalogue_refusal_explains_loading_failure() -> TestResult {
+    check_blessings_store_button(false, true)
+}
+
+fn check_blessings_store_button(fresh: bool, refused: bool) -> TestResult {
     use oteryn_client_runtime::{
         cui3::store::{self as wire, StoreCataloguePage, StoreOffer, browse},
         server_mechanic::{CommandStatus, ServerMechanicResponse},
@@ -545,6 +554,23 @@ fn check_blessings_store_button(fresh: bool) -> TestResult {
             wire::decode_catalogue_request(&request.payload).map_err(|e| format!("{e:?}"))?;
         assert_eq!(query.category, CATEGORY);
         assert!(query.page_cursor.is_empty());
+        if refused {
+            outbox.bevy_store_reply(&ServerMechanicResponse {
+                command_id: 2,
+                server_sequence: 2,
+                status: CommandStatus::Rejected,
+                payload: Vec::new(),
+            });
+            let console = link.chat_panel().console;
+            assert!(
+                console
+                    .notices
+                    .text(console.filters, console.display)
+                    .contains("Could not load the Store catalogue. Try refreshing it.")
+            );
+            assert!(!link.store_panel().pending);
+            return Ok(());
+        }
         reply(wire::encode_catalogue_page(&catalogue).map_err(|e| format!("{e:?}"))?);
     }
     let store = link.store_panel();

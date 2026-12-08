@@ -13,6 +13,9 @@ pub struct Panel {
     pub selected: bool,
     /// Capability 489 is selected: requests and projections carry the display flags.
     pub flagged: bool,
+    pub full: bool,
+    /// Outfit sex, addon bits, illumination and optional secondary mount key.
+    pub appearance: [String; 4],
     /// The platform, outfit and mount switches of the draft display.
     pub flags: oteryn_client_runtime::cui3::house_podium::DisplayFlags,
     pub open: bool,

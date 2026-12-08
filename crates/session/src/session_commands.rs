@@ -143,8 +143,7 @@ impl<S: SessionStream> Session<S> {
             item_movement::selection(self.selected_capabilities()),
         )
         .map_err(SessionError::ItemView)?;
-        // Command 9 accepts every typed outcome, including an equipment refusal.
-        check_status_pairing(result.command_id, result.status, false)?;
+        item_movement::check_move_status(result.command_id, result.status, outcome)?;
         Ok(ItemMoveOutcomeResult {
             command_id: result.command_id,
             status: result.status,
@@ -358,7 +357,14 @@ impl<S: SessionStream> Session<S> {
         let result = self
             .send_and_read_result(COMMAND_TYPE_CHAT_INTENT, payload)
             .await?;
-        let decoded = chat::decode_chat_intent_result(&result.payload)?;
+        let decoded = if result.status == CommandStatus::Rejected && result.payload.is_empty() {
+            chat::ChatIntentResult {
+                disposition: ChatDisposition::Rejected,
+                wait_seconds: 0,
+            }
+        } else {
+            chat::decode_chat_intent_result(&result.payload)?
+        };
         guild_chat::check_result_for_intent(
             decoded.disposition,
             &self.selected_capabilities,

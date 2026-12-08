@@ -122,7 +122,7 @@ fn e2e_s08_white_skull_after_unjustified_attack_replay() -> Result<(), String> {
 
     // A refused status and an undecodable payload leave the shown icons unchanged.
     for (status, payload, message) in [
-        (CommandStatus::Rejected, capture.payload.clone(), "The server refused the request"),
+        (CommandStatus::Rejected, capture.payload.clone(), "The server refused the party icon request."),
         (CommandStatus::Accepted, vec![0xff, 0x00], "Invalid party icons reply"),
     ] {
         let (mut bad, query) = pending(&panel)?;

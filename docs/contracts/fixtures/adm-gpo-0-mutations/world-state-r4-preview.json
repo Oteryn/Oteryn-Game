@@ -1,0 +1,24 @@
+{
+  "preview": {
+    "contract": "oteryn.admin-effect-preview.v1",
+    "operation": "world.state.set",
+    "operation_version": 1,
+    "intent_digest": "AzgKGqRcHr6yvM8zDjVLBHfbtCKebg_dJzuLkD6mslM",
+    "target": {
+      "world_id": "019a5620-0000-7000-8000-000000000011",
+      "node_id": "019a5620-0000-7000-8000-000000000012",
+      "character_id": null,
+      "account_ref": null
+    },
+    "impact": {
+      "kind": "world_state",
+      "world_id": "019a5620-0000-7000-8000-000000000011",
+      "previous_revision": null,
+      "previous_state": "open",
+      "state": "maintenance",
+      "sessions": []
+    }
+  },
+  "preview_digest": "eakHBV6OGABVkOrBJaWEx76cOxZ9vasxSWzvLJVj3eM",
+  "signature": "_mSpdilGw61tof2M-eIAm23IgmO2KIL-9czUBOLk3YMDLze7mUYjnrhCpctKu0SYovIqyxrRlzEdLZJUT502Bw"
+}

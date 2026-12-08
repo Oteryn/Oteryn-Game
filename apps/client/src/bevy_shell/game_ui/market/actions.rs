@@ -199,10 +199,7 @@ pub(super) fn perform(owner: &HostOwner, state: &mut State, action: Action, sear
             else {
                 return false;
             };
-            if !play.link.market_query(MarketQuery::Book {
-                definition: ware.definition,
-                page: 0,
-            }) {
+            if !play.link.market_open_catalogue_book(ware.definition) {
                 return false;
             }
             state.selected = Some(ware.clone());

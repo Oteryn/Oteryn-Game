@@ -539,15 +539,17 @@ fn cyclopedia_map_renders_the_confirmed_discovery_speed_bonus()
     let atlas = feature(&mut rx)?;
     assert_unconfirmed(&mut app);
     reply(&outbox, &atlas, vec![]);
+    app.update();
 
     for (status, payload) in [
+        (oteryn_client_runtime::CommandStatus::Rejected, Vec::new()),
         (
             oteryn_client_runtime::CommandStatus::Rejected,
             147u16.to_le_bytes().to_vec(),
         ),
         (oteryn_client_runtime::CommandStatus::Accepted, vec![0]),
     ] {
-        link(&app)?.cyclopedia_map_request(Intent::Query);
+        press(&mut app, Kind::Explore(Intent::Query))?;
         reply(&outbox, &feature(&mut rx)?, progress.clone());
         let speed = feature(&mut rx)?;
         outbox.bevy_cyclopedia_map_reply(
@@ -560,6 +562,7 @@ fn cyclopedia_map_renders_the_confirmed_discovery_speed_bonus()
             },
         );
         assert_unconfirmed(&mut app);
+        assert!(has_text(&mut app, "Current discovery speed unavailable"));
     }
     Ok(())
 }

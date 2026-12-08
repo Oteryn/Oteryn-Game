@@ -507,7 +507,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     actor,
                     UseCommand { game_session_id: admitted.game_session_id, command_id: command.command_id, item_fence: admitted.item_fence },
                     intent.clone(), source, target,
-                ).await { return Ok(Dispatch::Use(outcome)); }
+                ).await.map_err(|()| issued_unknown)? { return Ok(Dispatch::Use(outcome)); }
                 if let (Some(source), Some(target)) = (source, target)
                     && let Some(outcome) = authority.use_proficiency_catalyst(actor, UseCommand { game_session_id: admitted.game_session_id, command_id: command.command_id, item_fence: admitted.item_fence }, source, target).await.map_err(|()| issued_unknown)?
                 { return Ok(Dispatch::Use(outcome)); }
@@ -542,6 +542,13 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     .await
                 {
                     return Ok(Dispatch::Use(outcome));
+                }
+                // A targeted imbuement owns the retained USE wire before COMMIT. If its
+                // acknowledgement is lost, no later map-use owner may terminalize it.
+                if ledger.is_some_and(|ledger| {
+                    ledger.targeted_item_use_pending(admitted.game_session_id)
+                }) || authority.item_use_pending(actor, admitted.game_session_id).await {
+                    return Err(issued_unknown);
                 }
                 if let (
                     Some(source),
@@ -587,6 +594,13 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     item_fence: admitted.item_fence,
                 }, intent.clone(), item_view.as_ref()).await {
                     return Ok(Dispatch::Use(outcome));
+                }
+                // House destroy binds before its durable write, so a missing result with a
+                // retained owner is an ambiguous COMMIT rather than a tool fall-through.
+                if ledger.is_some_and(|ledger| {
+                    ledger.targeted_item_use_pending(admitted.game_session_id)
+                }) || authority.item_use_pending(actor, admitted.game_session_id).await {
+                    return Err(issued_unknown);
                 }
                 match transport::mining::dispatch_map_use(authority, actor, UseCommand {
                     game_session_id: admitted.game_session_id,

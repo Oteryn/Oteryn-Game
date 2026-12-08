@@ -4,7 +4,7 @@ use super::{
     Outbox, feature_0043_vip::protocol::send_vip, public_class, session_stepper::publish,
     step_direction,
 };
-use crate::combat_input::PlayCommand;
+use crate::{combat_input::PlayCommand, support_delivery::DeliveryResult};
 use oteryn_session::LogoutResult;
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -16,6 +16,28 @@ pub use super::stepper::Stepper;
 mod feature_result;
 mod scope_transition;
 use scope_transition::{publish_scope_transition, query_initial_returner, reset_modal};
+
+#[cfg(bevy_shell)]
+impl super::PlayLink {
+    /// Delivers optional login information to this session whenever the probe completes.
+    pub(crate) fn receive_world_info(
+        &self,
+        mut updates: tokio::sync::watch::Receiver<Option<String>>,
+    ) -> impl std::future::Future<Output = ()> + use<> {
+        let mailbox = std::sync::Arc::downgrade(&self.mailbox);
+        async move {
+            let text = updates
+                .wait_for(Option::is_some)
+                .await
+                .ok()
+                .and_then(|value| value.clone());
+            if let (Some(mailbox), Some(text)) = (mailbox.upgrade(), text) {
+                use super::feature_local_text_messages::view::NoticeKind;
+                super::mailbox::lock(&mailbox).window_notice(NoticeKind::WorldInfo, text);
+            }
+        }
+    }
+}
 
 /// Initializes the live map, sends commands and services session liveness.
 pub async fn run_session<T: Stepper>(
@@ -184,6 +206,10 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
         if let Some(command) = outbox.highscores_continuation_command() {
             match session.server_mechanic(&command).await {
                 Ok(result) => outbox.highscores_result(&result),
+                Err(error) if outbox.highscores_refusal(&error) => {
+                    publish(&mut session, &outbox, &mut held);
+                    continue;
+                }
                 Err(error) => {
                     if publish_scope_transition(
                         &error,
@@ -215,14 +241,18 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             },
             Ok(PlayCommand::SupportDelivery(command, path)) => {
                 if !session.feature_selected(command.capability) {
+                    outbox.support_delivery_notice(&path, &command, DeliveryResult::Unavailable);
                     continue;
                 }
                 match session.feature(&command).await {
                     Ok(result) => {
-                        crate::support_delivery::acknowledge(&path, &command, &result);
+                        outbox.support_delivery_notice(&path, &command, DeliveryResult::Reply(result));
                         continue;
                     }
-                    Err(error) => error,
+                    Err(error) => {
+                        outbox.support_delivery_notice(&path, &command, DeliveryResult::Interrupted);
+                        error
+                    }
                 }
             },
             Ok(PlayCommand::Feature(command)) => {
@@ -242,11 +272,25 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 } else { Ok(true) };
                 #[cfg(not(bevy_shell))]
                 let preflight = Ok(true);
-                let (command, result) = match preflight {
+                let (command, mut result) = match preflight {
                     Ok(true) => super::session_stepper::exchange_feature(&mut session, &outbox, &mut held, command).await,
                     Ok(false) => { publish(&mut session, &outbox, &mut held); continue; }
                     Err(error) => (command, Err(error)),
                 };
+                if command.capability == oteryn_session::CAPABILITY_SUBAREA_V1
+                    && let Ok(reply) = &result
+                {
+                    match super::subarea::describe(&mut session, reply).await {
+                        Ok(text) => {
+                            outbox.performance_command_result(started.elapsed());
+                            if !publish(&mut session, &outbox, &mut held) {
+                                outbox.subarea_result(text);
+                            }
+                            continue;
+                        }
+                        Err(error) => result = Err(error),
+                    }
+                }
                 match result {
                 Ok(result) => {
                     outbox.performance_command_result(started.elapsed());
@@ -348,7 +392,10 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                     continue;
                 }
                 Err(error) if matches!(request.capability, 9 | 507)
-                    && outbox.highscores_snapshot_expired(&error) => continue,
+                    && outbox.highscores_refusal(&error) => {
+                        publish(&mut session, &outbox, &mut held);
+                        continue;
+                    },
                 Err(error) => error,
             },
             Ok(PlayCommand::Animus(payload)) => match session.animus(&payload).await {
@@ -432,7 +479,13 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 match session.step(step_direction(direction)).await {
                     Ok(outcome) => {
                         outbox.performance_command_result(started.elapsed());
-                        outbox.action_feedback(session.refusal_detail().map(|detail| detail.reference_message()));
+                        let detail = session.refusal_detail().map(|detail| detail.reference_message());
+                        outbox.action_feedback(detail.or_else(|| match outcome.disposition {
+                            oteryn_session::StepDisposition::Moved => None,
+                            oteryn_session::StepDisposition::Blocked => Some(tr!("The way is blocked.")),
+                            oteryn_session::StepDisposition::Rejected => Some(tr!("Movement refused.")),
+                            oteryn_session::StepDisposition::TooEarly => Some(tr!("Wait before moving again.")),
+                        }));
                         outbox.stepped(outcome);
                         publish(&mut session, &outbox, &mut held);
                         continue;

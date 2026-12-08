@@ -192,7 +192,10 @@ async fn modal_and_marks_wait_for_presentation_then_keep_fetched_marks() -> Resu
         }
     })
     .await?;
-    assert_eq!(lock(&link.mailbox).pushed.personal_map_marks, Some(marks()));
+    assert_eq!(
+        lock(&link.mailbox).pushed.personal_map_marks,
+        Some(Ok(marks()))
+    );
     assert_eq!(
         *queries.lock().unwrap_or_else(PoisonError::into_inner),
         vec![450, 451]

@@ -35,11 +35,35 @@ impl Outbox {
             panel.world_type = None;
         }
     }
-    pub(in crate::play) fn highscores_snapshot_expired(
-        &self,
-        error: &oteryn_session::SessionError,
-    ) -> bool {
-        loyalty_v2::snapshot_expired(&mut lock(&self.0).highscores, error)
+    pub(in crate::play) fn highscores_refusal(&self, error: &oteryn_session::SessionError) -> bool {
+        use oteryn_session::{FoundationProtocolError as Code, SessionError};
+
+        let SessionError::CommandRefused { code } = *error else {
+            return false;
+        };
+        let mut mailbox = lock(&self.0);
+        let panel = &mut mailbox.highscores;
+        if loyalty_v2::snapshot_expired(panel, code) {
+            return true;
+        }
+        let feedback = match code {
+            code if code == Code::NotSupported.code() => {
+                if panel.category == oteryn_client_ui::highscores_loyalty::LOYALTY_CATEGORY {
+                    tr!("The server does not offer Loyalty highscores.")
+                } else {
+                    tr!("The server does not offer this highscores category.")
+                }
+            }
+            code if code == Code::SnapshotExpired.code() => {
+                tr!("The highscores snapshot expired. Refresh to start again.")
+            }
+            code if code == Code::PayloadLimitExceeded.code() => {
+                tr!("The highscores reply is too large. Narrow your filters and retry.")
+            }
+            _ => tr!("The server refused the highscores query."),
+        };
+        oteryn_client_ui::highscores::refuse_query(panel, feedback);
+        true
     }
     pub(in crate::play) fn highscores_result(
         &self,

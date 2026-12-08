@@ -168,6 +168,40 @@ pub(in crate::durability) async fn read_quick_loot_receipt(
     ))
 }
 
+impl DurabilityRoot {
+    /// Read the immutable Quick Loot result using the original command binding.
+    pub async fn read_quick_loot_command_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        payload: Vec<u8>,
+        command_type: u32,
+    ) -> Result<Option<std::result::Result<Vec<u8>, LoopMoveRefusal>>, DurabilityError> {
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    let receipt = read_quick_loot_receipt(
+                        &mut tx,
+                        command,
+                        fence,
+                        &payload,
+                        command_type,
+                    )
+                    .await?;
+                    super::super::command_replay::finish_receipt_read(tx, deadline).await?;
+                    Ok(receipt)
+                })
+            })
+            .await
+    }
+}
+
 fn quick_loot_binding(input: &QuickLootInput<'_>) -> Result<(u32, Vec<u8>), DurabilityError> {
     let legacy = wire::COMMAND_TYPE_QUICK_LOOT;
     match input {

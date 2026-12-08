@@ -42,7 +42,7 @@ pub struct PlayView {
     creature_drag: feature_0082_creature_push::state::CreatureDrag,
     world_context_feedback: Option<String>,
     death: feature_local_death_respawn::protocol::DeathState,
-    target_walk_feedback: Option<&'static str>,
+    movement: feature_0064_target_move::view::Feedback,
     served_channel: Option<oteryn_client_runtime::channel_list::ServedChannel>,
     world_weather: Option<oteryn_session::world_weather::WorldWeather>,
     world_clock: Option<oteryn_session::world_clock::WorldClock>,
@@ -63,7 +63,7 @@ pub struct PlayView {
     combat_target: Option<oteryn_session::EntityRef>,
     /// When the own character last took a hit from an attacker while attacking (N006).
     hit_flash: Option<std::time::Instant>,
-    spell_words: std::collections::BTreeMap<u32, String>,
+    spell_words: BTreeMap<u32, String>,
     pub(crate) tutorial_overlay: tutorial_overlay::Overlay,
     own: TileCoord,
     /// The direction of the latest step sent; the player is drawn facing it.
@@ -123,6 +123,7 @@ mod session_initialize;
 mod session_loop;
 mod session_stepper;
 mod stepper;
+mod subarea;
 mod tick;
 pub use feature_0233_touch_controls::promoted::is_touch_promoted;
 pub use feature_0233_touch_controls::state::Phase as TouchPhase;

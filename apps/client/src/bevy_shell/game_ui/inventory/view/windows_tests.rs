@@ -619,6 +619,13 @@ fn rate_limited_background_seek_retries_without_staling_the_unchanged_bag() -> R
         )
         .await?;
         wait_for_page_result(&mut app).await?;
+        let feedback = "Container page request refused. Retrying…";
+        assert!(
+            app.world_mut()
+                .query::<&Text>()
+                .iter(app.world())
+                .any(|text| text.0 == feedback)
+        );
         let stayed_fresh = !play_link(&app)?.container_panel().page_needs_refresh(4);
         let retry = tokio::time::timeout(Duration::from_secs(2), poll_frame(&mut app, &mut peer))
             .await
@@ -631,6 +638,12 @@ fn rate_limited_background_seek_retries_without_staling_the_unchanged_bag() -> R
         assert_eq!(retry.payload, &[4, 12, 0, 12]);
         send_page(&mut peer, 13, 15, 3, 12, 12, &views).await?;
         wait_for_page_result(&mut app).await?;
+        assert!(
+            app.world_mut()
+                .query::<&Text>()
+                .iter(app.world())
+                .all(|text| text.0 != feedback)
+        );
         assert!(
             stayed_fresh,
             "bag A was unchanged in the item-move projection"

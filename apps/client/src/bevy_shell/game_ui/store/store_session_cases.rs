@@ -33,6 +33,52 @@ fn store_history_page() -> ResultTest {
 }
 
 #[test]
+fn store_coin_history_announces_success_and_refusal() -> ResultTest {
+    let (mut app, mut rx, outbox) = fixture(250)?;
+    click(&mut app, Kind::Ledger(false))?;
+    let sent = command(&mut rx)?;
+    assert_eq!((sent.capability, sent.command_type), (154, 184));
+    assert_eq!(
+        sent.payload,
+        wire::encode_coin_history_request(&wire::StoreHistoryRequest {
+            page_cursor: String::new(),
+        })
+        .map_err(|e| format!("{e:?}"))?
+    );
+    reply(
+        &outbox,
+        wire::encode_coin_history_page(&wire::CoinHistoryPage {
+            entries: Vec::new(),
+            next_page_cursor: String::new(),
+        })
+        .map_err(|e| format!("{e:?}"))?,
+        CommandStatus::Accepted,
+    );
+    app.update();
+    let console = app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .chat_panel()
+        .console;
+    assert!(
+        console
+            .notices
+            .text(console.filters, console.display)
+            .contains("Coin history updated.")
+    );
+    click(&mut app, Kind::Ledger(false))?;
+    assert_eq!(command(&mut rx)?, sent);
+    reply(&outbox, Vec::new(), CommandStatus::Rejected);
+    app.update();
+    assert!(text(&mut app).contains("Could not load coin history. Try refreshing it."));
+    Ok(())
+}
+
+#[test]
 fn reordered_store_receipt_balance_history_and_reconnect_do_not_duplicate_value_actions()
 -> ResultTest {
     // audit row L13-233

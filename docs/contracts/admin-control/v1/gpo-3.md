@@ -53,7 +53,24 @@ An exact execution replay resolves to the same pending decision or retained term
 | `ADM_BUSY`, `ADM_TARGET_UNAVAILABLE`, `ADM_INTERNAL` | Yes, reconcile before another decision | A transient pre-issuance lock, route or Game failure |
 | `ADM_UNKNOWN_OPERATION`, `ADM_SIGNER_UNTRUSTED`, `ADM_BAD_SIGNATURE`, `ADM_REPLAY`, `ADM_RISK_CLASS_MISMATCH`, `ADM_PRECONDITION_FAILED`, `ADM_LIMIT_EXCEEDED` | No | Shared ADM operation, authentication, replay, policy or framing checks |
 
-The operation is off by default. Environment operators opt in through an ADM agent policy entry for the named World and a Game control grant in `game_admin_disconnect_grants` for the actor, World and Channel. The agent needs the existing authenticated ADM node socket route. Game locks the current grant and revalidates node registration, scoped custody, target, lease, step-up and request window at issuance. A separately owned House or Activity scope requires its own accepted owner route.
+Omit `character.session.disconnect` from the agent policy for the pinned Platform receiver.
+Keep its v1 advertisement disabled until the Platform catalogue supports
+that operation and version. With a matching World policy and node route, the
+agent sends this advertisement and the pin rejects the entire `/hello` with
+`400 ADM_UNKNOWN_OPERATION`. The agent exits startup before polling.
+[Platform catalogue phase-2 names](https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/catalog.rs#L220-L240)
+· [Other hello names](https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/catalog.rs#L384-L394)
+· [Hello validation](https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/http.rs#L340-L368)
+· [HTTP error](https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/http.rs#L142-L144)
+
+The operation is off by default. Once the Platform catalogue supports its v1
+advertisement, environment operators opt in through an ADM agent policy
+entry for the named World and a Game control grant in
+`game_admin_disconnect_grants` for the actor, World and Channel.
+The agent needs the existing authenticated ADM node socket route. Game locks
+the current grant and revalidates node registration, scoped custody, target,
+lease, step-up and request window at issuance. A separately owned House or
+Activity scope requires its own accepted owner route.
 
 ## §5 Fixtures
 

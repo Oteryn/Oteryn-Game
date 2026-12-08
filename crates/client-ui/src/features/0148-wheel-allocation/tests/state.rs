@@ -95,7 +95,7 @@ fn response(
         status,
         payload,
         wheel: Some(wire(wheel::encode_wheel_reply(wheel))?),
-        atelier: Some(wire(atelier::encode_reply(atelier))?),
+        atelier: Some(Ok(wire(atelier::encode_reply(atelier))?)),
         gift_activation: None,
         resources: None,
     })
@@ -298,11 +298,18 @@ fn unavailable_live_views_preserve_confirmed_state_and_explain_eligibility() -> 
         );
         assert!(!panel.ready());
         assert!(!panel.synchronized);
-        assert!(
-            panel
-                .feedback
-                .is_some_and(|message| message.contains("level, promotion and Premium"))
-        );
+        let (feedback, expected) = if refused_wheel {
+            (
+                panel.feedback,
+                "Wheel or Atelier is unavailable for this character; check level, promotion and Premium",
+            )
+        } else {
+            (
+                panel.atelier_feedback,
+                "Atelier is unavailable for this character. Check level, promotion and Premium.",
+            )
+        };
+        assert_eq!(feedback, Some(expected));
         assert!(request(&mut panel, Intent::Reveal, occurrence(1)).is_none());
         assert!(request(&mut panel, Intent::Refresh, [0; 16]).is_some());
     }

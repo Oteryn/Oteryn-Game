@@ -342,3 +342,102 @@ fn gap_0590_player_trade_artwork_preserves_legacy_bytes() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn player_trade_empty_wire_rejection_preserves_confirmed_offer() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            let run = || -> TestResult {
+                oteryn_client_runtime::ClientRuntime::new()?.block_on(async {
+                    tokio::time::timeout(DEADLINE, async {
+                        let initial = panel().state.ok_or("missing offer")?;
+                        let payload = player_trade::encode_state(&initial)
+                            .map_err(|error| format!("{error:?}"))?;
+                        let (client, mut peer) = tokio::io::duplex(64 * 1024);
+                        let caps = &[4, 6, player_trade::CAPABILITY_PLAYER_TRADE_V1];
+                        let (joined, served) = tokio::join!(
+                            Session::admit(
+                                client,
+                                Admission {
+                                    appearance_items: None,
+                                    schema_revision: 1,
+                                    character_id: wire::CharacterId::decode(&self::id(4))?,
+                                    admission_material: b"trade-refusal",
+                                    client_build_id: "trade-refusal-test",
+                                    supported_capabilities: caps,
+                                    deadline: DEADLINE,
+                                }
+                            ),
+                            serve_join(&mut peer, caps, &payload),
+                        );
+                        served?;
+                        let mut session = joined?;
+                        let (mut app, mut commands, outbox) = app()?;
+                        outbox.bevy_trade_initialize(session.player_trade_state());
+                        app.update();
+                        for id in 1..=2 {
+                            let entity = control(&mut app, Kind::Accept)?;
+                            app.world_mut().trigger(Activate { entity });
+                            let PlayCommand::PlayerTrade(command) = commands.try_recv()? else {
+                                return Err("missing native trade Accept".into());
+                            };
+                            let reply = async {
+                                let frame = read_frame(&mut peer).await?;
+                                let sent = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+                                assert_eq!(
+                                    (sent.command_id, sent.command_type),
+                                    (id, player_trade::COMMAND_TYPE_PLAYER_TRADE_INTENT)
+                                );
+                                assert_eq!(
+                                    player_trade::decode_intent(sent.payload)
+                                        .map_err(|error| format!("{error:?}"))?,
+                                    player_trade::Intent::Accept {
+                                        trade_id: initial.trade_id.ok_or("missing trade ID")?
+                                    },
+                                );
+                                write_frame(
+                                    &mut peer,
+                                    &wire::encode_command_result(
+                                        1,
+                                        id,
+                                        id,
+                                        CommandStatus::Rejected,
+                                        &[],
+                                    )?,
+                                )
+                                .await?;
+                                Ok::<(), Box<dyn std::error::Error>>(())
+                            };
+                            let send = async {
+                                Ok::<_, Box<dyn std::error::Error>>(
+                                    oteryn_client_runtime::player_trade::send(
+                                        &mut session,
+                                        &command,
+                                    )
+                                    .await?,
+                                )
+                            };
+                            let (response, ()) = tokio::try_join!(send, reply)?;
+                            outbox.bevy_trade_response(&response);
+                            app.update();
+                            assert_projection(&app, &initial);
+                            assert!(app.world_mut().query::<&Text>().iter(app.world()).any(
+                                |text| {
+                                    text.0
+                                        .lines()
+                                        .any(|line| line == "The server refused the trade action.")
+                                }
+                            ));
+                        }
+                        Ok::<(), Box<dyn std::error::Error>>(())
+                    })
+                    .await?
+                })?
+            };
+            run().map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "trade refusal test thread panicked")??;
+    Ok(())
+}

@@ -34,6 +34,7 @@ pub fn request(
         Ok(command) => {
             panel.pending = Some(command.clone());
             panel.feedback = None;
+            panel.atelier_feedback = None;
             Some(command)
         }
         Err(message) => {
@@ -258,6 +259,7 @@ pub fn gift_status_query(panel: &mut WheelPanel) -> Option<WheelCommand> {
     panel.gift_status = None;
     panel.gift_status_refresh_at = None;
     panel.gift_activation = None;
+    panel.gift_activation_feedback = None;
     Some(command)
 }
 
@@ -307,7 +309,22 @@ fn apply_presentation(panel: &mut WheelPanel, pending: &WheelCommand, response: 
         } else {
             panel.feedback = Some("Gift of Life status is unavailable");
         }
-        panel.gift_activation = response.gift_activation;
+        panel.gift_activation = response
+            .gift_activation
+            .as_ref()
+            .and_then(|result| wheel::GiftActivationReply::decode(result.as_ref().ok()?));
+        panel.gift_activation_feedback = match &response.gift_activation {
+            Some(Err(CommandStatus::Rejected)) => {
+                Some("Gift of Life activation record unavailable.")
+            }
+            Some(Err(_)) => {
+                Some("Gift of Life activation lookup expired. Refresh status to retry.")
+            }
+            Some(Ok(_)) if panel.gift_activation.is_none() => {
+                Some("The server returned an invalid Gift of Life activation record.")
+            }
+            _ => None,
+        };
     }
 }
 
@@ -372,7 +389,8 @@ pub fn apply_result(panel: &mut WheelPanel, response: &WheelResponse) -> bool {
             "The outcome is not confirmed; Retry sends the same request without a second payment"
         )),
     };
-    let atelier = response.atelier.as_deref().and_then(|bytes| {
+    let atelier = response.atelier.as_ref().and_then(|result| {
+        let bytes = result.as_ref().ok()?;
         if panel.atelier_v2 {
             let projection = gem_atelier::decode_reply(bytes, panel.reshape_choice_selected)?;
             Some((projection.atelier, Some(projection.board), projection.offer))
@@ -380,6 +398,15 @@ pub fn apply_result(panel: &mut WheelPanel, response: &WheelResponse) -> bool {
             Some((atelier::decode_reply(bytes).ok()?, None, None))
         }
     });
+    panel.atelier_feedback = match (&response.atelier, &atelier) {
+        (Some(Err(CommandStatus::Rejected)), _) => Some("The server refused the Atelier refresh"),
+        (Some(Err(_)), _) => Some("The Atelier refresh outcome is unavailable. Refresh again."),
+        (Some(Ok(_)), None) => Some("The server returned an invalid Atelier view"),
+        (_, Some((reply, _, _))) if reply.refused => {
+            Some("Atelier is unavailable for this character. Check level, promotion and Premium.")
+        }
+        _ => None,
+    };
     // A fresh server reply carries only its unresolved offer. A transport-level
     // duplicate can carry cached bytes, so only its live query may supply a choice.
     let paid_choice = atelier
@@ -421,7 +448,7 @@ pub fn apply_result(panel: &mut WheelPanel, response: &WheelResponse) -> bool {
         .and_then(|bytes| wheel::decode_wheel_reply(bytes).ok())
         .zip(atelier)
     else {
-        if !rejected {
+        if !rejected && panel.atelier_feedback.is_none() {
             panel.feedback = Some(tr!(
                 "The current view is unavailable; refresh before editing"
             ));
@@ -429,7 +456,7 @@ pub fn apply_result(panel: &mut WheelPanel, response: &WheelResponse) -> bool {
         return false;
     };
     if wheel.refused || atelier.refused {
-        if !rejected {
+        if wheel.refused && !rejected {
             panel.feedback = Some(tr!(
                 "Wheel or Atelier is unavailable for this character; check level, promotion and Premium"
             ));

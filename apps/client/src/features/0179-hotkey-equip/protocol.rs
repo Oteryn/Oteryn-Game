@@ -43,6 +43,13 @@ impl Outbox {
         self.hotkey_equip_tiered(tiered);
     }
 
+    pub(crate) fn bevy_hotkey_equip_result(
+        &self,
+        response: &oteryn_client_runtime::server_mechanic::ServerMechanicResponse,
+    ) {
+        self.hotkey_equip_result(response);
+    }
+
     /// The equippable carried definitions the server reports, for the Bevy action editor.
     pub(crate) fn bevy_hotkey_equip_items(&self, items: Vec<u32>) {
         self.hotkey_equip_items(items);

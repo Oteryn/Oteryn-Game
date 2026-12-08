@@ -429,13 +429,6 @@ async fn live<A: FreshAdmissionAuthority>(
     ) else {
         return Err(ServeEnd::Disconnected);
     };
-    // NPC-ECON-1: only a connection that continues an earlier one of this GameSession can carry
-    // an accepted original Bank command. A fresh admission (generation 1 at CommandId 1, FND-02)
-    // is the session's first connection, so its first command never touches the Bank journal;
-    // a same-session resume (FND-04B §16: a strictly newer generation) or any other carried
-    // continuity reconciles it before replacement input.
-    let reconcile_original_bank = admitted.continuity.connection_generation != ADMITTED_GENERATION
-        || admitted.continuity.next_command_id != 1;
     let frames = FrameReader::default();
     let liveness = Liveness::new(policy);
     let mut cadence = tokio::time::interval_at(
@@ -606,7 +599,6 @@ async fn live<A: FreshAdmissionAuthority>(
         world_clock_pacer,
         weather_sent,
         commands,
-        reconcile_original_bank,
         frames,
         liveness,
         cadence,

@@ -102,6 +102,10 @@ pub fn discovery_speed_tooltip(panel: &Panel) -> String {
             "{explanation}\r\n{} +{bonus}",
             tr!("Current discovery speed bonus:")
         ),
+        None if panel.speed_unavailable => format!(
+            "{explanation}\r\n{}",
+            tr!("Current discovery speed unavailable")
+        ),
         None => explanation.to_owned(),
     }
 }
