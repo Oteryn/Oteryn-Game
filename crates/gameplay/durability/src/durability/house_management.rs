@@ -3,9 +3,7 @@ mod acl;
 mod acl_read;
 pub use acl_read::HouseAclView;
 mod query;
-use super::character_authority::{
-    ReconciledCharacterAuthority, assert_recovery_fence, recovery_fence_is_current,
-};
+use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_progression::{assert_item_only_fence, numeric_u64};
 use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
@@ -78,9 +76,7 @@ impl DurabilityRoot {
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    if !recovery_fence_is_current(&mut tx, &recovery, true).await? {
-                        return Ok(Err(HouseManagementError::AuthorityChanged));
-                    }
+                    assert_recovery_fence(&mut tx, &recovery).await?;
                     lock_admission_relations(&mut tx).await?;
                     // A historical receipt is observable only under this admitted current session.
                     // Replacing a transport can never let the old generation perform a fresh write.

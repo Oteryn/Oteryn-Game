@@ -123,6 +123,25 @@ fn named_house_scenario() -> TestResult {
         let mut destination =
             destination.ok_or_else(|| format!("named House destination: {bytes:?}"))?;
         let first = destination.continuity.next_command_id;
+        let query = encode_house_move_out_request(&HouseMoveOutRequest {
+            house: HOUSE.into(),
+            action: 0,
+            due_at_unix_ms: 0,
+        })
+        .map_err(debug)?;
+        let named = owner
+            .house_move_out_command(
+                destination,
+                first,
+                COMMAND_TYPE_HOUSE_MOVE_OUT_QUERY,
+                &query,
+            )
+            .await;
+        let crate::gameplay_transport::house_move_out::HouseMoveOutReply::Payload(payload) = named
+        else {
+            return Err(format!("named House owner query: {named:?}").into());
+        };
+        assert_eq!(decode_house_move_out_reply(&payload).map_err(debug)?.state, 0);
         assert_eq!(
             command(&owner, &mut destination, first, 0, 0).await?.state,
             0

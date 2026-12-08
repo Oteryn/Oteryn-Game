@@ -1,5 +1,5 @@
 //! Private native HOUSE-1b bridge. Receipts are data, never current authority.
-use super::character_authority::{ReconciledCharacterAuthority, recovery_fence_is_current};
+use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
 };
@@ -90,9 +90,7 @@ impl DurabilityRoot {
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    if !recovery_fence_is_current(&mut tx, &recovery, true).await? {
-                        return Ok(Err(HouseDispositionError::AuthorityChanged));
-                    }
+                    assert_recovery_fence(&mut tx, &recovery).await?;
                     lock_admission_relations(&mut tx).await?;
                     let result = execute(&mut tx, &node, fence, &house, request).await;
                     match result {

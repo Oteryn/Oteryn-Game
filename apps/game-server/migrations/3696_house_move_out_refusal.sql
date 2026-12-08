@@ -53,12 +53,9 @@ BEGIN
  IF mode NOT IN('command','query','candidates','advance','audit_snapshot','audit_insert','release') OR p IS NULL OR jsonb_typeof(p)<>'object'
   OR octet_length(p::text)>(CASE WHEN mode='audit_insert' THEN 300000 ELSE 2048 END)
   OR NOT p ?& ARRAY['world','channel','generation']
-  OR EXISTS(SELECT 1 FROM jsonb_object_keys(p) k WHERE k NOT IN('world','channel','generation','house','session','character','command','connection','lease','action','due','operation','event','now','envelope','instance')) THEN
+  OR EXISTS(SELECT 1 FROM jsonb_object_keys(p) k WHERE k NOT IN('world','channel','generation','house','session','character','command','connection','lease','action','due','operation','event','now','envelope','instance'))
+  OR game_node_prove_current_incarnation(n,nr,secret) IS DISTINCT FROM TRUE THEN
   RAISE EXCEPTION 'house disposition ingress refused' USING ERRCODE='23514'; END IF;
- IF game_node_prove_current_incarnation(n,nr,secret) IS DISTINCT FROM TRUE THEN
-  IF detailed THEN RETURN jsonb_build_object('refusal','authority_changed'); END IF;
-  RAISE EXCEPTION 'house disposition ingress refused' USING ERRCODE='23514';
- END IF;
  w:=(p->>'world')::uuid;ch:=(p->>'channel')::uuid;
  named_house:=p->>'instance' IS NOT NULL;
  IF mode='command' THEN
