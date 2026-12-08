@@ -31,6 +31,8 @@ const CRYSTAL: &str = "oteryn:item.tibia.i3043";
 /// Strike tier 1 consumes 20 protective charms (Canary `imbuements.xml`).
 const CHARM: &str = "oteryn:item.tibia.i11444";
 
+const SABRE_TOOTH: &str = "oteryn:item.tibia.i10311";
+
 const GOLD_INGOT: &str = "oteryn:item.tibia.i9058";
 
 const ETCHER: &str = "oteryn:item.tibia.i51443";
@@ -271,7 +273,13 @@ fn scenario_with_lost_ack_action(
         } else if catalogue {
             super::item_look_fixtures::seed_main_backpack(
                 &harness,
-                &[("oteryn:item.tibia.i51442", 1), (CHARM, 25), (CRYSTAL, 3)],
+                &[
+                    (SWORD, 1),
+                    ("oteryn:item.tibia.i51442", 1),
+                    (CHARM, 25),
+                    (SABRE_TOOTH, 25),
+                    (CRYSTAL, 6),
+                ],
             )
             .await?;
         } else if details {
@@ -291,7 +299,7 @@ fn scenario_with_lost_ack_action(
         } else {
             super::item_look_fixtures::seed_main_backpack(&harness, &[(SWORD, 1), (coin, 100)]).await?;
         }
-        if !catalogue {
+        if !catalogue || lost_ack.is_some() {
             seed_imbuement(&harness).await?;
         }
         let mut admitted = deps.admitted;
@@ -512,11 +520,12 @@ async fn imbuement_lost_ack(
         ImbuementAction::Apply { .. } => {
             if inscribe {
                 assert_eq!(snapshot(harness).await?.0, [(0, 1, 1_000)]);
+                assert_eq!(coin_value(harness).await?, 0);
             } else {
                 assert_eq!(snapshot(harness).await?.0, [(0, 1, 1_000), (1, 1, 72_000_000)]);
+                assert_eq!(coin_value(harness).await?, 22_500);
             }
             assert_eq!(charms(harness).await?, 5);
-            assert_eq!(coin_value(harness).await?, 22_500);
         }
         ImbuementAction::Clear { .. } => {
             assert_eq!(snapshot(harness).await?.0, []);

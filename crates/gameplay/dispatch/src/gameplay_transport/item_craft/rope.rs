@@ -18,6 +18,13 @@ tokio::task_local! {
 
 #[cfg(test)]
 tokio::task_local! {
+    /// Makes the instance-target probe exhaust its private retry window once. The
+    /// command-level holder FIFO must then re-run the real route.
+    pub(in crate::gameplay_transport) static ROPE_INSTANCE_PROBE_BUSY: std::cell::Cell<bool>;
+}
+
+#[cfg(test)]
+tokio::task_local! {
     /// Drops the reply after a rope pull's durable item relocation commits.
     pub(in crate::gameplay_transport) static ROPE_PULL_LOST_ACK: ();
 }
@@ -57,6 +64,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .retries_unavailable(AdmissionRefusal::Unavailable)
                         .await
                     {
+                        #[cfg(test)]
+                        let _ = ROPE_INSTANCE_PROBE_BUSY.try_with(|busy| busy.set(false));
                         return Err(RopeUseError::HolderBusy(busy));
                     }
                 }
@@ -85,6 +94,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         target: Option<ItemKey>,
         pulled: &mut Option<(ExactActorRef, crate::foundation::GameSessionId)>,
     ) -> Result<Option<UseOutcome>, RopeUseError> {
+        #[cfg(test)]
+        if matches!(
+            ROPE_INSTANCE_PROBE_BUSY.try_with(std::cell::Cell::get),
+            Ok(true)
+        ) {
+            return Err(RopeUseError::HolderBusy(
+                crate::gameplay_transport::HolderBusy::for_test(),
+            ));
+        }
         let Some(fence) = command.item_fence else {
             return Ok(None);
         };

@@ -255,14 +255,14 @@ fn n3_timed_item_wire_uses_minimal_capability_and_fresh_repair_handle_postgres()
     Ok(())
 }
 fn scenario() -> TestResult {
-    scenario_with_lost_ack(false)
+    scenario_with_lost_ack(false, false)
 }
 
 pub(super) fn timed_item_lost_ack_scenario() -> TestResult {
-    scenario_with_lost_ack(true)
+    scenario_with_lost_ack(true, false)
 }
 
-fn scenario_with_lost_ack(lost_ack: bool) -> TestResult {
+fn scenario_with_lost_ack(lost_ack: bool, equipped_checkpoint: bool) -> TestResult {
     run(async |admin| {
         let h = Harness::create_with_admission_seed(admin, "timed_item_wire", true, false).await?;
         prepare_current_session(&h).await?;
@@ -353,9 +353,16 @@ fn scenario_with_lost_ack(lost_ack: bool) -> TestResult {
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&mut *tx).await?;
         sqlx::query("INSERT INTO game_item_container_slots(character_id,item_instance_id,world_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid)")
             .bind(id(41).as_slice()).bind(id(70).as_slice()).bind(id(42).as_slice()).bind(id(72).as_slice()).execute(&mut *tx).await?;
-        for (seed, ordinal) in [(80, 1_i64), (90, 2), (100, 3), (110, 4)] {
+        for (seed, ordinal) in [(80, 1_i64), (90, 2), (110, 4)] {
             sqlx::query("INSERT INTO game_item_container_entries(character_id,parent_item_instance_id,item_instance_id,world_id,placement_ordinal,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5::text::numeric,encode($6,'hex')::uuid)")
                 .bind(id(41).as_slice()).bind(id(70).as_slice()).bind(id(seed).as_slice()).bind(id(42).as_slice()).bind(ordinal.to_string()).bind(id(seed+2).as_slice()).execute(&mut *tx).await?;
+        }
+        if equipped_checkpoint {
+            sqlx::query("INSERT INTO game_character_equipment_slots(character_id,slot,item_instance_id,world_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,2,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid)")
+                .bind(id(41).as_slice()).bind(id(100).as_slice()).bind(id(42).as_slice()).bind(id(102).as_slice()).execute(&mut *tx).await?;
+        } else {
+            sqlx::query("INSERT INTO game_item_container_entries(character_id,parent_item_instance_id,item_instance_id,world_id,placement_ordinal,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,3,encode($5,'hex')::uuid)")
+                .bind(id(41).as_slice()).bind(id(70).as_slice()).bind(id(100).as_slice()).bind(id(42).as_slice()).bind(id(102).as_slice()).execute(&mut *tx).await?;
         }
         tx.commit().await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
@@ -363,7 +370,7 @@ fn scenario_with_lost_ack(lost_ack: bool) -> TestResult {
 
         let selected = crate::gameplay_transport::capabilities::SelectedCapabilities::select(
             crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
-            &[4, 6, CAPABILITY_TIMED_ITEM_V1],
+            &[4, 6, 15, CAPABILITY_TIMED_ITEM_V1],
         )
         .ok_or("selection")?;
         let admitted = AdmittedSession {
@@ -439,6 +446,53 @@ fn scenario_with_lost_ack(lost_ack: bool) -> TestResult {
             assert_eq!(pending, reference);
             assert_eq!(original, payload);
             assert!(matches!(receipt, UseReceipt::TimedItem { transaction: retained_transaction, binding: retained_binding, reply: TimedReply::Standalone } if retained_transaction == transaction && retained_binding == binding));
+            let definition = crate::durability::item_mint::TypedDefinitionRef {
+                family: "Item".into(),
+                production_key: "oteryn:item.tibia.i3081".into(),
+                revision_ref: index
+                    .revision("oteryn:item.tibia.i3081")
+                    .ok_or("timed item revision")?
+                    .into(),
+            };
+            let (definition, target) =
+                crate::gameplay_transport::timed_item::facts(native, &definition)
+                    .ok_or("timed item facts")?;
+            owner
+                .states
+                .timed_items
+                .sessions
+                .lock()
+                .await
+                .entry(lost.game_session_id)
+                .or_default()
+                .items
+                .insert(
+                    id(100),
+                    crate::gameplay_transport::timed_item::ItemClock {
+                        at_ms: 0,
+                        pending: Some((
+                            crate::durability::item_timed_runtime::TimedRequest {
+                                transaction_id: transaction,
+                                content_digest: native.source_digest(),
+                                event_id: crate::gameplay_transport::npc_trade_command::derived(
+                                    b"oteryn:timed-event:v1",
+                                    lost.game_session_id,
+                                    1,
+                                ),
+                                binding,
+                                item: id(100),
+                                expected_revision: 0,
+                                definition,
+                                target,
+                                operation: crate::durability::item_timed_runtime::TimedOperation::Use {
+                                    elapsed_ms: 0,
+                                },
+                                occurred_at_unix_ms: 1,
+                            },
+                            1,
+                        )),
+                    },
+                );
             owner.root.await_ready().await?;
             assert_eq!(
                 owner
@@ -638,5 +692,19 @@ fn n3_custody_checkpoint_orders_with_authenticated_recovery_postgres() -> super:
         })?
         .join()
         .map_err(|_| "timed-item lost-ack scenario panicked")?
+        .map_err(Into::into)
+}
+
+#[test]
+fn n3_equipped_checkpoint_orders_with_authenticated_recovery_postgres() -> super::TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .name("timed-equipped-lost-ack".into())
+        .stack_size(64 << 20)
+        .spawn(|| scenario_with_lost_ack(true, true).map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "timed equipped lost-ack scenario panicked")?
         .map_err(Into::into)
 }

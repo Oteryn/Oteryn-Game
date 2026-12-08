@@ -875,6 +875,48 @@ async fn seed_converter_bag(h: &Harness, entries: &[(u8, &str, u32, Option<i32>)
     Ok(())
 }
 
+/// Replace the carried bag while retaining an already-created converter in custody.
+async fn reseat_converter_bag(
+    h: &Harness,
+    converter: u8,
+    entry: (u8, &str, u32),
+) -> TestResult {
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    for table in ["game_item_container_entries", "game_item_container_slots"] {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DELETE FROM {table} WHERE character_id=encode($1,'hex')::uuid"
+        )))
+        .bind(id(41).as_slice())
+        .execute(&mut *tx)
+        .await?;
+    }
+    let bag = entry.0.wrapping_sub(2);
+    let item = |seed, key: &str, count| {
+        crate::durability::item_fee_burn::test_support::item(seed, key, "definition-r1", count)
+    };
+    sqlx::raw_sql(sqlx::AssertSqlSafe(item(
+        bag,
+        "oteryn:item.tibia.i2854",
+        1,
+    )))
+    .execute(&mut *tx)
+    .await?;
+    sqlx::raw_sql(sqlx::AssertSqlSafe(item(entry.0, entry.1, entry.2)))
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("INSERT INTO game_item_container_slots(character_id,item_instance_id,world_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid)")
+        .bind(id(41).as_slice()).bind(id(bag).as_slice()).bind(id(42).as_slice()).bind(id(245).as_slice()).execute(&mut *tx).await?;
+    for (ordinal, seed) in [converter, entry.0].into_iter().enumerate() {
+        sqlx::query("INSERT INTO game_item_container_entries(character_id,parent_item_instance_id,item_instance_id,world_id,placement_ordinal,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5::bigint,encode($6,'hex')::uuid)")
+            .bind(id(41).as_slice()).bind(id(bag).as_slice()).bind(id(seed).as_slice()).bind(id(42).as_slice()).bind(i64::try_from(ordinal + 1)?).bind(id(246).as_slice()).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
 async fn converter_row(h: &Harness, seed: u8) -> TestResult<(String, i16, Option<i32>)> {
     let row: (String, i16, Option<i32>) = sqlx::query_as("SELECT i.definition_production_key,i.lifecycle,t.charges FROM game_item_instances i LEFT JOIN game_item_timed_states t USING(item_instance_id) WHERE i.item_instance_id=encode($1,'hex')::uuid").bind(id(seed).as_slice()).fetch_one(&h.pool).await?;
     Ok(row)
@@ -1007,15 +1049,7 @@ fn converter_scenario() -> TestResult {
         assert_eq!(converter_row(&h, 180).await?, ("oteryn:item.tibia.i28525".into(), 1, Some(498)));
         assert!(!owner.states.timed_items.magic_converters.lock().await.contains_key(&session));
         // Targeted USE with a surviving carried coin owns the same toggle receipt in both directions.
-        seed_converter_bag(&h, &[(188, platinum, 1, None)]).await?;
-        sqlx::query("INSERT INTO game_item_container_entries(character_id,parent_item_instance_id,item_instance_id,world_id,placement_ordinal,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,2,encode($5,'hex')::uuid)")
-            .bind(id(41).as_slice())
-            .bind(id(186).as_slice())
-            .bind(id(180).as_slice())
-            .bind(id(42).as_slice())
-            .bind(id(246).as_slice())
-            .execute(&h.pool)
-            .await?;
+        reseat_converter_bag(&h, 180, (188, platinum, 1)).await?;
         let targeted_on = owner.use_gold_converter(deps.actor, command(7), ItemKey::Instance(id(180)), ItemKey::Instance(id(188))).await.ok_or("targeted switch on")?.map_err(|_| "unknown targeted switch-on outcome")?;
         assert_eq!(targeted_on.disposition, UseDisposition::Committed);
         assert_eq!(converter_row(&h, 180).await?.0, "oteryn:item.tibia.i28526");
@@ -1165,14 +1199,14 @@ fn magic_converter_wire_scenario() -> TestResult {
         admitted.item_fence = Some(fence);
         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
             owner.offered_capabilities(),
-            &[4, 6, 11, 15, 18, 171],
+            &[4, 6, 11, 14, 15, 18, 171],
         )
         .ok_or("capabilities")?;
         for (command, wire, target, enabled) in [
-            (1, plain.as_slice(), None, true),
-            (2, plain.as_slice(), None, false),
-            (3, targeted.as_slice(), Some(platinum), true),
-            (4, targeted.as_slice(), Some(platinum), false),
+            (2, plain.as_slice(), None, true),
+            (4, plain.as_slice(), None, false),
+            (6, targeted.as_slice(), Some(platinum), true),
+            (8, targeted.as_slice(), Some(platinum), false),
         ] {
             let magic = if enabled {
                 magic_inactive
@@ -1229,7 +1263,7 @@ fn magic_converter_wire_scenario() -> TestResult {
             );
         }
         assert_eq!(converter_row(&h, 180).await?, ("oteryn:item.tibia.i28525".into(), 1, Some(500)));
-        for command_id in 1..=4 {
+        for command_id in [2, 4, 6, 8] {
             let transaction = crate::gameplay_transport::npc_trade_command::derived(
                 b"oteryn:magic-converter-toggle:v1",
                 session,

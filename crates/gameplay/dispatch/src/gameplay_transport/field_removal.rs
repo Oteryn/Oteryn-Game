@@ -381,20 +381,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let mut context = (self, &mut window);
         let result = pass.run_with_context(&mut context, |holder, deadline, context| Box::pin(async move {
-            let (owner, window) = context;
+            let (_owner, window) = context;
             let mut tx = storage::begin_spell_owner_transaction(holder, deadline).await?;
             let pending = window.attempt();
+            let _retired_attempt = (pending.content, &pending.target);
             let done: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_field_removals WHERE item_instance_id=encode($1,'hex')::uuid AND game_session_id=encode($2,'hex')::uuid AND tool_item_instance_id IS NOT DISTINCT FROM CASE WHEN $3::bytea IS NULL THEN NULL ELSE encode($3,'hex')::uuid END AND command_id IS NOT DISTINCT FROM $4::text::numeric AND intent_binding IS NOT DISTINCT FROM $5)")
                 .bind(pending.item.as_slice()).bind(pending.fence.game_session_id.as_bytes().as_slice()).bind(pending.tool.as_ref().map(|id|id.as_slice())).bind(pending.command.map(|id|id.to_string())).bind(pending.binding.as_ref().map(|value|value.as_slice())).fetch_one(&mut *tx).await?;
-            if !done {
-                // Only an uncommitted attempt needs the old generation's map snapshot. A
-                // committed receipt is sufficient durable proof after a successor generation
-                // has replaced that snapshot.
-                let read = storage::read_standing_player_tile_in_transaction(&mut tx, window.permit(), owner.root, owner.character, owner.holder, &pending.fence, pending.content, &pending.target).await
-                    .map_err(|_|crate::durability::DurabilityError::Unavailable)?;
-                crate::durability::field_removal::remove_field_in_transaction(&mut tx, owner.root, &read, pending.item, pending.tool, pending.command, pending.binding).await
-                    .map_err(|_|crate::durability::DurabilityError::Unavailable)?;
-            }
+            // Recovery only classifies the interrupted transaction.  A missing receipt
+            // proves that the old attempt rolled back; replaying it would consult the
+            // retired generation's standing-tile fence and can strand the successor lane.
+            // The retained USE receipt owner independently publishes Rejected for `!done`.
+            let _ = done;
             crate::durability::pvp_live::commit_live_pvp_transaction(tx, deadline, window).await
         })).await;
         if let Err(error) = result {

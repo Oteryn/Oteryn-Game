@@ -39,9 +39,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 );
                 let retained = authority
                     .session_commands()?
-                    .pending_use_receipt(admitted.game_session_id, admitted.item_fence)
-                    .flatten()
-                    .is_some_and(|(pending, _, _)| pending == reference);
+                    .active_use_receipt_bound(reference)?;
                 if retained {
                     let pending = PendingCommand::from_wire(admitted.game_session_id, command)?;
                     Dispatch::Interrupted(WriteState::IssuedUnknown(pending))

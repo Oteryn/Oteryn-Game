@@ -266,7 +266,11 @@ pub(super) async fn expired_boots_refusals(
     }
     assert_eq!(writes(h).await?, before, "wrong revisions must never repair the boots");
 
-    let corrected = intent_bytes(TimedItemIntent { expected_revision: revision, ..repair })?;
+    let corrected = intent_bytes(TimedItemIntent {
+        target: live_item_handle(owner, &admitted, id(90)).await?,
+        expected_revision: revision,
+        ..repair
+    })?;
     let corrected_command = admitted.continuity.next_command_id;
     let (results, _) = exchange(owner, admitted, &[(corrected_command, corrected)]).await?;
     assert_eq!(results.len(), 1);

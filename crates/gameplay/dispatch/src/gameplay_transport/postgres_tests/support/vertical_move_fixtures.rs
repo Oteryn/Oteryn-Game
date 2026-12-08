@@ -59,6 +59,7 @@ pub(super) enum RopeUse {
     CoveredHandle,
     GroundHandle,
     GroundHandleExplicit,
+    GroundHandleBusy,
     Jam,
     /// The jam's durable commit meets a busy holder.
     JamBusy,
@@ -103,7 +104,10 @@ impl RopeUse {
     }
 
     fn ground_handle(self) -> bool {
-        matches!(self, Self::GroundHandle | Self::GroundHandleExplicit)
+        matches!(
+            self,
+            Self::GroundHandle | Self::GroundHandleExplicit | Self::GroundHandleBusy
+        )
     }
 
     fn covered(self) -> bool {
@@ -757,7 +761,12 @@ async fn run(
                 let (mut server, mut client) = tokio::io::duplex(1 << 20);
                 crate::gameplay_transport::tcp_tls::write_frame(&mut client, &frame).await?;
                 client.shutdown().await?;
-                let serve = serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS);
+                let serve = crate::durability::DurabilityRoot::with_holder_owner(serve_admitted(
+                    &mut server,
+                    admitted,
+                    &owner,
+                    IDLE_LIVENESS,
+                ));
                 let end = if authored_pull {
                     let barrier = Arc::new((Notify::new(), Notify::new()));
                     let release = Arc::clone(&barrier);
@@ -943,11 +952,7 @@ async fn run(
                                 .iter()
                                 .filter(|item| {
                                     item.appearance_id == 3031
-                                        && if expected == UseDisposition::Committed {
-                                            matches!(item.origin, MapOrigin::Handle(_))
-                                        } else {
-                                            matches!(item.origin, MapOrigin::BaseOrdinal { .. })
-                                        }
+                                        && matches!(item.origin, MapOrigin::Handle(_))
                                 })
                                 .count(),
                             1,
@@ -973,7 +978,7 @@ async fn run(
                         .ok_or("rope capability offer")?;
                 let payload = oteryn_protocol_oteryn::world_object::encode_item_use_intent(&intent)
                     .map_err(debug)?;
-                let (_, disposition, _) = super::item_craft_fixtures::exchange_with_map_item(
+                let exchange = super::item_craft_fixtures::exchange_with_map_item(
                     &owner,
                     admitted,
                     command_id,
@@ -981,8 +986,50 @@ async fn run(
                     (action == RopeUse::GroundHandleExplicit).then_some(definition),
                     0,
                     Some((10, 10, 8, 3031)),
-                )
-                .await?;
+                );
+                let result = if action == RopeUse::GroundHandleBusy {
+                    use crate::durability::DurabilityRoot;
+                    use crate::gameplay_transport::{
+                        COMMAND_HOLDER_WINDOW, HOLDER_TICKET_REGISTERED,
+                        item_craft::rope::ROPE_TOOL_ENTERED,
+                    };
+                    use std::{cell::RefCell, sync::Arc};
+                    use tokio::sync::Notify;
+
+                    let entered = Arc::new((Notify::new(), Notify::new()));
+                    let registered = Arc::new(Notify::new());
+                    let command = DurabilityRoot::with_holder_owner(
+                        HOLDER_TICKET_REGISTERED.scope(
+                            Arc::clone(&registered),
+                            ROPE_TOOL_ENTERED.scope(
+                                RefCell::new(Some(Arc::clone(&entered))),
+                                exchange,
+                            ),
+                        ),
+                    );
+                    let contend = async {
+                        tokio::time::timeout(COMMAND_HOLDER_WINDOW, entered.0.notified()).await?;
+                        let holder = owner.root.issue_ready_semantic_pass().await?;
+                        entered.1.notify_one();
+                        tokio::time::timeout(
+                            COMMAND_HOLDER_WINDOW * 3,
+                            registered.notified(),
+                        )
+                        .await?;
+                        holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
+                        Ok::<_, Box<dyn std::error::Error>>(())
+                    };
+                    let (result, contention) = tokio::time::timeout(
+                        COMMAND_HOLDER_WINDOW * 5,
+                        super::fixture::join_two(command, contend),
+                    )
+                    .await?;
+                    contention?;
+                    result?
+                } else {
+                    exchange.await?
+                };
+                let (_, disposition, _) = result;
                 assert_eq!(disposition, UseDisposition::Committed, "{tool}");
                 continue;
             }
