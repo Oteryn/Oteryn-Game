@@ -904,3 +904,119 @@ fn make_believe_journal_follows_the_salgadora_defence_through_pocaros_report() -
     }
     Ok(())
 }
+
+#[test]
+fn make_believe_journal_shows_the_live_venore_crate_disguise() -> Result<(), String> {
+    const STORY: &str = "oteryn:quest-progress/make-believe/story";
+    const WAREHOUSE: &str = "oteryn:quest-progress/make-believe/storehouse";
+    const CAUGHT: &str = "oteryn:quest-progress/make-believe/storehouse-caught";
+    let state = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let predecessor = crate::quest::published_quest_pins::hash(
+        b"0136ec43f5ce512d13466ccd897d39973cefa0358d2ebb0a6fa15dabeb4cbea3",
+    );
+    assert!(
+        crate::quest::npc_rules::legacy_defaults(
+            state.catalogue(),
+            "oteryn:quest.authored.make_believe_quest",
+            &predecessor
+        )
+        .is_some(),
+        "Salgadora saves keep their earned progress after the warehouse opens"
+    );
+    let journal = loader::load_embedded_quest_log(&state)?.content;
+    let ready = Session::with(&[(STORY, 2)]);
+    let quest = journal
+        .titles(&ready)
+        .into_iter()
+        .find_map(|(index, title)| (title == "Make Believe").then_some(index))
+        .ok_or("Make Believe journal")?;
+    assert!(
+        journal
+            .line(&ready, quest)
+            .ok_or("storehouse briefing")?
+            .missions
+            .iter()
+            .any(|mission| mission.name == "Passage to Thalassara"
+                && mission.text == "Enter the Venore storehouse and use the cargo crate."
+                && !mission.done)
+    );
+    let disguised = Session::with(&[(STORY, 2), (WAREHOUSE, 1)]);
+    assert!(
+        journal
+            .line(&disguised, quest)
+            .ok_or("cargo crate journal")?
+            .missions
+            .iter()
+            .any(|mission| mission.name == "Venore Storehouse"
+                && mission.text == "You are disguised as a cargo crate. Keep out of sight."
+                && !mission.done)
+    );
+    let arrived = Session::with(&[(STORY, 3), (WAREHOUSE, 2)]);
+    assert!(
+        journal
+            .line(&arrived, quest)
+            .ok_or("Salgadora journal")?
+            .missions
+            .iter()
+            .any(|mission| mission.name == "Venore Storehouse"
+                && mission.text == "You boarded the supply ship and reached Salgadora."
+                && mission.done)
+    );
+    let caught = Session::with(&[(STORY, 2), (CAUGHT, 1)]);
+    assert!(
+        journal
+            .line(&caught, quest)
+            .ok_or("warehouse retry")?
+            .missions
+            .iter()
+            .any(|mission| mission.name == "Return to the Storehouse"
+                && mission.text.contains("pay 500 gold")
+                && !mission.done)
+    );
+    Ok(())
+}
+
+#[test]
+fn marapur_research_journal_follows_saraki_and_udu() -> Result<(), String> {
+    const STORY: &str = "oteryn:quest-progress/authored/shards-of-a-broken-moon/story";
+    let state = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let journal = loader::load_embedded_quest_log(&state)?.content;
+    let started = Session::with(&[(STORY, 1)]);
+    let index = journal
+        .titles(&started)
+        .into_iter()
+        .find_map(|(index, title)| (title == "Shards of a Broken Moon").then_some(index))
+        .ok_or("Shards journal")?;
+    assert!(journal.line(&Session::with(&[(STORY, 0)]), index).is_none());
+    for (stage, expected, done) in [
+        (1, "Measure the tides", false),
+        (2, "Tell Udu", false),
+        (3, "Emerald Gardens", true),
+    ] {
+        let progress = Session::with(&[(STORY, stage)]);
+        let line = journal.line(&progress, index).ok_or("Marapur research")?;
+        assert!(line.missions.iter().any(|mission| {
+            mission.name == "Research in Marapur"
+                && mission.text.contains(expected)
+                && mission.done == done
+        }));
+    }
+    for (stage, expected, done) in [
+        (3, "Find the crater", false),
+        (4, "Tell Sharai", false),
+        (5, "silver runes", false),
+        (6, "Explore the sunken citadel", false),
+        (7, "You found the moon shard", true),
+    ] {
+        let progress = Session::with(&[(STORY, stage)]);
+        let line = journal.line(&progress, index).ok_or("Sunken Citadel")?;
+        assert!(line.missions.iter().any(|mission| {
+            mission.name == "The Sunken Citadel"
+                && mission.text.contains(expected)
+                && mission.done == done
+        }));
+    }
+    Ok(())
+}

@@ -520,6 +520,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 states.cooldown_transport_generation(actor, session),
             )
         };
+        if position.is_some_and(|at| self.make_believe_awaits_arrival(session, at.position())) {
+            return (StepOutcome::rejected(), None);
+        }
         let source_refusal: Option<std::borrow::Cow<'_, str>> = if !source_map_initialized {
             Some("event=step_rejected_source_map".into())
         } else {

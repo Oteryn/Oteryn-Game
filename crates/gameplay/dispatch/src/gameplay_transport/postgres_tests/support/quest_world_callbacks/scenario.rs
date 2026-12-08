@@ -3,7 +3,9 @@ use super::*;
 
 // Box large delegated futures without constructing their values in this poll frame.
 #[inline(never)]
-fn pin_scenario_future<F: std::future::Future>(make: impl FnOnce() -> F) -> std::pin::Pin<Box<F>> {
+pub(crate) fn pin_scenario_future<F: std::future::Future>(
+    make: impl FnOnce() -> F,
+) -> std::pin::Pin<Box<F>> {
     Box::pin(make())
 }
 
@@ -128,6 +130,7 @@ fn scenario_case(
     let annual_vintage = name == super::super::annual_vintage_journey_fixtures::NAME;
     let pirate_torch = name == super::super::pirate_torch_journey_fixtures::NAME;
     let cook_journey = name == super::super::cook_journey_fixtures::NAME;
+    let shards_research = name == super::super::shards_research_fixtures::NAME;
     let carrot = name.starts_with("m07-carrot-");
     let ring_offering = name == "m07-ring-offering"
         || name == super::super::m07_dreamer_ring_lost_ack_fixtures::NAME;
@@ -239,7 +242,7 @@ fn scenario_case(
     use super::super::courtyard_sightline_fixtures as courtyard;
     let courtyard_sightline = name == courtyard::NAME;
     let hunter_hymn = name == "hunter-hymn-piano";
-    use super::super::questpc7_eligibility_fixtures::{MAKE_BELIEVE_CASE, POCARO, WAYLAND};
+    use super::super::questpc7_eligibility_fixtures::{MAKE_BELIEVE_CASE, POCARO, STOREHOUSE, WAYLAND};
     let make_believe = name == MAKE_BELIEVE_CASE;
     use super::super::lantern_standard_fixtures as lantern;
     let lantern_standard = name == lantern::NAME;
@@ -265,6 +268,7 @@ fn scenario_case(
         || qd_world
         || engenc_asura
         || cook_journey
+        || shards_research
         || full_bewitched
         || annual_vintage
         || pirate_torch
@@ -385,6 +389,8 @@ fn scenario_case(
         super::super::qd_world_fixtures::start(name)?
     } else if koshei {
         super::super::koshei_the_deathless_journey_fixtures::STAGING
+    } else if shards_research {
+        super::super::shards_research_fixtures::START
     } else if cook_journey {
         super::super::cook_journey_fixtures::START
     } else if annual_vintage {
@@ -649,7 +655,7 @@ fn scenario_case(
         super::super::qd_world_fixtures::callback(name)?
     } else if koshei {
         super::super::koshei_the_deathless_journey_fixtures::callback()?
-    } else if annual_vintage || full_bewitched || pirate_torch || cook_journey {
+    } else if annual_vintage || full_bewitched || pirate_torch || cook_journey || shards_research {
         // These journeys replace the starter crop with their packed World cells.
         callback("qready1-bewitched-contribution")?
     } else if engenc_asura {
@@ -1412,7 +1418,7 @@ fn scenario_case(
                 generation
                     .native_gameplay()
                     .ok_or("Make Believe native policies")?,
-                &[(WAYLAND.x, WAYLAND.y), (POCARO.x, POCARO.y)],
+                &[(WAYLAND.x, WAYLAND.y), (POCARO.x, POCARO.y), (STOREHOUSE.x, STOREHOUSE.y)],
             )?
         } else if hot_cuisine_books {
             use crate::map::overlay::TilePos;
@@ -1489,6 +1495,10 @@ fn scenario_case(
             super::super::qd_world_fixtures::world(
                 name,
                 generation.native_gameplay().ok_or("qd native policies")?,
+            )?
+        } else if shards_research {
+            super::super::shards_research_fixtures::world(
+                generation.native_gameplay().ok_or("Marapur research source")?,
             )?
         } else if cook_journey {
             super::super::cook_journey_fixtures::world(
@@ -2227,6 +2237,7 @@ fn scenario_case(
                 || annual_vintage
                 || pirate_torch
                 || cook_journey
+                || shards_research
                 || callback.effects.encounter.is_some()
             {
                 16
@@ -2415,6 +2426,7 @@ fn scenario_case(
             || annual_vintage
             || pirate_torch
             || cook_journey
+            || shards_research
         {
             let journal =
                 oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
@@ -2777,6 +2789,11 @@ fn scenario_case(
                 &callback,
             ))
             .await?;
+        } else if shards_research {
+            owner.admit_premium(id(40), admitted.game_session_id);
+            pin_scenario_future!(super::super::shards_research_fixtures::exercise(
+                &mut owner, &mut admitted, &h,
+            )).await?;
         } else if cook_journey {
             owner.admit_premium(id(40), admitted.game_session_id);
             assert!(owner.session_premium_gate(admitted.game_session_id).await.premium_current());

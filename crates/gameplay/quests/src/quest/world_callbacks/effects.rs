@@ -35,6 +35,45 @@ pub struct TargetTransform {
     pub reset_after_ms: u32,
 }
 
+/// Cutting either Marapur sample retains the selected knife.
+fn retains_marapur_knife(
+    callback: &Callback,
+    reward: &super::super::reward_callbacks::ItemReward,
+) -> bool {
+    let (appearance, sample) = match callback.key.as_str() {
+        "oteryn:quest-callback/authored-shards/cut-tide-veil" => {
+            (53542, "oteryn:item.tibia.i53692")
+        }
+        "oteryn:quest-callback/authored-shards/cut-whisper-reed" => {
+            (53532, "oteryn:item.tibia.i53693")
+        }
+        _ => return false,
+    };
+    callback.quest == "oteryn:quest.authored.shards_of_a_broken_moon_quest"
+        && callback.requires_world_admission
+        && callback
+            .selector
+            .native
+            .as_ref()
+            .is_some_and(|target| target.appearance == appearance)
+        && reward.item == sample
+        && reward.count == 1
+        && reward.additional.is_empty()
+        && callback.item_on_target.as_ref().is_some_and(|tool| {
+            tool.item == "oteryn:item.tibia.i9594"
+                && tool.count == 1
+                && tool.selected_instance
+                && tool.reusable
+                && !tool.target_remove
+                && tool.ingredients.is_empty()
+                && tool
+                    .alternatives
+                    .iter()
+                    .map(String::as_str)
+                    .eq(["oteryn:item.tibia.i9596", "oteryn:item.tibia.i9598"])
+        })
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct ItemDisguiseRequirement {
@@ -544,7 +583,9 @@ pub(super) fn valid(callback: &Callback) -> bool {
             || callback.is_read_only()
             || (!callback.offerings.is_empty() && !paid_craft)
             || callback.item_on_target.as_ref().is_some_and(|input| {
-                (input.reusable && !super::super::threatened_dreams::retains_panpipes(callback))
+                (input.reusable
+                    && !super::super::threatened_dreams::retains_panpipes(callback)
+                    && !retains_marapur_knife(callback, reward))
                     || input.replacement.is_some()
                     || input.target_replacement.is_some()
             })
@@ -665,7 +706,8 @@ pub(super) fn valid(callback: &Callback) -> bool {
         .is_some_and(|required| {
             !required.item.starts_with("oteryn:item.tibia.i")
                 || required.item.len() > 128
-                || !required.condition.starts_with("quest.")
+                || !(required.condition.starts_with("quest.")
+                    || super::condition::valid_source(&required.condition))
                 || required.condition.len() > 128
                 || callback.trigger != Trigger::StepIn
                 || callback.actor_kind != ActorKind::Player

@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 pub enum ConditionEffect {
     Apply(QuestCondition),
     Remove(QuestConditionKind),
+    ApplyTogether(Vec<QuestCondition>),
+    RemoveSource(String),
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -17,6 +19,7 @@ pub enum QuestConditionKind {
     Paralysis,
     Drunk,
     Invisible,
+    Powerless,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -39,6 +42,9 @@ pub enum QuestCondition {
         minimum: SpeedFormula,
         maximum: SpeedFormula,
     },
+    Powerless {
+        duration_ms: u32,
+    },
     Drunk {
         duration_ms: u32,
     },
@@ -56,6 +62,16 @@ pub struct SpeedFormula {
 }
 
 impl QuestCondition {
+    fn kind(&self) -> QuestConditionKind {
+        match self {
+            Self::Outfit { .. } | Self::ItemOutfit { .. } => QuestConditionKind::Outfit,
+            Self::Speed { .. } => QuestConditionKind::Haste,
+            Self::Drunk { .. } => QuestConditionKind::Drunk,
+            Self::Invisible { .. } => QuestConditionKind::Invisible,
+            Self::Powerless { .. } => QuestConditionKind::Powerless,
+        }
+    }
+
     fn valid(&self) -> bool {
         let key = |value: &str, prefix: &str| {
             value.len() > prefix.len()
@@ -83,7 +99,9 @@ impl QuestCondition {
                 maximum,
                 ..
             } => *duration_ms != 0 && minimum.denominator != 0 && maximum.denominator != 0,
-            Self::Drunk { duration_ms } | Self::Invisible { duration_ms } => *duration_ms != 0,
+            Self::Drunk { duration_ms }
+            | Self::Invisible { duration_ms }
+            | Self::Powerless { duration_ms } => *duration_ms != 0,
         }
     }
 }
@@ -99,6 +117,24 @@ pub(super) fn valid(callback: &Callback) -> bool {
             && match effect {
                 ConditionEffect::Apply(condition) => condition.valid(),
                 ConditionEffect::Remove(_) => true,
+                ConditionEffect::RemoveSource(source) => valid_source(source),
+                ConditionEffect::ApplyTogether(conditions) => {
+                    valid_group(conditions, QuestCondition::kind)
+                        && conditions.iter().all(QuestCondition::valid)
+                }
             }
     })
+}
+
+pub(super) fn valid_source(key: &str) -> bool {
+    key.starts_with("oteryn:quest-callback/") && super::super::valid_quest_key(key)
+}
+
+fn valid_group<T>(items: &[T], kind: impl Fn(&T) -> QuestConditionKind) -> bool {
+    (2..=3).contains(&items.len())
+        && items.iter().enumerate().all(|(index, item)| {
+            items[..index]
+                .iter()
+                .all(|previous| kind(previous) != kind(item))
+        })
 }

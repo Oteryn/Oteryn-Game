@@ -2,6 +2,7 @@
 //! Unsupported source bindings are recorded explicitly, never approximated.
 
 use serde::Deserialize;
+use std::collections::BTreeMap;
 
 use super::super::loader::LoweredQuestState;
 use super::journal_source::{Journal, track};
@@ -224,6 +225,10 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
         entries.push(journal);
     }
     if let Some(journal) = pirate_torch_journal(lowered) {
+        entries.push(journal);
+    }
+    if let Some(journal) = marapur_research_journal(lowered) {
+        entries.retain(|entry| entry.key != journal.key);
         entries.push(journal);
     }
     entries.extend(windward_survey_journal(lowered));
@@ -538,30 +543,65 @@ fn make_believe_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
     let track = lowered
         .catalogue()
         .track("oteryn:quest-progress/make-believe/story")?;
-    // Keep the journal open and show the hold for any saved opening stage.
-    let end_value = track.max.checked_add(1)?;
     let mut missions = vec![QuestLogMission {
         name: "Passage to Thalassara".into(),
         track: track.key.clone(),
         start_value: 1,
-        end_value,
+        end_value: 3,
         journal: QuestJournal::PerStage(
             [
                 (
                     1,
                     "Ask Wayland about infiltration to hear the Venore storehouse briefing.",
                 ),
-                (
-                    2,
-                    "Wayland has briefed you. Passage to Thalassara is currently unavailable.",
-                ),
-                (3, "Passage to Thalassara is currently unavailable."),
+                (2, "Enter the Venore storehouse and use the cargo crate."),
+                (3, "You reached Salgadora. Speak to Mayor Pocaro."),
             ]
             .into_iter()
             .map(|(value, text)| (value, JournalText::Text(text.into())))
             .collect(),
         ),
     }];
+    if let Some(warehouse) = lowered
+        .catalogue()
+        .track("oteryn:quest-progress/make-believe/storehouse")
+    {
+        missions.push(QuestLogMission {
+            name: "Venore Storehouse".into(),
+            track: warehouse.key.clone(),
+            start_value: 1,
+            end_value: 2,
+            journal: QuestJournal::PerStage(BTreeMap::from([
+                (
+                    1,
+                    JournalText::Text(
+                        "You are disguised as a cargo crate. Keep out of sight.".into(),
+                    ),
+                ),
+                (
+                    2,
+                    JournalText::Text("You boarded the supply ship and reached Salgadora.".into()),
+                ),
+            ])),
+        });
+    }
+    if let Some(caught) = lowered
+        .catalogue()
+        .track("oteryn:quest-progress/make-believe/storehouse-caught")
+    {
+        missions.push(QuestLogMission {
+            name: "Return to the Storehouse".into(),
+            track: caught.key.clone(),
+            start_value: 1,
+            end_value: 2,
+            journal: QuestJournal::PerStage(BTreeMap::from([(
+                1,
+                JournalText::Text(
+                    "Talk to Wayland about infiltration and pay 500 gold to try again.".into(),
+                ),
+            )])),
+        });
+    }
     if let Some(defence) = lowered
         .catalogue()
         .track("oteryn:quest-progress/make-believe/thalassara")
@@ -767,6 +807,59 @@ fn pirate_torch_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
             progress("Spectral Scum captured", CAPTURES, 5),
             progress("Lower deck pirates defeated", PIRATES, 3),
             progress("Ghost Rats dismissed", RATS, 3),
+        ],
+    })
+}
+
+fn marapur_research_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
+    const QUEST: &str = "oteryn:quest.authored.shards_of_a_broken_moon_quest";
+    const STORY: &str = "oteryn:quest-progress/authored/shards-of-a-broken-moon/story";
+    let track = lowered
+        .catalogue()
+        .track(STORY)
+        .filter(|track| track.quest == QUEST)?;
+    Some(QuestLogQuest {
+        key: track.quest.clone(),
+        title: "Shards of a Broken Moon".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((track.key.clone(), 1)),
+        hide_when_completed: false,
+        missions: vec![
+            QuestLogMission {
+                name: "Research in Marapur".into(),
+                track: track.key.clone(),
+                start_value: 1,
+                end_value: 3,
+                journal: QuestJournal::PerStage(
+                    [
+                        (1, "Speak to Sundara. Measure the tides for Tarisu and examine both plants for Dhira, then report to Saraki or Nilavarna."),
+                        (2, "Tell Udu about the lunar fragment."),
+                        (3, "Udu directed you to the Emerald Gardens to find Sharai."),
+                    ]
+                    .into_iter()
+                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                    .collect(),
+                ),
+            },
+            QuestLogMission {
+                name: "The Sunken Citadel".into(),
+                track: track.key.clone(),
+                start_value: 3,
+                end_value: 7,
+                journal: QuestJournal::PerStage(
+                    [
+                        (3, "Find the crater in the shallows of the Emerald Gardens."),
+                        (4, "Tell Sharai about the crater."),
+                        (5, "Use the stones painted with silver runes on the coast south of the crater."),
+                        (6, "Explore the sunken citadel and find what fell from the sky."),
+                        (7, "You found the moon shard in the sunken citadel."),
+                    ]
+                    .into_iter()
+                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                    .collect(),
+                ),
+            },
         ],
     })
 }

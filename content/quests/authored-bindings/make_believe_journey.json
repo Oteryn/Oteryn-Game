@@ -10,6 +10,36 @@
       },
       "tracks": [
         {
+          "key": "oteryn:quest-progress/make-believe/departed-at",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 9999999999
+        },
+        {
+          "key": "oteryn:quest-progress/make-believe/juggernaut",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/make-believe/storehouse",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 2
+        },
+        {
+          "key": "oteryn:quest-progress/make-believe/storehouse-attempt",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 9999999999
+        },
+        {
+          "key": "oteryn:quest-progress/make-believe/storehouse-caught",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
           "key": "oteryn:quest-progress/make-believe/story",
           "initial": 0,
           "minimum": 0,
@@ -20,12 +50,6 @@
           "initial": 0,
           "minimum": 0,
           "maximum": 18
-        },
-        {
-          "key": "oteryn:quest-progress/make-believe/juggernaut",
-          "initial": 0,
-          "minimum": 0,
-          "maximum": 1
         }
       ],
       "stages": [
@@ -228,8 +252,743 @@
                 "failure_reply": [
                   "You need level 300 and Premium to take this assignment."
                 ]
+              },
+              {
+                "key": "oteryn:quest-reward/make-believe/storehouse-retry-offer",
+                "quest": "oteryn:quest.authored.make_believe_quest",
+                "npc": "oteryn:npc.wayland_smythers",
+                "keywords": [
+                  "infiltration"
+                ],
+                "topic": 0,
+                "next_topic": 110,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/make-believe/story",
+                    "minimum": 2,
+                    "maximum": 2,
+                    "set": 2,
+                    "preserve": true
+                  },
+                  {
+                    "track": "oteryn:quest-progress/make-believe/storehouse-caught",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 1,
+                    "preserve": true
+                  }
+                ],
+                "requires_premium": true,
+                "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "You have returned. Are you ready for your infiltration mission? {Yes} or {no}?"
+                ],
+                "sources": [
+                  "https://www.tibiawiki.com.br/index.php?curid=67437&oldid=440735#Talked_to_Weyland",
+                  "content/world/npc-placements/placements-01000-01173.json"
+                ],
+                "minimum_level": 300,
+                "failure_reply": [
+                  "You need level 300 and Premium to take this assignment."
+                ],
+                "npc_area": {
+                  "minimum": {
+                    "x": 32960,
+                    "y": 32075,
+                    "floor": -6
+                  },
+                  "maximum": {
+                    "x": 32960,
+                    "y": 32075,
+                    "floor": -6
+                  }
+                }
+              },
+              {
+                "key": "oteryn:quest-reward/make-believe/storehouse-retry-fee",
+                "quest": "oteryn:quest.authored.make_believe_quest",
+                "npc": "oteryn:npc.wayland_smythers",
+                "keywords": [
+                  "yes"
+                ],
+                "topic": 110,
+                "next_topic": 111,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/make-believe/story",
+                    "minimum": 2,
+                    "maximum": 2,
+                    "set": 2,
+                    "preserve": true
+                  },
+                  {
+                    "track": "oteryn:quest-progress/make-believe/storehouse-caught",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 1,
+                    "preserve": true
+                  }
+                ],
+                "requires_premium": true,
+                "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "After the commotion you caused, I must make arrangements and pay bribes. Will you pay 500 gold? {Yes} or {no}?"
+                ],
+                "sources": [
+                  "https://www.tibiawiki.com.br/index.php?curid=67437&oldid=440735#Talked_to_Weyland",
+                  "content/world/npc-placements/placements-01000-01173.json"
+                ],
+                "minimum_level": 300,
+                "failure_reply": [
+                  "You need level 300 and Premium to take this assignment."
+                ],
+                "npc_area": {
+                  "minimum": {
+                    "x": 32960,
+                    "y": 32075,
+                    "floor": -6
+                  },
+                  "maximum": {
+                    "x": 32960,
+                    "y": 32075,
+                    "floor": -6
+                  }
+                }
+              },
+              {
+                "key": "oteryn:quest-reward/make-believe/storehouse-retry-pay",
+                "quest": "oteryn:quest.authored.make_believe_quest",
+                "npc": "oteryn:npc.wayland_smythers",
+                "keywords": [
+                  "yes"
+                ],
+                "topic": 111,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/make-believe/story",
+                    "minimum": 2,
+                    "maximum": 2,
+                    "set": 2,
+                    "preserve": true
+                  },
+                  {
+                    "track": "oteryn:quest-progress/make-believe/storehouse-caught",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 0,
+                    "preserve": false
+                  },
+                  {
+                    "track": "oteryn:quest-progress/make-believe/storehouse-attempt",
+                    "minimum": 0,
+                    "maximum": 9999999999,
+                    "set": 0,
+                    "preserve": false
+                  }
+                ],
+                "requires_premium": true,
+                "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "The arrangements are made. Take the passage back into the storehouse."
+                ],
+                "sources": [
+                  "https://www.tibiawiki.com.br/index.php?curid=67437&oldid=440735#Talked_to_Weyland",
+                  "content/world/npc-placements/placements-01000-01173.json"
+                ],
+                "minimum_level": 300,
+                "failure_reply": [
+                  "The arrangements cost 500 gold. Come back when you can cover the fee."
+                ],
+                "npc_area": {
+                  "minimum": {
+                    "x": 32960,
+                    "y": 32075,
+                    "floor": -6
+                  },
+                  "maximum": {
+                    "x": 32960,
+                    "y": 32075,
+                    "floor": -6
+                  }
+                },
+                "fee": {
+                  "gold": 500,
+                  "include_bank": true
+                },
+                "failure_topic": 111
+              },
+              {
+                "key": "oteryn:quest-reward/make-believe/storehouse-retry-decline",
+                "quest": "oteryn:quest.authored.make_believe_quest",
+                "npc": "oteryn:npc.wayland_smythers",
+                "keywords": [
+                  "no"
+                ],
+                "topic": 110,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/make-believe/story",
+                    "minimum": 2,
+                    "maximum": 2,
+                    "set": 2,
+                    "preserve": true
+                  },
+                  {
+                    "track": "oteryn:quest-progress/make-believe/storehouse-caught",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 1,
+                    "preserve": true
+                  }
+                ],
+                "requires_premium": true,
+                "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "Speak to me when you are ready to try again."
+                ],
+                "sources": [
+                  "https://www.tibiawiki.com.br/index.php?curid=67437&oldid=440735#Talked_to_Weyland",
+                  "content/world/npc-placements/placements-01000-01173.json"
+                ],
+                "minimum_level": 300,
+                "failure_reply": [
+                  "You need level 300 and Premium to take this assignment."
+                ],
+                "npc_area": {
+                  "minimum": {
+                    "x": 32960,
+                    "y": 32075,
+                    "floor": -6
+                  },
+                  "maximum": {
+                    "x": 32960,
+                    "y": 32075,
+                    "floor": -6
+                  }
+                }
+              },
+              {
+                "key": "oteryn:quest-reward/make-believe/storehouse-retry-payment-decline",
+                "quest": "oteryn:quest.authored.make_believe_quest",
+                "npc": "oteryn:npc.wayland_smythers",
+                "keywords": [
+                  "no"
+                ],
+                "topic": 111,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/make-believe/story",
+                    "minimum": 2,
+                    "maximum": 2,
+                    "set": 2,
+                    "preserve": true
+                  },
+                  {
+                    "track": "oteryn:quest-progress/make-believe/storehouse-caught",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 1,
+                    "preserve": true
+                  }
+                ],
+                "requires_premium": true,
+                "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "Speak to me when you are ready to try again."
+                ],
+                "sources": [
+                  "https://www.tibiawiki.com.br/index.php?curid=67437&oldid=440735#Talked_to_Weyland",
+                  "content/world/npc-placements/placements-01000-01173.json"
+                ],
+                "minimum_level": 300,
+                "failure_reply": [
+                  "You need level 300 and Premium to take this assignment."
+                ],
+                "npc_area": {
+                  "minimum": {
+                    "x": 32960,
+                    "y": 32075,
+                    "floor": -6
+                  },
+                  "maximum": {
+                    "x": 32960,
+                    "y": 32075,
+                    "floor": -6
+                  }
+                }
               }
             ]
+          }
+        },
+        {
+          "key": "s2-disguise",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/storehouse-crate",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 32949,
+                  "y": 32102,
+                  "floor": -7
+                },
+                "appearance": 2471,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 32949,
+                    "y": 32102,
+                    "floor": -7
+                  },
+                  "ordinal": 1,
+                  "appearance": 2471
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/story",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 2,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/storehouse",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "set": 1
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/storehouse-caught",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 0,
+                  "preserve": true
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/storehouse-attempt",
+                  "from": {
+                    "kind": "elapsed_at_least",
+                    "seconds": 120
+                  },
+                  "effect": {
+                    "kind": "set_now"
+                  }
+                }
+              ],
+              "effects": {
+                "condition": {
+                  "apply_together": [
+                    {
+                      "ItemOutfit": {
+                        "item": "oteryn:item.tibia.i2471",
+                        "duration_ms": 120000
+                      }
+                    },
+                    {
+                      "Powerless": {
+                        "duration_ms": 120000
+                      }
+                    },
+                    {
+                      "Speed": {
+                        "paralysis": true,
+                        "duration_ms": 120000,
+                        "minimum": {
+                          "numerator": -1,
+                          "denominator": 2,
+                          "offset": 0
+                        },
+                        "maximum": {
+                          "numerator": -1,
+                          "denominator": 2,
+                          "offset": 0
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              "success_message": "You hide inside the cargo crate. Keep away from the guards, grates and webs.",
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67437&oldid=440735#Talked_to_Weyland",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm",
+                "content/world/placements/region-z07-x128-y125.b3",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:5020-5024"
+              ]
+            }
+          }
+        },
+        {
+          "key": "s2-grate",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/storehouse-grate",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "selector": {
+                "position": {
+                  "x": 32953,
+                  "y": 32104,
+                  "floor": -7
+                },
+                "appearance": 4971,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 32953,
+                    "y": 32104,
+                    "floor": -7
+                  },
+                  "ordinal": 0,
+                  "appearance": 4971
+                }
+              },
+              "teleport": {
+                "x": 32959,
+                "y": 32075,
+                "floor": -6
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/story",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 2,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/storehouse",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 0
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/storehouse-caught",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "state_ops": [],
+              "effects": {
+                "requires_item_disguise": {
+                  "item": "oteryn:item.tibia.i2471",
+                  "condition": "oteryn:quest-callback/authored-make-believe/storehouse-crate"
+                },
+                "condition": {
+                  "remove_source": "oteryn:quest-callback/authored-make-believe/storehouse-crate"
+                }
+              },
+              "success_message": "The grate rattles and the guards send you back to Wayland.",
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67437&oldid=440735#Talked_to_Weyland",
+                "content/world/placements/region-z07-x128-y125.b3",
+                "content/world/placements/region-z06-x132-y126.b3",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_corsarah.lua:61-62"
+              ]
+            }
+          }
+        },
+        {
+          "key": "s2-web",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/storehouse-web",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "selector": {
+                "position": {
+                  "x": 32954,
+                  "y": 32104,
+                  "floor": -7
+                },
+                "appearance": 12747,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 32954,
+                    "y": 32104,
+                    "floor": -7
+                  },
+                  "ordinal": 1,
+                  "appearance": 12747
+                }
+              },
+              "teleport": {
+                "x": 32959,
+                "y": 32075,
+                "floor": -6
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/story",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 2,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/storehouse",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 0
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/storehouse-caught",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "state_ops": [],
+              "effects": {
+                "requires_item_disguise": {
+                  "item": "oteryn:item.tibia.i2471",
+                  "condition": "oteryn:quest-callback/authored-make-believe/storehouse-crate"
+                },
+                "condition": {
+                  "remove_source": "oteryn:quest-callback/authored-make-believe/storehouse-crate"
+                }
+              },
+              "success_message": "You sneeze in the web and the guards send you back to Wayland.",
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67437&oldid=440735#Talked_to_Weyland",
+                "content/world/placements/region-z07-x128-y125.b3",
+                "content/world/placements/region-z06-x132-y126.b3",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_corsarah.lua:61-62"
+              ]
+            }
+          }
+        },
+        {
+          "key": "s2-board",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/board-supply-ship",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "selector": {
+                "position": {
+                  "x": 32956,
+                  "y": 32103,
+                  "floor": -7
+                },
+                "appearance": 1949,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 32956,
+                    "y": 32103,
+                    "floor": -7
+                  },
+                  "ordinal": 1,
+                  "appearance": 1949
+                }
+              },
+              "teleport": {
+                "x": 34011,
+                "y": 32475,
+                "floor": -6
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/story",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 2,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/storehouse",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/storehouse-caught",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 0,
+                  "preserve": true
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": true,
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/storehouse-attempt",
+                  "from": {
+                    "kind": "elapsed_less_than",
+                    "seconds": 114
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": 0
+                  }
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/departed-at",
+                  "from": {
+                    "kind": "between",
+                    "minimum": 0,
+                    "maximum": 0
+                  },
+                  "effect": {
+                    "kind": "set_now"
+                  }
+                }
+              ],
+              "effects": {
+                "requires_item_disguise": {
+                  "item": "oteryn:item.tibia.i2471",
+                  "condition": "oteryn:quest-callback/authored-make-believe/storehouse-crate"
+                }
+              },
+              "success_message": "Stowed away and hidden aboard the ship, your journey begins!",
+              "failure_message": "Use a cargo crate to hide before you board the supply ship.",
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67437&oldid=440735#Talked_to_Weyland",
+                "content/world/placements/region-z07-x128-y125.b3",
+                "content/world/placements/region-z06-x132-y126.b3",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_corsarah.lua:61-62"
+              ]
+            }
+          }
+        },
+        {
+          "key": "s2-disembark",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/disembark-in-salgadora",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "selector": {
+                "position": {
+                  "x": 34009,
+                  "y": 32476,
+                  "floor": -6
+                },
+                "appearance": 486,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 34009,
+                    "y": 32476,
+                    "floor": -6
+                  },
+                  "ordinal": 0,
+                  "appearance": 486
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/story",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 3
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/storehouse",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": true,
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/departed-at",
+                  "from": {
+                    "kind": "elapsed_at_least",
+                    "seconds": 6
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": 0
+                  }
+                }
+              ],
+              "effects": {
+                "condition": {
+                  "remove_source": "oteryn:quest-callback/authored-make-believe/storehouse-crate"
+                }
+              },
+              "success_message": "You reached Salgadora. Find Mayor Pocaro.",
+              "failure_message": "You must complete the voyage before disembarking.",
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67437&oldid=440735#Talked_to_Weyland",
+                "content/world/placements/region-z07-x128-y125.b3",
+                "content/world/placements/region-z06-x132-y126.b3",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_corsarah.lua:61-62"
+              ]
+            }
           }
         },
         {

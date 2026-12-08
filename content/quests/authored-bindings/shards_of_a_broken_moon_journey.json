@@ -1,0 +1,1355 @@
+{
+  "schema": 1,
+  "quests": [
+    {
+      "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+      "recipe_sha256": "046ceda63429e4bd5f4e341f9eae6b8c0dffcc36c256b5f937ca4ad14ed871cd",
+      "admission": {
+        "minimum_level": 250,
+        "premium": true,
+        "prerequisites": [
+          {
+            "requirement": "Within the Tides Quest completed",
+            "quest": "oteryn:quest.within_the_tides_quest"
+          },
+          {
+            "requirement": "Grimvale Quest: Lost Paradise",
+            "quest": "oteryn:quest.grimvale_quest"
+          }
+        ]
+      },
+      "tracks": [
+        {
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 16
+        },
+        {
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/yukti",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/gauge",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/tide-lagoon",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/tide-south-garden",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/tide-north-garden",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/dhira",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/tide-veil-collected",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/whisper-reed-collected",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/tide-veil-tested",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/whisper-reed-tested",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        }
+      ],
+      "stages": [
+        {
+          "key": "s1",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/authored-shards/open",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "npc": "oteryn:npc.saraki",
+              "keywords": [
+                "moon"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "requires_premium": true,
+              "reply": [
+                "Ask Sundara about yukti, Tarisu about the tides, and Dhira about unusual plants."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/saraki.lua"
+              ],
+              "npc_area": {
+                "minimum": {
+                  "x": 33722,
+                  "y": 32764,
+                  "floor": -4
+                },
+                "maximum": {
+                  "x": 33722,
+                  "y": 32764,
+                  "floor": -4
+                }
+              },
+              "requirements": {
+                "min_level": 250,
+                "premium": true,
+                "completed_quests": [
+                  "oteryn:quest.grimvale_quest",
+                  "oteryn:quest.within_the_tides_quest"
+                ]
+              }
+            },
+            "alternatives": [
+              {
+                "key": "oteryn:quest-reward/authored-shards/open-nilavarna",
+                "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+                "npc": "oteryn:npc.nilavarna",
+                "keywords": [
+                  "moon"
+                ],
+                "topic": 0,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 1
+                  }
+                ],
+                "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "requires_premium": true,
+                "reply": [
+                  "Ask Sundara about yukti, Tarisu about the tides, and Dhira about unusual plants."
+                ],
+                "sources": [
+                  "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                  "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/nilavarna.lua:55-82"
+                ],
+                "npc_area": {
+                  "minimum": {
+                    "x": 33729,
+                    "y": 32824,
+                    "floor": -6
+                  },
+                  "maximum": {
+                    "x": 33729,
+                    "y": 32824,
+                    "floor": -6
+                  }
+                },
+                "requirements": {
+                  "min_level": 250,
+                  "premium": true,
+                  "completed_quests": [
+                    "oteryn:quest.grimvale_quest",
+                    "oteryn:quest.within_the_tides_quest"
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "key": "s2",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/authored-shards/yukti",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "npc": "oteryn:npc.sundara",
+              "keywords": [
+                "yukti"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/yukti",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "requires_premium": true,
+              "reply": [
+                "The yukti grew unreliable the night the pale light fell."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sundara.lua"
+              ],
+              "npc_area": {
+                "minimum": {
+                  "x": 33822,
+                  "y": 32773,
+                  "floor": -4
+                },
+                "maximum": {
+                  "x": 33822,
+                  "y": 32773,
+                  "floor": -4
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "gauge",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/authored-shards/shell-gauge",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "npc": "oteryn:npc.tarisu",
+              "keywords": [
+                "tides"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/gauge",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "take": [],
+              "give": {
+                "item": "oteryn:item.tibia.i53783",
+                "count": 1
+              },
+              "outfit": null,
+              "achievement": null,
+              "requires_premium": true,
+              "reply": [
+                "Use this Shell Gauge at our three tide markers and look for anything unusual."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tarisu.lua"
+              ],
+              "npc_area": {
+                "minimum": {
+                  "x": 33799,
+                  "y": 32860,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 33799,
+                  "y": 32860,
+                  "floor": -6
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "tide-lagoon",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/tide-lagoon",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33901,
+                  "y": 32839,
+                  "floor": -7
+                },
+                "appearance": 53782,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33901,
+                    "y": 32839,
+                    "floor": -7
+                  },
+                  "ordinal": 2,
+                  "appearance": 53782
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/gauge",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/tide-lagoon",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "success_message": "The tide is slightly out of its usual range.",
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:89660-89667"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i53783",
+                "count": 1,
+                "selected_instance": true,
+                "reusable": true,
+                "replacement": null,
+                "target_replacement": null,
+                "alternatives": []
+              }
+            }
+          }
+        },
+        {
+          "key": "tide-south-garden",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/tide-south-garden",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33907,
+                  "y": 32784,
+                  "floor": -7
+                },
+                "appearance": 53782,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33907,
+                    "y": 32784,
+                    "floor": -7
+                  },
+                  "ordinal": 2,
+                  "appearance": 53782
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/gauge",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/tide-south-garden",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "success_message": "The gauge records another small disturbance.",
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:89660-89667"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i53783",
+                "count": 1,
+                "selected_instance": true,
+                "reusable": true,
+                "replacement": null,
+                "target_replacement": null,
+                "alternatives": []
+              }
+            }
+          }
+        },
+        {
+          "key": "tide-north-garden",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/tide-north-garden",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33900,
+                  "y": 32765,
+                  "floor": -7
+                },
+                "appearance": 53782,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33900,
+                    "y": 32765,
+                    "floor": -7
+                  },
+                  "ordinal": 1,
+                  "appearance": 53782
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/gauge",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/tide-north-garden",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "success_message": "A pale shimmer drifts north from the tide marker.",
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:89660-89667"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i53783",
+                "count": 1,
+                "selected_instance": true,
+                "reusable": true,
+                "replacement": null,
+                "target_replacement": null,
+                "alternatives": []
+              }
+            }
+          }
+        },
+        {
+          "key": "plants-briefing",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/authored-shards/plants",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "npc": "oteryn:npc.dhira",
+              "keywords": [
+                "plants"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/dhira",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "requires_premium": true,
+              "reply": [
+                "Take one sample of each altered plant and use the Refiner of Magic in Silvertides."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dhira.lua"
+              ],
+              "npc_area": {
+                "minimum": {
+                  "x": 33726,
+                  "y": 32861,
+                  "floor": -7
+                },
+                "maximum": {
+                  "x": 33726,
+                  "y": 32861,
+                  "floor": -7
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "tide-veil-sample",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/cut-tide-veil",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33862,
+                  "y": 32838,
+                  "floor": -7
+                },
+                "appearance": 53542,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33862,
+                    "y": 32838,
+                    "floor": -7
+                  },
+                  "ordinal": 1,
+                  "appearance": 53542
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/dhira",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/tide-veil-collected",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "success_message": "You cut a sample to take to the Refiner of Magic.",
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:89493-89495"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i9594",
+                "count": 1,
+                "selected_instance": true,
+                "reusable": true,
+                "replacement": null,
+                "target_replacement": null,
+                "alternatives": [
+                  "oteryn:item.tibia.i9596",
+                  "oteryn:item.tibia.i9598"
+                ]
+              },
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i53692",
+                  "count": 1
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "tide-veil-analysis",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/examine-tide-veil",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33775,
+                  "y": 32853,
+                  "floor": -7
+                },
+                "appearance": 34338,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33775,
+                    "y": 32853,
+                    "floor": -7
+                  },
+                  "ordinal": 2,
+                  "appearance": 34338
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/tide-veil-collected",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/tide-veil-tested",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "success_message": "Fine silver threads run through the tide veil.",
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:65653"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i53692",
+                "count": 1,
+                "selected_instance": true,
+                "reusable": false,
+                "replacement": null,
+                "target_replacement": null,
+                "alternatives": []
+              }
+            }
+          }
+        },
+        {
+          "key": "whisper-reed-sample",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/cut-whisper-reed",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33882,
+                  "y": 32823,
+                  "floor": -7
+                },
+                "appearance": 53532,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33882,
+                    "y": 32823,
+                    "floor": -7
+                  },
+                  "ordinal": 2,
+                  "appearance": 53532
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/dhira",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/whisper-reed-collected",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "success_message": "You cut a sample to take to the Refiner of Magic.",
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:89490-89492"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i9594",
+                "count": 1,
+                "selected_instance": true,
+                "reusable": true,
+                "replacement": null,
+                "target_replacement": null,
+                "alternatives": [
+                  "oteryn:item.tibia.i9596",
+                  "oteryn:item.tibia.i9598"
+                ]
+              },
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i53693",
+                  "count": 1
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "whisper-reed-analysis",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/examine-whisper-reed",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33775,
+                  "y": 32853,
+                  "floor": -7
+                },
+                "appearance": 34338,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33775,
+                    "y": 32853,
+                    "floor": -7
+                  },
+                  "ordinal": 2,
+                  "appearance": 34338
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/whisper-reed-collected",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/whisper-reed-tested",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "success_message": "Lunar energy gives the reed a faint turquoise glow.",
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:65653"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i53693",
+                "count": 1,
+                "selected_instance": true,
+                "reusable": false,
+                "replacement": null,
+                "target_replacement": null,
+                "alternatives": []
+              }
+            }
+          }
+        },
+        {
+          "key": "research-report",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/authored-shards/research-report",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "npc": "oteryn:npc.saraki",
+              "keywords": [
+                "moon"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/yukti",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/tide-lagoon",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/tide-south-garden",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/tide-north-garden",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/tide-veil-tested",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/whisper-reed-tested",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "requires_premium": true,
+              "reply": [
+                "These clues lead to the fragment. Ask Udu where the light fell."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/saraki.lua"
+              ],
+              "npc_area": {
+                "minimum": {
+                  "x": 33722,
+                  "y": 32764,
+                  "floor": -4
+                },
+                "maximum": {
+                  "x": 33722,
+                  "y": 32764,
+                  "floor": -4
+                }
+              }
+            },
+            "alternatives": [
+              {
+                "key": "oteryn:quest-reward/authored-shards/research-report-nilavarna",
+                "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+                "npc": "oteryn:npc.nilavarna",
+                "keywords": [
+                  "moon",
+                  "report"
+                ],
+                "topic": 0,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 2
+                  },
+                  {
+                    "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/yukti",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 1,
+                    "preserve": true
+                  },
+                  {
+                    "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/tide-lagoon",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 1,
+                    "preserve": true
+                  },
+                  {
+                    "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/tide-south-garden",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 1,
+                    "preserve": true
+                  },
+                  {
+                    "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/tide-north-garden",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 1,
+                    "preserve": true
+                  },
+                  {
+                    "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/tide-veil-tested",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 1,
+                    "preserve": true
+                  },
+                  {
+                    "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/whisper-reed-tested",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 1,
+                    "preserve": true
+                  }
+                ],
+                "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "requires_premium": true,
+                "reply": [
+                  "The tides, plants and yukti point to the light. Ask Udu where it fell."
+                ],
+                "sources": [
+                  "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                  "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/nilavarna.lua:55-82"
+                ],
+                "npc_area": {
+                  "minimum": {
+                    "x": 33729,
+                    "y": 32824,
+                    "floor": -6
+                  },
+                  "maximum": {
+                    "x": 33729,
+                    "y": 32824,
+                    "floor": -6
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "key": "s5",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/authored-shards/udu",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "npc": "oteryn:npc.udu",
+              "keywords": [
+                "moon"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 3
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "requires_premium": true,
+              "reply": [
+                "Search near the Emerald Gardens. Sharai knows a passage beneath the coast."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/udu.lua"
+              ],
+              "npc_area": {
+                "minimum": {
+                  "x": 33849,
+                  "y": 32788,
+                  "floor": -2
+                },
+                "maximum": {
+                  "x": 33849,
+                  "y": 32788,
+                  "floor": -2
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "discover-crater",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/discover-crater",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "step_in",
+              "selector": {
+                "position": {
+                  "x": 33877,
+                  "y": 32678,
+                  "floor": -7
+                },
+                "appearance": 38055,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33877,
+                    "y": 32678,
+                    "floor": -7
+                  },
+                  "ordinal": 0,
+                  "appearance": 38055
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 4
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "success_message": "You discover a crater in the shallow water. Something big must have fallen into the ocean here.",
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm",
+                "content/world/placements/region-z07-x132-y127.b3"
+              ]
+            }
+          }
+        },
+        {
+          "key": "sharai-crater",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/authored-shards/sharai-crater",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "npc": "oteryn:npc.sharai",
+              "keywords": [
+                "moon"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 4,
+                  "maximum": 4,
+                  "set": 5
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "requires_premium": true,
+              "reply": [
+                "Look further south along the coast for stones painted with silver moon runes. They hide a tunnel into the ancient complex."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sharai.lua:75-83"
+              ],
+              "npc_area": {
+                "minimum": {
+                  "x": 33874,
+                  "y": 32661,
+                  "floor": -5
+                },
+                "maximum": {
+                  "x": 33874,
+                  "y": 32661,
+                  "floor": -5
+                }
+              },
+              "failure_reply": [
+                "Find where the light fell before asking about the ruins."
+              ]
+            }
+          }
+        },
+        {
+          "key": "citadel-entrance",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/citadel-entrance",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33894,
+                  "y": 32713,
+                  "floor": -7
+                },
+                "appearance": 54261,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33894,
+                    "y": 32713,
+                    "floor": -7
+                  },
+                  "ordinal": 1,
+                  "appearance": 54261
+                }
+              },
+              "teleport": {
+                "x": 33894,
+                "y": 32713,
+                "floor": -8
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 5,
+                  "maximum": 16,
+                  "set": 6,
+                  "at_least": true
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "success_message": "Underneath the rocks you discover a hole in the ground. You are climbing down.",
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm",
+                "content/world/placements/region-z07-x132-y127.b3",
+                "content/world/placements/region-z08-x132-y127.b3"
+              ]
+            }
+          }
+        },
+        {
+          "key": "discover-moon-shard",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/discover-moon-shard",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "step_in",
+              "selector": {
+                "position": {
+                  "x": 33881,
+                  "y": 32669,
+                  "floor": -8
+                },
+                "appearance": 53254,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33881,
+                    "y": 32669,
+                    "floor": -8
+                  },
+                  "ordinal": 0,
+                  "appearance": 53254
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 6,
+                  "maximum": 6,
+                  "set": 7
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "success_message": "Now you know what has fallen from the sky not too long ago: a shard of the Tibian moon.",
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm",
+                "content/world/placements/region-z08-x132-y127.b3"
+              ]
+            }
+          }
+        }
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/saraki.lua:55-81",
+        "canonical:content/quests/definitions/quests-00300-00351.json:sha256:d68856be8054fc1d14d77347165623579a5b627e208adfbfb7b84a0faf11b1e7"
+      ]
+    }
+  ]
+}

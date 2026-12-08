@@ -27,6 +27,8 @@ pub(super) use encounter::room_contains;
 mod execute;
 mod goblin_elevator;
 mod ground_stack;
+mod make_believe;
+pub(super) use make_believe::CARGO_CRATE_DISGUISE;
 mod mead;
 pub(super) mod monsters;
 mod paid_projection;

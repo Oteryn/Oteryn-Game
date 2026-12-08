@@ -1,0 +1,385 @@
+use super::classic_quests_fixtures::{install_published, talk, talk_expecting, travel};
+use super::fixture::{Harness, debug, id};
+use super::quest_world_callbacks_fixtures::{input_item, native_journal_description, wire};
+use super::questpc8_authored_programmes_fixtures::{object_target, step, use_target};
+use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
+use crate::map::overlay::TilePos;
+use oteryn_gameplay_quests::quest::world_callbacks::{Offering, Position};
+use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
+use oteryn_protocol_oteryn::world_object::{
+    COMMAND_TYPE_USE_INTENT, MapUseTarget, UseDisposition, UseIntent, UseTarget, decode_use_result,
+    encode_item_use_intent,
+};
+use oteryn_protocol_oteryn::world_spatial::{CAPABILITY_DIAGONAL_MOVEMENT_V1, StepDirection};
+
+pub(super) const NAME: &str = "authored-shards-marapur-research";
+const STORY: &str = "oteryn:quest-progress/authored/shards-of-a-broken-moon/story";
+const GAUGE: u32 = 53783;
+const KNIFE: u32 = 9598;
+const TIDE_VEIL: u32 = 53692;
+const WHISPER_REED: u32 = 53693;
+const CONTACTS: [&str; 6] = [
+    "oteryn:npc.saraki",
+    "oteryn:npc.sundara",
+    "oteryn:npc.tarisu",
+    "oteryn:npc.dhira",
+    "oteryn:npc.udu",
+    "oteryn:npc.sharai",
+];
+
+const fn at(x: u16, y: u16, floor: i8) -> Position {
+    Position { x, y, floor }
+}
+
+pub(super) const START: Position = at(33721, 32764, -4);
+const SUNDARA: Position = at(33823, 32773, -4);
+const TARISU: Position = at(33798, 32860, -6);
+const DHIRA: Position = at(33727, 32861, -7);
+const UDU: Position = at(33848, 32788, -2);
+const LAGOON: Position = at(33901, 32839, -7);
+const SOUTH_GARDEN: Position = at(33907, 32784, -7);
+const NORTH_GARDEN: Position = at(33900, 32765, -7);
+const VEIL: Position = at(33862, 32838, -7);
+const REED: Position = at(33882, 32823, -7);
+const REFINER: Position = at(33775, 32853, -7);
+const CRATER_APPROACH: Position = at(33878, 32679, -7);
+const SHARAI: Position = at(33875, 32661, -5);
+const ROCKS: Position = at(33894, 32713, -7);
+const ROCKS_APPROACH: Position = at(33893, 32713, -7);
+const CITADEL_LANDING: Position = at(33894, 32713, -8);
+const SHARD_APPROACH: Position = at(33882, 32669, -8);
+
+pub(super) fn world(
+    native: &crate::content::native_gameplay::NativeGameplayState,
+) -> TestResult<crate::map::boot::BundleWorld> {
+    super::qc_pinned_world::crop(
+        native,
+        START,
+        &[
+            SUNDARA,
+            TARISU,
+            DHIRA,
+            UDU,
+            LAGOON,
+            SOUTH_GARDEN,
+            NORTH_GARDEN,
+            VEIL,
+            REED,
+            REFINER,
+            CRATER_APPROACH,
+            SHARAI,
+            ROCKS,
+            CITADEL_LANDING,
+            SHARD_APPROACH,
+        ],
+    )
+}
+
+async fn quantity(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    item: u32,
+) -> TestResult<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT coalesce(sum(i.quantity),0)::bigint
+         FROM game_quest_callback_carried(encode($1,'hex')::uuid,encode($2,'hex')::uuid) c
+         JOIN game_item_instances i ON i.item_instance_id=c.item
+         WHERE i.lifecycle=1 AND i.definition_production_key=$3",
+    )
+    .bind(id(41).as_slice())
+    .bind(owner.world_id.as_bytes().as_slice())
+    .bind(format!("oteryn:item.tibia.i{item}"))
+    .fetch_one(&h.pool)
+    .await?)
+}
+
+async fn interact(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    tool: u32,
+    target: Position,
+    ordinal: u8,
+) -> TestResult<UseDisposition> {
+    travel(owner, admitted, at(target.x - 1, target.y, target.floor)).await?;
+    let input = owner
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+        .and_then(|native| native.item_index())
+        .and_then(|index| {
+            index.definition_ref(
+                "Item",
+                &format!("oteryn:item.tibia.i{tool}"),
+                "definition-r1",
+            )
+        })
+        .ok_or("the exact Marapur research tool")?;
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(std::time::Duration::from_secs(2))
+        .ok_or("Marapur research tool clock")?;
+    let tile = TilePos {
+        x: target.x,
+        y: target.y,
+        floor: target.floor,
+    };
+    let target = object_target(owner, tile, ordinal)?;
+    let frame = encode_item_use_intent(&UseIntent {
+        target: UseTarget::ItemByDefinition(input),
+        use_with: None,
+        use_with_map_item: Some(MapUseTarget::Object(target)),
+        use_with_position: None,
+    })
+    .map_err(debug)?;
+    let id = admitted.continuity.next_command_id;
+    let reply = wire(owner, admitted, id, COMMAND_TYPE_USE_INTENT, frame).await?;
+    decode_use_result(&reply).map_err(debug)
+}
+
+async fn stage(h: &Harness) -> TestResult<i64> {
+    Ok(sqlx::query_scalar::<_, i64>(
+        "SELECT coalesce((SELECT value FROM game_character_quest_tracks WHERE track_key=$1), 0)",
+    )
+    .bind(STORY)
+    .fetch_one(&h.pool)
+    .await?)
+}
+
+pub(super) async fn exercise(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    use crate::gameplay_transport::capabilities::SelectedCapabilities;
+    use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+    let mut capabilities = admitted
+        .continuity
+        .selected_capabilities
+        .as_slice()
+        .to_vec();
+    capabilities.extend([
+        oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
+        oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_LOG_V1,
+        oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1,
+        oteryn_protocol_oteryn::world_object::CAPABILITY_ITEM_USE_V1,
+        oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
+        oteryn_protocol_oteryn::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+        CAPABILITY_DIAGONAL_MOVEMENT_V1,
+    ]);
+    capabilities.sort_unstable();
+    capabilities.dedup();
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(owner.offered_capabilities(), &capabilities)
+            .ok_or("Marapur research capabilities")?;
+    let (bytes, _) = super::qc_pinned_world::artifact()?;
+    let npcs = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?.npcs;
+    let [saraki, sundara, tarisu, dhira, udu, sharai] =
+        install_published(owner, admitted, CONTACTS, &npcs).await?;
+    let actor = admitted.runtime_actor.ok_or("Marapur player")?;
+    super::qengine_outfit_stories_fixtures::earn_level(owner, admitted, owner.character, 250)
+        .await?;
+    assert!(
+        owner
+            .session_premium_gate(admitted.game_session_id)
+            .await
+            .premium_current()
+    );
+
+    talk(owner, admitted, saraki, 3500, "hi").await?;
+    talk_expecting(
+        owner,
+        admitted,
+        saraki,
+        3501,
+        "moon",
+        NpcIntentDisposition::Rejected,
+    )
+    .await?;
+    assert_eq!(stage(h).await?, 0, "neither parent quest can be skipped");
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites_and_completions(
+        h,
+        owner,
+        admitted,
+        &[(STORY.into(), 0)],
+        &[
+            "oteryn:quest.grimvale_quest".into(),
+            "oteryn:quest.within_the_tides_quest".into(),
+        ],
+        119,
+    )
+    .await?;
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
+    talk(owner, admitted, saraki, 3502, "moon").await?;
+    assert_eq!(stage(h).await?, 1);
+
+    talk(owner, admitted, saraki, 3503, "moon").await?;
+    assert_eq!(stage(h).await?, 1, "Saraki requires real observations");
+    travel(owner, admitted, SUNDARA).await?;
+    talk(owner, admitted, sundara, 3504, "hi").await?;
+    talk(owner, admitted, sundara, 3505, "yukti").await?;
+    travel(owner, admitted, TARISU).await?;
+    talk(owner, admitted, tarisu, 3506, "hi").await?;
+    talk(owner, admitted, tarisu, 3507, "tides").await?;
+    assert_eq!(quantity(h, owner, GAUGE).await?, 1);
+    for (marker, ordinal) in [(LAGOON, 2), (SOUTH_GARDEN, 2), (NORTH_GARDEN, 1)] {
+        assert_eq!(
+            interact(owner, admitted, GAUGE, marker, ordinal).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(
+            quantity(h, owner, GAUGE).await?,
+            1,
+            "measuring does not consume the gauge"
+        );
+    }
+
+    travel(owner, admitted, DHIRA).await?;
+    talk(owner, admitted, dhira, 3508, "hi").await?;
+    talk(owner, admitted, dhira, 3509, "plants").await?;
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|()| "Marapur research fence")?
+        .ok_or("Marapur custody")?;
+    input_item(
+        owner,
+        fence.item_fence(),
+        &Offering {
+            position: DHIRA,
+            item: format!("oteryn:item.tibia.i{KNIFE}"),
+            count: 1,
+        },
+        14,
+        true,
+    )
+    .await?;
+    for (plant, ordinal, sample) in [(VEIL, 1, TIDE_VEIL), (REED, 2, WHISPER_REED)] {
+        assert_eq!(
+            interact(owner, admitted, KNIFE, plant, ordinal).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(quantity(h, owner, sample).await?, 1);
+        assert_eq!(
+            interact(owner, admitted, sample, REFINER, 2).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(quantity(h, owner, sample).await?, 0);
+        assert_eq!(quantity(h, owner, KNIFE).await?, 1);
+    }
+
+    travel(owner, admitted, START).await?;
+    talk(owner, admitted, saraki, 3510, "hi").await?;
+    talk(owner, admitted, saraki, 3511, "moon").await?;
+    assert_eq!(stage(h).await?, 2);
+    travel(owner, admitted, UDU).await?;
+    talk(owner, admitted, udu, 3512, "hi").await?;
+    talk(owner, admitted, udu, 3513, "moon").await?;
+    assert_eq!(stage(h).await?, 3);
+    assert!(
+        owner
+            .runtime
+            .lock()
+            .await
+            .player_control_facts(actor, admitted.game_session_id)
+            .is_ok()
+    );
+    let journal = native_journal_description(
+        owner,
+        *admitted,
+        "Shards of a Broken Moon",
+        "Research in Marapur",
+        true,
+    )
+    .await?;
+    assert!(journal.contains("Emerald Gardens"), "{journal}");
+    admitted.continuity.next_command_id += 2;
+    visit_citadel(owner, admitted, h, sharai).await
+}
+
+async fn visit_citadel(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    sharai: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
+) -> TestResult {
+    use super::quest_world_callbacks_fixtures::local;
+    let actor = admitted.runtime_actor.ok_or("Citadel actor")?;
+    travel(owner, admitted, SHARAI).await?;
+    talk(owner, admitted, sharai, 3514, "hi").await?;
+    talk_expecting(
+        owner,
+        admitted,
+        sharai,
+        3515,
+        "moon",
+        NpcIntentDisposition::Rejected,
+    )
+    .await?;
+    assert_eq!(
+        stage(h).await?,
+        3,
+        "Sharai requires discovery of the crater"
+    );
+    travel(owner, admitted, CRATER_APPROACH).await?;
+    let command = admitted.continuity.next_command_id;
+    step(owner, admitted, command, StepDirection::NorthWest).await?;
+    assert_eq!(stage(h).await?, 4);
+    travel(owner, admitted, ROCKS_APPROACH).await?;
+    let target = object_target(
+        owner,
+        TilePos {
+            x: ROCKS.x,
+            y: ROCKS.y,
+            floor: ROCKS.floor,
+        },
+        1,
+    )?;
+    let command = admitted.continuity.next_command_id;
+    assert_eq!(
+        use_target(owner, admitted, command, &target).await?,
+        UseDisposition::Rejected
+    );
+    assert_eq!(
+        stage(h).await?,
+        4,
+        "the runes do not reveal a passage before Sharai"
+    );
+
+    travel(owner, admitted, SHARAI).await?;
+    talk(owner, admitted, sharai, 3516, "hi").await?;
+    talk(owner, admitted, sharai, 3517, "moon").await?;
+    assert_eq!(stage(h).await?, 5);
+    travel(owner, admitted, ROCKS_APPROACH).await?;
+    let command = admitted.continuity.next_command_id;
+    assert_eq!(
+        use_target(owner, admitted, command, &target).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(stage(h).await?, 6);
+    assert_eq!(
+        owner
+            .runtime
+            .lock()
+            .await
+            .read_actor_position(actor)
+            .map_err(debug)?
+            .position(),
+        local(CITADEL_LANDING)
+    );
+
+    travel(owner, admitted, SHARD_APPROACH).await?;
+    let command = admitted.continuity.next_command_id;
+    step(owner, admitted, command, StepDirection::West).await?;
+    assert_eq!(stage(h).await?, 7);
+    let journal = native_journal_description(
+        owner,
+        *admitted,
+        "Shards of a Broken Moon",
+        "The Sunken Citadel",
+        true,
+    )
+    .await?;
+    assert!(journal.contains("You found the moon shard"), "{journal}");
+    Ok(())
+}

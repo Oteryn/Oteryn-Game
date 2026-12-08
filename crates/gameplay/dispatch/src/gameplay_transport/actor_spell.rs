@@ -1866,7 +1866,22 @@ pub(super) fn cast_condition_gate(
         .ok()
         .and_then(|store| crate::spell::cast::store_condition_gate(store, spell, now).err());
     let own = crate::spell::cast::condition_gate(state, spell, now).err();
-    own.into_iter().chain(slot).min()
+    let cargo_crate = cargo_disguise_cast_gate(state, now);
+    own.into_iter().chain(slot).chain(cargo_crate).min()
+}
+
+fn cargo_disguise_cast_gate(
+    state: &PlayerSpellState,
+    now: SemanticTimeMicros,
+) -> Option<oteryn_gameplay_domain::domain::condition::ConditionGate> {
+    use oteryn_gameplay_domain::domain::condition::{ConditionGate, ConflictKey};
+
+    let gate = ConditionGate::Powerless;
+    state
+        .owned_conditions()
+        .active_at(ConflictKey::Gate(gate), now.get())
+        .filter(|effect| effect.definition().key() == super::quest_callbacks::CARGO_CRATE_DISGUISE)
+        .map(|_| gate)
 }
 
 /// One cast of `intent` by the admitted actor, as one Channel-owner work item under the runtime
@@ -1891,6 +1906,9 @@ pub fn cast_in_channel(
     let Some(state) = states.get(runtime, actor, game_session_id) else {
         return SpellCastOutcome::rejected();
     };
+    if cargo_disguise_cast_gate(state, now).is_some() {
+        return SpellCastOutcome::rejected();
+    }
     let placement = actor.placement_identity();
     let occurrence_bytes: [u8; 16] = {
         let digest = Sha256::new()

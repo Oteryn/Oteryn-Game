@@ -17,9 +17,9 @@
         "ordinal": 0
       },
       "teleport": {
-        "x": 34010,
-        "y": 32476,
-        "floor": -6
+        "x": 32949,
+        "y": 32103,
+        "floor": -7
       },
       "lever": null,
       "reversible": false,
@@ -28,7 +28,7 @@
         {
           "track": "oteryn:quest-progress/make-believe/story",
           "minimum": 2,
-          "maximum": 3,
+          "maximum": 2,
           "set": 2,
           "read_only": true
         }
@@ -40,7 +40,9 @@
       "return_on_failure": true,
       "failure_message": "Speak to Wayland Smythers about infiltration before using this passage.",
       "sources": [
-        "oteryn-authored:make-believe:storehouse-access-fallback",
+        "oteryn-authored:make-believe:venore-stone-storehouse",
+        "content/world/placements/region-z07-x128-y125.b3",
+        "https://www.tibiawiki.com.br/index.php?curid=67437&oldid=440735#Talked_to_Weyland",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/wayland_smythers.lua:67-75",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_corsarah.lua:61-62",
         "https://tibia.fandom.com/wiki/Make_Believe_Quest/Spoiler#Access_to_Thalassara"
