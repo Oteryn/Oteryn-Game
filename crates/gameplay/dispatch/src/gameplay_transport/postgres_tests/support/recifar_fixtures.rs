@@ -438,6 +438,8 @@ async fn solve_gong(
             use_world(owner, admitted, GONG).await?,
             world_object::UseDisposition::Committed
         );
+        // The durable writer accepts input after five whole seconds on its clock.
+        let input_opens = tokio::time::Instant::now() + Duration::from_secs(6);
         assert_eq!(
             use_world(owner, admitted, COLORS[0].0).await?,
             world_object::UseDisposition::Rejected,
@@ -494,7 +496,7 @@ async fn solve_gong(
             5,
             "the client can see every cue, including recurrent colours"
         );
-        tokio::time::sleep(Duration::from_secs(2)).await;
+        tokio::time::sleep_until(input_opens).await;
         if attempt == 0 {
             let (wrong, approach, _) = COLORS[(colors[0] + 1) % COLORS.len()];
             travel(owner, admitted, approach).await?;
@@ -525,10 +527,7 @@ async fn solve_gong(
     }
 
     travel(owner, admitted, EXCAVATION_APPROACH).await?;
-    assert_eq!(
-        step_to_gate(owner, admitted, StepDirection::South).await?,
-        StepDisposition::Moved
-    );
+    let disposition = step_to_gate(owner, admitted, StepDirection::South).await?;
     assert_eq!(
         owner
             .runtime
@@ -537,8 +536,10 @@ async fn solve_gong(
             .read_actor_position(actor)
             .map_err(debug)?
             .position(),
-        local(EXCAVATION)
+        local(EXCAVATION),
+        "the solved native portal must reach its published landing ({disposition:?})"
     );
+    assert_eq!(disposition, StepDisposition::Moved);
     let journal = native_journal_description_and_resume(
         owner,
         admitted,
