@@ -1,0 +1,135 @@
+Scenario 6 | PostgreSQL wire evidence
+Base fbd7fc431fb0f43a7383c2d5a239ccbff4d0ceeb
+
+Local PostgreSQL startup
+  set +x
+  export OTERYN_AUTO_START=0
+  source /workspace/oteryn-env/env.sh
+  source /workspace/oteryn-env/start.sh
+  set +x
+  psql "$OTERYN_TEST_POSTGRES_ADMIN_URL" -Atc 'select version()'
+
+Startup and authenticated SELECT passed on 127.0.0.1:55432.
+SELECT version() returned
+PostgreSQL 18.6 (Debian 18.6-1.pgdg13+2) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+
+Filtered PostgreSQL command
+  CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 OTERYN_DISPATCH_PG_UNITS=separate OTERYN_DISPATCH_PG_SHARD=25/32 cargo test --locked -p oteryn-gameplay-dispatch --lib e2e_coin_commit:: -- --test-threads=1 --nocapture
+
+First PostgreSQL run (fixture red)
+e2e_coin_converter start elapsed_ms=0
+e2e_coin_converter end elapsed_ms=34512
+Error: "MissingFloor([11, 18, 30])"
+e2e_coin_exchange start elapsed_ms=0
+e2e_coin_exchange end elapsed_ms=14500
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 843 filtered out; finished in 49.01s
+The replacement fixture omitted the bundle boot capability floor. The fixture
+now declares that floor and negotiates capability 30.
+
+Fault boundaries
+Plain exchange suppresses the successful owner reply at the dispatch boundary.
+The real PostgreSQL finalization probe must report Committed before admission
+recovers the exact retained ordinal. Magic converter uses the existing
+durability post_commit_unknown hook after PostgreSQL COMMIT. The warm converter
+toggle is the positive control for signed recovery before the second toggle is
+committed on the runtime that is then discarded.
+
+Audit expectation
+Both actions use their dedicated exchange receipt or cause-9 timed-state
+journal. For these actions the expected item-audit outbox delta is zero.
+The fixture database is isolated, so the outbox comparison includes every
+character row, including possible rows attached to a retired item instance.
+
+Restart PostgreSQL run (25/32)
+e2e_coin_converter start elapsed_ms=0
+e2e_coin_converter end elapsed_ms=31487
+Error: "AdmissionRefused(Classified(AdmissionAccountCharacterConflict))"
+e2e_coin_exchange start elapsed_ms=0
+e2e_coin_exchange end elapsed_ms=19011
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 776 filtered out; finished in 50.50s
+The fenced signed resume was refused. The immediate fresh login conflicted
+with the predecessor claims. The final test waits on the original PostgreSQL
+grace deadline before attempting fresh admission, then compares durable
+inventory, timed state, receipts and audit rows even if admission is refused.
+
+Final PostgreSQL run (22/32, exit 101)
+  CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 OTERYN_DISPATCH_PG_UNITS=separate OTERYN_DISPATCH_PG_SHARD=22/32 cargo test --locked -p oteryn-gameplay-dispatch --lib e2e_coin_commit:: -- --test-threads=1 --nocapture
+
+e2e_coin_converter start elapsed_ms=0
+original reconnect grace expired db_now=1796754193 deadline=1796754193
+post-grace login predecessor state=1 scope_generation=1 account_claim=true character_claim=true
+e2e_coin_converter end elapsed_ms=84998
+Error: "AdmissionRefused(Classified(AdmissionAccountCharacterConflict))"
+e2e_coin_exchange start elapsed_ms=0
+e2e_coin_exchange end elapsed_ms=13526
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 780 filtered out; finished in 98.53s
+
+PRODUCTION BUG: crates/gameplay/durability/src/durability/fresh_admission_composition.rs:1094 a signed generation-2 fresh login for Fixture Hero after revocation of the generation-1 node, committed scope reassignment and expiry of the original reconnect grace returns AdmissionAccountCharacterConflict (1113) because the expired generation-1 session still holds both durable admission claims.
+The fresh verifier returns this conflict at crates/gameplay/foundation/src/foundation/fnd04_verifier.rs:2405.
+The normal fresh-admission assertion remains red. Its new-session and fresh
+snapshot assertions cannot execute until admission succeeds. FND-04B section 22
+allows the signed resume refusal, which occurs earlier and is asserted.
+
+Assertion coverage in crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/e2e_coin_commit.rs
+- e2e_coin_exchange_unknown_commit_signed_replay (line 59) passed. The wire
+  emitted no terminal result after the finalization COMMIT. The production loss
+  epoch started with zero attempts. A bad signature left the original ordinal
+  pending and changed neither the attempt count nor any reservation, custody,
+  item, receipt or outbox row. A signed successor used exactly one attempt and
+  one new reservation. The replacement snapshot held 0 gold and 1 platinum.
+  Resending the original wire bytes yielded DuplicateReplay with the exact
+  committed payload, and durable rows stayed identical. Reverse USE committed,
+  restored 100 gold and preserved the original exchange receipt and outbox.
+- e2e_coin_converter_unknown_commit_fenced_restart (line 64) reached the expected
+  red fresh-admission check. Both toggle finalizations lost their first-stream
+  result and published control loss. Invalid signatures left both ordinals
+  pending with unchanged attempts, reservations and durable effects. Warm signed
+  admission succeeded, the replacement snapshot held 99 gold, 2 platinum and
+  one disabled converter, and the original USE returned exact DuplicateReplay.
+  The cold toggle wrote one matching cause-9 receipt, enabled the converter
+  with 500 charges, and conserved 299 gold units. A new node took scope
+  generation 2 and the old actor was fenced. Signed resume failed closed with
+  zero change to attempts, reservations, items, receipts and audit rows.
+  After the original grace expired, the failed fresh login also preserved
+  the committed item, receipt and audit rows.
+
+Base coverage retained
+- crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/s7c_use_dispatch.rs:151
+  already proves the retired-handle coin replay through the Rune bridge.
+- crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/coin_exchange.rs:1197
+  already exercises warm native converter replays. The new restart case adds
+  the scoped incarnation fence, successor inventory and durable refusal checks.
+
+Static checks passed
+  cargo fmt --all
+  rustfmt --edition 2024 --check crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/e2e_coin_commit.rs
+  python3 tools/repository/check_dispatch_pg_shards.py 3
+  Union matches all 4,098 named tests, zero duplicates
+  git diff --cached --check
+
+Exchange red proof (same 22/32 test executable, source unchanged)
+  timeout 110 /workspace/oteryn-env/target/debug/build/oteryn-gameplay-dispatch/8bcb0b89a482df5a/out/oteryn_gameplay_dispatch-8bcb0b89a482df5a --exact gameplay_transport::monk_save::postgres_tests::e2e_coin_commit::e2e_coin_exchange_unknown_commit_signed_replay --test-threads=1 --nocapture
+
+An external fixture-only PostgreSQL session added a deferred constraint trigger
+to the new, isolated case database. It raised SQLSTATE 23514 on receipt ordinal
+1 changing to result 1. This rejected finalization after acceptance committed.
+The test failed at its committed-result assertion and the rollback left the
+accepted receipt, all 100 gold and zero outbox rows. The isolated database was
+dropped after verification.
+
+e2e_coin_exchange start elapsed_ms=0
+thread '<unnamed>' (10038) panicked at /workspace/Oteryn-Game/crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/e2e_coin_commit.rs:482:9:
+  left: None
+ right: Some(Committed)
+e2e_coin_exchange end elapsed_ms=15181
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 781 filtered out; finished in 15.18s
+exchange red-proof exit=101
+receipt ordinal/result=1/0
+live gold=100
+outbox rows=0
+
+Exchange rerun after the red proof, without the fixture fault (22/32, exit 0)
+  CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 OTERYN_DISPATCH_PG_UNITS=separate OTERYN_DISPATCH_PG_SHARD=22/32 cargo test --locked -p oteryn-gameplay-dispatch --lib gameplay_transport::monk_save::postgres_tests::e2e_coin_commit::e2e_coin_exchange_unknown_commit_signed_replay -- --exact --test-threads=1 --nocapture
+e2e_coin_exchange start elapsed_ms=0
+e2e_coin_exchange end elapsed_ms=15204
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 781 filtered out; finished in 15.20s
