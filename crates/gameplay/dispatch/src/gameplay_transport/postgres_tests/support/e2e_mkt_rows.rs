@@ -98,6 +98,38 @@ pub(super) async fn gold(h: &Harness) -> TestResult<(i64, i64, i64, i64)> {
     .await?)
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct DurableEffects {
+    pub(super) market_and_gold: String,
+    item_instances: String,
+}
+
+pub(super) async fn durable_effects(h: &Harness) -> TestResult<DurableEffects> {
+    let (market_and_gold, item_instances) = sqlx::query_as(
+        "SELECT jsonb_build_array(
+            (SELECT jsonb_agg(to_jsonb(o) ORDER BY occurrence) FROM game_market_operations o),
+            (SELECT jsonb_agg(to_jsonb(s) ORDER BY transaction_id) FROM game_market_settlements s),
+            (SELECT jsonb_agg(to_jsonb(o) ORDER BY offer_id) FROM game_market_offers o),
+            (SELECT jsonb_agg(to_jsonb(b) ORDER BY account_id, world_id) FROM game_account_bank_balances b),
+            (SELECT jsonb_agg(to_jsonb(e) ORDER BY entry_id) FROM game_account_bank_entries e),
+            (SELECT jsonb_agg(to_jsonb(l) ORDER BY item_instance_id) FROM game_item_character_depot_locations l),
+            (SELECT jsonb_agg(to_jsonb(l) ORDER BY item_instance_id) FROM game_item_character_inbox_locations l),
+            (SELECT jsonb_agg(to_jsonb(l) ORDER BY item_instance_id) FROM game_item_market_escrow_locations l),
+            (SELECT jsonb_agg(to_jsonb(i) ORDER BY item_instance_id)
+             FROM game_item_instances i WHERE definition_production_key=$1)
+        )::text,
+        (SELECT coalesce(jsonb_agg(to_jsonb(i) ORDER BY item_instance_id), '[]')::text
+         FROM game_item_instances i)",
+    )
+    .bind(WARE)
+    .fetch_one(&h.pool)
+    .await?;
+    Ok(DurableEffects {
+        market_and_gold,
+        item_instances,
+    })
+}
+
 pub(super) async fn custody(h: &Harness, item: u8) -> TestResult<(i64, i64, i64, i64)> {
     super::antidup::totals(&h.pool).await?;
     Ok(sqlx::query_as("WITH target AS (SELECT encode($1,'hex')::uuid AS item)

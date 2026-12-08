@@ -10,8 +10,10 @@ use crate::gameplay_transport::{
     tcp_tls::{read_frame, write_frame},
 };
 use oteryn_protocol_oteryn::{
-    ClientCommandValue, CommandStatus, MessageType, decode_command_result, decode_wire_envelope,
-    encode_client_command,
+    ClientCommandValue, CommandStatus, MessageType,
+    atelier::resources,
+    decode_command_result, decode_snapshot_chunk, decode_wire_envelope, depot_search,
+    encode_client_command, item_view,
     market::{COMMAND_TYPE_MARKET, MarketReply, MarketRequest, encode_reply, encode_request},
     recovery::{ClientResumeValue, encode_client_resume},
 };
@@ -165,6 +167,48 @@ impl LostMarket {
         Ok(())
     }
 
+    pub(super) async fn assert_restart_refused(
+        &self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        nonce: u8,
+    ) -> TestResult {
+        let (session, now) = super::FreshAdmissionStore::from_root(owner.root.clone())
+            .current_session_at(self.session.game_session_id)
+            .await?;
+        assert_eq!(
+            session.session_state(),
+            crate::foundation::GameSessionState::Reconnectable
+        );
+        assert!(
+            session
+                .current_original_grace_deadline()
+                .is_some_and(|deadline| now < deadline)
+        );
+
+        let (mut server, _client) = tokio::io::duplex(1 << 20);
+        let transport = Transport {
+            session: None,
+            nonce,
+        };
+        let result = admit_frame(
+            &mut server,
+            &self.resume_frame(nonce, true)?,
+            owner,
+            &transport,
+        )
+        .await;
+        assert!(
+            matches!(result, Err(ConnectionEnd::ResumeUnavailable)),
+            "signed Market action {} after restart: {result:?}",
+            self.request.action,
+        );
+        eprintln!(
+            "Market action {} signed resume after restart: ResumeUnavailable",
+            self.request.action
+        );
+        Ok(())
+    }
+
     pub(super) async fn replay(
         &self,
         owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -278,6 +322,107 @@ impl LostMarket {
         })
         .map_err(debug)
     }
+}
+
+/// Inbox and bank gold are read on the fresh stream after its initial snapshot commits.
+pub(super) async fn assert_fresh_view(
+    client: &mut tokio::io::DuplexStream,
+    fresh: AdmittedSession,
+    ware: u32,
+    inbox_quantity: u32,
+    bank_gold: u64,
+) -> TestResult {
+    let generation = fresh.continuity.connection_generation;
+    let mut inventory_seen = false;
+    loop {
+        let frame = read_frame(client).await?;
+        let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+        assert_eq!(envelope.connection_generation(), generation);
+        match envelope.message_type() {
+            MessageType::SnapshotChunk => {
+                for domain in decode_snapshot_chunk(envelope.payload()).map_err(debug)?.1 {
+                    if domain.domain_id == item_view::STATE_DOMAIN_CHARACTER_INVENTORY {
+                        let inventory = item_view::decode_character_inventory_with_equip_drop(
+                            domain.payload,
+                            true,
+                        )
+                        .map_err(debug)?;
+                        assert!(
+                            inventory
+                                .entries
+                                .iter()
+                                .chain(inventory.main_backpack.iter())
+                                .chain(inventory.equipment.iter().map(|slot| &slot.item))
+                                .all(|item| item.item_definition_ref.get() != ware),
+                            "the settled ware must be outside carried inventory",
+                        );
+                        inventory_seen = true;
+                    }
+                }
+            }
+            MessageType::SnapshotCommit => break,
+            _ => {}
+        }
+    }
+    assert!(inventory_seen, "fresh snapshot omitted carried inventory");
+
+    let client_id = super::e2e_mkt_rows::WARE
+        .strip_prefix("oteryn:item.tibia.i")
+        .ok_or("Market ware client ID")?
+        .parse()?;
+    let search = depot_search::encode_request(depot_search::Request::Detail { client_id, tier: 0 })
+        .map_err(debug)?;
+    let ordinal = fresh.continuity.next_command_id;
+    for (command_id, command_type, payload) in [
+        (
+            ordinal,
+            depot_search::COMMAND_TYPE_DEPOT_SEARCH,
+            search.as_slice(),
+        ),
+        (
+            ordinal + 1,
+            resources::COMMAND_TYPE_ATELIER_RESOURCES_QUERY,
+            &[],
+        ),
+    ] {
+        let frame = encode_client_command(
+            generation,
+            &ClientCommandValue {
+                command_id,
+                command_type,
+                payload,
+            },
+        )
+        .map_err(debug)?;
+        write_frame(client, &frame).await?;
+    }
+
+    let (status, payload) = read_result(client, ordinal, generation).await?;
+    assert_eq!(status, CommandStatus::Accepted, "fresh Depot Search");
+    let reply = depot_search::decode_reply(&payload).map_err(debug)?;
+    assert_eq!(reply.outcome, depot_search::Outcome::Detailed);
+    assert_eq!(
+        reply.results,
+        [depot_search::SearchResult {
+            client_id,
+            depot: 0,
+            stash: 0,
+            inbox: inbox_quantity,
+            tiers: vec![depot_search::TierCount {
+                tier: 0,
+                count: inbox_quantity
+            }],
+        }],
+    );
+
+    let (status, payload) = read_result(client, ordinal + 1, generation).await?;
+    assert_eq!(status, CommandStatus::Accepted, "fresh bank balance");
+    assert_eq!(
+        resources::decode_reply(&payload).map_err(debug)?.bank_gold,
+        bank_gold
+    );
+    client.shutdown().await?;
+    Ok(())
 }
 
 pub(super) async fn send(

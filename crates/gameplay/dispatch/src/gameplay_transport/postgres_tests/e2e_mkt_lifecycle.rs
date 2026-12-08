@@ -2,10 +2,10 @@ use super::{
     Dependencies, FreshAdmissionStore, TestResult,
     death_ml_loss_composed_fixtures::production_generation_with_pin,
     e2e_mkt_rows::{
-        PLACEMENT_FEE, PRICE, START_GOLD, WARE, assert_return, assert_sale, custody, gold,
-        live_stock, offer_for_item, offer_state, seed_gold, seed_stock,
+        PLACEMENT_FEE, PRICE, START_GOLD, WARE, assert_return, assert_sale, custody,
+        durable_effects, gold, live_stock, offer_for_item, offer_state, seed_gold, seed_stock,
     },
-    e2e_mkt_wire::{LostMarket, Transport, read_result, send},
+    e2e_mkt_wire::{LostMarket, Transport, assert_fresh_view, read_result, send},
     fixture::{Harness, debug, id, run},
     full_world_support::{BACKPACK, GOLD, LOCKER_CELL},
     house_transfer_fixtures::{RecoverySource, prepare_owned_session},
@@ -29,8 +29,12 @@ use crate::map::{
     facts::ItemDefinition,
     overlay::TilePos,
 };
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt as _;
 use oteryn_protocol_oteryn::{
-    ClientBootstrapValue, CommandStatus, MessageType, decode_wire_envelope,
+    ClientBootstrapValue, CommandStatus, MessageType,
+    atelier::resources::CAPABILITY_ATELIER_RESOURCES_V1,
+    decode_wire_envelope,
+    depot_search::CAPABILITY_DEPOT_SEARCH_V1,
     encode_client_bootstrap,
     market::{MarketReply, MarketRequest, decode_reply},
 };
@@ -47,17 +51,29 @@ const EMPTY: MarketRequest = MarketRequest {
     page: 0,
 };
 
-#[test]
-fn e2e_mkt_sell_accept_restart_replays_both() -> TestResult {
-    timed("e2e_mkt_sell_accept_restart_replays_both", true)
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Case {
+    Restart,
+    Expiry,
+    CancelReplay,
 }
 
 #[test]
-fn e2e_mkt_cancel_and_expiry_return_escrow_once() -> TestResult {
-    timed("e2e_mkt_cancel_and_expiry_return_escrow_once", false)
+fn e2e_mkt_sell_accept_restart_fails_closed() -> TestResult {
+    timed("e2e_mkt_sell_accept_restart_fails_closed", Case::Restart)
 }
 
-fn timed(name: &'static str, trade: bool) -> TestResult {
+#[test]
+fn e2e_mkt_expiry_returns_escrow_once() -> TestResult {
+    timed("e2e_mkt_expiry_returns_escrow_once", Case::Expiry)
+}
+
+#[test]
+fn e2e_mkt_cancel_lost_ack_signed_replay() -> TestResult {
+    timed("e2e_mkt_cancel_lost_ack_signed_replay", Case::CancelReplay)
+}
+
+fn timed(name: &'static str, case: Case) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
@@ -69,7 +85,7 @@ fn timed(name: &'static str, trade: bool) -> TestResult {
         .stack_size(64 << 20)
         .spawn(move || {
             let result = run(async |admin| {
-                tokio::time::timeout(Duration::from_secs(120), scenario(admin, trade)).await?
+                tokio::time::timeout(Duration::from_secs(120), scenario(admin, case)).await?
             });
             done.send(result.map_err(|error| error.to_string()))
         })?;
@@ -83,16 +99,28 @@ fn timed(name: &'static str, trade: bool) -> TestResult {
     result.map_err(Into::into)
 }
 
-async fn scenario(admin: String, trade: bool) -> TestResult {
-    let h = Harness::create_with_admission_seed(admin, "e2e_mkt_lifecycle", false, false).await?;
-    let result = exercise(&h, trade).await;
+async fn scenario(admin: String, case: Case) -> TestResult {
+    let h = Harness::create_with_admission_seed(
+        admin,
+        "e2e_mkt_lifecycle",
+        case == Case::Restart,
+        false,
+    )
+    .await?;
+    let result = exercise(&h, case).await;
     h.cleanup().await?;
     result
 }
 
-async fn exercise(h: &Harness, trade: bool) -> TestResult {
+async fn exercise(h: &Harness, case: Case) -> TestResult {
     let evidence = RecoverySource::start(h).await?;
     prepare_owned_session(h).await?;
+    if case == Case::Restart {
+        // The bank resource snapshot needs a durable base vocation.
+        super::atelier_fixtures::fixture::eligible(&h.pool).await?;
+        // Playable entry for a vocational character initializes Prey against a World reset.
+        super::daily_reward_fixtures::epoch(h, 1).await?;
+    }
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
         .root
@@ -234,17 +262,23 @@ async fn exercise(h: &Harness, trade: bool) -> TestResult {
         ..EMPTY
     };
     seed_gold(h, id(40), id(41), 210).await?;
-    if trade {
-        let peer = super::private_channel_peers::active_peer(
-            h,
-            &owner,
-            seller.item_fence.ok_or("Seller fence")?,
+    if case == Case::Restart {
+        let buyer_character = crate::domain::CharacterId::from_bytes(sid(90, 1)).map_err(debug)?;
+        crate::durability::guild_chat_fixture::historical_character(
+            &h.pool,
             90,
+            buyer_character,
+            sid(90, 2),
             id(42),
             "Market Buyer",
         )
         .await?;
-        let buyer = attach(h, &deps, &owner, peer.game_session_id, sid(90, 2)).await?;
+        // Use the native admission producer for the buyer's original session too.
+        // The account and character guard provenance then also permits a fresh login.
+        native
+            .install_companion_policies(&mut *owner.runtime.lock().await)
+            .map_err(debug)?;
+        let (buyer, _, _) = admit_fresh(&owner, sid(90, 2), buyer_character, 71).await?;
         seed_gold(h, sid(90, 2), sid(90, 1), 220).await?;
         seed_stock(h, 1).await?;
         assert_eq!(gold(h).await?, (START_GOLD, START_GOLD, 0, 0));
@@ -269,34 +303,48 @@ async fn exercise(h: &Harness, trade: bool) -> TestResult {
         let accepted = LostMarket::execute(&owner, &h.pool, buyer, accept, 73).await?;
         accepted.assert_receipt(&h.pool, offer).await?;
         assert_sale(h, offer, placed_gold).await?;
+        let committed = durable_effects(h).await?;
         drop(owner);
         drop(deps);
 
-        // Recreate from the same pool and immutable content. Replay uses the original
-        // client's replay inputs.
+        // FND-04B §22 requires full fenced evidence for same-session continuation
+        // after owner replacement. Rebuilding the runtime does not recreate a loss epoch.
         let mut restarted =
             Dependencies::with_content(pin.clone(), room.clone(), native.spell_book().clone())?;
-        restarted.runtime = tokio::sync::Mutex::new(make_runtime()?);
+        let mut runtime = make_runtime()?;
+        // The fresh entry path restores Familiar state using the Channel boot policies.
+        native
+            .install_companion_policies(&mut runtime)
+            .map_err(debug)?;
+        restarted.runtime = tokio::sync::Mutex::new(runtime);
         let mut owner = restarted.owner(h, &authority);
         owner.active_generation = Some(generation);
         owner.movement_cells = (&cells).into();
         owner.evidence = &evidence.evidence;
         assert_sale(h, offer, placed_gold).await?;
-        // Check both credentials even if the first successor is refused.
-        let seller_replay = created.replay(&owner, offer, 82).await;
-        let buyer_replay = accepted.replay(&owner, offer, 83).await;
-        let login = if seller_replay.is_err() {
-            // Even when resume fails, exercise the seller's fresh login after the
-            // real grace deadline releases the old session's durable claims.
-            login_seller_after_grace(&owner, seller).await
-        } else {
-            Ok(())
-        };
-        eprintln!(
-            "Market restart outcomes seller_resume={seller_replay:?} buyer_resume={buyer_replay:?} seller_login={login:?}"
+        created.assert_restart_refused(&owner, 82).await?;
+        assert_eq!(durable_effects(h).await?, committed, "seller signed resume");
+        accepted.assert_restart_refused(&owner, 83).await?;
+        assert_eq!(durable_effects(h).await?, committed, "buyer signed resume");
+
+        login_after_grace(
+            &owner,
+            seller,
+            91,
+            sell.definition,
+            0,
+            placed_gold.0 + PRICE,
+        )
+        .await?;
+        login_after_grace(&owner, buyer, 92, sell.definition, 1, placed_gold.1 - PRICE).await?;
+        // A fresh login may deliver the character's starter kit. The Market
+        // ware, its custody, the receipts and the gold ledger stay exact.
+        assert_eq!(
+            durable_effects(h).await?.market_and_gold,
+            committed.market_and_gold,
+            "both fresh logins"
         );
-        assert_sale(h, offer, placed_gold).await?;
-        seller_replay.and(buyer_replay).and(login)
+        assert_sale(h, offer, placed_gold).await
     } else {
         seed_stock(h, 2).await?;
         let cancelled = exchange(&owner, &mut seller, sell).await?.offer;
@@ -345,10 +393,15 @@ async fn exercise(h: &Harness, trade: bool) -> TestResult {
         let lost = LostMarket::execute(&owner, &h.pool, seller, cancel, 74).await?;
         lost.assert_receipt(&h.pool, cancelled).await?;
         assert_return(h, cancelled, 200, 3).await?;
-        let before = super::market_fixtures::snapshot(h).await?;
-        let replay = lost.replay(&owner, cancelled, 84).await;
-        eprintln!("Market cancel successor replay={replay:?}");
-        assert_eq!(super::market_fixtures::snapshot(h).await?, before);
+        let replay = if case == Case::CancelReplay {
+            let before = super::market_fixtures::snapshot(h).await?;
+            let replay = lost.replay(&owner, cancelled, 84).await;
+            eprintln!("Market cancel successor replay={replay:?}");
+            assert_eq!(super::market_fixtures::snapshot(h).await?, before);
+            replay
+        } else {
+            Ok(())
+        };
         assert_return(h, cancelled, 200, 3).await?;
         assert_return(h, expired, 201, 4).await?;
         assert_eq!(live_stock(h).await?, (2, 2));
@@ -435,13 +488,25 @@ async fn exchange(
     Ok(reply)
 }
 
-async fn login_seller_after_grace(
+async fn login_after_grace(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
-    seller: AdmittedSession,
+    predecessor: AdmittedSession,
+    nonce: u8,
+    ware: u32,
+    inbox_quantity: u32,
+    bank_gold: i64,
 ) -> TestResult {
     use crate::durability::fresh_admission::ExpiredLossReleaseV1;
     let store = FreshAdmissionStore::from_root(owner.root.clone());
-    let account = crate::gameplay_transport::canonical_uuid(&id(40));
+    let account_id = predecessor
+        .controller
+        .ok_or("predecessor controller")?
+        .account_id;
+    let character = predecessor
+        .item_fence
+        .ok_or("predecessor item fence")?
+        .character_id;
+    let account = crate::gameplay_transport::canonical_uuid(&account_id);
     let deadline = Duration::from_secs(
         u64::try_from(crate::gameplay_transport::SAME_SESSION_GRACE_SECONDS)? + 5,
     );
@@ -451,27 +516,76 @@ async fn login_seller_after_grace(
             poll.tick().await;
             super::maintain_ready(owner.root).await?;
             match store
-                .release_expired_loss(seller.game_session_id, &account)
+                .release_expired_loss(predecessor.game_session_id, &account)
                 .await?
             {
                 ExpiredLossReleaseV1::Released { .. } | ExpiredLossReleaseV1::Terminal => {
                     return Ok::<_, Box<dyn std::error::Error>>(());
                 }
                 ExpiredLossReleaseV1::NotExpired { .. } => {}
-                outcome => return Err(format!("seller grace release: {outcome:?}").into()),
+                outcome => {
+                    return Err(format!("grace release for {character:?}: {outcome:?}").into());
+                }
             }
         }
     })
     .await??;
-    let nonce = 91;
-    let token = RecoverySource::fresh_token(nonce)?;
-    let character = crate::foundation::CharacterId::decode(&id(41)).map_err(debug)?;
+    let (fresh, mut server, mut client) = admit_fresh(owner, account_id, character, nonce).await?;
+    assert_ne!(fresh.game_session_id, predecessor.game_session_id);
+    let serve = async {
+        let end = serve_admitted(&mut server, fresh, owner, IDLE_LIVENESS).await;
+        assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)));
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    tokio::time::timeout(Duration::from_secs(30), async {
+        tokio::try_join!(
+            serve,
+            assert_fresh_view(
+                &mut client,
+                fresh,
+                ware,
+                inbox_quantity,
+                u64::try_from(bank_gold)?
+            ),
+        )
+    })
+    .await??;
+    eprintln!(
+        "Market fresh login after grace: character={character:?} inbox_quantity={inbox_quantity} bank_gold={bank_gold}"
+    );
+    Ok(())
+}
+
+async fn admit_fresh(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    account_id: [u8; 16],
+    character: crate::domain::CharacterId,
+    nonce: u8,
+) -> TestResult<(
+    AdmittedSession,
+    tokio::io::DuplexStream,
+    tokio::io::DuplexStream,
+)> {
+    let token = RecoverySource::fresh_token_for(nonce, account_id, *character.as_bytes())?;
+    let capabilities = [
+        4,
+        6,
+        12,
+        18,
+        37,
+        62,
+        63,
+        148,
+        CAPABILITY_DEPOT_SEARCH_V1,
+        CAPABILITY_ATELIER_RESOURCES_V1,
+    ];
     let frame = encode_client_bootstrap(&ClientBootstrapValue {
         schema_revision: 1,
-        character_id: character,
+        character_id: crate::foundation::CharacterId::decode(character.as_bytes())
+            .map_err(debug)?,
         admission_material: token.as_bytes(),
         client_build_id: "e2e-market",
-        supported_capabilities: seller.continuity.selected_capabilities.as_slice(),
+        supported_capabilities: &capabilities,
     })
     .map_err(debug)?;
     let successor = GameSessionId::decode(&id(nonce)).map_err(debug)?;
@@ -486,7 +600,22 @@ async fn login_seller_after_grace(
         },
     )
     .await
-    .map_err(|end| format!("seller fresh login after restart: {end:?}"))?;
+    .map_err(|end| format!("fresh login for {character:?}: {end:?}"))?;
+    for required in [CAPABILITY_ATELIER_RESOURCES_V1, CAPABILITY_DEPOT_SEARCH_V1] {
+        assert!(
+            fresh.continuity.selected_capabilities.contains(required),
+            "fresh admission omitted capability {required}: {:?}",
+            fresh.continuity.selected_capabilities.as_slice(),
+        );
+    }
+    assert!(
+        matches!(
+            fresh.first_entry,
+            FirstEntryOutcome::Positioned | FirstEntryOutcome::Reconciled
+        ),
+        "fresh entry for {character:?}: {:?}",
+        fresh.first_entry,
+    );
     assert_eq!(fresh.game_session_id, successor);
     assert_eq!(
         fresh
@@ -502,5 +631,5 @@ async fn login_seller_after_grace(
             .message_type(),
         MessageType::ServerAccepted
     );
-    Ok(())
+    Ok((fresh, server, client))
 }
