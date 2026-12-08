@@ -44,17 +44,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let content_digest = {
             let runtime = self.runtime.lock().await;
-            let Ok(lease) = runtime.bound_attacker_lease(actor, command.game_session_id) else {
-                return refuse();
-            };
-            if runtime.owner_fence().is_err()
-                || lease.character_id().as_bytes() != fence.character_id.as_bytes()
-                || lease.generation() != fence.character_lease_generation
-                || !runtime
-                    .player_control_facts(actor, command.game_session_id)
-                    .is_ok_and(|facts| facts.control_loss.is_none())
-            {
-                return refuse();
+            let house_actor = matches!(&intent.action, wire::HouseAction::GuildAcl { .. })
+                && super::house_transfer::current_house_actor(
+                    &runtime, actor, command.game_session_id, fence,
+                );
+            if !house_actor {
+                let Ok(lease) = runtime.bound_attacker_lease(actor, command.game_session_id) else {
+                    return refuse();
+                };
+                if runtime.owner_fence().is_err()
+                    || lease.character_id().as_bytes() != fence.character_id.as_bytes()
+                    || lease.generation() != fence.character_lease_generation
+                    || !runtime
+                        .player_control_facts(actor, command.game_session_id)
+                        .is_ok_and(|facts| facts.control_loss.is_none())
+                {
+                    return refuse();
+                }
             }
             runtime.content_pin().server_artifact_digest()
         };

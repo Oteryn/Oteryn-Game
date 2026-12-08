@@ -81,6 +81,15 @@ pub async fn read_current_guild_chat_data(
     let account = assert_session_fence(tx, fence, node)
         .await?
         .map_err(|_| GuildError::NotCurrent)?;
+    read_guild_membership(tx, fence, payload_guild, &account).await
+}
+
+pub(super) async fn read_guild_membership(
+    tx: &mut Transaction<'_, Postgres>,
+    fence: &CurrentCharacterItemFence,
+    payload_guild: Option<GuildId>,
+    account: &str,
+) -> Result<Option<GuildChatMembership>> {
     let root = sqlx::query("SELECT account_id::text,world_id::text,lifecycle FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid FOR UPDATE")
         .bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut **tx).await?
         .ok_or(GuildError::NotCurrent)?;

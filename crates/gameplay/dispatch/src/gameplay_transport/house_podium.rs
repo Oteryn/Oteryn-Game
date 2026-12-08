@@ -249,7 +249,13 @@ pub(super) async fn execute(
     let actor = admitted.runtime_actor?;
     if let Request::Preview(query) = &request {
         let runtime = owner.runtime.lock().await;
-        if !super::battle_instinct_status::actor_is_current(&runtime, admitted) {
+        if fence.connection_generation.get() != admitted.continuity.connection_generation
+            || fence.runtime_scope.world_id() != admitted.world_id
+            || !(super::battle_instinct_status::actor_is_current(&runtime, admitted)
+                || super::house_transfer::current_house_actor(
+                    &runtime, actor, admitted.game_session_id, fence,
+                ))
+        {
             return None;
         }
         drop(runtime);
