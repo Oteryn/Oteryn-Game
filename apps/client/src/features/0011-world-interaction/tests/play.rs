@@ -691,3 +691,68 @@ fn shrine_use_opens_imbuement_panel_through_command_85() -> Result<(), Box<dyn s
     assert!(!link.imbue_panel().open);
     Ok(())
 }
+
+#[test]
+fn vanished_secret_chamber_blossom_requires_its_new_native_handle()
+-> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_session::world_map::{
+        MapDefinition, MapOrigin, WorldMapViewSnapshot, decode_world_map_snapshot,
+        encode_world_map_snapshot, first_visible_floor_start,
+    };
+    use std::num::{NonZeroU32, NonZeroU64};
+
+    let at = ActorPosition {
+        x: 33279,
+        y: 32785,
+        floor: 7,
+    };
+    let tile = TileCoord::new(at.x, at.y);
+    let mut view = PlayView::new(TileCoord::new(at.x - 1, at.y), at.floor, &[])?;
+    let (link, mut commands, outbox) = play_channel();
+    outbox.world_context_initialize(true, true);
+    let mut snapshot = super::feature_local_world_view::live_snapshot(at.x);
+    snapshot.header.origin = ActorPosition { x: at.x - 1, ..at };
+    snapshot.header.first_visible_floor = first_visible_floor_start(at.floor);
+    snapshot.tiles[0].position = at;
+    let blossom = &mut snapshot.tiles[0].items[0];
+    blossom.appearance_id = 38644;
+    blossom.definition = MapDefinition::Terrain(NonZeroU32::MIN);
+    blossom.origin = MapOrigin::Handle(NonZeroU64::MIN);
+
+    let refresh = |view: &mut PlayView,
+                   snapshot: &WorldMapViewSnapshot|
+     -> Result<(), Box<dyn std::error::Error>> {
+        let packet = encode_world_map_snapshot(snapshot).map_err(|error| format!("{error:?}"))?;
+        let decoded = decode_world_map_snapshot(&packet).map_err(|error| format!("{error:?}"))?;
+        view.set_live_map(&decoded)?;
+        Ok(())
+    };
+    refresh(&mut view, &snapshot)?;
+    let first = view
+        .world_context(tile, &link)
+        .ok_or("visible Dawnfire Blossoms")?;
+    assert_eq!(first.target, Target::Item(NonZeroU64::MIN));
+
+    let mut empty = snapshot.clone();
+    empty.tiles.clear();
+    refresh(&mut view, &empty)?;
+    assert!(view.world_context(tile, &link).is_none());
+    assert!(!view.world_context_choose(&link, &first, Action::Use));
+    assert!(commands.try_recv().is_err());
+
+    let next = NonZeroU64::new(2).ok_or("new blossom handle")?;
+    snapshot.tiles[0].items[0].origin = MapOrigin::Handle(next);
+    refresh(&mut view, &snapshot)?;
+    let current = view
+        .world_context(tile, &link)
+        .ok_or("Dawnfire Blossoms in the next bloom")?;
+    assert_eq!(current.target, Target::Item(next));
+    assert!(view.world_context_choose(&link, &current, Action::Use));
+    assert!(matches!(
+        commands.try_recv(),
+        Ok(crate::combat_input::PlayCommand::WorldContext(command))
+            if command.action == Action::Use && command.target == Target::Item(next)
+    ));
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}

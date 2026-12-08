@@ -1,7 +1,7 @@
 //! Live item identity stays attached to the visible target, including its session binding.
 use crate::input::{TargetKind, Targetable};
 use oteryn_renderer::TileCoord;
-use oteryn_session::world_map::{MapDefinition, MapItem, MapViewHeader, WorldMapViewSnapshot};
+use oteryn_session::world_map::{MapDefinition, MapItem, MapOrigin, MapViewHeader, WorldMapViewSnapshot};
 use oteryn_session::{ActorPosition, EntityDetail, EntityRef, WorldSpatialEntity};
 use std::num::NonZeroU64;
 
@@ -57,8 +57,9 @@ pub(crate) fn map_targets(map: &WorldMapViewSnapshot) -> Vec<Targetable> {
             tile.items.iter().filter_map(move |item| {
                 // Echo portal appearance: native `echo_warden::portal_entry` projects
                 // item i54133. Its server caller activates on step-in, never USE.
-                (matches!(item.definition, MapDefinition::Item(_)) && item.appearance_id != 54133)
-                    .then_some(Targetable {
+                let interactive = matches!(item.definition, MapDefinition::Item(_))
+                    || matches!(item.origin, MapOrigin::Handle(_));
+                (interactive && item.appearance_id != 54133).then_some(Targetable {
                         tile: TileCoord::new(tile.position.x, tile.position.y),
                         kind: TargetKind::Object,
                         glyph: false,
