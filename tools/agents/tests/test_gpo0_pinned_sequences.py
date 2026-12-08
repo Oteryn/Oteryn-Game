@@ -1,0 +1,193 @@
+"""State and catalogue checks for Platform a2be8f5606203bfa9d276dee7c53e547e9c500c3."""
+
+import json
+import unittest
+
+from tools.agents.tests import test_gpo0_recovery_contract as recovery
+from tools.agents.tests.test_gpo0_disposition_fixtures import _check_schema, _jcs, _load
+
+# portal-rs/crates/admin/src/control/catalog.rs:220-240,263-271
+PHASE2_OPERATIONS = frozenset("""
+    analytics.query node.drain ops.alerts.ack ops.alerts.list ops.logs.tail
+    ops.metrics.series player.kick player.message player.teleport sanction.ban.account
+    sanction.ban.character sanction.mute sanction.notation.add sanction.revoke
+    sanction.unmute world.broadcast world.motd.set world.restart world.save_now world.state.set
+""".split())
+# portal-rs/crates/admin/src/control/catalog.rs:19-42,304-318,387-393
+OTHER_HELLO_OPERATIONS = frozenset("""
+    admin.ledger.query admin.policy.get db.migrations.list db.status node.get
+    node.list ops.overview.get player.character.get player.inventory.get player.search
+    sanction.list world.get world.list staff.warning staff.notation staff.namelock
+    staff.ban staff.unban
+""".split())
+
+OPT_IN_PROFILES = {
+    "gpo-6": "character.deletion.status.get",
+    "gpo-10": "incident.evidence.timeline.list",
+    "gpo-14-a": "bazaar.custody.status.get",
+    "adm-g15": "db.query.read",
+}
+
+RECORDED = {"status": 200, "body": {"status": "recorded"}}
+
+
+def result_error(status, code):
+    return {"status": status, "body": {"error": {"code": code, "retryable": False}}}
+
+
+def post_bare_terminal(body, delivered_epochs, work):
+    """Model the epoch lookup and store transition for qualified live 706 terminal POSTs."""
+    # portal-rs/crates/admin/src/control/http.rs:520-522 calls delivery_epoch first.
+    # portal-rs/crates/admin/src/control/store.rs:1594-1604 requires one delivery
+    # audit joined to a request claimed by this agent.
+    epochs = delivered_epochs.get((body["request_id"], body["agent_id"]), ())
+    if len(epochs) != 1:
+        # portal-rs/crates/admin/src/control/http.rs:156,168-172
+        return result_error(409, "ADM_AGENT_SUPERSEDED")
+
+    # portal-rs/crates/admin/src/control/store.rs:1138-1166 returns an exact
+    # qualified retry before considering the transition.
+    if work["recorded"] is None or _jcs(body) != _jcs(work["recorded"]):
+        # portal-rs/crates/admin/src/control/store.rs:51-66,1186-1188
+        # The fixture clock is before expiry. These inputs are Rejected or Succeeded.
+        if work["status"] != "delivered":
+            # portal-rs/crates/admin/src/control/http.rs:159-161,168-172
+            return result_error(409, "ADM_PRECONDITION_FAILED")
+        # portal-rs/crates/admin/src/control/store.rs:1189-1208
+        work.update(status=body["status"], recorded=body)
+    # portal-rs/crates/admin/src/control/http.rs:550-574
+    return RECORDED
+
+
+def hello_response(operations, phase2_allowlist):
+    # portal-rs/crates/admin/src/control/http.rs:340-368,393
+    # portal-rs/crates/admin/src/control/store.rs:108-118
+    for name, version in operations:
+        if name in PHASE2_OPERATIONS:
+            if name not in phase2_allowlist or version != 1:
+                continue
+        elif name not in OTHER_HELLO_OPERATIONS or version != 1:
+            # portal-rs/crates/admin/src/control/http.rs:142-144,168-172
+            return result_error(400, "ADM_UNKNOWN_OPERATION")
+    # portal-rs/crates/admin/src/control/http.rs:409-424
+    return {"status": 200, "body": {"status": "registered"}}
+
+
+class Gpo0PinnedSequencesTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.http = _load(recovery.FIXTURES / "http.json")
+        cls.qualification = recovery.Gpo0RecoveryContractTests()
+        type(cls.qualification).setUpClass()
+        cls.vector = cls.qualification.machine_vectors["prepared_bare_post_requires_attested_receipt"]
+        cls.issuance = cls.qualification.authority_records["control.json"]["lookup_bare_issuance"]["response"]
+
+    def qualified_body(self, case):
+        body = case["body"]
+        request = self.issuance["request"]
+        profile = self.vector["negotiated"]
+        now = profile["db_now"]
+
+        # portal-rs/crates/admin/src/control/http.rs:244-252 and
+        # portal-rs/crates/internal-api/src/guard.rs:324-359 route the JCS fixture
+        # bytes through the body limit and unique-object check (canonical.rs:60-67).
+        wire = _jcs(body)
+        recovery.check_result_ingress(wire)
+        self.assertEqual(json.loads(wire), body)
+        # portal-rs/crates/admin/src/control/http.rs:500-511, signer.rs:156-181,348-371
+        schema = self.qualification.result_schema
+        self.assertEqual(schema["properties"].keys(), body.keys())
+        self.assertTrue(_check_schema({**body, "result": None}, schema, schema["$defs"]))
+        self.assertEqual(body["agent_id"], profile["authenticated_agent_id"])
+        validity = profile["result_key_validity"]
+        self.assertLessEqual(validity["not_before"], now)
+        self.assertLess(now, validity["not_after"])
+        self.assertFalse(validity["revoked"])
+        key = self.qualification.authority_records["policies.json"]["key_examples"]["agent"]
+        recovery._verify_signature(body, key["public_key"], "bare result")
+
+        # portal-rs/crates/admin/src/control/http.rs:528-555 and store.rs:1607-1612
+        audit = self.qualification.wire["704"]["historical_signing_audit"]
+        self.assertEqual(audit["action"], "admin.control.phase2.signed")
+        self.assertEqual(audit["request_id"], request["request_id"])
+        self.assertIn(request["target"]["world_id"], profile["world_scope"])
+        self.assertEqual((request["operation"], request["operation_version"], request["dry_run"]),
+                         ("world.state.set", 1, False))
+        self.assertLess(now, request["expires_at"])
+        # portal-rs/crates/admin/src/control/store.rs:1062-1081,1099,1125-1163
+        # portal-rs/crates/admin/src/control/result_schema.rs:143-231,285-294
+        # These fixtures also pass the earlier invalid-success check
+        # (portal-rs/crates/admin/src/control/commands.rs:1828-1831,1899-1904).
+        self.qualification.validate_result_store(body)
+        self.assertEqual((body["request_id"], body["admin_operation_id"]),
+                         (request["request_id"], request["admin_operation_id"]))
+        self.qualification.qualify_prepared_result(body, request, now)
+        return body
+
+    def test_bare_706_records_rejection_before_both_successes(self):
+        agent = self.issuance["original_agent_id"]
+        epoch = self.issuance["original_owner_epoch"]
+        request_id = self.issuance["request"]["request_id"]
+        # The original claimant still owns this route at its delivered epoch
+        # (portal-rs/crates/admin/src/control/http.rs:522,583-595).
+        epochs = {(request_id, agent): (epoch,)}
+        work = {"status": "delivered", "recorded": None}
+        for name in self.vector["post_order"]:
+            with self.subTest(post=name):
+                case = self.vector["posts"][name]
+                response = post_bare_terminal(self.qualified_body(case), epochs, work)
+                self.assertEqual(response, case["v1_response"])
+                wire_case = "bare_ack" if response == RECORDED else "legacy_illegal_transition"
+                fixture = self.http[wire_case]
+                self.assertEqual(fixture, {"status": response["status"],
+                                           "body_utf8": _jcs(response["body"]).decode()})
+        rejection = self.vector["posts"]["signed_rejection"]["body"]
+        self.assertEqual(work, {"status": "rejected", "recorded": rejection})
+        self.assertEqual(post_bare_terminal(rejection, epochs, work), RECORDED)
+        self.assertEqual(work, {"status": "rejected", "recorded": rejection})
+        different_success = self.qualified_body(self.vector["posts"]["wrong_result_digest"])
+        fresh_work = {"status": "delivered", "recorded": None}
+        self.assertEqual(post_bare_terminal(different_success, epochs, fresh_work), RECORDED)
+        self.assertEqual(fresh_work, {"status": "succeeded", "recorded": different_success})
+
+    def test_bare_unknown_and_foreign_requests_close_game_delivery(self):
+        body = self.qualified_body(self.vector["posts"]["matching_success"])
+        foreign = {(body["request_id"], "agent-b"): (self.issuance["original_owner_epoch"],)}
+        for kind, epochs in (("unknown", {}), ("foreign", foreign)):
+            with self.subTest(request=kind):
+                work = {"status": "delivered", "recorded": None}
+                response = post_bare_terminal(body, epochs, work)
+                negotiated = self.http[f"{kind}_dispatch"]
+                self.assertEqual(negotiated, {
+                    "status": 404, "body_utf8": _jcs(result_error(404, "ADM_TARGET_NOT_FOUND")["body"]).decode(),
+                })
+                fixture = self.http.get(f"legacy_{kind}_request", negotiated)
+                self.assertEqual({"status": response["status"],
+                                  "body_utf8": _jcs(response["body"]).decode()}, fixture)
+                # Game 4c1055a9 crates/admin/agent/src/channel.rs:97-105,694-714.
+                for reply, expected in ((fixture, "close_delivery"), (negotiated, "retain")):
+                    code = json.loads(reply["body_utf8"])["error"]["code"]
+                    closes = reply["status"] == 409 and code == "ADM_AGENT_SUPERSEDED"
+                    self.assertEqual("close_delivery" if closes else "retain", expected)
+                self.assertEqual(work, {"status": "delivered", "recorded": None})
+
+    def test_opt_in_hello_profiles_fit_pinned_catalogue(self):
+        for profile, operation in OPT_IN_PROFILES.items():
+            with self.subTest(profile=profile):
+                path = recovery.CONTRACT.with_name(f"{profile}.md")
+                doc = path.read_text(encoding="utf-8")
+                compatible = "admin.policy.get", 1
+                # A documented opt-in policy entry is advertised when its scope
+                # is configured (Game 4c1055a9 channel.rs:146-218).
+                omitted = f"Omit `{operation}` from the agent policy for the pinned Platform receiver." in doc
+                advertised = [compatible]
+                if not omitted or f'[operations."{operation}"]' in doc:
+                    advertised.append((operation, 1))
+                self.assertEqual(hello_response(advertised, PHASE2_OPERATIONS),
+                                 {"status": 200, "body": {"status": "registered"}})
+                # The pin skips a known phase-2 entry outside the allowlist,
+                # while an unknown entry aborts registration even alongside known entries.
+                self.assertEqual(hello_response([compatible, ("world.state.set", 1)], ()),
+                                 {"status": 200, "body": {"status": "registered"}})
+                self.assertEqual(hello_response([compatible, (operation, 1)], ()),
+                                 result_error(400, "ADM_UNKNOWN_OPERATION"))

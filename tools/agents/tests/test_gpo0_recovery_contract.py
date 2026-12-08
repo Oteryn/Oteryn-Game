@@ -28,9 +28,12 @@ from tools.agents.tests.test_gpo0_error_stage_conformance import (
     ReceiverError,
     assert_stage_error,
     check_result_ingress,
-    decode_publication,
+    receive_post,
 )
-from tools.agents.tests.test_gpo0_publication_signatures import verify_signed_object
+from tools.agents.tests.test_gpo0_publication_signatures import (
+    FIXTURE_RESULT_KEYS,
+    verify_signed_object,
+)
 
 ROOT = Path(__file__).resolve().parents[3]
 CONTRACT = ROOT / "docs/contracts/admin-control/v1/delivery-dispositions.md"
@@ -44,11 +47,6 @@ def _canonical_json(value):
 
 def _signature_message(signed):
     return _jcs({key: value for key, value in signed.items() if key != "signature"})
-
-
-def _verify_signature(signed, public_key, label):
-    if not verify_signed_object(signed, public_key):
-        raise ReceiverError("Signature", f"{label} signature verification failed")
 
 
 def _corrupt_signature(signed):
@@ -83,7 +81,9 @@ def _check_historical_settlement_proof(exchanges):
     request = recovery["request"]
     dispatch = exchanges["bridge_bare_delivery"]["response"]
     _assert_disposition_proof(recovery.get("publication", {}), recovery["frame"], dispatch,
-                              request["publisher_agent_id"], request["publishing_epoch"])
+                              request["publisher_agent_id"], request["publishing_epoch"],
+                              public_key=FIXTURE_RESULT_KEYS[("agent-b", 11)],
+                              signature_label="historical proof")
 
     publication = recovery["publication"]
     proof = publication["proof"]
@@ -92,7 +92,6 @@ def _check_historical_settlement_proof(exchanges):
     assert publication["header_base64url"] == _b64(_jcs(proof)), "historical proof header mismatch"
     # The contract assigns the 706 successor to agent-b/11 and publishes its test key.
     assert (proof["publisher_agent_id"], proof["publishing_epoch"]) == ("agent-b", 11)
-    _verify_signature(proof, "F8t5-ytBIPKx7GXkGY1uCLKOgT_rAeSkAIObheGAgM4", "historical proof")
 
 
 def _authority_record(records, ref):
@@ -255,10 +254,13 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         frame = self.check_frame(vector)
         self.check_disposition_posts(vector)
         publications = self.wire[vector["dispatch_ref"]]["publication"]
-        matches = [entry["proof"] for entry in publications
+        matches = [entry for entry in publications
                    if (entry["proof"]["publisher_agent_id"], entry["proof"]["publishing_epoch"]) == ("agent-a", 10)]
         self.assertEqual(len(matches), 1, "lost-ack retry requires the original agent-a/10 proof")
-        proof = matches[0]
+        dispatch = self.wire[vector["dispatch_ref"]]["poll_item"]["assignment"]
+        _assert_disposition_proof(matches[0], frame, dispatch, "agent-a", 10,
+                                  public_key=FIXTURE_RESULT_KEYS[("agent-a", 10)])
+        proof = matches[0]["proof"]
         self.assertEqual(proof["purpose"], "disposition")
         self.assertEqual(proof["body_sha256"], vector["frame_sha256"])
         for field in ("dispatch_ref", "route", "request_fingerprint"):
@@ -296,10 +298,14 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
             "dispatch_ref": frame["dispatch_ref"], "route": frame["route"],
             "request_fingerprint": frame["request_fingerprint"],
         }
-        self.assertTrue(any(
-            all(entry["proof"][field] == value for field, value in expected.items())
-            for entry in self.wire[vector["dispatch_ref"]]["publication"]
-        ), "rollover recovery requires a successor disposition proof for the staged frame")
+        item = self.wire[vector["dispatch_ref"]]
+        matches = [entry for entry in item["publication"]
+                   if all(entry["proof"][field] == value for field, value in expected.items())]
+        self.assertTrue(matches, "rollover recovery requires a successor disposition proof for the staged frame")
+        publisher = request["publisher_agent_id"], request["publishing_epoch"]
+        for publication in matches:
+            _assert_disposition_proof(publication, frame, item["poll_item"]["assignment"], *publisher,
+                                      public_key=FIXTURE_RESULT_KEYS[publisher])
 
     def bare_post_decision(self, fence, settlement, agreement, body, recorded_body):
         recorded_agreement = "not_recorded"
@@ -509,48 +515,56 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         }, "publication authority: original publication fence")
         return bridge["response"], request, key["public_key"]
 
+    def check_bare_publication_authority(self, vector, frame, records):
+        # portal-rs/crates/admin/src/control/http.rs:520-534
+        # portal-rs/crates/admin/src/control/store.rs:1594-1604
+        issuance = _authority_record(records, "control.json#/lookup_bare_issuance/response")
+        request = issuance["request"]
+        agent, epoch = issuance["original_agent_id"], issuance["original_owner_epoch"]
+        route = f"world/{request['target']['world_id']}"
+        owner = _authority_record(records, "policies.json#/route_owners").get(route)
+        self.assertEqual(owner, {"agent_id": agent, "owner_epoch": epoch},
+                         "publication authority: bare route owner")
+        # The prepared mapping is a contract extension after the bare delivery lookup.
+        bridge = _authority_record(records, "control.json#/bridge_bare_delivery")
+        self.assertEqual(bridge["request"], {
+            "kind": "bridge_bare_delivery", "delivered_event_id": issuance["delivered_event_id"],
+            **frame["payload"],
+        }, "publication authority: bare bridge source")
+        dispatch = bridge["response"]
+        self.assertEqual(dispatch, {
+            "dispatch_ref": vector["dispatch_ref"], "request_fingerprint": _digest(_jcs(request)),
+            "route": route, "original_agent_id": agent, "original_owner_epoch": epoch,
+        }, "publication authority: bare prepared mapping")
+        return dispatch, request
+
     def compare_prepared_post(self, vector, case, frame, records, compare_receipt, *, negotiated=True):
         wire_body = case["wire_body"] if "wire_body" in case else _jcs(case["body"])
-        check_result_ingress(wire_body)
-        proof = decode_publication(case.get("publication", {})) if negotiated else None
-        try:
-            body = json.loads(wire_body)
-        except ValueError as error:
-            raise ReceiverError("Params", "invalid result JSON") from error
-        _require_valid_result(isinstance(body, dict), "typed result envelope must be an object")
+        key = _authority_record(records, "policies.json#/key_examples/agent")
+        state = vector.get("negotiated", {}) if negotiated else {}
+        claimant = state.get("authenticated_agent_id", key["agent_id"])
 
-        dispatch, request, public_key = self.check_prepared_authority(vector, frame, records)
-        if negotiated:
-            _verify_signature(proof, public_key, "result proof")
-        _verify_signature(body, public_key, "result body")
-        body_digest = _digest(_jcs(body))
+        def authority(body):
+            if negotiated:
+                dispatch, request, negotiated_key = self.check_prepared_authority(vector, frame, records)
+                self.assertEqual(negotiated_key, key["public_key"], "publication authority: result key material")
+                db_now = state["db_now"]
+            else:
+                dispatch, request = self.check_bare_publication_authority(vector, frame, records)
+                db_now = "2026-11-05T12:00:20Z"  # Receiver clock for the signed 706 sequence.
+            _require_valid_result(
+                (body["request_id"], body["admin_operation_id"], body["agent_id"]) ==
+                (request["request_id"], request["admin_operation_id"], dispatch["original_agent_id"]),
+                "publication authority: result IDs and claimant",
+            )
+            return dispatch, request, db_now
+
+        body, body_digest = receive_post(
+            "results", wire_body, publication=case.get("publication", {}) if negotiated else None,
+            claimant=claimant, public_key=key["public_key"], result_authority=authority,
+            result_params=self.qualify_prepared_result, result_store=self.validate_result_store,
+        )
         self.assertEqual(body_digest, case["body_sha256"])
-        if negotiated:
-            if proof.get("body_sha256") != body_digest:
-                raise ReceiverError("Signature", "result proof body hash mismatch")
-            _require_valid_result(proof == {
-                "contract": "oteryn.admin-publication.v1", "purpose": "result",
-                "dispatch_ref": dispatch["dispatch_ref"],
-                "request_fingerprint": dispatch["request_fingerprint"],
-                "route": dispatch["route"], "body_sha256": body_digest,
-                "publisher_agent_id": dispatch["original_agent_id"],
-                "publishing_epoch": dispatch["original_owner_epoch"],
-                "signature": proof["signature"],
-            }, "result publication proof parameters mismatch")
-        # Platform's typed signed envelope requires even nullable members.
-        missing = self.result_schema["properties"].keys() - body.keys()
-        _require_valid_result(not missing, f"typed result envelope lacks required members {sorted(missing)}")
-        _require_valid_result(
-            _check_schema({**body, "result": None}, self.result_schema, self.result_schema["$defs"]),
-            "typed result envelope does not match the ADM result schema",
-        )
-        _require_valid_result(
-            (body["request_id"], body["admin_operation_id"], body["agent_id"]) ==
-            (request["request_id"], request["admin_operation_id"], dispatch["original_agent_id"]),
-            "publication authority: result IDs and claimant",
-        )
-        self.qualify_prepared_result(body, request, vector["negotiated"]["db_now"])
-        self.validate_result_store(body)
         result_digest = _digest(_canonical_json(body["result"]))
         self.assertEqual(result_digest, case["result_sha256"])
         agreement = compare_receipt(body, result_digest)
@@ -561,6 +575,10 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
     def qualify_prepared_result(self, body, request, db_now):
         # Pinned Platform result_schema.rs qualifies the frame before status and payload.
         invalid = "result qualification"
+        _require_valid_result(
+            _check_schema({**body, "result": None}, self.result_schema, self.result_schema["$defs"]),
+            "typed result envelope does not match the ADM result schema",
+        )
         _require_valid_result(body["dry_run_preview"] is None, f"{invalid}: live command forbids a dry-run preview")
         completed = None
         if body["completed_at"] is not None:
@@ -698,6 +716,58 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         self.assert_post_refused_before_comparison(
             vector, case, frame, "Outer header decode", "invalid publication header encoding",
         )
+
+    def test_706_results_reject_duplicate_json_before_signature(self):
+        for negotiated in (False, True):
+            for member in (b'"status":"failed",', b'"status":"succeeded",'):
+                with self.subTest(negotiated=negotiated, member=member):
+                    vector, case, frame = self.post_context("matching_success")
+                    case["wire_body"] = b"{" + member + _jcs(case["body"])[1:]
+                    self.assert_post_refused_before_comparison(
+                        vector, case, frame, "Params", "duplicate JSON member", negotiated=negotiated,
+                    )
+
+    def test_706_results_reject_untyped_json_before_signature(self):
+        for negotiated in (False, True):
+            for field, replacement in (
+                ("signature", ...), ("signature", 7), ("audit_event_ids", ...),
+                ("agent_build", 7), ("effective_revision", ...),
+            ):
+                with self.subTest(negotiated=negotiated, field=field, replacement=replacement):
+                    vector, case, frame = self.post_context("matching_success")
+                    _corrupt_signature(case["body"])
+                    if replacement is ...:
+                        del case["body"][field]
+                    else:
+                        case["body"][field] = replacement
+                    self.assert_post_refused_before_comparison(
+                        vector, case, frame, "Params", "typed result envelope", negotiated=negotiated,
+                    )
+
+    def test_706_results_reject_oversized_header_before_outer_decode(self):
+        vector, case, frame = self.post_context("matching_success")
+        case["publication"]["header_base64url"] = "!" * 2048
+        self.assert_post_refused_before_comparison(
+            vector, case, frame, "Outer header decode", "invalid publication header encoding",
+        )
+        case["publication"]["header_base64url"] += "!"
+        self.assert_post_refused_before_comparison(
+            vector, case, frame, "Ingress body limit", "publication header exceeds 2048 bytes",
+        )
+
+    def test_706_revision_zero_compares_without_negotiated_hello(self):
+        vector, case, frame = self.post_context("matching_success")
+        vector = deepcopy(vector)
+        del vector["negotiated"]
+        records = deepcopy(self.authority_records)
+        del records["policies.json"]["negotiation"]
+        case["publication"]["header_base64url"] = "!" * 2049
+        compare = Mock(return_value=(True, "matches"))
+        self.assertEqual(
+            self.compare_prepared_post(vector, case, frame, records, compare, negotiated=False),
+            (True, "matches"),
+        )
+        compare.assert_called_once_with(case["body"], case["result_sha256"])
 
     def test_706_store_rejects_compact_envelope_over_limit(self):
         vector, case, frame = self.exact_limit_post()
@@ -1104,7 +1174,9 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         exchanges = json.loads((FIXTURES / "control.json").read_text(encoding="utf-8"))
         mutated = deepcopy(exchanges)
         publication = mutated["recover_bare_disposition"]["publication"]
-        publication["proof"]["purpose"] = "result"
-        publication["header_base64url"] = _b64(_jcs(publication["proof"]))
-        with self.assertRaisesRegex(AssertionError, "disposition proof purpose"):
+        proof = publication["proof"]
+        proof["purpose"] = "result"
+        proof["signature"] = _sign_fixture(proof, "33")
+        publication["header_base64url"] = _b64(_jcs(proof))
+        with assert_stage_error(self, "Params", "disposition proof purpose"):
             _check_historical_settlement_proof(mutated)

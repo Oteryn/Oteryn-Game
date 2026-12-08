@@ -60,9 +60,8 @@ class Gpo0SuccessorAuthorityTests(unittest.TestCase):
                 if field in FRAME_GRANT_FIELDS}
 
     def check_successor_post(self, publication, frame, dispatch, grant):
-        _assert_disposition_proof(publication, frame, dispatch, *CURRENT_OWNER,
-                                  public_key=FIXTURE_RESULT_KEYS[CURRENT_OWNER])
-        proof = publication["proof"]
+        proof = _assert_disposition_proof(publication, frame, dispatch, *CURRENT_OWNER,
+                                          public_key=FIXTURE_RESULT_KEYS[CURRENT_OWNER])
         for field in ("dispatch_ref", "body_sha256", *PUBLISHER_FIELDS):
             self.assertEqual(proof[field], grant[field], f"POST does not match frame grant {field}")
         self.assertEqual(frame["disposition_id"], grant["disposition_id"])
