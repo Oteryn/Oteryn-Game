@@ -43,6 +43,39 @@ fn shards_journal_confirms_the_skewered_fish_and_amatis_echo_after_reporting() -
     )
 }
 
+#[test]
+fn timira_journal_shows_nilavarnas_lily_after_the_report() -> Result<(), String> {
+    open_finale(
+        "Within the Tides Quest",
+        "Timira the Many-Headed",
+        "Timira has returned to her senses. Tell Nilavarna what happened.",
+        "Nilavarna thanked you for saving Timira and gave you a Colourful Water Lily.",
+        false,
+    )
+}
+
+#[test]
+fn wedding_journal_confirms_kusumas_defeat_and_keeps_the_lotus_brooch_clue() -> Result<(), String> {
+    open_finale(
+        "Within the Tides Quest",
+        "Star-Crossed Lovers",
+        "Both wedding omens have been returned. Find Kusuma in the mountain cave and bring back the Gemmed Lotus Brooch.",
+        "You defeated Kusuma, and Candra and Nihaka can marry. Keep the Gemmed Lotus Brooch for the temple.",
+        false,
+    )
+}
+
+#[test]
+fn sanctum_journal_shows_the_north_passage_after_maior_falls() -> Result<(), String> {
+    open_finale(
+        "Make Believe",
+        "Breach the Inner Sanctum",
+        "Knights and monks charge the shield by defeating guardians. Sorcerers, druids and paladins charge the fire. Once both are full, stand together on each of the three energy floors to expose Maior Domus.",
+        "Maior Domus fell. The north passage leads into the inner sanctum.",
+        false,
+    )
+}
+
 fn open_finale(
     title: &str,
     mission: &str,

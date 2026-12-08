@@ -570,6 +570,110 @@ fn fanfare_uses_the_carlin_key_on_the_crypt_door_and_displays_the_chest_reward()
 }
 
 #[test]
+fn panpipe_uses_the_shovel_and_hollow_stone_key_on_their_native_tiles_and_opens_the_reward_bag()
+-> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_protocol_oteryn::{
+        container_tree::{decode_container_views_with_appearances, encode_container_views_with_appearances},
+        item_view::{decode_character_inventory_with_appearances, encode_character_inventory_with_appearances},
+    };
+    use oteryn_session::container_tree::{ContainerView, ContainerViewIntent, ContainerViewOutcome, ContainerViews};
+    use oteryn_session::world_map::{
+        MapOrigin, decode_world_map_snapshot, encode_world_map_snapshot, first_visible_floor_start,
+    };
+
+    let mut shovel = carried(6)?;
+    shovel.appearance_id = 3457;
+    let mut key = carried(7)?;
+    key.appearance_id = 2969;
+    let backpack = carried(5)?;
+    let decode_inventory = |entries| -> Result<_, String> {
+        let inventory = oteryn_session::CharacterInventory {
+            main_backpack: Some(backpack), entries, equipment: Vec::new(),
+        };
+        let wire = encode_character_inventory_with_appearances(&inventory, false, true)
+            .map_err(|error| format!("{error:?}"))?;
+        decode_character_inventory_with_appearances(&wire, false, true)
+            .map_err(|error| format!("{error:?}"))
+    };
+    let view_at = |position: ActorPosition, appearance, ordinal| -> Result<_, Box<dyn std::error::Error>> {
+        let approach = ActorPosition { y: position.y - 1, ..position };
+        let mut snapshot = super::feature_local_world_view::live_snapshot(position.x);
+        snapshot.header.origin = approach;
+        snapshot.header.first_visible_floor = first_visible_floor_start(approach.floor);
+        snapshot.tiles[0].position = position;
+        snapshot.tiles[0].items[0].appearance_id = appearance;
+        snapshot.tiles[0].items[0].origin = MapOrigin::BaseOrdinal { ordinal, object_revision: 0 };
+        let map_wire = encode_world_map_snapshot(&snapshot).map_err(|error| format!("{error:?}"))?;
+        let mut view = PlayView::new(TileCoord::new(approach.x, approach.y), approach.floor, &[])?;
+        view.set_live_map(&decode_world_map_snapshot(&map_wire).map_err(|error| format!("{error:?}"))?)?;
+        Ok(view)
+    };
+
+    for (item, position, appearance, ordinal) in [
+        (shovel, ActorPosition { x: 32649, y: 32093, floor: 7 }, 606, 0),
+        (key, ActorPosition { x: 32643, y: 32128, floor: 8 }, 1631, 1),
+    ] {
+        let mut view = view_at(position, appearance, ordinal)?;
+        let (link, mut commands, outbox) = play_channel();
+        outbox.world_context_initialize(true, true);
+        outbox.targeting_initialize(true);
+        outbox.inventory_initialize(Some(decode_inventory(vec![shovel, key])?), false);
+        assert!(link.inventory_select(item.handle));
+        assert!(link.inventory_use_with());
+        view.primary_click(TileCoord::new(position.x, position.y), &link)?;
+        assert!(matches!(commands.try_recv()?, crate::combat_input::PlayCommand::WorldContext(command)
+            if command.action == Action::UseOn(item.handle)
+                && matches!(command.target, Target::Object(_))
+                && command.selection.as_ref().is_some_and(|selection| selection.position == position)));
+        assert!(view.inputs.is_empty());
+        assert!(commands.try_recv().is_err());
+    }
+
+    let chest = ActorPosition { x: 32644, y: 32131, floor: 8 };
+    let view = view_at(chest, 2472, 1)?;
+    let (link, mut commands, outbox) = play_channel();
+    outbox.world_context_initialize(true, true);
+    let chest_menu = view.world_context(TileCoord::new(chest.x, chest.y), &link).ok_or("Panpipe chest")?;
+    assert!(view.world_context_choose(&link, &chest_menu, Action::Use));
+    assert!(matches!(commands.try_recv()?, crate::combat_input::PlayCommand::WorldContext(command)
+        if command.action == Action::Use
+            && matches!(command.target, Target::Object(_))
+            && command.selection.as_ref().is_some_and(|selection| selection.position == chest)));
+
+    let mut bag = carried(8)?;
+    bag.appearance_id = 2853;
+    outbox.inventory_initialize(Some(decode_inventory(vec![shovel, key, bag])?), false);
+    outbox.container_initialize(Some(ContainerViews::default()));
+    assert!(link.inventory_select(bag.handle));
+    assert!(link.inventory_open_container());
+    assert_eq!(commands.try_recv()?, crate::combat_input::PlayCommand::ContainerView(
+        ContainerViewIntent::Open { handle: bag.handle, replace_view: None }
+    ));
+
+    let entries = [(9, 3033, 2_u32), (10, 3050, 1), (11, 2953, 1)]
+        .into_iter()
+        .map(|(handle, appearance_id, count)| {
+            Ok(oteryn_session::ItemEntry { appearance_id, count: count.try_into()?, ..carried(handle)? })
+        })
+        .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
+    let reward = ContainerViews { views: vec![ContainerView {
+        view_id: 1, container_handle: bag.handle, parent_handle: Some(backpack.handle),
+        capacity: 8, entries, browse: None,
+    }] };
+    let wire = encode_container_views_with_appearances(&reward, false, false, true)
+        .map_err(|error| format!("{error:?}"))?;
+    let decoded = decode_container_views_with_appearances(&wire, false, false, true)
+        .map_err(|error| format!("{error:?}"))?;
+    outbox.container_result(Some(ContainerViewOutcome::Opened));
+    outbox.container_initialize(Some(decoded));
+    let panel = link.container_panel();
+    assert!(panel.open);
+    assert_eq!(panel.current(), reward.views.first());
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}
+
+#[test]
 fn stony_face_offerings_target_the_native_face_from_the_walkable_approach()
 -> Result<(), Box<dyn std::error::Error>> {
     use oteryn_session::world_map::{

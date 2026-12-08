@@ -719,7 +719,7 @@ fn palette(manifest: &Manifest) -> Vec<PaletteGround> {
                     (terrain.kind == TerrainKind::Ground)
                         .then_some((terrain.walkable?, terrain.ground_speed?))
                 })
-                .or_else(|| match (entry.family, entry.key.as_str()) {
+                .or(match (entry.family, entry.key.as_str()) {
                     // The shovel keeps these covers as Items. Their official
                     // appearances still carry walkable ground (Crystal
                     // items.xml:1002–1006 and 1020–1026).
