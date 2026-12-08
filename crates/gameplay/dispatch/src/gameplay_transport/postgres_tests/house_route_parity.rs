@@ -5,7 +5,7 @@ use super::house_transfer_fixtures::{
     prepare_owned_session, prepare_transfer_scene,
 };
 use crate::foundation::RuntimeScopeRefV1;
-use crate::gameplay_transport::capabilities::SelectedCapabilities;
+use crate::gameplay_transport::capabilities::{OfferedCapability, SelectedCapabilities};
 use crate::gameplay_transport::connection::{
     FreshAdmissionAuthority, IDLE_LIVENESS, serve_admitted,
 };
@@ -91,12 +91,40 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     owner.active_generation = controller.active();
     owner.movement_cells = (&cells).into();
     owner.evidence = &evidence.evidence;
+    // Qualify the optional routes against their real registered requirements while
+    // using the transfer fixture's minimal client profile.
+    const OFFERS: &[OfferedCapability] = &[
+        OfferedCapability {
+            id: guild::CAPABILITY_GUILD_V1,
+            requires: &[],
+        },
+        OfferedCapability {
+            id: house::CAPABILITY_HOUSE_V1,
+            requires: &[],
+        },
+        OfferedCapability {
+            id: oteryn_protocol_oteryn::house_transfer::CAPABILITY_HOUSE_TRANSFER_V1,
+            requires: &[],
+        },
+        OfferedCapability {
+            id: oteryn_protocol_oteryn::house_podium::CAPABILITY_HOUSE_PODIUM_V1,
+            requires: &[house::CAPABILITY_HOUSE_V1],
+        },
+        OfferedCapability {
+            id: house::CAPABILITY_HOUSE_GUILD_ACL_V1,
+            requires: &[house::CAPABILITY_HOUSE_V1],
+        },
+        OfferedCapability {
+            id: house::CAPABILITY_HOUSE_AUCTION_ORDER_V1,
+            requires: &[house::CAPABILITY_HOUSE_V1],
+        },
+    ];
     owner.required_capabilities = BoundRequiredCapabilities::for_channel_boot(
         &[],
         RuntimeScopeRefV1::channel(owner.world_id, owner.channel_id),
         1,
         "policy-1",
-        owner.offered_capabilities(),
+        OFFERS,
     )
     .map_err(debug)?;
     let mut source =
