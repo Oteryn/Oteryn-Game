@@ -23,6 +23,103 @@ pub(super) async fn record_activation(h: &Harness, pin: &ChannelContentPin) -> T
     Ok(())
 }
 
+pub(super) async fn initialize_reset(
+    h: &Harness,
+    room: &crate::content::QualifiedNativeEntryRoom,
+) -> TestResult {
+    let scope = room.movement_cells().scope();
+    let server = room.compiled().server_digest();
+    let client = room.compiled().client_digest();
+    let frame = room.frame_binding().digest();
+    assert!(room.movement_cells().house_tiles().is_known_empty());
+    assert!(sqlx::query_scalar::<_, bool>(
+        "SELECT game_world_reset_initialize(encode($1,'hex')::uuid,$2,$3,$2,$4,$5,'TIBIA_SERVER_SAVE_BERLIN_06',1)",
+    )
+    .bind(scope.world_id.as_bytes().as_slice())
+    .bind(server.as_slice())
+    .bind(scope.map_revision.as_str())
+    .bind(client.as_slice())
+    .bind(frame.as_slice())
+    .fetch_one(&h.pool).await?);
+    Ok(())
+}
+
+pub(super) async fn publish_reset(
+    h: &Harness,
+    room: &crate::content::QualifiedNativeEntryRoom,
+) -> TestResult<crate::durability::world_reset::RetiringWorldReset> {
+    let scope = room.movement_cells().scope();
+    let server = room.compiled().server_digest();
+    let client = room.compiled().client_digest();
+    let frame = room.frame_binding().digest();
+    assert!(sqlx::query_scalar::<_, bool>(
+        "SELECT game_world_reset_publish(encode($1,'hex')::uuid,0,$2,$3,$2,$4,$5,'[]'::jsonb,1)",
+    )
+    .bind(scope.world_id.as_bytes().as_slice())
+    .bind(server.as_slice())
+    .bind(scope.map_revision.as_str())
+    .bind(client.as_slice())
+    .bind(frame.as_slice())
+    .fetch_one(&h.pool).await?);
+    h.root
+        .retiring_world_reset(scope.world_id)
+        .await?
+        .ok_or_else(|| "Market retiring reset".into())
+}
+
+pub(super) async fn publish_scope_ready(
+    h: &Harness,
+    node: &crate::durability::runtime_scope_assignment::NodeIncarnationProof,
+    scope: crate::foundation::RuntimeScopeRefV1,
+    generation: u64,
+) -> TestResult {
+    use super::fixture::debug;
+    use crate::durability::admission_authority_guards::{
+        AdmissionGuardStore, GuardPublicationDisposition,
+    };
+    use crate::foundation::admission_authority_publication::*;
+
+    let key = AdmissionAuthorityGuardKeyV1::Runtime(scope);
+    let previous = AdmissionGuardStore::from_root(h.root.clone())
+        .load(std::slice::from_ref(&key))
+        .await?
+        .pop()
+        .flatten()
+        .ok_or("fenced runtime readiness")?;
+    let now = sqlx::query_scalar("SELECT floor(extract(epoch FROM statement_timestamp()))::bigint")
+        .fetch_one(&h.pool)
+        .await?;
+    let mut publisher = super::fresh_fixture::fresh::Source::new(now)?;
+    publisher.rows.retain(|row| row.key == key);
+    let row = publisher
+        .rows
+        .first_mut()
+        .ok_or("replacement runtime readiness")?;
+    let AdmissionAuthorityGuardStateV1::Runtime {
+        ownership_generation,
+        ..
+    } = &mut row.state
+    else {
+        return Err("expected runtime readiness".into());
+    };
+    *ownership_generation = generation;
+    row.precondition = AdmissionPublicationPreconditionV1::CompareAndSet {
+        expected_publication_revision: previous.publication_revision,
+    };
+    row.publication_revision = previous.publication_revision + 1;
+    row.source.source_revision = previous.source.source_revision + 1;
+    row.source.decision_identity = format!("market-runtime-ready-{ownership_generation}");
+    let publication = AdmissionAuthorityPublicationV1::prepare(&publisher, now).map_err(debug)?;
+    assert_eq!(
+        h.root
+            .publish_runtime_readiness(node, &publication)
+            .await
+            .map_err(debug)?,
+        GuardPublicationDisposition::Applied
+    );
+    Ok(())
+}
+
 pub(super) async fn seed_stock(h: &Harness, count: i32) -> TestResult {
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
@@ -102,6 +199,7 @@ pub(super) async fn gold(h: &Harness) -> TestResult<(i64, i64, i64, i64)> {
 pub(super) struct DurableEffects {
     pub(super) market_and_gold: String,
     item_instances: String,
+    pub(super) item_audit: Vec<String>,
 }
 
 pub(super) async fn durable_effects(h: &Harness) -> TestResult<DurableEffects> {
@@ -109,6 +207,7 @@ pub(super) async fn durable_effects(h: &Harness) -> TestResult<DurableEffects> {
         "SELECT jsonb_build_array(
             (SELECT jsonb_agg(to_jsonb(o) ORDER BY occurrence) FROM game_market_operations o),
             (SELECT jsonb_agg(to_jsonb(s) ORDER BY transaction_id) FROM game_market_settlements s),
+            (SELECT jsonb_agg(to_jsonb(o) ORDER BY transaction_id) FROM game_market_event_outbox o),
             (SELECT jsonb_agg(to_jsonb(o) ORDER BY offer_id) FROM game_market_offers o),
             (SELECT jsonb_agg(to_jsonb(b) ORDER BY account_id, world_id) FROM game_account_bank_balances b),
             (SELECT jsonb_agg(to_jsonb(e) ORDER BY entry_id) FROM game_account_bank_entries e),
@@ -127,7 +226,27 @@ pub(super) async fn durable_effects(h: &Harness) -> TestResult<DurableEffects> {
     Ok(DurableEffects {
         market_and_gold,
         item_instances,
+        item_audit: item_audit(&h.pool).await?,
     })
+}
+
+// Each scenario owns its database, so the complete outbox also covers both
+// characters' rows when an item's custody moves between them.
+pub(super) async fn item_audit(pool: &sqlx::PgPool) -> TestResult<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT to_jsonb(a)::text FROM game_item_audit_outbox a ORDER BY event_id",
+    )
+    .fetch_all(pool)
+    .await?)
+}
+
+pub(super) async fn market_events(h: &Harness) -> TestResult<Vec<i16>> {
+    Ok(sqlx::query_scalar(
+        "SELECT s.kind FROM game_market_event_outbox o
+         JOIN game_market_settlements s USING(transaction_id) ORDER BY s.kind",
+    )
+    .fetch_all(&h.pool)
+    .await?)
 }
 
 pub(super) async fn custody(h: &Harness, item: u8) -> TestResult<(i64, i64, i64, i64)> {

@@ -3,10 +3,9 @@ use crate::foundation::{AuthenticatedTransportRefV1, CommandId, CommandRef, Game
 use crate::gameplay_transport::{
     ComposedFreshAdmission, canonical_uuid,
     connection::{
-        AdmittedSession, ConnectionEnd, ConnectionIdentifiers, ControlLossResult,
-        FreshAdmissionAuthority, IDLE_LIVENESS, admit_frame, serve_admitted,
+        AdmissionRefusal, AdmittedSession, ConnectionEnd, ConnectionIdentifiers, ControlLossResult,
+        FreshAdmissionAuthority, IDLE_LIVENESS, ResumeAttempt, admit_frame, serve_admitted,
     },
-    resume::{PREPARE_TEST_BARRIER, PrepareTestBarrier},
     tcp_tls::{read_frame, write_frame},
 };
 use oteryn_protocol_oteryn::{
@@ -14,7 +13,7 @@ use oteryn_protocol_oteryn::{
     atelier::resources,
     decode_command_result, decode_snapshot_chunk, decode_wire_envelope, depot_search,
     encode_client_command, item_view,
-    market::{COMMAND_TYPE_MARKET, MarketReply, MarketRequest, encode_reply, encode_request},
+    market::{COMMAND_TYPE_MARKET, MarketRequest, encode_request},
     recovery::{ClientResumeValue, encode_client_resume},
 };
 use sqlx::PgPool;
@@ -143,13 +142,28 @@ impl LostMarket {
             let (mut rejected, _peer) = tokio::io::duplex(1 << 20);
             let transport = Transport { session: None, nonce };
             assert!(owner.states.command_ingress.pending_reconciliation(command));
+            let before = lost.reconnect_state(pool, nonce).await?;
+            let audit = super::e2e_mkt_rows::item_audit(pool).await?;
+            let invalid_frame = lost.resume_frame(nonce, false)?;
+            let envelope = decode_wire_envelope(&invalid_frame).map_err(debug)?;
+            let invalid = envelope.client_resume().map_err(debug)?;
+            assert!(matches!(owner.resume(ResumeAttempt {
+                game_session_id: invalid.game_session_id,
+                recovery_material: invalid.reconnect_material,
+                transport: transport.transport_ref().ok_or("test reconnect transport")?,
+                last_applied_server_sequence: invalid.last_applied_server_sequence,
+                supported_capabilities: invalid.supported_capabilities,
+            }).await, Err(AdmissionRefusal::Rejected)), "invalid recovery signature");
+            assert_eq!(lost.reconnect_state(pool, nonce).await?, before);
             assert!(matches!(
-                admit_frame(&mut rejected, &lost.resume_frame(nonce, false)?, owner, &transport).await,
+                admit_frame(&mut rejected, &invalid_frame, owner, &transport).await,
                 Err(ConnectionEnd::ResumeUnavailable)
             ));
+            assert_eq!(lost.reconnect_state(pool, nonce).await?, before);
+            assert_eq!(super::e2e_mkt_rows::item_audit(pool).await?, audit);
             assert!(owner.states.command_ingress.pending_reconciliation(command),
                 "invalid recovery credentials consumed the pending Market ordinal");
-            eprintln!("Market action {} ordinal {ordinal}: COMMIT durable, first result absent, loss published, invalid resume left pending", request.action);
+            eprintln!("Market action {} ordinal {ordinal}: COMMIT durable, first result absent, loss published, invalid signature rejected with reconciliation pending, audit and reconnect rows unchanged", request.action);
             Ok(lost)
         }).await?
     }
@@ -170,9 +184,12 @@ impl LostMarket {
     pub(super) async fn assert_restart_refused(
         &self,
         owner: &ComposedFreshAdmission<'_, '_, '_>,
+        pool: &PgPool,
         nonce: u8,
+        replacement_generation: u64,
     ) -> TestResult {
-        let (session, now) = super::FreshAdmissionStore::from_root(owner.root.clone())
+        let store = super::FreshAdmissionStore::from_root(owner.root.clone());
+        let (session, now) = store
             .current_session_at(self.session.game_session_id)
             .await?;
         assert_eq!(
@@ -185,6 +202,22 @@ impl LostMarket {
                 .is_some_and(|deadline| now < deadline)
         );
 
+        let session_generation: String = sqlx::query_scalar(
+            "SELECT scope_ownership_generation::text FROM game_durability_reconnect_sessions
+             WHERE game_session_id=encode($1,'hex')::uuid",
+        )
+        .bind(self.session.game_session_id.as_bytes().as_slice())
+        .fetch_one(pool)
+        .await?;
+        assert!(session_generation.parse::<u64>()? < replacement_generation);
+        assert!(
+            store
+                .recovery_runtime_publication(self.session.game_session_id)
+                .await?
+                .is_none(),
+            "the replacement scope generation fences the lost session's recovery policy"
+        );
+        let before = self.reconnect_state(pool, nonce).await?;
         let (mut server, _client) = tokio::io::duplex(1 << 20);
         let transport = Transport {
             session: None,
@@ -202,91 +235,30 @@ impl LostMarket {
             "signed Market action {} after restart: {result:?}",
             self.request.action,
         );
+        assert_eq!(self.reconnect_state(pool, nonce).await?, before);
         eprintln!(
-            "Market action {} signed resume after restart: ResumeUnavailable",
+            "Market action {} signed resume after scope reassignment: ResumeUnavailable, no transport reservation or attempt increment",
             self.request.action
         );
         Ok(())
     }
 
-    pub(super) async fn replay(
+    async fn reconnect_state(
         &self,
-        owner: &ComposedFreshAdmission<'_, '_, '_>,
-        offer: [u8; 16],
+        pool: &PgPool,
         nonce: u8,
-    ) -> TestResult {
-        let (mut server, mut client) = tokio::io::duplex(1 << 20);
-        let transport = Transport {
-            session: None,
-            nonce,
-        };
-        let frame = self.resume_frame(nonce, true)?;
-        let ordinal = self.command.command_id().get();
-        let generation = self.session.continuity.connection_generation + 1;
-        let serve = async move {
-            let proof = std::sync::Arc::new(PrepareTestBarrier::default());
-            let admission = PREPARE_TEST_BARRIER
-                .scope(
-                    proof.clone(),
-                    admit_frame(&mut server, &frame, owner, &transport),
-                )
-                .await;
-            let verified = tokio::time::timeout(Duration::ZERO, proof.ready.notified())
-                .await
-                .is_ok();
-            eprintln!(
-                "Market action {} signed successor reached verified recovery={verified}",
-                self.request.action
-            );
-            let admitted = admission.map_err(|end| {
-                format!(
-                    "signed Market action {} successor admission: {end:?}",
-                    self.request.action,
-                )
-            })?;
-            assert_eq!(admitted.game_session_id, self.session.game_session_id);
-            assert_eq!(admitted.continuity.connection_generation, generation);
-            assert_eq!(admitted.continuity.next_command_id, ordinal + 1);
-            assert_eq!(
-                admitted.continuity.selected_capabilities,
-                self.session.continuity.selected_capabilities
-            );
-            let end = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
-            assert!(
-                matches!(end, ConnectionEnd::AdmittedThenDisconnected(current)
-                if current.continuity.next_command_id == ordinal + 1)
-            );
-            Ok::<_, Box<dyn std::error::Error>>(())
-        };
-        let drive = async {
-            let accepted = read_frame(&mut client).await?;
-            assert_eq!(
-                decode_wire_envelope(&accepted)
-                    .map_err(debug)?
-                    .message_type(),
-                MessageType::ServerResumeAccepted
-            );
-            send(&mut client, generation, ordinal, self.request).await?;
-            let (status, payload) = read_result(&mut client, ordinal, generation).await?;
-            assert_eq!(status, CommandStatus::DuplicateReplay);
-            assert_eq!(
-                payload,
-                encode_reply(&MarketReply {
-                    action: self.request.action,
-                    code: 1,
-                    offer,
-                    rows: Vec::new(),
-                })
-                .map_err(debug)?
-            );
-            client.shutdown().await?;
-            Ok::<_, Box<dyn std::error::Error>>(())
-        };
-        tokio::time::timeout(Duration::from_secs(30), async {
-            tokio::try_join!(serve, drive)
-        })
-        .await??;
-        Ok(())
+    ) -> TestResult<(i16, Option<Vec<u8>>)> {
+        let (attempts, prepared, reserved): (i16, Option<Vec<u8>>, bool) = sqlx::query_as(
+            "SELECT attempt_count, prepared_attempt_ref,
+                EXISTS(SELECT 1 FROM game_durability_transport_ref_reservations WHERE transport_ref=$2)
+             FROM game_durability_reconnect_sessions WHERE game_session_id=encode($1,'hex')::uuid",
+        )
+        .bind(self.session.game_session_id.as_bytes().as_slice())
+        .bind(&[nonce; 16][..])
+        .fetch_one(pool)
+        .await?;
+        assert!(!reserved, "refused transport was reserved");
+        Ok((attempts, prepared))
     }
 
     fn resume_frame(&self, nonce: u8, valid: bool) -> TestResult<Vec<u8>> {

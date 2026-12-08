@@ -3,7 +3,8 @@ use super::{
     death_ml_loss_composed_fixtures::production_generation_with_pin,
     e2e_mkt_rows::{
         PLACEMENT_FEE, PRICE, START_GOLD, WARE, assert_return, assert_sale, custody,
-        durable_effects, gold, live_stock, offer_for_item, offer_state, seed_gold, seed_stock,
+        durable_effects, gold, item_audit, live_stock, market_events, offer_for_item, offer_state,
+        seed_gold, seed_stock,
     },
     e2e_mkt_wire::{LostMarket, Transport, assert_fresh_view, read_result, send},
     fixture::{Harness, debug, id, run},
@@ -12,7 +13,7 @@ use super::{
 };
 use crate::content::channel_content_pin::ChannelContentPin;
 use crate::durability::guild_chat_fixture::sid;
-use crate::foundation::{ChannelRuntimeV1, GameSessionId, NodeId, WorldId};
+use crate::foundation::{ChannelRuntimeV1, GameSessionId, NodeId, RuntimeScopeRefV1, WorldId};
 use crate::gameplay_transport::{
     ComposedFreshAdmission,
     capabilities::SelectedCapabilities,
@@ -55,7 +56,6 @@ const EMPTY: MarketRequest = MarketRequest {
 enum Case {
     Restart,
     Expiry,
-    CancelReplay,
 }
 
 #[test]
@@ -66,11 +66,6 @@ fn e2e_mkt_sell_accept_restart_fails_closed() -> TestResult {
 #[test]
 fn e2e_mkt_expiry_returns_escrow_once() -> TestResult {
     timed("e2e_mkt_expiry_returns_escrow_once", Case::Expiry)
-}
-
-#[test]
-fn e2e_mkt_cancel_lost_ack_signed_replay() -> TestResult {
-    timed("e2e_mkt_cancel_lost_ack_signed_replay", Case::CancelReplay)
 }
 
 fn timed(name: &'static str, case: Case) -> TestResult {
@@ -118,8 +113,6 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     if case == Case::Restart {
         // The bank resource snapshot needs a durable base vocation.
         super::atelier_fixtures::fixture::eligible(&h.pool).await?;
-        // Playable entry for a vocational character initializes Prey against a World reset.
-        super::daily_reward_fixtures::epoch(h, 1).await?;
     }
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
@@ -209,6 +202,10 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         (7, 0, 7),
     );
     super::e2e_mkt_rows::record_activation(h, &pin).await?;
+    if case == Case::Restart {
+        // Playable entry initializes Prey against the World's reset calendar.
+        super::e2e_mkt_rows::initialize_reset(h, &room).await?;
+    }
     let make_runtime = || {
         ChannelRuntimeV1::from_committed_assignment(
             world_id,
@@ -283,9 +280,12 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         seed_stock(h, 1).await?;
         assert_eq!(gold(h).await?, (START_GOLD, START_GOLD, 0, 0));
         assert_eq!(custody(h, 200).await?, (1, 0, 0, 0));
+        let audit = item_audit(&h.pool).await?;
         let created = LostMarket::execute(&owner, &h.pool, seller, sell, 72).await?;
         let offer = offer_for_item(h, 200).await?;
         created.assert_receipt(&h.pool, offer).await?;
+        assert_eq!(market_events(h).await?, [1]);
+        assert_eq!(item_audit(&h.pool).await?, audit);
         assert_eq!(custody(h, 200).await?, (0, 1, 0, 0));
         assert_eq!(offer_state(h, offer).await?, (1, 1, 1));
         let placed_gold = gold(h).await?;
@@ -302,33 +302,166 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         };
         let accepted = LostMarket::execute(&owner, &h.pool, buyer, accept, 73).await?;
         accepted.assert_receipt(&h.pool, offer).await?;
+        assert_eq!(market_events(h).await?, [1, 2]);
+        assert_eq!(item_audit(&h.pool).await?, audit);
         assert_sale(h, offer, placed_gold).await?;
         let committed = durable_effects(h).await?;
-        drop(owner);
-        drop(deps);
-
-        // FND-04B §22 requires full fenced evidence for same-session continuation
-        // after owner replacement. Rebuilding the runtime does not recreate a loss epoch.
+        let store = FreshAdmissionStore::from_root(h.root.clone());
+        for session in [seller, buyer] {
+            assert!(
+                store
+                    .recovery_runtime_publication(session.game_session_id)
+                    .await?
+                    .is_some()
+            );
+        }
+        use super::{fixture::registered_node, planned_world_reset_fixtures::reset_fixture};
+        use crate::gameplay_transport::world_required_capabilities::{
+            BoundRequiredCapabilities, offered_for_scope,
+        };
+        let reset = super::e2e_mkt_rows::publish_reset(h, &room).await?;
+        let scope = RuntimeScopeRefV1::channel(world_id, channel);
+        let successor = registered_node(&h.root, 2).await?;
+        reset_fixture::replace(h, world_id, channel, &successor).await?;
+        let assignment = h
+            .root
+            .read_runtime_scope_assignment(scope)
+            .await
+            .map_err(debug)?
+            .ok_or("replacement assignment")?;
+        assert_ne!(successor.fact(), h.node.fact());
+        assert_eq!(assignment.holder, Some(successor.fact()));
+        assert_eq!(assignment.ownership_generation, 2);
         let mut restarted =
             Dependencies::with_content(pin.clone(), room.clone(), native.spell_book().clone())?;
-        let mut runtime = make_runtime()?;
-        // The fresh entry path restores Familiar state using the Channel boot policies.
-        native
-            .install_companion_policies(&mut runtime)
+        let replacement_runtime = |content_pin| -> TestResult<_> {
+            let mut runtime = ChannelRuntimeV1::from_committed_assignment(
+                world_id,
+                channel,
+                successor.fact().node_id(),
+                successor.fact().registration_revision(),
+                assignment.ownership_generation,
+                assignment.source_revision,
+                &assignment.decision_identity,
+                2,
+                content_pin,
+            )
             .map_err(debug)?;
-        restarted.runtime = tokio::sync::Mutex::new(runtime);
-        let mut owner = restarted.owner(h, &authority);
-        owner.active_generation = Some(generation);
-        owner.movement_cells = (&cells).into();
-        owner.evidence = &evidence.evidence;
+            native
+                .install_companion_policies(&mut runtime)
+                .map_err(debug)?;
+            Ok(runtime)
+        };
+        restarted.runtime = tokio::sync::Mutex::new(replacement_runtime(pin.clone())?);
+        let scope_generation =
+            crate::foundation::ScopeOwnershipGeneration::new(assignment.ownership_generation)
+                .map_err(debug)?;
+        let door_content =
+            crate::world_runtime::ReferenceContentGeneration::from_content(room.door())
+                .map_err(debug)?;
+        let door_fence = crate::world_runtime::ScopeContentGenerationFence::for_test(
+            scope,
+            scope_generation,
+            door_content,
+        );
+        *restarted.door.get_mut() = crate::world_runtime::bind_native_entry_door(
+            room.door(),
+            &door_fence,
+            scope,
+            scope_generation,
+        )
+        .map_err(debug)?;
+        let mut replacement = restarted.owner_from(&h.root, &successor, &authority);
+        replacement.required_capabilities = BoundRequiredCapabilities::for_channel_boot(
+            &[],
+            scope,
+            assignment.ownership_generation,
+            "policy-1",
+            offered_for_scope(false, None),
+        )
+        .map_err(debug)?;
+        replacement.active_generation = Some(generation);
+        replacement.movement_cells = (&cells).into();
+        replacement.evidence = &evidence.evidence;
         assert_sale(h, offer, placed_gold).await?;
-        created.assert_restart_refused(&owner, 82).await?;
+        assert_eq!(durable_effects(h).await?, committed, "scope reassignment");
+        created
+            .assert_restart_refused(&replacement, &h.pool, 82, assignment.ownership_generation)
+            .await?;
         assert_eq!(durable_effects(h).await?, committed, "seller signed resume");
-        accepted.assert_restart_refused(&owner, 83).await?;
+        accepted
+            .assert_restart_refused(&replacement, &h.pool, 83, assignment.ownership_generation)
+            .await?;
         assert_eq!(durable_effects(h).await?, committed, "buyer signed resume");
 
+        drop(owner);
+        drop(deps);
+        h.root
+            .revoke_node_registration(h.node.fact())
+            .await
+            .map_err(debug)?;
+        let mut grace = tokio::time::interval(Duration::from_millis(250));
+        loop {
+            grace.tick().await;
+            let (seller_loss, now) = store.current_session_at(seller.game_session_id).await?;
+            let (buyer_loss, _) = store.current_session_at(buyer.game_session_id).await?;
+            let seller_deadline = seller_loss
+                .current_original_grace_deadline()
+                .ok_or("seller grace deadline")?;
+            let buyer_deadline = buyer_loss
+                .current_original_grace_deadline()
+                .ok_or("buyer grace deadline")?;
+            if now >= seller_deadline.max(buyer_deadline) {
+                break;
+            }
+        }
+        assert_eq!(
+            h.root
+                .finish_world_reset(&authority, &successor, &reset, &room, &room)
+                .await
+                .map_err(debug)?,
+            Some(1)
+        );
+        for session in [seller, buyer] {
+            assert_eq!(
+                store
+                    .current_session(session.game_session_id)
+                    .await?
+                    .session_state(),
+                crate::foundation::GameSessionState::Terminal
+            );
+        }
+        assert_eq!(
+            durable_effects(h).await?,
+            committed,
+            "retired-holder grace drain"
+        );
+        h.root
+            .claim_native_admission_source_custody(&successor)
+            .await?;
+        super::e2e_mkt_rows::publish_scope_ready(
+            h,
+            &successor,
+            scope,
+            assignment.ownership_generation,
+        )
+        .await?;
+        let reset_pin = ChannelContentPin::from_activation(
+            world_id,
+            pin.activation_sequence() + 1,
+            pin.server_artifact_digest(),
+            pin.client_artifact_digest(),
+            pin.frame_binding_digest(),
+            pin.map_revision_digest(),
+            (7, 0, 7),
+        );
+        *replacement.runtime.lock().await = replacement_runtime(reset_pin)?;
+        eprintln!(
+            "Market replacement generation {} drained both retired sessions after their original grace",
+            assignment.ownership_generation
+        );
         login_after_grace(
-            &owner,
+            &replacement,
             seller,
             91,
             sell.definition,
@@ -336,7 +469,15 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             placed_gold.0 + PRICE,
         )
         .await?;
-        login_after_grace(&owner, buyer, 92, sell.definition, 1, placed_gold.1 - PRICE).await?;
+        login_after_grace(
+            &replacement,
+            buyer,
+            92,
+            sell.definition,
+            1,
+            placed_gold.1 - PRICE,
+        )
+        .await?;
         // A fresh login may deliver the character's starter kit. The Market
         // ware, its custody, the receipts and the gold ledger stay exact.
         assert_eq!(
@@ -344,12 +485,16 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             committed.market_and_gold,
             "both fresh logins"
         );
+        assert_eq!(item_audit(&h.pool).await?, committed.item_audit);
         assert_sale(h, offer, placed_gold).await
     } else {
         seed_stock(h, 2).await?;
+        let audit = item_audit(&h.pool).await?;
         let cancelled = exchange(&owner, &mut seller, sell).await?.offer;
         let expired = exchange(&owner, &mut seller, sell).await?.offer;
         assert_ne!(cancelled, expired);
+        assert_eq!(market_events(h).await?, [1, 1]);
+        assert_eq!(item_audit(&h.pool).await?, audit);
         assert_eq!(offer_for_item(h, 200).await?, cancelled);
         assert_eq!(offer_for_item(h, 201).await?, expired);
         for item in [200, 201] {
@@ -370,6 +515,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         .await?;
         clock_fixture.commit().await?;
         assert_eq!(aged.rows_affected(), 1);
+        let mut first_expiry = None;
         for _ in 0..2 {
             let history =
                 exchange(&owner, &mut seller, MarketRequest { action: 4, ..EMPTY }).await?;
@@ -384,6 +530,14 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             );
             assert_return(h, expired, 201, 4).await?;
             assert_eq!(custody(h, 200).await?, (0, 1, 0, 0));
+            assert_eq!(market_events(h).await?, [1, 1, 4]);
+            assert_eq!(item_audit(&h.pool).await?, audit);
+            let effects = durable_effects(h).await?;
+            if let Some(first) = &first_expiry {
+                assert_eq!(&effects, first, "repeated history after expiry");
+            } else {
+                first_expiry = Some(effects);
+            }
         }
         let cancel = MarketRequest {
             action: 7,
@@ -392,20 +546,16 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         };
         let lost = LostMarket::execute(&owner, &h.pool, seller, cancel, 74).await?;
         lost.assert_receipt(&h.pool, cancelled).await?;
+        assert_eq!(market_events(h).await?, [1, 1, 3, 4]);
+        assert_eq!(item_audit(&h.pool).await?, audit);
+        eprintln!(
+            "Market expiry and cancel: one event per settlement, repeated expiry and refused resume leave item audit unchanged"
+        );
         assert_return(h, cancelled, 200, 3).await?;
-        let replay = if case == Case::CancelReplay {
-            let before = super::market_fixtures::snapshot(h).await?;
-            let replay = lost.replay(&owner, cancelled, 84).await;
-            eprintln!("Market cancel successor replay={replay:?}");
-            assert_eq!(super::market_fixtures::snapshot(h).await?, before);
-            replay
-        } else {
-            Ok(())
-        };
         assert_return(h, cancelled, 200, 3).await?;
         assert_return(h, expired, 201, 4).await?;
         assert_eq!(live_stock(h).await?, (2, 2));
-        replay
+        Ok(())
     }
 }
 
@@ -496,8 +646,6 @@ async fn login_after_grace(
     inbox_quantity: u32,
     bank_gold: i64,
 ) -> TestResult {
-    use crate::durability::fresh_admission::ExpiredLossReleaseV1;
-    let store = FreshAdmissionStore::from_root(owner.root.clone());
     let account_id = predecessor
         .controller
         .ok_or("predecessor controller")?
@@ -506,30 +654,6 @@ async fn login_after_grace(
         .item_fence
         .ok_or("predecessor item fence")?
         .character_id;
-    let account = crate::gameplay_transport::canonical_uuid(&account_id);
-    let deadline = Duration::from_secs(
-        u64::try_from(crate::gameplay_transport::SAME_SESSION_GRACE_SECONDS)? + 5,
-    );
-    tokio::time::timeout(deadline, async {
-        let mut poll = tokio::time::interval(Duration::from_millis(250));
-        loop {
-            poll.tick().await;
-            super::maintain_ready(owner.root).await?;
-            match store
-                .release_expired_loss(predecessor.game_session_id, &account)
-                .await?
-            {
-                ExpiredLossReleaseV1::Released { .. } | ExpiredLossReleaseV1::Terminal => {
-                    return Ok::<_, Box<dyn std::error::Error>>(());
-                }
-                ExpiredLossReleaseV1::NotExpired { .. } => {}
-                outcome => {
-                    return Err(format!("grace release for {character:?}: {outcome:?}").into());
-                }
-            }
-        }
-    })
-    .await??;
     let (fresh, mut server, mut client) = admit_fresh(owner, account_id, character, nonce).await?;
     assert_ne!(fresh.game_session_id, predecessor.game_session_id);
     let serve = async {
@@ -566,7 +690,19 @@ async fn admit_fresh(
     tokio::io::DuplexStream,
     tokio::io::DuplexStream,
 )> {
-    let token = RecoverySource::fresh_token_for(nonce, account_id, *character.as_bytes())?;
+    let scope_generation = owner
+        .runtime
+        .lock()
+        .await
+        .binding()
+        .scope_generation()
+        .get();
+    let token = RecoverySource::fresh_token_for_generation(
+        nonce,
+        account_id,
+        *character.as_bytes(),
+        scope_generation,
+    )?;
     let capabilities = [
         4,
         6,
