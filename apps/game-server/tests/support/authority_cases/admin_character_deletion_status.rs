@@ -231,15 +231,15 @@ build_revision="test-build"
 "#
     ))
     .map_err(|e| e.to_string())?;
-    let mut agent = Agent {
+    let mut agent = Agent::new(
         config,
         policy,
-        read_pool: Some(read_pool),
-        store: PostgresStore { pool: write_pool },
-        transport: ChannelFixture,
-        clock: ChannelFixture,
-        signing_key: key,
-    };
+        ChannelFixture,
+        Some(read_pool),
+        PostgresStore { pool: write_pool },
+        ChannelFixture,
+        key,
+    );
     let request = |number: u8, schedule: u8| -> TestResult<Request> {
         let mut r: Request = serde_json::from_str(include_str!(
             "../../../../../docs/contracts/admin-control/v1/fixtures/gpo-6/request.json"

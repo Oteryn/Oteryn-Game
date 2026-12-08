@@ -17,6 +17,12 @@ type Fixture = (
     Outbox,
 );
 fn fixture(selected: bool) -> Result<Fixture, Box<dyn std::error::Error>> {
+    fixture_with(selected, |_| {})
+}
+fn fixture_with(
+    selected: bool,
+    extra: impl FnOnce(&mut App),
+) -> Result<Fixture, Box<dyn std::error::Error>> {
     let (link, commands, outbox) = play_channel();
     link.use_shared_frontend();
     outbox.bevy_quick_loot_selected(selected);
@@ -35,6 +41,7 @@ fn fixture(selected: bool) -> Result<Fixture, Box<dyn std::error::Error>> {
         .add_systems(Startup, crate::bevy_shell::ui::setup);
     super::super::modal::install(&mut app);
     install(&mut app);
+    extra(&mut app);
     app.update();
     Ok((app, commands, outbox))
 }
@@ -889,3 +896,64 @@ fn button_with_caption(app: &mut App, caption: &str) -> Result<Entity, Box<dyn s
         .find_map(|(text, parent)| (text.0 == caption).then_some(parent.parent()))
         .ok_or_else(|| format!("missing button: {caption}").into())
 }
+
+#[test]
+fn audit_lane02_free_account_cannot_assign_a_loot_category() -> TestResult {
+    use oteryn_client_runtime::{
+        premium_overview::{Overview, State as PremiumState},
+        raw_feature::GatedCommandResult,
+    };
+    let (mut app, mut commands, outbox) =
+        fixture_with(true, crate::bevy_shell::gameplay_dialogs::install)?;
+    outbox.premium_game_initialize(true);
+    {
+        let owner = app.world().non_send::<HostOwner>();
+        owner
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link
+            .premium_overview_refresh();
+    }
+    let PlayCommand::Feature(premium) = commands.try_recv()? else {
+        return Err("premium query".into());
+    };
+    outbox.premium_game_result(
+        &premium,
+        &GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: CommandStatus::Accepted,
+            payload: Overview {
+                state: PremiumState::None,
+                authority_revision: 1,
+                observed_at_us: 0,
+                expires_at_us: None,
+                valid_for_us: 0,
+                features: vec![],
+            }
+            .encode()
+            .ok_or("free account observation")?,
+        },
+    );
+    open(&mut app)?;
+    let gold = control(
+        &mut app,
+        Kind::Request(destination(Some(Category::Gold), false)),
+    )?;
+    let default = control(&mut app, Kind::Request(destination(None, false)))?;
+    assert_eq!(
+        app.world().get::<Node>(gold).ok_or("gold control")?.display,
+        Display::None
+    );
+    assert_eq!(
+        app.world()
+            .get::<Node>(default)
+            .ok_or("default control")?
+            .display,
+        Display::Flex
+    );
+    Ok(())
+}
+
+mod premium_expiry;

@@ -10,6 +10,7 @@ impl PlayLink {
     pub fn stash_reverse(&self) {
         let mut mailbox = lock(&self.mailbox);
         if Self::stash_enqueue_request(&mut mailbox, &self.commands, Intent::Filter) {
+            mailbox.stash_previous_order = Some((mailbox.stash.reverse, mailbox.stash.last_server_page));
             mailbox.stash.reverse = !mailbox.stash.reverse;
             mailbox.stash.last_server_page = None;
             mailbox.stash.preferences_edit = crate::play::feature_0017_attack::view::next_edit();

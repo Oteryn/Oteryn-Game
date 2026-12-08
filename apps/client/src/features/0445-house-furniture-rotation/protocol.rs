@@ -36,6 +36,10 @@ pub(in crate::play) fn command(panel: &Panel, intent: Intent) -> Result<FeatureC
                 .ok_or(tr!("Refresh and choose furniture from the list"))?
         }
     };
+    encode_request(&request)
+}
+
+pub(in crate::play) fn encode_request(request: &wire::Request) -> Result<FeatureCommand, String> {
     Ok(FeatureCommand {
         capability: wire::CAPABILITY_HOUSE_FURNITURE_ROTATION_V1,
         kind: wire::COMMAND,
@@ -58,10 +62,14 @@ pub(in crate::play) fn apply(
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
     );
-    match (
-        wire::Request::decode(&command.payload),
-        wire::Reply::decode(&result.payload),
-    ) {
+    let request = wire::Request::decode(&command.payload);
+    let reply = wire::Reply::decode(&result.payload);
+    if matches!(request, Some(wire::Request::Rotate(wire::Target::Base(_))))
+        && !(accepted && matches!(reply, Some(wire::Reply::Applied(UseDisposition::Committed))))
+    {
+        panel.open = true;
+    }
+    match (request, reply) {
         (Some(wire::Request::Query(page)), Some(wire::Reply::Catalogue(catalogue)))
             if accepted && page == catalogue.page =>
         {

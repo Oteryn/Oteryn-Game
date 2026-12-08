@@ -22,6 +22,14 @@ pub enum GameplayEntryError {
     PreselectedCharacterUnavailable,
     /// The Platform directory does not list the configured World; nothing was requested.
     WorldUnavailable,
+    DirectoryEmpty,
+    DirectoryDisabled,
+    DirectoryUnavailable,
+    DirectoryInvalid,
+    DirectoryRequestFailed,
+    TopologySelectionRequired,
+    TopologyUnavailable,
+    CharacterWorldMismatch,
     ChannelFull,
     PremiumRequired {
         feature: Option<PremiumAdmissionFeature>,
@@ -45,6 +53,14 @@ impl Display for GameplayEntryError {
             Self::PreselectedCharacterUnavailable => {
                 "Set OTERYN_CHARACTER_ID to an available character on this account."
             }
+            Self::DirectoryEmpty => "No Worlds or Channels are available. Try signing in again later.",
+            Self::DirectoryDisabled => "World and Channel selection is disabled on this Platform.",
+            Self::DirectoryUnavailable => "The World and Channel registry is temporarily unavailable. Try signing in again later.",
+            Self::DirectoryInvalid => "The Platform returned an invalid World and Channel directory.",
+            Self::DirectoryRequestFailed => "The World and Channel directory could not be read. Try signing in again.",
+            Self::TopologySelectionRequired => "Select a World and Channel to continue. For headless entry, set OTERYN_WORLD and OTERYN_CHANNEL.",
+            Self::TopologyUnavailable => "The selected World or Channel is unavailable. Choose again when signing in.",
+            Self::CharacterWorldMismatch => "This account has no available character in the selected World. Choose a different World when signing in.",
             Self::ChannelFull => "This channel is full.",
             Self::PremiumRequired {
                 feature: Some(PremiumAdmissionFeature::PremiumOnlyChannel),

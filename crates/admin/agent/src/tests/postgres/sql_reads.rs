@@ -70,15 +70,15 @@ async fn guarded_sql_read(pool: &sqlx::PgPool) -> Result<(), WireError> {
         })
         .connect_with((*pool.connect_options()).clone())
         .await?;
-    let mut agent = Agent {
-        config: base.config,
-        policy: base.policy,
-        transport: base.transport,
-        read_pool: Some(read_pool),
-        store: PostgresStore { pool: pool.clone() },
-        clock: base.clock,
-        signing_key: base.signing_key,
-    };
+    let mut agent = Agent::new(
+        base.config,
+        base.policy,
+        base.transport,
+        Some(read_pool),
+        PostgresStore { pool: pool.clone() },
+        base.clock,
+        base.signing_key,
+    );
     enable_sql_read(&mut agent);
 
     let result = agent.process(&request).await.map_err(code)?;

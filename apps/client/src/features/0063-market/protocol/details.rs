@@ -45,6 +45,9 @@ impl PlayLink {
         if mailbox.market_shutdown || mailbox.market_shortcut.is_busy() || self.commands.is_closed() {
             return false;
         }
+        if mailbox.market.accept_refresh_due() {
+            return enqueue_deferred_refresh(&mut mailbox, &self.commands);
+        }
         let Some(command) = details::request_stock_refresh(&mut mailbox.market, bootstrap) else {
             return false;
         };
@@ -121,7 +124,7 @@ pub(in crate::play) fn enqueue(
     commands: &UnboundedSender<PlayCommand>,
     query: Query,
 ) -> bool {
-    if mailbox.market_shortcut.is_busy() {
+    if mailbox.market_shutdown || mailbox.market_shortcut.is_busy() {
         return false;
     }
     let Some(command) = details::request(&mut mailbox.market, query) else {
@@ -130,14 +133,33 @@ pub(in crate::play) fn enqueue(
     send(mailbox, commands, command)
 }
 
+pub(in crate::play) fn enqueue_deferred_refresh(
+    mailbox: &mut Mailbox,
+    commands: &UnboundedSender<PlayCommand>,
+) -> bool {
+    if !mailbox.market.open
+        || !mailbox.market.accept_refresh_due()
+        || mailbox.market_shortcut.is_busy()
+        || commands.is_closed()
+    {
+        return false;
+    }
+    match super::trade_refresh(&mut mailbox.market) {
+        Some(super::TradeRefresh::Book(book)) => send(mailbox, commands, book),
+        Some(super::TradeRefresh::Market(command)) => {
+            super::super::input::send_market(&mut mailbox.market, commands, command)
+        }
+        None => false,
+    }
+}
+
 fn send(
     mailbox: &mut Mailbox,
     commands: &UnboundedSender<PlayCommand>,
     command: oteryn_client_runtime::raw_feature::FeatureCommand,
 ) -> bool {
     if commands.send(PlayCommand::Feature(command)).is_err() {
-        details::cancel_request(&mut mailbox.market);
-        mailbox.market.details.feedback = Some("The session has ended");
+        details::cancel_request(&mut mailbox.market, "The session has ended");
         return false;
     }
     true

@@ -55,7 +55,7 @@ impl HouseWindow {
 /// Closes the entrance map without closing the house window.
 const CLOSE_MAP: usize = 31;
 
-pub(super) fn install(app: &mut App) {
+pub(in crate::bevy_shell::game_ui) fn install(app: &mut App) {
     app.init_resource::<HouseWindow>()
         .add_systems(Update, (keyboard, project).chain())
         .add_systems(PostUpdate, finish.after(bevy::text::EditableTextSystems));

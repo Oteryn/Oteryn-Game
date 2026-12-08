@@ -221,3 +221,20 @@ fn party_chat_opens_from_the_channel_dialog_when_negotiated() -> Result<(), &'st
     assert!(commands.try_recv().is_err());
     Ok(())
 }
+
+#[test]
+fn lane03_party_chat_send_blocks_a_character_with_no_party() {
+    use crate::play::{mailbox::lock, play_channel};
+    let (link, mut commands, outbox) = play_channel();
+    outbox.chat_party_room_initialize(true);
+    lock(&outbox.0).party.state = Some(oteryn_client_runtime::party::party::PartyResult::refused(
+        oteryn_client_runtime::party::party::PartyDisposition::Ok,
+    ));
+    link.chat_party_room_text("hello".into());
+    link.chat_party_room_send();
+    assert!(commands.try_recv().is_err());
+    let panel = link.chat_party_room_panel();
+    assert!(!panel.pending);
+    assert_eq!(panel.text, "hello");
+    assert_eq!(panel.feedback.as_deref(), Some("No party"));
+}

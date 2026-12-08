@@ -13,15 +13,15 @@ async fn receipt_case(pool: &sqlx::PgPool) -> Result<(), WireError> {
     crate::read::database::MIGRATOR.run(pool).await?;
     let directory = CatalogDirectory::new()?;
     let fixture = crate::tests::channel::agent()?;
-    let mut agent = crate::channel::Agent {
-        config: fixture.config,
-        policy: fixture.policy,
-        transport: fixture.transport,
-        read_pool: None,
-        store: PostgresStore { pool: pool.clone() },
-        clock: fixture.clock,
-        signing_key: fixture.signing_key,
-    };
+    let mut agent = crate::channel::Agent::new(
+        fixture.config,
+        fixture.policy,
+        fixture.transport,
+        None,
+        PostgresStore { pool: pool.clone() },
+        fixture.clock,
+        fixture.signing_key,
+    );
     enable(&mut agent.config, &mut agent.policy, &directory.catalog())?;
     let mut request = list_request()?;
     let response = agent.process(&request).await.map_err(code)?;

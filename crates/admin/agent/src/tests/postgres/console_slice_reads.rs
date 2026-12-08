@@ -71,15 +71,15 @@ async fn read(
     fixture(pool).await?;
     online_presence(pool).await?;
     let base = agent()?;
-    let mut agent: Agent<_, _, FixedClock> = Agent {
-        config: base.config,
-        policy: base.policy,
-        transport: Platform::default(),
-        read_pool: Some(pool.clone()),
-        store: PostgresStore { pool: pool.clone() },
-        clock: base.clock,
-        signing_key: SigningKey::from_bytes(&[8; 32]),
-    };
+    let mut agent: Agent<_, _, FixedClock> = Agent::new(
+        base.config,
+        base.policy,
+        Platform::default(),
+        Some(pool.clone()),
+        PostgresStore { pool: pool.clone() },
+        base.clock,
+        SigningKey::from_bytes(&[8; 32]),
+    );
     agent.config.worlds = vec![WORLD.into()];
     agent.config.nodes = vec![NODE.into()];
     enable(&mut agent.policy, op, WORLD);

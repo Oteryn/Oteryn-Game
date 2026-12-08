@@ -333,7 +333,7 @@ impl HostOwner {
             if self.settings.preferences.miscellaneous.confirm_logout {
                 self.request_logout_confirmation();
             } else {
-                play.view.logout();
+                play.view.logout(&play.link);
             }
             return;
         }

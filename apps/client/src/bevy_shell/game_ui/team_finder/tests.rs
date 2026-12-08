@@ -866,3 +866,40 @@ fn regression_rejected_equivalent_publish_keeps_raw_draft() -> Result {
     assert_eq!(editors(&mut app)[0], "010");
     Ok(())
 }
+
+#[test]
+fn lane03_full_listing_accepts_new_application() -> Result {
+    lane03_application(MemberStatus::None, true, true)
+}
+
+#[test]
+fn lane03_declined_application_cannot_be_resubmitted() -> Result {
+    lane03_application(MemberStatus::Denied, false, false)
+}
+
+fn lane03_application(status: MemberStatus, full: bool, allowed: bool) -> Result {
+    let (mut app, mut rx, outbox) = fixture(true)?;
+    click(&mut app, Kind::Browse(false))?;
+    let _ = command(&mut rx)?;
+    let mut result = page(status);
+    if let TeamFinderResult::Browse { listings, .. } = &mut result
+        && full
+    {
+        listings[0].occupied_slots = listings[0].listing.slots;
+        listings[0].listing.free_slots = 0;
+    }
+    reply(
+        &outbox,
+        encode_result(&result).map_err(|error| format!("{error:?}"))?,
+    );
+    app.update();
+    let disabled = app
+        .world_mut()
+        .query::<(&Control, Has<InteractionDisabled>)>()
+        .iter(app.world())
+        .find_map(|(control, disabled)| (control.kind == Kind::Apply(false)).then_some(disabled));
+    assert_eq!(disabled, Some(!allowed));
+    click(&mut app, Kind::Apply(false))?;
+    assert_eq!(rx.try_recv().is_ok(), allowed);
+    Ok(())
+}

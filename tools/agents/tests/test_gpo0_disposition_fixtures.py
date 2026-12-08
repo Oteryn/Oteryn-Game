@@ -285,13 +285,16 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
                 assignment = poll["assignment"]
                 # The fixture's first publisher owns the assignment. Its rollover POST is agent-b/11.
                 publisher = ("agent-b", 11) if index else (assignment["agent_id"], assignment["owner_epoch"])
-                _assert_disposition_proof(publication, frame, assignment, *publisher, policies=self.policies)
+                if ref == "705":
+                    self.check_705_disposition_proof(item)
+                else:
+                    _assert_disposition_proof(publication, frame, assignment, *publisher, policies=self.policies)
 
     def check_historical_receipt(
-        self, bundle, *, replay_ref="704", policies=None, world_state_result_schema=None,
+        self, bundle, *, replay_ref="704", policies=None, world_state_result_schema=None, accepting_db_now=None,
     ):
         from tools.agents.tests.test_gpo0_error_stage_conformance import (
-            ReceiverError, result_key_id_for_epoch, trusted_registry_key,
+            ReceiverError, decode_retained_receipt, result_key_id_for_epoch, trusted_registry_key,
         )
         from tools.agents.tests.test_gpo0_publication_signatures import (
             verify_control_signature,
@@ -299,14 +302,15 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         )
 
         evidence = bundle["evidence"]
-        receipt_bytes = _unb64(bundle["receipt_base64url"])
-        self.assertEqual(evidence["receipt_sha256"], _digest(receipt_bytes))
+        receipt_bytes = decode_retained_receipt(bundle["receipt_base64url"])
+        self.assertEqual(evidence["receipt_sha256"], _digest(receipt_bytes), "receipt hash mismatch")
         if policies is None:
             policies = self.policies
         environment = policies["negotiation"]["environment"]
         self.assertEqual(evidence["issuer"], f"platform/{environment}")
         registry = policies["key_examples"]
-        self.assertTrue(verify_control_signature(evidence, policies, now=evidence["attested_at"]),
+        key_clock = evidence["attested_at"] if accepting_db_now is None else accepting_db_now
+        self.assertTrue(verify_control_signature(evidence, policies, now=key_clock),
                         "invalid historical evidence signature")
 
         # The control exchanges and 706 settlement reuse the 704 original issuance.
@@ -543,9 +547,12 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         self.assertEqual(int(denied[2]), refusal["status"])
         self.assertEqual({"error": {"code": denied[3], "retryable": json.loads(denied[4])}},
                          json.loads(refusal["body_utf8"]))
+        return accepted_at
 
     def test_705_first_post_outcomes_follow_effective_grant_expiry(self):
-        self.check_705_first_posts(self.contract, self.wire["705"]["poll_item"])
+        item = self.wire["705"]
+        accepted_at = self.check_705_first_posts(self.contract, item["poll_item"])
+        self.assertEqual(datetime.fromisoformat(item["first_post_at"]), accepted_at)
 
     def test_705_rejects_first_post_after_grant_expiry(self):
         changed = self.contract.replace("first POST at `12:00:59Z`", "first POST at `12:05:09Z`", 1)
@@ -874,6 +881,7 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
             ReceiverError,
             authenticate_publication_session,
             receive_post,
+            require_current_route_owner,
             result_key_id_for_epoch,
             visible_original_dispatch_refs,
         )
@@ -897,18 +905,59 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
             return authenticate_publication_session(
                 authenticated_hello, self.policies["key_examples"], claimant=claimant, environment="staging",
                 generation=self.policies["current_admission_generation"],
-                now=self.policies["clock"]["db_now"],
+                now=item["first_post_at"],
             )
 
         def dispatch_visibility(publisher):
             return dispatch, visible_original_dispatch_refs(self.wire, self.bridge, publisher,
                                                             authenticated_hello.get("world_scope"))
 
+        def disposition_authority(publisher):
+            require_current_route_owner(self.policies["route_owners"], dispatch["route"], publisher)
+
         receive_post(
             "disposition", _jcs(item["frame"]), negotiated=True, publication=publications[0],
             dispatch=dispatch, publisher=(dispatch["agent_id"], dispatch["owner_epoch"]),
             publication_authority=publication_authority, dispatch_visibility=dispatch_visibility,
+            disposition_authority=disposition_authority,
         )
+
+    def test_705_superseded_route_owner_refuses_original_publisher(self):
+        from tools.agents.tests.test_gpo0_error_stage_conformance import assert_stage_error
+
+        item = self.wire["705"]
+        policies = deepcopy(self.policies)
+        route = item["poll_item"]["assignment"]["route"]
+        for owner in ({"agent_id": "agent-b", "owner_epoch": 11}, {"agent_id": "agent-a", "owner_epoch": 11}):
+            with self.subTest(owner=owner), patch.object(self, "policies", policies):
+                policies["route_owners"][route] = owner
+                with assert_stage_error(self, "Delivery ownership", "current route owner"):
+                    self.check_705_disposition_proof(item)
+
+    def test_705_first_publication_checks_key_at_post_time(self):
+        from tools.agents.tests.test_gpo0_error_stage_conformance import assert_stage_error
+
+        item = self.wire["705"]
+        expires = datetime.fromisoformat(item["poll_item"]["history"]["grant"]["expires_at"])
+        post_time = expires - timedelta(seconds=1)
+        policies = deepcopy(self.policies)
+        validity = policies["key_examples"]["agent"]["validity"]
+        with patch.object(self, "policies", policies):
+            validity["not_after"] = expires.isoformat()
+            self.check_705_disposition_proof(item)
+            validity["not_after"] = post_time.isoformat()
+            with assert_stage_error(self, "Signer trust", "inactive result key"):
+                self.check_705_disposition_proof(item)
+
+    def test_disposition_missing_required_member_precedes_body_hash(self):
+        from tools.agents.tests.test_gpo0_error_stage_conformance import assert_stage_error
+
+        for member in ("request_id", "admin_operation_id", "payload"):
+            with self.subTest(member=member):
+                item = deepcopy(self.wire["705"])
+                del item["frame"][member]
+                with assert_stage_error(self, "Params", "typed disposition"):
+                    self.check_705_disposition_proof(item)
 
     def test_705_disposition_proof_is_bound_to_its_dispatch(self):
         self.check_705_disposition_proof(self.wire["705"])
@@ -1044,7 +1093,7 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
                         if mutation == "revoked":
                             validity["revoked"] = True
                         else:
-                            validity["not_after"] = policies["clock"]["db_now"]
+                            validity["not_after"] = self.wire["705"]["first_post_at"]
                     item = deepcopy(self.wire["705"])
                     publication = item["publication"][0]
                     proof = publication["proof"]
@@ -1187,6 +1236,45 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         receipt = _load(FIXTURES / "node-reply.json")["receipt"]
         self.assertRegex(receipt["completed_at"], r"\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{6}Z\Z")
 
+    def check_control_receipt_exchange(self, exchange, *, policies=None):
+        return self.check_historical_receipt(exchange["request"], policies=policies,
+                                             accepting_db_now=exchange["db_now"])
+
+    def test_attest_and_bridge_check_key_at_accepting_transaction_time(self):
+        exchanges = _load(FIXTURES / "control.json")
+        for name in ("attest_receipt", "bridge_bare_delivery"):
+            with self.subTest(exchange=name):
+                exchange = exchanges[name]
+                attested_at = exchange["request"]["evidence"]["attested_at"]
+                accepted_at = exchange["db_now"]
+                self.assertLess(datetime.fromisoformat(attested_at), datetime.fromisoformat(accepted_at))
+                policies = deepcopy(self.policies)
+                validity = policies["key_examples"]["control"]["validity"]
+                original_end = validity["not_after"]
+                validity["not_after"] = accepted_at
+                with self.assertRaisesRegex(AssertionError, "invalid historical evidence signature"):
+                    self.check_control_receipt_exchange(exchange, policies=policies)
+                self.check_historical_receipt(exchange["request"], policies=policies)
+                validity.update(not_before=accepted_at, not_after=original_end)
+                self.check_control_receipt_exchange(exchange, policies=policies)
+
+    def test_decoded_receipt_cap_is_inclusive_and_precedes_digest(self):
+        from tools.agents.tests.test_gpo0_error_stage_conformance import assert_stage_error
+
+        size = 512 * 1024
+        bundle = deepcopy(self.wire["704"]["frame"]["payload"])
+        bundle["receipt_base64url"] = _b64(b"x" * size)
+        self.assertEqual(len(bundle["receipt_base64url"]), 699_051)
+        with self.assertRaisesRegex(AssertionError, "receipt hash mismatch"):
+            self.check_historical_receipt(bundle)
+        bundle["receipt_base64url"] = _b64(b"x" * (size + 1))
+        with assert_stage_error(self, "Ingress body limit", "decoded receipt exceeds 512 KiB"):
+            self.check_historical_receipt(bundle)
+        item = deepcopy(self.wire["705"])
+        item["frame"]["payload"]["receipt_base64url"] = bundle["receipt_base64url"]
+        with assert_stage_error(self, "Ingress body limit", "decoded receipt exceeds 512 KiB"):
+            self.check_705_disposition_proof(item)
+
     def test_control_exchanges_and_copied_node_reply_schema(self):
         section = self.contract.split("## Agent-initiated control evidence exchange", 1)[1].split("## Retention", 1)[0]
         names = set(re.findall(r"^\| `([a-z_]+)` \|", section, re.MULTILINE))
@@ -1198,7 +1286,7 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         history = self.wire["704"]["frame"]["payload"]
         for name in ("attest_receipt", "bridge_bare_delivery"):
             with self.subTest(exchange=name):
-                self.check_historical_receipt(exchanges[name]["request"])
+                self.check_control_receipt_exchange(exchanges[name])
         self.assertEqual(exchanges["attest_receipt"]["request"]["evidence"], history["evidence"])
         self.assertEqual(exchanges["attest_receipt"]["request"]["receipt_base64url"], history["receipt_base64url"])
         self.assertEqual(exchanges["bridge_bare_delivery"]["request"]["receipt_base64url"], history["receipt_base64url"])

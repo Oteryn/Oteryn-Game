@@ -60,8 +60,18 @@ fn exercise() -> TestResult {
             .bind(active.identity().client_artifact_digest().as_slice())
             .bind(frame.as_slice()).execute(&h.pool).await?;
         let item = ItemKey::Instance(id(71));
+        let (current, _) =
+            crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
+                .current_session_at(session)
+                .await?;
+        deps.runtime
+            .lock()
+            .await
+            .bind_attacker_lease(deps.actor, session, current.current_character_lease())
+            .map_err(debug)?;
         let mut admitted = deps.admitted;
         admitted.item_fence = Some(fence);
+        admitted.runtime_actor = Some(deps.actor);
         for (command_id, worn) in [(1, true), (2, false), (3, true)] {
             let request = if worn {
                 EquipmentMove::Equip {

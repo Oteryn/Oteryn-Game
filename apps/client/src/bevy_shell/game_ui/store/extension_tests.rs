@@ -405,6 +405,17 @@ fn prior_completion_clears(hireling: bool, next_kind: u32, refusal: &'static str
                 until(|| link(&app).is_ok_and(|play| !play.store_panel().pending)).await?;
                 app.update();
                 assert!(text(&mut app).contains("Purchase completed."));
+                let refresh = receive(&mut peer, browse::COMMAND_TYPE, FEATURED_QUERY).await?;
+                catalogue.total = 150;
+                catalogue.transferable = 150;
+                respond(
+                    &mut peer,
+                    refresh,
+                    &catalogue.encode().map_err(|e| format!("{e:?}"))?,
+                )
+                .await?;
+                until(|| link(&app).is_ok_and(|play| !play.store_panel().pending)).await?;
+                app.update();
 
                 if hireling {
                     click(&mut app, Kind::Product(1))?;

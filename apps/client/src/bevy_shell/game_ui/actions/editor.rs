@@ -1,6 +1,7 @@
 //! Assignment edits call the retained local owners; no native platform dialog is opened.
 use super::*;
 use crate::bevy_shell::game_ui::modal::ModalGuard;
+use crate::play::feature_local_spell_action_bar::view::SlotSnapshot;
 use crate::play::{BarAction, ItemUseMode, PassiveAbility};
 use bevy::{
     input_focus::{
@@ -19,6 +20,8 @@ use assign::REFUSED;
 use assign::{add_to_multi, apply, toggle_multi};
 #[cfg(test)]
 mod equip_tests;
+#[cfg(test)]
+mod gift_of_life_tests;
 #[cfg(test)]
 mod tests;
 
@@ -71,6 +74,7 @@ enum Edit {
     Instinct,
     Harmony,
     Serene,
+    GiftOfLife,
     AimTarget,
     AimFacing,
     AimCursor,
@@ -86,7 +90,7 @@ struct Pending {
     anchor: Entity,
     action: Edit,
     fields: Vec<(Entity, usize)>,
-    assignment: String,
+    assignment: SlotSnapshot,
 }
 fn editing(text: &EditableText) -> bool {
     text.pending_paste.is_some()
@@ -268,6 +272,10 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
         (Edit::Harmony, "Harmony"),
         (Edit::Serene, "Serene"),
         (
+            Edit::GiftOfLife,
+            oteryn_client_ui::localization::tr("Gift of Life"),
+        ),
+        (
             Edit::Special(crate::play::SpecialAction::ToggleChat),
             crate::play::SpecialAction::ToggleChat.label(),
         ),
@@ -392,7 +400,7 @@ fn activate(
     }
     state.pending = None;
     if fields.iter().any(|(_, _, text)| editing(text)) {
-        let Some(assignment) = play.link.spell_slot_labels().get(slot).cloned() else {
+        let Some(assignment) = play.link.slot_snapshot(slot) else {
             return;
         };
         state.pending = Some(Pending {
@@ -557,7 +565,7 @@ fn finish(
         return;
     };
     if play.link.server_modal_active()
-        || play.link.spell_slot_labels().get(pending.selected.0) != Some(&pending.assignment)
+        || play.link.slot_snapshot(pending.selected.0).as_ref() != Some(&pending.assignment)
     {
         return;
     }

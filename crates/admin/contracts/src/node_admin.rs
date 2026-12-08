@@ -1,4 +1,5 @@
 //! Local GameNode control protocol. ADM-01 authentication and policy run on the agent.
+use crate::adm_g10::{GmGrantParams, NodeGmGrantResult, NodeStatsSetResult, StatsSetParams};
 use crate::*;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -33,6 +34,10 @@ pub fn node_command_binding(request: &Request) -> Result<String, WireError> {
         &request.actor.admin_id,
         &request.params,
     ))
+}
+
+fn node_body<T, R: From<T>>(value: T) -> R {
+    R::from(value)
 }
 
 macro_rules! commands {
@@ -75,19 +80,24 @@ macro_rules! commands {
 
         impl From<NodeResult> for OperationResult {
             fn from(result: NodeResult) -> Self {
-                match result { $(NodeResult::$variant(value) => Self::$variant(value)),+ }
+                match result { $(NodeResult::$variant(value) => Self::$variant(node_body(value))),+ }
             }
         }
     };
 }
 
 commands! {
+    CharacterItemCompensate("character.item.compensate"): CompensationParams => CompensationResult,
+    CharacterItemConfiscate("character.item.confiscate"): ConfiscationParams => ConfiscationResult,
     CharacterRenameStaff("character.rename.staff"): StaffRenameParams => StaffRenameResult,
     CharacterRescueTeleport("character.rescue.teleport"): CharacterRescueParams => CharacterRescueResult,
     CharacterSessionDisconnect("character.session.disconnect"): CharacterDisconnectParams => CharacterDisconnectResult,
+    CharacterTransferPlacement("character.transfer.placement"): Box<PlacementParams> => PlacementResult,
     NodeDrain("node.drain"): ReadParams => DrainResult,
+    PlayerGmGrant("player.gm.grant"): GmGrantParams => NodeGmGrantResult,
     PlayerKick("player.kick"): KickParams => KickResult,
     PlayerMessage("player.message"): MessageParams => MessageResult,
+    PlayerStatsSet("player.stats.set"): Box<StatsSetParams> => Box<NodeStatsSetResult>,
     PlayerTeleport("player.teleport"): TeleportParams => TeleportResult,
     WorldBroadcast("world.broadcast"): MessageParams => BroadcastResult,
     WorldBroadcastPublish("world.broadcast.publish"): BroadcastPublishParams => BroadcastPublishResult,
@@ -120,6 +130,7 @@ pub enum NodeAdminReply {
     Completed {
         receipt: Box<NodeReceipt>,
     },
+    IssuedUnknown,
     KickPreview {
         result: KickResult,
         preview: Preview,
@@ -128,7 +139,6 @@ pub enum NodeAdminReply {
         code: ErrorCode,
     },
     ReadFailed,
-    IssuedUnknown,
 }
 
 /// Operations with a runtime owner wired on this build.
@@ -136,6 +146,14 @@ pub const ACTIVE_NODE_OPERATIONS: &[Operation] = &[
     Operation::CharacterRenameStaff,
     Operation::CharacterRescueTeleport,
     Operation::CharacterSessionDisconnect,
+    Operation::PlayerGmGrant,
     Operation::PlayerKick,
     Operation::WorldStateSet,
+];
+
+pub const OFFLINE_CHARACTER_OPERATIONS: &[Operation] = &[
+    Operation::CharacterItemCompensate,
+    Operation::CharacterItemConfiscate,
+    Operation::CharacterTransferPlacement,
+    Operation::PlayerStatsSet,
 ];
