@@ -768,7 +768,7 @@ async fn guild_snapshot(
     .map_err(debug)?;
     let (status, payload) = send(owner, admitted, 57, &body).await?;
     assert_eq!(status, CommandStatus::Accepted);
-    Ok(wire::decode_house_acl_snapshot(&payload).map_err(debug)?)
+    wire::decode_house_acl_snapshot(&payload).map_err(debug)
 }
 
 async fn guild_house_role(h: &Harness, actor: [u8; 16]) -> TestResult<Option<String>> {
