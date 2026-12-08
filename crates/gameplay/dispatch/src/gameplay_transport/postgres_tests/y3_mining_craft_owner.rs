@@ -10,9 +10,9 @@ use oteryn_protocol_oteryn::world_object::{
 };
 use tokio::io::AsyncWriteExt;
 
-const DOUGH: &str = "oteryn:item.tibia.i3604";
-const OVEN: &str = "oteryn:item.tibia.i2535";
-const BREAD: &str = "oteryn:item.tibia.i3600";
+const CAKE_DOUGH: &str = "oteryn:item.tibia.i6276";
+const CHOCOLATE: &str = "oteryn:item.tibia.i6574";
+const CHOCOLATE_DOUGH: &str = "oteryn:item.tibia.i8018";
 
 #[test]
 fn y3_mining_declines_then_craft_delegation_keeps_owner_postgres() -> TestResult {
@@ -51,44 +51,9 @@ fn scenario() -> TestResult {
         let active = controller.active().ok_or("active")?;
         let native = active.native_gameplay().ok_or("native")?;
         let index = native.item_index().ok_or("index")?;
-        let bag = "oteryn:item.tibia.i2854";
         let reference = |key: &str| index.definition_ref("Item", key, "definition-r1");
-        let (bytes, pins) = crate::map::boot::tests::bundle_with_item_ids(
-            (bag, reference(bag).ok_or("bag")?.get() - 1),
-            (OVEN, reference(OVEN).ok_or("oven")?.get() - 1),
-        );
-        let base = crate::map::load(&bytes, &pins).map_err(debug)?;
-        let map = crate::map::boot::boot(
-            &bytes,
-            &crate::map::boot::BootPins {
-                map_revision: crate::map::overlay::map_revision(&base),
-                bundle: pins,
-                start: crate::map::overlay::TilePos {
-                    x: 6,
-                    y: 0,
-                    floor: -7,
-                },
-            },
-            deps.admitted.world_id,
-            deps.admitted.channel_id,
-            |key| {
-                let policy = native.item_policy(key, "definition-r1")?.record();
-                let crate::content::ReferenceItemField::Known(physical) =
-                    &policy.semantics.physical
-                else {
-                    return None;
-                };
-                Some(crate::map::facts::ItemDefinition {
-                    reference: reference(key)?,
-                    solid: policy.attributes.blocks_movement,
-                    blocks_projectile: policy.attributes.blocks_projectile.unwrap_or(true),
-                    pickupable: physical.pickupable
-                        == crate::content::ReferenceItemField::Known(true),
-                    door: false,
-                })
-            },
-        )
-        .map_err(debug)?;
+        // WORLD_INTERACTION requires the bundle map snapshot even for carried targets.
+        let map = crate::map::spell_tiles::tests::movement_arena::rectangle((2, 0), (10, 4), -7);
         let cells = map
             .movement_cells(deps.room.movement_cells())
             .map_err(debug)?;
@@ -152,7 +117,7 @@ fn scenario() -> TestResult {
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&harness.pool).await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
-        super::item_look_fixtures::seed_main_backpack(&harness, &[(DOUGH, 1)]).await?;
+        super::item_look_fixtures::seed_main_backpack(&harness, &[(CAKE_DOUGH, 1), (CHOCOLATE, 1)]).await?;
 
         let mut admitted = deps.admitted;
         admitted.runtime_actor = Some(deps.actor);
@@ -169,11 +134,11 @@ fn scenario() -> TestResult {
             use_with_position: None,
         };
         let (mut server, mut client) = tokio::io::duplex(1 << 20);
-        let dough_ref = reference(DOUGH).ok_or("dough ref")?;
-        let oven_ref = reference(OVEN).ok_or("oven ref")?;
+        let dough_ref = reference(CAKE_DOUGH).ok_or("cake dough ref")?;
+        let chocolate_ref = reference(CHOCOLATE).ok_or("chocolate ref")?;
         let client_task = async {
             let mut source = None;
-            let mut oven = None;
+            let mut chocolate = None;
             loop {
                 let raw = super::item_look_fixtures::read_frame(&mut client).await?;
                 let envelope = crate::foundation::decode_wire_envelope(&raw)?;
@@ -183,15 +148,7 @@ fn scenario() -> TestResult {
                         if domain.domain_id == oteryn_protocol_oteryn::item_view::STATE_DOMAIN_CHARACTER_INVENTORY {
                             let inventory = oteryn_protocol_oteryn::item_view::decode_character_inventory_with_equip_drop(domain.payload, false).map_err(debug)?;
                             source = inventory.entries.iter().find(|entry| entry.item_definition_ref == dough_ref).map(|entry| entry.handle).or(source);
-                        }
-                        if domain.domain_id == oteryn_protocol_oteryn::world_map::STATE_DOMAIN_WORLD_MAP_VIEW {
-                            let snapshot = oteryn_protocol_oteryn::world_map::decode_world_map_snapshot(domain.payload).map_err(debug)?;
-                            oven = snapshot.tiles.iter().flat_map(|tile| &tile.items).find_map(|item| {
-                                (item.definition == oteryn_protocol_oteryn::world_map::MapDefinition::Item(oven_ref)).then_some(item.origin)
-                            }).and_then(|origin| match origin {
-                                oteryn_protocol_oteryn::world_map::MapOrigin::Handle(handle) => Some(handle),
-                                _ => None,
-                            }).or(oven);
+                            chocolate = inventory.entries.iter().find(|entry| entry.item_definition_ref == chocolate_ref).map(|entry| entry.handle).or(chocolate);
                         }
                     }
                 }
@@ -200,7 +157,8 @@ fn scenario() -> TestResult {
                 }
             }
             intent.target = UseTarget::Item(source.ok_or("carried dough handle")?);
-            intent.use_with_map_item = Some(MapUseTarget::Item(oven.ok_or("published oven handle")?));
+            // An instance target reaches Mining first, then delegates the non-pick use to Craft.
+            intent.use_with_map_item = Some(MapUseTarget::Item(chocolate.ok_or("carried chocolate handle")?));
             let payload = encode_item_use_intent(&intent).map_err(debug)?;
             let frame = oteryn_protocol_oteryn::encode_client_command(
                 1,
@@ -232,12 +190,17 @@ fn scenario() -> TestResult {
         };
         let command = CommandRef::new(lost.game_session_id, CommandId::new(1).map_err(debug)?);
         assert!(owner.states.command_ingress.pending_reconciliation(command));
+        assert!(matches!(
+            owner.states.command_ingress.pending_use_receipt(lost.game_session_id, lost.item_fence),
+            Some(Some((reference, original, crate::gameplay_transport::session_ingress::UseReceipt::Craft)))
+                if reference == command && original == payload
+        ));
         assert_eq!(
             sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_craft_records")
                 .fetch_one(&harness.pool)
                 .await?,
             1,
-            "the Crystal dough (i3604) on oven (i2535) recipe committed before acknowledgement loss"
+            "the Crystal cake dough (i6276) and chocolate (i6574) recipe committed before acknowledgement loss"
         );
         owner.root.await_ready().await?;
         assert_eq!(
@@ -261,15 +224,16 @@ fn scenario() -> TestResult {
             oteryn_protocol_oteryn::world_object::decode_use_result(&replay).map_err(debug)?,
             UseDisposition::Committed
         );
-        let (dough, bread, records): (i64, i64, i64) = sqlx::query_as(
-            "SELECT (SELECT COALESCE(sum(quantity),0)::bigint FROM game_item_instances WHERE definition_production_key=$1 AND lifecycle=1), (SELECT COALESCE(sum(quantity),0)::bigint FROM game_item_instances WHERE definition_production_key=$2 AND lifecycle=1), (SELECT count(*) FROM game_item_craft_records)",
+        let (dough, chocolate, output, records): (i64, i64, i64, i64) = sqlx::query_as(
+            "SELECT (SELECT COALESCE(sum(quantity),0)::bigint FROM game_item_instances WHERE definition_production_key=$1 AND lifecycle=1), (SELECT COALESCE(sum(quantity),0)::bigint FROM game_item_instances WHERE definition_production_key=$2 AND lifecycle=1), (SELECT COALESCE(sum(quantity),0)::bigint FROM game_item_instances WHERE definition_production_key=$3 AND lifecycle=1), (SELECT count(*) FROM game_item_craft_records)",
         )
-        .bind(DOUGH)
-        .bind(BREAD)
+        .bind(CAKE_DOUGH)
+        .bind(CHOCOLATE)
+        .bind(CHOCOLATE_DOUGH)
         .fetch_one(&harness.pool)
         .await?;
-        assert_eq!((dough, bread, records), (0, 1, 1), "durable Craft effect occurs exactly once");
-        eprintln!("Y3_MINING_CRAFT_OWNER_OK mining=NothingToUse handoff=Craft status=DuplicateReplay recipe=i3604+i2535->i3600");
+        assert_eq!((dough, chocolate, output, records), (0, 0, 1, 1), "durable Craft effect occurs exactly once");
+        eprintln!("Y3_MINING_CRAFT_OWNER_OK mining=NothingToUse handoff=Craft status=DuplicateReplay recipe=i6276+i6574->i8018");
         drop(owner);
         drop(authority);
         drop(seal);

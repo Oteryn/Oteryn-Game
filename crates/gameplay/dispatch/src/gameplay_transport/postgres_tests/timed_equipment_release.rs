@@ -127,12 +127,22 @@ fn exercise() -> TestResult {
             assert_eq!(outcome, EquipmentMoveResult::Unknown);
             assert!(stream.requires_receipt(command_id));
             drop(stream);
+            // The lost COMMIT acknowledgement retires the single holder. Observe its
+            // replacement before starting either of the two follow-up operations.
+            owner.root.await_ready().await?;
+            let checkpoint = async {
+                let _permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
+                owner.root.await_ready().await?;
+                Ok::<_, Box<dyn std::error::Error>>(
+                    owner.checkpoint_timed_equipment(deps.actor, session, false).await,
+                )
+            };
             let (recovered, checkpointed) = tokio::time::timeout(
                 std::time::Duration::from_secs(10),
                 async {
                     tokio::join!(
                         recover(&owner, admitted, reference),
-                        owner.checkpoint_timed_equipment(deps.actor, session, false)
+                        checkpoint
                     )
                 },
             )
@@ -147,7 +157,7 @@ fn exercise() -> TestResult {
             eprintln!(
                 "TIMED_EQUIPMENT_RECEIPT_RECOVERED command={command_id} worn={worn} outcome=Moved"
             );
-            assert!(checkpointed, "the concurrent timed checkpoint must settle");
+            assert!(checkpointed?, "the concurrent timed checkpoint must settle");
             let runtime = owner.runtime.lock().await;
             let states = owner.states.spell_states.lock().await;
             let state = states

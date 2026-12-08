@@ -27,6 +27,7 @@ pub(super) fn scenario(carried: bool) -> TestResult {
         prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+        let recovery = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
         let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
         let (controller, pin) = production_generation_with_pin(world, "content-1")?;
         let active = controller.active().ok_or("active content")?;
@@ -49,6 +50,7 @@ pub(super) fn scenario(carried: bool) -> TestResult {
             .await
             .initialize_first_entry_position(deps.actor)?;
         let mut owner = deps.owner(&h, &authority);
+        owner.evidence = &recovery.evidence;
         owner.active_generation = Some(active);
         deps.initialize(&owner).await;
         let session = deps.admitted.game_session_id;
@@ -85,6 +87,13 @@ pub(super) fn scenario(carried: bool) -> TestResult {
             .await,
             EquipmentMoveResult::Committed
         );
+        // Equip starts the clock at its full-budget default. Persist a known
+        // elapsed interval before using the stored row as the comparison point.
+        owner.clock_origin -= std::time::Duration::from_secs(1);
+        {
+            let _permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
+            assert!(owner.checkpoint_timed_equipment(deps.actor, session, true).await);
+        }
         let before: i64 = sqlx::query_scalar("SELECT remaining_ms FROM game_item_timed_states WHERE item_instance_id=encode($1,'hex')::uuid")
             .bind(id(71).as_slice()).fetch_one(&h.pool).await?;
         owner.clock_origin = owner.clock_origin.checked_sub(std::time::Duration::from_secs(20)).ok_or("test clock")?;
@@ -101,6 +110,8 @@ pub(super) fn scenario(carried: bool) -> TestResult {
         admitted.continuity.selected_capabilities =
             SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, requested)
                 .ok_or("hotkey capability selection")?;
+        assert!(admitted.continuity.selected_capabilities.contains(179));
+        assert_eq!(admitted.continuity.selected_capabilities.contains(180), carried);
         let command_id = admitted.continuity.next_command_id;
         let payload = Request { definition }.encode();
         let frame = protocol::encode_client_command(
