@@ -154,12 +154,12 @@ impl LostMarket {
                 last_applied_server_sequence: invalid.last_applied_server_sequence,
                 supported_capabilities: invalid.supported_capabilities,
             }).await, Err(AdmissionRefusal::Rejected)), "invalid recovery signature");
-            assert_eq!(lost.reconnect_state(pool, nonce).await?, before);
+            assert_eq!(lost.reconnect_state(pool, nonce).await?, before, "refused resume changed the retained reconnect state");
             assert!(matches!(
                 admit_frame(&mut rejected, &invalid_frame, owner, &transport).await,
                 Err(ConnectionEnd::ResumeUnavailable)
             ));
-            assert_eq!(lost.reconnect_state(pool, nonce).await?, before);
+            assert_eq!(lost.reconnect_state(pool, nonce).await?, before, "refused resume changed the retained reconnect state");
             assert_eq!(super::e2e_mkt_rows::item_audit(pool).await?, audit);
             assert!(owner.states.command_ingress.pending_reconciliation(command),
                 "invalid recovery credentials consumed the pending Market ordinal");
@@ -235,7 +235,11 @@ impl LostMarket {
             "signed Market action {} after restart: {result:?}",
             self.request.action,
         );
-        assert_eq!(self.reconnect_state(pool, nonce).await?, before);
+        assert_eq!(
+            self.reconnect_state(pool, nonce).await?,
+            before,
+            "refused resume changed the retained reconnect state"
+        );
         eprintln!(
             "Market action {} signed resume after scope reassignment: ResumeUnavailable, no transport reservation or attempt increment",
             self.request.action
@@ -247,18 +251,22 @@ impl LostMarket {
         &self,
         pool: &PgPool,
         nonce: u8,
-    ) -> TestResult<(i16, Option<Vec<u8>>)> {
-        let (attempts, prepared, reserved): (i16, Option<Vec<u8>>, bool) = sqlx::query_as(
+    ) -> TestResult<(i16, Option<Vec<u8>>, String, String)> {
+        let (attempts, prepared, grants, retained, reserved): (i16, Option<Vec<u8>>, String, String, bool) = sqlx::query_as(
             "SELECT attempt_count, prepared_attempt_ref,
+                coalesce((SELECT jsonb_agg(to_jsonb(g) ORDER BY recovery_grant_nonce)::text
+                    FROM game_durability_recovery_grant_consumptions g WHERE g.game_session_id=s.game_session_id), '[]'),
+                coalesce((SELECT jsonb_agg(to_jsonb(a) ORDER BY reconnect_attempt_ref)::text
+                    FROM game_durability_reconnect_attempts a WHERE a.game_session_id=s.game_session_id), '[]'),
                 EXISTS(SELECT 1 FROM game_durability_transport_ref_reservations WHERE transport_ref=$2)
-             FROM game_durability_reconnect_sessions WHERE game_session_id=encode($1,'hex')::uuid",
+             FROM game_durability_reconnect_sessions s WHERE game_session_id=encode($1,'hex')::uuid",
         )
         .bind(self.session.game_session_id.as_bytes().as_slice())
         .bind(&[nonce; 16][..])
         .fetch_one(pool)
         .await?;
         assert!(!reserved, "refused transport was reserved");
-        Ok((attempts, prepared))
+        Ok((attempts, prepared, grants, retained))
     }
 
     fn resume_frame(&self, nonce: u8, valid: bool) -> TestResult<Vec<u8>> {

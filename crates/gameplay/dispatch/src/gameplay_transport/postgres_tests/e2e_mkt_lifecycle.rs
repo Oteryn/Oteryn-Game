@@ -2,9 +2,9 @@ use super::{
     Dependencies, FreshAdmissionStore, TestResult,
     death_ml_loss_composed_fixtures::production_generation_with_pin,
     e2e_mkt_rows::{
-        PLACEMENT_FEE, PRICE, START_GOLD, WARE, assert_return, assert_sale, custody,
-        durable_effects, gold, item_audit, live_stock, market_events, offer_for_item, offer_state,
-        seed_gold, seed_stock,
+        PLACEMENT_FEE, PRICE, START_GOLD, WARE, assert_return, assert_sale, buy_gold, custody,
+        durable_effects, gold, item_audit, live_stock, market_events, market_reserved,
+        offer_for_item, offer_state, seed_gold, seed_stock,
     },
     e2e_mkt_wire::{LostMarket, Transport, assert_fresh_view, read_result, send},
     fixture::{Harness, debug, id, run},
@@ -280,6 +280,10 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         seed_stock(h, 1).await?;
         assert_eq!(gold(h).await?, (START_GOLD, START_GOLD, 0, 0));
         assert_eq!(custody(h, 200).await?, (1, 0, 0, 0));
+        let balances = [
+            market_reserved(h, id(41)).await?,
+            market_reserved(h, sid(90, 1)).await?,
+        ];
         let audit = item_audit(&h.pool).await?;
         let created = LostMarket::execute(&owner, &h.pool, seller, sell, 72).await?;
         let offer = offer_for_item(h, 200).await?;
@@ -288,6 +292,11 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         assert_eq!(item_audit(&h.pool).await?, audit);
         assert_eq!(custody(h, 200).await?, (0, 1, 0, 0));
         assert_eq!(offer_state(h, offer).await?, (1, 1, 1));
+        assert_eq!(
+            market_reserved(h, id(41)).await?,
+            balances[0] + 1,
+            "sell placement reservation"
+        );
         let placed_gold = gold(h).await?;
         assert_eq!(
             placed_gold,
@@ -305,8 +314,21 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         assert_eq!(market_events(h).await?, [1, 2]);
         assert_eq!(item_audit(&h.pool).await?, audit);
         assert_sale(h, offer, placed_gold).await?;
+        assert_eq!(
+            [
+                market_reserved(h, id(41)).await?,
+                market_reserved(h, sid(90, 1)).await?
+            ],
+            balances,
+            "acceptance releases the reservation"
+        );
         let committed = durable_effects(h).await?;
         let store = FreshAdmissionStore::from_root(h.root.clone());
+        let sessions = [seller.game_session_id, buyer.game_session_id];
+        let original_losses = [
+            loss_window(&store, sessions[0]).await?,
+            loss_window(&store, sessions[1]).await?,
+        ];
         for session in [seller, buyer] {
             assert!(
                 store
@@ -385,14 +407,38 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         replacement.evidence = &evidence.evidence;
         assert_sale(h, offer, placed_gold).await?;
         assert_eq!(durable_effects(h).await?, committed, "scope reassignment");
+        assert_eq!(
+            [
+                loss_window(&store, sessions[0]).await?,
+                loss_window(&store, sessions[1]).await?
+            ],
+            original_losses,
+            "scope reassignment or refused resume changed the original loss window"
+        );
         created
             .assert_restart_refused(&replacement, &h.pool, 82, assignment.ownership_generation)
             .await?;
         assert_eq!(durable_effects(h).await?, committed, "seller signed resume");
+        assert_eq!(
+            [
+                loss_window(&store, sessions[0]).await?,
+                loss_window(&store, sessions[1]).await?
+            ],
+            original_losses,
+            "scope reassignment or refused resume changed the original loss window"
+        );
         accepted
             .assert_restart_refused(&replacement, &h.pool, 83, assignment.ownership_generation)
             .await?;
         assert_eq!(durable_effects(h).await?, committed, "buyer signed resume");
+        assert_eq!(
+            [
+                loss_window(&store, sessions[0]).await?,
+                loss_window(&store, sessions[1]).await?
+            ],
+            original_losses,
+            "scope reassignment or refused resume changed the original loss window"
+        );
 
         drop(owner);
         drop(deps);
@@ -403,15 +449,12 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         let mut grace = tokio::time::interval(Duration::from_millis(250));
         loop {
             grace.tick().await;
-            let (seller_loss, now) = store.current_session_at(seller.game_session_id).await?;
-            let (buyer_loss, _) = store.current_session_at(buyer.game_session_id).await?;
-            let seller_deadline = seller_loss
-                .current_original_grace_deadline()
-                .ok_or("seller grace deadline")?;
-            let buyer_deadline = buyer_loss
-                .current_original_grace_deadline()
-                .ok_or("buyer grace deadline")?;
-            if now >= seller_deadline.max(buyer_deadline) {
+            let now: i64 = sqlx::query_scalar(
+                "SELECT floor(extract(epoch FROM statement_timestamp()))::bigint",
+            )
+            .fetch_one(&h.pool)
+            .await?;
+            if now >= original_losses[0].1.max(original_losses[1].1) {
                 break;
             }
         }
@@ -490,9 +533,20 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     } else {
         seed_stock(h, 2).await?;
         let audit = item_audit(&h.pool).await?;
+        let baseline = market_reserved(h, id(41)).await?;
         let cancelled = exchange(&owner, &mut seller, sell).await?.offer;
+        assert_eq!(
+            market_reserved(h, id(41)).await?,
+            baseline + 1,
+            "first sell placement reservation"
+        );
         let expired = exchange(&owner, &mut seller, sell).await?.offer;
         assert_ne!(cancelled, expired);
+        assert_eq!(
+            market_reserved(h, id(41)).await?,
+            baseline + 2,
+            "second sell placement reservation"
+        );
         assert_eq!(market_events(h).await?, [1, 1]);
         assert_eq!(item_audit(&h.pool).await?, audit);
         assert_eq!(offer_for_item(h, 200).await?, cancelled);
@@ -529,6 +583,11 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                 (expired, 2, 1)
             );
             assert_return(h, expired, 201, 4).await?;
+            assert_eq!(
+                market_reserved(h, id(41)).await?,
+                baseline + 1,
+                "expiry releases exactly one reservation"
+            );
             assert_eq!(custody(h, 200).await?, (0, 1, 0, 0));
             assert_eq!(market_events(h).await?, [1, 1, 4]);
             assert_eq!(item_audit(&h.pool).await?, audit);
@@ -539,6 +598,8 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                 first_expiry = Some(effects);
             }
         }
+        assert_buy_cancel(h, &owner, &mut seller, sell).await?;
+        assert_eq!(market_reserved(h, id(41)).await?, baseline + 1);
         let cancel = MarketRequest {
             action: 7,
             offer: cancelled,
@@ -546,7 +607,12 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         };
         let lost = LostMarket::execute(&owner, &h.pool, seller, cancel, 74).await?;
         lost.assert_receipt(&h.pool, cancelled).await?;
-        assert_eq!(market_events(h).await?, [1, 1, 3, 4]);
+        assert_eq!(market_events(h).await?, [1, 1, 1, 3, 3, 4]);
+        assert_eq!(
+            market_reserved(h, id(41)).await?,
+            baseline,
+            "sell cancel returns to the reservation baseline"
+        );
         assert_eq!(item_audit(&h.pool).await?, audit);
         eprintln!(
             "Market expiry and cancel: one event per settlement, repeated expiry and refused resume leave item audit unchanged"
@@ -557,6 +623,105 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         assert_eq!(live_stock(h).await?, (2, 2));
         Ok(())
     }
+}
+
+async fn loss_window(
+    store: &FreshAdmissionStore,
+    session: GameSessionId,
+) -> TestResult<(u64, i64)> {
+    let loss = store.current_session(session).await?;
+    Ok((
+        loss.current_control_loss_epoch()
+            .ok_or("Market loss epoch")?
+            .get(),
+        loss.current_original_grace_deadline()
+            .ok_or("Market original grace deadline")?,
+    ))
+}
+
+async fn assert_buy_cancel(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    seller: &mut AdmittedSession,
+    sell: MarketRequest,
+) -> TestResult {
+    const UNITS: u32 = 2;
+    let refund = PRICE * i64::from(UNITS);
+    let reserved = market_reserved(h, id(41)).await?;
+    let (bank, escrow, mut ledger) = buy_gold(h).await?;
+    let buy = exchange(
+        owner,
+        seller,
+        MarketRequest {
+            action: 5,
+            amount: UNITS,
+            ..sell
+        },
+    )
+    .await?
+    .offer;
+    let funded_bank = bank - PLACEMENT_FEE - refund;
+    ledger.push((
+        "FEE_DEBIT".into(),
+        PLACEMENT_FEE,
+        bank,
+        bank - PLACEMENT_FEE,
+    ));
+    ledger.push((
+        "MARKET_ESCROW".into(),
+        refund,
+        bank - PLACEMENT_FEE,
+        funded_bank,
+    ));
+    assert_eq!(
+        buy_gold(h).await?,
+        (funded_bank, escrow + refund, ledger.clone()),
+        "buy placement funds escrow"
+    );
+    assert_eq!(
+        market_reserved(h, id(41)).await?,
+        reserved + i64::from(UNITS),
+        "buy placement reserves both units"
+    );
+    let cancel = MarketRequest {
+        action: 7,
+        offer: buy,
+        ..EMPTY
+    };
+    let cancelled = exchange(owner, seller, cancel).await;
+    assert!(
+        cancelled.is_ok(),
+        "funded buy cancel must commit: {cancelled:?}"
+    );
+    assert_eq!(cancelled?.offer, buy);
+    ledger.push((
+        "MARKET_ESCROW_RETURN".into(),
+        refund,
+        funded_bank,
+        bank - PLACEMENT_FEE,
+    ));
+    let refunded = (bank - PLACEMENT_FEE, escrow, ledger);
+    assert_eq!(
+        buy_gold(h).await?,
+        refunded,
+        "buy cancel refunds escrow exactly once"
+    );
+    assert_eq!(
+        market_reserved(h, id(41)).await?,
+        reserved,
+        "buy cancel restores the reservation baseline"
+    );
+    assert_eq!(
+        exchange_with_code(owner, seller, cancel, 6).await?.offer,
+        buy
+    );
+    assert_eq!(
+        buy_gold(h).await?,
+        refunded,
+        "repeated buy cancel cannot refund twice"
+    );
+    assert_eq!(market_reserved(h, id(41)).await?, reserved);
+    Ok(())
 }
 
 async fn attach(
@@ -609,6 +774,15 @@ async fn exchange(
     session: &mut AdmittedSession,
     request: MarketRequest,
 ) -> TestResult<MarketReply> {
+    exchange_with_code(owner, session, request, 1).await
+}
+
+async fn exchange_with_code(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    session: &mut AdmittedSession,
+    request: MarketRequest,
+    expected_code: u8,
+) -> TestResult<MarketReply> {
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let (ordinal, generation) = (
         session.continuity.next_command_id,
@@ -627,7 +801,11 @@ async fn exchange(
         let (status, payload) = read_result(&mut client, ordinal, generation).await?;
         assert_eq!(status, CommandStatus::Accepted);
         let reply = decode_reply(&payload).map_err(debug)?;
-        assert_eq!((reply.action, reply.code), (request.action, 1), "{reply:?}");
+        assert_eq!(
+            (reply.action, reply.code),
+            (request.action, expected_code),
+            "{reply:?}"
+        );
         client.shutdown().await?;
         Ok::<_, Box<dyn std::error::Error>>(reply)
     };

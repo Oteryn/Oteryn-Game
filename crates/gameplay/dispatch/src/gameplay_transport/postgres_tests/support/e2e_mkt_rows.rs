@@ -240,7 +240,46 @@ pub(super) async fn item_audit(pool: &sqlx::PgPool) -> TestResult<Vec<String>> {
     .await?)
 }
 
+pub(super) async fn market_reserved(h: &Harness, character: [u8; 16]) -> TestResult<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT coalesce((SELECT market_reserved FROM game_character_inbox_counters
+         WHERE character_id=encode($1,'hex')::uuid), 0)",
+    )
+    .bind(character.as_slice())
+    .fetch_one(&h.pool)
+    .await?)
+}
+
+pub(super) async fn buy_gold(h: &Harness) -> TestResult<(i64, i64, Vec<(String, i64, i64, i64)>)> {
+    let (bank, escrow) = sqlx::query_as(
+        "SELECT (SELECT balance FROM game_account_bank_balances WHERE account_id=encode($1,'hex')::uuid),
+         (SELECT coalesce(sum(escrow_gold+held_credit_gold),0)::bigint FROM game_market_offers)",
+    )
+    .bind(id(40).as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    let ledger = sqlx::query_as(
+        "SELECT e.market_kind,e.amount,e.balance_before,e.balance_after FROM game_account_bank_entries e
+         JOIN game_market_settlements s ON s.transaction_id=e.market_transaction_id
+         WHERE e.account_id=encode($1,'hex')::uuid ORDER BY s.kind,e.balance_before DESC,e.entry_id",
+    )
+    .bind(id(40).as_slice())
+    .fetch_all(&h.pool)
+    .await?;
+    Ok((bank, escrow, ledger))
+}
+
 pub(super) async fn market_events(h: &Harness) -> TestResult<Vec<i16>> {
+    let orphans: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_market_event_outbox e
+         LEFT JOIN game_market_settlements s USING(transaction_id)
+         LEFT JOIN game_market_offers o ON o.offer_id=s.offer_id
+         WHERE o.offer_id IS NULL",
+    )
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(orphans, 0, "Market outbox rows without an offer");
+
     Ok(sqlx::query_scalar(
         "SELECT s.kind FROM game_market_event_outbox o
          JOIN game_market_settlements s USING(transaction_id) ORDER BY s.kind",
