@@ -811,6 +811,11 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
                         Some(StepInTransition::Teleport { destination })
                             if callback.effects.scripted_teleport =>
                         {
+                            if callback.key == encounter::thalassara_access::PORTAL {
+                                return encounter::thalassara_access::matches_open_portal(
+                                    map, key, id,
+                                );
+                            }
                             map.facts
                                 .quest_callback_native_object(key, id, binding.appearance)
                                 || (map.floors.teleport(pos) == Some(tile(destination))

@@ -185,7 +185,13 @@ pub(super) async fn exercise(
         .as_ref()
         .and_then(|catalogue| catalogue.definition_hash(QUEST))
         .ok_or("Make Believe definition")?;
-    seed_quest_prerequisites(h, owner, admitted, &[(THALASSARA.into(), 9)], 178).await?;
+    seed_quest_prerequisites(
+        h,
+        owner,
+        admitted,
+        &[(super::recifar_fixtures::STORY.into(), 3), (THALASSARA.into(), 9)],
+        178,
+    ).await?;
     super::qc_pinned_world::seed_unfinished_state(h, QUEST, &oteryn_world_bundle::npc::hex(&pin))
         .await?;
     owner

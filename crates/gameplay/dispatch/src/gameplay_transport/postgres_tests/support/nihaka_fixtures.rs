@@ -2,7 +2,7 @@ use super::classic_quests_fixtures::{install_published, travel};
 use super::fixture::{Harness, debug};
 use super::qengine_outfit_stories_fixtures::seed_quest_prerequisites;
 use super::quest_world_callbacks_fixtures::{
-    input_item, local, native_journal_description_and_resume, wire,
+    input_item, local, native_journal_description_and_resume, wire, wire_commands,
 };
 use super::questpc8_authored_programmes_fixtures::step;
 use super::shards_research_fixtures::{
@@ -374,13 +374,23 @@ pub(super) async fn exercise(
         COMMAND_TYPE_NPC_TALK_INTENT, NpcIntentDisposition, NpcTalkIntent,
         decode_npc_intent_result, encode_npc_talk_intent,
     };
-    let repeated_report = encode_npc_talk_intent(&NpcTalkIntent {
-        npc_actor: nihaka,
-        text: "mission".into(),
-    }).map_err(debug)?;
+    owner.clock_origin = owner.clock_origin.checked_sub(std::time::Duration::from_secs(2))
+        .ok_or("repeat wedding report clock")?;
     let command = admitted.continuity.next_command_id;
-    let reply = wire(owner, admitted, command, COMMAND_TYPE_NPC_TALK_INTENT, repeated_report).await?;
-    assert_eq!(decode_npc_intent_result(&reply).map_err(debug)?, NpcIntentDisposition::Rejected);
+    let repeated_report = [(command, "hi"), (command + 1, "mission")]
+        .into_iter()
+        .map(|(id, text)| {
+            let payload = encode_npc_talk_intent(&NpcTalkIntent {
+                npc_actor: nihaka,
+                text: text.into(),
+            }).map_err(debug)?;
+            Ok((id, COMMAND_TYPE_NPC_TALK_INTENT, payload))
+        })
+        .collect::<TestResult<Vec<_>>>()?;
+    let replies = wire_commands(owner, admitted, repeated_report).await?;
+    let replies = replies.iter().map(|reply| decode_npc_intent_result(reply).map_err(debug))
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(replies, [NpcIntentDisposition::Ok, NpcIntentDisposition::Rejected]);
     assert_eq!(quantity(h, owner, 39754).await?, 1);
     assert_eq!(
         quantity(h, owner, 39573).await?,

@@ -4,51 +4,71 @@ use crate::map::view::MapFacts;
 use oteryn_gameplay_entities::carrier::thalassara_fanatic::PETRIFIED_FANATIC;
 
 pub(super) const ENTRY: &str = "oteryn:quest-callback/authored-make-believe/step-into-light-entry";
-pub(super) const PORTAL: &str =
+pub(in crate::gameplay_transport::quest_callbacks) const PORTAL: &str =
     "oteryn:quest-callback/authored-make-believe/step-into-light-portal";
 const ORNAMENTED_FLOOR: u16 = 51636;
 const CLOSED_PORTAL: u16 = 39238;
 const OPEN_PORTAL: u16 = 37000;
 const SEALED_PASSAGE: u16 = 53841;
+const PORTAL_ORDINAL: u8 = 2;
+const SEAL_ORDINAL: u8 = 3;
 const NORTH: TilePos = TilePos {
     x: 33998,
     y: 32620,
     floor: -8,
 };
+const RAW_EXIT: TilePos = TilePos {
+    x: 33990,
+    y: 32617,
+    floor: -1,
+};
+
+pub(in crate::gameplay_transport::quest_callbacks) fn matches_open_portal(
+    map: &BundleMap,
+    key: u64,
+    id: u32,
+) -> bool {
+    placement_key(NORTH, PORTAL_ORDINAL) == Some(key)
+        && map
+            .facts
+            .quest_callback_native_teleport(key, OPEN_PORTAL, RAW_EXIT)
+        && map
+            .facts
+            .base_entry(NORTH, PORTAL_ORDINAL, id)
+            .is_some_and(|entry| entry.appearance_id == OPEN_PORTAL)
+}
 
 pub(super) fn project_portal(map: &BundleMap, opened: bool) -> bool {
-    let portal_ordinal = 2;
-    let seal_ordinal = 3;
     let appearance = if opened { OPEN_PORTAL } else { CLOSED_PORTAL };
-    let Some(key) = placement_key(NORTH, portal_ordinal) else {
+    let Some(key) = placement_key(NORTH, PORTAL_ORDINAL) else {
         return false;
     };
-    let Some(seal) = placement_key(NORTH, seal_ordinal) else {
+    let Some(seal) = placement_key(NORTH, SEAL_ORDINAL) else {
         return false;
     };
     let Some(tile) = map.overlay.base().tile(NORTH.x, NORTH.y, NORTH.floor) else {
         return false;
     };
-    let Some(&id) = tile.ids().get(usize::from(portal_ordinal)) else {
+    let Some(&id) = tile.ids().get(usize::from(PORTAL_ORDINAL)) else {
         return false;
     };
-    let Some(&seal_id) = tile.ids().get(usize::from(seal_ordinal)) else {
+    let Some(&seal_id) = tile.ids().get(usize::from(SEAL_ORDINAL)) else {
         return false;
     };
     if map
         .facts
-        .quest_callback_base_appearance(NORTH, portal_ordinal, id)
+        .quest_callback_base_appearance(NORTH, PORTAL_ORDINAL, id)
         != Some(OPEN_PORTAL)
         || map
             .facts
-            .quest_callback_base_appearance(NORTH, seal_ordinal, seal_id)
+            .quest_callback_base_appearance(NORTH, SEAL_ORDINAL, seal_id)
             != Some(SEALED_PASSAGE)
     {
         return false;
     }
     if map
         .facts
-        .base_entry(NORTH, portal_ordinal, id)
+        .base_entry(NORTH, PORTAL_ORDINAL, id)
         .is_some_and(|facts| facts.appearance_id == appearance)
         && map.facts.base_hidden(seal) == opened
     {

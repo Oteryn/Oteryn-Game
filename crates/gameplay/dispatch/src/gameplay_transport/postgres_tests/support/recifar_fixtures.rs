@@ -14,7 +14,7 @@ use oteryn_protocol_oteryn::{
 
 pub(super) const NAME: &str = "make-believe-recifar-disguise";
 pub(super) const GONG_VARIANT: &str = "gong";
-const STORY: &str = "oteryn:quest-progress/make-believe/story";
+pub(super) const STORY: &str = "oteryn:quest-progress/make-believe/story";
 const CUSTODIAN: &str = "oteryn:creature.moonsilver_custodian";
 const INITIATE: Position = at(34108, 32589, -7);
 const WRONG_CORPSE: Position = at(34107, 32589, -7);

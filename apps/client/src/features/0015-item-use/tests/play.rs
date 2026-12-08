@@ -455,6 +455,54 @@ fn timira_water_bucket_uses_the_live_sparkle_handle() -> Result<(), Box<dyn std:
 }
 
 #[test]
+fn magnolia_uses_the_carried_rope_on_the_projected_shaft() -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_protocol_oteryn::item_view::{
+        decode_character_inventory_with_appearances, encode_character_inventory_with_appearances,
+    };
+    use oteryn_session::world_map::{
+        MapOrigin, decode_world_map_snapshot, encode_world_map_snapshot, first_visible_floor_start,
+    };
+    use std::num::NonZeroU64;
+
+    let shaft = ActorPosition { x: 33929, y: 32745, floor: 9 };
+    let approach = ActorPosition { y: shaft.y + 1, ..shaft };
+    let mut view = PlayView::new(TileCoord::new(approach.x, approach.y), approach.floor, &[])?;
+    let mut snapshot = super::feature_local_world_view::live_snapshot(shaft.x);
+    snapshot.header.origin = approach;
+    snapshot.header.first_visible_floor = first_visible_floor_start(approach.floor);
+    snapshot.tiles[0].position = shaft;
+    let shaft_handle = NonZeroU64::new(19).ok_or("rope shaft handle")?;
+    snapshot.tiles[0].items[0].origin = MapOrigin::Handle(shaft_handle);
+    snapshot.tiles[0].items[0].appearance_id = 12935;
+    let wire = encode_world_map_snapshot(&snapshot).map_err(|error| format!("{error:?}"))?;
+    let decoded = decode_world_map_snapshot(&wire).map_err(|error| format!("{error:?}"))?;
+    view.set_live_map(&decoded)?;
+
+    let (link, mut commands, outbox) = play_channel();
+    outbox.world_context_initialize(true, true);
+    outbox.targeting_initialize(true);
+    let mut rope = carried(6)?;
+    rope.appearance_id = 3003;
+    let inventory = oteryn_session::CharacterInventory {
+        main_backpack: Some(carried(5)?), entries: vec![rope], equipment: Vec::new(),
+    };
+    let wire = encode_character_inventory_with_appearances(&inventory, false, true)
+        .map_err(|error| format!("{error:?}"))?;
+    let inventory = decode_character_inventory_with_appearances(&wire, false, true)
+        .map_err(|error| format!("{error:?}"))?;
+    outbox.inventory_initialize(Some(inventory), false);
+    assert!(link.inventory_select(rope.handle));
+    assert!(link.inventory_use_with());
+    view.primary_click(TileCoord::new(shaft.x, shaft.y), &link)?;
+    assert!(matches!(commands.try_recv()?, crate::combat_input::PlayCommand::WorldContext(command)
+        if command.action == Action::UseOn(rope.handle) && command.target == Target::Item(shaft_handle)
+            && command.selection.as_ref().is_some_and(|selection| selection.position == shaft)));
+    assert!(view.inputs.is_empty());
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}
+
+#[test]
 fn fanfare_uses_the_carlin_key_on_the_crypt_door_and_displays_the_chest_reward()
 -> Result<(), Box<dyn std::error::Error>> {
     use oteryn_protocol_oteryn::item_view::{

@@ -17,7 +17,7 @@ pub(in crate::gameplay_transport) mod escape_sources;
 mod mimar;
 mod mimar_souls;
 mod moonsnow;
-mod thalassara_access;
+pub(super) mod thalassara_access;
 mod timira_waves;
 
 const CRADLE_BATTLE_LEVER: &str = "oteryn:quest-callback/cradle-of-monsters-battle-lever";
