@@ -66,9 +66,8 @@ impl PlayLink {
         }
         if open {
             show_market(&mut mailbox);
-        } else {
-            mailbox.market.open = false;
-            restore_stash(&mut mailbox, &self.commands);
+        } else if !restore_stash(&mut mailbox, &self.commands) {
+            mailbox.market.close();
         }
     }
 
@@ -140,7 +139,7 @@ impl PlayLink {
             mailbox.store.abandon_browse();
             return false;
         }
-        mailbox.market.open = false;
+        mailbox.market.close();
         mailbox.stash.return_from_market = false;
         mailbox.store.page = oteryn_client_ui::store::StorePage::Catalogue;
         mailbox.store.open = true;
@@ -209,7 +208,7 @@ fn restore_stash(
     {
         return false;
     }
-    mailbox.market.open = false;
+    mailbox.market.close();
     PlayLink::stash_open_locked(mailbox, commands);
     true
 }

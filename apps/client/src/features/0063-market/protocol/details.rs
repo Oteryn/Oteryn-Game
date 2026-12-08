@@ -40,6 +40,19 @@ impl PlayLink {
     }
 
     #[cfg(bevy_shell)]
+    pub(crate) fn market_open_catalogue_book(&self, definition: u32) -> bool {
+        let mut mailbox = lock(&self.mailbox);
+        if mailbox.market_shutdown || mailbox.market_shortcut.is_busy() || self.commands.is_closed()
+        {
+            return false;
+        }
+        let Some(command) = details::request_catalogue_book(&mut mailbox.market, definition) else {
+            return false;
+        };
+        send(&mut mailbox, &self.commands, command)
+    }
+
+    #[cfg(bevy_shell)]
     pub(crate) fn market_open_stash_book(&self, definition: u32) -> bool {
         let mut mailbox = lock(&self.mailbox);
         if mailbox.market_shutdown || mailbox.market_shortcut.is_busy() || self.commands.is_closed() {

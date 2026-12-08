@@ -29,6 +29,11 @@ pub fn request(panel: &mut MarketPanel, intent: Intent) -> Option<MarketCommand>
     let result = prepare(panel, intent);
     match result {
         Ok(command) => {
+            if intent == Intent::Browse {
+                panel
+                    .details
+                    .open_book(panel.definition, details::DepotCount::Unknown);
+            }
             panel.pending = Some(command.clone());
             panel.feedback = None;
             Some(command)
@@ -133,10 +138,10 @@ pub fn apply_result(panel: &mut MarketPanel, response: &MarketResponse) -> bool 
     match request.action {
         1 => {
             panel.definition = 0;
-            panel.details.set_depot_item(0);
+            panel.details.open_book(0, details::DepotCount::Unknown);
         }
         2 if request.definition == panel.definition => {
-            panel.details.set_depot_item(request.definition);
+            panel.details.refresh_book(request.definition);
         }
         6 => panel
             .details

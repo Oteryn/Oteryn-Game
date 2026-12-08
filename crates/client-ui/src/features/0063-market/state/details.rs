@@ -4,6 +4,21 @@ use oteryn_client_runtime::market::market_details::STATISTICS_RATE_LIMITED;
 pub use oteryn_client_runtime::market::market_details::{Filter, Query, Reply, Statistics, Ware};
 use oteryn_client_runtime::raw_feature::FeatureCommand;
 
+/// Stock knowledge for the current Market book. Select, Accept and the depot label
+/// read this count for the order's item.
+///
+/// | Event | Precondition | Next state |
+/// | --- | --- | --- |
+/// | Open a book (including a new definition) | The selected catalogue row has stock from a reply in this Market open, after the last stock change | `Known(units)` from that row |
+/// | Open a book (including a new definition) | No fresh stock accompanies the open | `Unknown` |
+/// | Refresh or page the book | Same definition | Keep current state |
+/// | Catalogue reply | Matches a request from this Market open, after the last stock change, and contains the book item | `Known(units)` from the matching row |
+/// | Catalogue reply | Same request precondition, an open book, exact Depot only filter, empty page 0 and no next page | `Known(0)` |
+/// | Any other request or reply (including a refusal or filtered omission) | No stock evidence for this book | Keep current state |
+/// | Confirmed depot move (deposit or withdraw) | Depot outcome is `Moved` | `Unknown` |
+/// | Confirmed sale (sell listing or acceptance of a buy order) | Same item and `Known(n)` | `Known(n.saturating_sub(amount))` |
+/// | Confirmed sale | Count is `Unknown` or belongs to a different item | Keep current state |
+/// | Close Market, return to Wares, or reset the session/activity scope | Any count | `Unknown` |
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DepotCount {
     Known(u32),
@@ -23,10 +38,21 @@ pub struct Details {
     pub statistics: Option<Statistics>,
     pub pending: Option<Query>,
     pub feedback: Option<&'static str>,
-    pending_stash_book: bool,
+    pending_book_source: BookSource,
+    // A move or close invalidates both the cached page and stock from an in-flight query.
+    pending_catalogue_stock: bool,
+    catalogue_stock_current: bool,
     shortcut_book: Option<u32>,
     // The form definition can change independently of the loaded book.
     book_depot: (u32, DepotCount),
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum BookSource {
+    #[default]
+    Refresh,
+    Catalogue,
+    Shortcut,
 }
 
 impl Details {
@@ -38,18 +64,55 @@ impl Details {
         }
     }
 
-    pub(super) fn set_depot_item(&mut self, definition: u32) {
+    pub(super) fn open_book(&mut self, definition: u32, stock: DepotCount) {
+        self.book_depot = (definition, stock);
+    }
+
+    pub(super) fn refresh_book(&mut self, definition: u32) {
         if self.book_depot.0 != definition {
-            self.book_depot = (
-                definition,
-                catalogue_depot_count(&self.items, definition).unwrap_or_default(),
-            );
+            self.open_book(definition, DepotCount::Unknown);
         }
     }
 
+    pub fn invalidate_depot_count(&mut self) {
+        self.book_depot.1 = DepotCount::Unknown;
+        self.invalidate_catalogue_stock();
+    }
+
+    fn invalidate_catalogue_stock(&mut self) {
+        self.catalogue_stock_current = false;
+        self.pending_catalogue_stock = false;
+    }
+
     pub(super) fn record_sale(&mut self, definition: u32, amount: u32) {
+        self.invalidate_catalogue_stock();
         if let DepotCount::Known(units) = self.depot_count(definition) {
             self.book_depot.1 = DepotCount::Known(units.saturating_sub(amount));
+        }
+    }
+
+    fn update_catalogue_stock(
+        &mut self,
+        definition: u32,
+        filter: &Filter,
+        items: &[Ware],
+        page: u32,
+        has_next: bool,
+    ) {
+        self.catalogue_stock_current = std::mem::take(&mut self.pending_catalogue_stock);
+        if !self.catalogue_stock_current || definition == 0 {
+            return;
+        }
+        let depot_only = Filter {
+            depot_only: true,
+            ..Filter::default()
+        };
+        let count = catalogue_depot_count(items, definition).or_else(|| {
+            (*filter == depot_only && items.is_empty() && page == 0 && !has_next)
+                .then_some(DepotCount::Known(0))
+        });
+        if let Some(count) = count {
+            self.book_depot = (definition, count);
         }
     }
 }
@@ -151,11 +214,10 @@ impl OpenBook {
             self.cancel();
             return false;
         }
-        let Some(book @ Reply::Book { definition, .. }) = self.ready.take() else {
+        let Some(book) = self.ready.take() else {
             return false;
         };
-        apply_book(panel, book);
-        panel.details.shortcut_book = Some(definition);
+        apply_book(panel, book, BookSource::Shortcut);
         panel.details.feedback = None;
         panel.open = true;
         true
@@ -184,6 +246,7 @@ pub fn request(panel: &mut super::MarketPanel, mut query: Query) -> Option<Featu
         Query::Catalogue { filter, .. } if *filter != panel.details.filter => {
             panel.details.filter = filter.clone();
             panel.details.items.clear();
+            panel.details.catalogue_stock_current = false;
             panel.details.categories.clear();
             panel.details.page = 0;
             panel.details.has_next = false;
@@ -205,15 +268,31 @@ pub fn request(panel: &mut super::MarketPanel, mut query: Query) -> Option<Featu
             }
         }
     }
+    panel.details.pending_catalogue_stock = panel.open && matches!(query, Query::Catalogue { .. });
     panel.details.pending = Some(query);
-    panel.details.pending_stash_book = false;
+    panel.details.pending_book_source = BookSource::Refresh;
     panel.details.feedback = None;
     Some(command)
+}
+
+pub fn request_catalogue_book(
+    panel: &mut super::MarketPanel,
+    definition: u32,
+) -> Option<FeatureCommand> {
+    request_open_book(panel, definition, BookSource::Catalogue)
 }
 
 pub fn request_stash_book(
     panel: &mut super::MarketPanel,
     definition: u32,
+) -> Option<FeatureCommand> {
+    request_open_book(panel, definition, BookSource::Shortcut)
+}
+
+fn request_open_book(
+    panel: &mut super::MarketPanel,
+    definition: u32,
+    source: BookSource,
 ) -> Option<FeatureCommand> {
     let command = request(
         panel,
@@ -222,7 +301,7 @@ pub fn request_stash_book(
             page: 0,
         },
     )?;
-    panel.details.pending_stash_book = true;
+    panel.details.pending_book_source = source;
     Some(command)
 }
 
@@ -239,7 +318,7 @@ fn decode_reply(status: CommandStatus, bytes: &[u8]) -> Result<Reply, &'static s
     }
 }
 
-fn apply_book(panel: &mut super::MarketPanel, book: Reply) {
+fn apply_book(panel: &mut super::MarketPanel, book: Reply, source: BookSource) {
     if let Reply::Book {
         definition,
         page,
@@ -248,15 +327,27 @@ fn apply_book(panel: &mut super::MarketPanel, book: Reply) {
         has_next,
     } = book
     {
-        panel.details.set_depot_item(definition);
+        match source {
+            BookSource::Refresh => panel.details.refresh_book(definition),
+            BookSource::Catalogue | BookSource::Shortcut => {
+                let stock =
+                    if source == BookSource::Catalogue && panel.details.catalogue_stock_current {
+                        catalogue_depot_count(&panel.details.items, definition).unwrap_or_default()
+                    } else {
+                        DepotCount::Unknown
+                    };
+                panel.details.open_book(definition, stock);
+            }
+        }
         panel.selected_offer = None;
         panel.view = super::MarketView::Browse;
         panel.definition = definition;
-        panel.details.shortcut_book = (!panel
-            .details
-            .items
-            .iter()
-            .any(|ware| ware.definition == definition))
+        panel.details.shortcut_book = (source == BookSource::Shortcut
+            || !panel
+                .details
+                .items
+                .iter()
+                .any(|ware| ware.definition == definition))
         .then_some(definition);
         panel.page = page;
         panel.rows = rows;
@@ -279,7 +370,7 @@ pub fn apply(
         return false;
     }
     panel.details.pending = None;
-    let stash_book = std::mem::take(&mut panel.details.pending_stash_book);
+    let book_source = std::mem::take(&mut panel.details.pending_book_source);
     let reply = match decode_reply(status, bytes) {
         Ok(reply) => reply,
         Err(feedback) => {
@@ -294,10 +385,7 @@ pub fn apply(
                 definition, page, ..
             },
         ) if query == (Query::Book { definition, page }) => {
-            apply_book(panel, book);
-            if stash_book {
-                panel.details.shortcut_book = Some(definition);
-            }
+            apply_book(panel, book, book_source);
         }
         (
             Query::Catalogue {
@@ -311,14 +399,9 @@ pub fn apply(
                 has_next,
             },
         ) if page == expected => {
-            let definition = panel.definition;
-            if definition != 0
-                && let Some(count) = catalogue_depot_count(&items, definition).or_else(|| {
-                    (filter.depot_only && page == 0 && !has_next).then_some(DepotCount::Known(0))
-                })
-            {
-                panel.details.book_depot = (definition, count);
-            }
+            panel
+                .details
+                .update_catalogue_stock(panel.definition, &filter, &items, page, has_next);
             panel.details.items = items;
             panel.details.categories = categories;
             panel.details.page = page;

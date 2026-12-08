@@ -64,6 +64,11 @@ impl Default for MarketPanel {
 }
 
 impl MarketPanel {
+    pub fn close(&mut self) {
+        self.open = false;
+        self.details.invalidate_depot_count();
+    }
+
     pub fn matches_hand_filter(&self, definition: u32) -> bool {
         self.hand_filter
             .is_none_or(|hand| self.hand_positions.get(&definition) == Some(&Some(hand)))

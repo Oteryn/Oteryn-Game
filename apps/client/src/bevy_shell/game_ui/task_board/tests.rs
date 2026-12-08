@@ -853,7 +853,7 @@ fn soulseal_search_follows_the_server_cursor_past_nonmatching_entries()
 
 mod daily_bounty;
 
-mod delivery_market;
+pub(super) mod delivery_market;
 
 #[test]
 fn task_board_markers_are_rendered_on_their_own_rows() -> Result<(), &'static str> {
