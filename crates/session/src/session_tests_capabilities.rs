@@ -281,6 +281,74 @@ fn t114_soulseal_command_crosses_selected_session_gate_and_refuses_unselected()
 
 include!("session_tests_coin_history.rs");
 
+/// One container sort exchange whose refusal carries `reply`; reports the result and usability.
+async fn refused_sort(
+    selected: &'static [u32],
+    reply: &'static [u8],
+) -> Result<(Result<GatedCommandResult, SessionError>, bool), BoxError> {
+    let (client, mut server) = tokio::io::duplex(128 * 1024);
+    let peer = tokio::spawn(async move {
+        let raw = vec![(
+            14,
+            1,
+            1,
+            oteryn_protocol_oteryn::container_tree::encode_container_views(&Default::default())
+                .map_err(|e| format!("{e:?}"))?,
+        )];
+        join_peer_with(
+            &mut server,
+            CLIENT_SUPPORTED_CAPABILITIES,
+            selected,
+            &[],
+            item_snapshot(vec![])?,
+            &raw,
+        )
+        .await?;
+        let frame = read_frame(&mut server).await?;
+        let command = decode_wire_envelope(&frame)?.client_command(1)?;
+        write_frame(
+            &mut server,
+            &encode_command_result(1, 41, command.command_id, CommandStatus::Rejected, reply)?,
+        )
+        .await?;
+        Ok::<(), BoxError>(())
+    });
+    let mut admission = admission()?;
+    admission.supported_capabilities = CLIENT_SUPPORTED_CAPABILITIES;
+    let mut session = Session::admit(client, admission).await?;
+    let result = session.gated_command(146, 168, &[3, 1, 0, 0]).await;
+    peer.await??;
+    Ok((result, session.is_usable()))
+}
+
+#[test]
+fn gated_refusal_detail_must_match_the_negotiated_carrier() -> Result<(), BoxError> {
+    const LEGACY: &[u32] = &[4, 6, 12, 14, 146, 66];
+    const NATIVE: &[u32] = &[4, 6, 12, 14, 146, 66, 744];
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            block_on(async {
+                // Without 744 a native detail (26, InvalidCursor) was never negotiated.
+                let (result, usable) = refused_sort(LEGACY, &[0x78, 0x1a]).await?;
+                assert!(result.is_err() && !usable, "{result:?}");
+                // With 744 an unknown detail is malformed.
+                let (result, usable) = refused_sort(NATIVE, &[0x78, 0x7f]).await?;
+                assert!(result.is_err() && !usable, "{result:?}");
+                // A negotiated detail and an empty refusal reach the panel.
+                let (result, usable) = refused_sort(NATIVE, &[0x78, 0x1a]).await?;
+                assert_eq!(result?.payload, [0x78, 0x1a]);
+                assert!(usable);
+                let (result, usable) = refused_sort(LEGACY, &[]).await?;
+                assert_eq!(result?.status, CommandStatus::Rejected);
+                assert!(usable);
+                Ok::<(), BoxError>(())
+            })
+        })?
+        .join()
+        .map_err(|_| "refusal detail thread panicked")?
+}
+
 #[test]
 fn container_sort_native_admission_emits_selected_sort_command() -> Result<(), BoxError> {
     std::thread::Builder::new().stack_size(64 << 20).spawn(|| {
