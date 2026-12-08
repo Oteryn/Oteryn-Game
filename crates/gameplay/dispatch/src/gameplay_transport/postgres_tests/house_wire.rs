@@ -7,7 +7,7 @@ mod runtime_gate;
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session, reset};
 use crate::foundation::{MessageType, decode_wire_envelope};
-use crate::gameplay_transport::capabilities::SelectedCapabilities;
+use crate::gameplay_transport::capabilities::{BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities};
 use crate::gameplay_transport::connection::{
     AdmittedSession, ConnectionEnd, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS,
     serve_admitted,
@@ -18,6 +18,10 @@ use oteryn_protocol_oteryn::{
     ClientCommandValue, CommandStatus, decode_command_result, encode_client_command,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use oteryn_protocol_oteryn::refusal_detail::{
+    CAPABILITY_COMMAND_REFUSAL_DETAIL_V1, CAPABILITY_REFUSAL_DETAIL_V1, RefusalDetail,
+    split_command_refusal_detail,
+};
 const HOUSE: &str = "oteryn:content.house.admiral_s_avenue_1";
 fn scalar(out: &mut Vec<u8>, tag: u8, mut value: u64) {
     out.push(tag << 3);
@@ -501,6 +505,30 @@ fn scenario() -> TestResult {
                 .1,
             wire::encode_house_result(wire::HouseDisposition::Rejected, 0)
         );
+        let legacy = admitted.continuity.selected_capabilities;
+        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+            BUNDLE_WORLD_OFFERED_CAPABILITIES,
+            &[6, 49, CAPABILITY_REFUSAL_DETAIL_V1, CAPABILITY_COMMAND_REFUSAL_DETAIL_V1],
+        ).ok_or("House refusal selection")?;
+        assert!(admitted.continuity.selected_capabilities.contains(CAPABILITY_COMMAND_REFUSAL_DETAIL_V1));
+        for (body, expected) in [
+            (intent(3, &[]), RefusalDetail::NoCancellableNotice),
+            (Vec::new(), RefusalDetail::InvalidRequest),
+            (acl(false, 5, &[id(99)]), RefusalDetail::InvalidRequest),
+        ] {
+            let next = admitted.continuity.next_command_id;
+            let (status, detailed) = send(&restarted, &mut admitted, 56, &body).await?;
+            assert_eq!(status, CommandStatus::Accepted);
+            let (legacy_body, reason) = split_command_refusal_detail(&detailed).map_err(debug)?;
+            assert_eq!(legacy_body, wire::encode_house_result(wire::HouseDisposition::Rejected, 0));
+            assert_eq!(reason, Some(expected));
+            assert_eq!(resend(&restarted, &mut admitted, next, 56, &body).await?, (CommandStatus::DuplicateReplay, detailed));
+        }
+        assert_eq!(
+            send(&restarted, &mut admitted, 56, &acl(false, 4, &[])).await?,
+            (CommandStatus::Accepted, wire::encode_house_result(wire::HouseDisposition::Conflict, 0)),
+        );
+        admitted.continuity.selected_capabilities = legacy;
         // A later global revision never changes an already committed command's result:
         // a new directory replays the durable receipts for commands 1 and 9.
         let replayed = deps.owner(&h, &authority);

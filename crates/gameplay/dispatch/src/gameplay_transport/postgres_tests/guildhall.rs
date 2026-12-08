@@ -4,7 +4,7 @@ use super::guild_bank_fixtures::{bank_seed, transport};
 use super::{Dependencies, TestResult, prepare_current_session, reset};
 use crate::domain::CharacterId;
 use crate::durability::guild_chat_fixture as seed;
-use crate::gameplay_transport::capabilities::SelectedCapabilities;
+use crate::gameplay_transport::capabilities::{BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities};
 use crate::gameplay_transport::connection::{
     AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority,
 };
@@ -13,6 +13,10 @@ use oteryn_protocol_oteryn::guild as guild_wire;
 use oteryn_protocol_oteryn::house as wire;
 use oteryn_protocol_oteryn::{CommandStatus, guild_bank::*};
 use transport::exchange;
+use oteryn_protocol_oteryn::refusal_detail::{
+    CAPABILITY_COMMAND_REFUSAL_DETAIL_V1, CAPABILITY_REFUSAL_DETAIL_V1, RefusalDetail,
+    split_command_refusal_detail,
+};
 const HOUSE: &str = "oteryn:content.house.bamboo_fortress";
 
 fn bytes(out: &mut Vec<u8>, tag: u8, value: &[u8]) {
@@ -489,6 +493,29 @@ fn scenario(ending: u8, reject_ordinary_release: bool) -> TestResult {
             successor,
             expected_revision: revision.parse()?,
         };
+        let legacy = leader.continuity.selected_capabilities;
+        let kind = wire::COMMAND_TYPE_GUILDHALL_LEADERSHIP;
+        let next = leader.continuity.next_command_id;
+        assert_eq!(exchange(&owner, &mut leader, next, kind, &[]).await?, (CommandStatus::Rejected, vec![]));
+        leader.continuity.selected_capabilities = SelectedCapabilities::select(
+            BUNDLE_WORLD_OFFERED_CAPABILITIES,
+            &[6, 40, 49, 55, 59, 99, CAPABILITY_REFUSAL_DETAIL_V1, CAPABILITY_COMMAND_REFUSAL_DETAIL_V1],
+        ).ok_or("Guildhall refusal selection")?;
+        assert!(leader.continuity.selected_capabilities.contains(CAPABILITY_COMMAND_REFUSAL_DETAIL_V1));
+        let next = leader.continuity.next_command_id;
+        let (status, detailed) = exchange(&owner, &mut leader, next, kind, &[]).await?;
+        assert_eq!(status, CommandStatus::Rejected);
+        assert_eq!(split_command_refusal_detail(&detailed).map_err(debug)?, (&[][..], Some(RefusalDetail::InvalidRequest)));
+        assert_eq!(exchange(&owner, &mut leader, next, kind, &[]).await?, (CommandStatus::DuplicateReplay, detailed));
+        let invalid_successor = wire::encode_guildhall_leadership(wire::GuildhallLeadershipIntent {
+            successor: seed::sid(99, 1),
+            ..request
+        }).map_err(debug)?;
+        let next = leader.continuity.next_command_id;
+        let (status, denial) = exchange(&owner, &mut leader, next, kind, &invalid_successor).await?;
+        assert_eq!(status, CommandStatus::Accepted);
+        let denial = guild_wire::decode_guild_intent_result(&denial).map_err(debug)?;
+        assert_eq!(denial.code, 2);
         let leadership_command = leader.continuity.next_command_id;
         let (status, result) = exchange(
             &owner,
@@ -505,6 +532,11 @@ fn scenario(ending: u8, reject_ordinary_release: bool) -> TestResult {
                 .code,
             1
         );
+        assert_eq!(
+            exchange(&owner, &mut leader, leadership_command, kind, &wire::encode_guildhall_leadership(request).map_err(debug)?).await?,
+            (CommandStatus::DuplicateReplay, result),
+        );
+        leader.continuity.selected_capabilities = legacy;
         house(
             &owner,
             &mut leader,
