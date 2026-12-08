@@ -176,6 +176,20 @@ pub(in crate::play) async fn wire_admission(
     Ok((session, peer))
 }
 
+/// A scripted Stepper supplies a decoded reply. Record a correlated write on the fixture's
+/// real registry progress so the worker exercises hold and retirement on the registered route.
+pub(crate) fn fixture_feature_exchange(
+    command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+    progress: &oteryn_session::ExchangeProgress,
+    reply: oteryn_session::GatedCommandResult,
+) -> Result<oteryn_session::GatedCommandResult, SessionError> {
+    if progress.fixture_first_write(command.kind, reply.command_id) {
+        Ok(reply)
+    } else {
+        Err(SessionError::LogoutInterrupted { sent: false })
+    }
+}
+
 async fn probe_answer(
     session: &mut oteryn_session::Session<DuplexStream>,
     peer: &mut DuplexStream,

@@ -1,8 +1,103 @@
 use crate::{
-    combat_input::PlayCommand,
     play::{Outbox, PlayLink, mailbox::lock},
 };
 use oteryn_client_ui::server_info::{self, Query, QuestTitleRefresh};
+use crate::play::mailbox::{
+    Mailbox,
+    logout::{
+        ExchangeId, ExchangeKind, ExchangeOutcome, ExchangeProjection, ExchangeReduction,
+        ExchangeReply, ExchangeRequest, ExchangeSlot, Release,
+    },
+};
+use oteryn_client_runtime::raw_feature::{FeatureCommand, GatedCommandResult};
+
+#[derive(Debug)]
+struct InfoExchange {
+    query: Query,
+    revision: Option<u64>,
+    budget_before: Option<(Option<u64>, QuestTitleRefresh)>,
+}
+
+impl InfoExchange {
+    fn request(
+        query: Query,
+        revision: Option<u64>,
+        kind: ExchangeKind,
+    ) -> Option<ExchangeRequest> {
+        let command = FeatureCommand {
+            capability: server_info::CAPABILITY_SERVER_INFO_V1,
+            kind: server_info::COMMAND_TYPE_SERVER_INFO_QUERY,
+            payload: query.encode()?,
+        };
+        Some(ExchangeRequest {
+            kind,
+            command,
+            stamp: None,
+            recovery: None,
+            projection: Box::new(Self { query, revision, budget_before: None }),
+        })
+    }
+}
+
+impl ExchangeProjection for InfoExchange {
+    fn slot(&self) -> Option<ExchangeSlot> {
+        Some(ExchangeSlot::ServerInfo)
+    }
+    fn reserve(&mut self, mailbox: &mut Mailbox, _: ExchangeId) -> bool {
+        if let Some(revision) = self.revision {
+            let retry = mailbox.quest_info_revision == Some(revision);
+            if retry && mailbox.server_info.quest_title_refresh != QuestTitleRefresh::FirstAttempt {
+                return false;
+            }
+            if server_info::request(&mut mailbox.server_info, self.query.clone()).is_none() {
+                return false;
+            }
+            self.budget_before = Some((mailbox.quest_info_revision, mailbox.server_info.quest_title_refresh));
+            mailbox.quest_info_revision = Some(revision);
+            mailbox.server_info.quest_title_refresh = if retry {
+                QuestTitleRefresh::RetryAttempt
+            } else {
+                QuestTitleRefresh::FirstAttempt
+            };
+            true
+        } else {
+            server_info::request(&mut mailbox.server_info, self.query.clone()).is_some()
+        }
+    }
+    fn current(&self, mailbox: &Mailbox, _: ExchangeId) -> bool {
+        mailbox.server_info.pending.contains(&self.query)
+            && self.revision.is_none_or(|revision| mailbox.quest.state.revision == Some(revision))
+    }
+    fn revoke_action(&mut self, _: &mut Mailbox, _: ExchangeId) {}
+    fn reduce(&mut self, mailbox: &mut Mailbox, reply: ExchangeReply, current: bool) -> ExchangeReduction {
+        if current && let ExchangeReply::Feature(result) = reply {
+            mailbox.apply_server_info(&self.query, &result);
+        }
+        ExchangeReduction::Applied
+    }
+    fn resolved(&mut self, mailbox: &mut Mailbox, _: ExchangeId, outcome: ExchangeOutcome, _: bool) {
+        if matches!(outcome, ExchangeOutcome::Rearmed(_) | ExchangeOutcome::Transferred(_)) {
+            return;
+        }
+        mailbox.server_info.pending.retain(|pending| pending != &self.query);
+        if outcome == ExchangeOutcome::Released(Release::QueueClosed)
+            && let Some((revision, budget)) = self.budget_before
+        {
+            mailbox.quest_info_revision = revision;
+            mailbox.server_info.quest_title_refresh = budget;
+        }
+    }
+}
+
+impl Mailbox {
+    fn apply_server_info(&mut self, query: &Query, result: &GatedCommandResult) {
+        if let Some(reply) = server_info::apply_result(&mut self.server_info, query, result) {
+            server_info::protocol::observe(reply, &mut self.quest, &mut self.spell_catalog);
+            self.spellbook_details.info.clone_from(&self.spell_catalog.info);
+        }
+    }
+}
+
 impl PlayLink {
     #[cfg(bevy_shell)]
     pub(crate) fn server_info_feedback(
@@ -24,10 +119,8 @@ impl PlayLink {
 
     pub fn server_info_request(&self, query: Query) {
         let mut mailbox = lock(&self.mailbox);
-        if let Some(command) = server_info::request(&mut mailbox.server_info, query.clone())
-            && self.commands.send(PlayCommand::Feature(command)).is_err()
-        {
-            mailbox.server_info.pending.retain(|q| q != &query);
+        if let Some(request) = InfoExchange::request(query, None, ExchangeKind::Read) {
+            mailbox.register_fifo_exchange(&self.commands, request);
         }
     }
     pub(in crate::play) fn server_info_catalog(&self) {
@@ -44,7 +137,26 @@ impl PlayLink {
     }
 }
 impl Outbox {
+    pub(in crate::play) fn register_server_info_quest_observation(&self) -> Option<ExchangeId> {
+        let mut mailbox = lock(&self.0);
+        let revision = mailbox.quest.state.revision?;
+        let request = InfoExchange::request(Query::Quests, Some(revision), ExchangeKind::AdmissionRead)?;
+        mailbox.register_exchange_locked(true, request)
+    }
+
+    pub(in crate::play) fn register_initial_server_info(&self) -> Vec<ExchangeId> {
+        let mut mailbox = lock(&self.0);
+        let ids: Vec<_> = mailbox.spell_catalog.catalog.entries().iter()
+            .map(|spell| spell.cast_index)
+            .collect();
+        ids.chunks(16)
+            .filter_map(|ids| InfoExchange::request(Query::Spells(ids.to_vec()), None, ExchangeKind::AdmissionRead))
+            .filter_map(|request| mailbox.register_exchange_locked(true, request))
+            .collect()
+    }
+
     /// Server-pushed quest revisions also need their titles, without a user query.
+    #[cfg(test)]
     pub(in crate::play) fn server_info_quest_observation_command(
         &self,
     ) -> Option<oteryn_client_runtime::raw_feature::FeatureCommand> {
@@ -65,27 +177,12 @@ impl Outbox {
         };
         Some(command)
     }
-    pub(in crate::play) fn server_info_initial_commands(
-        &self,
-    ) -> Vec<oteryn_client_runtime::raw_feature::FeatureCommand> {
-        let ids: Vec<_> = lock(&self.0)
-            .spell_catalog
-            .catalog
-            .entries()
-            .iter()
-            .map(|s| s.cast_index)
-            .collect();
-        ids.chunks(16)
-            .map(|ids| Query::Spells(ids.to_vec()))
-            .filter_map(|q| self.server_info_command(q))
-            .collect()
+    pub(in crate::play) fn register_explicit_quest_info(&self) {
+        if let Some(request) = InfoExchange::request(Query::Quests, None, ExchangeKind::ReadContinuation) {
+            self.register_worker_exchange(request);
+        }
     }
-    pub(in crate::play) fn server_info_command(
-        &self,
-        query: Query,
-    ) -> Option<oteryn_client_runtime::raw_feature::FeatureCommand> {
-        server_info::request(&mut lock(&self.0).server_info, query)
-    }
+
     pub(in crate::play) fn cancel_server_info_query(&self, query: &Query) {
         lock(&self.0).server_info.pending.retain(|pending| pending != query);
     }
@@ -106,13 +203,15 @@ impl Outbox {
         query: &Query,
         result: &oteryn_session::GatedCommandResult,
     ) {
-        let mut m = lock(&self.0);
-        let Some(reply) = server_info::apply_result(&mut m.server_info, query, result) else {
+        #[cfg(test)]
+        if self.settle_fixture_feature(
+            |command| command.capability == server_info::CAPABILITY_SERVER_INFO_V1
+                && Query::decode(&command.payload).as_ref() == Some(query),
+            result,
+        ) {
             return;
-        };
-        let m = &mut *m;
-        server_info::protocol::observe(reply, &mut m.quest, &mut m.spell_catalog);
-        m.spellbook_details.info.clone_from(&m.spell_catalog.info);
+        }
+        lock(&self.0).apply_server_info(query, result);
     }
     pub(in crate::play) fn server_info_spell_commands(
         &self,

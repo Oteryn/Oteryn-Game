@@ -104,6 +104,7 @@ pub(in crate::play) enum ExchangeSlot {
     AccountAchievements,
     ChannelSwitch,
     CharacterAchievements,
+    CyclopediaMap,
     Gift,
     House,
     HouseTransfer,
@@ -111,11 +112,13 @@ pub(in crate::play) enum ExchangeSlot {
     ItemMove,
     Modal,
     Party,
+    PersonalMapMarks,
     Proficiency,
     Returner,
     ServerInfo,
     Spellbook,
     Stash,
+    Subarea,
     Training,
 }
 
@@ -263,6 +266,8 @@ pub(in crate::play) trait ExchangeProjection: std::fmt::Debug + Send {
 
     fn reserve(&mut self, mailbox: &mut Mailbox, id: ExchangeId) -> bool;
     fn current(&self, mailbox: &Mailbox, id: ExchangeId) -> bool;
+    fn observe_reply_position(&mut self, _: u64, _: &ExchangeReply) {}
+
     fn revoke_action(&mut self, mailbox: &mut Mailbox, id: ExchangeId);
     fn apply(
         &mut self,
@@ -933,6 +938,7 @@ impl ExchangeRegistry {
 
     fn begin_admission(mailbox: &mut Mailbox) {
         mailbox.scope_initialize = true;
+        mailbox.connection.personal_map_marks_next = None;
         if mailbox.exchanges.registration_closed {
             mailbox.ended = None;
             mailbox.exchanges.terminal_end = false;
@@ -1125,6 +1131,15 @@ impl ExchangeRegistry {
     }
 
     fn publish(mailbox: &mut Mailbox, id: ExchangeId) -> Option<ExchangeId> {
+        let position = mailbox.wire.revision();
+        if let Some(entry) = mailbox.exchanges.entries.get_mut(&id)
+            && let Some(reply) = &entry.held
+        {
+            entry
+                .request
+                .projection
+                .observe_reply_position(position, reply);
+        }
         let closed = mailbox.logout_pending();
         if mailbox.exchanges.entries.get(&id).is_some_and(|entry| {
             entry.held.is_some() && (!closed || entry.request.kind == ExchangeKind::Terminal)
@@ -1205,6 +1220,13 @@ impl Outbox {
         ExchangeRegistry::next_wire(&mut lock(&self.0), None)
     }
 
+    pub(in crate::play) fn take_worker_exchange(
+        &self,
+        id: ExchangeId,
+    ) -> Option<WireExchange<ExchangeCommand>> {
+        ExchangeRegistry::next_wire(&mut lock(&self.0), Some(id))
+    }
+
     #[cfg(all(test, bevy_shell))]
     pub(crate) fn stash_fixture_request(
         &self,
@@ -1220,6 +1242,33 @@ impl Outbox {
             .request
             .projection
             .stash_fixture_request()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn fixture_feature_command(&self, marker: PlayCommand) -> Option<FeatureCommand> {
+        self.take_fifo_feature(marker).map(|wire| wire.command)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn fixture_next_feature(&self) -> Option<FeatureCommand> {
+        self.next_exchange().map(|wire| wire.command)
+    }
+
+    #[cfg(test)]
+    pub(in crate::play) fn settle_fixture_feature(
+        &self,
+        route: impl Fn(&FeatureCommand) -> bool,
+        result: &GatedCommandResult,
+    ) -> bool {
+        let mut mailbox = lock(&self.0);
+        let Some((&id, entry)) = mailbox.exchanges.entries.iter_mut().find(|(_, entry)| {
+            matches!(&entry.request.command, ExchangeCommand::Feature(command) if route(command))
+        }) else {
+            return false;
+        };
+        entry.held = Some(ExchangeReply::Feature(result.clone()));
+        ExchangeRegistry::publish(&mut mailbox, id);
+        true
     }
 
     #[cfg(test)]
@@ -1309,8 +1358,8 @@ impl Outbox {
     }
 
     pub(in crate::play) fn logout_refused(&self, result: Option<LogoutResult>) {
-        let mut mailbox = lock(&self.0);
-        ExchangeRegistry::refused(&mut mailbox, result);
+        ExchangeRegistry::refused(&mut lock(&self.0), result);
+        self.flush_support_settlements();
     }
 
     pub(in crate::play) fn logged_out(&self) {
@@ -1329,6 +1378,7 @@ impl Outbox {
             ExchangeRegistry::accepted(&mut mailbox, requested);
             crate::play::activity_scope::discard_commands(&mut mailbox);
         }
+        self.flush_support_settlements();
         self.inventory_end();
         self.container_end();
         let mut mailbox = lock(&self.0);

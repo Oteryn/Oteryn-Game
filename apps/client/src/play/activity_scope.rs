@@ -11,24 +11,16 @@ use tokio::sync::mpsc::{UnboundedReceiver, error::TryRecvError};
 
 type Receiver = Arc<Mutex<UnboundedReceiver<PlayCommand>>>;
 pub(super) fn discard_commands(mailbox: &mut mailbox::Mailbox) {
-    mailbox.deferred_support.clear();
     if let Some(receiver) = mailbox.command_receiver.upgrade() {
         let mut receiver = receiver.lock().unwrap_or_else(PoisonError::into_inner);
         while receiver.try_recv().is_ok() {}
     }
 }
 
-fn discard_source_commands(
-    mailbox: &mut mailbox::Mailbox,
-    receiver: &mut UnboundedReceiver<PlayCommand>,
-) -> TryRecvError {
+fn discard_source_commands(receiver: &mut UnboundedReceiver<PlayCommand>) -> TryRecvError {
     loop {
-        match receiver.try_recv() {
-            Ok(command @ PlayCommand::SupportDelivery(..)) if !mailbox.logout_pending() => {
-                mailbox.deferred_support.push_back(command);
-            }
-            Ok(_) => {}
-            Err(error) => return error,
+        if let Err(error) = receiver.try_recv() {
+            return error;
         }
     }
 }
@@ -36,7 +28,7 @@ fn discard_source_commands(
 pub(super) fn discard_scope_commands(mailbox: &mut mailbox::Mailbox) {
     if let Some(receiver) = mailbox.command_receiver.upgrade() {
         let mut receiver = receiver.lock().unwrap_or_else(PoisonError::into_inner);
-        discard_source_commands(mailbox, &mut receiver);
+        discard_source_commands(&mut receiver);
     }
 }
 impl Outbox {
@@ -48,19 +40,13 @@ impl Outbox {
         let mut mailbox = lock(&self.0);
         let mut receiver = receiver.lock().unwrap_or_else(PoisonError::into_inner);
         if mailbox.scope_pending {
-            return Err(discard_source_commands(&mut mailbox, &mut receiver));
+            return Err(discard_source_commands(&mut receiver));
         }
         if mailbox.activity_reset_commands && !mailbox.logout_pending() {
-            discard_source_commands(&mut mailbox, &mut receiver);
+            discard_source_commands(&mut receiver);
         }
         if mailbox.logout_pending() {
             return mailbox.receive_logout(&mut receiver);
-        }
-        if !mailbox.activity_reset_commands
-            && !mailbox.scope_initialize
-            && let Some(delivery) = mailbox.deferred_support.pop_front()
-        {
-            return Ok(delivery);
         }
         if !mailbox.activity_reset_commands
             && let Some(refresh) = mailbox.take_hireling_management_refresh()

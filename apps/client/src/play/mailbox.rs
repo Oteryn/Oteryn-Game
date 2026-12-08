@@ -48,6 +48,7 @@ pub(super) struct ConnectionInputs {
     // Captured when the admitted play channel is created.
     pub(super) proficiency_character: Option<Character>,
     pub(super) proficiency_receipts_selected: bool,
+    pub(super) personal_map_marks_next: Option<std::time::Instant>,
     pub(super) channel_character: String,
     pub(super) channel_current: Option<[u8; 16]>,
     pub(super) channel_rows: Vec<oteryn_client_ui::channel_switch::ChannelRow>,
@@ -100,7 +101,8 @@ pub(super) struct Mailbox {
     pub(super) scope_reset_modal: bool,
     pub(super) scope_pending: bool,
     pub(super) scope_initialize: bool,
-    pub(super) deferred_support: std::collections::VecDeque<crate::combat_input::PlayCommand>,
+    pub(super) support_pending: std::collections::BTreeSet<std::path::PathBuf>,
+    pub(super) support_settlements: Vec<crate::support_delivery::Settlement>,
     pub(super) command_receiver: std::sync::Weak<Mutex<UnboundedReceiver<PlayCommand>>>,
     pub(super) diagonal_selected: bool,
     pub(super) target_move_selected: bool,
@@ -325,7 +327,7 @@ impl Mailbox {
         let mut destination = Self {
             connection: std::mem::take(&mut self.connection),
             player_typing_shutdown: self.player_typing_shutdown,
-            deferred_support: std::mem::take(&mut self.deferred_support),
+            support_settlements: std::mem::take(&mut self.support_settlements),
             server_modal: if self.owns_exchange_slot(logout::ExchangeSlot::Modal) {
                 Default::default()
             } else {

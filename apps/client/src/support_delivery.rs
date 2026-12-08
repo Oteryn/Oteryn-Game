@@ -1,5 +1,4 @@
 //! Approved previews enter the same queue as other playable session commands.
-use crate::combat_input::PlayCommand;
 use oteryn_client_runtime::raw_feature::{CommandStatus, FeatureCommand, GatedCommandResult};
 use oteryn_client_runtime::support_intake as wire;
 use std::{
@@ -20,22 +19,39 @@ pub(crate) fn preview(text: &str) -> String {
         .as_nanos();
     format!("Reference: {reference}\n{text}")
 }
-pub(crate) fn queue_support_at(
-    commands: &tokio::sync::mpsc::UnboundedSender<PlayCommand>,
-    directory: &Path,
-) {
-    for (name, kind) in [
-        ("approved-crash.txt", wire::CRASH),
-        ("approved-survey.txt", wire::SURVEY),
-    ] {
-        let path = directory.join(name);
-        let Ok(text) = read(&path) else { continue };
-        let Some(command) = oteryn_client_ui::support_intake::submission(kind, &text, true) else {
-            continue;
-        };
-        let _ = commands.send(PlayCommand::SupportDelivery(command, path));
-    }
+static APPROVED_FILE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+pub(crate) fn approved_file<T>(operation: impl FnOnce() -> T) -> T {
+    let _guard = APPROVED_FILE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    operation()
 }
+
+pub(crate) fn approved_at(directory: &Path) -> Vec<(FeatureCommand, PathBuf)> {
+    approved_file(|| {
+        [
+            ("approved-crash.txt", wire::CRASH),
+            ("approved-survey.txt", wire::SURVEY),
+        ]
+        .into_iter()
+        .filter_map(|(name, kind)| {
+            let path = directory.join(name);
+            let text = read(&path).ok()?;
+            let command = oteryn_client_ui::support_intake::submission(kind, &text, true)?;
+            Some((command, path))
+        })
+        .collect()
+    })
+}
+
+#[derive(Debug)]
+pub(crate) struct Settlement {
+    pub(crate) path: PathBuf,
+    pub(crate) command: FeatureCommand,
+    pub(crate) result: DeliveryResult,
+}
+
 fn read(path: &Path) -> io::Result<String> {
     let mut text = String::new();
     std::fs::File::open(path)?
@@ -63,8 +79,10 @@ pub(crate) fn delivery_notice(
             ..
         }) if payload == [1] => {
             if let Ok(approved) = wire::decode_submission(&command.payload)
-                && read(path).is_ok_and(|current| current == approved)
-                && std::fs::remove_file(path).is_err()
+                && approved_file(|| {
+                    read(path).is_ok_and(|current| current == approved)
+                        && std::fs::remove_file(path).is_err()
+                })
             {
                 return format!("{subject} delivered. The client could not remove the local copy.");
             }
@@ -87,6 +105,7 @@ pub(crate) fn delivery_notice(
     }
 }
 
+#[derive(Debug)]
 pub(crate) enum DeliveryResult {
     Reply(GatedCommandResult),
     Unavailable,

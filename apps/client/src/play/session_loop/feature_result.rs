@@ -34,7 +34,7 @@ pub(super) fn apply_feature_result(
         }
         53 => outbox.world_event_result(result),
         54 | 55 | 115 | 150 | 207 | 511 | 596 => outbox.properties_result(command, result),
-        39 | 49 | 57 | 134 | 515 | 614 => outbox.properties_result(command, result),
+        39 | 49 | 134 | 515 | 614 => outbox.properties_result(command, result),
         CAPABILITY_CYCLOPEDIA_RAID_WARNINGS_V1 => {
             outbox.cyclopedia_raid_warnings_result(result);
         }
@@ -49,14 +49,7 @@ pub(super) fn apply_feature_result(
         }
         117 => outbox.boss_encounter_result(result),
         151 => outbox.daily_boost_result(result),
-        182 => match command.kind {
-            738 => outbox.daily_reward_details_result(result),
-            oteryn_session::daily_reward::returner::QUERY
-            | oteryn_session::daily_reward::returner::CLAIM => {
-                outbox.daily_reward_returner_result(command.kind, result)
-            }
-            _ => {}
-        },
+        182 if command.kind == 738 => outbox.daily_reward_details_result(result),
         132 => outbox.trade_inspection_result(command, result),
         170 => outbox.arena_result(result),
         195 | 448 => outbox.weapon_proficiency_result(result),

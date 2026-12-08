@@ -40,6 +40,7 @@ impl Outbox {
         self.market_details_end();
         self.performance_reset();
         lock(&self.0).terminate_exchanges();
+        self.flush_support_settlements();
         self.inventory_end();
         self.container_end();
         let mut mailbox = lock(&self.0);

@@ -36,10 +36,6 @@ pub enum PlayCommand {
     Wheel(oteryn_client_runtime::wheel_allocation::WheelCommand),
     Feature(oteryn_client_runtime::raw_feature::FeatureCommand),
     ProficiencySubmission(ProficiencySubmission),
-    SupportDelivery(
-        oteryn_client_runtime::raw_feature::FeatureCommand,
-        std::path::PathBuf,
-    ),
     ServerMechanic(oteryn_client_runtime::server_mechanic::ServerMechanicCommand),
     Step(StepDir),
     /// A shell FIFO position reserved by the exchange registry.

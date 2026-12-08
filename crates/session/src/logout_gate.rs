@@ -39,6 +39,19 @@ impl ExchangeProgress {
         }
     }
 
+    /// Records a write in a synthetic transport while honoring this attempt's fence.
+    #[cfg(feature = "test-support")]
+    pub fn fixture_first_write(&self, command_type: u32, command_id: u64) -> bool {
+        let Some(_fence) = self.gate.permit(command_type) else {
+            return false;
+        };
+        if command_id == 0 || command_id == Self::REVOKED || !self.permits_first_write(&self.gate) {
+            return false;
+        }
+        self.sent(command_id);
+        true
+    }
+
     pub(super) fn permits_first_write(&self, gate: &LogoutGate) -> bool {
         Arc::ptr_eq(&self.gate.0, &gate.0) && self.first_write.load(Ordering::Acquire) == 0
     }

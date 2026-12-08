@@ -34,6 +34,10 @@ impl Stepper for Peer {
         >,
         progress: &oteryn_session::ExchangeProgress,
     ) -> Result<oteryn_session::GatedCommandResult, SessionError> {
+        if command.capability != stash::CAPABILITY_STASH_V1 {
+            let reply = self.feature(command).await?;
+            return crate::play::tests::tests_audit::fixture_feature_exchange(command, progress, reply);
+        }
         use crate::play::tests::tests_audit::wire_admission;
         use oteryn_session::test_support::wire;
         let invalid = |_| SessionError::SessionUnusable;

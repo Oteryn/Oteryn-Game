@@ -124,8 +124,10 @@ impl Mailbox {
         self.cyclopedia_character.blessings.open = blessings_open;
         self.cyclopedia_character.blessings.details_selected = blessing_details;
         self.cyclopedia_character.blessings.holdings_selected = blessing_holdings;
-        self.properties.cyclopedia_map.atlas = None;
-        self.properties.cyclopedia_map.atlas_query = Default::default();
+        if !owned.contains(&ExchangeSlot::CyclopediaMap) {
+            self.properties.cyclopedia_map.atlas = None;
+            self.properties.cyclopedia_map.atlas_query = Default::default();
+        }
         self.cyclopedia_tracker.pending = Default::default();
         self.cyclopedia_tracker.queued = Default::default();
         self.world_event.pending = Default::default();
@@ -233,10 +235,12 @@ impl Mailbox {
         self.discovery.loot.pending = Default::default();
         self.discovery.inspection.pending = Default::default();
         self.discovery.inspection.invalidate_catalogue();
-        self.properties.cyclopedia_map.region_atlas = None;
-        self.properties.cyclopedia_map.atlas_after = 0;
-        self.properties.cyclopedia_map.map = None;
-        self.properties.cyclopedia_map.summary.clear();
+        if !owned.contains(&ExchangeSlot::CyclopediaMap) {
+            self.properties.cyclopedia_map.region_atlas = None;
+            self.properties.cyclopedia_map.atlas_after = 0;
+            self.properties.cyclopedia_map.map = None;
+            self.properties.cyclopedia_map.summary.clear();
+        }
         self.discovery.leader.pending = Default::default();
         self.discovery.teams.pending = Default::default();
         self.discovery.history.pending = Default::default();
@@ -252,8 +256,10 @@ impl Mailbox {
         self.properties.character_info.pending = Default::default();
         self.properties.raid_schedule.pending = Default::default();
         self.properties.container_sort.pending = Default::default();
-        self.properties.cyclopedia_map.pending = Default::default();
-        self.properties.cyclopedia_map.invalidate_atlas();
+        if !owned.contains(&ExchangeSlot::CyclopediaMap) {
+            self.properties.cyclopedia_map.pending = Default::default();
+            self.properties.cyclopedia_map.invalidate_atlas();
+        }
         self.properties.guild_war.pending = Default::default();
         self.properties.party_skull.pending = Default::default();
         if let Some(reports) = &mut self.capture_pvp_reports {

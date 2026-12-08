@@ -174,6 +174,9 @@ mod screenshots_live_tests;
 mod tests;
 
 #[cfg(all(test, bevy_shell))]
+pub(crate) use tests::tests_audit::fixture_feature_exchange;
+
+#[cfg(all(test, bevy_shell))]
 pub(crate) fn audit_step_reply(outbox: &Outbox, outcome: oteryn_session::StepOutcome) {
     outbox.stepped(outcome);
 }
