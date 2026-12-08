@@ -178,16 +178,34 @@ async fn play(choice: bool) -> Result<(), Error> {
                 .buttons
                 .contains(&"Train Sword")
         );
-        click(&link, form, "Compare skills")?;
-        exchange(&mut peer, 6369, &[], Accepted, &[1]).await?;
-        ready(&link).await?;
+        // Exercise the invalid-reply form presentation independently of the
+        // transport, which now poisons on malformed accepted skill comparisons.
+        let (invalid_link, mut invalid_commands, invalid_outbox) = play_channel();
+        crate::play::mailbox::lock(&invalid_outbox.0)
+            .properties
+            .training = link.training_panel();
+        click(&invalid_link, form, "Compare skills")?;
+        let command = invalid_outbox
+            .fixture_feature_command(invalid_commands.try_recv()?)
+            .ok_or("invalid comparison fixture command")?;
+        assert_eq!((command.kind, command.payload.as_slice()), (6369, &[][..]));
+        assert!(invalid_outbox.settle_fixture_feature(
+            |pending| pending == &command,
+            &oteryn_session::GatedCommandResult {
+                command_id: 1,
+                server_sequence: 1,
+                status: Accepted,
+                payload: vec![1],
+            },
+        ));
         assert!(
-            link.feature_form_view(form)
+            invalid_link
+                .feature_form_view(form)
                 .text
                 .contains("Invalid training reply")
         );
         assert!(
-            !link
+            !invalid_link
                 .feature_form_view(form)
                 .buttons
                 .contains(&"Train Sword")

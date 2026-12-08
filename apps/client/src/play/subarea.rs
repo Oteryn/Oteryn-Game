@@ -248,18 +248,21 @@ fn area_result(reply: &GatedCommandResult) -> Result<(u32, u32), &'static str> {
     if let Some(text) = refusal(reply) {
         return Err(text);
     }
-    let (region, subarea) = match reply.payload.as_slice() {
-        [0, 0, 0, 0, 0, 0, 0, 0, 0] => return Err(tr!("You are outside the mapped subareas.")),
-        [1, a, b, c, d, e, f, g, h] => (
-            u32::from_le_bytes([*a, *b, *c, *d]),
-            u32::from_le_bytes([*e, *f, *g, *h]),
-        ),
-        _ => return Err(tr!("The server returned an invalid subarea reply.")),
-    };
-    if region == 0 || subarea == 0 || region == subarea {
-        return Err(tr!("The server returned an invalid subarea reply."));
+    decode_area(&reply.payload)
+        .ok_or(tr!("The server returned an invalid subarea reply."))?
+        .ok_or(tr!("You are outside the mapped subareas."))
+}
+
+pub(super) fn decode_area(payload: &[u8]) -> Option<Option<(u32, u32)>> {
+    match payload {
+        [0, 0, 0, 0, 0, 0, 0, 0, 0] => Some(None),
+        [1, a, b, c, d, e, f, g, h] => {
+            let region = u32::from_le_bytes([*a, *b, *c, *d]);
+            let subarea = u32::from_le_bytes([*e, *f, *g, *h]);
+            (region != 0 && subarea != 0 && region != subarea).then_some(Some((region, subarea)))
+        }
+        _ => None,
     }
-    Ok((region, subarea))
 }
 
 fn atlas_name(

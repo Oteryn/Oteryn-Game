@@ -319,19 +319,22 @@ fn pc06_cyclopedia_map_scenario() -> Result<(), Error> {
                     .checked()?;
                     assert!(link.cyclopedia_map_panel().feedback.contains("refused"));
                     assert_eq!(link.cyclopedia_map_panel().summary, summary);
-                    send(
-                        &link,
-                        &exchanges,
-                        intent,
-                        72,
-                        payload.clone(),
-                        CommandStatus::Accepted,
-                        vec![255],
-                    )
-                    .await
-                    .checked()?;
-                    assert!(link.cyclopedia_map_panel().feedback.contains("Invalid"));
-                    assert_eq!(link.cyclopedia_map_panel().summary, summary);
+                    // The reducer leaves the last good summary intact. The wire
+                    // path below exercises the fatal decode and reconnect.
+                    let mut invalid = link.cyclopedia_map_panel();
+                    assert!(invalid.begin(72));
+                    crate::play::feature_0057_cyclopedia_map::protocol::apply(
+                        &mut invalid,
+                        &FeatureCommand { capability: 57, kind: 72, payload: payload.clone() },
+                        &GatedCommandResult {
+                            command_id: 1,
+                            server_sequence: 1,
+                            status: CommandStatus::Accepted,
+                            payload: vec![255],
+                        },
+                    );
+                    assert!(invalid.feedback.contains("Invalid"));
+                    assert_eq!(invalid.summary, summary);
                     send(
                         &link,
                         &exchanges,
@@ -344,7 +347,9 @@ fn pc06_cyclopedia_map_scenario() -> Result<(), Error> {
                     .await
                     .checked()?;
                     assert_eq!(link.cyclopedia_map_panel().summary, summary);
-                    // An unexpected transport end while a request is in flight resets every session field.
+                    // A malformed accepted reply in flight ends the transport and resets every session field.
+                    exchanges.entries.lock().unwrap_or_else(PoisonError::into_inner)
+                        .push_back((72, reconnect_payload.clone(), CommandStatus::Accepted, vec![255]));
                     link.cyclopedia_map_request(intent);
                     assert!(link.cyclopedia_map_panel().pending);
                     exchanges.release.add_permits(1);

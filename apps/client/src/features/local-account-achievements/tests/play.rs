@@ -112,7 +112,10 @@ fn achievements_shell_input_pages_refusal_retry_and_logout() -> Result<(), Error
                 };
                 let (link, incoming, outbox) = play_channel();
                 let task = tokio::spawn(run_session(peer, incoming, outbox));
-                ready(&link, |p| p.selected).await?;
+                ready(&link, |p| {
+                    p.selected && !crate::play::mailbox::lock(&link.mailbox).scope_initialize
+                })
+                .await?;
                 let open = NormalizedInputEvent::Key {
                     code: KeyCode::new(4)?,
                     state: ButtonState::Pressed,

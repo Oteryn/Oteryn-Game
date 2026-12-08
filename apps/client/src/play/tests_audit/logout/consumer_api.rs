@@ -196,3 +196,6 @@ mod terminal;
 
 #[path = "consumer_api/party.rs"]
 mod registered_party;
+
+#[path = "consumer_api/review_regressions.rs"]
+mod review_regressions;

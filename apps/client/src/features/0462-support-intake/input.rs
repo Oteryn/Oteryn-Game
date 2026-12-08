@@ -49,6 +49,10 @@ impl SupportDelivery {
 }
 
 impl ExchangeProjection for SupportDelivery {
+    fn reply_decoder(&self) -> Option<crate::play::mailbox::logout::ExchangeReplyDecoder> {
+        Some(crate::play::mailbox::logout::feature_decoders::support_ack)
+    }
+
     fn reserve(&mut self, mailbox: &mut Mailbox, _: ExchangeId) -> bool {
         mailbox.support_pending.insert(self.path.clone())
     }

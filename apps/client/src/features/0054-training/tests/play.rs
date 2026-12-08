@@ -218,18 +218,23 @@ fn cp01_training_scenario() -> Result<(), Error> {
                     .await
                     .checked()?;
                     assert!(link.training_panel().feedback.contains("refused"));
-                    send(
-                        &link,
-                        &exchanges,
-                        Intent::Status,
-                        67,
-                        vec![8, 2],
-                        CommandStatus::Accepted,
-                        vec![8, 1],
-                    )
-                    .await
-                    .checked()?;
-                    assert!(link.training_panel().feedback.contains("Invalid"));
+                    // Keep the reducer's invalid-payload feedback covered separately
+                    // from the worker's fatal decode path.
+                    let mut invalid = link.training_panel();
+                    assert!(oteryn_client_ui::training::request(&mut invalid, 67));
+                    let command = FeatureCommand {
+                        capability: 54,
+                        kind: 67,
+                        payload: vec![8, 2],
+                    };
+                    let malformed = GatedCommandResult {
+                        command_id: 1,
+                        server_sequence: 1,
+                        status: CommandStatus::Accepted,
+                        payload: vec![8, 1],
+                    };
+                    assert!(!oteryn_client_ui::training::apply(&mut invalid, &command, &malformed));
+                    assert!(invalid.feedback.contains("Invalid"));
                     link.training_edit(1, "0".into());
                     link.training_request(Intent::Start);
                     assert!(!link.training_panel().pending);

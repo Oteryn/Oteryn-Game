@@ -1,4 +1,5 @@
 //! Session seam and feature defaults used by the production driver and synthetic scenarios.
+pub use super::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp;
 use crate::combat_input::{CombatCommand, CombatReport};
 use oteryn_client_runtime::{imbue::ImbueResponse, prey::PreyResponse, stash::StashResponse};
 use oteryn_session::{
@@ -327,7 +328,7 @@ super::feature_0014_container_tree::protocol::session_trait! {
     fn feature_exchange(
         &mut self,
         _command: &oteryn_client_runtime::raw_feature::FeatureCommand,
-        _stamp: Option<super::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp>,
+        _stamp: Option<SubmissionStamp>,
         _progress: &oteryn_session::ExchangeProgress,
     ) -> impl Future<Output = Result<oteryn_session::GatedCommandResult, SessionError>> + Send {
         async { Err(SessionError::SessionUnusable) }

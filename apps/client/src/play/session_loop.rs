@@ -11,7 +11,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 /// How long the idle session task serves liveness probes; well inside the server's probe cadence.
 const IDLE_SLICE: Duration = Duration::from_millis(20);
 
-pub use super::stepper::Stepper;
+pub use super::stepper::{Stepper, SubmissionStamp};
 
 mod feature_result;
 mod scope_transition;

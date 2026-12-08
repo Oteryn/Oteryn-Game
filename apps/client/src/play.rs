@@ -156,7 +156,7 @@ pub(crate) use feature_0148_wheel_allocation::input::gem_presentation::Action as
 pub use feature_0148_wheel_allocation::input::shared::WheelControl;
 pub use feature_0450_server_modal::protocol::ServerModalPanel;
 pub use mailbox::{Outbox, PlayEvent, PlayLink, Pushed, play_channel};
-pub use session_loop::Stepper;
+pub use session_loop::{Stepper, SubmissionStamp};
 
 #[cfg(test)]
 mod audit_c10_tests;

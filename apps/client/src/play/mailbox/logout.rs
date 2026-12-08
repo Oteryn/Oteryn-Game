@@ -5,6 +5,7 @@ use oteryn_session::LogoutResult;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+pub(in crate::play) mod feature_decoders;
 mod initialize;
 mod ordered;
 mod registry;
@@ -251,17 +252,17 @@ pub(in crate::play) trait ExchangeProjection: std::fmt::Debug + Send {
     /// The registry copies this function into the wire attempt. The worker runs it
     /// outside the mailbox lock and returns decode failures through the held-reply path.
     fn reply_decoder(&self) -> Option<ExchangeReplyDecoder> {
-        match self.slot() {
-            Some(ExchangeSlot::Stash) => Some(decode_stash_exchange),
-            _ => None,
-        }
+        self.slot().and_then(feature_decoders::for_slot)
     }
 
-    /// The reverse-page probe may fail after a committed stash mutation. The
-    /// legacy path retains that mutation's receipt at features/0062-stash/reverse.rs:143 in the legacy implementation.
+    /// Mirrors features/0062-stash/reverse.rs:143 in the legacy implementation.
+    /// A failed reverse-page probe preserves the already committed receipt.
     fn recover_stash_reverse_probe_decode(&self) -> bool {
         false
     }
+
+    /// Records durable evidence from a correlated failure before the entry is retired.
+    fn fatal_decode_failed(&mut self, _: &mut Mailbox) {}
 
     #[cfg(all(test, bevy_shell))]
     fn stash_fixture_request(&self) -> Option<oteryn_client_runtime::stash::StashCommand> {

@@ -89,8 +89,14 @@ impl ExchangeProjection for HouseExchange {
     }
 
     fn resolved(&mut self, mailbox: &mut Mailbox, _: ExchangeId, outcome: ExchangeOutcome, _: bool) {
-        let ExchangeOutcome::Released(reason) = outcome else { return };
         let house = &mut mailbox.properties.house;
+        let reason = match outcome {
+            ExchangeOutcome::Released(reason) => reason,
+            // A typed refusal can settle without a feature body for Panel::apply.
+            ExchangeOutcome::Applied if !self.ownership
+                && house.model.pending.as_ref() == Some(&self.command) => Release::Retired,
+            _ => return,
+        };
         if house.activity_revision != self.revision {
             return;
         }
@@ -99,6 +105,7 @@ impl ExchangeProjection for HouseExchange {
                 Some(Reservation::Catalogue(mut before)) => {
                     std::mem::swap(&mut before.ownership, &mut house.ownership);
                     *house = *before;
+                    house.model.bid_refresh = None;
                     house.model.feedback = tr!("The session has ended").into();
                     return;
                 }
@@ -124,6 +131,7 @@ impl ExchangeProjection for HouseExchange {
             }
         } else {
             house.model.pending = None;
+            house.model.bid_refresh = None;
             house.model.pending_after = None;
             house.model.pending_acl = false;
             house.model.pending_acl_read = false;

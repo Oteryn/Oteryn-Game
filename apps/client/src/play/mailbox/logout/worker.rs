@@ -178,7 +178,7 @@ impl Outbox {
     }
 
     #[cfg(test)]
-    pub(in crate::play) fn settle_fixture_feature(
+    pub(crate) fn settle_fixture_feature(
         &self,
         route: impl Fn(&FeatureCommand) -> bool,
         result: &GatedCommandResult,

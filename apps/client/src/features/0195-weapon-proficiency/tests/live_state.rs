@@ -664,12 +664,12 @@ async fn proficiency_readmit_with(
     Box<dyn std::error::Error + Send + Sync>,
 > {
     let handoff = matches!(response, LookupReply::Handoff);
-    let ends_session = matches!(response, LookupReply::Timeout);
+    let ends_session = matches!(response, LookupReply::Timeout | LookupReply::Malformed);
     let queries = Arc::new(Mutex::new(Vec::new()));
     let (link, commands, outbox) = crate::play::PlayLink::admitted_play_channel(world, character);
     link.house_world(world);
     let (ready, settled) = tokio::sync::oneshot::channel();
-    let task = tokio::spawn(run_session(
+    let mut task = tokio::spawn(run_session(
         Peer {
             paid: Arc::default(),
             receipt: Some(ReceiptPeer {
@@ -685,7 +685,9 @@ async fn proficiency_readmit_with(
         commands,
         outbox.clone(),
     ));
-    if !ends_session {
+    if ends_session {
+        tokio::time::timeout(Duration::from_secs(2), &mut task).await??;
+    } else {
         tokio::time::timeout(Duration::from_secs(2), settled).await??;
     }
     if handoff {
@@ -716,9 +718,7 @@ async fn proficiency_readmit_with(
         outbox.end(oteryn_platform_client::native_login::PublicClass::SessionUnavailable);
         assert_eq!(link.weapon_proficiency_panel(), Default::default());
     }
-    if ends_session {
-        tokio::time::timeout(Duration::from_secs(2), task).await??;
-    } else {
+    if !ends_session {
         drop(link);
         tokio::time::timeout(Duration::from_secs(2), task).await??;
     }

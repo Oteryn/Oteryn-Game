@@ -39,7 +39,7 @@ fn managed_container_moves_all_through_live_handles_and_stops_on_refusal()
     assert!(link.container_move_all(1));
     use crate::combat_input::PlayCommand;
     use crate::play::mailbox::logout::{ExchangeCommand, ExchangeReply};
-    let mut marker = commands.try_recv()?;
+    let marker = commands.try_recv()?;
     let requests = outbox
         .fixture_bulk_requests(marker.clone())
         .ok_or("move contents command")?;
@@ -52,17 +52,17 @@ fn managed_container_moves_all_through_live_handles_and_stops_on_refusal()
     );
     assert_eq!(requests[0].count, None);
     assert!(!link.container_move_all(1));
+    let PlayCommand::RegisteredExchange { epoch, serial } = marker else {
+        return Err("bulk FIFO marker".into());
+    };
+    let mut attempt = outbox
+        .take_ordered_exchange(epoch, serial)
+        .ok_or("bulk attempt")?;
     for (index, (expected, outcome)) in requests
         .iter()
         .zip([ItemMoveOutcome::Moved, ItemMoveOutcome::NoRoom])
         .enumerate()
     {
-        let PlayCommand::RegisteredExchange { epoch, serial } = marker else {
-            return Err("bulk FIFO marker".into());
-        };
-        let attempt = outbox
-            .take_ordered_exchange(epoch, serial)
-            .ok_or("bulk attempt")?;
         assert!(
             matches!(attempt.command, ExchangeCommand::ItemMove(request) if request == *expected)
         );
@@ -78,11 +78,15 @@ fn managed_container_moves_all_through_live_handles_and_stops_on_refusal()
                 },
             }),
         )?;
-        outbox.publish_exchange_reply(attempt.id);
+        let (ended, next) = outbox.publish_exchange_reply_and_next(attempt.id);
+        assert!(!ended);
         let more = index == 0;
         assert_eq!(link.container_panel().bulk.pending, more);
+        assert!(commands.try_recv().is_err());
         if more {
-            marker = commands.try_recv()?;
+            attempt = next.ok_or("adjacent bulk continuation")?;
+        } else {
+            assert!(next.is_none());
         }
     }
     let panel = link.container_panel();

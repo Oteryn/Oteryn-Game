@@ -507,7 +507,8 @@ impl ExchangeRegistry {
                                 .recover_stash_reverse_probe_decode())
                 }) =>
             {
-                if let Some(entry) = mailbox.exchanges.entries.remove(&id) {
+                if let Some(mut entry) = mailbox.exchanges.entries.remove(&id) {
+                    entry.request.projection.fatal_decode_failed(mailbox);
                     let reason =
                         if entry.request.kind.durable() && entry.progress.command_id().is_some() {
                             Release::Uncertain
@@ -591,24 +592,35 @@ impl ExchangeRegistry {
             } else {
                 entry.continuations
             };
-            let paced = entry
-                .order
-                .as_ref()
-                .filter(|route| route.paced)
-                .map(|route| route.commands.clone());
+            let mut entry = entry;
+            let paced = entry.order.take().filter(|route| route.paced);
             let reduction = Self::apply(mailbox, id, entry)?;
-            if let Some(commands) = paced
-                && let ExchangeReduction::Continue(request) = &reduction
-                && request.kind == ExchangeKind::ActionContinuation
-            {
-                if continuations.allows(request.kind)
-                    && let ExchangeReduction::Continue(request) = reduction
-                    && let Some(commands) = commands.upgrade()
+            let reduction = match (paced, reduction) {
+                (Some(route), ExchangeReduction::Continue(request))
+                    if request.kind == ExchangeKind::ActionContinuation =>
                 {
-                    Self::register_ordered(mailbox, &commands, request, true);
+                    if !continuations.allows(request.kind) {
+                        return None;
+                    }
+                    if matches!(
+                        request.command,
+                        ExchangeCommand::Step {
+                            not_before: Some(_),
+                            ..
+                        }
+                    ) {
+                        if let Some(commands) = route.commands.upgrade() {
+                            Self::register_ordered(mailbox, &commands, request, true);
+                        }
+                        return None;
+                    }
+                    // A running bulk owns this FIFO position for every move in the batch.
+                    let child = Self::register(mailbox, request, continuations, || true)?;
+                    mailbox.exchanges.entries.get_mut(&child)?.order = Some(route);
+                    return Some(child);
                 }
-                return None;
-            }
+                (_, reduction) => reduction,
+            };
             return Self::reserve_children(mailbox, reduction, continuations);
         }
         None

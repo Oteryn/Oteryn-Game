@@ -241,14 +241,33 @@ impl ExchangeProjection for ProficiencyExchange {
     }
 
     fn current(&self, mailbox: &Mailbox, _: ExchangeId) -> bool {
+        use oteryn_client_runtime::weapon_proficiency::{
+            COMMAND_TYPE_PROFICIENCY_BROWSE, COMMAND_TYPE_PROFICIENCY_CATALOGUE,
+        };
+
         let panel = &mailbox.weapon_proficiency;
+        // Catalogue and progress pages belong to their reserved cursor. A HUD
+        // selection may change while either page is on the wire.
+        let selection_independent = matches!(
+            self.command.kind,
+            COMMAND_TYPE_PROFICIENCY_BROWSE | COMMAND_TYPE_PROFICIENCY_CATALOGUE
+        );
         panel.pending
             && (matches!(self.stage, Stage::Lookup) || panel.command_kind == self.command.kind)
             && self.character == character(mailbox)
             && (matches!(
                 self.stage,
                 Stage::Lookup | Stage::Mutation | Stage::Probe(_)
-            ) || panel.weapon == self.weapon)
+            ) || selection_independent
+                || panel.weapon == self.weapon)
+    }
+
+    fn fatal_decode_failed(&mut self, mailbox: &mut Mailbox) {
+        if let (Stage::Lookup, Some(character), Some(outstanding)) =
+            (&self.stage, &self.character, self.outstanding)
+        {
+            note_inconclusive_lookup(mailbox, character, outstanding, self.stamp.0);
+        }
     }
 
     fn retry_after_refusal(&self, _: &Mailbox, sent: bool) -> bool {
@@ -444,9 +463,17 @@ fn settle_lookup(
     generation: u64,
     reply: &GatedCommandResult,
 ) {
-    if complete(mailbox, character, outstanding, generation, reply) {
-        return;
+    if !complete(mailbox, character, outstanding, generation, reply) {
+        note_inconclusive_lookup(mailbox, character, outstanding, generation);
     }
+}
+
+fn note_inconclusive_lookup(
+    mailbox: &mut Mailbox,
+    character: &Character,
+    outstanding: Outstanding,
+    generation: u64,
+) {
     let mut retained = pending();
     if generation == device_generation(&retained)
         && let Entry::Occupied(mut entry) = retained.keys.entry(character.clone())

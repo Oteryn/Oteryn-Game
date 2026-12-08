@@ -784,14 +784,33 @@ fn current_subarea_minimap_action_sends_query_and_shows_reply() -> TestResult {
     use std::time::{Duration, Instant};
     let (link, commands, outbox) = play_channel();
     let mut app = fixture_with_link(link)?;
+    // Check invalid-result text at the reducer boundary, where the panel can
+    // still render it without keeping a malformed transport alive.
+    let (invalid_link, mut invalid_commands, invalid_outbox) = play_channel();
+    invalid_outbox.subarea_initialize(true);
+    let mut invalid_app = fixture_with_link(invalid_link)?;
+    invalid_app.update();
+    activate(&mut invalid_app, "Current area")?;
+    let invalid_query = invalid_outbox
+        .fixture_feature_command(invalid_commands.try_recv()?)
+        .ok_or("subarea query")?;
+    assert!(invalid_outbox.settle_fixture_feature(
+        |command| command == &invalid_query,
+        &oteryn_session::GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: Accepted,
+            payload: vec![1],
+        },
+    ));
+    wait_for_area_projection(
+        &mut invalid_app,
+        "The server returned an invalid subarea reply.",
+    )?;
+
     let scenarios = [
         (Accepted, vec![1, 23, 0, 0, 0, 109, 0, 0, 0], "Nibelor"),
         (Accepted, vec![0; 9], "You are outside the mapped subareas."),
-        (
-            Accepted,
-            vec![1],
-            "The server returned an invalid subarea reply.",
-        ),
         (
             Rejected,
             vec![],
@@ -821,6 +840,7 @@ fn current_subarea_minimap_action_sends_query_and_shows_reply() -> TestResult {
         replies: scenarios
             .iter()
             .map(|(status, payload, _)| (*status, payload.clone()))
+            .chain([(Accepted, vec![1])])
             .collect(),
     };
     let runtime = oteryn_client_runtime::ClientRuntime::new()?;
@@ -844,7 +864,15 @@ fn current_subarea_minimap_action_sends_query_and_shows_reply() -> TestResult {
             std::thread::yield_now();
         }
     }
-    task.abort();
+    activate(&mut app, "Current area")?;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !task.is_finished() {
+        assert!(
+            Instant::now() < deadline,
+            "a malformed accepted area reply must end the session"
+        );
+        std::thread::yield_now();
+    }
     Ok(())
 }
 
