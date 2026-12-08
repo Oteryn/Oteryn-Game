@@ -137,7 +137,7 @@ ADR-0023, ADM-01, ADM-02 (Game); Platform ADR 0047 accepting the channel, signer
 | Packet | Repo | Content |
 |---|---|---|
 | ADM-G4 node admin socket | Game | listener, peer-credential check, handlers: kick (with real session fence), teleport, message, broadcast, MOTD, save now, drain, world state, restart orchestration |
-| ADM-G5 sanctions | Game | ban (character/account), mute/unmute, revoke, notation via Enforcement Command semantics; session fence; PG tests |
+| ADM-G5 sanctions | Game | Character ban apply and lift, mute/unmute, and notation via Enforcement Command semantics, with session fencing and PG tests. New account-ban applies and lifts use Platform enforcement (§10). |
 | ADM-G6 metrics | Game | Prometheus exporter on loopback for node (tick time, sessions, queues, pool, errors) scraped by the agent; `ops.metrics.series`, `ops.alerts.*`, `ops.logs.tail` |
 | ADM-G7 backups | Game | `db.backup.list/run/verify` around existing backup tooling; restore-test job |
 | ADM-G8 analytics foundation | Game | `oteryn_analytics` DB and roles, `oteryn-analytics-worker` with checkpoints, pseudonymiser, session/death/level/item/currency/market facts, rollups, `analytics.catalog/query` with Activity, Economy, Operations groups; registry purpose entries for consumed families |
@@ -170,17 +170,17 @@ Owner, 2026-12-07: "tak, akceptuje 1 2 3".
    - Login admission reads only those two stores.
 
    This is the **target policy**. Staging does not hold it yet. Open gaps:
-   - `sanction.ban.account` and the account-ban revoke still go to the Game-local writer (`crates/admin/agent/src/store/sanctions.rs:54`, `:155`).
+   - Game still contains the legacy local writer for `sanction.ban.account` and the `ban_account` revoke (`crates/admin/agent/src/store/sanctions.rs:54`, `:155`). The pinned Platform ADM issuer refuses both for new issuance.
    - Migration `3624_admin_enforcement.sql:24` makes those local rows count at admission.
    - Login and resume still read `game_staff_bans` (`crates/gameplay/durability/src/durability/staff/tools/live.rs:140`).
    - The Platform enforcement wire accepts only MUTE and JAIL (`platform_streams/enforcement_wire.rs:18`), so account bans have no stream delivery yet.
 
    Closing it needs three changes:
    - account-ban delivery over the enforcement stream;
-   - routing ADM `sanction.ban.account` to Platform;
+   - routing new account-ban applies and lifts through Platform enforcement at each operator entry point;
    - moving the legacy admission reads onto the two stores.
 
-   ADM-01's Game-side `sanction.ban.account` entry is transitional until then.
+   Use the legacy ADM account-ban apply and lift entries for verified historical receipt recovery under the delivery disposition rules.
 2. **ADM-03 host lifecycle** is accepted for test/staging only. Production stays refused until a separate owner decision.
 3. **Offline path.** There are no `game_admin` security-definer SQL procedures. Offline emergency actions are planned subcommands of the root CLI `oteryn-game-ops`, reusing the online durable owners and receipts. This replaces the offline path in §2.
 4. **GPO-3 session disconnect** (owner, 2026-12-07, "tak"). `character.session.disconnect` is an R3 admin command, and the Enforcement session rule may be amended for it (Platform `OTERYN_V2_GAME_ENFORCEMENT_COMMAND_CONTRACT.md` L165-169 at `c5780e2c`).

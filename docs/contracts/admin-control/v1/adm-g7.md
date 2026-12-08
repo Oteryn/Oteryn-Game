@@ -91,15 +91,25 @@ container deadline. It publishes metadata only.
 
 ### Enablement
 
-The agent defaults to no backup inventory. To configure it for a specific
-environment, publish the snapshot to a trusted local directory where only
-the host producer can write, give the agent read access solely to the
+Omit `db.backup.list` from the agent policy for the pinned Platform receiver.
+Keep its v1 advertisement disabled until the Platform catalogue supports
+that operation and version. Configuring the inventory and policy entry below
+causes the pin to reject the entire `/hello` with `400 ADM_UNKNOWN_OPERATION`.
+The agent exits startup before polling.
+[Platform catalogue phase-2 names](https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/catalog.rs#L220-L240)
+· [Other hello names](https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/catalog.rs#L384-L394)
+· [Hello validation](https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/http.rs#L340-L368)
+· [HTTP error](https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/http.rs#L142-L144)
+
+The agent defaults to no backup inventory. Once the Platform catalogue and
+closed result schema support the operation, publish the snapshot for the
+specific environment to a trusted local directory where only the host
+producer can write, give the agent read access solely to the
 metadata, and configure `[backup_inventory].catalog_path` with its absolute
 path. Also add a `[operations."db.backup.list"]` policy entry with
 `min_risk_class = "R0"`, `allowed_permissions = ["game.db.read"]` and
-`worlds = []`. Coordinate activation with Platform support for this new
-operation and its closed result schema before advertising it. GPO-0 owns
-the per-environment signer trust, result key and delivery-bound
-acknowledgment profile. Apply that trust profile before enabling this route.
+`worlds = []`. GPO-0 owns the per-environment signer trust, result key and
+delivery-bound acknowledgment profile. Apply that trust profile before
+enabling this route.
 
 [Oracle Game backup producer]: https://github.com/Oteryn/Oteryn-Platform/blob/ebc8a14d5e4ddee046f5994f13d4e7068c4bddd7/deploy/oracle/game-backup.py
