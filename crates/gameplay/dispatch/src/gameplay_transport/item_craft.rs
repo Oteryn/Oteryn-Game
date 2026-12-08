@@ -13,6 +13,7 @@ use crate::foundation::{CommandId, CommandRef, ExactActorRef};
 use crate::map::view::{self, MapEntryKey, MapFacts};
 use oteryn_gameplay_items::item_craft::carried_cooking_conversion;
 use oteryn_gameplay_progression::hit_training::{FISHING_TRIES_PER_USE, SkillFamily};
+use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
 use oteryn_protocol_oteryn::world_map::MapDefinition;
 use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseDisposition, UseIntent, UseTarget};
 use oteryn_simulation_determinism::{
@@ -696,12 +697,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             catch_roll = roll;
             fishing_skill = skill;
             attempt.fishing_try = Some(now);
-            let consumable = if mechanical_sewer { nail } else { worm };
-            if !oteryn_gameplay_items::fishing::catches(skill, roll) || consumable.is_none() {
-                return disposition(UseDisposition::NothingToUse);
+            let fish_refusal = |reason| {
+                Some(UseOutcome {
+                    disposition: UseDisposition::NothingToUse,
+                    refusal_detail: Some(reason),
+                    ..UseOutcome::rejected()
+                })
+            };
+            if !oteryn_gameplay_items::fishing::catches(skill, roll) {
+                return fish_refusal(RefusalDetail::FishingNoCatch);
             }
+            let Some(consumable) = (if mechanical_sewer { nail } else { worm }) else {
+                return fish_refusal(RefusalDetail::FishingMissingBait);
+            };
             request.tool = Some(rod);
-            request.source = consumable?;
+            request.source = consumable;
             #[cfg(test)]
             if let Ok(barrier) = FISHING_CHECKOUT_BARRIER.try_with(std::sync::Arc::clone) {
                 barrier.0.notify_one();

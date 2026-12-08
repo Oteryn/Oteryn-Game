@@ -32,6 +32,23 @@ impl DailyRewardClaim {
     }
 }
 
+/// Decodes the extension to a local or remote claim's refused disposition.
+pub fn decode_claim_refusal(payload: &[u8]) -> WireResult<crate::refusal_detail::RefusalDetail> {
+    use crate::refusal_detail::{RefusalDetail, split_command_refusal_detail};
+    match split_command_refusal_detail(payload)? {
+        (
+            [8, 7],
+            Some(
+                detail @ (RefusalDetail::PendingAction
+                | RefusalDetail::NoPlayerControl
+                | RefusalDetail::ContentUnavailable
+                | RefusalDetail::AuthorityChanged),
+            ),
+        ) => Ok(detail),
+        _ => Err(CyclopediaWireError::Malformed),
+    }
+}
+
 /// Exactly the seven registered result codes. Only CLAIMED carries a UUIDv7.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DailyRewardResult {

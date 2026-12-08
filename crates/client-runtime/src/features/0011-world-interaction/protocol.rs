@@ -43,6 +43,7 @@ pub struct Command {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Response {
     Feedback(String),
+    Silent,
     Imbuement(ImbueResponse),
     PotionUtterance(world_object::PotionUtterance),
     RewardGranted([u8; 16]),
@@ -109,6 +110,7 @@ pub async fn send_framed<S: SessionStream>(
     Ok(
         match send_framed_response(session, command, raw_wire).await? {
             Response::Feedback(text) => text,
+            Response::Silent => String::new(),
             Response::Imbuement(_) => "Imbuement shrine opened".into(),
             Response::PotionUtterance(utterance) => utterance.text().into(),
             Response::MultiOfflineTraining => "Choose characters for offline training".into(),
@@ -276,7 +278,15 @@ fn decode_response(
         )
         && let Some(message) = refusal_message(&result.payload, selected_capabilities)
     {
-        return Response::Feedback(message.into());
+        if !message.is_empty() {
+            return Response::Feedback(message.into());
+        }
+        if matches!(
+            result.status,
+            CommandStatus::Accepted | CommandStatus::DuplicateReplay
+        ) {
+            return Response::Silent;
+        }
     }
     if !matches!(
         result.status,
@@ -489,7 +499,12 @@ fn refusal_message(payload: &[u8], selected_capabilities: &[u32]) -> Option<&'st
     if !wire::use_can_carry_refusal_detail(disposition) {
         return None;
     }
-    detail.map(|detail| detail.reference_message())
+    match detail? {
+        wire::RefusalDetail::FishingNoCatch | wire::RefusalDetail::FishingMissingBait => {
+            (disposition == world_object::UseDisposition::NothingToUse).then_some("")
+        }
+        detail => Some(detail.reference_message()),
+    }
 }
 #[cfg(test)]
 mod refusal_tests {
@@ -551,6 +566,39 @@ mod refusal_tests {
                 decode_response(&command, "Use", &result, selected, None),
                 Response::Feedback("Use refused".into())
             );
+        }
+    }
+
+    #[test]
+    fn fishing_refusals_are_silent() {
+        use oteryn_session::refusal_detail::RefusalDetail;
+        let command = Command {
+            target: Target::Item(ItemHandle::MIN),
+            action: Action::Use,
+            selection: None,
+        };
+        for detail in [
+            RefusalDetail::FishingNoCatch,
+            RefusalDetail::FishingMissingBait,
+        ] {
+            let result = GatedCommandResult {
+                command_id: 1,
+                status: CommandStatus::Accepted,
+                server_sequence: 1,
+                payload: vec![
+                    8,
+                    world_object::UseDisposition::NothingToUse as u8,
+                    120,
+                    detail as u8,
+                ],
+            };
+            let response = decode_response(&command, "Fishing", &result, &[66, 744], None);
+            let text = match &response {
+                Response::Feedback(text) => text.as_str(),
+                _ => "",
+            };
+            assert!(text.is_empty(), "{detail:?}: {text}");
+            assert_eq!(response, Response::Silent);
         }
     }
 

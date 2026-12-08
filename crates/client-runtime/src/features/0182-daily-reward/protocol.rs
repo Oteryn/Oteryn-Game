@@ -4,8 +4,9 @@ use daily_reward::{
     COMMAND_TYPE_DAILY_REWARD_QUERY, COMMAND_TYPE_DAILY_REWARD_REMOTE_CLAIM,
     COMMAND_TYPE_DAILY_REWARD_REMOTE_QUERY, DailyRewardWall,
 };
+use oteryn_session::refusal_detail::{RefusalDetail, command_refusal_detail_selected};
 pub use oteryn_session::{CommandStatus, daily_reward};
-use oteryn_session::{Session, SessionError, SessionStream};
+use oteryn_session::{GatedCommandResult, Session, SessionError, SessionStream};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DailyRewardCommand {
@@ -20,6 +21,22 @@ pub enum DailyRewardReply {
     RemoteWall(DailyRewardWall, daily_reward::DailyRewardAccess),
     RemoteResult(daily_reward::DailyRewardResult),
 }
+// The protocol disposition remains 7. Reserve the high bit for decoded client
+// results so the existing reply shape and its exhaustive consumers still work.
+const DECODED_CLAIM_REFUSAL: u8 = 0x80;
+
+impl DailyRewardReply {
+    pub fn claim_refusal(self) -> Option<RefusalDetail> {
+        let (Self::Result(result) | Self::RemoteResult(result)) = self else {
+            return None;
+        };
+        if result.disposition & DECODED_CLAIM_REFUSAL == 0 {
+            return None;
+        }
+        RefusalDetail::from_wire(u64::from(result.disposition & !DECODED_CLAIM_REFUSAL))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DailyRewardResponse {
     pub status: CommandStatus,
@@ -60,13 +77,43 @@ pub async fn send<S: SessionStream>(
                 .map_err(|_| SessionError::SessionUnusable)?;
             Ok(DailyRewardReply::RemoteWall(wall, access))
         } else {
-            decode_reply(*command, &result.payload)
+            decode_command_reply(*command, &result, session.selected_capabilities())
         }
     })
     .transpose()?;
     Ok(DailyRewardResponse {
         status: result.status,
         reply,
+    })
+}
+
+fn decode_command_reply(
+    command: DailyRewardCommand,
+    result: &GatedCommandResult,
+    selected: &[u32],
+) -> Result<DailyRewardReply, SessionError> {
+    decode_reply(command, &result.payload).or_else(|error| {
+        if command == DailyRewardCommand::Query
+            || !matches!(
+                result.status,
+                CommandStatus::Rejected | CommandStatus::DuplicateReplay
+            )
+            || !command_refusal_detail_selected(selected)
+        {
+            return Err(error);
+        }
+        daily_reward::decode_claim_refusal(&result.payload)
+            .map(|detail| {
+                let result = daily_reward::DailyRewardResult {
+                    disposition: DECODED_CLAIM_REFUSAL | detail as u8,
+                    transaction_id: None,
+                };
+                match command {
+                    DailyRewardCommand::RemoteClaim => DailyRewardReply::RemoteResult(result),
+                    _ => DailyRewardReply::Result(result),
+                }
+            })
+            .map_err(|_| error)
     })
 }
 
@@ -126,4 +173,48 @@ fn decode_result(bytes: &[u8]) -> Result<daily_reward::DailyRewardResult, Sessio
     };
     result.encode().map_err(|_| SessionError::SessionUnusable)?;
     Ok(result)
+}
+
+#[cfg(test)]
+mod claim_detail_tests {
+    use super::*;
+
+    #[test]
+    fn daily_claim_detail_requires_a_refused_claim_and_capability() {
+        let selected = [66, 744];
+        for command in [DailyRewardCommand::Claim, DailyRewardCommand::RemoteClaim] {
+            for detail in [
+                RefusalDetail::PendingAction,
+                RefusalDetail::NoPlayerControl,
+                RefusalDetail::ContentUnavailable,
+                RefusalDetail::AuthorityChanged,
+            ] {
+                let mut result = GatedCommandResult {
+                    command_id: 1,
+                    server_sequence: 1,
+                    status: CommandStatus::Rejected,
+                    payload: vec![8, 7, 120, detail as u8],
+                };
+                assert_eq!(
+                    decode_command_reply(command, &result, &selected)
+                        .ok()
+                        .and_then(DailyRewardReply::claim_refusal),
+                    Some(detail)
+                );
+                assert!(decode_command_reply(command, &result, &[66]).is_err());
+                result.status = CommandStatus::DuplicateReplay;
+                assert_eq!(
+                    decode_command_reply(command, &result, &selected)
+                        .ok()
+                        .and_then(DailyRewardReply::claim_refusal),
+                    Some(detail)
+                );
+                result.status = CommandStatus::Accepted;
+                assert!(decode_command_reply(command, &result, &selected).is_err());
+                result.payload[1] = 2;
+                result.status = CommandStatus::Rejected;
+                assert!(decode_command_reply(command, &result, &selected).is_err());
+            }
+        }
+    }
 }

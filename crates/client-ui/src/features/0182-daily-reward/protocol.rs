@@ -35,6 +35,17 @@ pub fn request(panel: &mut DailyRewardPanel, intent: Intent) -> Option<DailyRewa
 }
 pub fn apply_result(panel: &mut DailyRewardPanel, response: &DailyRewardResponse) -> bool {
     panel.pending = false;
+    if let Some(detail) = response.reply.and_then(DailyRewardReply::claim_refusal) {
+        use oteryn_client_runtime::cui3::refusal_detail::RefusalDetail;
+        panel.feedback = Some(match detail {
+            RefusalDetail::PendingAction => tr!("Waiting for the server"),
+            RefusalDetail::NoPlayerControl => tr!("The daily reward cannot be claimed now"),
+            RefusalDetail::ContentUnavailable => tr!("Daily reward content is unavailable"),
+            RefusalDetail::AuthorityChanged => tr!("Daily rewards are unavailable in this session"),
+            _ => tr!("Daily reward claim was refused"),
+        });
+        return false;
+    }
     if !matches!(
         response.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
