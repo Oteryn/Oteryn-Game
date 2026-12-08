@@ -141,37 +141,63 @@ fn pending_bank_ordinal_must_settle_before_a_replacement_stream_opens()
 }
 
 #[test]
-fn unreadable_owner_receipt_disconnects_before_reserving_an_ordinal()
--> Result<(), Box<dyn Error>> {
-    std::thread::Builder::new()
-        .stack_size(64 << 20)
-        .spawn(|| {
-            run(async {
-                let authority = RetainedBankOutcomeFixture {
-                    commands: RefCell::default(),
-                    replacement_steps: RefCell::default(),
-                    unknown: Cell::new(false),
-                    ledger: Default::default(),
-                    closed_gate: false,
-                    guard_deferred: false,
-                };
-                let admitted = positioned()?;
-                let kind = oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT;
-                assert!(admitted.continuity.selected_capabilities.command_selected(kind));
-                let input = use_command(ADMITTED_GENERATION, 1, u64::from(kind), b"oteryn:placement/entry-chest", 0);
-                let (end, frames) = drive_session(&authority, admitted, &[input]).await?;
-                let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
-                    return Err("receipt read failure must close for recovery".into());
-                };
-                assert_eq!(frames, baseline_at(ADMITTED_GENERATION));
-                assert_eq!(lost.continuity.next_command_id, 1);
-                assert!(authority.ledger.resumable(&lost));
-                Ok(())
-            }).map_err(|error| error.to_string())
-        })?
-        .join()
-        .map_err(|_| "receipt probe test thread panicked")?
-        .map_err(Into::into)
+fn fresh_receipt_read_failure_sequences_refusal_and_keeps_stream() -> Result<(), Box<dyn Error>> {
+    use oteryn_protocol_oteryn::world_object::{COMMAND_TYPE_USE_INTENT, decode_use_result};
+
+    run_connection_test(|| async {
+        let authority = RetainedBankOutcomeFixture {
+            commands: RefCell::default(),
+            replacement_steps: RefCell::default(),
+            unknown: Cell::new(false),
+            ledger: Default::default(),
+            closed_gate: false,
+            guard_deferred: false,
+        };
+        let admitted = positioned()?;
+        assert!(
+            admitted
+                .continuity
+                .selected_capabilities
+                .command_selected(COMMAND_TYPE_USE_INTENT)
+        );
+        let input = use_command(
+            ADMITTED_GENERATION,
+            1,
+            u64::from(COMMAND_TYPE_USE_INTENT),
+            b"oteryn:placement/entry-chest",
+            0,
+        );
+        let next = command(
+            ADMITTED_GENERATION,
+            2,
+            u64::from(COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT),
+            StepDirection::East,
+        );
+        let (end, frames) = drive_session(&authority, admitted, &[input, next]).await?;
+        let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
+            return Err("session should finish at client EOF".into());
+        };
+        let baseline = baseline_at(ADMITTED_GENERATION);
+        assert_eq!(frames.len(), baseline.len() + 2);
+        assert_eq!(frames[..baseline.len()], baseline);
+        let reply = decode_wire_envelope(&frames[baseline.len()])?;
+        let reply = oteryn_protocol_oteryn::decode_command_result(reply.payload())?;
+        assert_eq!(
+            (reply.command_id, reply.status),
+            (1, CommandStatus::Rejected)
+        );
+        assert_eq!(
+            decode_use_result(reply.payload).map_err(|error| format!("{error:?}"))?,
+            UseDisposition::Rejected
+        );
+        let next = decode_wire_envelope(&frames[baseline.len() + 1])?;
+        let next = oteryn_protocol_oteryn::decode_command_result(next.payload())?;
+        assert_eq!(next.command_id, 2);
+        assert_eq!(*authority.replacement_steps.borrow(), 1);
+        assert_eq!(lost.continuity.next_command_id, 3);
+        assert!(authority.ledger.resumable(&lost));
+        Ok(())
+    })
 }
 
 /// NPC-ECON-1: a fresh admission is the GameSession's first connection, so no original Bank
