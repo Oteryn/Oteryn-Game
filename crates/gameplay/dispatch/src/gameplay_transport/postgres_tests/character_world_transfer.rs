@@ -81,7 +81,7 @@ async fn exercise(h: &Harness, case: &str, expected: &str) -> TestResult {
         "CREATE OR REPLACE FUNCTION game_character_service_now() RETURNS BIGINT
          LANGUAGE sql STABLE SET search_path=pg_catalog,public AS 'SELECT value FROM preadm_clock.instant';
          CREATE OR REPLACE FUNCTION game_character_service_projection_now() RETURNS BIGINT
-         LANGUAGE sql STABLE SET search_path=pg_catalog,public AS 'SELECT value*1000 FROM preadm_clock.instant';",
+         LANGUAGE sql STABLE SET search_path=pg_catalog,public AS 'SELECT value FROM preadm_clock.instant';",
     )
     .execute(&h.pool)
     .await?;
