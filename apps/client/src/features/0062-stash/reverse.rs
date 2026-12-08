@@ -59,7 +59,7 @@ impl Outbox {
                         .contains(&item)
                 }),
             };
-            if !opened || !current {
+            if !opened || !current || self.logout_pending() {
                 if opened {
                     page.reply.outcome = stash::StashOutcome::Stale;
                 }
@@ -89,6 +89,9 @@ impl Outbox {
                 let mut low = 0;
                 let mut high = None;
                 for _ in 0..32 {
+                    if self.logout_pending() {
+                        return Err(SessionError::LogoutInterrupted { sent: true });
+                    }
                     if !matches!(
                         response.reply.outcome,
                         stash::StashOutcome::Opened | stash::StashOutcome::Committed
@@ -128,12 +131,19 @@ impl Outbox {
                         .stash(&page_command(target, StashAction::Browse)?)
                         .await?;
                 }
-                lock(&self.0).stash.last_server_page = Some(last);
+                let mut mailbox = lock(&self.0);
+                if mailbox.logout_pending() {
+                    return Err(SessionError::LogoutInterrupted { sent: true });
+                }
+                mailbox.stash.last_server_page = Some(last);
             }
             Ok::<(), SessionError>(())
         }
         .await;
         if let Err(error) = browse_result {
+            if matches!(error, SessionError::LogoutInterrupted { .. }) {
+                return Err(error);
+            }
             let Some(receipt) = committed.as_ref() else {
                 return Err(error);
             };

@@ -98,7 +98,7 @@ pub fn authorize(
     }
     let rule = p.operations.get(&r.operation).ok_or(E::AdmForbidden)?;
     if !rule.allowed_permissions.contains(&r.actor.permission)
-        || (!op.is_global_read()
+        || (!(op.is_global_read() || op == Operation::DbMigrationsApply)
             && (rule.worlds.is_empty()
                 || r.target
                     .world_id

@@ -184,8 +184,8 @@ async fn recover_lost_preview(h: &Harness, offline: bool) -> TestResult {
 
     let (results, mut posted) = mpsc::unbounded_channel();
     let key = SigningKey::from_bytes(&[2; 32]);
-    let mut agent = Agent {
-        config: {
+    let mut agent = Agent::new(
+        {
             let mut config = Config::parse(include_str!(
                 "../../../../../docs/contracts/admin-control/v1/agent.example.toml"
             ))
@@ -193,7 +193,7 @@ async fn recover_lost_preview(h: &Harness, offline: bool) -> TestResult {
             config.agent_id = AGENT.into();
             config
         },
-        policy: Policy::parse(
+        Policy::parse(
             &include_str!("../../../../../docs/contracts/admin-control/v1/policy.example.toml")
                 .replace(
                     "REPLACE_WITH_PLATFORM_PUBLIC_KEY",
@@ -201,12 +201,12 @@ async fn recover_lost_preview(h: &Harness, offline: bool) -> TestResult {
                 ),
         )
         .map_err(debug)?,
-        transport: Platform(results),
-        read_pool: None,
+        Platform(results),
+        None,
         store,
-        clock: SystemClock,
-        signing_key: key.clone(),
-    };
+        SystemClock,
+        key.clone(),
+    );
     let body = tokio::select! {
         result = agent.run() => return Err(format!("agent stopped before recovery: {result:?}").into()),
         body = tokio::time::timeout(Duration::from_secs(6), posted.recv()) =>

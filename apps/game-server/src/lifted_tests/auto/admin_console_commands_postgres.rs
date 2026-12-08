@@ -13,8 +13,7 @@ use oteryn_admin_agent::{
     store::PostgresStore,
 };
 use oteryn_admin_contracts::{
-    ErrorCode, Operation, Request, Response, Target, schemas, sign, signed_bytes,
-    verify_signature,
+    ErrorCode, Operation, Request, Response, Target, schemas, sign, signed_bytes, verify_signature,
 };
 use serde_json::{Value, json};
 use std::{
@@ -423,17 +422,17 @@ not_after = "2100-01-01T00:00:00Z"
                 worlds: [world.clone()].into(),
             },
         );
-        let mut agent = Agent {
+        let mut agent = Agent::new(
             config,
             policy,
-            transport: Platform::default(),
-            read_pool: None,
-            store: PostgresStore {
+            Platform::default(),
+            None,
+            PostgresStore {
                 pool: h.pool.clone(),
             },
-            clock: SystemClock,
-            signing_key: SigningKey::from_bytes(&[8; 32]),
-        };
+            SystemClock,
+            SigningKey::from_bytes(&[8; 32]),
+        );
         let suffix: String = sqlx::query_scalar("SELECT uuidv7()::text")
             .fetch_one(&h.pool)
             .await?;

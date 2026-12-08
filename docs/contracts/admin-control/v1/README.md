@@ -24,8 +24,9 @@ UPDATE_ADMIN_GOLDENS=1 cargo test -p oteryn-admin-contracts -p oteryn-admin-agen
 cargo test -p oteryn-admin-contracts -p oteryn-admin-agent
 ```
 
-The 107 schema goldens cover two envelopes, 41 operation pairs, nine
-named-query pairs, three local node socket schemas, and the kick v2 pair. Phase-1 envelope vectors live directly under `vectors/`.
+The catalog schema goldens cover the envelopes, operation and named-query pairs,
+and the local node socket. The negotiated revision 2 result envelope has a separate
+schema under `revisions/2/`. Phase-1 envelope vectors live directly under `vectors/`.
 The 52 signed Phase-2 vectors in `vectors/phase-2/` retain the signed-envelope fixture
 layout and add `result` and `expected_result_valid`. Their `expected_error`
 describes parameter validation with the operation available. The agent returns
@@ -303,6 +304,18 @@ The explicit `ADMIN_PG_EXECUTED` marker is emitted only after real store,
 append-only trigger, transaction rollback and role privilege checks succeed.
 Migration 0956 retains ledger rows indefinitely (at least two years), includes
 legal-hold metadata, and grants the agent no gameplay table privileges.
+
+## Offline character commands
+
+For item compensation, confiscation, character placement, and stats correction,
+use `oteryn-admin-agent CONFIG.toml register-offline REQUEST.json /absolute/path/DELIVERY.json` to verify and
+register the signed preview or execution delivery. Supply its output as the
+request file in the operator state directory for `oteryn-game-ops --config
+OPS.toml character admin --request FILE --receipt RECEIPT.json --channel CHANNEL_ID`. Run the command
+with the provisioned Game effect owner database credential and the current
+Character Authority seal. Stats corrections also require the activated native
+gameplay manifest. A retry uses the same registered delivery and reads its
+retained receipt.
 
 ## Local GameNode socket
 

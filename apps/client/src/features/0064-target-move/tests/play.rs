@@ -233,6 +233,11 @@ impl crate::play::Outbox {
         self.target_move_initialize(true);
         self.target_walk_initialize(true);
     }
+
+    pub(crate) fn bevy_accepted_target_walk_hits_no_way(&self) {
+        walk_reply(self, oteryn_client_runtime::target_move::WalkDisposition::Accepted);
+        no_way(self, 1);
+    }
 }
 
 #[test]

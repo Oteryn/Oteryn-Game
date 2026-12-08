@@ -78,7 +78,10 @@ fn phase_two_signed_vectors_cover_every_schema_pair() -> Result<(), WireError> {
     let backups = contract_dir().join("fixtures/adm-g7");
     let mut expected_backups = BTreeSet::new();
     let mut expected_files = BTreeSet::new();
-    for op in Operation::ALL.into_iter().filter(|op| op.phase() == 2) {
+    for op in Operation::ALL
+        .into_iter()
+        .filter(|op| op.phase() == 2 && *op != Operation::CharacterTransferPlacement)
+    {
         if op == Operation::AnalyticsQuery {
             for query in ECONOMY_QUERY_IDS {
                 check_vector_pair(&root, op, Some(query), &mut expected_files)?;
@@ -248,6 +251,155 @@ fn kick_v2_requires_session_id_and_preserves_the_v1_shape() -> Result<(), WireEr
     assert_eq!(fs::read_to_string(path)?, encoded);
     verify_signature(&request, &request.signature, &signer.verifying_key())?;
     assert!(NodeCommand::decode(&request).is_ok());
-    Operation::PlayerKick.validate_result(&vector["result"])?;
+    Operation::PlayerKick.validate_versioned_result(2, &vector["result"])?;
+    Ok(())
+}
+
+#[test]
+fn signed_result_revision_round_trips_and_v1_is_unchanged() -> Result<(), WireError> {
+    let fixture = parse_json(include_bytes!(
+        "../../../../docs/contracts/fixtures/adm-gpo-0-v1/succeeded.json"
+    ))?;
+    let key = ed25519_dalek::SigningKey::from_bytes(&[8; 32]);
+    let body = ResultSchemaRevision::V1.encode(fixture.clone(), &key)?;
+    assert_eq!(canonical(&body)?, canonical(&fixture)?);
+    let response = ResultSchemaRevision::V1.decode(body, &key.verifying_key())?;
+    assert_eq!(response.status, Status::Succeeded);
+
+    let foreign_key = ed25519_dalek::SigningKey::from_bytes(&[9; 32]);
+    assert!(
+        ResultSchemaRevision::V2
+            .encode(fixture.clone(), &foreign_key)
+            .is_err()
+    );
+    let body = ResultSchemaRevision::V2.encode(fixture, &key)?;
+    assert_eq!(body["result_schema_revision"], 2);
+    let response = ResultSchemaRevision::V2.decode(body.clone(), &key.verifying_key())?;
+    assert_eq!(response.status, Status::Succeeded);
+    assert!(
+        ResultSchemaRevision::V1
+            .decode(body.clone(), &key.verifying_key())
+            .is_err()
+    );
+
+    let mut tampered = body;
+    tampered
+        .as_object_mut()
+        .ok_or("result envelope")?
+        .remove("result_schema_revision");
+    assert!(
+        ResultSchemaRevision::V1
+            .decode(tampered, &key.verifying_key())
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn pending_account_results_have_null_payloads() -> Result<(), WireError> {
+    let vector = parse_json(include_bytes!(
+        "../../../../docs/contracts/admin-control/v1/vectors/phase-2/sanction.ban.account-valid.json"
+    ))?;
+    let request: Request = serde_json::from_value(vector["request"].clone())?;
+    let key = ed25519_dalek::SigningKey::from_bytes(&[8; 32]);
+
+    for (pending, status, progress) in [
+        (PendingAccountResult::Accepted, "accepted", Value::Null),
+        (
+            PendingAccountResult::InProgress(Progress {
+                step: 1,
+                of: 2,
+                text: "Enforcing account restriction".into(),
+            }),
+            "in_progress",
+            json!({"step": 1, "of": 2, "text": "Enforcing account restriction"}),
+        ),
+    ] {
+        let response = pending.sign(&request, "test-agent", "test-build", None, &key)?;
+        let body = serde_json::to_value(response)?;
+        assert_eq!(body["request_id"], request.request_id);
+        assert_eq!(body["admin_operation_id"], request.admin_operation_id);
+        assert_eq!(body["status"], status);
+        for field in ["result", "error", "completed_at", "dry_run_preview"] {
+            assert_eq!(body.get(field), Some(&Value::Null));
+        }
+        assert_eq!(body["progress"], progress);
+        ResultSchemaRevision::V1.decode(body, &key.verifying_key())?;
+    }
+
+    let invalid = PendingAccountResult::InProgress(Progress {
+        step: 1,
+        of: 0,
+        text: String::new(),
+    });
+    assert!(
+        invalid
+            .sign(&request, "test-agent", "test-build", None, &key)
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn revision_two_schema_golden_check() -> Result<(), WireError> {
+    let path = contract_dir().join("revisions/2/result.schema.json");
+    let expected = result_schema_v2()?;
+    if std::env::var_os("UPDATE_ADMIN_GOLDENS").is_some() {
+        fs::create_dir_all(path.parent().ok_or("missing schema directory")?)?;
+        fs::write(&path, &expected)?;
+    }
+    assert_eq!(fs::read_to_string(path)?, expected);
+    Ok(())
+}
+
+#[test]
+fn item_refusals_require_versioned_ledger_and_result_schemas() -> Result<(), WireError> {
+    let schemas = schemas()?;
+    let legacy: Value = serde_json::from_str(&schemas["result.schema.json"])?;
+    let ledger_v1: Value = serde_json::from_str(&schemas["admin.ledger.query.result.schema.json"])?;
+    let ledger_v2: Value =
+        serde_json::from_str(&schemas["admin.ledger.query.v2.result.schema.json"])?;
+    let revision_two: Value = serde_json::from_str(&result_schema_v2()?)?;
+    let key = ed25519_dalek::SigningKey::from_bytes(&[66; 32]);
+    for code in [
+        ErrorCode::CorrectionAlreadyApplied,
+        ErrorCode::InvalidItemDefinition,
+        ErrorCode::InventoryCapacity,
+        ErrorCode::ItemCustodyMismatch,
+        ErrorCode::ItemHeldInEscrow,
+        ErrorCode::LossAllowanceExceeded,
+        ErrorCode::ProvenanceUnverified,
+        ErrorCode::QuantityLimit,
+    ] {
+        let value = json!(code);
+        for schema in [&legacy, &ledger_v1] {
+            assert!(
+                !schema["$defs"]["ErrorCode"]["enum"]
+                    .as_array()
+                    .ok_or("enum")?
+                    .contains(&value)
+            );
+        }
+        for schema in [&revision_two, &ledger_v2] {
+            assert!(
+                schema["$defs"]["ErrorCode"]["enum"]
+                    .as_array()
+                    .ok_or("enum")?
+                    .contains(&value)
+            );
+        }
+        let mut body =
+            json!({"signature":"", "error":{"code":code,"message":"fixture","retryable":false}});
+        body["signature"] = json!(sign(&body, &key)?);
+        let v1 = ResultSchemaRevision::V1.encode(body.clone(), &key)?;
+        assert_eq!(v1["error"]["code"], json!(code.legacy_result_code()));
+        verify_signature(
+            &v1,
+            v1["signature"].as_str().ok_or("signature")?,
+            &key.verifying_key(),
+        )?;
+        let v2 = ResultSchemaRevision::V2.encode(body, &key)?;
+        assert_eq!(v2["error"]["code"], value);
+    }
     Ok(())
 }

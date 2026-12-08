@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ApplyMigrationsResult",
+  "type": "object",
+  "properties": {
+    "applied_count": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "migration_plan_digest": {
+      "$ref": "#/$defs/HostHash"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "migration_plan_digest",
+    "applied_count"
+  ],
+  "$defs": {
+    "HostHash": {
+      "type": "string",
+      "maxLength": 64,
+      "minLength": 1,
+      "pattern": "^[0-9a-f]{64}(?![\\s\\S])"
+    }
+  }
+}

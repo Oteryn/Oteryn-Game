@@ -4852,6 +4852,7 @@ dependencies = [
  "oteryn-admin-contracts",
  "oteryn-error-codes",
  "oteryn-gameplay-durability",
+ "oteryn-gameplay-node-files",
  "oteryn-task-supervisor",
  "reqwest",
  "serde",
@@ -5049,6 +5050,7 @@ dependencies = [
  "oteryn-dev-client",
  "oteryn-error-codes",
  "oteryn-foundation",
+ "oteryn-game-server",
  "oteryn-gameplay-admission-evidence",
  "oteryn-gameplay-character-recovery-fence",
  "oteryn-gameplay-characters",
@@ -5266,6 +5268,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
+ "oteryn-admin-contracts",
  "oteryn-error-codes",
  "oteryn-gameplay-admission-evidence",
  "oteryn-gameplay-character-recovery-fence",

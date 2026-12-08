@@ -2,12 +2,9 @@
 
 ## Commit-time authority
 
-The ADM4 deployment holds the authority revision at zero. The snapshot
-installation API and its operator grant are deferred together with GPO-0
-activation.
-
-The following describes the deferred test, pre-production and staging
-design. New mutation owners use the strict API with an authenticated ADM command
+Accepted for test, pre-production and staging. Migration 3636 installs the
+revision-zero foundation. Migration 3691 enables installing a Game authority
+snapshot through the control role. A deployment starts at revision zero. New mutation owners use the strict API with an authenticated ADM command
 and the exact targets they resolved under their domain locks. Each target
 contains the signed selectors, with additional resolved scope fields where
 applicable. World and Channel are separate fields. Legacy ADM-01 executors
@@ -152,12 +149,54 @@ envelope used by existing ADM v1 operations.
 
 ready: admit_effect_job, begin_effect_stage, commit_effect_stage, read_effect_stage at crates/gameplay/durability/src/admin_effects.rs:204
 
+## Operation versions and result schema revisions
+
+Keep the existing hello and result frames by default. The legacy hello lists
+the implemented operation/version pairs, including `player.kick` version 2.
+The agent accepts only those advertised pairs in legacy mode.
+
+Set `negotiate_wire_versions = true` on an agent whose Platform peer supports
+the extended hello. The hello adds `"result_schema_revisions": [1, 2]` to the
+existing frame. Platform replies on the authenticated connection with an object
+containing its supported pairs and revisions.
+
+```json
+{
+  "operations": [{"operation": "admin.policy.get", "version": 1}],
+  "result_schema_revisions": [1, 2]
+}
+```
+
+The agent accepts only pairs present in both lists. The signed request's
+`operation_version` selects the payload schema for that operation. An
+unnegotiated pair is refused before nonce claim, journal admission or executor
+dispatch. A null hello reply selects the legacy pairs and revision 1. A
+malformed explicit reply or one without a shared result revision ends the
+session.
+
+The highest shared result schema revision applies to fresh deliveries.
+Revision 1 keeps its bare envelope and signature. Revision 2 adds the required
+numeric `result_schema_revision` member with value `2` to the existing
+envelope and covers it in the signature. Operation payload schemas stay
+selected by operation and version. See the [revision 2 schema].
+Acknowledgment stays `{"status":"recorded"}`. Retained signed deliveries retry
+byte for byte when their revision is shared in the current session.
+
+Account executors can build signed pending frames with
+`Agent::pending_account_result` and `PendingAccountResult`.
+Both `accepted` and `in_progress` carry null `result`, `error`,
+`dry_run_preview` and `completed_at`. Accepted has null `progress`.
+In-progress requires progress with `of > 0` and `step <= of`. The executor
+owns the pending stage and terminal receipt lifecycle.
+
+ready: result-schema-revision
+
 ## Platform hand-off
 
 The [mutation fixtures] pin the World State preview and approval evidence,
 ledger outcomes, and deferred plan. Fixture set SHA-256 is
 `623ac2a40e5cab1cd7af456bf7bcadbc3148d66e03a6566ad141eaa56fdb81ea` (`LC_ALL=C sha256sum *.json | sha256sum`).
-Migration 3636 is the foundation migration for this branch. Use the migration
-from the final candidate when qualifying a fresh database.
+Use the full migration chain when qualifying a fresh database.
 
 [mutation fixtures]: ../../fixtures/adm-gpo-0-mutations/
+[revision 2 schema]: revisions/2/result.schema.json

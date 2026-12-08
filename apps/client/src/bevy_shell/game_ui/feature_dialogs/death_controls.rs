@@ -75,7 +75,7 @@ fn activate(
         return;
     }
     if control.leave {
-        play.view.logout();
+        play.view.logout(&play.link);
     } else {
         play.view.acknowledge_death(&play.link);
     }
