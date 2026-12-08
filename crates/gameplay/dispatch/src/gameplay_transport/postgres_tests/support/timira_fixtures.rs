@@ -1,16 +1,16 @@
 use super::classic_quests_fixtures::{install_published, talk, travel};
 use super::fixture::{Harness, debug};
-use super::pressure_plate_sewer_fixtures::{VisibleMapUse, use_visible_map_target};
-use super::qengine_outfit_stories_fixtures::seed_quest_prerequisites;
-use super::quest_world_callbacks_fixtures::{
-    input_item, local, native_journal_description_and_resume,
+use super::pressure_plate_sewer_fixtures::{
+    VisibleMapUse, pick_up_visible_map_item, use_visible_map_target,
 };
+use super::qengine_outfit_stories_fixtures::seed_quest_prerequisites;
+use super::quest_world_callbacks_fixtures::{local, native_journal_description_and_resume};
 use super::questpc8_authored_programmes_fixtures::{object_target, step, use_target};
 use super::shards_research_fixtures::{enable_native_views, interact_from, quantity};
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 use crate::gameplay_transport::world_respawns::timira_water;
 use crate::map::overlay::TilePos;
-use oteryn_gameplay_quests::quest::world_callbacks::{Offering, Position};
+use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, decode_use_result};
 use oteryn_protocol_oteryn::world_spatial::{
     COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDirection, StepDisposition, decode_step_result,
@@ -19,11 +19,14 @@ use oteryn_protocol_oteryn::world_spatial::{
 use std::time::Duration;
 
 pub(super) const VARIANT: &str = "timira";
+pub(super) const ENDING_VARIANT: &str = "timira-ending";
+pub(super) const SHORE_VARIANT: &str = "timira-shore";
 
 const QUEST: &str = "oteryn:quest.within_the_tides_quest";
 const STORY: &str = "oteryn:quest-progress/authored/within-the-tides/story";
 const TIMIRA: &str = "oteryn:creature.timira_the_many_headed";
 const EMPTY_BUCKET: u32 = 39242;
+const DIRTY_BUCKET: u32 = 39243;
 const SPARKLING_BUCKET: u32 = 39244;
 
 const fn pos(x: u16, y: u16, floor: i8) -> Position {
@@ -42,19 +45,24 @@ const LEVER_ROOM: Position = pos(33806, 32700, -8);
 const LEVER_APPROACH: Position = pos(33809, 32702, -8);
 const LEVER: Position = pos(33810, 32702, -8);
 const WATER_ROOM: Position = pos(33787, 32680, -10);
+const BUCKET: Position = pos(33796, 32685, -10);
+const BUCKET_APPROACH: Position = pos(33795, 32685, -10);
 const SPARKLES: Position = pos(33796, 32682, -10);
 const SPARKLE_APPROACH: Position = pos(33795, 32682, -10);
+const SHORE: Position = pos(33792, 32679, -10);
+pub(super) const SHORE_APPROACH: Position = pos(33791, 32679, -10);
 const SHARDS: Position = pos(33798, 32689, -10);
 const SHARDS_APPROACH: Position = pos(33797, 32689, -10);
 const FIRST_PASSAGE: Position = pos(33787, 32698, -10);
 const DARK_ROOM: Position = pos(33790, 32706, -9);
 const DARK_CRYSTAL: Position = pos(33797, 32712, -9);
-const CRYSTAL_APPROACH: Position = pos(33796, 32712, -9);
+pub(super) const CRYSTAL_APPROACH: Position = pos(33796, 32712, -9);
 const SECOND_PASSAGE: Position = pos(33804, 32705, -9);
 const BOSS_ROOM: Position = pos(33810, 32705, -9);
 const BOSS: Position = pos(33815, 32703, -9);
 const EXIT_APPROACH: Position = pos(33816, 32709, -9);
 const EXIT_LANDING: Position = pos(33804, 32702, -7);
+const EJECTION: Position = pos(33810, 32699, -8);
 const NILAVARNA_APPROACH: Position = pos(33729, 32825, -6);
 
 pub(super) fn world(
@@ -135,6 +143,28 @@ async fn do_step(
     Ok(())
 }
 
+async fn take_native_bucket(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+) -> TestResult {
+    use oteryn_protocol_oteryn::item_view::ItemMoveOutcome;
+
+    travel(owner, admitted, BUCKET_APPROACH).await?;
+    let command = admitted.continuity.next_command_id;
+    assert_eq!(
+        pick_up_visible_map_item(
+            owner,
+            admitted,
+            command,
+            tile(BUCKET),
+            u16::try_from(EMPTY_BUCKET)?,
+        )
+        .await?,
+        ItemMoveOutcome::Moved,
+    );
+    Ok(())
+}
+
 async fn fill_bucket(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -192,24 +222,7 @@ pub(super) async fn exercise(
     admitted: &mut AdmittedSession,
     h: &Harness,
 ) -> TestResult {
-    super::fresh_session_fixtures::publish_open_world_policy(h).await?;
-    enable_native_views(owner, admitted)?;
-    super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, admitted).await?;
-    let definition = owner
-        .quest_catalogue
-        .as_ref()
-        .and_then(|cat| cat.definition_hash(QUEST))
-        .ok_or("Within the Tides progress pin")?;
-    seed_quest_prerequisites(h, owner, admitted, &[(STORY.into(), 9)], 128).await?;
-    super::qc_pinned_world::seed_unfinished_state(
-        h,
-        QUEST,
-        &oteryn_world_bundle::npc::hex(&definition),
-    )
-    .await?;
-    owner
-        .refresh_quest_session(admitted.game_session_id, false)
-        .await;
+    prepare_trial(owner, admitted, h, &[]).await?;
     let track =
         |suffix: &str| {
             sqlx::query_scalar::<_, i64>(
@@ -227,21 +240,7 @@ pub(super) async fn exercise(
     travel(owner, admitted, FIRST_PASSAGE).await?;
     do_step(owner, admitted, StepDirection::South, FIRST_PASSAGE).await?;
 
-    let fence =
-        super::death_ml_loss_composed_fixtures::current_fence(owner, admitted.game_session_id)
-            .await?;
-    input_item(
-        owner,
-        fence.item_fence(),
-        &Offering {
-            position: WATER_ROOM,
-            item: "oteryn:item.tibia.i39242".into(),
-            count: 1,
-        },
-        836,
-        true,
-    )
-    .await?;
+    take_native_bucket(owner, admitted).await?;
     for poured in 1..=5 {
         travel(owner, admitted, SPARKLE_APPROACH).await?;
         assert_eq!(
@@ -294,21 +293,13 @@ pub(super) async fn exercise(
     }
     travel(owner, admitted, SECOND_PASSAGE).await?;
     do_step(owner, admitted, StepDirection::North, BOSS_ROOM).await?;
-    let boss = {
-        let runtime = owner.runtime.lock().await;
-        runtime
-            .positioned_melee_census()
-            .map_err(debug)?
-            .into_iter()
-            .find(|(actor, at, _)| {
-                at.position() == local(BOSS)
-                    && runtime.matches_live_creature_identity(*actor, TIMIRA.as_bytes())
-            })
-            .map(|(actor, _, _)| actor)
-            .ok_or("Timira's admitted boss")?
-    };
-    super::questpc7_native_deaths_fixtures::lethal_creature(owner, admitted, boss, 9250, TIMIRA)
-        .await?;
+    let boss = admitted_timira(owner).await?;
+    super::questpc7_native_deaths_fixtures::lethal_creature_with_quest_reactions(
+        owner, admitted, boss, 9250, TIMIRA,
+    ).await?;
+    owner.drain_quest_encounter_deadlines().await;
+    assert!(see_peaceful_timira(owner, admitted).await?);
+
     assert_eq!(track("timira-defeated").await?, 1);
     assert_eq!(track("story").await?, 10);
     travel(owner, admitted, EXIT_APPROACH).await?;
@@ -333,5 +324,152 @@ pub(super) async fn exercise(
     )
     .await?;
     assert!(journal.contains("Colourful Water Lily"), "{journal}");
+    Ok(())
+}
+
+async fn admitted_timira(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+) -> TestResult<crate::foundation::ExactActorRef> {
+    let runtime = owner.runtime.lock().await;
+    runtime
+        .positioned_melee_census()
+        .map_err(debug)?
+        .into_iter()
+        .find(|(actor, at, _)| {
+            at.position() == local(BOSS)
+                && runtime.matches_live_creature_identity(*actor, TIMIRA.as_bytes())
+        })
+        .map(|(actor, _, _)| actor)
+        .ok_or_else(|| "Timira's admitted boss".into())
+}
+
+async fn see_peaceful_timira(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+) -> TestResult<bool> {
+    let player = admitted.runtime_actor.ok_or("Timira participant")?;
+    let npc = {
+        let runtime = owner.runtime.lock().await;
+        let mut matches = runtime.visible_entities().npcs.into_iter().filter_map(|npc| {
+            (runtime.npc_key(npc.actor) == Some("oteryn:npc.timira"))
+                .then_some(npc.actor.placement_identity())
+        });
+        let id = matches.next();
+        assert!(matches.next().is_none(), "duplicate peaceful Timira");
+        id
+    };
+    let Some(npc) = npc else {
+        return Ok(false);
+    };
+    let view = owner
+        .observe_channel_entities(player)
+        .await
+        .ok_or("native Timira presence")?;
+    Ok(view.entities.iter().any(|entry| entry.identity == npc))
+}
+
+fn timira_track(suffix: &str) -> String {
+    format!("oteryn:quest-progress/authored/within-the-tides/{suffix}")
+}
+
+async fn prepare_trial(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    prerequisites: &[(&str, i64)],
+) -> TestResult {
+    super::fresh_session_fixtures::publish_open_world_policy(h).await?;
+    enable_native_views(owner, admitted)?;
+    super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, admitted).await?;
+    let definition = owner
+        .quest_catalogue
+        .as_ref()
+        .and_then(|cat| cat.definition_hash(QUEST))
+        .ok_or("Within the Tides progress pin")?;
+    let tracks = std::iter::once((STORY.into(), 9))
+        .chain(prerequisites.iter().map(|&(track, value)| (timira_track(track), value)))
+        .collect::<Vec<_>>();
+    seed_quest_prerequisites(h, owner, admitted, &tracks, 128).await?;
+    super::qc_pinned_world::seed_unfinished_state(
+        h,
+        QUEST,
+        &oteryn_world_bundle::npc::hex(&definition),
+    )
+    .await?;
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
+    Ok(())
+}
+
+pub(super) async fn exercise_ending(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    prepare_trial(owner, admitted, h, &[("timira-room", 2), ("timira-corruption", 4)]).await?;
+    assert_eq!(use_source(owner, admitted, DARK_CRYSTAL).await?, UseDisposition::Committed);
+    travel(owner, admitted, SECOND_PASSAGE).await?;
+    do_step(owner, admitted, StepDirection::North, BOSS_ROOM).await?;
+    assert!(!see_peaceful_timira(owner, admitted).await?);
+    let boss = admitted_timira(owner).await?;
+    super::questpc7_native_deaths_fixtures::lethal_creature_with_quest_reactions(
+        owner, admitted, boss, 9251, TIMIRA,
+    ).await?;
+    owner.drain_quest_encounter_deadlines().await;
+    assert!(see_peaceful_timira(owner, admitted).await?);
+    owner.clock_origin = owner.clock_origin.checked_sub(Duration::from_secs(60))
+        .ok_or("Timira's victory deadline clock")?;
+    owner.drain_quest_encounter_deadlines().await;
+    assert!(!see_peaceful_timira(owner, admitted).await?);
+    let actor = admitted.runtime_actor.ok_or("Timira participant")?;
+    assert_eq!(
+        owner.runtime.lock().await.read_actor_position(actor).map_err(debug)?.position(),
+        local(EJECTION),
+    );
+    let stage: i64 = sqlx::query_scalar(
+        "SELECT value FROM game_character_quest_tracks WHERE track_key=$1",
+    ).bind(STORY).fetch_one(&h.pool).await?;
+    assert_eq!(stage, 10);
+    Ok(())
+}
+
+pub(super) async fn exercise_ordinary_water(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    prepare_trial(owner, admitted, h, &[("timira-room", 1)]).await?;
+    take_native_bucket(owner, admitted).await?;
+
+    let world = owner.bundle_map().ok_or("Timira World")?;
+    let runtime = owner.runtime.lock().await;
+    assert_eq!(timira_water::sync(&runtime, world, Some(18_000)), Some(6_000));
+    drop(runtime);
+    assert_eq!(
+        interact_from(owner, admitted, EMPTY_BUCKET, SHORE_APPROACH, SHORE, 1).await?,
+        UseDisposition::Committed,
+    );
+    assert_eq!(quantity(h, owner, DIRTY_BUCKET).await?, 1);
+    assert_eq!(quantity(h, owner, EMPTY_BUCKET).await?, 0);
+    assert_eq!(quantity(h, owner, SPARKLING_BUCKET).await?, 0);
+    assert_eq!(
+        interact_from(owner, admitted, DIRTY_BUCKET, SHARDS_APPROACH, SHARDS, 1).await?,
+        UseDisposition::NothingToUse,
+    );
+    assert_eq!(quantity(h, owner, DIRTY_BUCKET).await?, 1);
+    assert_eq!(
+        interact_from(owner, admitted, DIRTY_BUCKET, SHORE_APPROACH, SHORE, 1).await?,
+        UseDisposition::Committed,
+    );
+    assert_eq!(quantity(h, owner, DIRTY_BUCKET).await?, 0);
+    assert_eq!(quantity(h, owner, EMPTY_BUCKET).await?, 1);
+    let pours: i64 = sqlx::query_scalar(
+        "SELECT coalesce((SELECT value FROM game_character_quest_tracks WHERE track_key=$1),0)",
+    )
+    .bind(timira_track("timira-water"))
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(pours, 0);
     Ok(())
 }

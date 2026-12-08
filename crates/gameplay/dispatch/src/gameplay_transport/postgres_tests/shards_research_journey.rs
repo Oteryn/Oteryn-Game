@@ -242,3 +242,45 @@ fn candra_accepts_the_native_seashell_pearl_and_thawed_blessed_water() -> TestRe
         },
     )
 }
+
+#[test]
+fn timira_returns_as_a_peaceful_npc_and_releases_her_arena_after_one_minute() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "within-the-tides-timira-ending",
+        256 << 20,
+        || {
+            let name = format!(
+                "{}#{}", shards_research_fixtures::WITHIN_TIDES, super::timira_fixtures::ENDING_VARIANT,
+            );
+            quest_world_callbacks_fixtures::scenario(
+                &name, super::timira_fixtures::CRYSTAL_APPROACH, false,
+            )
+        },
+    )
+}
+
+#[test]
+fn ordinary_timira_water_dirties_the_bucket_and_cannot_charge_the_shattered_crystal() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "within-the-tides-timira-shore",
+        256 << 20,
+        || {
+            let name = format!(
+                "{}#{}",
+                shards_research_fixtures::WITHIN_TIDES,
+                super::timira_fixtures::SHORE_VARIANT,
+            );
+            quest_world_callbacks_fixtures::scenario(
+                &name,
+                super::timira_fixtures::SHORE_APPROACH,
+                false,
+            )
+        },
+    )
+}

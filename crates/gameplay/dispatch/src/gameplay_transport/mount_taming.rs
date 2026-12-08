@@ -366,6 +366,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .then_some((item, required, key))
             });
         let Some((selected, required, key)) = selected else {
+            if tools
+                .iter()
+                .all(|(tool, _)| super::world_respawns::timira_water::is_dump_tool(tool))
+            {
+                return Ok(None);
+            }
             return Ok(target.map(|_| outcome(UseDisposition::NothingToUse)));
         };
         let derived_target;

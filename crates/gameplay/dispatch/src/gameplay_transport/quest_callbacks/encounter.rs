@@ -28,6 +28,7 @@ pub(super) struct PreparedPhase {
     moonsnow: Option<moonsnow::Attempt>,
     mimar: Option<mimar::Attempt>,
     maior: Option<super::maior::Attempt>,
+    timira: Option<super::timira::Ending>,
 }
 
 type EncounterPlayer = (ExactActorRef, GameSessionId, MovementPositionSnapshot);
@@ -1189,6 +1190,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
+        let timira_room = callback.key == super::timira::FIGHT;
+        let mut timira_ending = if timira_room {
+            let Ok(ending) = states.timira_ending.lock() else {
+                return UseDisposition::Rejected;
+            };
+            if ending
+                .as_ref()
+                .is_some_and(|visit| visit.holds_room(runtime))
+            {
+                return UseDisposition::Occupied;
+            }
+            Some(ending)
+        } else {
+            None
+        };
         let capture_required = prepared.is_some();
         let bind = |runtime: &mut ChannelRuntimeV1, actors: &[ExactActorRef]| {
             let actors = native_koshei.as_ref().map_or(actors, std::slice::from_ref);
@@ -1209,6 +1225,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .then(|| {
                     super::maior::Attempt::arm(runtime, actors, &party, self.owner_now().get())
                 })
+                .transpose()?;
+            let timira = timira_room
+                .then(|| super::timira::Ending::arm(runtime, actors, &party))
                 .transpose()?;
             credits
                 .map(|credits| {
@@ -1231,6 +1250,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     moonsnow,
                     mimar,
                     maior,
+                    timira,
                 })
         };
         let paid = staged_source_boss.is_some();
@@ -1298,6 +1318,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 moonsnow,
                 mimar,
                 maior,
+                timira,
             },
         )) = result
         else {
@@ -1315,6 +1336,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             **attempt = maior;
         }
         drop(maior_attempt);
+        if let Some(ending) = &mut timira_ending {
+            **ending = timira;
+        }
+        drop(timira_ending);
         if let Some(visits) = &mut visits {
             let visit = EncounterVisit {
                 abandonment_scope: retire_abandoned_visit.then(|| runtime.encounter_owner_scope()),
@@ -1367,6 +1392,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let now = self.owner_now().get();
         super::maior::tick(states, runtime, now);
         let scope = runtime.encounter_owner_scope();
+        if let Some((boss, until)) = super::timira::tick(states, runtime, now) {
+            visits.returns.expedite(until, |pending| {
+                pending.timer.scope == scope && pending.visit.creatures.contains(&boss)
+            });
+        }
         for entry in visits.returns.iter_mut() {
             if entry.visit.abandonment_scope == Some(scope)
                 && let Some(attempt) = &mut entry.visit.mimar

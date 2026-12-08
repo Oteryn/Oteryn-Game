@@ -216,6 +216,12 @@
           "maximum": 1
         },
         {
+          "key": "oteryn:quest-progress/authored/within-the-tides/timira-dirty-at",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 9223372036854775807
+        },
+        {
           "key": "oteryn:quest-progress/authored/within-the-tides/timira-fill-at",
           "initial": 0,
           "minimum": 0,
@@ -3814,6 +3820,245 @@
                 }
               },
               "success_message": "Fill the buckets when the shallow water sparkles."
+            }
+          }
+        },
+        {
+          "key": "timira-shore-sparkles",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-within-the-tides/timira-shore-sparkles",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "trigger": "use",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33792,
+                  "y": 32679,
+                  "floor": -10
+                },
+                "native": {
+                  "position": {
+                    "x": 33792,
+                    "y": 32679,
+                    "floor": -10
+                  },
+                  "ordinal": 1,
+                  "appearance": 38126
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/story",
+                  "minimum": 9,
+                  "maximum": 9,
+                  "set": 9,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-room",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-water",
+                  "minimum": 0,
+                  "maximum": 4,
+                  "set": 0,
+                  "preserve": true
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Coastal_Concerns",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/timira_the_many-headed.lua:1-25",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_boss_timira_fight.lua:37-222,255-366",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_teleports_timira.lua:1-37",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i39242",
+                "count": 1,
+                "selected_instance": true,
+                "replacement": "oteryn:item.tibia.i39244"
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-fill-at",
+                  "from": {
+                    "kind": "any"
+                  },
+                  "effect": {
+                    "kind": "set_now"
+                  }
+                }
+              ],
+              "success_message": "You collect a bucket of sparkles."
+            }
+          }
+        },
+        {
+          "key": "timira-shore-dirty",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-within-the-tides/timira-shore-dirty",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "trigger": "use",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33792,
+                  "y": 32679,
+                  "floor": -10
+                },
+                "native": {
+                  "position": {
+                    "x": 33792,
+                    "y": 32679,
+                    "floor": -10
+                  },
+                  "ordinal": 1,
+                  "appearance": 38126
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/story",
+                  "minimum": 9,
+                  "maximum": 9,
+                  "set": 9,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-room",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-water",
+                  "minimum": 0,
+                  "maximum": 4,
+                  "set": 0,
+                  "preserve": true
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Coastal_Concerns",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/timira_the_many-headed.lua:1-25",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_boss_timira_fight.lua:37-222,255-366",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_teleports_timira.lua:1-37",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i39242",
+                "count": 1,
+                "selected_instance": true,
+                "replacement": "oteryn:item.tibia.i39243"
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-dirty-at",
+                  "from": {
+                    "kind": "any"
+                  },
+                  "effect": {
+                    "kind": "set_now"
+                  }
+                }
+              ],
+              "success_message": "You fill the bucket with dirty water."
+            }
+          }
+        },
+        {
+          "key": "timira-shore-empty",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-within-the-tides/timira-shore-empty",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "trigger": "use",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33792,
+                  "y": 32679,
+                  "floor": -10
+                },
+                "native": {
+                  "position": {
+                    "x": 33792,
+                    "y": 32679,
+                    "floor": -10
+                  },
+                  "ordinal": 1,
+                  "appearance": 38126
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/story",
+                  "minimum": 9,
+                  "maximum": 9,
+                  "set": 9,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-room",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Coastal_Concerns",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/timira_the_many-headed.lua:1-25",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_boss_timira_fight.lua:37-222,255-366",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_teleports_timira.lua:1-37",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i39243",
+                "count": 1,
+                "selected_instance": true,
+                "replacement": "oteryn:item.tibia.i39242"
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-dirty-at",
+                  "from": {
+                    "kind": "any"
+                  },
+                  "effect": {
+                    "kind": "set_now"
+                  }
+                }
+              ],
+              "success_message": "You empty the dirty water onto the shore."
             }
           }
         },

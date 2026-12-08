@@ -165,6 +165,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return UseDisposition::StaleState;
         }
+        if !crate::gameplay_transport::world_respawns::timira_water::shore_available(map, callback)
+        {
+            return UseDisposition::StaleState;
+        }
         // Another user may have obtained the lane after this caller's first
         // receipt check. Only the original batch or its exact receipt can
         // release this placement for a new close.

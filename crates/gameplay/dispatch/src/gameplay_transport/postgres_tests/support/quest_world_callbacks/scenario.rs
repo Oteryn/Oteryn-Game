@@ -141,7 +141,12 @@ fn scenario_case(
     let within_coastal = within_tides && variant == super::super::shards_research_fixtures::COASTAL_VARIANT;
     let within_secret = within_tides && variant == super::super::shards_research_fixtures::SECRET_VARIANT;
     let within_winter = within_tides && variant == super::super::shards_research_fixtures::WINTER_VARIANT;
-    let within_timira = within_tides && variant == super::super::timira_fixtures::VARIANT;
+    let timira_ending =
+        within_tides && variant == super::super::timira_fixtures::ENDING_VARIANT;
+    let timira_shore =
+        within_tides && variant == super::super::timira_fixtures::SHORE_VARIANT;
+    let within_timira = timira_ending || timira_shore
+        || (within_tides && variant == super::super::timira_fixtures::VARIANT);
     let within_observatory = within_tides && variant == super::super::observatory_fixtures::VARIANT;
     let within_lovers = within_tides && variant == super::super::lovers_fixtures::VARIANT;
     let magnolia = name == super::super::shards_research_fixtures::NAME
@@ -426,6 +431,10 @@ fn scenario_case(
         super::super::shards_research_fixtures::COASTAL_APPROACH
     } else if within_secret {
         super::super::shards_research_fixtures::SECRET_APPROACH
+    } else if timira_shore {
+        super::super::timira_fixtures::SHORE_APPROACH
+    } else if timira_ending {
+        super::super::timira_fixtures::CRYSTAL_APPROACH
     } else if within_timira {
         super::super::timira_fixtures::ENTRY_APPROACH
     } else if within_lovers {
@@ -2931,6 +2940,16 @@ fn scenario_case(
         } else if within_aster {
             owner.admit_premium(id(40), admitted.game_session_id);
             pin_scenario_future!(super::super::shards_research_fixtures::hunt_the_moonlight_aster(
+                &mut owner, &mut admitted, &h,
+            )).await?;
+        } else if timira_shore {
+            owner.admit_premium(id(40), admitted.game_session_id);
+            pin_scenario_future!(super::super::timira_fixtures::exercise_ordinary_water(
+                &mut owner, &mut admitted, &h,
+            )).await?;
+        } else if timira_ending {
+            owner.admit_premium(id(40), admitted.game_session_id);
+            pin_scenario_future!(super::super::timira_fixtures::exercise_ending(
                 &mut owner, &mut admitted, &h,
             )).await?;
         } else if within_timira {

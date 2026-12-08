@@ -58,6 +58,7 @@ mod source_transforms;
 pub(super) mod threatened_dreams;
 mod timed_encounter;
 mod timed_passages;
+pub(super) mod timira;
 
 use super::paced_movement::underwater_drown::underwater;
 use crate::durability::{
@@ -658,6 +659,9 @@ fn matches_legacy_chest_uid(
 }
 
 pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
+    if let Some(matches) = super::world_respawns::timira_water::matches_shore(map, callback, key) {
+        return matches;
+    }
     if callback.effects.loot_merchant
         || oteryn_gameplay_items::event_planting::world_change_item_source(key).is_some()
     {
@@ -1875,6 +1879,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         })
                     })
                     && (!direct || c.effects.direct_use_area.is_some())
+                    && (selected_tool.is_some()
+                        || !super::world_respawns::timira_water::is_shore_callback(c))
                     && !superseded_chest(c, callbacks)
                     && !oteryn_gameplay_quests::quest::ice_seal_paint::historical_only(&c.key)
                     && matches(map, c, resolved.placement_key)
@@ -1898,6 +1904,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             })
                     })
                     && conditional_cells::matches(map, c)
+                    && super::world_respawns::timira_water::shore_available(map, c)
             })
             .collect::<Vec<_>>();
         if let [left, right] = candidates.as_slice()

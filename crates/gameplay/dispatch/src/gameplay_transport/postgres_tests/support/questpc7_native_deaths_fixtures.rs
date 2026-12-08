@@ -140,6 +140,27 @@ pub(super) async fn lethal_creature(
     command: u64,
     creature: &str,
 ) -> TestResult {
+    lethal_creature_in_channel(owner, admitted, target, command, creature, false).await
+}
+
+pub(super) async fn lethal_creature_with_quest_reactions(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    target: ExactActorRef,
+    command: u64,
+    creature: &str,
+) -> TestResult {
+    lethal_creature_in_channel(owner, admitted, target, command, creature, true).await
+}
+
+async fn lethal_creature_in_channel(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    target: ExactActorRef,
+    command: u64,
+    creature: &str,
+    with_quest_reactions: bool,
+) -> TestResult {
     let actor = admitted.runtime_actor.ok_or("hunter")?;
     owner
         .refresh_quest_session(admitted.game_session_id, false)
@@ -184,12 +205,17 @@ pub(super) async fn lethal_creature(
                 },
             )
             .map_err(debug)?;
+        let states = if with_quest_reactions {
+            Some(owner.states.spell_states.lock().await)
+        } else {
+            None
+        };
         // Duplicate lethal notification must retain just one quest credit.
         for _ in 0..2 {
             crate::gameplay_transport::kill_reward::record_creature_kill(
                 &mut runtime,
                 KillSink {
-                    prey: None,
+                    prey: states.as_deref(),
                     activity: &[],
                     queue: &queue,
                     rewards: native.reward_table(),
