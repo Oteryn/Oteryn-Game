@@ -29,8 +29,11 @@ def documented_responses():
 _STAGE_CODES = {
     "Ingress body limit": "ADM_LIMIT_EXCEEDED",
     "Outer header decode": "ADM_INVALID_PARAMS",
+    "Signer trust": "ADM_SIGNER_UNTRUSTED",
     "Signature": "ADM_BAD_SIGNATURE",
     "Authority/scope": "ADM_FORBIDDEN",
+    "Dispatch visibility": "ADM_TARGET_NOT_FOUND",
+    "Delivery ownership": "ADM_AGENT_SUPERSEDED",
     "Fingerprint/idempotency": "ADM_IDEMPOTENCY_CONFLICT",
     "Operation": "ADM_UNKNOWN_OPERATION",
     "Registration conflict": "ADM_AGENT_SUPERSEDED",
@@ -179,8 +182,33 @@ _ADVERTISED_V1 = frozenset("""
 """.split())
 
 
-def receive_post(endpoint, wire_body, *, publication=None, claimant=None, public_key=None,
-                 dispatch=None, publisher=None, signature_label=None, result_authority=None, result_params=None,
+def _check_result_key_window(validity, now):
+    from tools.agents.tests.test_gpo0_recovery_contract import _rfc3339_instant
+
+    # portal-rs/crates/admin/src/control/signer.rs:200-207
+    # Revocation removes the configured key from the current binding.
+    starts, ends = (_rfc3339_instant(validity[field])[0] for field in ("not_before", "not_after"))
+    if validity["revoked"] or not starts <= _rfc3339_instant(now)[0] < ends:
+        raise ReceiverError("Signer trust", "publication authority: inactive result key")
+
+
+def _check_current_result_key(public_key, binding):
+    from tools.agents.tests.test_gpo0_disposition_fixtures import _unb64
+    from tools.agents.tests.test_gpo0_publication_signatures import _decode_point, _IDENTITY, _multiply_point
+
+    # portal-rs/crates/admin/src/control/http.rs:90-96,505-509
+    try:
+        raw = _unb64(public_key)
+        if len(raw) != 32 or _multiply_point(8, _decode_point(raw)) == _IDENTITY:
+            raise ValueError("invalid or weak key")
+    except (TypeError, ValueError) as error:
+        raise ReceiverError("Signer trust", "publication authority: missing or weak result key") from error
+    _check_result_key_window(binding["validity"], binding["receiver_now"])
+
+
+def receive_post(endpoint, wire_body, *, negotiated=False, publication=None, claimant=None, public_key=None,
+                 dispatch=None, visible_dispatch_refs=(), publisher=None, authenticated_publisher=None,
+                 signature_label=None, bare_result_binding=None, result_authority=None, result_params=None,
                  result_store=None, hello_scope=((), ()), phase2_allowlist=(), competing_owner=False,
                  registered_hello=None,
                  content_type="application/json", content_encoding=None, transfer_encoding=None,
@@ -206,8 +234,8 @@ def receive_post(endpoint, wire_body, *, publication=None, claimant=None, public
     # portal-rs/crates/admin/src/control/http.rs:244-268,496-512
     # Publication header size and outer decoding extend the pinned routes in revision one.
     proof = None
-    if publication is not None:
-        encoded = publication.get("header_base64url")
+    if negotiated:
+        encoded = publication.get("header_base64url") if isinstance(publication, dict) else None
         if isinstance(encoded, str) and len(encoded.encode("utf-8", errors="surrogatepass")) > PUBLICATION_HEADER_LIMIT:
             raise ReceiverError("Ingress body limit", "publication header exceeds 2048 bytes")
         try:
@@ -291,6 +319,9 @@ def receive_post(endpoint, wire_body, *, publication=None, claimant=None, public
             raise ReceiverError("Params", f"typed result envelope {error}") from error
         if body["agent_id"] != claimant:
             raise ReceiverError("Authority/scope", "publication authority: result claimant")
+        # portal-rs/crates/admin/src/control/http.rs:505-509
+        if not negotiated:
+            _check_current_result_key(public_key, bare_result_binding)
 
     # portal-rs/crates/admin/src/control/http.rs:244-268
     # The negotiated extension has its own closed publication proof type.
@@ -304,6 +335,8 @@ def receive_post(endpoint, wire_body, *, publication=None, claimant=None, public
     # portal-rs/crates/admin/src/control/http.rs:505-511
     # portal-rs/crates/admin/src/control/signer.rs:348-371
     if proof is not None:
+        if authenticated_publisher is not None and public_key is None:
+            raise ReceiverError("Signer trust", "publication authority: missing publisher result key")
         label = signature_label or ("result proof" if endpoint == "results" else f"{dispatch['dispatch_ref']} publication")
         try:
             if len(_unb64(proof["signature"])) != 64:
@@ -322,36 +355,60 @@ def receive_post(endpoint, wire_body, *, publication=None, claimant=None, public
     if proof is not None and proof.get("body_sha256") != body_digest:
         raise ReceiverError("Signature", f"{purpose} proof body hash mismatch")
 
-    # portal-rs/crates/admin/src/control/http.rs:514-539
-    # portal-rs/crates/admin/src/control/store.rs:1594-1604
+    if proof is not None:
+        # portal-rs/crates/admin/src/control/http.rs:244-268
+        # delivery-dispositions.md, HTTP errors and retry: lookup is scoped to visible dispatches.
+        visible_refs = (dispatch["dispatch_ref"],) if endpoint == "disposition" else visible_dispatch_refs
+        if proof["dispatch_ref"] not in visible_refs:
+            raise ReceiverError("Dispatch visibility", f"{purpose} proof dispatch_ref is not visible")
+        # delivery-dispositions.md, Publishing proof: bind the proof to the authenticated signer.
+        if authenticated_publisher is not None:
+            for field, expected in zip(("publisher_agent_id", "publishing_epoch"), authenticated_publisher, strict=True):
+                if proof[field] != expected:
+                    raise ReceiverError("Authority/scope", f"{purpose} proof {field} mismatch")
+
+    # portal-rs/crates/admin/src/control/http.rs:514-534
+    # portal-rs/crates/admin/src/control/store.rs:1594-1612
     if endpoint == "results":
-        dispatch, request, db_now = result_authority(body)
-        publisher = dispatch["original_agent_id"], dispatch["original_owner_epoch"]
+        dispatch, request, db_now, phase2 = result_authority(body)
+        if negotiated:
+            publisher = dispatch["original_agent_id"], dispatch["original_owner_epoch"]
+        else:
+            # portal-rs/crates/admin/src/control/http.rs:535-539
+            _check_result_key_window(bare_result_binding["validity"], db_now)
     if proof is not None:
         # portal-rs/crates/admin/src/control/http.rs:244-268
         # Visible dispatch scope and fingerprint responses are revision-one contract rules.
         for field, expected in zip(("publisher_agent_id", "publishing_epoch"), publisher, strict=True):
-            if proof.get(field) != expected:
+            if proof[field] != expected:
                 raise ReceiverError("Authority/scope", f"{purpose} proof {field} mismatch")
         for field in ("dispatch_ref", "route", "request_fingerprint"):
-            if proof.get(field) != dispatch[field] or (endpoint == "disposition" and body.get(field) != dispatch[field]):
+            if proof[field] != dispatch[field] or (endpoint == "disposition" and body.get(field) != dispatch[field]):
                 raise ReceiverError("Fingerprint/idempotency", f"{purpose} proof {field} mismatch")
-        if proof.get("purpose") != purpose:
+        if proof["purpose"] != purpose:
             raise ReceiverError("Params", f"{purpose} proof purpose must be {purpose}")
         if proof["contract"] != "oteryn.admin-publication.v1":
             raise ReceiverError("Params", f"invalid {purpose} publication proof parameters")
 
     if endpoint == "results":
-        # portal-rs/crates/admin/src/control/http.rs:541-555
-        # portal-rs/crates/admin/src/control/commands.rs:1828-1841
-        # Live phase-2 invalid successes can be refused before recording.
-        # Negotiated qualification runs here before checking its store inputs.
-        if proof is not None or body["status"] == "succeeded":
+        # portal-rs/crates/admin/src/control/http.rs:541-549
+        if negotiated or not phase2 or request["dry_run"]:
             result_params(body, request, db_now)
+        # portal-rs/crates/admin/src/control/http.rs:550-555
+        # portal-rs/crates/admin/src/control/commands.rs:1828-1841,1860-1875,1899-1913
+        elif (request["kind"] == "command" and body["status"] == "succeeded"
+              and body["error"] is None and body["progress"] is None):
+            try:
+                result_params(body, request, db_now, frame_only=True)
+            except ReceiverError:
+                pass  # An invalid frame cannot reach the audited refusal of a live 706 success.
+            else:
+                result_params(body, request, db_now)
+
         # portal-rs/crates/admin/src/control/http.rs:556-574
         # portal-rs/crates/admin/src/control/store.rs:1062-1079,1099,1156-1162
         result_store(body)
-        if proof is None and body["status"] != "succeeded":
+        if not negotiated and phase2:
             result_params(body, request, db_now)
         return body, body_digest
     return proof

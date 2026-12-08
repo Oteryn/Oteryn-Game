@@ -23,6 +23,17 @@
     "result_key_id": "fixture-result-a",
     "admission_generation": 7
   },
+  "bare_result_binding": {
+    "receiver_now": "2026-11-05T12:00:20Z",
+    "db_now": "2026-11-05T12:00:20Z",
+    "validity": {
+      "not_before": "2026-11-05T11:59:00Z",
+      "not_after": "2026-11-05T13:00:00Z",
+      "revoked": false
+    },
+    "allowed_worlds": ["019a5620-0000-7000-8000-000000000011"],
+    "allowed_nodes": []
+  },
   "route_owners": {
     "global": {
       "agent_id": "agent-a",

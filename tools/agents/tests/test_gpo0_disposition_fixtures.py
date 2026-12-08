@@ -103,13 +103,13 @@ def _noncanonical_publications(publication):
 
 
 def _assert_disposition_proof(publication, frame, dispatch, publisher_agent_id, publishing_epoch,
-                              *, public_key=None, signature_label=None):
+                              *, public_key=None, signature_label=None, authenticated_publisher=None):
     from tools.agents.tests.test_gpo0_error_stage_conformance import receive_post
 
     return receive_post(
-        "disposition", _jcs(frame), publication=publication, dispatch=dispatch,
+        "disposition", _jcs(frame), negotiated=True, publication=publication, dispatch=dispatch,
         publisher=(publisher_agent_id, publishing_epoch), public_key=public_key,
-        signature_label=signature_label,
+        signature_label=signature_label, authenticated_publisher=authenticated_publisher,
     )
 
 
@@ -832,19 +832,44 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         from tools.agents.tests.test_gpo0_publication_signatures import FIXTURE_RESULT_KEYS
 
         publications = item.get("publication", [])
-        if len(publications) != 1:
+        if not isinstance(publications, list) or len(publications) != 1:
             raise ReceiverError("Outer header decode", "705 requires exactly one disposition proof")
         dispatch = item["poll_item"]["assignment"]
         key = self.policies["key_examples"]["agent"]
         self.assertEqual((key["agent_id"], key["owner_epoch"]), (dispatch["agent_id"], dispatch["owner_epoch"]))
         self.assertEqual(key["purpose"], "agent_result")
         self.assertEqual(key["key_id"], self.policies["negotiation"]["result_key_id"])
-        public_key = key["public_key"] if authenticated_publisher is None else FIXTURE_RESULT_KEYS[authenticated_publisher]
-        _assert_disposition_proof(publications[0], item["frame"], dispatch,
-                                  dispatch["agent_id"], dispatch["owner_epoch"], public_key=public_key)
+        owner = dispatch["agent_id"], dispatch["owner_epoch"]
+        if authenticated_publisher is None:
+            authenticated_publisher = owner
+            public_key = key["public_key"]
+        else:
+            public_key = FIXTURE_RESULT_KEYS.get(authenticated_publisher)
+        _assert_disposition_proof(
+            publications[0], item["frame"], dispatch, *owner, public_key=public_key,
+            authenticated_publisher=authenticated_publisher,
+        )
 
     def test_705_disposition_proof_is_bound_to_its_dispatch(self):
         self.check_705_disposition_proof(self.wire["705"])
+
+    def test_705_binds_proof_publisher_to_authenticated_signing_key(self):
+        from tools.agents.tests.test_gpo0_error_stage_conformance import assert_stage_error
+
+        item = deepcopy(self.wire["705"])
+        publication = item["publication"][0]
+        proof = publication["proof"]
+        proof["signature"] = _sign_fixture(proof, "33")
+        publication["header_base64url"] = _b64(_jcs(proof))
+        with assert_stage_error(self, "Authority/scope", "disposition proof publisher_agent_id"):
+            self.check_705_disposition_proof(item, authenticated_publisher=("agent-b", 11))
+
+    def test_705_requires_non_null_publication_header(self):
+        from tools.agents.tests.test_gpo0_error_stage_conformance import assert_stage_error
+
+        item = {**self.wire["705"], "publication": [None]}
+        with assert_stage_error(self, "Outer header decode", "invalid publication header encoding"):
+            self.check_705_disposition_proof(item)
 
     def test_705_rejects_corrupt_disposition_proof_signature(self):
         from tools.agents.tests.test_gpo0_error_stage_conformance import assert_stage_error
@@ -967,6 +992,7 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         rows = documented_responses()
         self.assertEqual([stage for _, _, _, stage in rows if stage != "—"], [
             "Ingress guard", "Ingress body limit", "Outer header decode", "Signature", "Params", "Store",
+            "Operation", "Signer trust", "Dispatch visibility", "Delivery ownership",
         ])
         cases = [(status, code, retryable) for status, code, retryable, _ in rows if code]
         self.assertEqual({code for _, code, _ in cases}, {key for key in self.http if key.startswith("ADM_")})

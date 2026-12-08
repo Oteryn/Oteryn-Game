@@ -26,6 +26,7 @@ from tools.agents.tests.test_gpo0_disposition_fixtures import (
 )
 from tools.agents.tests.test_gpo0_error_stage_conformance import (
     RESULT_WIRE_LIMIT,
+    _ADVERTISED_V1,
     ReceiverError,
     assert_stage_error,
     check_result_ingress,
@@ -164,6 +165,7 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         cls.contract = CONTRACT.read_text(encoding="utf-8")
         cls.machine_vectors = json.loads((FIXTURES / "recovery.json").read_text(encoding="utf-8"))
         cls.wire = json.loads((FIXTURES / "wire.json").read_text(encoding="utf-8"))
+        cls.http = json.loads((FIXTURES / "http.json").read_text(encoding="utf-8"))
         cls.authority_records = {
             "wire.json": cls.wire,
             **{
@@ -524,16 +526,55 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         }, "publication authority: original publication fence")
         return bridge["response"], request, key["public_key"]
 
-    def check_bare_publication_authority(self, vector, frame, records):
-        # portal-rs/crates/admin/src/control/http.rs:520-534
+    def check_bare_publication_authority(self, body, records, binding):
+        # portal-rs/crates/admin/src/control/http.rs:520-522
         # portal-rs/crates/admin/src/control/store.rs:1594-1604
-        issuance = _authority_record(records, "control.json#/lookup_bare_issuance/response")
+        issuance = records["control.json"].get("lookup_bare_issuance", {}).get("response", {})
+        request = issuance.get("request", {})
+        agent, epoch = issuance.get("original_agent_id"), issuance.get("original_owner_epoch")
+        _require_valid_result(
+            (body["request_id"], body["agent_id"]) == (request.get("request_id"), agent)
+            and issuance.get("delivered_event_id") and epoch is not None,
+            "publication authority: missing delivered audit for request and claimant",
+            stage="Delivery ownership",
+        )
+        # portal-rs/crates/admin/src/control/http.rs:522,583-593
+        route = f"world/{request['target']['world_id']}"
+        owner = _authority_record(records, "policies.json#/route_owners").get(route)
+        _require_valid_result(
+            owner == {"agent_id": agent, "owner_epoch": epoch},
+            "publication authority: bare route owner", stage="Delivery ownership",
+        )
+        # portal-rs/crates/admin/src/control/http.rs:523-530,98-107
+        for target, scope in (("world_id", "allowed_worlds"), ("node_id", "allowed_nodes")):
+            value = request["target"][target]
+            _require_valid_result(
+                value is None or value in binding[scope],
+                "publication authority: bare target outside authenticated scope", stage="Delivery ownership",
+            )
+
+        # portal-rs/crates/admin/src/control/store.rs:1607-1612
+        # portal-rs/crates/admin/src/control/http.rs:531-534
+        audit = records["wire.json"]["704"].get("historical_signing_audit", {})
+        phase2 = (audit.get("request_id"), audit.get("action")) == (
+            request["request_id"], "admin.control.phase2.signed",
+        )
+        # portal-rs/crates/admin/src/control/result_schema.rs:126-139
+        # portal-rs/crates/admin/src/control/catalog.rs:11-42,304-318,387-394
+        qualified_read = (request["kind"] == "query" and not request["dry_run"]
+                          and request["operation_version"] == 1
+                          and request["operation"] in _ADVERTISED_V1
+                          and not request["operation"].startswith("staff."))
+        _require_valid_result(
+            phase2 or qualified_read, "missing phase-2 signing audit for an operation outside qualified reads",
+            stage="Operation",
+        )
+        return issuance, phase2
+
+    def check_bare_prepared_mapping(self, vector, frame, records, issuance):
         request = issuance["request"]
         agent, epoch = issuance["original_agent_id"], issuance["original_owner_epoch"]
         route = f"world/{request['target']['world_id']}"
-        owner = _authority_record(records, "policies.json#/route_owners").get(route)
-        self.assertEqual(owner, {"agent_id": agent, "owner_epoch": epoch},
-                         "publication authority: bare route owner")
         # The prepared mapping is a contract extension after the bare delivery lookup.
         bridge = _authority_record(records, "control.json#/bridge_bare_delivery")
         self.assertEqual(bridge["request"], {
@@ -545,34 +586,50 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
             "dispatch_ref": vector["dispatch_ref"], "request_fingerprint": _digest(_jcs(request)),
             "route": route, "original_agent_id": agent, "original_owner_epoch": epoch,
         }, "publication authority: bare prepared mapping")
-        return dispatch, request
 
     def compare_prepared_post(self, vector, case, frame, records, compare_receipt, *, negotiated=True):
         wire_body = case["wire_body"] if "wire_body" in case else _jcs(case["body"])
         key = _authority_record(records, "policies.json#/key_examples/agent")
         state = vector.get("negotiated", {}) if negotiated else {}
         claimant = state.get("authenticated_agent_id", key["agent_id"])
+        binding = None if negotiated else records["policies.json"]["bare_result_binding"]
+        issuance = None
 
         def authority(body):
-            if negotiated:
-                dispatch, request, negotiated_key = self.check_prepared_authority(vector, frame, records)
-                self.assertEqual(negotiated_key, key["public_key"], "publication authority: result key material")
-                db_now = state["db_now"]
-            else:
-                dispatch, request = self.check_bare_publication_authority(vector, frame, records)
-                db_now = "2026-11-05T12:00:20Z"  # Receiver clock for the signed 706 sequence.
+            nonlocal issuance
+            if not negotiated:
+                issuance, phase2 = self.check_bare_publication_authority(body, records, binding)
+                return None, issuance["request"], binding["db_now"], phase2
+            dispatch, request, negotiated_key = self.check_prepared_authority(vector, frame, records)
+            self.assertEqual(negotiated_key, key["public_key"], "publication authority: result key material")
             _require_valid_result(
                 (body["request_id"], body["admin_operation_id"], body["agent_id"]) ==
                 (request["request_id"], request["admin_operation_id"], dispatch["original_agent_id"]),
                 "publication authority: result IDs and claimant",
             )
-            return dispatch, request, db_now
+            return dispatch, request, state["db_now"], True
+
+        # delivery-dispositions.md, HTTP errors and retry: the current prepared
+        # mapping and other assignments in the authenticated scope are visible.
+        visible_refs = {vector["dispatch_ref"]}
+        if negotiated:
+            world_routes = {f"world/{world}" for world in state.get("world_scope", ())}
+            visible_refs.update(
+                assignment["dispatch_ref"]
+                for item in records["wire.json"].values()
+                if (assignment := item.get("poll_item", {}).get("assignment"))
+                and (assignment["agent_id"], assignment["owner_epoch"]) == (claimant, key["owner_epoch"])
+                and assignment["route"] in world_routes
+            )
 
         body, body_digest = receive_post(
-            "results", wire_body, publication=case.get("publication", {}) if negotiated else None,
-            claimant=claimant, public_key=key["public_key"], result_authority=authority,
+            "results", wire_body, negotiated=negotiated, publication=case.get("publication"),
+            visible_dispatch_refs=visible_refs, claimant=claimant, public_key=key.get("public_key"),
+            bare_result_binding=binding, result_authority=authority,
             result_params=self.qualify_prepared_result, result_store=self.validate_result_store,
         )
+        if not negotiated:
+            self.check_bare_prepared_mapping(vector, frame, records, issuance)
         self.assertEqual(body_digest, case["body_sha256"])
         result_digest = _digest(_canonical_json(body["result"]))
         self.assertEqual(result_digest, case["result_sha256"])
@@ -581,9 +638,13 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
                       "receipt comparison flag disagrees with the observed path")
         return agreement
 
-    def qualify_prepared_result(self, body, request, db_now):
-        # Pinned Platform result_schema.rs qualifies the frame before status and payload.
+    def qualify_prepared_result(self, body, request, db_now, *, frame_only=False):
+        # portal-rs/crates/admin/src/control/result_schema.rs:193-231
         invalid = "result qualification"
+        _require_valid_result(
+            (body["request_id"], body["admin_operation_id"]) == (request["request_id"], request["admin_operation_id"]),
+            f"{invalid}: result IDs do not match the stored request",
+        )
         _require_valid_result(
             _check_schema({**body, "result": None}, self.result_schema, self.result_schema["$defs"]),
             "typed result envelope does not match the ADM result schema",
@@ -610,6 +671,10 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
             _require_valid_result(completed is not None, f"{invalid}: success requires a completion time")
             _require_valid_result(completed < _rfc3339_instant(request["expires_at"]),
                                   f"{invalid}: success completed at or after expiry")
+        if frame_only:
+            return
+        # portal-rs/crates/admin/src/control/result_schema.rs:143-190,253-285
+        if status == "succeeded":
             _require_valid_result(error is None, f"{invalid}: success forbids an error")
             _require_valid_result(progress is None, f"{invalid}: success forbids progress")
             schema = self.world_state_result_schema
@@ -637,7 +702,19 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
             _require_valid_result(progress is None, f"{invalid}: terminal refusal forbids progress")
 
     def validate_result_store(self, body):
-        # Pinned store.rs validate_result measures the compact serialized envelope.
+        # portal-rs/crates/admin/src/control/store.rs:1062-1079,1409-1419
+        agent = body["agent_id"]
+        _require_valid_result(
+            body["request_id"] != "00000000-0000-0000-0000-000000000000"
+            and agent.strip() and len(agent.encode("utf-8")) <= 128
+            and not any(unicodedata.category(char) == "Cc" for char in agent),
+            "invalid result request or agent ID", stage="Store",
+        )
+        if body["error"] is not None:
+            _require_valid_result(
+                re.fullmatch(r"ADM_[A-Z0-9_]{1,100}", body["error"]["code"]),
+                "invalid store result error code", stage="Store",
+            )
         _require_valid_result(
             len(_canonical_json(body)) <= RESULT_STORE_LIMIT,
             "compact result payload exceeds 1 MiB", stage="Store",
@@ -762,6 +839,116 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         case["publication"]["header_base64url"] += "!"
         self.assert_post_refused_before_comparison(
             vector, case, frame, "Ingress body limit", "publication header exceeds 2048 bytes",
+        )
+
+    def test_706_bare_refuses_unknown_or_foreign_delivery(self):
+        vector, case, frame = self.post_context("matching_success")
+        for foreign in (False, True):
+            with self.subTest(foreign=foreign):
+                records = deepcopy(self.authority_records)
+                changed = deepcopy(case)
+                if foreign:
+                    records["control.json"]["lookup_bare_issuance"]["response"]["original_agent_id"] = "agent-b"
+                else:
+                    changed["body"]["request_id"] = "019a5620-0000-7000-8000-000000000999"
+                    _sign_with_original_fixture_key(changed["body"])
+                    changed["body_sha256"] = _digest(_jcs(changed["body"]))
+                compare = Mock()
+                with self.assertRaises(ReceiverError) as caught:
+                    self.compare_prepared_post(vector, changed, frame, records, compare, negotiated=False)
+                self.assertEqual(caught.exception.response, self.http["ADM_AGENT_SUPERSEDED"])
+                compare.assert_not_called()
+
+    def test_706_bare_refuses_expired_or_revoked_result_key(self):
+        vector, case, frame = self.post_context("matching_success")
+        for state, validity in (
+            ("expired", {"not_after": "2026-11-05T12:00:20Z"}),
+            ("revoked", {"revoked": True}),
+            ("expires during transaction", {"not_after": "2026-11-05T12:00:21Z"}),
+            ("not yet valid", {"not_before": "2026-11-05T12:00:21Z"}),
+        ):
+            with self.subTest(state=state):
+                records = deepcopy(self.authority_records)
+                binding = records["policies.json"]["bare_result_binding"]
+                binding["db_now"] = "2026-11-05T12:00:21Z"
+                binding["validity"].update(validity)
+                self.assertTrue(verify_signed_object(
+                    case["body"], records["policies.json"]["key_examples"]["agent"]["public_key"],
+                ))
+                compare = Mock()
+                with self.assertRaises(ReceiverError) as caught:
+                    self.compare_prepared_post(vector, case, frame, records, compare, negotiated=False)
+                self.assertEqual(caught.exception.response, self.http["ADM_SIGNER_UNTRUSTED"])
+                compare.assert_not_called()
+
+    def test_706_bare_refuses_missing_key_before_decoding_signature(self):
+        vector, case, frame = self.post_context("matching_success")
+        records = deepcopy(self.authority_records)
+        del records["policies.json"]["key_examples"]["agent"]["public_key"]
+        case["body"]["signature"] = "!"
+        compare = Mock()
+        with self.assertRaises(ReceiverError) as caught:
+            self.compare_prepared_post(vector, case, frame, records, compare, negotiated=False)
+        self.assertEqual(caught.exception.response, self.http["ADM_SIGNER_UNTRUSTED"])
+        compare.assert_not_called()
+
+    def test_706_negotiated_requires_publication_header(self):
+        vector, case, frame = self.post_context("matching_success")
+        case["publication"] = None
+        self.assert_post_refused_before_comparison(
+            vector, case, frame, "Outer header decode", "invalid publication header encoding",
+        )
+
+    def test_706_bare_refuses_noncurrent_or_out_of_scope_owner(self):
+        vector, case, frame = self.post_context("matching_success")
+        for field in ("owner_epoch", "allowed_worlds"):
+            with self.subTest(field=field):
+                records = deepcopy(self.authority_records)
+                if field == "owner_epoch":
+                    records["policies.json"]["route_owners"][frame["route"]][field] += 1
+                else:
+                    records["policies.json"]["bare_result_binding"][field].clear()
+                compare = Mock()
+                with self.assertRaises(ReceiverError) as caught:
+                    self.compare_prepared_post(vector, case, frame, records, compare, negotiated=False)
+                self.assertEqual(caught.exception.response, self.http["ADM_AGENT_SUPERSEDED"])
+                compare.assert_not_called()
+
+    def test_706_bare_refuses_command_without_phase2_audit(self):
+        vector, case, frame = self.post_context("matching_success")
+        records = deepcopy(self.authority_records)
+        del records["wire.json"]["704"]["historical_signing_audit"]
+        compare = Mock()
+        with assert_stage_error(self, "Operation", "phase-2 signing audit"):
+            self.compare_prepared_post(vector, case, frame, records, compare, negotiated=False)
+        compare.assert_not_called()
+
+    def test_706_negotiated_resolves_dispatch_visibility_before_conflict(self):
+        for ref, foreign, code in (
+            ("999", False, "ADM_TARGET_NOT_FOUND"),
+            ("704", True, "ADM_TARGET_NOT_FOUND"),
+            ("704", False, "ADM_IDEMPOTENCY_CONFLICT"),
+        ):
+            with self.subTest(ref=ref, foreign=foreign):
+                vector, case, frame = self.post_context("matching_success")
+                records = deepcopy(self.authority_records)
+                if foreign:
+                    records["wire.json"]["704"]["poll_item"]["assignment"]["agent_id"] = "agent-b"
+                case["publication"]["proof"]["dispatch_ref"] = ref
+                _rebind_result_proof(case)
+                compare = Mock()
+                with self.assertRaises(ReceiverError) as caught:
+                    self.compare_prepared_post(vector, case, frame, records, compare)
+                self.assertEqual(caught.exception.response, self.http[code])
+                compare.assert_not_called()
+
+    def test_706_bare_checks_store_before_invalid_success_frame(self):
+        vector, case, frame = self.post_context("matching_success")
+        case["body"].update(completed_at=None, game_ledger_id="")
+        _sign_with_original_fixture_key(case["body"])
+        case["body_sha256"] = _digest(_jcs(case["body"]))
+        self.assert_post_refused_before_comparison(
+            vector, case, frame, "Store", "invalid game_ledger_id", negotiated=False,
         )
 
     def test_706_revision_zero_compares_without_negotiated_hello(self):

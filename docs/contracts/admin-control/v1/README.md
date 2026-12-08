@@ -261,9 +261,18 @@ failure carries no ledger id. Such failures never claim a persisted audit row.
 ADM-01 does not fix endpoint body framing. This client sends hello/heartbeat
 metadata objects, polls with `agent_id`, `owner_epoch`, `wait_seconds: 25` and
 `limit: 32`, consumes a JSON array of request envelopes, and posts each result
-as one result envelope. Empty successful responses are accepted. HTTP 409 is
-mapped to `ADM_AGENT_SUPERSEDED`; Platform must use that status for stale epochs.
-These wire choices must be matched by ADM-P1; no Platform code is changed here.
+as one result envelope. ADM-P1 must match this framing. Empty successful
+responses are accepted. For hello, channel and heartbeat, Game maps HTTP 409
+to `AdmAgentSuperseded`. For `/results`, that mapping requires a 409 with JSON
+`error.code` set to `ADM_AGENT_SUPERSEDED`. Game maps other `/results` 409
+responses to `AdmTargetUnavailable` and leaves the delivery pending for journal retry.
+[Game HTTP mapping][bare-result-http] · [Game journal publication][bare-result-journal]
+
+For example, a different qualified bare result that attempts to advance an already
+Rejected request returns `409 ADM_PRECONDITION_FAILED` with `retryable: false`
+at the Platform pin. [Pinned result retry][platform-result-retry] ·
+[Pinned transition check][platform-result-transition] ·
+[Pinned error mapping][platform-result-errors]
 
 PostgreSQL checks use an isolated local PostgreSQL 18.6 database, cleaned up
 afterward, with the repository test-admin environment route. To require actual
@@ -332,12 +341,41 @@ against the closed `node-admin.command.schema.json` operation union.
   dispatch before issuance and re-reads unresolved outcomes by their
   original IDs and binding. Reconciliation runs on its own five-second
   interval and handles up to eight rows per pass. It lets each claimed row
-  finish recovery and delivery. Acknowledgement and definitive ownership
-  refusal close the delivery. The agent retires older-epoch rows without
-  posting them and closes any remaining current-epoch rows 24 hours
-  after request expiry. The local grace period bounds retries for Platform's
-  late acceptance of results completed within the original execution window.
+  finish recovery and delivery. A successful bare `/results` response or
+  `409 ADM_AGENT_SUPERSEDED` makes Game call `close_delivery`, which deletes
+  the matching pending retry if the write succeeds. Hello, channel and
+  heartbeat determine agent-session ownership. The agent retires older-epoch
+  rows without posting them and closes any remaining current-epoch rows
+  24 hours after request expiry. The local grace period bounds retries for
+  Platform's late acceptance of results completed within the original
+  execution window.
+  [Game journal publication][bare-result-journal] · [Game journal deletion][bare-result-close]
+
+  At the Platform pin, a correctly signed bare `/results` POST that reaches
+  the delivery lookup returns `409 ADM_AGENT_SUPERSEDED` with `retryable: false`
+  whenever the lookup finds zero or multiple matching delivered audits with an
+  owner epoch for the request UUID and authenticated agent. Zero matches
+  include unknown requests and requests assigned to another agent. The lookup
+  returns before the ownership check in those cases. [Pinned result handler][platform-result-lookup] ·
+  [Pinned epoch lookup][platform-delivery-epoch] · [Pinned error mapping][platform-result-errors]
+
+  Closing an unresolved delivery on that bare 409 is a contract hazard because
+  a failed audit match can end journal retries. Under the delivery-dispositions
+  amendment's negotiated HTTP rules, 409 requires positive evidence of a
+  newer epoch or a changed current owner on a dispatch already bound to the
+  authenticated claimant or recovery principal. Unknown or foreign references return
+  `404 ADM_TARGET_NOT_FOUND` and are held for dispatch reconciliation.
+  [Delivery dispositions, HTTP errors and retry](delivery-dispositions.md#http-errors-and-retry)
 - The live executor advertises kick and World admission state. The closed
   local adapter also defines teleport, private message, broadcast, MOTD,
   save, drain and restart for the gameplay owners that supply their effects.
   They stay disabled while this build lacks the corresponding runtime hooks.
+
+[bare-result-http]: https://github.com/Oteryn/Oteryn-Game/blob/4c1055a96aabec530a26cee35af37b8890cace56/crates/admin/agent/src/channel.rs#L79-L111
+[bare-result-journal]: https://github.com/Oteryn/Oteryn-Game/blob/4c1055a96aabec530a26cee35af37b8890cace56/crates/admin/agent/src/channel.rs#L694-L705
+[bare-result-close]: https://github.com/Oteryn/Oteryn-Game/blob/4c1055a96aabec530a26cee35af37b8890cace56/crates/admin/agent/src/store/reconcile.rs#L107-L121
+[platform-result-retry]: https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/store.rs#L1138-L1166
+[platform-result-transition]: https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/store.rs#L1186-L1188
+[platform-result-errors]: https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/http.rs#L151-L174
+[platform-result-lookup]: https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/http.rs#L500-L522
+[platform-delivery-epoch]: https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/store.rs#L1594-L1604
