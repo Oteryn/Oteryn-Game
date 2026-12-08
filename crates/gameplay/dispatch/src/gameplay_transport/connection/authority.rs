@@ -681,6 +681,10 @@ pub trait FreshAdmissionAuthority {
         ""
     }
 
+    fn leader_monster_killed_available(&self) -> bool {
+        false
+    }
+
     fn server_messages_joined(&self, _admitted: AdmittedSession) -> bool {
         true
     }

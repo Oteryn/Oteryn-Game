@@ -3,17 +3,20 @@
 //! their source kind without changing the separate tutorial notice codec.
 pub use crate::charm_wire::CyclopediaWireError as ServerMessageError;
 use crate::charm_wire::{
-    WireResult, push_message_field, push_varint_field, read_bytes, read_varint,
+    WireResult, push_message_field, push_nonzero_varint_field, push_varint_field, read_bytes,
+    read_uint32, read_varint, set_once,
 };
 
 pub const CAPABILITY_ZONES_NOLOGOUT_V1: u32 = 92;
 pub const CAPABILITY_SERVER_MESSAGE_CATEGORY_V1: u32 = 575;
 pub const CAPABILITY_BOSS_DEFEATED_V1: u32 = 615;
+pub const CAPABILITY_LEADER_MONSTER_KILLED_V1: u32 = 748;
 pub const STATE_DOMAIN_SERVER_MESSAGES: u32 = 57;
 pub const MAX_SERVER_MOTD_BYTES: usize = 255;
 pub const SERVER_MESSAGES_EMPTY_SNAPSHOT: &[u8] = &[8, 1];
 pub const NO_LOGOUT_MESSAGE: &str = "You can not logout here.";
 pub const IN_FIGHT_MESSAGE: &str = "You may not logout during or immediately after a fight!";
+const MAX_LEADER_CREATURE_KEY_BYTES: usize = 128;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ServerMessage {
@@ -21,6 +24,18 @@ pub enum ServerMessage {
     Warning(String),
     Advance(String),
     BossDefeated(String),
+    LeaderMonsterKilled { creature: String, charm_points: u32 },
+}
+
+impl ServerMessage {
+    #[must_use]
+    pub fn required_capability(&self) -> Option<u32> {
+        match self {
+            Self::BossDefeated(_) => Some(CAPABILITY_BOSS_DEFEATED_V1),
+            Self::LeaderMonsterKilled { .. } => Some(CAPABILITY_LEADER_MONSTER_KILLED_V1),
+            Self::StatusText(_) | Self::Warning(_) | Self::Advance(_) => None,
+        }
+    }
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -62,6 +77,18 @@ pub fn encode_server_message(message: &ServerMessage) -> WireResult<Vec<u8>> {
         ServerMessage::Warning(text) => (3, text),
         ServerMessage::Advance(text) => (4, text),
         ServerMessage::BossDefeated(key) => (5, key),
+        ServerMessage::LeaderMonsterKilled {
+            creature,
+            charm_points,
+        } => {
+            validate_leader_creature_key(creature)?;
+            let mut notice = Vec::new();
+            push_message_field(&mut notice, 1, creature.as_bytes());
+            push_nonzero_varint_field(&mut notice, 2, u64::from(*charm_points));
+            let mut bytes = Vec::new();
+            push_message_field(&mut bytes, 7, &notice);
+            return Ok(bytes);
+        }
     };
     if text.is_empty() || text.len() > MAX_SERVER_MOTD_BYTES {
         return Err(ServerMessageError::Malformed);
@@ -81,22 +108,26 @@ pub fn decode_server_notification(bytes: &[u8]) -> WireResult<ServerNotification
     }
     let mut cursor = 0;
     let tag = read_varint(bytes, &mut cursor)?;
-    if !matches!(tag, 0x12 | 0x1a | 0x22 | 0x2a) {
+    if !matches!(tag, 0x12 | 0x1a | 0x22 | 0x2a | 0x3a) {
         return Err(ServerMessageError::Malformed);
     }
-    let text = read_bytes(bytes, &mut cursor)?;
-    if text.is_empty() || text.len() > MAX_SERVER_MOTD_BYTES {
-        return Err(ServerMessageError::Malformed);
-    }
-    let text = std::str::from_utf8(text)
-        .map_err(|_| ServerMessageError::Malformed)?
-        .to_owned();
-    let message = match tag {
-        0x12 => ServerMessage::StatusText(text),
-        0x1a => ServerMessage::Warning(text),
-        0x22 => ServerMessage::Advance(text),
-        0x2a => ServerMessage::BossDefeated(text),
-        _ => return Err(ServerMessageError::Malformed),
+    let body = read_bytes(bytes, &mut cursor)?;
+    let message = if tag == 0x3a {
+        decode_leader_monster_killed(body)?
+    } else {
+        if body.is_empty() || body.len() > MAX_SERVER_MOTD_BYTES {
+            return Err(ServerMessageError::Malformed);
+        }
+        let text = std::str::from_utf8(body)
+            .map_err(|_| ServerMessageError::Malformed)?
+            .to_owned();
+        match tag {
+            0x12 => ServerMessage::StatusText(text),
+            0x1a => ServerMessage::Warning(text),
+            0x22 => ServerMessage::Advance(text),
+            0x2a => ServerMessage::BossDefeated(text),
+            _ => return Err(ServerMessageError::Malformed),
+        }
     };
     let category = if cursor == bytes.len() {
         ServerMessageCategory::Default
@@ -117,6 +148,45 @@ pub fn decode_server_notification(bytes: &[u8]) -> WireResult<ServerNotification
         return Err(ServerMessageError::Malformed);
     }
     Ok(ServerNotification { message, category })
+}
+
+fn validate_leader_creature_key(creature: &str) -> WireResult<()> {
+    if creature.len() <= MAX_LEADER_CREATURE_KEY_BYTES
+        && creature
+            .strip_prefix("oteryn:creature.")
+            .is_some_and(|name| {
+                !name.is_empty()
+                    && name.bytes().all(|byte| {
+                        byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_'
+                    })
+            })
+    {
+        Ok(())
+    } else {
+        Err(ServerMessageError::Malformed)
+    }
+}
+
+fn decode_leader_monster_killed(bytes: &[u8]) -> WireResult<ServerMessage> {
+    let mut cursor = 0;
+    let mut creature = None;
+    let mut charm_points = None;
+    while cursor < bytes.len() {
+        match read_varint(bytes, &mut cursor)? {
+            0x0a => {
+                let key = std::str::from_utf8(read_bytes(bytes, &mut cursor)?)
+                    .map_err(|_| ServerMessageError::Malformed)?;
+                validate_leader_creature_key(key)?;
+                set_once(&mut creature, key)?;
+            }
+            0x10 => set_once(&mut charm_points, read_uint32(bytes, &mut cursor)?)?,
+            _ => return Err(ServerMessageError::Malformed),
+        }
+    }
+    Ok(ServerMessage::LeaderMonsterKilled {
+        creature: creature.ok_or(ServerMessageError::Malformed)?.to_owned(),
+        charm_points: charm_points.unwrap_or_default(),
+    })
 }
 
 #[cfg(test)]
