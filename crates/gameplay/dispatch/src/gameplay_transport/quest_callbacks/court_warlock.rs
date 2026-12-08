@@ -175,6 +175,8 @@ pub(super) struct PendingSourceBoss {
 tokio::task_local! {
     pub(in crate::gameplay_transport) static PRE_SOURCE_BOSS_CHARGE:
         std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+    pub(in crate::gameplay_transport) static SOURCE_BOSS_COMMIT_ACK_LOST:
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
     pub(in crate::gameplay_transport) static SOURCE_BOSS_PAID:
         std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
@@ -419,6 +421,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 .lose_source_boss_commit_ack
                                 .swap(false, Ordering::AcqRel)
                         {
+                            if let Ok(barrier) = SOURCE_BOSS_COMMIT_ACK_LOST.try_with(Arc::clone) {
+                                barrier.0.notify_one();
+                                barrier.1.notified().await;
+                            }
                             return Err(DurabilityError::CommitOutcomeUnknown);
                         }
                         Ok(UseDisposition::Committed)
@@ -433,6 +439,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })
             .await;
         drop(retry);
+        // Only this result belongs to the original payment write. A rejected
+        // reconciliation fence below cannot prove that payment rolled back.
+        if matches!(
+            paid,
+            Err(DurabilityError::CommitTransactionTimeout | DurabilityError::CommitRejected)
+        ) {
+            self.clear_source_boss(admission.id);
+            return UseDisposition::Rejected;
+        }
         let paid = if staged.get().is_some()
             && matches!(
                 paid,
@@ -465,11 +480,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return UseDisposition::Exhausted;
             }
-            Err(DurabilityError::CommitTransactionTimeout | DurabilityError::CommitRejected) => {
-                self.clear_source_boss(admission.id);
-                return UseDisposition::Rejected;
-            }
             Err(error) => {
+                if staged.get().is_some() {
+                    super::super::command_write::record_unresolved();
+                }
                 super::super::operator_event(&format!(
                     "source_boss_admission_deferred reason={error:?}"
                 ));
@@ -737,11 +751,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.clear_source_boss(id);
                 UseDisposition::Rejected
             }
-            Err(DurabilityError::CommitTransactionTimeout | DurabilityError::CommitRejected) => {
-                self.clear_source_boss(id);
-                UseDisposition::Rejected
-            }
             Err(error) => {
+                // This error is from a receipt read, not the original payment.
+                // Only Ok(false), proving absence, releases the staged owner.
+                super::super::command_write::record_unresolved();
                 super::super::operator_event(&format!(
                     "source_boss_admission_deferred reason={error:?}"
                 ));
