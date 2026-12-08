@@ -1,0 +1,1934 @@
+diff --git a/apps/client/src/bevy_shell/game_ui/market/actions.rs b/apps/client/src/bevy_shell/game_ui/market/actions.rs
+index 67e2fafc2..dbf30c924 100644
+--- a/apps/client/src/bevy_shell/game_ui/market/actions.rs
++++ b/apps/client/src/bevy_shell/game_ui/market/actions.rs
+@@ -96,8 +96,7 @@ pub(super) fn perform(owner: &HostOwner, state: &mut State, action: Action, sear
+             return true;
+         }
+         Kind::Browse => {
+-            let definition = state.selected.as_ref().map(|ware| ware.definition);
+-            if let Some(definition) = definition.or(shortcut_book(&panel)) {
++            if let Some(definition) = panel.book_definition() {
+                 MarketQuery::Book {
+                     definition,
+                     page: 0,
+@@ -217,12 +216,7 @@ pub(super) fn perform(owner: &HostOwner, state: &mut State, action: Action, sear
+             }
+         }
+         Kind::Book(delta) => {
+-            let definition = state
+-                .selected
+-                .as_ref()
+-                .map(|ware| ware.definition)
+-                .filter(|&definition| definition == panel.definition);
+-            let Some(definition) = definition.or(shortcut_book(&panel)) else {
++            let Some(definition) = panel.book_definition() else {
+                 return false;
+             };
+             if delta > 0 && !panel.details.book_has_next {
+@@ -234,16 +228,10 @@ pub(super) fn perform(owner: &HostOwner, state: &mut State, action: Action, sear
+             }
+         }
+         Kind::Statistics => {
+-            let Some(ware) = state
+-                .selected
+-                .as_ref()
+-                .filter(|ware| ware.definition == panel.definition)
+-            else {
++            let Some(definition) = panel.book_definition() else {
+                 return false;
+             };
+-            MarketQuery::Statistics {
+-                definition: ware.definition,
+-            }
++            MarketQuery::Statistics { definition }
+         }
+         Kind::Close => return false,
+         Kind::Coins => {
+diff --git a/apps/client/src/bevy_shell/game_ui/market/mod.rs b/apps/client/src/bevy_shell/game_ui/market/mod.rs
+index 956a99e1d..eb52e22e2 100644
+--- a/apps/client/src/bevy_shell/game_ui/market/mod.rs
++++ b/apps/client/src/bevy_shell/game_ui/market/mod.rs
+@@ -167,27 +167,22 @@ fn project(
+             commands.entity(root).despawn();
+         }
+         state.body = None;
++        state.selected = None;
++    }
++    if !matches!(panel.details.pending, Some(MarketQuery::Book { .. })) {
++        let definition = panel.book_definition();
+         state.selected = panel
+             .details
+             .items
+             .iter()
+-            .find(|ware| ware.definition == panel.definition)
+-            .cloned();
+-    }
+-    if !matches!(panel.details.pending, Some(MarketQuery::Book { .. })) {
+-        let shortcut = shortcut_book(&panel);
+-        if let Some(definition) =
+-            shortcut.or_else(|| state.selected.as_ref().map(|ware| ware.definition))
+-        {
+-            let ware = panel
+-                .details
+-                .items
+-                .iter()
+-                .find(|ware| ware.definition == definition);
+-            if shortcut.is_some() || ware.is_some() {
+-                state.selected = ware.cloned();
+-            }
+-        }
++            .find(|ware| Some(ware.definition) == definition)
++            .cloned()
++            .or_else(|| {
++                state
++                    .selected
++                    .take()
++                    .filter(|ware| Some(ware.definition) == definition)
++            });
+     }
+     let key = Key {
+         generation,
+diff --git a/apps/client/src/bevy_shell/game_ui/market/refresh.rs b/apps/client/src/bevy_shell/game_ui/market/refresh.rs
+index b5f0cd8a6..708a96a3b 100644
+--- a/apps/client/src/bevy_shell/game_ui/market/refresh.rs
++++ b/apps/client/src/bevy_shell/game_ui/market/refresh.rs
+@@ -45,7 +45,7 @@ pub(super) fn own(owner: NonSend<HostOwner>, time: Res<Time>, mut refresh: ResMu
+         && let Some(play) = &owner.play
+         && !play.link.market_shortcut_busy()
+     {
+-        play.link.market_request(Intent::Refresh);
++        play.link.market_refresh_personal();
+         refresh.due = false;
+         refresh.queried = Some(now);
+     }
+diff --git a/apps/client/src/bevy_shell/game_ui/market/tests.rs b/apps/client/src/bevy_shell/game_ui/market/tests.rs
+index d4ef6ab8f..fc120f904 100644
+--- a/apps/client/src/bevy_shell/game_ui/market/tests.rs
++++ b/apps/client/src/bevy_shell/game_ui/market/tests.rs
+@@ -384,6 +384,8 @@ mod lifecycle;
+ mod offers;
+ mod purchase;
+ 
++mod r59_navigation;
++mod r59_refusals;
+ mod statistics;
+ 
+ #[test]
+diff --git a/apps/client/src/bevy_shell/game_ui/market/tests/r59_navigation.rs b/apps/client/src/bevy_shell/game_ui/market/tests/r59_navigation.rs
+new file mode 100644
+index 000000000..12496f480
+--- /dev/null
++++ b/apps/client/src/bevy_shell/game_ui/market/tests/r59_navigation.rs
+@@ -0,0 +1,231 @@
++use super::*;
++
++pub(super) fn projected(app: &mut App) {
++    app.world_mut().non_send_mut::<HostOwner>().phase = crate::bevy_shell::owner::Phase::Playing;
++    app.init_resource::<InputFocus>()
++        .insert_resource(Skins {
++            buttons: source::ButtonImages {
++                up: Handle::default(),
++                down: Handle::default(),
++            },
++            checked: Handle::default(),
++            unchecked: Handle::default(),
++            frame: Handle::default(),
++            inset: Handle::default(),
++            font: Handle::default(),
++        })
++        .add_systems(Update, project);
++    super::super::offers::install(app);
++    super::super::purchase::install(app);
++    app.world_mut().resource_mut::<State>().seen = None;
++    app.update();
++}
++
++pub(super) fn link(app: &App) -> Result<&crate::play::PlayLink, &'static str> {
++    app.world()
++        .non_send::<HostOwner>()
++        .play
++        .as_ref()
++        .map(|play| &play.link)
++        .ok_or("play")
++}
++
++pub(super) fn click(app: &mut App, matches: impl Fn(Kind) -> bool) -> TestResult {
++    let entity = app
++        .world_mut()
++        .query::<(Entity, &Action)>()
++        .iter(app.world())
++        .find_map(|(entity, action)| matches(action.kind).then_some(entity))
++        .ok_or("market action")?;
++    app.world_mut().trigger(Activate { entity });
++    app.update();
++    Ok(())
++}
++
++pub(super) fn query(command: &FeatureCommand) -> Result<MarketQuery, Box<dyn std::error::Error>> {
++    wire::decode_query(&command.payload).map_err(|error| format!("{error:?}").into())
++}
++
++pub(super) fn book(rows: Vec<oteryn_client_runtime::market::market::MarketRow>) -> wire::Reply {
++    wire::Reply::Book {
++        definition: 42,
++        page: 0,
++        rows,
++        has_next: false,
++        statistics: wire::Statistics {
++            definition: 42,
++            as_of_us: 2592000000000,
++            ..default()
++        },
++    }
++}
++
++#[test]
++fn market_off_page_ware_keeps_details_and_book_navigation() -> TestResult {
++    let (mut app, mut commands, outbox, _) = app()?;
++    projected(&mut app);
++    click(&mut app, |kind| matches!(kind, Kind::Item(0)))?;
++    outbox.bevy_market_reply(&feature(&mut commands)?, &result(&book(vec![]))?);
++    app.update();
++    let search = app
++        .world_mut()
++        .query_filtered::<Entity, With<Search>>()
++        .iter(app.world())
++        .next()
++        .ok_or("search field")?;
++    app.world_mut()
++        .entity_mut(search)
++        .insert(EditableText::new("43"));
++    click(&mut app, |kind| matches!(kind, Kind::Search))?;
++    let wire::Reply::Catalogue {
++        mut items,
++        categories,
++        ..
++    } = catalogue()
++    else {
++        return Err("catalogue fixture".into());
++    };
++    items[0].definition = 43;
++    items[0].name = "Other blade".into();
++    outbox.bevy_market_reply(
++        &feature(&mut commands)?,
++        &result(&wire::Reply::Catalogue {
++            items,
++            categories,
++            page: 0,
++            has_next: false,
++        })?,
++    );
++    app.update();
++
++    click(&mut app, |kind| matches!(kind, Kind::Statistics))?;
++    let stats = feature(&mut commands);
++    assert!(
++        stats.is_ok(),
++        "Details must query the retained off-page ware"
++    );
++    let stats = stats?;
++    assert_eq!(query(&stats)?, MarketQuery::Statistics { definition: 42 });
++    outbox.bevy_market_reply(
++        &stats,
++        &result(&wire::Reply::Statistics(wire::Statistics {
++            definition: 42,
++            as_of_us: 2592000000000,
++            ..default()
++        }))?,
++    );
++    app.update();
++
++    personal_navigation(&mut app, &mut commands, &outbox)?;
++    assert!(
++        app.world_mut()
++            .query::<&Text>()
++            .iter(app.world())
++            .any(|text| text.0 == "Test blade")
++    );
++    Ok(())
++}
++
++#[test]
++fn market_stash_book_without_a_ware_keeps_navigation() -> TestResult {
++    shortcut_navigation(false)
++}
++
++#[test]
++fn market_task_board_book_without_a_ware_keeps_navigation() -> TestResult {
++    shortcut_navigation(true)
++}
++
++fn shortcut_navigation(task_board: bool) -> TestResult {
++    let empty = wire::Reply::Catalogue {
++        items: vec![],
++        categories: vec![],
++        page: 0,
++        has_next: false,
++    };
++    let (mut app, mut commands, outbox, _) = app_with_catalogue(&empty)?;
++    projected(&mut app);
++    if task_board {
++        outbox.bevy_task_board_fixture(oteryn_client_ui::task_board::TaskBoardPanel {
++            open: true,
++            open_weekly: true,
++            ..default()
++        });
++        assert!(link(&app)?.market_open_book(42));
++    } else {
++        assert!(link(&app)?.market_open_stash_book(42));
++    }
++    outbox.bevy_market_reply(&feature(&mut commands)?, &result(&book(vec![]))?);
++    if task_board {
++        assert!(link(&app)?.market_finish_open_book(true));
++    }
++    app.update();
++    click(&mut app, |kind| matches!(kind, Kind::Statistics))?;
++    let statistics = feature(&mut commands);
++    assert!(
++        statistics.is_ok(),
++        "Details must work for an unnamed shortcut book"
++    );
++    let statistics = statistics?;
++    assert_eq!(
++        query(&statistics)?,
++        MarketQuery::Statistics { definition: 42 }
++    );
++    outbox.bevy_market_reply(
++        &statistics,
++        &result(&wire::Reply::Statistics(wire::Statistics {
++            definition: 42,
++            as_of_us: 2592000000000,
++            ..default()
++        }))?,
++    );
++    app.update();
++
++    personal_navigation(&mut app, &mut commands, &outbox)
++}
++
++fn personal_navigation(
++    app: &mut App,
++    commands: &mut CommandsReceiver,
++    outbox: &Outbox,
++) -> TestResult {
++    use oteryn_client_runtime::market::{MarketResponse, market::MarketReply};
++
++    for (intent, action, current) in [(Intent::OwnOffers, 3, true), (Intent::History, 4, false)] {
++        click(
++            app,
++            |kind| matches!(kind, Kind::Intent(value) if value == intent),
++        )?;
++        assert!(
++            matches!(commands.try_recv()?, PlayCommand::Market(command) if command.0.action == action)
++        );
++        outbox.bevy_market_response(&MarketResponse {
++            status: CommandStatus::Accepted,
++            reply: Some(MarketReply {
++                action,
++                code: 1,
++                offer: [0; 16],
++                rows: vec![],
++            }),
++        });
++        app.update();
++        click(app, |kind| {
++            if current {
++                matches!(kind, Kind::Book(0))
++            } else {
++                matches!(kind, Kind::Browse)
++            }
++        })?;
++        let command = feature(commands)?;
++        assert_eq!(
++            query(&command)?,
++            MarketQuery::Book {
++                definition: 42,
++                page: 0
++            }
++        );
++        outbox.bevy_market_reply(&command, &result(&book(vec![]))?);
++        app.update();
++    }
++    Ok(())
++}
+diff --git a/apps/client/src/bevy_shell/game_ui/market/tests/r59_refusals.rs b/apps/client/src/bevy_shell/game_ui/market/tests/r59_refusals.rs
+new file mode 100644
+index 000000000..5fda63749
+--- /dev/null
++++ b/apps/client/src/bevy_shell/game_ui/market/tests/r59_refusals.rs
+@@ -0,0 +1,492 @@
++use super::{
++    r59_navigation::{book, click, link, projected, query},
++    *,
++};
++use oteryn_client_runtime::market::market::MarketRow;
++use oteryn_client_ui::market::details::DepotCount;
++
++fn named(app: &mut App, name: &str) -> Option<Entity> {
++    app.world_mut()
++        .query::<(Entity, &Name)>()
++        .iter(app.world())
++        .find_map(|(id, n)| (n.as_str() == name).then_some(id))
++}
++
++fn press(app: &mut App, name: &str) -> TestResult {
++    let entity = named(app, name).ok_or_else(|| name.to_owned())?;
++    app.world_mut().trigger(Activate { entity });
++    app.update();
++    Ok(())
++}
++
++fn edit(app: &mut App, name: &str, value: &str) -> TestResult {
++    let entity = named(app, name).ok_or_else(|| name.to_owned())?;
++    app.world_mut()
++        .entity_mut(entity)
++        .insert(EditableText::new(value));
++    app.update();
++    Ok(())
++}
++
++#[test]
++fn market_code_six_sale_refreshes_the_live_remainder() -> TestResult {
++    refused_accept(1, false, Reopen::None)
++}
++
++#[test]
++fn market_code_six_accept_purchase_refreshes_the_live_remainder() -> TestResult {
++    refused_accept(2, false, Reopen::None)
++}
++
++#[test]
++fn market_code_six_confirmed_purchase_refreshes_the_live_remainder() -> TestResult {
++    refused_accept(2, true, Reopen::None)
++}
++
++#[test]
++fn market_code_six_refresh_waits_for_the_closed_market_to_reopen() -> TestResult {
++    refused_accept(2, false, Reopen::Toolbar)
++}
++
++#[test]
++fn market_code_six_legacy_open_uses_the_deferred_book() -> TestResult {
++    refused_accept(2, false, Reopen::Legacy)
++}
++
++#[test]
++fn market_code_six_refresh_waits_for_an_abandoned_task_board_read() -> TestResult {
++    refused_accept(2, false, Reopen::BehindShortcut)
++}
++
++#[test]
++fn market_new_stash_book_supersedes_a_deferred_accept_refresh() -> TestResult {
++    refused_accept(2, false, Reopen::Stash)
++}
++
++#[derive(Clone, Copy, PartialEq, Eq)]
++enum Reopen {
++    None,
++    Toolbar,
++    Legacy,
++    BehindShortcut,
++    Stash,
++}
++
++fn open_offer_book(
++    app: &mut App,
++    commands: &mut CommandsReceiver,
++    outbox: &Outbox,
++    side: u8,
++) -> Result<MarketRow, Box<dyn std::error::Error>> {
++    click(app, |kind| matches!(kind, Kind::Item(0)))?;
++    let mut offer = [7; 16];
++    offer[6] = 0x70;
++    offer[8] = 0x80;
++    let row = MarketRow {
++        offer,
++        definition: 42,
++        side,
++        amount: 5,
++        price: 100,
++        state: 1,
++        anonymous: false,
++    };
++    outbox.bevy_market_reply(&feature(commands)?, &result(&book(vec![row.clone()]))?);
++    app.update();
++    Ok(row)
++}
++
++fn refused_accept(side: u8, confirm: bool, reopen: Reopen) -> TestResult {
++    let mut catalogue = catalogue();
++    if let wire::Reply::Catalogue { items, .. } = &mut catalogue {
++        items[0].depot_units = 5;
++    }
++    let (mut app, mut commands, outbox, _) = app_with_catalogue(&catalogue)?;
++    projected(&mut app);
++    let row = open_offer_book(&mut app, &mut commands, &outbox, side)?;
++    let offer = row.offer;
++    assert_eq!(
++        link(&app)?.market_panel().details.depot_count(42),
++        DepotCount::Known(5)
++    );
++    if confirm {
++        press(&mut app, "market.purchase.row")?;
++        edit(&mut app, "market.purchase.quantity", "5")?;
++        press(&mut app, "market.purchase.review")?;
++        press(&mut app, "market.purchase.confirm")?;
++    } else {
++        press(&mut app, "market.offer.select.0")?;
++        edit(&mut app, "market.offer.quantity", "5")?;
++        press(&mut app, "market.offer.accept")?;
++    }
++    let PlayCommand::Market(command) = commands.try_recv()? else {
++        return Err("missing Accept".into());
++    };
++    assert_eq!(
++        (command.0.action, command.0.offer, command.0.amount),
++        (8, offer, 5)
++    );
++    let remainder = MarketRow { amount: 1, ..row };
++    if reopen != Reopen::None {
++        app.update();
++        click(&mut app, |kind| matches!(kind, Kind::Close))?;
++    }
++    let refreshed = outbox
++        .bevy_execute_refused_market_trade(&command, remainder.clone())
++        .map_err(|error| error.to_string())?;
++    if reopen != Reopen::None {
++        assert!(!refreshed);
++        assert!(commands.try_recv().is_err());
++        if reopen == Reopen::Stash {
++            assert!(
++                link(&app)?.market_panel().rows.is_empty(),
++                "a refused page is stale while closed"
++            );
++            assert!(link(&app)?.market_open_stash_book(43));
++            let stash_book = feature(&mut commands)?;
++            app.update();
++            outbox.bevy_market_reply(&stash_book, &result(&wire::Reply::Refused { code: 15 })?);
++            app.update();
++            assert!(
++                matches!(
++                    query(&feature(&mut commands)?)?,
++                    MarketQuery::Catalogue { .. }
++                ),
++                "the former book's deferred refresh must not run in the new book"
++            );
++            assert_eq!(link(&app)?.market_panel().definition, 43);
++            return Ok(());
++        }
++        let shortcut = if reopen == Reopen::BehindShortcut {
++            outbox.bevy_task_board_fixture(oteryn_client_ui::task_board::TaskBoardPanel {
++                open: true,
++                open_weekly: true,
++                ..default()
++            });
++            assert!(link(&app)?.market_open_book(43));
++            Some(feature(&mut commands)?)
++        } else {
++            None
++        };
++        if reopen == Reopen::Legacy {
++            link(&app)?.open_market();
++        } else {
++            open(&mut app.world_mut().non_send_mut::<HostOwner>());
++        }
++        app.update();
++        if let Some(shortcut) = shortcut {
++            assert!(commands.try_recv().is_err());
++            outbox.bevy_market_reply(&shortcut, &result(&wire::Reply::Refused { code: 15 })?);
++            app.update();
++        }
++        let deferred = feature(&mut commands);
++        assert!(
++            deferred.is_ok(),
++            "reopen must use the detailed book when statistics are loaded"
++        );
++        let deferred = deferred?;
++        assert_eq!(
++            query(&deferred)?,
++            MarketQuery::Book {
++                definition: 42,
++                page: 0
++            },
++            "reopening must refresh the refused Accept's book"
++        );
++        outbox.bevy_market_reply(&deferred, &result(&book(vec![remainder.clone()]))?);
++        assert_eq!(link(&app)?.market_panel().rows, vec![remainder]);
++        return Ok(());
++    }
++    assert!(refreshed, "code 6 must request the correlated book");
++    app.update();
++    let panel = link(&app)?.market_panel();
++    assert_eq!(panel.rows, vec![remainder]);
++    assert!(panel.pending.is_none());
++    assert!(panel.selected_offer.is_none());
++    assert!(app.world().resource::<State>().offer.is_none());
++    assert_eq!(panel.amount, 1);
++    assert!(named(&mut app, "market.purchase.confirm").is_none());
++    if let Some(entity) = named(&mut app, "market.offer.accept") {
++        app.world_mut().trigger(Activate { entity });
++        app.update();
++    }
++    assert!(
++        commands.try_recv().is_err(),
++        "stale consent must not resubmit five"
++    );
++    press(&mut app, "market.offer.select.0")?;
++    edit(&mut app, "market.offer.quantity", "1")?;
++    press(&mut app, "market.offer.accept")?;
++    assert!(matches!(commands.try_recv()?, PlayCommand::Market(command)
++        if command.0.offer == offer && command.0.amount == 1));
++    Ok(())
++}
++
++#[test]
++fn market_pending_purchase_keeps_its_book_during_another_statistics_read() -> TestResult {
++    let (mut app, mut commands, outbox, _) = app()?;
++    projected(&mut app);
++    let row = open_offer_book(&mut app, &mut commands, &outbox, 2)?;
++    press(&mut app, "market.offer.select.0")?;
++    press(&mut app, "market.offer.accept")?;
++    let PlayCommand::Market(command) = commands.try_recv()? else {
++        return Err("missing Accept".into());
++    };
++    assert!(
++        !link(&app)?.market_query(MarketQuery::Statistics { definition: 43 }),
++        "an unrelated statistics query must not erase the pending purchase's book route"
++    );
++    assert!(commands.is_empty());
++    assert!(
++        outbox
++            .bevy_execute_refused_market_trade(&command, MarketRow { amount: 0, ..row })
++            .map_err(|error| error.to_string())?
++    );
++    app.update();
++    assert!(link(&app)?.market_panel().rows.is_empty());
++    Ok(())
++}
++
++const BUSY: &str = "Market refused: order book busy";
++
++fn assert_feedback(app: &mut App, expected: &str) {
++    assert!(
++        app.world_mut()
++            .query::<&Text>()
++            .iter(app.world())
++            .any(|text| text.0 == expected),
++        "Market must still render this read refusal: {expected}"
++    );
++}
++
++fn assert_bootstrap(
++    app: &mut App,
++    commands: &mut CommandsReceiver,
++    outbox: &Outbox,
++    expected: &str,
++) -> TestResult {
++    let bootstrap = feature(commands)?;
++    assert!(matches!(query(&bootstrap)?, MarketQuery::Catalogue { .. }));
++    assert_feedback(app, expected);
++    outbox.bevy_market_reply(&bootstrap, &result(&catalogue())?);
++    app.update();
++    assert_feedback(app, expected);
++    Ok(())
++}
++
++#[test]
++fn market_stash_book_refusal_survives_first_catalogue() -> TestResult {
++    use oteryn_client_runtime::stash::{StashResponse, stash};
++    let empty = wire::Reply::Catalogue {
++        items: vec![],
++        categories: vec![],
++        page: 0,
++        has_next: false,
++    };
++    let (mut app, mut commands, outbox, _) = app_with_catalogue(&empty)?;
++    link(&app)?.market_set_open(false);
++    projected(&mut app);
++    outbox.bevy_stash_initialize(true);
++    outbox.bevy_stash_actions_selected();
++    link(&app)?.open_stash();
++    assert!(matches!(commands.try_recv()?, PlayCommand::Stash(_)));
++    outbox.bevy_stash_result(&StashResponse {
++        status: CommandStatus::Accepted,
++        reply: stash::StashReply {
++            outcome: stash::StashOutcome::Opened,
++            stowed_quantity: 0,
++            transaction: None,
++            page: 0,
++            has_more: false,
++            rows: vec![stash::StashRow {
++                handle: [7; 16],
++                definition_key: "item.apple".into(),
++                definition_revision: "r1".into(),
++                quantity: 1,
++                migration_required: false,
++                stack_maximum: None,
++            }],
++        },
++    });
++    let play = link(&app)?;
++    play.stash_row_action(
++        &play.stash_panel(),
++        stash::StashRowIntent {
++            row: [7; 16],
++            action: stash::StashRowAction::Market,
++        },
++    );
++    let stash = feature(&mut commands)?;
++    let definition = std::num::NonZeroU32::new(42).ok_or("definition")?;
++    outbox.bevy_stash_row_reply(
++        &stash,
++        &GatedCommandResult {
++            command_id: 1,
++            server_sequence: 1,
++            status: CommandStatus::Accepted,
++            payload: oteryn_session::stash::encode_stash_row_result(definition),
++        },
++    );
++    link(&app)?.stash_open_row_market();
++    let command = feature(&mut commands)?;
++    assert_eq!(
++        query(&command)?,
++        MarketQuery::Book {
++            definition: 42,
++            page: 0
++        }
++    );
++    app.update();
++    outbox.bevy_market_reply(&command, &result(&wire::Reply::Refused { code: 15 })?);
++    app.update();
++    assert_bootstrap(&mut app, &mut commands, &outbox, BUSY)?;
++    assert_eq!(link(&app)?.market_panel().definition, 42);
++    Ok(())
++}
++
++#[test]
++fn market_book_refusal_survives_reopen_bootstrap() -> TestResult {
++    reopen_refusal(Kind::Item(0))
++}
++
++#[test]
++fn market_catalogue_refusal_survives_reopen_bootstrap() -> TestResult {
++    reopen_refusal(Kind::Catalogue(1))
++}
++
++#[test]
++fn market_statistics_refusal_survives_reopen_bootstrap() -> TestResult {
++    reopen_refusal(Kind::Statistics)
++}
++
++fn reopen_refusal(kind: Kind) -> TestResult {
++    let (mut app, mut commands, outbox, _) = app()?;
++    projected(&mut app);
++    if matches!(kind, Kind::Statistics) {
++        click(&mut app, |kind| matches!(kind, Kind::Item(0)))?;
++        outbox.bevy_market_reply(&feature(&mut commands)?, &result(&book(vec![]))?);
++        app.update();
++    }
++    click(&mut app, |action| {
++        matches!(
++            (action, kind),
++            (Kind::Item(0), Kind::Item(0))
++                | (Kind::Catalogue(1), Kind::Catalogue(1))
++                | (Kind::Statistics, Kind::Statistics)
++        )
++    })?;
++    let refused = feature(&mut commands)?;
++    click(&mut app, |kind| matches!(kind, Kind::Close))?;
++    outbox.bevy_market_reply(&refused, &result(&wire::Reply::Refused { code: 15 })?);
++    open(&mut app.world_mut().non_send_mut::<HostOwner>());
++    app.update();
++    let expected = if matches!(kind, Kind::Statistics) {
++        "Too many market statistics requests. Please wait and try again."
++    } else {
++        BUSY
++    };
++    assert_bootstrap(&mut app, &mut commands, &outbox, expected)
++}
++
++#[test]
++fn market_automatic_personal_refresh_preserves_read_refusal() -> TestResult {
++    use oteryn_client_runtime::market::{MarketResponse, market::MarketReply};
++    let (mut app, mut commands, outbox, _) = app()?;
++    projected(&mut app);
++    let personal_reply = MarketResponse {
++        status: CommandStatus::Accepted,
++        reply: Some(MarketReply {
++            action: 3,
++            code: 1,
++            offer: [0; 16],
++            rows: vec![],
++        }),
++    };
++    click(&mut app, |kind| {
++        matches!(kind, Kind::Intent(Intent::OwnOffers))
++    })?;
++    assert!(matches!(commands.try_recv()?, PlayCommand::Market(command) if command.0.action == 3));
++    outbox.bevy_market_response(&personal_reply);
++    let query = MarketQuery::Catalogue {
++        filter: Filter::default(),
++        page: 0,
++    };
++    assert!(link(&app)?.market_query(query));
++    let read = feature(&mut commands)?;
++    outbox.bevy_market_reply(&read, &result(&wire::Reply::Refused { code: 15 })?);
++    app.update();
++    assert_feedback(&mut app, BUSY);
++
++    app.init_resource::<Time>()
++        .init_resource::<refresh::Refresh>()
++        .add_systems(Update, refresh::own.before(project));
++    app.update();
++    assert!(matches!(commands.try_recv()?, PlayCommand::Market(command) if command.0.action == 3));
++    outbox.bevy_market_response(&personal_reply);
++    app.update();
++    assert_feedback(&mut app, BUSY);
++
++    click(&mut app, |kind| {
++        matches!(kind, Kind::Intent(Intent::History))
++    })?;
++    assert!(matches!(commands.try_recv()?, PlayCommand::Market(command) if command.0.action == 4));
++    assert!(link(&app)?.market_panel().details.feedback.is_none());
++    Ok(())
++}
++
++#[test]
++fn market_stock_lookup_refusal_keeps_the_explicit_statistics_refusal() -> TestResult {
++    let (mut app, mut commands, outbox, _) = app()?;
++    projected(&mut app);
++    assert!(link(&app)?.market_open_stash_book(43));
++    let request = feature(&mut commands)?;
++    let mut offer = [7; 16];
++    offer[6] = 0x70;
++    offer[8] = 0x80;
++    outbox.bevy_market_reply(
++        &request,
++        &result(&wire::Reply::Book {
++            definition: 43,
++            page: 0,
++            rows: vec![MarketRow {
++                offer,
++                definition: 43,
++                side: 1,
++                amount: 5,
++                price: 100,
++                state: 1,
++                anonymous: false,
++            }],
++            statistics: wire::Statistics {
++                definition: 43,
++                as_of_us: 2592000000000,
++                ..default()
++            },
++            has_next: false,
++        })?,
++    );
++    assert!(link(&app)?.market_query(MarketQuery::Statistics { definition: 43 }));
++    outbox.bevy_market_reply(
++        &feature(&mut commands)?,
++        &result(&wire::Reply::Refused { code: 15 })?,
++    );
++    app.update();
++    let lookup = feature(&mut commands)?;
++    assert_eq!(
++        query(&lookup)?,
++        MarketQuery::Catalogue {
++            filter: Filter {
++                depot_only: true,
++                ..default()
++            },
++            page: 0,
++        }
++    );
++    outbox.bevy_market_reply(&lookup, &result(&wire::Reply::Refused { code: 9 })?);
++    app.update();
++    assert_feedback(
++        &mut app,
++        "Too many market statistics requests. Please wait and try again.",
++    );
++    Ok(())
++}
+diff --git a/apps/client/src/features/0063-market/input.rs b/apps/client/src/features/0063-market/input.rs
+index 26179c71b..ab4e767c3 100644
+--- a/apps/client/src/features/0063-market/input.rs
++++ b/apps/client/src/features/0063-market/input.rs
+@@ -133,8 +133,12 @@ impl PlayLink {
+         sell: bool,
+         anonymous: bool,
+     ) -> bool {
++        let mut mailbox = lock(&self.mailbox);
++        if mailbox.market.trade_pending() {
++            return false;
++        }
+         oteryn_client_ui::market::edit_details(
+-            &mut lock(&self.mailbox).market,
++            &mut mailbox.market,
+             item,
+             amount,
+             price,
+@@ -154,6 +158,21 @@ impl PlayLink {
+     pub fn market_request(&self, intent: Intent) {
+         enqueue(&mut lock(&self.mailbox), &self.commands, intent);
+     }
++    #[cfg(bevy_shell)]
++    pub(crate) fn market_refresh_personal(&self) {
++        let mut mailbox = lock(&self.mailbox);
++        if mailbox.market.open
++            && matches!(
++                mailbox.market.view,
++                oteryn_client_ui::market::MarketView::Own | oteryn_client_ui::market::MarketView::History
++            )
++            && !mailbox.market_shortcut.is_busy()
++            && mailbox.market.details.pending.is_none()
++        {
++            enqueue_refresh(&mut mailbox, &self.commands);
++        }
++    }
++
+     pub fn market_stashback(&self) -> bool {
+         stashback(&self.mailbox, &self.commands)
+     }
+@@ -191,12 +210,50 @@ pub(in crate::play) fn enqueue(
+     {
+         return;
+     }
+-    if let Some(command) = request(&mut mailbox.market, intent)
+-        && commands.send(PlayCommand::Market(command)).is_err()
+-    {
++    if let Some(command) = request(&mut mailbox.market, intent) {
++        send_market(mailbox, commands, command);
++    }
++}
++
++fn enqueue_refresh(
++    mailbox: &mut Mailbox,
++    commands: &tokio::sync::mpsc::UnboundedSender<PlayCommand>,
++) {
++    if let Some(command) = mailbox.market.request_automatic_refresh() {
++        send_market(mailbox, commands, command);
++    }
++}
++
++pub(in crate::play) fn send_market(
++    mailbox: &mut Mailbox,
++    commands: &tokio::sync::mpsc::UnboundedSender<PlayCommand>,
++    command: oteryn_client_ui::market::MarketCommand,
++) -> bool {
++    if commands.send(PlayCommand::Market(command)).is_err() {
+         mailbox.market.pending = None;
+         mailbox.market.feedback = Some(tr!("The session has ended"));
++        return false;
++    }
++    true
++}
++
++pub(in crate::play) fn enqueue_legacy_book(
++    mailbox: &mut Mailbox,
++    commands: &tokio::sync::mpsc::UnboundedSender<PlayCommand>,
++    definition: u32,
++) -> bool {
++    if mailbox.market_shutdown || mailbox.market_shortcut.is_busy() || commands.is_closed() {
++        return false;
+     }
++    let mut panel = mailbox.market.clone();
++    let Some(command) = panel.request_legacy_book(definition) else {
++        return false;
++    };
++    if !send_market(mailbox, commands, command) {
++        return false;
++    }
++    mailbox.market = panel;
++    true
+ }
+ 
+ pub(in crate::play) fn open_from_depot(
+@@ -207,8 +264,12 @@ pub(in crate::play) fn open_from_depot(
+     if m.market_shutdown {
+         return;
+     }
+-    enqueue(&mut m, commands, Intent::Refresh);
+     show_market(&mut m);
++    if m.market.accept_refresh_due() {
++        super::protocol::details::enqueue_deferred_refresh(&mut m, commands);
++    } else {
++        enqueue_refresh(&mut m, commands);
++    }
+ }
+ 
+ pub(super) fn show_market(mailbox: &mut Mailbox) {
+diff --git a/apps/client/src/features/0063-market/protocol.rs b/apps/client/src/features/0063-market/protocol.rs
+index 3978b9fa8..b212e2655 100644
+--- a/apps/client/src/features/0063-market/protocol.rs
++++ b/apps/client/src/features/0063-market/protocol.rs
+@@ -1,5 +1,41 @@
+ use crate::play::{Outbox, mailbox::lock};
+-use oteryn_client_runtime::market::MarketResponse;
++use oteryn_client_runtime::{
++    market::{MarketCommand, MarketResponse},
++    raw_feature::FeatureCommand,
++};
++use oteryn_client_ui::market::{MarketPanel, MarketView, details as market_details};
++
++enum TradeRefresh {
++    Book(FeatureCommand),
++    Market(MarketCommand),
++}
++
++fn trade_refresh(panel: &mut MarketPanel) -> Option<TradeRefresh> {
++    let refused_accept = panel.accept_refresh_due();
++    if refused_accept && (panel.pending.is_some() || panel.details.pending.is_some()) {
++        return None;
++    }
++    let refresh = if panel.view == MarketView::Browse && panel.details.statistics.is_some() {
++        let query = market_details::Query::Book {
++            definition: panel.definition,
++            page: panel.page,
++        };
++        let book = market_details::request_automatic(panel, query)?;
++        panel.details.book_has_next = false;
++        TradeRefresh::Book(book)
++    } else {
++        let feedback = panel.feedback;
++        let command = panel.request_automatic_refresh()?;
++        if refused_accept {
++            panel.feedback = feedback;
++        }
++        TradeRefresh::Market(command)
++    };
++    if refused_accept {
++        panel.clear_accept_refresh();
++    }
++    Some(refresh)
++}
+ impl Outbox {
+     pub(in crate::play) fn market_initialize(&self, selected: bool) {
+         lock(&self.0).market.selected = selected;
+@@ -34,40 +70,24 @@ impl Outbox {
+             .reply
+             .as_ref()
+             .is_some_and(|r| r.code == 1 && r.action >= 5);
+-        let (next, book) = {
++        let refresh = {
+             let mut m = lock(&self.0);
+             let applied = oteryn_client_ui::market::apply_result(&mut m.market, &response);
+-            if changed && applied && !m.market_shortcut.is_busy() {
+-                if m.market.view == oteryn_client_ui::market::MarketView::Browse
+-                    && m.market.details.statistics.is_some()
+-                {
+-                    let query = oteryn_client_ui::market::details::Query::Book {
+-                        definition: m.market.definition,
+-                        page: m.market.page,
+-                    };
+-                    let book = oteryn_client_ui::market::details::request(&mut m.market, query);
+-                    if book.is_some() {
+-                        m.market.details.book_has_next = false;
+-                    }
+-                    (None, book)
+-                } else {
+-                    (
+-                        oteryn_client_ui::market::request(
+-                            &mut m.market,
+-                            oteryn_client_ui::market::Intent::Refresh,
+-                        ),
+-                        None,
+-                    )
+-                }
++            let refused_accept = m.market.open && m.market.accept_refresh_due();
++            if (changed && applied || refused_accept) && !m.market_shortcut.is_busy() {
++                trade_refresh(&mut m.market)
+             } else {
+-                (None, None)
++                None
+             }
+         };
+-        if let Some(book) = book {
+-            self.market_details_result(&book, &session.feature(&book).await?);
+-        }
+-        if let Some(next) = next {
+-            self.market_result(&session.market(&next).await?);
++        match refresh {
++            Some(TradeRefresh::Book(book)) => {
++                self.market_details_result(&book, &session.feature(&book).await?);
++            }
++            Some(TradeRefresh::Market(next)) => {
++                self.market_result(&session.market(&next).await?);
++            }
++            None => {}
+         }
+         Ok(())
+     }
+diff --git a/apps/client/src/features/0063-market/protocol/details.rs b/apps/client/src/features/0063-market/protocol/details.rs
+index 6b3402015..0f9d2a64c 100644
+--- a/apps/client/src/features/0063-market/protocol/details.rs
++++ b/apps/client/src/features/0063-market/protocol/details.rs
+@@ -45,6 +45,9 @@ impl PlayLink {
+         if mailbox.market_shutdown || mailbox.market_shortcut.is_busy() || self.commands.is_closed() {
+             return false;
+         }
++        if mailbox.market.accept_refresh_due() {
++            return enqueue_deferred_refresh(&mut mailbox, &self.commands);
++        }
+         let Some(command) = details::request_stock_refresh(&mut mailbox.market, bootstrap) else {
+             return false;
+         };
+@@ -130,14 +133,33 @@ pub(in crate::play) fn enqueue(
+     send(mailbox, commands, command)
+ }
+ 
++pub(in crate::play) fn enqueue_deferred_refresh(
++    mailbox: &mut Mailbox,
++    commands: &UnboundedSender<PlayCommand>,
++) -> bool {
++    if !mailbox.market.open
++        || !mailbox.market.accept_refresh_due()
++        || mailbox.market_shortcut.is_busy()
++        || commands.is_closed()
++    {
++        return false;
++    }
++    match super::trade_refresh(&mut mailbox.market) {
++        Some(super::TradeRefresh::Book(book)) => send(mailbox, commands, book),
++        Some(super::TradeRefresh::Market(command)) => {
++            super::super::input::send_market(mailbox, commands, command)
++        }
++        None => false,
++    }
++}
++
+ fn send(
+     mailbox: &mut Mailbox,
+     commands: &UnboundedSender<PlayCommand>,
+     command: oteryn_client_runtime::raw_feature::FeatureCommand,
+ ) -> bool {
+     if commands.send(PlayCommand::Feature(command)).is_err() {
+-        details::cancel_request(&mut mailbox.market);
+-        mailbox.market.details.feedback = Some("The session has ended");
++        details::cancel_request(&mut mailbox.market, "The session has ended");
+         return false;
+     }
+     true
+diff --git a/apps/client/src/features/0063-market/tests/details.rs b/apps/client/src/features/0063-market/tests/details.rs
+index d7e9e4489..6332cb85c 100644
+--- a/apps/client/src/features/0063-market/tests/details.rs
++++ b/apps/client/src/features/0063-market/tests/details.rs
+@@ -2,7 +2,11 @@ use crate::play::{Stepper, play_channel, run_session};
+ use oteryn_client_runtime::market::market_details as wire;
+ use oteryn_client_ui::market::details::{Filter, Query, Reply, Statistics, Ware};
+ type Error = Box<dyn std::error::Error + Send + Sync>;
+-pub(super) struct Peer;
++#[derive(Default)]
++pub(super) struct Peer {
++    remainder: Option<oteryn_client_runtime::market::market::MarketRow>,
++    refreshed: bool,
++}
+ impl Stepper for Peer {
+     fn market_selected(&self) -> bool {
+         true
+@@ -20,6 +24,33 @@ impl Stepper for Peer {
+         );
+         let query = wire::decode_query(&command.payload)
+             .map_err(|_| oteryn_session::SessionError::SessionUnusable)?;
++        if let Some(row) = &self.remainder {
++            assert_eq!(
++                query,
++                Query::Book {
++                    definition: row.definition,
++                    page: 0
++                }
++            );
++            self.refreshed = true;
++            return Ok(oteryn_session::GatedCommandResult {
++                command_id: 1,
++                server_sequence: 1,
++                status: oteryn_session::CommandStatus::Accepted,
++                payload: wire::encode_reply(&Reply::Book {
++                    definition: row.definition,
++                    page: 0,
++                    rows: (row.amount > 0).then(|| row.clone()).into_iter().collect(),
++                    statistics: Statistics {
++                        definition: row.definition,
++                        as_of_us: 2592000000000,
++                        ..Default::default()
++                    },
++                    has_next: false,
++                })
++                .map_err(|_| oteryn_session::SessionError::SessionUnusable)?,
++            });
++        }
+         let reply = match query {
+             Query::Catalogue { page, .. } => Reply::Catalogue {
+                 items: vec![Ware {
+@@ -123,13 +154,22 @@ impl Stepper for Peer {
+         &mut self,
+         command: &oteryn_client_runtime::market::MarketCommand,
+     ) -> Result<oteryn_client_runtime::market::MarketResponse, oteryn_session::SessionError> {
++        let (code, rows) = match (&self.remainder, command.0.action) {
++            (Some(_), 8) => (6, Vec::new()),
++            (Some(row), 2) => {
++                assert_eq!((command.0.definition, command.0.page), (row.definition, 0));
++                self.refreshed = true;
++                (1, vec![row.clone()])
++            }
++            _ => (1, Vec::new()),
++        };
+         Ok(oteryn_client_runtime::market::MarketResponse {
+             status: oteryn_session::CommandStatus::Accepted,
+             reply: Some(oteryn_client_runtime::market::market::MarketReply {
+                 action: command.0.action,
+-                code: 1,
++                code,
+                 offer: [0; 16],
+-                rows: Vec::new(),
++                rows,
+             }),
+         })
+     }
+@@ -170,7 +210,7 @@ fn t124_catalogue_and_completed_prices_reach_the_real_session_caller() -> Result
+             runtime.block_on(async {
+                 let (link, incoming, outbox) = play_channel();
+                 let observer = outbox.clone();
+-                let task = tokio::spawn(run_session(Peer, incoming, outbox));
++                let task = tokio::spawn(run_session(Peer::default(), incoming, outbox));
+                 tokio::time::timeout(std::time::Duration::from_secs(3), async {
+                     while !link.market_panel().selected {
+                         tokio::task::yield_now().await;
+@@ -240,7 +280,7 @@ fn successful_trade_refreshes_the_book_projection() -> Result<(), Error> {
+                 let (link, mut incoming, outbox) = play_channel();
+                 outbox.market_initialize(true);
+                 link.market_set_open(true);
+-                let mut peer = Peer;
++                let mut peer = Peer::default();
+                 assert!(link.market_query(Query::Catalogue {
+                     filter: Filter::default(),
+                     page: 0,
+@@ -313,7 +353,141 @@ impl crate::play::Outbox {
+         command: &oteryn_client_runtime::market::MarketCommand,
+     ) -> Result<(), Error> {
+         let runtime = oteryn_client_runtime::ClientRuntime::new()?;
+-        runtime.block_on(self.market_execute(&mut Peer, command))??;
++        runtime.block_on(self.market_execute(&mut Peer::default(), command))??;
+         Ok(())
+     }
+ }
++
++#[cfg(bevy_shell)]
++impl crate::play::Outbox {
++    pub(crate) fn bevy_execute_refused_market_trade(
++        &self,
++        command: &oteryn_client_runtime::market::MarketCommand,
++        remainder: oteryn_client_runtime::market::market::MarketRow,
++    ) -> Result<bool, Error> {
++        let mut peer = Peer {
++            remainder: Some(remainder),
++            ..Default::default()
++        };
++        let runtime = oteryn_client_runtime::ClientRuntime::new()?;
++        runtime.block_on(self.market_execute(&mut peer, command))??;
++        Ok(peer.refreshed)
++    }
++}
++
++#[test]
++fn market_inspection_browse_waits_for_the_book_slot() -> Result<(), Error> {
++    use crate::{combat_input::PlayCommand, play::mailbox::lock};
++    use oteryn_client_ui::inspection::InspectedItem;
++
++    let (link, mut commands, outbox) = play_channel();
++    outbox.market_initialize(true);
++    link.market_set_open(true);
++    {
++        let mut mailbox = lock(&link.mailbox);
++        let inspection = &mut mailbox.discovery.inspection;
++        inspection.selected = true;
++        inspection.catalogue_definition = "43".into();
++        inspection.catalogue.insert(
++            43,
++            InspectedItem {
++                slot: 0,
++                definition_ref: 43,
++                count: 1,
++                tier: 0,
++                name: "Blade".into(),
++                attributes: vec![],
++            },
++        );
++    }
++    assert!(link.market_query(Query::Book {
++        definition: 42,
++        page: 0
++    }));
++    let PlayCommand::Feature(book) = commands.try_recv()? else {
++        return Err("book query".into());
++    };
++    link.item_catalogue_request(9);
++    assert!(
++        commands.is_empty(),
++        "inspection must wait for the current book read"
++    );
++    let runtime = oteryn_client_runtime::ClientRuntime::new()?;
++    outbox.market_details_result(&book, &runtime.block_on(Peer::default().feature(&book))??);
++    assert_eq!(link.market_panel().definition, 42);
++
++    link.item_catalogue_request(9);
++    let PlayCommand::Market(command) = commands.try_recv()? else {
++        return Err("inspection market query".into());
++    };
++    assert_eq!((command.0.action, command.0.definition), (2, 43));
++    assert!(link.market_panel().details.statistics.is_none());
++    runtime.block_on(outbox.market_execute(&mut Peer::default(), &command))??;
++    assert_eq!(link.market_panel().definition, 43);
++    Ok(())
++}
++
++#[test]
++fn market_legacy_code_six_refreshes_the_live_book() -> Result<(), Error> {
++    use crate::combat_input::PlayCommand;
++    use oteryn_client_runtime::market::{
++        MarketResponse,
++        market::{MarketReply, MarketRow},
++    };
++    use oteryn_client_ui::market::Intent;
++    use oteryn_session::CommandStatus;
++
++    let (link, mut commands, outbox) = play_channel();
++    outbox.market_initialize(true);
++    assert!(link.market_details("42", "5", "100", false, false));
++    link.open_market();
++    let PlayCommand::Market(browse) = commands.try_recv()? else {
++        return Err("legacy Browse".into());
++    };
++    assert_eq!((browse.0.action, browse.0.definition), (2, 42));
++    let mut offer = [7; 16];
++    offer[6] = 0x70;
++    offer[8] = 0x80;
++    let row = MarketRow {
++        offer,
++        definition: 42,
++        side: 2,
++        amount: 5,
++        price: 100,
++        state: 1,
++        anonymous: false,
++    };
++    outbox.market_result(&MarketResponse {
++        status: CommandStatus::Accepted,
++        reply: Some(MarketReply {
++            action: 2,
++            code: 1,
++            offer: [0; 16],
++            rows: vec![row.clone()],
++        }),
++    });
++    link.market_select_offer(0);
++    link.market_request(Intent::AcceptOffer);
++    let PlayCommand::Market(accept) = commands.try_recv()? else {
++        return Err("legacy Accept".into());
++    };
++    assert_eq!((accept.0.action, accept.0.amount), (8, 5));
++    assert!(
++        !link.market_details("43", "1", "100", false, false),
++        "legacy editing must keep the pending Accept's book"
++    );
++    let remainder = MarketRow { amount: 1, ..row };
++    let mut peer = Peer {
++        remainder: Some(remainder.clone()),
++        ..Default::default()
++    };
++    let runtime = oteryn_client_runtime::ClientRuntime::new()?;
++    runtime.block_on(outbox.market_execute(&mut peer, &accept))??;
++    assert!(
++        peer.refreshed,
++        "code 6 must refresh a book loaded through legacy Browse"
++    );
++    assert_eq!(link.market_panel().rows, vec![remainder]);
++    assert!(link.market_panel().selected_offer.is_none());
++    Ok(())
++}
+diff --git a/apps/client/src/features/0063-market/tests/play.rs b/apps/client/src/features/0063-market/tests/play.rs
+index 7f73a8b4f..8d114073c 100644
+--- a/apps/client/src/features/0063-market/tests/play.rs
++++ b/apps/client/src/features/0063-market/tests/play.rs
+@@ -26,7 +26,7 @@ impl Stepper for Peer {
+         &mut self,
+         command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+     ) -> Result<oteryn_session::GatedCommandResult, SessionError> {
+-        details::Peer.feature(command).await
++        details::Peer::default().feature(command).await
+     }
+     async fn market(&mut self, request: &MarketCommand) -> Result<MarketResponse, SessionError> {
+         let bytes = market::encode_request(request.0).map_err(|_| SessionError::SessionUnusable)?;
+diff --git a/apps/client/src/features/0132-inspection/input/catalogue.rs b/apps/client/src/features/0132-inspection/input/catalogue.rs
+index 8ace80484..19e1ce3c7 100644
+--- a/apps/client/src/features/0132-inspection/input/catalogue.rs
++++ b/apps/client/src/features/0132-inspection/input/catalogue.rs
+@@ -246,21 +246,16 @@ pub(in crate::play) fn submit(
+             panel.feedback = "Select a catalogue item before browsing offers".into();
+             return;
+         };
+-        if mailbox.market.pending.is_some() || !mailbox.market.selected {
+-            panel.feedback = "Market offers are unavailable or waiting for the server".into();
+-            return;
+-        }
+-        panel.catalogue_market = Some(definition);
+-        mailbox.market.definition = definition;
+-        mailbox.market.page = 0;
+-        mailbox.market.view = oteryn_client_ui::market::MarketView::Browse;
+-        mailbox.market.rows.clear();
+-        mailbox.market.selected_offer = None;
+-        crate::play::feature_0063_market::input::enqueue(
++        if crate::play::feature_0063_market::input::enqueue_legacy_book(
+             mailbox,
+             commands,
+-            oteryn_client_ui::market::Intent::Browse,
+-        );
++            definition,
++        ) {
++            mailbox.discovery.inspection.catalogue_market = Some(definition);
++        } else {
++            mailbox.discovery.inspection.feedback =
++                "Market offers are unavailable or waiting for the server".into();
++        }
+         return;
+     }
+     if action == 4 || action == 5 {
+diff --git a/crates/client-ui/src/features/0063-market/protocol.rs b/crates/client-ui/src/features/0063-market/protocol.rs
+index b5b1a14f9..398c65276 100644
+--- a/crates/client-ui/src/features/0063-market/protocol.rs
++++ b/crates/client-ui/src/features/0063-market/protocol.rs
+@@ -15,6 +15,14 @@ pub enum Intent {
+ }
+ 
+ pub fn request(panel: &mut MarketPanel, intent: Intent) -> Option<MarketCommand> {
++    request_market(panel, intent, false)
++}
++
++pub(super) fn request_market(
++    panel: &mut MarketPanel,
++    intent: Intent,
++    automatic: bool,
++) -> Option<MarketCommand> {
+     if panel.pending.is_some() {
+         panel.feedback = Some(tr!("Waiting for the server"));
+         return None;
+@@ -38,6 +46,9 @@ pub fn request(panel: &mut MarketPanel, intent: Intent) -> Option<MarketCommand>
+     let result = prepare(panel, intent);
+     match result {
+         Ok(command) => {
++            if !automatic && matches!(command.0.action, 1..=4) {
++                panel.details.feedback = None;
++            }
+             panel.pending = Some(command.clone());
+             panel.feedback = None;
+             Some(command)
+@@ -145,9 +156,12 @@ pub fn apply_result(panel: &mut MarketPanel, response: &MarketResponse) -> bool
+     }
+     let settlement_pending = reply.code == 15 && matches!(reply.action, 3 | 4);
+     if reply.code != 1 && !settlement_pending {
+-        if request.action == 8 && sale.is_some() && reply.code == 6 {
+-            panel.rows.retain(|row| row.offer != request.offer);
++        if request.action == 8 && reply.action == 8 && reply.code == 6 {
+             panel.selected_offer = None;
++            panel.amount = 1;
++            // The page is stale. Only the next book can establish the live remainder.
++            panel.rows.clear();
++            panel.details.accept_refresh = Some((panel.definition, panel.page));
+         }
+         if reply.code == 3 && sale.is_some() {
+             panel.details.invalidate_depot_count();
+@@ -159,10 +173,6 @@ pub fn apply_result(panel: &mut MarketPanel, response: &MarketResponse) -> bool
+         panel.feedback = Some(tr!("The market response did not match the request"));
+         return false;
+     }
+-    if matches!(reply.action, 3 | 4) {
+-        // A personal page supersedes feedback from earlier details queries.
+-        panel.details.feedback = None;
+-    }
+     panel.view = match reply.action {
+         1 | 2 => MarketView::Browse,
+         3 => MarketView::Own,
+@@ -191,6 +201,9 @@ pub fn apply_result(panel: &mut MarketPanel, response: &MarketResponse) -> bool
+         }
+         _ => {}
+     }
++    if matches!(reply.action, 1 | 2) {
++        panel.clear_accept_refresh();
++    }
+     if matches!(reply.action, 1..=4) {
+         panel.rows.clone_from(&reply.rows);
+     }
+diff --git a/crates/client-ui/src/features/0063-market/state.rs b/crates/client-ui/src/features/0063-market/state.rs
+index b6513c0db..fc6a8aca1 100644
+--- a/crates/client-ui/src/features/0063-market/state.rs
++++ b/crates/client-ui/src/features/0063-market/state.rs
+@@ -64,6 +64,45 @@ impl Default for MarketPanel {
+ }
+ 
+ impl MarketPanel {
++    pub fn book_definition(&self) -> Option<u32> {
++        self.details
++            .retained_book()
++            .filter(|&id| id == self.definition)
++    }
++
++    pub fn accept_refresh_due(&self) -> bool {
++        self.view == MarketView::Browse
++            && self.details.accept_refresh == Some((self.definition, self.page))
++    }
++
++    pub fn clear_accept_refresh(&mut self) {
++        self.details.accept_refresh = None;
++    }
++
++    pub fn request_automatic_refresh(&mut self) -> Option<MarketCommand> {
++        super::protocol::request_market(self, super::Intent::Refresh, true)
++    }
++
++    pub fn request_legacy_book(&mut self, definition: u32) -> Option<MarketCommand> {
++        if definition == 0
++            || !self.selected
++            || self.pending.is_some()
++            || self.details.pending.is_some()
++        {
++            return None;
++        }
++        self.definition = definition;
++        self.view = MarketView::Browse;
++        self.rows.clear();
++        self.selected_offer = None;
++        if self.book_definition() != Some(definition) {
++            self.details.refresh_book(definition);
++            self.details.statistics = None;
++            self.details.book_has_next = false;
++        }
++        super::protocol::request(self, super::Intent::Browse)
++    }
++
+     /// The shared stock gate for sale controls and submission under the mailbox lock.
+     pub fn sale_limit(&self, definition: u32, maximum: u32) -> u32 {
+         if self.pending.is_some() || self.details.pending.is_some() {
+@@ -88,12 +127,6 @@ impl MarketPanel {
+             .is_some_and(|command| command.0.action >= 5)
+     }
+ 
+-    pub(super) fn sale_pending(&self) -> bool {
+-        self.pending
+-            .as_ref()
+-            .is_some_and(|command| self.sale_definition(command.0).is_some())
+-    }
+-
+     pub(super) fn sale_definition(&self, request: market::MarketRequest) -> Option<u32> {
+         match request.action {
+             6 => Some(request.definition),
+diff --git a/crates/client-ui/src/features/0063-market/state/details.rs b/crates/client-ui/src/features/0063-market/state/details.rs
+index 7c59604f0..a1756fe87 100644
+--- a/crates/client-ui/src/features/0063-market/state/details.rs
++++ b/crates/client-ui/src/features/0063-market/state/details.rs
+@@ -4,6 +4,10 @@ use oteryn_client_runtime::market::market_details::STATISTICS_RATE_LIMITED;
+ pub use oteryn_client_runtime::market::market_details::{Filter, Query, Reply, Statistics, Ware};
+ use oteryn_client_runtime::raw_feature::FeatureCommand;
+ 
++#[path = "details_shortcut.rs"]
++mod shortcut;
++pub use shortcut::OpenBook;
++
+ /// The Market panel owns the loaded offer rows, the pending command and the
+ /// matching book's depot count. Every sale uses [super::MarketPanel::sale_limit].
+ ///
+@@ -18,8 +22,11 @@ use oteryn_client_runtime::raw_feature::FeatureCommand;
+ /// | 7. Stock lookup reply or refusal | Correlated and survived invalidation | Use matching units, continue on the next page, or establish zero at the end of the scan. A refusal stops automatic lookup until fresh evidence or invalidation. |
+ /// | 8. Close or confirm a depot move, including restock | Any stock state | Invalidate the count and catalogue evidence, including in-flight stock. Retain any pending sale across close and reopen. |
+ /// | 9. Submit or confirm a sale | A sale holds the market command slot through confirmation, including while closed | Confirmation debits known stock, invalidates catalogue evidence and reduces or removes the filled row before requesting the refreshed book. |
+-/// | 10. Refuse a sale | Any view, including while closed | Release the slot. Remove an unavailable order or invalidate stock on insufficient items. Other refusals preserve the remaining evidence. |
+-/// | 11. Return to Wares or reset the session/activity scope | Wares clears the book definition. Scope reset replaces Details and can retain the panel definition and rows. | Clear book stock ownership. |
++/// | 10. Refuse a sale | Any view, including while closed | Release the slot. Code 6 clears the selection and quantity, invalidates the stale page and schedules a correlated refresh. Its reply determines whether the order closed or has a live remainder. Retain the definition and page while closed or a shortcut holds the read slot. A different book or scope supersedes the refresh. Insufficient items invalidate stock. |
++/// | 11. Refuse an Accept purchase with code 6 | Accept selected offer or confirmed row purchase | Clear the selection and quantity. Confirmation has already consumed the quote. Use the same refresh and deferral as a refused sale. |
++/// | 12. Catalogue filter or page omits the selected book's ware | The retained book owns that definition | Keep its selection and display data for Details, Current Offers and Offers, including across personal tabs. |
++/// | 13. Return to Wares or reset session, activity or native window state | Wares clears the book definition. Scope reset replaces Details. Close resets the native selection and invalidates stock. | Clear the corresponding book ownership or native selection. |
++/// | 14. Refuse a book, catalogue or statistics read, then run an automatic read | Bootstrap, stock lookup or another automatic refresh follows the refusal | Preserve the refusal through the automatic request and reply. The next explicit query clears it. A Stash book retains the requested definition even if it is refused. |
+ ///
+ /// Fresh stock evidence must match the pending query and survive any intervening
+ /// invalidation. Pending reads, pending commands, unknown stock and known zero
+@@ -43,6 +50,9 @@ pub struct Details {
+     pub statistics: Option<Statistics>,
+     pub pending: Option<Query>,
+     pub feedback: Option<&'static str>,
++    /// A refused Accept invalidated the loaded page and still needs a read.
++    pub(super) accept_refresh: Option<(u32, u32)>,
++    pending_automatic: bool,
+     pending_book_source: BookSource,
+     pending_catalogue_stock: CatalogueRead,
+     catalogue_stock_current: bool,
+@@ -75,6 +85,10 @@ enum CatalogueRead {
+ }
+ 
+ impl Details {
++    pub(super) fn retained_book(&self) -> Option<u32> {
++        (self.book_stock.definition != 0).then_some(self.book_stock.definition)
++    }
++
+     pub fn depot_count(&self, definition: u32) -> DepotCount {
+         if self.book_stock.definition == definition {
+             self.book_stock.count
+@@ -98,6 +112,8 @@ impl Details {
+         } else {
+             DepotCount::Unknown
+         };
++        self.shortcut_book = None;
++        self.accept_refresh = None;
+         self.book_stock = BookStock {
+             definition,
+             count,
+@@ -209,100 +225,6 @@ pub fn shortcut_book(panel: &super::MarketPanel) -> Option<u32> {
+     .then_some(definition)
+ }
+ 
+-/// A Task Board shortcut owns the reply slot until its correlated reply drains.
+-/// Keep this in the mailbox so waiting, buffering and cancellation leave the panel intact.
+-#[derive(Debug, Default)]
+-pub struct OpenBook {
+-    pending: Option<Query>,
+-    discard: bool,
+-    ready: Option<Reply>,
+-}
+-
+-impl OpenBook {
+-    #[must_use]
+-    pub fn is_waiting(&self) -> bool {
+-        self.pending.is_some()
+-    }
+-
+-    #[must_use]
+-    pub fn is_busy(&self) -> bool {
+-        self.is_waiting() || self.ready.is_some()
+-    }
+-
+-    pub fn request(
+-        &mut self,
+-        panel: &super::MarketPanel,
+-        definition: u32,
+-    ) -> Option<FeatureCommand> {
+-        if self.is_busy()
+-            || !panel.selected
+-            || panel.pending.is_some()
+-            || panel.details.pending.is_some()
+-        {
+-            return None;
+-        }
+-        let query = Query::Book {
+-            definition,
+-            page: 0,
+-        };
+-        let command = encode(&query)?;
+-        self.pending = Some(query);
+-        Some(command)
+-    }
+-
+-    pub fn cancel(&mut self) {
+-        self.discard = self.is_waiting();
+-        self.ready = None;
+-    }
+-
+-    /// Returns whether the shortcut consumed the reply, or its Task Board feedback.
+-    pub fn receive(
+-        &mut self,
+-        command: &FeatureCommand,
+-        status: CommandStatus,
+-        bytes: &[u8],
+-    ) -> Result<bool, &'static str> {
+-        let Some(expected) = &self.pending else {
+-            return Ok(false);
+-        };
+-        let wire = oteryn_client_runtime::market::market_details::decode_query(&command.payload);
+-        if wire.as_ref().ok() != Some(expected) {
+-            return Ok(false);
+-        }
+-        let expected = self.pending.take();
+-        if std::mem::take(&mut self.discard) {
+-            return Ok(true);
+-        }
+-        match (expected, decode_reply(status, bytes)?) {
+-            (
+-                Some(query),
+-                book @ Reply::Book {
+-                    definition, page, ..
+-                },
+-            ) if query == (Query::Book { definition, page }) => {
+-                self.ready = Some(book);
+-                Ok(true)
+-            }
+-            (_, Reply::Refused { code }) => Err(super::protocol::refusal(code)),
+-            _ => Err("Market query refused or mismatched"),
+-        }
+-    }
+-
+-    pub fn finish(&mut self, panel: &mut super::MarketPanel, present: bool) -> bool {
+-        if !present {
+-            self.cancel();
+-            return false;
+-        }
+-        let Some(book) = self.ready.take() else {
+-            return false;
+-        };
+-        apply_book(panel, book, BookSource::Shortcut);
+-        panel.details.feedback = None;
+-        panel.open = true;
+-        true
+-    }
+-}
+-
+ fn encode(query: &Query) -> Option<FeatureCommand> {
+     Some(FeatureCommand {
+         capability: super::market::CAPABILITY_MARKET_V1,
+@@ -311,10 +233,33 @@ fn encode(query: &Query) -> Option<FeatureCommand> {
+     })
+ }
+ 
+-pub fn request(panel: &mut super::MarketPanel, mut query: Query) -> Option<FeatureCommand> {
+-    if !panel.selected || panel.details.pending.is_some() || panel.sale_pending() {
++pub fn request(panel: &mut super::MarketPanel, query: Query) -> Option<FeatureCommand> {
++    request_read(panel, query, false)
++}
++
++pub fn request_automatic(panel: &mut super::MarketPanel, query: Query) -> Option<FeatureCommand> {
++    request_read(panel, query, true)
++}
++
++fn request_read(
++    panel: &mut super::MarketPanel,
++    mut query: Query,
++    automatic: bool,
++) -> Option<FeatureCommand> {
++    if !panel.selected || panel.details.pending.is_some() {
+         return None;
+     }
++    if let Some(pending) = &panel.pending {
++        // A read of the same purchase page can reconcile its display while
++        // the receipt still owns the trade slot.
++        let purchase_book = pending.0.action == 8
++            && panel.sale_definition(pending.0).is_none()
++            && matches!(query, Query::Book { definition, page }
++                if definition == panel.definition && page == panel.page);
++        if !purchase_book && (panel.trade_pending() || matches!(query, Query::Book { .. })) {
++            return None;
++        }
++    }
+     if !panel.details.presentation_selected
+         && let Query::Catalogue { filter, .. } = &mut query
+     {
+@@ -352,7 +297,10 @@ pub fn request(panel: &mut super::MarketPanel, mut query: Query) -> Option<Featu
+     }
+     panel.details.pending = Some(query);
+     panel.details.pending_book_source = BookSource::Refresh;
+-    panel.details.feedback = None;
++    panel.details.pending_automatic = automatic;
++    if !automatic {
++        panel.details.feedback = None;
++    }
+     Some(command)
+ }
+ 
+@@ -381,7 +329,7 @@ pub fn request_stock_refresh(
+     .then_some(book.lookup_page)
+     .flatten();
+     if !details.catalogue_stock_current && (bootstrap || lookup.is_some()) {
+-        return request(
++        return request_automatic(
+             panel,
+             Query::Catalogue {
+                 filter: details.filter.clone(),
+@@ -397,11 +345,16 @@ pub fn request_stock_refresh(
+     let command = encode(&query)?;
+     panel.details.pending = Some(query);
+     panel.details.pending_catalogue_stock = CatalogueRead::Lookup { current: true };
++    panel.details.pending_automatic = true;
+     Some(command)
+ }
+ 
+-pub fn cancel_request(panel: &mut super::MarketPanel) {
++pub fn cancel_request(panel: &mut super::MarketPanel, feedback: &'static str) {
+     panel.details.pending = None;
++    let automatic = std::mem::take(&mut panel.details.pending_automatic);
++    if !automatic || panel.details.feedback.is_none() {
++        panel.details.feedback = Some(feedback);
++    }
+     let read = std::mem::take(&mut panel.details.pending_catalogue_stock);
+     panel.details.refuse_catalogue_read(read);
+ }
+@@ -422,14 +375,6 @@ pub fn request_catalogue_book(
+ pub fn request_stash_book(
+     panel: &mut super::MarketPanel,
+     definition: u32,
+-) -> Option<FeatureCommand> {
+-    request_open_book(panel, definition, BookSource::Shortcut)
+-}
+-
+-fn request_open_book(
+-    panel: &mut super::MarketPanel,
+-    definition: u32,
+-    source: BookSource,
+ ) -> Option<FeatureCommand> {
+     let command = request(
+         panel,
+@@ -438,7 +383,13 @@ fn request_open_book(
+             page: 0,
+         },
+     )?;
+-    panel.details.pending_book_source = source;
++    panel.view = super::MarketView::Browse;
++    panel.definition = definition;
++    panel.page = 0;
++    panel.details.book_has_next = false;
++    panel.details.refresh_book(definition);
++    panel.details.shortcut_book = Some(definition);
++    panel.details.pending_book_source = BookSource::Shortcut;
+     Some(command)
+ }
+ 
+@@ -465,6 +416,7 @@ fn apply_book(panel: &mut super::MarketPanel, book: Reply, source: BookSource) {
+     } = book
+     {
+         panel.details.refresh_book(definition);
++        panel.details.accept_refresh = None;
+         panel.selected_offer = None;
+         panel.view = super::MarketView::Browse;
+         panel.definition = definition;
+@@ -498,11 +450,15 @@ pub fn apply(
+     panel.details.pending = None;
+     let book_source = std::mem::take(&mut panel.details.pending_book_source);
+     let read = std::mem::take(&mut panel.details.pending_catalogue_stock);
++    let preserve_feedback =
++        std::mem::take(&mut panel.details.pending_automatic) && panel.details.feedback.is_some();
+     let reply = match decode_reply(status, bytes) {
+         Ok(reply) => reply,
+         Err(feedback) => {
+             panel.details.refuse_catalogue_read(read);
+-            panel.details.feedback = Some(feedback);
++            if !preserve_feedback {
++                panel.details.feedback = Some(feedback);
++            }
+             return false;
+         }
+     };
+@@ -544,6 +500,9 @@ pub fn apply(
+         }
+         (query, Reply::Refused { code }) => {
+             panel.details.refuse_catalogue_read(read);
++            if preserve_feedback {
++                return false;
++            }
+             panel.details.feedback = Some(match (query, code) {
+                 (Query::Catalogue { filter, .. }, 9) if filter.forge_tier.is_some() => {
+                     "Tier-filtered catalogue unavailable. Close any active trade and try again."
+@@ -558,7 +517,9 @@ pub fn apply(
+         }
+         _ => {
+             panel.details.refuse_catalogue_read(read);
+-            panel.details.feedback = Some("Market query refused or mismatched");
++            if !preserve_feedback {
++                panel.details.feedback = Some("Market query refused or mismatched");
++            }
+             return false;
+         }
+     }
+diff --git a/crates/client-ui/src/features/0063-market/state/details_shortcut.rs b/crates/client-ui/src/features/0063-market/state/details_shortcut.rs
+new file mode 100644
+index 000000000..7d1fa9084
+--- /dev/null
++++ b/crates/client-ui/src/features/0063-market/state/details_shortcut.rs
+@@ -0,0 +1,94 @@
++use super::super::MarketPanel;
++use super::{
++    BookSource, CommandStatus, FeatureCommand, Query, Reply, apply_book, decode_reply, encode,
++};
++
++/// A Task Board shortcut owns the reply slot until its correlated reply drains.
++/// Keep this in the mailbox so waiting, buffering and cancellation leave the panel intact.
++#[derive(Debug, Default)]
++pub struct OpenBook {
++    pending: Option<Query>,
++    discard: bool,
++    ready: Option<Reply>,
++}
++
++impl OpenBook {
++    #[must_use]
++    pub fn is_waiting(&self) -> bool {
++        self.pending.is_some()
++    }
++
++    #[must_use]
++    pub fn is_busy(&self) -> bool {
++        self.is_waiting() || self.ready.is_some()
++    }
++
++    pub fn request(&mut self, panel: &MarketPanel, definition: u32) -> Option<FeatureCommand> {
++        if self.is_busy()
++            || !panel.selected
++            || panel.pending.is_some()
++            || panel.details.pending.is_some()
++        {
++            return None;
++        }
++        let query = Query::Book {
++            definition,
++            page: 0,
++        };
++        let command = encode(&query)?;
++        self.pending = Some(query);
++        Some(command)
++    }
++
++    pub fn cancel(&mut self) {
++        self.discard = self.is_waiting();
++        self.ready = None;
++    }
++
++    /// Returns whether the shortcut consumed the reply, or its Task Board feedback.
++    pub fn receive(
++        &mut self,
++        command: &FeatureCommand,
++        status: CommandStatus,
++        bytes: &[u8],
++    ) -> Result<bool, &'static str> {
++        let Some(expected) = &self.pending else {
++            return Ok(false);
++        };
++        let wire = oteryn_client_runtime::market::market_details::decode_query(&command.payload);
++        if wire.as_ref().ok() != Some(expected) {
++            return Ok(false);
++        }
++        let expected = self.pending.take();
++        if std::mem::take(&mut self.discard) {
++            return Ok(true);
++        }
++        match (expected, decode_reply(status, bytes)?) {
++            (
++                Some(query),
++                book @ Reply::Book {
++                    definition, page, ..
++                },
++            ) if query == (Query::Book { definition, page }) => {
++                self.ready = Some(book);
++                Ok(true)
++            }
++            (_, Reply::Refused { code }) => Err(super::super::protocol::refusal(code)),
++            _ => Err("Market query refused or mismatched"),
++        }
++    }
++
++    pub fn finish(&mut self, panel: &mut MarketPanel, present: bool) -> bool {
++        if !present {
++            self.cancel();
++            return false;
++        }
++        let Some(book) = self.ready.take() else {
++            return false;
++        };
++        apply_book(panel, book, BookSource::Shortcut);
++        panel.details.feedback = None;
++        panel.open = true;
++        true
++    }
++}
