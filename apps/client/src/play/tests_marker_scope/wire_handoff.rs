@@ -135,6 +135,11 @@ async fn join(peer: &mut DuplexStream, caps: &[u32]) -> Result<(), Error> {
             payload: &quest,
         });
     }
+    if caps.contains(&oteryn_session::quick_loot::CAPABILITY_QUICK_LOOT_FILTER_SNAPSHOT_V1) {
+        domains.push(house_scope::quick_loot_domain(&[
+            8, 1, 18, 1, 17, 26, 1, 23,
+        ]));
+    }
     snapshot(peer, 0, &domains).await
 }
 

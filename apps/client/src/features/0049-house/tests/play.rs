@@ -402,6 +402,7 @@ fn house_acl_editor_loads_guild_selectors_and_saves_its_revision()
         let panel = &mut mailbox.properties.house;
         panel.initialize(true);
         panel.model.guild_acl_selected = true;
+        panel.model.guild_acl_snapshot_selected = true;
         panel.fields[0] = world_text.into();
         panel.fields[1] = "oteryn:content.area.city.thais".into();
         panel.fields[2] = "1".into();

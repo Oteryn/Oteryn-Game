@@ -258,6 +258,8 @@ impl SnapshotState {
                                     snapshot_type,
                                 });
                             }
+                            quick_loot::decode_quick_loot_filter_snapshot(domain.payload)
+                                .map_err(|_| SessionError::SessionUnusable)?;
                         }
                         if matches!(
                             domain_id,
