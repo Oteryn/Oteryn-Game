@@ -19,7 +19,7 @@ use oteryn_admin_contracts::{
 };
 use oteryn_gameplay_durability::{
     admin_effects::{
-        Attempt, AttemptError, EffectLedgerRead, read_effect_ledger, register_effect_attempt,
+        Attempt, AttemptError, EffectLedgerRead, authorize_effect, read_effect_ledger, register_effect_attempt,
     },
     durability::{
         CheckoutOutcome, DurabilityRoot,
@@ -313,19 +313,7 @@ fn admin_placement_replays_lost_reply_after_source_channel_revoke() -> TestResul
         let OfflineCharacterAdminReply::NoEffect(original_refusal) = offline_reply(h, expired.clone()).await else {
             return Err("expired placement did not seal a refusal".into());
         };
-        let source = scope(WORLD, CHANNEL)?;
-        h.root.await_ready().await?;
-        let predecessor = h.root.read_runtime_scope_predecessor(source).await.map_err(fixture::debug)?
-            .ok_or("missing source assignment")?;
-        h.root.await_ready().await?;
-        assert!(matches!(
-            h.writer.submit(&AssignmentRequest {
-                operation_key: OperationKey::from_bytes([93; 32]),
-                actor: ControlActor::new("oteryn_test_admin").map_err(fixture::debug)?,
-                command: AssignmentCommand::Revoke { scope: source, predecessor },
-            }).await.map_err(fixture::debug)?,
-            AssignmentOutcome::Committed(_)
-        ));
+        revoke_source(h).await?;
         let replay = complete(socket(h, command.clone()).await)?;
         assert_eq!(serde_json::to_vec(&replay)?, lost_reply);
         let OfflineCharacterAdminReply::NoEffect(refusal) = offline_reply(h, expired).await else {
@@ -518,32 +506,7 @@ fn admin_placement_world_refuses_rename_reserved_after_preview() -> TestResult {
         install_grants(h, &draft, true).await?;
         let preview = complete(deliver(h, &draft).await?)?;
         let command = approve(h, &draft, preview).await?;
-        let purchase = uuid(98);
-        let mut tx = h.pool.begin().await?;
-        sqlx::query(
-            "INSERT INTO store_purchase_requests
-             (purchase_request_id, account_id, character_id, binding_digest, state, checkout_world_id)
-             VALUES ($1::uuid, $2::uuid, $3::uuid, decode(repeat('ab',32),'hex'), 1, $4::uuid)",
-        )
-        .bind(&purchase)
-        .bind(uuid(ACCOUNT))
-        .bind(uuid(CHARACTER))
-        .bind(uuid(WORLD))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::query(
-            "INSERT INTO game_store_character_service_reservations
-             (purchase_request_id, character_id, world_id, requested_name,
-              origin_session_id, origin_connection_generation)
-             VALUES ($1::uuid, $2::uuid, $3::uuid, 'Redwood Vale', $4::uuid, 1)",
-        )
-        .bind(&purchase)
-        .bind(uuid(CHARACTER))
-        .bind(uuid(WORLD))
-        .bind(uuid(99))
-        .execute(&mut *tx)
-        .await?;
-        tx.commit().await?;
+        let purchase = reserve_rename(h).await?;
 
         assert_refused(deliver(h, &command).await?, E::AdmPreconditionFailed);
         assert_eq!(projection(h).await?, (uuid(WORLD), "1".into(), 0));
@@ -558,6 +521,253 @@ fn admin_placement_world_refuses_rename_reserved_after_preview() -> TestResult {
         eprintln!("PG_ASSERT admin_placement_pending_rename_refused ok");
         Ok(())
     })
+}
+
+#[test]
+fn admin_placement_store_hold_exact_replay_returns_original_receipt() -> TestResult {
+    run_case("placement_store_hold_replay", async |h| {
+        let command = registered_world_placement(h).await?;
+        let purchase = reserve_rename(h).await?;
+        let original = offline_reply(h, command.clone()).await;
+        release_rename(h, &purchase).await?;
+        let replay = offline_reply(h, command.clone()).await;
+        let (
+            OfflineCharacterAdminReply::NoEffect(original),
+            OfflineCharacterAdminReply::NoEffect(replay),
+        ) = (&original, &replay)
+        else {
+            return Err(format!(
+                "expected durable Store hold refusal and replay, got {original:?} then {replay:?}"
+            )
+            .into());
+        };
+        assert_eq!(original.reason, E::AdmPreconditionFailed);
+        assert_eq!(serde_json::to_vec(original)?, serde_json::to_vec(replay)?);
+        let proof = ledger(h, &command, None)
+            .await?
+            .ok_or("missing Store hold ledger proof")?;
+        assert_eq!(proof["status"], "no_effect");
+        assert_eq!(proof["receipt"], serde_json::to_value(original)?);
+        assert_eq!(projection(h).await?, (uuid(WORLD), "1".into(), 0));
+        eprintln!("PG_ASSERT admin_placement_store_hold_exact_replay ok");
+        Ok(())
+    })
+}
+
+#[test]
+fn admin_placement_store_hold_replay_rejects_changed_binding() -> TestResult {
+    run_case("placement_store_hold_binding", async |h| {
+        let command = registered_world_placement(h).await?;
+        let purchase = reserve_rename(h).await?;
+        let first = offline_reply(h, command.clone()).await;
+        release_rename(h, &purchase).await?;
+        revoke_source(h).await?;
+
+        let mut changed = command.clone();
+        changed.params["capacity_reservation_ref"] = json!(uuid(97));
+        signed(&mut changed)?;
+        let reply = offline_reply(h, changed).await;
+        if !matches!(
+            reply,
+            OfflineCharacterAdminReply::Node(NodeAdminReply::NotIssued {
+                code: E::AdmIdempotencyConflict
+            })
+        ) {
+            return Err(
+                format!("expected changed Store hold binding to conflict, got {reply:?}").into(),
+            );
+        }
+        let (
+            OfflineCharacterAdminReply::NoEffect(original),
+            OfflineCharacterAdminReply::NoEffect(replay),
+        ) = (first, offline_reply(h, command).await)
+        else {
+            return Err("binding mismatch did not preserve the original refusal".into());
+        };
+        assert_eq!(serde_json::to_vec(&original)?, serde_json::to_vec(&replay)?);
+        assert_eq!(projection(h).await?, (uuid(WORLD), "1".into(), 0));
+        eprintln!("PG_ASSERT admin_placement_store_hold_changed_binding ok");
+        Ok(())
+    })
+}
+
+#[test]
+fn admin_placement_store_hold_blocks_control_role_writer() -> TestResult {
+    run_case("placement_store_hold_writer", async |h| {
+        let command = registered_world_placement(h).await?;
+        assert!(try_control_world_placement(h, &command, false).await?);
+        let purchase = reserve_rename(h).await?;
+        if try_control_world_placement(h, &command, true).await? {
+            return Err(
+                "control-role SQL writer applied World placement over a pending Store hold".into(),
+            );
+        }
+        let proof = ledger(h, &command, None)
+            .await?
+            .ok_or("missing direct writer ledger proof")?;
+        assert_eq!(proof["status"], "no_effect");
+        assert_eq!(proof["receipt"]["reason"], "ADM_PRECONDITION_FAILED");
+        assert_eq!(projection(h).await?, (uuid(WORLD), "1".into(), 0));
+        release_rename(h, &purchase).await?;
+        let OfflineCharacterAdminReply::NoEffect(replay) = offline_reply(h, command).await else {
+            return Err("direct writer refusal could not be replayed".into());
+        };
+        assert_eq!(proof["receipt"], serde_json::to_value(&replay)?);
+        eprintln!("PG_ASSERT admin_placement_store_hold_control_writer ok");
+        Ok(())
+    })
+}
+
+#[test]
+fn admin_placement_store_hold_proves_refusal_to_control_ledger() -> TestResult {
+    run_case("placement_store_hold_verifier", async |h| {
+        let (draft, _) = setup(h, false).await?;
+        install_policy(h).await?;
+        install_grants(h, &draft, true).await?;
+        assert!(matches!(
+            register(h, &draft).await?,
+            Ok(Attempt::Registered)
+        ));
+        let purchase = reserve_rename(h).await?;
+        let proof = ledger(h, &draft, Some("ADM_PRECONDITION_FAILED"))
+            .await?
+            .ok_or("missing Store hold reconciliation proof")?;
+        if proof["status"] != "no_effect" {
+            return Err(format!("Store hold verifier left the preview {}", proof["status"]).into());
+        }
+        assert_eq!(proof["receipt"]["reason"], "ADM_PRECONDITION_FAILED");
+        release_rename(h, &purchase).await?;
+        assert_eq!(ledger(h, &draft, None).await?, Some(proof));
+        eprintln!("PG_ASSERT admin_placement_store_hold_control_verifier ok");
+        Ok(())
+    })
+}
+
+async fn registered_world_placement(h: &Harness) -> TestResult<Request> {
+    let (draft, _) = setup(h, false).await?;
+    install_policy(h).await?;
+    install_grants(h, &draft, true).await?;
+    let preview = complete(deliver(h, &draft).await?)?;
+    let command = approve(h, &draft, preview).await?;
+    assert!(matches!(
+        register(h, &command).await?,
+        Ok(Attempt::Registered)
+    ));
+    Ok(command)
+}
+
+async fn try_control_world_placement(
+    h: &Harness,
+    command: &Request,
+    keep_refusal: bool,
+) -> TestResult<bool> {
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL ROLE oteryn_game_control")
+        .execute(&mut *tx)
+        .await?;
+    let request = serde_json::to_value(command)?;
+    let params: PlacementParams = serde_json::from_value(command.params.clone())?;
+    let targets =
+        [params.placement.source(), params.placement.destination()].map(|(world, channel)| {
+            let mut target = request["target"].clone();
+            target["placement_world_id"] = json!(world);
+            target["placement_channel_id"] = json!(channel);
+            target["placement_profile"] = json!(params.authorization.profile());
+            target
+        });
+    authorize_effect(&mut tx, &request, &targets)
+        .await
+        .map_err(fixture::debug)?;
+    let applied: bool = sqlx::query_scalar("SELECT game_admin_apply_character_placement($1,$2)")
+        .bind(Json(&request))
+        .bind(AGENT)
+        .fetch_one(&mut *tx)
+        .await?;
+    if keep_refusal && !applied {
+        tx.commit().await?;
+    } else {
+        tx.rollback().await?;
+    }
+    Ok(applied)
+}
+
+async fn reserve_rename(h: &Harness) -> TestResult<String> {
+    let purchase = uuid(98);
+    let mut tx = h.pool.begin().await?;
+    sqlx::query(
+        "INSERT INTO store_purchase_requests
+         (purchase_request_id, account_id, character_id, binding_digest, state, checkout_world_id)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, decode(repeat('ab',32),'hex'), 1, $4::uuid)",
+    )
+    .bind(&purchase)
+    .bind(uuid(ACCOUNT))
+    .bind(uuid(CHARACTER))
+    .bind(uuid(WORLD))
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO game_store_character_service_reservations
+         (purchase_request_id, character_id, world_id, requested_name,
+          origin_session_id, origin_connection_generation)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 'Redwood Vale', $4::uuid, 1)",
+    )
+    .bind(&purchase)
+    .bind(uuid(CHARACTER))
+    .bind(uuid(WORLD))
+    .bind(uuid(99))
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(purchase)
+}
+
+async fn revoke_source(h: &Harness) -> TestResult {
+    let source = scope(WORLD, CHANNEL)?;
+    h.root.await_ready().await?;
+    let predecessor = h
+        .root
+        .read_runtime_scope_predecessor(source)
+        .await
+        .map_err(fixture::debug)?
+        .ok_or("missing source assignment")?;
+    h.root.await_ready().await?;
+    assert!(matches!(
+        h.writer
+            .submit(&AssignmentRequest {
+                operation_key: OperationKey::from_bytes([93; 32]),
+                actor: ControlActor::new("oteryn_test_admin").map_err(fixture::debug)?,
+                command: AssignmentCommand::Revoke {
+                    scope: source,
+                    predecessor
+                },
+            })
+            .await
+            .map_err(fixture::debug)?,
+        AssignmentOutcome::Committed(_)
+    ));
+    Ok(())
+}
+
+async fn release_rename(h: &Harness, purchase: &str) -> TestResult {
+    let mut tx = h.pool.begin().await?;
+    sqlx::query(
+        r#"UPDATE store_purchase_requests
+           SET state=2, answer=convert_to('{"result":"ACCOUNT_RESTRICTED"}','UTF8')
+           WHERE purchase_request_id=$1::uuid AND state=1"#,
+    )
+    .bind(purchase)
+    .execute(&mut *tx)
+    .await?;
+    let released = sqlx::query(
+        "UPDATE game_store_character_service_reservations SET state=3
+         WHERE purchase_request_id=$1::uuid AND state=1",
+    )
+    .bind(purchase)
+    .execute(&mut *tx)
+    .await?;
+    assert_eq!(released.rows_affected(), 1);
+    tx.commit().await?;
+    Ok(())
 }
 
 #[test]

@@ -84,6 +84,14 @@ pub(super) async fn execute(
             AuthorityError::Expired => refused(E::AdmExpired),
             AuthorityError::Database(error) => read_error(error),
         })?;
+    // Keep any pending Store hold locked from eligibility through receipt commit.
+    if params.placement.destination().1.is_none() {
+        sqlx::query("SELECT game_admin_lock_world_placement_store_hold($1::uuid)")
+            .bind(params.character_id.as_str())
+            .execute(&mut **tx)
+            .await
+            .map_err(read_error)?;
+    }
     let prepared = root
         .prepare_admin_placement(tx, request, &params)
         .await
