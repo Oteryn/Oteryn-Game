@@ -19,7 +19,7 @@ pub struct Quote {
 pub struct LiveShop {
     pub options: ShopOptions,
     pub options_selected: bool,
-    /// Captures the packed option until the queued trade receives its result.
+    /// Captures the packed option until the queued trade and its follow-ups finish.
     pub pending_pack_in_backpacks: Option<bool>,
     pub weights: std::collections::BTreeMap<u32, Option<u32>>,
     pub weight_pending: Option<Quote>,
@@ -41,7 +41,9 @@ impl LiveShop {
             self.weights.clear();
         }
         self.window = window;
-        self.pending = false;
+        if self.window.open.is_none() {
+            self.finish_trade();
+        }
     }
     pub fn quotes(&self) -> Vec<Quote> {
         let Some((npc, revision)) = self.window.open else {
@@ -160,6 +162,22 @@ impl LiveShop {
             lfmt!("{} items; {} gold", units, price)
         }
     }
+    pub fn matches_offer(
+        &self,
+        npc: EntityRef,
+        revision: u64,
+        index: u32,
+        side: NpcTradeSide,
+        price: u32,
+    ) -> bool {
+        self.window.open == Some((npc, revision))
+            && self
+                .window
+                .offers
+                .get(index as usize)
+                .is_some_and(|offer| offer.side == side && offer.unit_price == price)
+    }
+
     pub fn look(&self, quote: Quote) -> Option<super::npc_shop::NpcShopIntent> {
         let index = self.quote_index(quote)?;
         Some(super::npc_shop::NpcShopIntent {
@@ -193,8 +211,11 @@ impl LiveShop {
         };
         (1..=100).contains(&amount) && u64::from(quote.price) * u64::from(amount) <= maximum
     }
+    pub fn is_pending(&self) -> bool {
+        self.pending || self.pending_pack_in_backpacks.is_some()
+    }
     pub fn trade(&mut self, quote: Quote, amount: u32) -> Option<npc_service::NpcTradeIntent> {
-        if !self.selected || self.pending || self.pending_pack_in_backpacks.is_some() {
+        if !self.selected || self.is_pending() {
             return None;
         }
         if !self.valid_amount(quote, amount) {
@@ -221,9 +242,12 @@ impl LiveShop {
         self.feedback = tr!("Trade pending").into();
         Some(intent)
     }
-    pub fn result(&mut self, result: NpcIntentDisposition) {
+    pub fn finish_trade(&mut self) {
         self.pending = false;
         self.pending_pack_in_backpacks = None;
+    }
+    pub fn result(&mut self, result: NpcIntentDisposition) {
+        self.finish_trade();
         self.feedback = match result {
             NpcIntentDisposition::Ok | NpcIntentDisposition::InsufficientFunds => {
                 crate::npc_dialogue::intent_feedback(result).into()

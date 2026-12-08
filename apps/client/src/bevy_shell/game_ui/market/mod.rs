@@ -167,27 +167,22 @@ fn project(
             commands.entity(root).despawn();
         }
         state.body = None;
+        state.selected = None;
+    }
+    if !matches!(panel.details.pending, Some(MarketQuery::Book { .. })) {
+        let definition = panel.book_definition();
         state.selected = panel
             .details
             .items
             .iter()
-            .find(|ware| ware.definition == panel.definition)
-            .cloned();
-    }
-    if !matches!(panel.details.pending, Some(MarketQuery::Book { .. })) {
-        let shortcut = shortcut_book(&panel);
-        if let Some(definition) =
-            shortcut.or_else(|| state.selected.as_ref().map(|ware| ware.definition))
-        {
-            let ware = panel
-                .details
-                .items
-                .iter()
-                .find(|ware| ware.definition == definition);
-            if shortcut.is_some() || ware.is_some() {
-                state.selected = ware.cloned();
-            }
-        }
+            .find(|ware| Some(ware.definition) == definition)
+            .cloned()
+            .or_else(|| {
+                state
+                    .selected
+                    .take()
+                    .filter(|ware| Some(ware.definition) == definition)
+            });
     }
     let key = Key {
         generation,

@@ -1,6 +1,6 @@
 //! Account character selection; credentials never enter the view model.
 use oteryn_platform_client::native_login::{CharacterAvailability, OwnerCharacter};
-use oteryn_platform_contracts::{DirectoryPvpType, DirectorySnapshot};
+use oteryn_platform_contracts::{DirectoryChannel, DirectoryPvpType, DirectorySnapshot};
 
 mod training;
 pub use training::{TrainingQueue, TrainingSelection};
@@ -24,6 +24,41 @@ pub struct ChannelChoice {
     pub pvp_type: DirectoryPvpType,
     pub region: String,
 }
+
+impl From<&DirectoryChannel> for ChannelChoice {
+    fn from(channel: &DirectoryChannel) -> Self {
+        Self {
+            id: channel.channel_ref.as_str().to_owned(),
+            name: channel.display_name.as_str().to_owned(),
+            pvp_type: channel.pvp_type,
+            region: channel.region.as_str().to_owned(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TopologySelection {
+    pub world_id: String,
+    pub channel_id: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct WorldChoice {
+    pub id: String,
+    pub name: String,
+    pub channels: Vec<ChannelChoice>,
+}
+
+pub type TopologySelector = std::sync::Arc<
+    dyn Fn(
+            &[WorldChoice],
+            &str,
+            bool,
+            oteryn_foundation::CancellationToken,
+        ) -> Option<TopologySelection>
+        + Send
+        + Sync,
+>;
 
 impl ChannelChoice {
     /// The PvP type column of the Channel list (GAME-CHANNEL-01).
@@ -84,16 +119,7 @@ pub fn join(characters: Vec<OwnerCharacter>, directory: &DirectorySnapshot) -> V
                     |world| world.display_name.as_str().to_owned(),
                 ),
                 channels: world.map_or_else(Vec::new, |world| {
-                    world
-                        .channels
-                        .iter()
-                        .map(|channel| ChannelChoice {
-                            id: channel.channel_ref.as_str().to_owned(),
-                            name: channel.display_name.as_str().to_owned(),
-                            pvp_type: channel.pvp_type,
-                            region: channel.region.as_str().to_owned(),
-                        })
-                        .collect()
+                    world.channels.iter().map(ChannelChoice::from).collect()
                 }),
                 character,
             }

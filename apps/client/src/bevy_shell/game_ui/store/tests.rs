@@ -496,6 +496,17 @@ fn store_purchase_receipt_explains_stale_quote() -> ResultTest {
     ));
     Ok(())
 }
+fn answer_coin_refresh(app: &mut App, rx: &mut Receiver, outbox: &Outbox) -> ResultTest {
+    assert_eq!(command(rx)?.command_type, browse::COMMAND_TYPE);
+    reply(
+        outbox,
+        page(150).encode().map_err(|error| format!("{error:?}"))?,
+        CommandStatus::Accepted,
+    );
+    app.update();
+    Ok(())
+}
+
 #[test]
 fn store_unresolved_purchase_retries_with_original_bytes() -> ResultTest {
     for status in [CommandStatus::Rejected, CommandStatus::Accepted] {
@@ -545,6 +556,7 @@ fn store_unresolved_purchase_retries_with_original_bytes() -> ResultTest {
             CommandStatus::Accepted,
         );
         app.update();
+        answer_coin_refresh(&mut app, &mut rx, &outbox)?;
         assert!(store_panel(&app)?.confirmed_purchase.is_none());
         assert!(!text(&mut app).contains("Retry purchase"));
         app.world_mut().trigger(Activate { entity: retry });
@@ -607,6 +619,7 @@ fn store_character_switch_attributes_self_gift_and_cosmetic_purchase_once() -> R
             CommandStatus::Accepted,
         );
         app.update();
+        answer_coin_refresh(&mut app, &mut rx, &outbox)?;
         assert!(store_panel(&app)?.confirmed_purchase.is_none());
         assert!(!text(&mut app).contains("Retry purchase"));
         app.world_mut().trigger(Activate { entity: retry });
@@ -735,3 +748,39 @@ fn disabling_store_confirmation_submits_the_displayed_quote() -> ResultTest {
 
 #[path = "extension_tests.rs"]
 mod extension_tests;
+
+#[test]
+fn lane03_coin_purchase_refreshes_authoritative_balance() -> ResultTest {
+    let (mut app, mut rx, outbox) = fixture(250)?;
+    click(&mut app, Kind::Buy)?;
+    click(&mut app, Kind::Confirm)?;
+    let purchase = command(&mut rx)?;
+    assert_eq!(purchase.command_type, wire::COMMAND_TYPE_STORE_PURCHASE);
+    let id = wire::decode_purchase_request(&purchase.payload)
+        .map_err(|error| format!("{error:?}"))?
+        .purchase_request_id;
+    reply(
+        &outbox,
+        wire::encode_purchase_result(&wire::StorePurchaseResult {
+            code: wire::StorePurchaseCode::Accepted,
+            order_id: Some(id),
+            operation_id: Some(id),
+        })
+        .map_err(|error| format!("{error:?}"))?,
+        CommandStatus::Accepted,
+    );
+    app.update();
+    let refresh = rx.try_recv();
+    assert!(
+        matches!(refresh, Ok(PlayCommand::ServerMechanic(cmd)) if cmd.command_type == browse::COMMAND_TYPE)
+    );
+    reply(
+        &outbox,
+        page(150).encode().map_err(|error| format!("{error:?}"))?,
+        CommandStatus::Accepted,
+    );
+    app.update();
+    assert!(text(&mut app).contains("Coin balance: 150"));
+    assert!(rx.try_recv().is_err());
+    Ok(())
+}

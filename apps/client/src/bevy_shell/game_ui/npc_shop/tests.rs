@@ -505,6 +505,8 @@ fn floating_shop_remains_nonmodal_and_actual_controls_respect_higher_modal() -> 
 }
 #[path = "conversation_tests.rs"]
 mod conversation_tests;
+#[path = "tests/pending.rs"]
+mod pending;
 #[path = "tests/replies.rs"]
 mod replies;
 #[path = "tests/slider.rs"]

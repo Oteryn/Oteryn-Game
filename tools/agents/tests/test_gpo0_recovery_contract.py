@@ -32,6 +32,7 @@ from tools.agents.tests.test_gpo0_error_stage_conformance import (
     authenticate_publication_session,
     check_result_ingress,
     receive_post,
+    require_current_route_owner,
     trusted_registry_key,
     visible_original_dispatch_refs,
 )
@@ -496,16 +497,27 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         self.assertIn(world, hello["world_scope"], "publication authority: route scope")
         self.assertEqual((frame["route"], evidence["route"]), (route, route),
                          "publication authority: original route")
-        self.assertEqual(owners.get(route), {"agent_id": agent, "owner_epoch": epoch},
-                         "publication authority: current route owner")
+        require_current_route_owner(owners, route, (agent, epoch))
         self.assertEqual(
-            (state["method"], state["path"], state["expected_publication_authority"],
-             state["fence_before"], state["settlement_before"], state["work_status_before"], state["results_before"]),
-            ("POST", "/internal/v1/admin-control/results", "original_publication_fence",
-             "prepared", "unsettled", "Delivered", []),
-            "publication authority: eligible original work",
+            (state["method"], state["path"], state["expected_publication_authority"]),
+            ("POST", "/internal/v1/admin-control/results", "original_publication_fence"),
+            "publication authority: original result endpoint",
         )
-        self.assertIs(state["install_confirmed"], False, "publication authority: install already confirmed")
+        if state["settlement_before"] == "matching_bare_terminal":
+            self.assertIn(state["fence_before"], ("prepared", "confirmed"), "publication authority: mapping fence")
+            self.assertIs(state["install_confirmed"], state["fence_before"] == "confirmed",
+                          "publication authority: install confirmation")
+            self.assertEqual(state["work_status_before"], "Succeeded", "publication authority: settled original work")
+            self.assertEqual(len(state["results_before"]), 1, "publication authority: recorded terminal result")
+            self.assertEqual(state["results_before"][0]["status"], "succeeded",
+                             "publication authority: successful terminal result")
+        else:
+            self.assertEqual(
+                (state["fence_before"], state["settlement_before"], state["work_status_before"], state["results_before"]),
+                ("prepared", "unsettled", "Delivered", []),
+                "publication authority: eligible original work",
+            )
+            self.assertIs(state["install_confirmed"], False, "publication authority: install already confirmed")
         self.assertIsNone(state["delivery_admission_generation"], "publication authority: fabricated generation")
         self.assertEqual(
             (request["request_id"], request["admin_operation_id"], request["operation"],
@@ -617,14 +629,14 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
             if not negotiated:
                 binding = policies["bare_result_binding"]
                 issuance, phase2 = self.check_bare_publication_authority(body, records, binding)
-                return None, issuance["request"], binding["db_now"], phase2
+                return issuance["request"], binding["db_now"], phase2
             dispatch, request = self.check_prepared_dispatch(vector, frame, records, hello)
             _require_valid_result(
                 (body["request_id"], body["admin_operation_id"], body["agent_id"]) ==
                 (request["request_id"], request["admin_operation_id"], dispatch["original_agent_id"]),
                 "publication authority: result IDs and claimant",
             )
-            return dispatch, request, state["db_now"], True
+            return request, state["db_now"], True
 
         body, body_digest = receive_post(
             "results", wire_body, negotiated=negotiated, publication=case.get("publication"),
@@ -635,9 +647,19 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         )
         if not negotiated:
             self.check_bare_prepared_mapping(vector, frame, records, issuance)
+        if body["status"] in ("accepted", "in_progress"):
+            stage = "Precondition" if negotiated else "Legacy precondition"
+            raise ReceiverError(stage, "prepared mapping forbids progress publication")
         self.assertEqual(body_digest, case["body_sha256"])
         result_digest = _digest(_canonical_json(body["result"]))
         self.assertEqual(result_digest, case["result_sha256"])
+        if negotiated and state["settlement_before"] == "matching_bare_terminal":
+            recorded_body, = state["results_before"]
+            if _jcs(body) != _jcs(recorded_body):
+                raise ReceiverError("Precondition", "original result already settled")
+            self.assertIs(case.get("receipt_comparison_reached"), False,
+                          "receipt comparison flag disagrees with the observed path")
+            return {"status": 200, "body": {"status": "recorded"}}
         agreement = compare_receipt(body, result_digest)
         self.assertIs(case.get("receipt_comparison_reached"), True,
                       "receipt comparison flag disagrees with the observed path")
@@ -697,7 +719,6 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
                     progress is not None and 0 < progress["of"] and progress["step"] <= progress["of"],
                     f"{invalid}: invalid progress",
                 )
-            self.fail("422 ADM_PRECONDITION_FAILED: prepared mapping forbids progress publication")
         else:
             if status == "rejected":
                 _require_valid_result(error is not None, f"{invalid}: rejection requires an error")
@@ -1080,6 +1101,20 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
                 self.assertEqual(caught.exception.response, self.http["ADM_TARGET_NOT_FOUND"])
                 compare.assert_not_called()
 
+    def test_706_visible_dispatch_conflict_precedes_operation_id_mismatch(self):
+        for field, value in (("request_fingerprint", self.wire["705"]["frame"]["request_fingerprint"]),
+                             ("route", "global")):
+            with self.subTest(field=field):
+                vector, case, frame = self.post_context("matching_success")
+                case["body"]["admin_operation_id"] = self.wire["705"]["frame"]["admin_operation_id"]
+                _sign_with_original_fixture_key(case["body"])
+                case["publication"]["proof"][field] = value
+                _rebind_result_proof(case)
+                compare = Mock()
+                with assert_stage_error(self, "Fingerprint/idempotency", f"result proof {field} mismatch"):
+                    self.compare_prepared_post(vector, case, frame, self.authority_records, compare)
+                compare.assert_not_called()
+
     def test_706_visible_global_dispatch_is_a_conflict(self):
         ref = self.wire["701"]["poll_item"]["assignment"]["dispatch_ref"]
         for clear_world_scope in (False, True):
@@ -1186,6 +1221,32 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
                     (outcome, "0"),
                 )
 
+    def test_706_negotiated_retry_uses_settled_work_state(self):
+        for fence in ("prepared", "confirmed"):
+            with self.subTest(fence=fence):
+                vector, case, frame = self.post_context("matching_success")
+                vector = deepcopy(vector)
+                state = vector["negotiated"]
+                state.update(fence_before=fence, install_confirmed=fence == "confirmed",
+                             settlement_before="matching_bare_terminal", work_status_before="Succeeded",
+                             results_before=[deepcopy(case["body"])])
+                case["receipt_comparison_reached"] = False
+                before = deepcopy(state)
+                compare = Mock()
+                self.assertEqual(self.compare_prepared_post(vector, case, frame, self.authority_records, compare),
+                                 {"status": 200, "body": {"status": "recorded"}})
+                compare.assert_not_called()
+                self.assertEqual(state, before)
+
+                case["body"]["agent_build"] = "other-build"
+                _sign_with_original_fixture_key(case["body"])
+                _rebind_result_proof(case)
+                with self.assertRaisesRegex(ReceiverError, "already settled") as caught:
+                    self.compare_prepared_post(vector, case, frame, self.authority_records, compare)
+                self.assertEqual(caught.exception.response, self.http["ADM_PRECONDITION_FAILED"])
+                compare.assert_not_called()
+                self.assertEqual(state, before)
+
     def test_706_prepared_settled_retry_requires_recorded_body(self):
         self.assert_only_exact_recorded_body_returns_ack("prepared")
 
@@ -1275,6 +1336,32 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         ):
             self.check_prepared_bare_post_requires_attested_receipt(vector)
 
+    def test_706_negotiated_superseded_route_is_typed(self):
+        vector, case, frame = self.post_context("matching_success")
+        records = deepcopy(self.authority_records)
+        owners = records["policies.json"]["route_owners"]
+        for owner in ({"agent_id": "agent-b", "owner_epoch": 11}, {"agent_id": "agent-a", "owner_epoch": 11}):
+            with self.subTest(owner=owner):
+                owners[frame["route"]] = owner
+                compare = Mock()
+                with assert_stage_error(self, "Delivery ownership", "publication authority: current route owner"):
+                    self.compare_prepared_post(vector, case, frame, records, compare)
+                compare.assert_not_called()
+
+    def test_706_negotiated_mapped_progress_is_typed(self):
+        for status, progress in (("accepted", None), ("in_progress", {"step": 1, "of": 2, "text": "applying"})):
+            with self.subTest(status=status):
+                vector, case, frame = self.post_context("matching_success")
+                body = case["body"]
+                body.update(status=status, progress=progress, result=None, completed_at=None)
+                _sign_with_original_fixture_key(body)
+                _rebind_result_proof(case)
+                compare = Mock()
+                with self.assertRaisesRegex(ReceiverError, "prepared mapping forbids progress") as caught:
+                    self.compare_prepared_post(vector, case, frame, self.authority_records, compare)
+                self.assertEqual(caught.exception.response, self.http["ADM_PRECONDITION_FAILED"])
+                compare.assert_not_called()
+
     def test_706_authority_mutations_block_receipt_comparison(self):
         vector = self.vector("prepared_bare_post_requires_attested_receipt")
         frame = self.check_frame(vector["attested_history"])
@@ -1326,11 +1413,14 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
                         record[path[-1]] = replacement
 
                     compare_receipt = Mock()
-                    refusal = (
-                        assert_stage_error(self, "Dispatch visibility", "result proof dispatch_ref is not visible")
-                        if mutation == "wrong scope"
-                        else self.assertRaisesRegex(AssertionError, "publication authority")
-                    )
+                    if mutation == "wrong scope":
+                        refusal = assert_stage_error(self, "Dispatch visibility", "result proof dispatch_ref is not visible")
+                    elif mutation in ("wrong owner", "wrong owner epoch"):
+                        refusal = assert_stage_error(self, "Delivery ownership", "publication authority: current route owner")
+                    elif mutation == "wrong route":
+                        refusal = assert_stage_error(self, "Fingerprint/idempotency", "result proof route mismatch")
+                    else:
+                        refusal = self.assertRaisesRegex(AssertionError, "publication authority")
                     with refusal:
                         self.compare_prepared_post(changed, case, frame, records, compare_receipt)
                     compare_receipt.assert_not_called()
