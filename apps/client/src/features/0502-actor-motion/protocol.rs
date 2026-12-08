@@ -66,6 +66,7 @@ impl Outbox {
                     mailbox.cyclopedia_openings.begin(Window::Outfit);
                 }
                 mailbox.properties.appearance.open = true;
+                #[cfg(bevy_shell)]
                 return;
             }
             #[cfg(bevy_shell)]
