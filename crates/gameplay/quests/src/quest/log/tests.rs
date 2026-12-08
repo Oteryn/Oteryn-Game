@@ -1020,3 +1020,34 @@ fn marapur_research_journal_follows_saraki_and_udu() -> Result<(), String> {
     }
     Ok(())
 }
+
+#[test]
+fn citadel_journal_tracks_javalas_key_and_entry_to_the_lower_halls() -> Result<(), String> {
+    const STORY: &str = "oteryn:quest-progress/authored/shards-of-a-broken-moon/story";
+    let state = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let journal = loader::load_embedded_quest_log(&state)?.content;
+    let index = journal
+        .titles(&Session::with(&[(STORY, 7)]))
+        .into_iter()
+        .find_map(|(index, title)| (title == "Shards of a Broken Moon").then_some(index))
+        .ok_or("Shards journal")?;
+    for (stage, expected, done) in [
+        (7, "Try the stone door", false),
+        (8, "Follow the voice to Javala", false),
+        (9, "Use Javala's key", false),
+        (10, "You used Javala's key", true),
+    ] {
+        let progress = Session::with(&[(STORY, stage)]);
+        let line = journal.line(&progress, index).ok_or("Citadel laboratory")?;
+        assert!(
+            line.missions.iter().any(|mission| {
+                mission.name == "A Dangerous Alliance"
+                    && mission.text.contains(expected)
+                    && mission.done == done
+            }),
+            "stage {stage} did not present the key's outcome"
+        );
+    }
+    Ok(())
+}

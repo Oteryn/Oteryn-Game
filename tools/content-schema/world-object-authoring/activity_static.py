@@ -280,8 +280,8 @@ TRAVERSAL_NOTES = {
 }
 COOK_SHARD = "content/world/objects/objects-13115-13125.json"
 COOK_NOTE = " Additionally eleven 20 Years a Cook WorldObject records."
-SHARDS_RESEARCH_SHARD = "content/world/objects/objects-13126-13127.json"
-SHARDS_RESEARCH_NOTE = " Additionally two Marapur research WorldObject records."
+SHARDS_RESEARCH_SHARD = "content/world/objects/objects-13126-13128.json"
+SHARDS_RESEARCH_NOTE = " Additionally three Marapur quest WorldObject records."
 REGISTRY = "content/world/source-static-definitions.json"
 NOTE = " Additionally SRX-3 pinned activity static geometry: 61 Terrain and 177 WorldObject records; no Item aliases."
 
@@ -720,6 +720,7 @@ def outputs(root=ROOT):
                     "",
                     marker["notes"],
                 ).replace(note, "").replace(COOK_NOTE, "").replace(SHARDS_RESEARCH_NOTE, "")
+                .replace(" Additionally two Marapur research WorldObject records.", "")
                 + NOTE
                 + note
                 + COOK_NOTE
@@ -795,6 +796,12 @@ def main():
                         "refusing to replace unrelated static geometry shard"
                     )
                 previous.unlink()
+        previous_research = ROOT / "content/world/objects/objects-13126-13127.json"
+        if previous_research.exists():
+            old = json.loads(previous_research.read_bytes())
+            if [row["provenance"]["source_item_id"] for row in old["records"]] != [53532, 53542]:
+                raise ValueError("refusing to replace unrelated Marapur geometry")
+            previous_research.unlink()
     for name, raw in planned.items():
         path = ROOT / name
         if path.is_file() and path.read_bytes() == raw:

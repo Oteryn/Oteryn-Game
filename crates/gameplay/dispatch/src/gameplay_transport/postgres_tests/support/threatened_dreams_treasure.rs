@@ -90,27 +90,42 @@ pub(super) async fn earn_map_fragments(
 ) -> TestResult {
     let actor = admitted.runtime_actor.ok_or("actor")?;
     let session = admitted.game_session_id;
-    let before = progress(owner, admitted, authority, TREE_TRACK).await?;
+    assert_eq!(progress(owner, admitted, authority, TREE_TRACK).await?, 0);
+    talk(owner, admitted, tree, 2219, "hi").await?;
     let premature = talk(owner, admitted, tree, 2220, "seeds of life").await?;
     assert!(premature.iter().all(|line| !line.contains("Take my part")));
-    assert_eq!(progress(owner, admitted, authority, TREE_TRACK).await?, before);
+    assert_eq!(progress(owner, admitted, authority, TREE_TRACK).await?, 0);
     assert_eq!(quantity(h, MAP_PARTS[1]).await?, 0, "the story topic was never offered");
-    talk(owner, admitted, tree, 2221, "map").await?;
-    talk(owner, admitted, tree, 2222, "yes").await?;
-    talk(owner, admitted, tree, 2223, "the seeds of life").await?;
+    let offer = talk(owner, admitted, tree, 2221, "map").await?;
+    assert!(offer.iter().any(|line| line.contains("bedtime story")), "{offer:?}");
+    assert_eq!(progress(owner, admitted, authority, TREE_TRACK).await?, 0);
+    let accepted = talk(owner, admitted, tree, 2222, "yes").await?;
+    assert!(accepted.iter().any(|line| line.contains("dryads")), "{accepted:?}");
+    assert_eq!(progress(owner, admitted, authority, TREE_TRACK).await?, 1);
+    talk(owner, admitted, tree, 2223, "mission").await?;
+    let ready = talk(owner, admitted, tree, 2224, "yes").await?;
+    assert!(ready.iter().any(|line| line.contains("listening")), "{ready:?}");
+    talk(owner, admitted, tree, 2225, "the seeds of life").await?;
+    assert_eq!(progress(owner, admitted, authority, TREE_TRACK).await?, 2);
     assert_eq!(
         quantity(h, MAP_PARTS[1]).await?,
         1,
         "telling the story awards the second fragment"
     );
-    talk(owner, admitted, tree, 2224, "the seeds of life").await?;
+    talk(owner, admitted, tree, 2226, "the seeds of life").await?;
     assert_eq!(quantity(h, MAP_PARTS[1]).await?, 1);
 
     talk(owner, admitted, stone, 2230, "hi").await?;
-    talk(owner, admitted, stone, 2231, "mission").await?;
-    talk(owner, admitted, stone, 2232, "yes").await?;
+    let offer = talk(owner, admitted, stone, 2231, "mission").await?;
+    assert!(offer.iter().any(|line| line.contains("scratch")), "{offer:?}");
+    assert_eq!(progress(owner, admitted, authority, STONE_TRACK).await?, 0);
+    let accepted = talk(owner, admitted, stone, 2232, "yes").await?;
+    assert!(accepted.iter().any(|line| line.contains("metal")), "{accepted:?}");
     assert_eq!(progress(owner, admitted, authority, STONE_TRACK).await?, 1);
-    talk(owner, admitted, stone, 2233, "mission").await?;
+    talk_expecting(
+        owner, admitted, stone, 2233, "mission", NpcIntentDisposition::Rejected,
+    ).await?;
+    assert_eq!(progress(owner, admitted, authority, STONE_TRACK).await?, 1);
     assert_eq!(quantity(h, MAP_PARTS[2]).await?, 0);
     relocate(owner, actor, session, west(AGARIC)).await?;
     assert_ne!(

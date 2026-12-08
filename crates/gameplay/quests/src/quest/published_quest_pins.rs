@@ -1499,6 +1499,13 @@ const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash]
         )],
     ),
     (
+        "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+        hash(b"8f92193dbdf0c3337315bd43d198ca2e1b54f33263079891e6c1309f11290801"),
+        &[hash(
+            b"f23a1d3e7cc93f2df8ee8d83b3cb530c7fa4ebddf917327e6214a8505f25e558",
+        )],
+    ),
+    (
         "oteryn:quest.forgotten_knowledge_quest",
         FORGOTTEN_KNOWLEDGE_PREMIUM,
         &[
@@ -1520,8 +1527,9 @@ const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash]
     // Preserve Threatened Dreams saves from before the Swan Feather Cloak trade.
     (
         "oteryn:quest.threatened_dreams_quest",
-        hash(b"a0a6f7fd39f20e35036eb9c202674b86e286ac5d87dc1fb00641cad25b8df0e4"),
+        hash(b"76158cbe5243c93cfad4168c3760527c5936f294848e3583af1f74e27a2598ad"),
         &[
+            hash(b"a0a6f7fd39f20e35036eb9c202674b86e286ac5d87dc1fb00641cad25b8df0e4"),
             hash(b"478a0f2b0931b6cbe833639175463833379228326e07cabb52ef521fdaf6f356"),
             hash(b"336c2775a763ae75629ef88a71507507c49cae97e4d0187230f8b0f5c827935a"),
             hash(b"17e20baa75f9e647e62fa2182e8daed4eed2377ddee554651493e0d5be6df40a"),

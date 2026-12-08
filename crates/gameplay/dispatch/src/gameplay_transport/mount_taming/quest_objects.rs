@@ -78,6 +78,7 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                             | "oteryn:quest-callback/authored-shards/tide-lagoon"
                             | "oteryn:quest-callback/authored-shards/tide-north-garden"
                             | "oteryn:quest-callback/authored-shards/tide-south-garden"
+                            | "oteryn:quest-callback/authored-shards/unlock-citadel-door"
                             | "oteryn:quest-callback/authored-shattered-isles-ring"
                             | "oteryn:quest-callback/authored-shattered-isles-s4"
                             | "oteryn:quest-callback/authored-threatened-dreams/book-table-1"

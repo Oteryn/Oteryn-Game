@@ -18,13 +18,15 @@ const GAUGE: u32 = 53783;
 const KNIFE: u32 = 9598;
 const TIDE_VEIL: u32 = 53692;
 const WHISPER_REED: u32 = 53693;
-const CONTACTS: [&str; 6] = [
+const CITADEL_KEY: u32 = 54262;
+const CONTACTS: [&str; 7] = [
     "oteryn:npc.saraki",
     "oteryn:npc.sundara",
     "oteryn:npc.tarisu",
     "oteryn:npc.dhira",
     "oteryn:npc.udu",
     "oteryn:npc.sharai",
+    "oteryn:npc.javala",
 ];
 
 const fn at(x: u16, y: u16, floor: i8) -> Position {
@@ -48,6 +50,10 @@ const ROCKS: Position = at(33894, 32713, -7);
 const ROCKS_APPROACH: Position = at(33893, 32713, -7);
 const CITADEL_LANDING: Position = at(33894, 32713, -8);
 const SHARD_APPROACH: Position = at(33882, 32669, -8);
+const DOOR: Position = at(33899, 32666, -8);
+const DOOR_APPROACH: Position = at(33899, 32667, -8);
+const JAVALA: Position = at(33889, 32655, -8);
+const LOWER_HALLS: Position = at(33898, 32664, -9);
 
 pub(super) fn world(
     native: &crate::content::native_gameplay::NativeGameplayState,
@@ -71,6 +77,9 @@ pub(super) fn world(
             ROCKS,
             CITADEL_LANDING,
             SHARD_APPROACH,
+            DOOR,
+            JAVALA,
+            LOWER_HALLS,
         ],
     )
 }
@@ -100,7 +109,19 @@ async fn interact(
     target: Position,
     ordinal: u8,
 ) -> TestResult<UseDisposition> {
-    travel(owner, admitted, at(target.x - 1, target.y, target.floor)).await?;
+    interact_from(owner, admitted, tool, at(target.x - 1, target.y, target.floor), target, ordinal)
+        .await
+}
+
+async fn interact_from(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    tool: u32,
+    approach: Position,
+    target: Position,
+    ordinal: u8,
+) -> TestResult<UseDisposition> {
+    travel(owner, admitted, approach).await?;
     let input = owner
         .active_generation
         .and_then(|generation| generation.native_gameplay())
@@ -173,7 +194,7 @@ pub(super) async fn exercise(
             .ok_or("Marapur research capabilities")?;
     let (bytes, _) = super::qc_pinned_world::artifact()?;
     let npcs = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?.npcs;
-    let [saraki, sundara, tarisu, dhira, udu, sharai] =
+    let [saraki, sundara, tarisu, dhira, udu, sharai, javala] =
         install_published(owner, admitted, CONTACTS, &npcs).await?;
     let actor = admitted.runtime_actor.ok_or("Marapur player")?;
     super::qengine_outfit_stories_fixtures::earn_level(owner, admitted, owner.character, 250)
@@ -294,7 +315,8 @@ pub(super) async fn exercise(
     )
     .await?;
     assert!(journal.contains("Emerald Gardens"), "{journal}");
-    visit_citadel(owner, admitted, h, sharai).await
+    visit_citadel(owner, admitted, h, sharai).await?;
+    open_lower_citadel(owner, admitted, h, javala).await
 }
 
 async fn visit_citadel(
@@ -381,5 +403,60 @@ async fn visit_citadel(
     )
     .await?;
     assert!(journal.contains("You found the moon shard"), "{journal}");
+    Ok(())
+}
+
+async fn open_lower_citadel(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    javala: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
+) -> TestResult {
+    use super::quest_world_callbacks_fixtures::local;
+    let actor = admitted.runtime_actor.ok_or("Citadel player")?;
+    travel(owner, admitted, DOOR_APPROACH).await?;
+    let door = object_target(owner, TilePos { x: DOOR.x, y: DOOR.y, floor: DOOR.floor }, 1)?;
+    let command = admitted.continuity.next_command_id;
+    assert_eq!(use_target(owner, admitted, command, &door).await?, UseDisposition::Committed);
+    assert_eq!(stage(h).await?, 8);
+    assert_eq!(
+        owner.runtime.lock().await.read_actor_position(actor).map_err(debug)?.position(),
+        local(DOOR_APPROACH),
+        "knocking reveals Javala without opening her door"
+    );
+    assert_eq!(quantity(h, owner, CITADEL_KEY).await?, 0);
+    assert_eq!(
+        interact_from(owner, admitted, KNIFE, DOOR_APPROACH, DOOR, 1).await?,
+        UseDisposition::NothingToUse,
+        "an unrelated carried tool cannot open the lower halls"
+    );
+    assert_eq!(stage(h).await?, 8);
+
+    travel(owner, admitted, JAVALA).await?;
+    talk(owner, admitted, javala, 3518, "hi").await?;
+    talk(owner, admitted, javala, 3519, "moon").await?;
+    assert_eq!(stage(h).await?, 9);
+    assert_eq!(quantity(h, owner, CITADEL_KEY).await?, 1);
+    let journal = native_journal_description_and_resume(
+        owner, admitted, "Shards of a Broken Moon", "A Dangerous Alliance", false,
+    ).await?;
+    assert!(journal.contains("Use Javala's key"), "{journal}");
+
+    for _ in 0..2 {
+        assert_eq!(
+            interact_from(owner, admitted, CITADEL_KEY, DOOR_APPROACH, DOOR, 1).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(
+            owner.runtime.lock().await.read_actor_position(actor).map_err(debug)?.position(),
+            local(LOWER_HALLS),
+        );
+        assert_eq!(stage(h).await?, 10);
+        assert_eq!(quantity(h, owner, CITADEL_KEY).await?, 1);
+    }
+    let journal = native_journal_description_and_resume(
+        owner, admitted, "Shards of a Broken Moon", "A Dangerous Alliance", true,
+    ).await?;
+    assert!(journal.contains("You used Javala's key"), "{journal}");
     Ok(())
 }

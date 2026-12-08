@@ -5720,6 +5720,50 @@
           }
         },
         {
+          "key": "tree-story-accept",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/threatened-dreams/tree-story-accept",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "npc": "oteryn:npc.tired_tree",
+              "keywords": [
+                "yes"
+              ],
+              "topic": 1,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tired_tree",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Perhaps a bedtime story would help. We would like to hear something about the dryads."
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tired_tree.lua:64-79",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Tired_Tree"
+              ],
+              "msg_contains": true,
+              "requires": [
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_fairy",
+                  "minimum": 2,
+                  "maximum": 2
+                }
+              ]
+            }
+          }
+        },
+        {
           "key": "tree-story-report",
           "completes": false,
           "trigger": {
@@ -5756,6 +5800,50 @@
                 "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Tired_Tree"
               ],
               "msg_contains": true
+            }
+          }
+        },
+        {
+          "key": "stone-scratching-accept",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/threatened-dreams/stone-scratching-accept",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "npc": "oteryn:npc.grumpy_stone",
+              "keywords": [
+                "yes"
+              ],
+              "topic": 1,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/grumpy_stone",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Find a tool to scratch their backs. Do not use metal."
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/grumpy_stone.lua:64-97",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Grumpy_Stone"
+              ],
+              "msg_contains": true,
+              "requires": [
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tired_tree",
+                  "minimum": 2,
+                  "maximum": 2
+                }
+              ]
             }
           }
         },

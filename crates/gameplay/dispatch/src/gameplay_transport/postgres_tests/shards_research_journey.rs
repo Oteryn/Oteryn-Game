@@ -1,7 +1,7 @@
 use super::{TestResult, quest_world_callbacks_fixtures, shards_research_fixtures};
 
 #[test]
-fn saraki_accepts_the_research_and_sharai_leads_to_the_moon_shard() -> TestResult {
+fn marapur_research_earns_javalas_key_and_opens_the_lower_citadel() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }

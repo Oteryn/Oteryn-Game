@@ -156,7 +156,7 @@ mod tests {
     fn m25_static_cohort_requires_exact_source_packet_without_item_aliases() -> Result<(), String> {
         let bytes = include_bytes!("../../../../../content/world/source-static-definitions.json");
         let facts = parse_records(bytes).ok_or("qualified complete static source packet")?;
-        assert_eq!(facts.len(), 258);
+        assert_eq!(facts.len(), 259);
         let cohort: Vec<_> = facts
             .values()
             .filter(|fact| pin::M25_SOURCE_IDS.contains(&fact.source_id))
@@ -195,7 +195,7 @@ mod tests {
                 1 => rows[index]["identity"]["family"] = "Item".into(),
                 _ => rows[index] = rows[(index + 1) % rows.len()].clone(),
             }
-            assert_eq!(rows.len(), 258);
+            assert_eq!(rows.len(), 259);
             let altered = serde_json::to_vec(&altered).map_err(|e| e.to_string())?;
             assert!(parse_records(&altered).is_none());
         }
@@ -222,6 +222,24 @@ mod tests {
                 None
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn the_citadel_stone_door_has_the_native_solid_appearance() -> Result<(), &'static str> {
+        const KEY: &str = "oteryn:world-object.tibia.i53380";
+        let door = qualified_static_surface(KEY).ok_or("published Asura Citadel stone door")?;
+        assert_eq!(door.source_id, 53380);
+        assert_eq!(door.ground, None);
+        assert!(door.block_solid);
+        assert!(door.blocks_projectile);
+        assert!(qualified_static_binding(
+            "WorldObject",
+            KEY,
+            "definition-r1",
+            53380
+        ));
+        assert_eq!(qualified_static_surface("oteryn:item.tibia.i53380"), None);
         Ok(())
     }
 

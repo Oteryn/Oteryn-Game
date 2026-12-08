@@ -262,6 +262,61 @@
       "reward_order": "before"
     },
     {
+      "npc": "oteryn:npc.grumpy_stone",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/grumpy_stone",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tired_tree",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2
+        }
+      ],
+      "msg_contains": true,
+      "reply": [
+        "Will you scratch my siblings’ backs to bring them some relief?"
+      ],
+      "reward_order": "before"
+    },
+    {
+      "npc": "oteryn:npc.tired_tree",
+      "keywords": [
+        "map",
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tired_tree",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_fairy",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2
+        }
+      ],
+      "msg_contains": true,
+      "reply": [
+        "Would you help my siblings and me find a bedtime story so we can sleep?"
+      ],
+      "reward_order": "before"
+    },
+    {
       "npc": "oteryn:npc.tired_tree",
       "keywords": [
         "map",

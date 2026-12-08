@@ -84,6 +84,12 @@
           "initial": 0,
           "minimum": 0,
           "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/replacement-keys",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 10000
         }
       ],
       "stages": [
@@ -1341,6 +1347,244 @@
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm",
                 "content/world/placements/region-z08-x132-y127.b3"
               ]
+            }
+          }
+        },
+        {
+          "key": "knock-citadel-door",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/knock-citadel-door",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33899,
+                  "y": 32666,
+                  "floor": -8
+                },
+                "appearance": 53380,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33899,
+                    "y": 32666,
+                    "floor": -8
+                  },
+                  "ordinal": 1,
+                  "appearance": 53380
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 8
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "success_message": "The stone door is locked. A voice calls to you from the room to the left.",
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/asura_sanctuary_1530.otbm",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:89698-89701",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:89479-89482"
+              ]
+            }
+          }
+        },
+        {
+          "key": "javala-alliance",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/authored-shards/javala-alliance",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "npc": "oteryn:npc.javala",
+              "keywords": [
+                "moon"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 8,
+                  "maximum": 8,
+                  "set": 9
+                }
+              ],
+              "take": [],
+              "give": {
+                "item": "oteryn:item.tibia.i54262",
+                "count": 1
+              },
+              "outfit": null,
+              "achievement": null,
+              "requires_premium": true,
+              "reply": [
+                "Use this key to enter the lower halls. The asuri there are conducting experiments with moonsilver."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/javala.lua:55-74",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:89698-89701"
+              ],
+              "npc_area": {
+                "minimum": {
+                  "x": 33889,
+                  "y": 32654,
+                  "floor": -8
+                },
+                "maximum": {
+                  "x": 33889,
+                  "y": 32654,
+                  "floor": -8
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "javala-replacement-key",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/authored-shards/javala-replacement-key",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "npc": "oteryn:npc.javala",
+              "keywords": [
+                "lost"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 9,
+                  "maximum": 16,
+                  "set": 9,
+                  "preserve": true
+                }
+              ],
+              "take": [],
+              "give": {
+                "item": "oteryn:item.tibia.i54262",
+                "count": 1
+              },
+              "outfit": null,
+              "achievement": null,
+              "requires_premium": true,
+              "reply": [
+                "Here is another key to the lower halls."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/Key_(Asura_Citadel)",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:89698-89701"
+              ],
+              "npc_area": {
+                "minimum": {
+                  "x": 33889,
+                  "y": 32654,
+                  "floor": -8
+                },
+                "maximum": {
+                  "x": 33889,
+                  "y": 32654,
+                  "floor": -8
+                }
+              },
+              "inventory": [
+                {
+                  "item": "oteryn:item.tibia.i54262",
+                  "minimum": 0,
+                  "maximum": 0
+                }
+              ],
+              "counter": {
+                "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/replacement-keys",
+                "maximum": 10000
+              }
+            }
+          }
+        },
+        {
+          "key": "unlock-citadel-door",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/unlock-citadel-door",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33899,
+                  "y": 32666,
+                  "floor": -8
+                },
+                "appearance": 53380,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33899,
+                    "y": 32666,
+                    "floor": -8
+                  },
+                  "ordinal": 1,
+                  "appearance": 53380
+                }
+              },
+              "teleport": {
+                "x": 33898,
+                "y": 32664,
+                "floor": -9
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 9,
+                  "maximum": 16,
+                  "set": 10,
+                  "at_least": true
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "success_message": "You unlock the stone door and descend to the lower halls.",
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "https://www.tibiawiki.com.br/Key_(Asura_Citadel)",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/asura_sanctuary_1530.otbm",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:89698-89701",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:89479-89482"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i54262",
+                "count": 1,
+                "selected_instance": true,
+                "reusable": true,
+                "replacement": null,
+                "target_replacement": null,
+                "alternatives": []
+              }
             }
           }
         }

@@ -1,4 +1,4 @@
-"""Qualify fixed Marapur research targets from the official appearance asset."""
+"""Qualify fixed Marapur quest targets from the official appearance asset."""
 
 from copy import deepcopy
 import json
@@ -14,7 +14,8 @@ SOURCE = {
 TIDE_MARKER = 53782
 TIDE_MARKER_CATALOGUE = "content/world/objects/objects-12782-12876.json"
 
-RESEARCH_OBJECTS = {
+FIXED_OBJECTS = {
+    53380: "Asura Citadel stone door",
     53532: "bluish Whisper Reed",
     53542: "bluish Tide Veil",
 }
@@ -66,7 +67,7 @@ def tide_marker(root, appearances, members):
 
 
 def records(appearances, members):
-    for identifier, role in RESEARCH_OBJECTS.items():
+    for identifier, role in FIXED_OBJECTS.items():
         appearance = fixed_appearance(identifier, role, appearances, members)
         definition = world_objects.build_world_object(
             identifier, f"oteryn:item.tibia.i{identifier}", "object",

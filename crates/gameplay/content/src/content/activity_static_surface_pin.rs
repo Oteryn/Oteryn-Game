@@ -1,7 +1,7 @@
 // Generated only by tools/content-schema/world-object-authoring/activity_static.py.
 pub(super) const REGISTRY_SHA256: &str =
-    "4009577819ed4f91564d4060ce9e3aa2cbbdab3940669f1cc35c2c8e134f8ba9";
-pub(super) const REGISTRY_RECORDS: usize = 258;
+    "7682d144d937912680d95b3cdecc74bbb94b6adb6516f087b7cc06f504bd3da1";
+pub(super) const REGISTRY_RECORDS: usize = 259;
 #[cfg(test)]
 pub(super) const M25_SOURCE_IDS: [u16; 76] = [
     34628, 40242, 40251, 40252, 40282, 40309, 40310, 40311, 40312, 40313, 40314, 40315, 40316,

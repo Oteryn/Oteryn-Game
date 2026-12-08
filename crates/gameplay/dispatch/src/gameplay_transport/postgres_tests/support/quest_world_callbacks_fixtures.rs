@@ -1505,7 +1505,7 @@ pub(super) async fn native_journal_description_and_resume(
     completed: bool,
 ) -> TestResult<String> {
     use crate::gameplay_transport::connection::{ConnectionEnd, FreshAdmissionAuthority};
-    use crate::gameplay_transport::quest_log::QuestLogObservation;
+    use crate::gameplay_transport::quest_log::{QUEST_LOG_QUERY_WINDOW, QuestLogObservation};
     use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
     use oteryn_client_ui::quest_log::{
         CAPABILITY_QUEST_LOG_V1, COMMAND_TYPE_QUEST_LOG_QUERY, QuestLogQuery, QuestPanel,
@@ -1530,6 +1530,12 @@ pub(super) async fn native_journal_description_and_resume(
         .find(|(_, title)| title.as_str() == quest_title)
         .map(|(&index, _)| index)
         .ok_or_else(|| format!("{quest_title} title"))?;
+    let queries = [QuestLogQuery::List, QuestLogQuery::Quest { quest_index }];
+    let mut window = admitted.continuity.quest_log.queries;
+    let now = tokio::time::Instant::now();
+    if !queries.iter().all(|_| window.admit(now)) {
+        tokio::time::sleep(QUEST_LOG_QUERY_WINDOW).await;
+    }
     let current = *admitted;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let play = async move {
@@ -1563,7 +1569,6 @@ pub(super) async fn native_journal_description_and_resume(
                 _ => {}
             }
         }
-        let queries = [QuestLogQuery::List, QuestLogQuery::Quest { quest_index }];
         for (offset, query) in queries.into_iter().enumerate() {
             let payload = request(&mut panel, &query).map_err(debug)?;
             let command = encode_client_command(

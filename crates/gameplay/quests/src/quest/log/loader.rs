@@ -860,6 +860,23 @@ fn marapur_research_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest
                     .collect(),
                 ),
             },
+            QuestLogMission {
+                name: "A Dangerous Alliance".into(),
+                track: track.key.clone(),
+                start_value: 7,
+                end_value: 10,
+                journal: QuestJournal::PerStage(
+                    [
+                        (7, "Try the stone door in the eastern passage of the citadel."),
+                        (8, "Follow the voice to Javala."),
+                        (9, "Use Javala's key to open the stone door and enter the lower halls."),
+                        (10, "You used Javala's key to enter the lower halls."),
+                    ]
+                    .into_iter()
+                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                    .collect(),
+                ),
+            },
         ],
     })
 }
