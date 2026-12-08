@@ -620,3 +620,29 @@ fn executor_retry_rechecks_after_abort() -> TestResult {
         Ok(())
     })
 }
+
+#[test]
+fn executor_preserves_shorter_database_deadline() -> TestResult {
+    use crate::node::offline_admin::submit_on;
+    executor_case("executor_preserves_shorter_database_deadline", async |fixture| {
+        sqlx::raw_sql(
+            "CREATE FUNCTION check_executor_timeout() RETURNS trigger LANGUAGE plpgsql AS
+             $$ BEGIN
+                 IF (SELECT setting::integer FROM pg_settings WHERE name='transaction_timeout') <> 500 THEN
+                     RAISE EXCEPTION 'executor widened the configured database timeout';
+                 END IF;
+                 RETURN NEW;
+             END; $$;
+             CREATE TRIGGER check_executor_timeout BEFORE INSERT ON admin_command_ledger
+             FOR EACH ROW EXECUTE FUNCTION check_executor_timeout();",
+        ).execute(&fixture.harness.pool).await?;
+        let mut connection = PgConnection::connect(&fixture.url).await?;
+        sqlx::query("SET transaction_timeout = '500ms'")
+            .execute(&mut connection)
+            .await?;
+        let result = submit_on(&mut connection, &fixture.request).await;
+        assert!(matches!(result, Ok(Committed::Status(_))), "{result:?}");
+        assert_eq!(fixture.audit_count().await?, 1);
+        Ok(())
+    })
+}

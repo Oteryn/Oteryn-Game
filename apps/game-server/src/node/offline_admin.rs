@@ -18,7 +18,8 @@ use sqlx::{Connection, PgConnection, PgTransaction};
 use std::time::Duration;
 
 const SOURCE: &str = "oteryn-game-ops";
-const BUDGET: Duration = Duration::from_secs(1);
+const TRANSACTION_BUDGET_MS: i32 = 1000;
+const BUDGET: Duration = Duration::from_millis(TRANSACTION_BUDGET_MS as u64);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
@@ -216,11 +217,15 @@ impl OfflineWorldExecutor {
         let deadline = tokio::time::Instant::now() + BUDGET;
         tokio::pin!(peer_closed);
         let setup = async {
-            sqlx::query("SELECT set_config('transaction_timeout', $1, false)")
-                .bind(format!("{}ms", BUDGET.as_millis()))
-                .execute(&mut *connection)
-                .await
-                .map_err(read_failed)?;
+            sqlx::query(
+                "SELECT set_config('transaction_timeout', $1::integer::text || 'ms', false)
+                 WHERE (SELECT setting::integer FROM pg_catalog.pg_settings
+                        WHERE name='transaction_timeout') NOT BETWEEN 1 AND $1::integer",
+            )
+            .bind(TRANSACTION_BUDGET_MS)
+            .execute(&mut *connection)
+            .await
+            .map_err(read_failed)?;
             connection
                 .begin_with("BEGIN ISOLATION LEVEL READ COMMITTED")
                 .await
