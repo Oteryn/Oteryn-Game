@@ -5,7 +5,7 @@ from pathlib import Path
 
 MIGRATIONS = Path(__file__).resolve().parents[3] / "apps/game-server/migrations"
 FOUNDATION = MIGRATIONS / "3636_admin_effect_foundation.sql"
-ACTIVATION = MIGRATIONS / "3688_enable_admin_effect_authority.sql"
+ACTIVATION = MIGRATIONS / "3690_enable_admin_effect_authority.sql"
 
 
 class Gpo0MigrationTests(unittest.TestCase):

@@ -1,14 +1,17 @@
 -- Enable provisioned Game authority snapshots after the revision-zero foundation.
+-- The earlier activation migration may already have installed the same checks.
 ALTER TABLE public.admin_effect_authority
     DROP CONSTRAINT admin_effect_authority_revision_check,
     DROP CONSTRAINT admin_effect_authority_environment_check,
     DROP CONSTRAINT admin_effect_authority_grants_check,
+    DROP CONSTRAINT IF EXISTS admin_effect_authority_check,
     ADD CHECK (revision >= 0),
     ADD CHECK (environment IN ('test', 'pre-production', 'staging')),
     ADD CHECK (jsonb_typeof(grants) = 'array'),
-    ADD CHECK ((revision = 0) = (environment IS NULL));
+    ADD CONSTRAINT admin_effect_authority_activation_check
+        CHECK ((revision = 0) = (environment IS NULL));
 
-CREATE FUNCTION game_admin_replace_effect_authority(
+CREATE OR REPLACE FUNCTION game_admin_replace_effect_authority(
     p_environment text, p_revision bigint, p_grants jsonb
 ) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$

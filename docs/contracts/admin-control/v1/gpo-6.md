@@ -15,10 +15,19 @@ rows of its *Panels Capability Matrix* at commit
 `game.player.deletion.status.read`. Platform signs the case and the exact
 world, account, character and deletion schedule. Game validates the signed
 permission, intersects the world with its local allowlist and verifies the
-exact account/character/world relationship from Character Authority. The
-agent advertises the operation only where its policy explicitly enables it
-for a world the agent serves. Deploy the migration and configure the existing
-`oteryn_game_admin_read` connection before enabling the policy entry.
+exact account/character/world relationship from Character Authority.
+
+Game-side activation requires a policy rule for a served world, the migration
+and the existing `oteryn_game_admin_read` connection.
+
+Omit `character.deletion.status.get` from the agent policy for the pinned Platform receiver.
+The operation is absent from the pinned hello catalogue. A policy opt-in
+would cause the receiver to reject the entire `/hello` with
+`400 ADM_UNKNOWN_OPERATION`. Enable the policy only with a receiver that
+supports the operation and its version.
+[Pinned phase-2 catalogue](https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/catalog.rs#L220-L240)
+· [Other advertised operations](https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/catalog.rs#L384-L394)
+· [Pinned hello validation](https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/http.rs#L340-L368)
 
 ### Request
 

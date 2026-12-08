@@ -47,11 +47,14 @@ A failed durable read or unconfirmed commit carries no page or fabricated termin
 
 ### Environment enablement
 
-Add the following to the selected agent policy and restart the agent after Game scopes and assignments have been provisioned. Insert the environment's actual Game World IDs. The shipped policy omits this operation. The agent only advertises it if its policy and configured worlds overlap.
+Game-side activation requires provisioned scopes and assignments and an R1
+policy rule allowing `game.incident.evidence.read` in the served Worlds.
 
-```toml
-[operations."incident.evidence.timeline.list"]
-min_risk_class = "R1"
-allowed_permissions = ["game.incident.evidence.read"]
-worlds = ["019a5620-0000-7000-8000-000000000011"]
-```
+Omit `incident.evidence.timeline.list` from the agent policy for the pinned Platform receiver.
+The operation is absent from the pinned hello catalogue. A policy opt-in
+would cause the receiver to reject the entire `/hello` with
+`400 ADM_UNKNOWN_OPERATION`. Enable the policy only with a receiver that
+supports the operation and its version.
+[Pinned phase-2 catalogue](https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/catalog.rs#L220-L240)
+· [Other advertised operations](https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/catalog.rs#L384-L394)
+· [Pinned hello validation](https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/http.rs#L340-L368)
