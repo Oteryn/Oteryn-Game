@@ -236,7 +236,9 @@ fn vertical_world(
                     door: true,
                 });
             }
-            if key == super::KEYS[5] && let Some(reference) = authored_coin {
+            if key == super::KEYS[5]
+                && let Some(reference) = authored_coin
+            {
                 return Some(crate::map::facts::ItemDefinition {
                     reference,
                     ..super::items(key)?
