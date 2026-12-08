@@ -572,6 +572,7 @@ impl Queue {
                         std::task::Poll::Pending => None,
                     });
                     let turn_due = step.is_some() || walk.is_some();
+                    let podium_wins = step.is_none() && walk.is_some();
                     let mut scan = turn_due.then(|| {
                         self.due_input.get_or_insert_with(|| {
                             let mut until = tokio::time::Instant::now() + DUE_INPUT_GRACE;
@@ -602,17 +603,18 @@ impl Queue {
                         })
                     {
                         #[cfg(test)]
-                        if walk.is_some() && step.is_none() {
+                        if podium_wins {
                             podium_eof_tests::held_admitted();
                         }
                         return std::task::Poll::Ready(Ready::Held(index));
                     }
+                    let declined_podium_candidate = podium_wins && held_ready.is_some();
                     #[cfg(test)]
-                    if reading && held_ready.is_some() && walk.is_some() && step.is_none() {
+                    if reading && declined_podium_candidate {
                         podium_eof_tests::held_declined();
                     }
                     let mut deferred_frame = None;
-                    if reading && held_ready.is_none() {
+                    if reading && (held_ready.is_none() || declined_podium_candidate) {
                         let frame = if turn_due {
                             // Check socket readiness even when Tokio's task budget is spent.
                             let mut read =
@@ -625,11 +627,13 @@ impl Queue {
                             read.as_mut().poll(cx)
                         };
                         if let std::task::Poll::Ready(frame) = frame {
-                            // A held successor gives the walk priority. Always propagate a
-                            // socket error before advancing a due turn.
+                            // A declined held candidate stays in place. Defer the wire
+                            // frame without another ingress decision in that case.
+                            // Always propagate a socket error before advancing a due turn.
                             match frame {
                                 Ok(frame)
-                                    if (walk.is_some() && self.podium_successor.is_some())
+                                    if declined_podium_candidate
+                                        || (walk.is_some() && self.podium_successor.is_some())
                                         || scan.is_some_and(|scan| {
                                             !scan.allows(&frame, generation, buffered_id)
                                         }) =>
