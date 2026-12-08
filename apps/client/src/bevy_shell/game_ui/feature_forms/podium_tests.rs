@@ -725,9 +725,13 @@ fn podium_invalidated_revision_requires_reload() -> TestResult {
 fn podium_preview_and_draft_controls_keep_loaded_baseline() -> TestResult {
     let mut fixture = formats(true, true)?;
     load_mount(&mut fixture, true)?;
-    for control in [4, 6, 8] {
+    for control in [4, 6] {
         click(&mut fixture.0, Some(control))?;
     }
+    assert!(with_link(&fixture.0, |link| link.house_podium_toggle(
+        oteryn_client_ui::house_podium_flags::Part::Platform
+    ))?);
+    fixture.0.update();
     click(&mut fixture.0, Some(7))?;
     let PlayCommand::Feature(preview) = fixture.1.try_recv()? else {
         return Err("preview".into());
