@@ -204,3 +204,23 @@ fn wire_row(row: SnapshotRow) -> HighscoreRow {
         value: row.value.0,
     }
 }
+
+#[cfg(test)]
+#[test]
+fn snapshot_reply_distinguishes_checkout_contention_from_other_read_failure() {
+    use super::super::DurabilityError;
+    use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
+
+    let replies = [
+        DurabilityError::RootNotReady,
+        DurabilityError::InvalidStoredState,
+    ]
+    .map(|error| highscores_reply_with_details(Err(SnapshotError::Unavailable(error)), None, None));
+    assert_eq!(
+        replies,
+        [
+            HighscoresReply::Refused(RefusalDetail::Busy),
+            HighscoresReply::Refused(RefusalDetail::Unavailable),
+        ]
+    );
+}
