@@ -1,6 +1,6 @@
 use super::{
-    Actor, CorrectionAudit, CorrectionRules, E, Effect, LockedCharacter, NodeResult, Owner,
-    Preview, Reply, StatsPatch, StatsSetParams, bind_effect_preview, domain_error, refused,
+    Actor, CorrectionRules, E, Effect, LockedCharacter, NodeResult, Owner, Preview, Reply,
+    StatsPatch, StatsSetParams, bind_effect_preview, domain_error, refused,
 };
 use crate::durability::admin_value::stats::{CorrectionPlan, StatsSnapshot};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -92,15 +92,8 @@ pub(super) async fn correct(
         if URL_SAFE_NO_PAD.decode_slice(binding, &mut intent_digest) != Ok(32) {
             return Err(refused(E::AdmInternal));
         }
-        let audit = CorrectionAudit {
-            environment: actor.environment,
-            issuer: actor.issuer,
-            operation: actor.operation,
-            reason_ref: actor.reason,
-            intent_digest: &intent_digest,
-        };
         let committed = character
-            .stage_stats(&plan, audit)
+            .stage_offline_stats(&plan, actor.request, actor.agent, &intent_digest)
             .await
             .map_err(domain_error)?;
         (Some(committed.event_id.to_string()), None)

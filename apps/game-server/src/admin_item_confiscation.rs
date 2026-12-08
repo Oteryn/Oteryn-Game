@@ -3,7 +3,8 @@
 use oteryn_admin_contracts::{
     CONFISCATE_OPERATION, CONFISCATE_PERMISSION, CONFISCATE_VERSION, CONTRACT,
     ConfiscationCandidate, ConfiscationParams, ConfiscationPreview, ConfiscationRefusal as C,
-    ConfiscationSource, Effect, ErrorCode as E, Kind, Preview, Request, RiskClass, Target, digest,
+    ConfiscationSource, Effect, ErrorCode as E, Kind, MAX_FUTURE_ISSUE_SECONDS, Preview, Request,
+    RiskClass, Target, digest,
 };
 use serde::Serialize;
 use sqlx::{Acquire, PgConnection, Postgres, types::Uuid};
@@ -239,18 +240,17 @@ pub(super) async fn authorize_item_delivery(
     agent: &str,
     operation: &str,
     permission: &str,
-) -> Result<(String, String), PreviewFailure> {
-    let (status, issuer, binding): (String, Option<String>, Option<String>) = sqlx::query_as(
-        "SELECT status,issuer,intent_digest FROM game_admin_item_delivery_context($1,$2,$3,$4)",
-    )
-    .bind(sqlx::types::Json(request))
-    .bind(agent)
-    .bind(operation)
-    .bind(permission)
-    .fetch_one(tx)
-    .await?;
+) -> Result<(), PreviewFailure> {
+    let status: String =
+        sqlx::query_scalar("SELECT status FROM game_admin_item_delivery_context($1,$2,$3,$4)")
+            .bind(sqlx::types::Json(request))
+            .bind(agent)
+            .bind(operation)
+            .bind(permission)
+            .fetch_one(tx)
+            .await?;
     if status == "authorized" {
-        return issuer.zip(binding).ok_or(PreviewFailure::ReadFailed);
+        return Ok(());
     }
     let code = serde_json::from_value(serde_json::Value::String(status))
         .map_err(|_| PreviewFailure::ReadFailed)?;
@@ -274,7 +274,7 @@ pub(super) async fn check_window(
     request: &Request,
 ) -> Result<(), PreviewFailure> {
     let (in_window, fresh_step_up): (bool, bool) = sqlx::query_as(
-        "SELECT now >= $1::text::timestamptz AND now < $2::text::timestamptz,
+        "SELECT now + $4::int * interval '1 second' >= $1::text::timestamptz AND now < $2::text::timestamptz,
                 $3::text::timestamptz <= $1::text::timestamptz
                 AND $3::text::timestamptz > now - interval '5 minutes'
            FROM (SELECT clock_timestamp() AS now) time_check",
@@ -282,6 +282,7 @@ pub(super) async fn check_window(
     .bind(&request.issued_at)
     .bind(&request.expires_at)
     .bind(&request.actor.step_up_at)
+    .bind(MAX_FUTURE_ISSUE_SECONDS)
     .fetch_one(tx)
     .await?;
     if !in_window {

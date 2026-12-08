@@ -651,6 +651,14 @@ async fn insert_recovery_admission(
     Ok(())
 }
 
+/// Match the local seal to the current admission and hold it through an offline write.
+pub async fn lock_character_recovery_seal(
+    tx: &mut sqlx::PgTransaction<'_>,
+    seal: &SealedCharacterRecoveryFence<'_>,
+) -> std::result::Result<(), DurabilityError> {
+    assert_recovery_fence(tx, seal.record()).await
+}
+
 /// Compare the latest admission with `record`, holding it FOR SHARE.
 pub(super) async fn assert_recovery_fence(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
@@ -690,8 +698,11 @@ pub(super) async fn recovery_fence_is_current(
             .execute(&mut **tx)
             .await?;
     }
-    let sql = "SELECT authority_scope_id, recovery_generation::text, recovery_event_id::text, predecessor_generation::text, predecessor_digest, issued_at::text, issuer_identity FROM game_character_recovery_admissions ORDER BY recovery_generation DESC LIMIT 1 FOR SHARE";
-    let sql = if lock { sql } else { sql.trim_end_matches(" FOR SHARE") };
+    let sql = if lock {
+        "SELECT authority_scope_id, recovery_generation::text, recovery_event_id::text, predecessor_generation::text, predecessor_digest, issued_at::text, issuer_identity FROM game_admin_lock_character_recovery_admission()"
+    } else {
+        "SELECT authority_scope_id, recovery_generation::text, recovery_event_id::text, predecessor_generation::text, predecessor_digest, issued_at::text, issuer_identity FROM game_character_recovery_admissions ORDER BY recovery_generation DESC LIMIT 1"
+    };
     let row = sqlx::query(sql)
         .fetch_optional(&mut **tx)
         .await?
@@ -900,20 +911,10 @@ pub(super) async fn account_security(
     now: i64,
 ) -> std::result::Result<Security, DurabilityError> {
     let account_id = uuid_string(account);
-    let Some(registered) = sqlx::query_scalar::<_, String>(
-        "SELECT source_authority FROM game_durability_native_source_registration WHERE registration_id = 1 FOR SHARE",
-    )
-    .fetch_optional(&mut **tx)
-    .await?
-    else {
-        return Ok(Security::Unknown);
-    };
     let Some(row) = sqlx::query(
-        "SELECT operation, source_revision::text, decision_identity, observed_at, semantic_facts \
-           FROM game_durability_native_source_floors \
-          WHERE registration_id = 1 AND source_authority = $1 AND floor_subject = $2 FOR SHARE",
+        "SELECT source_authority, operation, source_revision, decision_identity, observed_at, semantic_facts
+           FROM game_admin_lock_account_security_floor($1)",
     )
-    .bind(&registered)
     .bind(format!("account:{account_id}"))
     .fetch_optional(&mut **tx)
     .await?
@@ -921,13 +922,14 @@ pub(super) async fn account_security(
         return Ok(Security::Unknown);
     };
     let invalid = |_| DurabilityError::InvalidStoredState;
-    if row.try_get::<String, _>(0).map_err(invalid)? != ACCOUNT_SECURITY_OPERATION {
+    let registered: String = row.try_get("source_authority").map_err(invalid)?;
+    if row.try_get::<String, _>("operation").map_err(invalid)? != ACCOUNT_SECURITY_OPERATION {
         return Ok(Security::Unknown);
     }
-    let revision: String = row.try_get(1).map_err(invalid)?;
-    let decision: String = row.try_get(2).map_err(invalid)?;
-    let observed_at: i64 = row.try_get(3).map_err(invalid)?;
-    let body: Vec<u8> = row.try_get(4).map_err(invalid)?;
+    let revision: String = row.try_get("source_revision").map_err(invalid)?;
+    let decision: String = row.try_get("decision_identity").map_err(invalid)?;
+    let observed_at: i64 = row.try_get("observed_at").map_err(invalid)?;
+    let body: Vec<u8> = row.try_get("semantic_facts").map_err(invalid)?;
     let request = Request::Account {
         recovery: false,
         account_id: &account_id,

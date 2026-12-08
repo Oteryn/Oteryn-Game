@@ -2,7 +2,7 @@
   "contract_id": "client-directory-v1",
   "vector_set": "client-directory-v1-channels",
   "base_contract_vectors": "docs/contracts/fixtures/client-directory-v1",
-  "note": "Game-side positive vectors for client-directory-v1, kept apart from the four Platform-pinned base vectors so the base manifest keeps exactly four cases.",
+  "note": "Game-side request sequence for client-directory-v1. The empty registry follows the populated directory and has epoch 8. The Platform empty vector is an independent snapshot.",
   "files": [
     {
       "file": "directory-empty.json",
