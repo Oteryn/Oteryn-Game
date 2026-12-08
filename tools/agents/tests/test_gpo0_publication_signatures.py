@@ -3,7 +3,7 @@
 import hashlib
 import json
 import unittest
-from datetime import datetime, timedelta
+from datetime import datetime
 
 _WIRE = "fixtures/delivery-dispositions/wire.json"
 _CONTRACT = "delivery-dispositions.md"
@@ -244,9 +244,8 @@ class Gpo0PublicationSignatureTests(unittest.TestCase):
                 < datetime.fromisoformat(grant["expires_at"]),
                 "704 disclosure grant must be live at the database clock",
             )
-            attested_at = datetime.fromisoformat(statement["attested_at"])
-            self.assertLessEqual(
-                abs(attested_at - now), timedelta(seconds=30),
+            self.assertTrue(
+                self.checks._control_statement_is_fresh(statement["attested_at"], db_now),
                 "704 control statement violates database clock freshness",
             )
         if name == "706 bare recovery":
@@ -320,15 +319,30 @@ class Gpo0PublicationSignatureTests(unittest.TestCase):
                 with self.assertRaisesRegex(AssertionError, "invalid control signature"):
                     self.check_control_statement(documents, lock, "701 recovery")
 
-    def test_resigned_704_control_statements_accept_clock_skew_outside_grant(self):
+    def test_resigned_704_control_statements_accept_fresh_attestations(self):
         for name in ("704 ingress continuation", "704 frame recovery"):
             for attested_at, db_now in (
                 ("2026-11-05T11:59:59Z", "2026-11-05T12:00:10Z"),
                 ("2026-11-05T12:01:00Z", "2026-11-05T12:00:45Z"),
+                ("2026-11-05T12:00:14Z", "2026-11-05T12:00:45Z"),
+                ("2026-11-05T12:00:05Z", "2026-11-05T12:00:45Z"),
+                ("2026-11-05T11:55:45Z", "2026-11-05T12:00:45Z"),  # 300 s past
+                ("2026-11-05T12:01:15Z", "2026-11-05T12:00:45Z"),  # 30 s future
             ):
                 with self.subTest(statement=name, attested_at=attested_at):
                     documents, lock = self.control_statement_mutation(name, attested_at=attested_at)
                     self.check_control_statement(documents, lock, name, db_now=db_now)
+
+    def test_resigned_704_control_statements_reject_attestations_outside_freshness_window(self):
+        for name in ("704 ingress continuation", "704 frame recovery"):
+            for attested_at in (
+                "2026-11-05T11:55:44Z",  # 301 s past
+                "2026-11-05T12:01:16Z",  # 31 s future
+            ):
+                with self.subTest(statement=name, attested_at=attested_at):
+                    documents, lock = self.control_statement_mutation(name, attested_at=attested_at)
+                    with self.assertRaisesRegex(AssertionError, "database clock freshness"):
+                        self.check_control_statement(documents, lock, name, db_now="2026-11-05T12:00:45Z")
 
     def test_resigned_control_statements_reject_stale_or_misbound_values(self):
         cases = (
