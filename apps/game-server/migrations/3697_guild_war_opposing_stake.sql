@@ -75,7 +75,9 @@ BEGIN
   -- Materialise the duration clock. The two stakes remain held.
  ELSIF TG_OP='UPDATE' AND OLD.state=1 AND NEW.state=3 AND NEW.ended_reason IN (3,4)
     AND (OLD.accepted_reset_epoch IS NULL OR
-         (NOT disbanding AND greatest(OLD.declaring_frags,OLD.opposing_frags)<OLD.frag_limit))
+         CASE WHEN disbanding THEN OLD.accepted_reset_epoch>=coalesce(
+           (SELECT reset_epoch FROM game_world_reset_read_locked(NEW.world_id)),0)
+         ELSE greatest(OLD.declaring_frags,OLD.opposing_frags)<OLD.frag_limit END)
     AND NEW.accepted_reset_epoch IS NOT DISTINCT FROM OLD.accepted_reset_epoch THEN
   d:=NEW.stake_gold+fee;
   IF OLD.accepted_reset_epoch IS NOT NULL THEN o:=opposing_stake+fee; END IF;
