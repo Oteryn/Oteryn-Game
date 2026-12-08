@@ -162,7 +162,7 @@
       "coordination_id": "OTERYN-GAME-PLATFORM-CLIENT-DIRECTORY-V1",
       "contract_name": "oteryn.game-platform-client-directory",
       "status": "PENDING_CANONICAL_MERGE",
-      "pending_pull_request": 3832,
+      "pending_pull_request": 3873,
       "canonical_repository": "Oteryn/Oteryn-Game",
       "canonical_contract_path": "docs/contracts/OTERYN_GAME_PLATFORM_CLIENT_DIRECTORY_V1.md",
       "schema_version": "1.0.0",
