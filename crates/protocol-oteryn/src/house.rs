@@ -7,8 +7,8 @@ use crate::charm_wire::{
 #[path = "house/acl_read.rs"]
 mod acl_read;
 pub use acl_read::{
-    HouseAclRead, HouseAclSelector, HouseAclSnapshot, decode_house_acl_snapshot,
-    encode_house_acl_read_query, encode_house_acl_snapshot,
+    HouseAclRead, HouseAclSelector, HouseAclSnapshot, decode_house_acl_reply,
+    decode_house_acl_snapshot, encode_house_acl_read_query, encode_house_acl_snapshot,
 };
 
 pub const CAPABILITY_HOUSE_V1: u32 = 49;
