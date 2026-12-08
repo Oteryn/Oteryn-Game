@@ -60,7 +60,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `db.query.read.result.schema.json` | `b6d6dc84ffd3451f87c632b801414282d72d265dd6f9e53f0cb78712cf380f5a` |
 | `db.status.params.schema.json` | `9d1560bc438b4e29985c3576e8ccf35c6185fea5191ef8d5f589f132046255a4` |
 | `db.status.result.schema.json` | `d5d9fe475150a94bcce45b0ed31e3574505c47cd423060b5aa789080eebee64d` |
-| `delivery-dispositions.md` | `b318b455db5dd83ec37d6acdb9dca9f26dbf575ea318c35c358e9551f5ccb751` |
+| `delivery-dispositions.md` | `75b0a232076a208aaacfe3d6bfdfc61fad34333b0baf7cb7b0cf066898c876be` |
 | `fixtures/adm-g11/world.content.activate.v1.params.schema.json` | `c1aba04c09fde76da6616d19d0e119ec895f5357017c96b5dab094617315d521` |
 | `fixtures/adm-g11/world.content.activate.v1.result.schema.json` | `42adf605d5bc8cb871e8438ab45c34fe2ce182b6c71d98427fb2ad8937afa24f` |
 | `fixtures/adm-g11/world.content.activate.v1.vectors.json` | `74aec407465a1a3253f0574fd27159937df770dced170b52cfd7ff91bca7ce15` |

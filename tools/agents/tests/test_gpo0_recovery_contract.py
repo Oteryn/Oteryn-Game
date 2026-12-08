@@ -23,11 +23,19 @@ from tools.agents.tests.test_gpo0_disposition_fixtures import (
     _sign_fixture,
     _unb64,
 )
+from tools.agents.tests.test_gpo0_error_stage_conformance import (
+    RESULT_WIRE_LIMIT,
+    ReceiverError,
+    assert_stage_error,
+    check_result_ingress,
+    decode_publication,
+)
 from tools.agents.tests.test_gpo0_publication_signatures import verify_signed_object
 
 ROOT = Path(__file__).resolve().parents[3]
 CONTRACT = ROOT / "docs/contracts/admin-control/v1/delivery-dispositions.md"
 FIXTURES = CONTRACT.parent / "fixtures/delivery-dispositions"
+RESULT_STORE_LIMIT = 1_048_576
 
 
 def _canonical_json(value):
@@ -39,7 +47,8 @@ def _signature_message(signed):
 
 
 def _verify_signature(signed, public_key, label):
-    assert verify_signed_object(signed, public_key), f"403 ADM_BAD_SIGNATURE: {label} signature verification failed"
+    if not verify_signed_object(signed, public_key):
+        raise ReceiverError("Signature", f"{label} signature verification failed")
 
 
 def _corrupt_signature(signed):
@@ -144,9 +153,9 @@ def _rfc3339_instant(stamp):
     return utc_second, int((fraction or "").ljust(9, "0")[:9])
 
 
-def _require_valid_result(condition, reason):
+def _require_valid_result(condition, reason, *, stage="Params"):
     if not condition:
-        raise AssertionError(f"400 ADM_INVALID_PARAMS: {reason}")
+        raise ReceiverError(stage, reason)
 
 
 class Gpo0RecoveryContractTests(unittest.TestCase):
@@ -353,8 +362,12 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
     def check_prepared_bare_post_requires_attested_receipt(self, vector):
         frame = self.check_frame(vector["attested_history"])
         evidence = frame["payload"]["evidence"]
-        receipt_bytes = base64.urlsafe_b64decode(frame["payload"]["receipt_base64url"] + "===")
+        receipt_bytes = _unb64(frame["payload"]["receipt_base64url"])
         receipt = json.loads(receipt_bytes)
+        self.assertEqual(receipt_bytes, _jcs(receipt), "historical node receipt canonical bytes")
+        definitions = json.loads((FIXTURES / "node-admin.reply.schema.json").read_text(encoding="utf-8"))["$defs"]
+        definitions.update(self.world_state_result_schema["$defs"], WorldStateResult=self.world_state_result_schema)
+        self.assertTrue(_check_schema(receipt, definitions["NodeReceipt"], definitions), "historical node receipt schema")
         self.assertRegex(receipt["completed_at"], r"\.[0-9]{6}Z\Z")
 
         self.assertEqual(_digest(receipt_bytes), evidence["receipt_sha256"])
@@ -496,26 +509,34 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         }, "publication authority: original publication fence")
         return bridge["response"], request, key["public_key"]
 
-    def compare_prepared_post(self, vector, case, frame, records, compare_receipt):
+    def compare_prepared_post(self, vector, case, frame, records, compare_receipt, *, negotiated=True):
+        wire_body = case["wire_body"] if "wire_body" in case else _jcs(case["body"])
+        check_result_ingress(wire_body)
+        proof = decode_publication(case.get("publication", {})) if negotiated else None
+        try:
+            body = json.loads(wire_body)
+        except ValueError as error:
+            raise ReceiverError("Params", "invalid result JSON") from error
+        _require_valid_result(isinstance(body, dict), "typed result envelope must be an object")
+
         dispatch, request, public_key = self.check_prepared_authority(vector, frame, records)
-        body = case["body"]
-        self.assertIn("publication", case, "result publication proof required")
-        publication = case["publication"]
-        proof = publication["proof"]
+        if negotiated:
+            _verify_signature(proof, public_key, "result proof")
+        _verify_signature(body, public_key, "result body")
         body_digest = _digest(_jcs(body))
         self.assertEqual(body_digest, case["body_sha256"])
-        self.assertEqual(proof, {
-            "contract": "oteryn.admin-publication.v1", "purpose": "result",
-            "dispatch_ref": dispatch["dispatch_ref"],
-            "request_fingerprint": dispatch["request_fingerprint"],
-            "route": dispatch["route"], "body_sha256": body_digest,
-            "publisher_agent_id": dispatch["original_agent_id"],
-            "publishing_epoch": dispatch["original_owner_epoch"],
-            "signature": proof["signature"],
-        })
-        self.assertEqual(publication["header_base64url"], _b64(_jcs(proof)))
-        _verify_signature(proof, public_key, "result proof")
-        _verify_signature(body, public_key, "result body")
+        if negotiated:
+            if proof.get("body_sha256") != body_digest:
+                raise ReceiverError("Signature", "result proof body hash mismatch")
+            _require_valid_result(proof == {
+                "contract": "oteryn.admin-publication.v1", "purpose": "result",
+                "dispatch_ref": dispatch["dispatch_ref"],
+                "request_fingerprint": dispatch["request_fingerprint"],
+                "route": dispatch["route"], "body_sha256": body_digest,
+                "publisher_agent_id": dispatch["original_agent_id"],
+                "publishing_epoch": dispatch["original_owner_epoch"],
+                "signature": proof["signature"],
+            }, "result publication proof parameters mismatch")
         # Platform's typed signed envelope requires even nullable members.
         missing = self.result_schema["properties"].keys() - body.keys()
         _require_valid_result(not missing, f"typed result envelope lacks required members {sorted(missing)}")
@@ -523,12 +544,13 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
             _check_schema({**body, "result": None}, self.result_schema, self.result_schema["$defs"]),
             "typed result envelope does not match the ADM result schema",
         )
-        self.assertEqual(
-            (body["request_id"], body["admin_operation_id"], body["agent_id"]),
+        _require_valid_result(
+            (body["request_id"], body["admin_operation_id"], body["agent_id"]) ==
             (request["request_id"], request["admin_operation_id"], dispatch["original_agent_id"]),
             "publication authority: result IDs and claimant",
         )
         self.qualify_prepared_result(body, request, vector["negotiated"]["db_now"])
+        self.validate_result_store(body)
         result_digest = _digest(_canonical_json(body["result"]))
         self.assertEqual(result_digest, case["result_sha256"])
         agreement = compare_receipt(body, result_digest)
@@ -539,22 +561,13 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
     def qualify_prepared_result(self, body, request, db_now):
         # Pinned Platform result_schema.rs qualifies the frame before status and payload.
         invalid = "result qualification"
-        # Pinned store.rs validate_result measures the compact serialized envelope.
-        _require_valid_result(len(_canonical_json(body)) <= 1_048_576, f"{invalid}: payload exceeds 1048576 bytes")
-        ledger = body["game_ledger_id"]
-        if ledger is not None:
-            _require_valid_result(
-                ledger.strip() and len(ledger.encode("utf-8")) <= 256
-                and not any(unicodedata.category(char) == "Cc" for char in ledger),
-                f"{invalid}: invalid game_ledger_id",
-            )
         _require_valid_result(body["dry_run_preview"] is None, f"{invalid}: live command forbids a dry-run preview")
         completed = None
         if body["completed_at"] is not None:
             try:
                 completed = _rfc3339_instant(body["completed_at"])
             except (ValueError, OverflowError) as exc:
-                raise AssertionError(f"400 ADM_INVALID_PARAMS: {invalid}: invalid RFC3339 completion") from exc
+                raise ReceiverError("Params", f"{invalid}: invalid RFC3339 completion") from exc
             issued = _rfc3339_instant(request["issued_at"])
             # Whole-second Game completions can share a fractional issuance's second.
             _require_valid_result(
@@ -596,17 +609,33 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
             _require_valid_result(result is None, f"{invalid}: terminal refusal forbids a result")
             _require_valid_result(progress is None, f"{invalid}: terminal refusal forbids progress")
 
+    def validate_result_store(self, body):
+        # Pinned store.rs validate_result measures the compact serialized envelope.
+        _require_valid_result(
+            len(_canonical_json(body)) <= RESULT_STORE_LIMIT,
+            "compact result payload exceeds 1 MiB", stage="Store",
+        )
+        ledger = body["game_ledger_id"]
+        if ledger is not None:
+            _require_valid_result(
+                ledger.strip() and len(ledger.encode("utf-8")) <= 256
+                and not any(unicodedata.category(char) == "Cc" for char in ledger),
+                "invalid game_ledger_id", stage="Store",
+            )
+
     def post_context(self, name):
         vector = self.vector("prepared_bare_post_requires_attested_receipt")
         return vector, deepcopy(vector["posts"][name]), self.check_frame(vector["attested_history"])
 
-    def assert_post_refused_before_comparison(self, vector, case, frame, error):
+    def assert_post_refused_before_comparison(self, vector, case, frame, stage, reason, *, negotiated=True):
         compare_receipt = Mock(return_value=(False, "mismatch"))
-        with self.assertRaisesRegex(AssertionError, error):
-            self.compare_prepared_post(vector, case, frame, self.authority_records, compare_receipt)
+        with assert_stage_error(self, stage, reason):
+            self.compare_prepared_post(
+                vector, case, frame, self.authority_records, compare_receipt, negotiated=negotiated,
+            )
         compare_receipt.assert_not_called()
 
-    def test_706_rejects_ledger_and_payload_bounds_before_comparison(self):
+    def test_706_rejects_invalid_ledger_before_comparison(self):
         vector, _, frame = self.post_context("signed_rejection")
         for ledger in ("", " \u2003", "ledger\x00", "ledger\u0085", "é" * 128 + "x"):
             with self.subTest(ledger=ledger):
@@ -615,28 +644,73 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
                 _sign_with_original_fixture_key(case["body"])
                 _rebind_result_proof(case)
                 self.assert_post_refused_before_comparison(
-                    vector, case, frame, r"^400 ADM_INVALID_PARAMS: .*ledger",
+                    vector, case, frame, "Store", "invalid game_ledger_id",
                 )
 
-        case = deepcopy(vector["posts"]["signed_rejection"])
+    def exact_limit_post(self):
+        vector, case, frame = self.post_context("signed_rejection")
         body = case["body"]
         body["game_ledger_id"] = "é" * 128
         # Count the whole signed envelope, using a multibyte message to pin the byte limit.
-        size = len(json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
-        remaining = 1048576 - size + len(body["error"]["message"].encode("utf-8"))
+        remaining = RESULT_WIRE_LIMIT - len(_jcs(body)) + len(body["error"]["message"].encode("utf-8"))
         body["error"]["message"] = "é" * (remaining // 2) + "x" * (remaining % 2)
         _sign_with_original_fixture_key(body)
         _rebind_result_proof(case)
-        compare_receipt = Mock(return_value=(False, "mismatch"))
-        self.compare_prepared_post(vector, case, frame, self.authority_records, compare_receipt)
-        compare_receipt.assert_called_once()
+        self.assertEqual(len(_jcs(body)), 1_048_576)
+        return vector, case, frame
 
+    def test_706_rejects_oversized_wire_body_at_ingress(self):
+        vector, case, frame = self.exact_limit_post()
+        case["body"]["error"]["message"] += "x"
+        _sign_with_original_fixture_key(case["body"])
+        _rebind_result_proof(case)
+        self.assertEqual(len(_jcs(case["body"])), 1_048_577)
+        with assert_stage_error(self, "Ingress guard", "wire body exceeds"):
+            check_result_ingress(_jcs(case["body"]), guard_only=True)
+        for negotiated in (False, True):
+            with self.subTest(negotiated=negotiated):
+                self.assert_post_refused_before_comparison(
+                    vector, case, frame, "Ingress body limit", "wire body exceeds", negotiated=negotiated,
+                )
+
+    def test_706_rejects_whitespace_beyond_wire_limit(self):
+        vector, case, frame = self.exact_limit_post()
+        for negotiated in (False, True):
+            with self.subTest(negotiated=negotiated):
+                compare_receipt = Mock(return_value=(False, "mismatch"))
+                self.compare_prepared_post(
+                    vector, case, frame, self.authority_records, compare_receipt, negotiated=negotiated,
+                )
+                compare_receipt.assert_called_once()
+
+        case["wire_body"] = _jcs(case["body"]) + b" "
+        self.assertEqual(len(case["wire_body"]), 1_048_577)
+        self.assertEqual(json.loads(case["wire_body"]), case["body"])
+        for negotiated in (False, True):
+            with self.subTest(negotiated=negotiated):
+                self.assert_post_refused_before_comparison(
+                    vector, case, frame, "Ingress body limit", "wire body exceeds", negotiated=negotiated,
+                )
+
+    def test_706_results_rejects_invalid_outer_publication_encoding(self):
+        vector, case, frame = self.post_context("matching_success")
+        case["publication"]["header_base64url"] += "!!!!"
+        self.assert_post_refused_before_comparison(
+            vector, case, frame, "Outer header decode", "invalid publication header encoding",
+        )
+
+    def test_706_store_rejects_compact_envelope_over_limit(self):
+        vector, case, frame = self.exact_limit_post()
+        body = case["body"]
+        self.validate_result_store(body)
         body["error"]["message"] += "x"
         _sign_with_original_fixture_key(body)
-        _rebind_result_proof(case)
-        self.assert_post_refused_before_comparison(
-            vector, case, frame, r"^400 ADM_INVALID_PARAMS: .*payload",
-        )
+        _, request, key = self.check_prepared_authority(vector, frame, self.authority_records)
+        self.assertEqual(len(_jcs(body)), 1_048_577)
+        self.assertTrue(verify_signed_object(body, key))
+        self.qualify_prepared_result(body, request, vector["negotiated"]["db_now"])
+        with assert_stage_error(self, "Store", "compact result payload exceeds"):
+            self.validate_result_store(body)
 
     def test_706_uses_platform_error_enum_before_comparison(self):
         vector, case, frame = self.post_context("signed_rejection")
@@ -662,7 +736,7 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
                     compare_receipt.assert_called_once()
                 else:
                     self.assert_post_refused_before_comparison(
-                        vector, case, frame, r"^400 ADM_INVALID_PARAMS",
+                        vector, case, frame, "Params", "typed result envelope",
                     )
 
     def assert_only_exact_recorded_body_returns_ack(self, fence):
@@ -700,7 +774,11 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
                 self.assertEqual(base64.urlsafe_b64decode(encoded.rstrip("=") + "=="), _unb64(signature))
                 case["body"]["signature"] = encoded
                 _rebind_result_proof(case)
-                self.assert_post_refused_before_comparison(vector, case, frame, r"^403 ADM_BAD_SIGNATURE: result body signature")
+                for negotiated in (False, True):
+                    with self.subTest(negotiated=negotiated):
+                        self.assert_post_refused_before_comparison(
+                            vector, case, frame, "Signature", "result body signature", negotiated=negotiated,
+                        )
 
     def test_706_rejects_noncanonical_publication_signature(self):
         vector, case, frame = self.post_context("matching_success")
@@ -712,7 +790,7 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
                 self.assertEqual(base64.urlsafe_b64decode(encoded.rstrip("=") + "=="), _unb64(signature))
                 proof["signature"] = encoded
                 publication["header_base64url"] = _b64(_jcs(proof))
-                self.assert_post_refused_before_comparison(vector, case, frame, r"^403 ADM_BAD_SIGNATURE: result proof signature")
+                self.assert_post_refused_before_comparison(vector, case, frame, "Signature", "result proof signature")
 
     def test_706_rejects_noncanonical_historical_settlement_signature(self):
         exchanges = deepcopy(self.authority_records["control.json"])
@@ -724,7 +802,7 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
                 self.assertEqual(base64.urlsafe_b64decode(encoded.rstrip("=") + "=="), _unb64(signature))
                 proof["signature"] = encoded
                 publication["header_base64url"] = _b64(_jcs(proof))
-                with self.assertRaisesRegex((AssertionError, ValueError), r"^403 ADM_BAD_SIGNATURE: (historical proof signature|noncanonical base64url)"):
+                with assert_stage_error(self, "Signature", "disposition proof signature encoding"):
                     _check_historical_settlement_proof(exchanges)
 
     def test_recovery_vector_digest_hashes_utf8_json(self):
@@ -857,7 +935,7 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
                         _rebind_result_proof(case)
 
                     compare_receipt = Mock()
-                    with self.assertRaisesRegex(AssertionError, f"result {target} signature"):
+                    with assert_stage_error(self, "Signature", f"result {target} signature"):
                         self.compare_prepared_post(vector, case, frame, self.authority_records, compare_receipt)
                     compare_receipt.assert_not_called()
 
@@ -873,7 +951,7 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
                 _rebind_result_proof(case)
 
                 compare_receipt = Mock()
-                with self.assertRaisesRegex(AssertionError, "typed result envelope"):
+                with assert_stage_error(self, "Params", "typed result envelope"):
                     self.compare_prepared_post(
                         vector, case, frame, self.authority_records, compare_receipt,
                     )
@@ -898,10 +976,7 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
                 _rebind_result_proof(case)
 
                 compare_receipt = Mock()
-                with self.assertRaisesRegex(
-                    AssertionError, f"400 ADM_INVALID_PARAMS: {reason}",
-                    msg="mutated POST reached receipt comparison",
-                ):
+                with assert_stage_error(self, "Params", reason):
                     self.compare_prepared_post(
                         vector, case, frame, self.authority_records, compare_receipt,
                     )
@@ -959,7 +1034,7 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
                 _rebind_result_proof(case)
 
                 compare_receipt = Mock(side_effect=AssertionError("receipt comparator called"))
-                with self.assertRaisesRegex(AssertionError, r"^400 ADM_INVALID_PARAMS\b"):
+                with assert_stage_error(self, "Params", "typed result envelope|result qualification"):
                     self.compare_prepared_post(
                         vector, case, frame, self.authority_records, compare_receipt,
                     )
@@ -977,10 +1052,7 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         for name in vector["post_order"]:
             with self.subTest(post=name):
                 compare_receipt = Mock()
-                with self.assertRaisesRegex(
-                    AssertionError, "result qualification: completion is after the fixture clock",
-                    msg="future completion reached receipt comparison",
-                ):
+                with assert_stage_error(self, "Params", "result qualification: completion is after the fixture clock"):
                     self.compare_prepared_post(
                         vector, vector["posts"][name], frame, self.authority_records, compare_receipt,
                     )
@@ -991,7 +1063,7 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         publication = exchanges["recover_bare_disposition"]["publication"]
         _corrupt_signature(publication["proof"])
         publication["header_base64url"] = _b64(_jcs(publication["proof"]))
-        with self.assertRaisesRegex(AssertionError, "historical proof signature"):
+        with assert_stage_error(self, "Signature", "historical proof signature"):
             _check_historical_settlement_proof(exchanges)
 
     def test_bare_dispatch_706_uses_audited_phase_two_v1_issuance(self):

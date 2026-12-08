@@ -12,6 +12,8 @@ from tools.agents.tests.test_gpo0_disposition_fixtures import (
     _load,
     _noncanonical_publications,
 )
+from tools.agents.tests.test_gpo0_error_stage_conformance import assert_stage_error
+from tools.agents.tests.test_gpo0_publication_signatures import FIXTURE_RESULT_KEYS
 
 # The section around the canonical proofs and the bare recovery example in
 # delivery-dispositions.md specify these route-owner transitions.
@@ -58,7 +60,8 @@ class Gpo0SuccessorAuthorityTests(unittest.TestCase):
                 if field in FRAME_GRANT_FIELDS}
 
     def check_successor_post(self, publication, frame, dispatch, grant):
-        _assert_disposition_proof(publication, frame, dispatch, *CURRENT_OWNER)
+        _assert_disposition_proof(publication, frame, dispatch, *CURRENT_OWNER,
+                                  public_key=FIXTURE_RESULT_KEYS[CURRENT_OWNER])
         proof = publication["proof"]
         for field in ("dispatch_ref", "body_sha256", *PUBLISHER_FIELDS):
             self.assertEqual(proof[field], grant[field], f"POST does not match frame grant {field}")
@@ -192,5 +195,16 @@ class Gpo0SuccessorAuthorityTests(unittest.TestCase):
         for field, mutation, publication in _noncanonical_publications(recovery["publication"]):
             with self.subTest(field=field, mutation=mutation):
                 exchanges = {**self.control, "recover_bare_disposition": {**recovery, "publication": publication}}
-                with self.assertRaisesRegex(ValueError, "403 ADM_BAD_SIGNATURE"):
+                stage = "Outer header decode" if field == "header" else "Signature"
+                with assert_stage_error(self, stage, "invalid .* encoding"):
                     self.check_706(exchanges)
+
+    def test_704_rejects_invalid_outer_publication_encoding(self):
+        original = self.wire["704"]
+        for field, mutation, publication in _noncanonical_publications(original["publication"][1]):
+            with self.subTest(field=field, mutation=mutation):
+                item = deepcopy(original)
+                item["publication"][1] = publication
+                stage = "Outer header decode" if field == "header" else "Signature"
+                with assert_stage_error(self, stage, "invalid .* encoding"):
+                    self.check_704(self.control["continue_ingress"], self.rollover, item)
