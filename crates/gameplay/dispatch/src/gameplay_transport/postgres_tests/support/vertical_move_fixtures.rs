@@ -1001,34 +1001,37 @@ async fn run(
                 let payload = oteryn_protocol_oteryn::world_object::encode_item_use_intent(&intent)
                     .map_err(debug)?;
                 let reply_received = tokio::sync::Notify::new();
-                let exchange = super::item_craft_fixtures::exchange_with_map_item(
+                use super::item_craft_fixtures::{ExchangeOperands, SelectedTarget, exchange_with_operands};
+                let exchange = exchange_with_operands(
                     &owner,
                     admitted,
                     command_id,
                     &payload,
-                    matches!(
-                        action,
-                        RopeUse::GroundHandleExplicit | RopeUse::GroundHandleCraftBusy
-                    )
-                    .then_some(definition),
-                    0,
-                    (action != RopeUse::GroundHandleCraftBusy).then_some((10, 10, 8, 3031)),
-                    contend_rope.then_some(&reply_received),
+                    ExchangeOperands {
+                        current_source: matches!(
+                            action,
+                            RopeUse::GroundHandleExplicit | RopeUse::GroundHandleCraftBusy
+                        ).then_some(definition),
+                        selected_target: (action != RopeUse::GroundHandleCraftBusy)
+                            .then_some(SelectedTarget::OnMap(10, 10, 8, 3031)),
+                        reply_received: contend_rope.then_some(&reply_received),
+                        ..Default::default()
+                    },
                 );
                 let result = if contend_rope {
                     use crate::durability::DurabilityRoot;
                     use crate::gameplay_transport::{
-                        COMMAND_HOLDER_WINDOW, HOLDER_TICKET_REGISTERED,
+                        COMMAND_HOLDER_WINDOW, ROPE_HOLDER_REGISTRATIONS, RopeHolderRegistration,
                         item_craft::rope::ROPE_TOOL_ENTERED,
                     };
                     use std::{cell::RefCell, sync::Arc};
                     use tokio::sync::Notify;
 
                     let entered = Arc::new((Notify::new(), Notify::new()));
-                    let registered = Arc::new(Notify::new());
+                    let (registered, mut registrations) = tokio::sync::mpsc::unbounded_channel();
                     let command = DurabilityRoot::with_holder_owner(
-                        HOLDER_TICKET_REGISTERED.scope(
-                            Arc::clone(&registered),
+                        ROPE_HOLDER_REGISTRATIONS.scope(
+                            registered,
                             ROPE_TOOL_ENTERED.scope(
                                 RefCell::new(Some(Arc::clone(&entered))),
                                 exchange,
@@ -1044,15 +1047,21 @@ async fn run(
                         }
                         let holder = owner.root.issue_ready_semantic_pass().await?;
                         entered.1.notify_one();
-                        tokio::time::timeout(COMMAND_HOLDER_WINDOW, registered.notified())
-                            .await
-                            .map_err(|_| "rope command did not register a holder ticket")?;
-                        // Connection teardown can need the holder for readiness. Return it
-                        // once the client receives the terminal reply, before awaiting teardown.
-                        tokio::time::timeout(COMMAND_HOLDER_WINDOW * 3, reply_received.notified())
-                            .await
-                            .map_err(|_| "rope command did not return a terminal reply")?;
+                        for expected in [RopeHolderRegistration::Inner, RopeHolderRegistration::Command] {
+                            tokio::select! {
+                                biased;
+                                registration = registrations.recv() => assert_eq!(registration, Some(expected)),
+                                () = reply_received.notified() => {
+                                    return Err(format!("rope USE replied before {expected:?} holder registration").into());
+                                }
+                            }
+                        }
                         holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
+                        tokio::select! {
+                            biased;
+                            Some(extra) = registrations.recv() => return Err(format!("unexpected third rope holder registration: {extra:?}").into()),
+                            () = reply_received.notified() => {}
+                        }
                         Ok::<_, Box<dyn std::error::Error>>(())
                     };
                     let (result, ()) = tokio::time::timeout(

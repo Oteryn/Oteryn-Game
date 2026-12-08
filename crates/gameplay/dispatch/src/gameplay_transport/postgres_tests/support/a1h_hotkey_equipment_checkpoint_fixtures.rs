@@ -167,6 +167,10 @@ pub(super) fn scenario(carried: bool) -> TestResult {
         let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_equipment_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric")
             .bind(session.as_bytes().as_slice()).bind(command_id.to_string()).fetch_one(&h.pool).await?;
         assert_eq!(receipts, 1, "the hotkey equipment transaction commits once");
+        let after: i64 = sqlx::query_scalar("SELECT remaining_ms FROM game_item_timed_states WHERE item_instance_id=encode($1,'hex')::uuid")
+            .bind(id(71).as_slice()).fetch_one(&h.pool).await?;
+        assert!(after <= before - 20_000, "replay preserves the elapsed timed clock");
+        assert!(after > before - 60_000, "replay preserves one bounded interval");
         eprintln!("A1H_HOTKEY_DUPLICATE_REPLAY_OK carried={carried} receipts={receipts} equipped={equipped}");
         drop(owner);
         drop(authority);

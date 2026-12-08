@@ -551,9 +551,13 @@ fn scenario_with_lost_ack(lost_ack: bool, equipped_checkpoint: bool) -> TestResu
             assert_eq!((charges, remaining), (Some(4), None));
             assert_eq!(revision, "1");
             if equipped_checkpoint {
-                let remaining: Option<i64> = sqlx::query_scalar("SELECT remaining_ms FROM game_item_timed_states WHERE item_instance_id=encode($1,'hex')::uuid")
-                    .bind(id(90).as_slice()).fetch_one(&h.pool).await?;
+                let (charges, remaining, revision, writes): (Option<i32>, Option<i64>, String, i64) =
+                    sqlx::query_as("SELECT charges, remaining_ms, state_revision::text, (SELECT count(*) FROM game_item_timed_state_writes w WHERE w.item_instance_id=s.item_instance_id) FROM game_item_timed_states s WHERE item_instance_id=encode($1,'hex')::uuid")
+                        .bind(id(90).as_slice()).fetch_one(&h.pool).await?;
+                assert_eq!(charges, None);
                 assert!(remaining.is_some_and(|remaining| remaining < 14_400_000));
+                assert_eq!(revision, "1");
+                assert_eq!(writes, 1, "the equipped item is checkpointed exactly once");
             }
             eprintln!("TIMED_ITEM_LOST_ACK_OK equipped_checkpoint={equipped_checkpoint} transaction_count=1 write_count=1 charges=4");
             return Ok(());
