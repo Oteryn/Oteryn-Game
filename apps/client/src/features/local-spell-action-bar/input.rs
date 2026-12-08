@@ -452,6 +452,10 @@ mod gift_of_life_tests {
         link.cast_spell_slot(NonZeroU32::MIN);
         assert!(commands.try_recv().is_err());
         lock(&link.mailbox).scope_pending = false;
+        lock(&link.mailbox).death.dead = true;
+        link.cast_spell_slot(NonZeroU32::MIN);
+        assert!(commands.try_recv().is_err());
+        lock(&link.mailbox).death.dead = false;
         #[cfg(bevy_shell)]
         {
             let _modal = link.bevy_server_modal_fixture();
@@ -469,15 +473,7 @@ mod gift_of_life_tests {
         link.cast_spell_slot(NonZeroU32::MIN);
         assert!(commands.try_recv().is_err());
         assert_eq!(link.wheel_panel().pending.as_ref(), Some(&foreign));
-        {
-            let mut mailbox = lock(&link.mailbox);
-            mailbox.wheel.pending = None;
-            mailbox.wheel.retry = Some(foreign.clone());
-        }
-        link.cast_spell_slot(NonZeroU32::MIN);
-        assert!(commands.try_recv().is_err());
-        assert_eq!(link.wheel_panel().retry.as_ref(), Some(&foreign));
-        lock(&link.mailbox).wheel.retry = None;
+        outbox.wheel_result(&response(foreign.kind, CommandStatus::Rejected, vec![]));
         let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
         drop(receiver);
         let failing_link = PlayLink {
@@ -526,8 +522,15 @@ mod gift_of_life_tests {
                 .map_or(expected, |(_, state)| state);
             assert!(link.spell_slot_labels()[0].contains(compact.trim_start_matches("Cooldown ")));
         }
-        lock(&link.mailbox).wheel.gift_status_refresh_at =
-            Some(Instant::now() - Duration::from_secs(1));
+        let mut settings = crate::play::SettingsState::new(None);
+        settings.preferences.action_bar.labels = false;
+        settings.preferences.action_bar.cooldown_numbers = false;
+        settings.sync_local_preferences(&link);
+        assert_eq!(link.spell_slot_labels()[0], "Cooldown");
+        assert!(link.spell_slot_tooltips()[0].contains("Stage 3 · Cooldown"));
+        lock(&link.mailbox).wheel.gift_status_refresh_at = Some(Instant::now());
+        assert!(link.spell_slot_tooltips()[0].contains("Unknown"));
+        lock(&link.mailbox).wheel.gift_status_refresh_at = None;
         assert!(link.spell_slot_tooltips()[0].contains("Unknown"));
         for (kind, status, bytes) in [
             (STATUS, CommandStatus::Rejected, payload(1, 0)),
@@ -539,7 +542,11 @@ mod gift_of_life_tests {
             (STATUS, CommandStatus::Accepted, vec![1; 8]),
             (STATUS, CommandStatus::Accepted, vec![1; 10]),
             (STATUS, CommandStatus::Accepted, payload(4, 0)),
-            (STATUS + 1, CommandStatus::Accepted, payload(1, 0)),
+            (
+                oteryn_session::wheel_presentation::COMMAND_TYPE_WHEEL_INSPECT_CHARACTER,
+                CommandStatus::Accepted,
+                payload(1, 0),
+            ),
         ] {
             link.cast_spell_slot(NonZeroU32::MIN);
             read(&mut commands)?;
@@ -654,10 +661,15 @@ mod gift_of_life_tests {
                 !label.contains("Inactive") && !label.contains("Ready"),
                 "{end}: {label}"
             );
-            let (fresh, _, _) = play_channel();
+            let (fresh, mut fresh_commands, fresh_outbox) = play_channel();
             settings.sync_bar_actions(&fresh);
             assert!(fresh.spell_slot_tooltips()[0].contains("Gift of Life"));
             assert!(fresh.spell_slot_tooltips()[0].contains("Unavailable"));
+            fresh_outbox.wheel_initialize(true, false, false);
+            fresh.cast_spell_slot(NonZeroU32::MIN);
+            read(&mut fresh_commands)?;
+            fresh_outbox.wheel_result(&response(STATUS, CommandStatus::Accepted, payload(3, 0)));
+            assert!(fresh.spell_slot_tooltips()[0].contains("Stage 3 · Ready"));
         }
         Ok(())
     }
@@ -710,6 +722,7 @@ mod gift_of_life_tests {
         .encode()
         .ok_or("activation encoding")?));
         outbox.wheel_result(&reply);
+        assert!(link.wheel_panel().gift_activation.is_some());
         assert_eq!(link.custom_hotkey_status(), link.spell_slot_tooltips()[0]);
         assert!(link.custom_hotkey_status().contains("Stage 1 · Ready"));
         assert!(link.custom_hotkey_action(

@@ -452,21 +452,24 @@ impl crate::play::PlayLink {
             };
         for (slot, action) in &mailbox.bar_actions.saved.0 {
             if let Some(label) = labels.get_mut(*slot) {
-                let caption = if matches!(
+                if matches!(
                     action,
                     BarAction::Passive {
                         ability: PassiveAbility::GiftOfLife
                     }
                 ) {
-                    assignments::gift_status_label(
+                    *label = assignments::gift_status_label(
                         &mailbox,
                         true,
                         prefs.cooldowns && prefs.cooldown_numbers,
-                    )
-                } else {
+                    );
+                    continue;
+                }
+                *label = format!(
+                    "{}: {}",
+                    slot + 1,
                     assignments::slot_label(&mailbox, *slot, action)
-                };
-                *label = format!("{}: {caption}", slot + 1);
+                );
                 if let Some((spell, Some(parameter))) =
                     spoken_slot(action, mailbox.spell_catalog.catalog.entries())
                 {

@@ -256,6 +256,27 @@ pub(super) fn apply(
 }
 
 #[cfg(test)]
+pub(super) fn spell_catalogue() -> Result<Vec<u8>, String> {
+    use oteryn_session::spell_catalog::{SpellCatalogEntry, encode_catalog};
+    encode_catalog(&[SpellCatalogEntry {
+        cast_index: 71,
+        name: "Mending".into(),
+        words: "exura".into(),
+        level: 1,
+        mana: 0,
+        mana_percent: false,
+        soul: 0,
+        learned: true,
+        available: true,
+        cooldown_groups: vec![],
+        rune_item: None,
+        needs_direction: None,
+        target_or_direction: None,
+    }])
+    .map_err(|error| format!("{error:?}"))
+}
+
+#[cfg(test)]
 mod gift_of_life_replacement_tests {
     use super::super::super::tests::{fixture, secondary_click, slot};
     use super::super::tests::{TestResult, captioned};
@@ -264,24 +285,43 @@ mod gift_of_life_replacement_tests {
 
     const GIFT: &str = r#"{"kind":"Passive","ability":"GiftOfLife"}"#;
 
-    fn spell_catalogue() -> Result<Vec<u8>, String> {
-        use oteryn_session::spell_catalog::{SpellCatalogEntry, encode_catalog};
-        encode_catalog(&[SpellCatalogEntry {
-            cast_index: 71,
-            name: "Mending".into(),
-            words: "exura".into(),
-            level: 1,
-            mana: 0,
-            mana_percent: false,
-            soul: 0,
-            learned: true,
-            available: true,
-            cooldown_groups: vec![],
-            rune_item: None,
-            needs_direction: None,
-            target_or_direction: None,
-        }])
-        .map_err(|error| format!("{error:?}"))
+    #[test]
+    fn gift_of_life_routed_spell_chord_reaches_tick() -> TestResult {
+        use oteryn_input_actions::{ButtonState, KeyCode, Modifiers, NormalizedInputEvent};
+        let (mut app, _) = fixture()?;
+        let (link, mut commands, outbox) = play_channel();
+        outbox.bevy_wheel_state(oteryn_client_ui::wheel_allocation::WheelPanel {
+            selected: true,
+            ..Default::default()
+        });
+        outbox.bevy_journal_catalogue(spell_catalogue()?)?;
+        assert!(link.assign_spell_slot(0, Some(71)));
+        assert!(link.assign_bar_action(0, serde_json::from_str(GIFT)?));
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        owner.play.as_mut().ok_or("play")?.link = link;
+        let code = KeyCode::new(30)?;
+        for _ in 0..2 {
+            let keys = [ButtonState::Pressed, ButtonState::Released].map(|state| {
+                NormalizedInputEvent::Key {
+                    code,
+                    state,
+                    modifiers: Modifiers::NONE,
+                    repeat: false,
+                }
+            });
+            owner.route_input(&keys, false);
+            let play = owner.play.as_mut().ok_or("play")?;
+            play.view
+                .tick(&play.link)
+                .map_err(|error| format!("{error:?}"))?;
+        }
+        assert!(
+            matches!(commands.try_recv()?, crate::combat_input::PlayCommand::Wheel(read)
+            if read.kind == oteryn_session::wheel_presentation::COMMAND_TYPE_WHEEL_GIFT_OF_LIFE_STATUS
+            && read.payload.is_empty() && !read.mutation)
+        );
+        assert!(commands.try_recv().is_err());
+        Ok(())
     }
 
     #[test]
@@ -472,7 +512,7 @@ mod gift_of_life_replacement_tests {
             link,
         });
         owner.phase = Phase::Playing;
-        owner.open_graphics();
+        owner.show_hotkey_options();
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
@@ -494,14 +534,9 @@ mod gift_of_life_replacement_tests {
                 .find_map(|(entity, label)| (label.as_str() == name).then_some(entity))
                 .ok_or_else(|| format!("missing {name}"))
         };
-        let advanced = named(&mut app, "options.advanced")?;
-        app.world_mut().trigger(bevy::ui_widgets::ValueChange {
-            source: advanced,
-            value: true,
-            is_final: true,
-        });
+        // Mount the advanced navigation before dispatching its page action.
         app.update();
-        let action_bars = captioned(&mut app, "Action Bars")?;
+        let action_bars = named(&mut app, "options.page.ActionBars")?;
         app.world_mut().trigger(Activate {
             entity: action_bars,
         });

@@ -631,7 +631,8 @@ mod gift_of_life_tests {
                 locked: false,
             }));
             if occupied {
-                assert!(link.spell_bar_bind(&["71".into(), "".into(), "".into(), "".into()]));
+                outbox.bevy_journal_catalogue(assign::spell_catalogue()?)?;
+                assert!(link.assign_spell_slot(0, Some(71)));
             }
             app.world_mut()
                 .non_send_mut::<HostOwner>()
@@ -675,6 +676,13 @@ mod gift_of_life_tests {
             assert!(
                 commands.try_recv().is_err(),
                 "assigning a passive is a local edit"
+            );
+            app.update();
+            assert!(
+                app.world_mut()
+                    .query::<(&SlotCaption, &Text)>()
+                    .iter(app.world())
+                    .any(|(slot, text)| slot.0 == 0 && text.0.lines().next() == Some("Gift"))
             );
 
             let close = captioned(&mut app, "Close")?;
@@ -812,42 +820,6 @@ mod gift_of_life_tests {
         Ok(())
     }
     #[test]
-    fn gift_of_life_routed_spell_chord_reaches_tick() -> TestResult {
-        use oteryn_input_actions::{ButtonState, KeyCode, Modifiers, NormalizedInputEvent};
-        let (mut app, _) = fixture()?;
-        let (link, mut commands, outbox) = play_channel();
-        outbox.bevy_wheel_state(oteryn_client_ui::wheel_allocation::WheelPanel {
-            selected: true,
-            ..Default::default()
-        });
-        assert!(link.spell_bar_bind(&["71".into(), "".into(), "".into(), "".into()]));
-        assert!(link.assign_bar_action(0, serde_json::from_str(GIFT)?));
-        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
-        owner.play.as_mut().ok_or("play")?.link = link;
-        for _ in 0..2 {
-            owner.route_input(
-                &[NormalizedInputEvent::Key {
-                    code: KeyCode::new(58)?,
-                    state: ButtonState::Pressed,
-                    modifiers: Modifiers::NONE,
-                    repeat: false,
-                }],
-                false,
-            );
-            let play = owner.play.as_mut().ok_or("play")?;
-            play.view
-                .tick(&play.link)
-                .map_err(|error| format!("{error:?}"))?;
-        }
-        assert!(
-            matches!(commands.try_recv()?, crate::combat_input::PlayCommand::Wheel(read)
-            if read.kind == oteryn_session::wheel_presentation::COMMAND_TYPE_WHEEL_GIFT_OF_LIFE_STATUS
-            && read.payload.is_empty() && !read.mutation)
-        );
-        assert!(commands.try_recv().is_err());
-        Ok(())
-    }
-    #[test]
     fn gift_of_life_deferred_selection_survives_wheel_reply() -> TestResult {
         use oteryn_client_runtime::wheel_allocation::{CommandStatus, WheelResponse};
         let (mut app, _) = fixture()?;
@@ -911,6 +883,80 @@ mod gift_of_life_tests {
             "Saved action assignment"
         );
         assert!(app.world().resource::<EditorState>().pending.is_none());
+        assert!(commands.try_recv().is_err());
+        Ok(())
+    }
+    #[test]
+    fn gift_of_life_editor_deferral_uses_identity_even_for_existing_passives() -> TestResult {
+        let (mut app, _) = fixture()?;
+        let (link, mut commands, outbox) = play_channel();
+        assert!(link.assign_bar_action(
+            0,
+            BarAction::Passive {
+                ability: PassiveAbility::Harmony
+            }
+        ));
+        let update = |harmony| {
+            outbox.bevy_hud_fixture(
+                &[],
+                Some(oteryn_session::ActorVitals {
+                    harmony,
+                    health: 100,
+                    max_health: 100,
+                    ..Default::default()
+                }),
+            )
+        };
+        update(1);
+        let generation = {
+            let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+            owner.play.as_mut().ok_or("play")?.link = link;
+            owner.generation()
+        };
+        app.world_mut()
+            .resource_mut::<EditorState>()
+            .open(0, generation);
+        app.update();
+        let field = app
+            .world_mut()
+            .query::<(Entity, &Field)>()
+            .iter(app.world())
+            .find_map(|(entity, field)| (field.0 == 2).then_some(entity))
+            .ok_or("text field")?;
+        app.world_mut()
+            .get_mut::<EditableText>(field)
+            .ok_or("editor")?
+            .queue_edit(bevy::text::TextEdit::Insert("pending".into()));
+        let serene = captioned(&mut app, "Serene")?;
+        app.world_mut().trigger(Activate { entity: serene });
+        assert!(app.world().resource::<EditorState>().pending.is_some());
+        update(2);
+        let link = &app
+            .world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link;
+        assert!(link.spell_slot_labels()[0].contains("Harmony 2/5"));
+        app.world_mut()
+            .get_mut::<EditableText>(field)
+            .ok_or("editor")?
+            .pending_edits
+            .clear();
+        app.update();
+        assert_eq!(
+            app.world().resource::<EditorState>().message,
+            "Saved action assignment"
+        );
+        let link = &app
+            .world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link;
+        assert!(link.spell_slot_tooltips()[0].contains("Serene"));
         assert!(commands.try_recv().is_err());
         Ok(())
     }

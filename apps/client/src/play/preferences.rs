@@ -113,10 +113,20 @@ mod tests {
         profile.save_hotkey_profile("Gift")?;
         settings.apply(profile);
         link.clear_bar_action(0);
+        settings.sync_bar_actions(&link);
+        assert!(settings.preferences.bar_actions.0.is_empty());
+        assert!(link.assign_bar_action(
+            0,
+            BarAction::Passive {
+                ability: PassiveAbility::Harmony,
+            }
+        ));
         let mut selected = settings.preferences.clone();
         selected.load_hotkey_profile("Gift")?;
         settings.apply(selected);
-        // A replacement must win even when the live owner has an older dirty edit.
+        // An accepted profile replacement wins over the earlier dirty slot edit.
+        settings.sync_bar_actions(&link);
+        assert_eq!(settings.preferences.bar_actions.0.get(&0), Some(&gift));
         settings.select_character(Some([1; 16]));
         settings.sync_bar_actions(&link);
         assert_eq!(settings.preferences.bar_actions.0.get(&0), Some(&gift));
