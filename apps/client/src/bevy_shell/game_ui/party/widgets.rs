@@ -79,6 +79,9 @@ pub(super) fn build(
     }
     let pending = panel.pending.is_some();
     if let Some(state) = &panel.state {
+        let elapsed_ms = panel.received_at.map_or(0, |received| {
+            u64::try_from(received.elapsed().as_millis()).unwrap_or(u64::MAX)
+        });
         label(
             commands,
             skin,
@@ -149,7 +152,7 @@ pub(super) fn build(
                 }
             }
             let button = row.id();
-            let caption = match (member.filter(|_| panel.own_channel.is_some()), combat_row) {
+            let mut caption = match (member.filter(|_| panel.own_channel.is_some()), combat_row) {
                 (Some(member), Some(row)) if !row.summon => Cow::Owned(format!(
                     "{member_name} — {}",
                     channel_text(&panel.channel_names, member.channel)
@@ -157,6 +160,31 @@ pub(super) fn build(
                 (Some(member), None) => Cow::Owned(party_member_text(&panel.channel_names, member)),
                 _ => Cow::Borrowed(member_name),
             };
+            if !summon
+                && let Some(durations) = member.and_then(|member| member.party_spell_remaining_ms)
+            {
+                for (name, duration) in [
+                    tr!("Train Party"),
+                    tr!("Protect Party"),
+                    tr!("Enchant Party"),
+                    tr!("Heal Party"),
+                    tr!("Enlighten Party"),
+                ]
+                .into_iter()
+                .zip(durations)
+                {
+                    let remaining = u64::from(duration).saturating_sub(elapsed_ms);
+                    if remaining > 0 {
+                        let caption = caption.to_mut();
+                        caption.push('\n');
+                        caption.push_str(&lfmt!(
+                            "{name}: {}s",
+                            remaining.div_ceil(1000),
+                            name = name
+                        ));
+                    }
+                }
+            }
             let name = if let Some(row) = combat_row {
                 combat::row(
                     commands,

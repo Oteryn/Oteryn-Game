@@ -36,6 +36,10 @@ pub(in crate::play) fn command(panel: &Panel, intent: Intent) -> Result<FeatureC
                 .ok_or(tr!("Refresh and choose furniture from the list"))?
         }
     };
+    encode_request(&request)
+}
+
+pub(in crate::play) fn encode_request(request: &wire::Request) -> Result<FeatureCommand, String> {
     Ok(FeatureCommand {
         capability: wire::CAPABILITY_HOUSE_FURNITURE_ROTATION_V1,
         kind: wire::COMMAND,

@@ -934,5 +934,9 @@
  "{} | Grade {} | {} points | Earned: {}\n{}": "{} | Stufe {} | {} Punkte | Erreicht: {}\n{}",
  "{} | Grade {} | {} points | Earned: {} (server Unix ms)\n{}": "{} | Stufe {} | {} Punkte | Erreicht: {} (Server-Unixzeit in ms)\n{}",
  "{} — Grade {} — {} points{}\n  {}\n": "{} — Stufe {} — {} Punkte{}\n  {}\n",
- "{}: {}": "{}: {}"
+ "{}: {}": "{}: {}",
+ "Compendium": "Kompendium",
+ "Tier effects": "Stufeneffekte",
+ "Outfit preview unavailable": "Outfit-Vorschau nicht verfügbar",
+ "{name}: {}s": "{name}: {}s"
 }

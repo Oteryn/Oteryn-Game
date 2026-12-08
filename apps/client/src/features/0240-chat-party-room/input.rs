@@ -7,14 +7,7 @@ impl PlayLink {
     }
 
     pub fn chat_party_room_send(&self) {
-        let mut mailbox = lock(&self.mailbox);
-        if let Some(intent) =
-            oteryn_client_ui::chat_party_room::request(&mut mailbox.chat_party_room)
-            && self.commands.send(PlayCommand::ChatPublic(intent)).is_err()
-        {
-            mailbox.chat_party_room.pending = false;
-            mailbox.chat_party_room.feedback = Some(tr!("The session has ended").into());
-        }
+        send(&mut lock(&self.mailbox), &self.commands);
     }
 
     pub fn chat_party_room_input(&self, events: &[NormalizedInputEvent]) -> bool {
@@ -23,5 +16,19 @@ impl PlayLink {
         }
         lock(&self.mailbox).chat_party_room.open = true;
         true
+    }
+}
+
+pub(super) fn send(
+    mailbox: &mut crate::play::mailbox::Mailbox,
+    commands: &tokio::sync::mpsc::UnboundedSender<PlayCommand>,
+) {
+    if let Some(intent) = oteryn_client_ui::chat_party_room::request(
+        &mut mailbox.chat_party_room,
+        mailbox.party.state.as_ref(),
+    ) && commands.send(PlayCommand::ChatPublic(intent)).is_err()
+    {
+        mailbox.chat_party_room.pending = false;
+        mailbox.chat_party_room.feedback = Some(tr!("The session has ended").into());
     }
 }
