@@ -56,6 +56,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .and_then(|map| map.facts.next_movement_decay_time()),
                     )
                     .chain(self.states.quest_callbacks.next_encounter_due_us())
+                    .chain(super::quest_callbacks::phosphorus::next_due(
+                        &states, &runtime,
+                    ))
                     .chain(self.states.quest_callbacks.next_gong_due_us())
                     .chain(
                         self.rooms()

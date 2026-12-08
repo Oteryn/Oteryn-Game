@@ -162,6 +162,9 @@ impl RoomFixture {
                 native_claim: None,
                 moonsnow: None,
                 mimar: None,
+                timira_wave: None,
+                access: None,
+                phosphorus: false,
             },
         }
     }

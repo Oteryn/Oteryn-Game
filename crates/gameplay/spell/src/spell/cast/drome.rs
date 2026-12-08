@@ -33,7 +33,15 @@ impl PlayerSpellState {
     /// Manual combat.md:271-272,274: remove a fraction of CURRENT HP directly.
     /// Percentage arena effects bypass incoming bonuses, reductions and mana shields.
     pub fn after_drome_percentage_hit(&self, percent: u8) -> Option<Self> {
-        if !self.drome_practice || self.health == 0 || !(1..100).contains(&percent) {
+        if !self.drome_practice {
+            return None;
+        }
+        self.after_current_health_loss(percent)
+    }
+
+    /// Source-qualified arena hazards remove a fraction of current health directly.
+    pub fn after_current_health_loss(&self, percent: u8) -> Option<Self> {
+        if self.health == 0 || !(1..100).contains(&percent) {
             return None;
         }
         let loss = u32::try_from(u64::from(self.health) * u64::from(percent) / 100).ok()?;

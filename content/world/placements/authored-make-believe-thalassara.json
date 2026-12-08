@@ -10,9 +10,41 @@
     "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Step_into_the_Light",
     "content/world/placements/region-z08-x132-y127.b3",
     "content/world/placements/region-z15-x131-y127.b3",
-    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/items/items.xml:69144,87125"
+    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:69144,87125",
+    "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Twilight_of_the_God",
+    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/summer-update-2026/final.otbm"
   ],
   "props": [
+    {
+      "key": "oteryn:world-prop/make-believe/forge-shortcut-maior",
+      "item": "oteryn:item.tibia.i37000",
+      "position": {
+        "x": 33960,
+        "y": 32642,
+        "floor": -6
+      },
+      "role": "Thalassara boss shortcut portals"
+    },
+    {
+      "key": "oteryn:world-prop/make-believe/forge-shortcut-mimar",
+      "item": "oteryn:item.tibia.i37000",
+      "position": {
+        "x": 33960,
+        "y": 32643,
+        "floor": -6
+      },
+      "role": "Thalassara boss shortcut portals"
+    },
+    {
+      "key": "oteryn:world-prop/make-believe/forge-shortcut-phosphorus",
+      "item": "oteryn:item.tibia.i37000",
+      "position": {
+        "x": 33960,
+        "y": 32641,
+        "floor": -6
+      },
+      "role": "Thalassara boss shortcut portals"
+    },
     {
       "key": "oteryn:world-prop/make-believe/inner-sanctum-portal",
       "item": "oteryn:item.tibia.i37000",
@@ -44,6 +76,76 @@
       },
       "role": "Richly Ornamented Floor",
       "replace_item": "oteryn:item.tibia.i53882"
+    },
+    {
+      "key": "oteryn:world-prop/make-believe/phosphorus-maior-passage",
+      "item": "oteryn:item.tibia.i39238",
+      "position": {
+        "x": 33817,
+        "y": 32756,
+        "floor": -15
+      },
+      "role": "Maior Domus"
+    },
+    {
+      "key": "oteryn:world-prop/make-believe/phosphorus-mimar-passage",
+      "item": "oteryn:item.tibia.i39238",
+      "position": {
+        "x": 33879,
+        "y": 32752,
+        "floor": -15
+      },
+      "role": "Mimar Haffar"
+    },
+    {
+      "key": "oteryn:world-prop/make-believe/phosphorus-retreat",
+      "item": "oteryn:item.tibia.i39238",
+      "position": {
+        "x": 33749,
+        "y": 32745,
+        "floor": -15
+      },
+      "role": "Phosphorus"
+    },
+    {
+      "key": "oteryn:world-prop/make-believe/phosphorus-return-to-castle",
+      "item": "oteryn:item.tibia.i37000",
+      "position": {
+        "x": 33679,
+        "y": 32754,
+        "floor": -15
+      },
+      "role": "Thalassara boss shortcut portals"
+    },
+    {
+      "key": "oteryn:world-prop/make-believe/phosphorus-victory-exit",
+      "item": "oteryn:item.tibia.i39238",
+      "position": {
+        "x": 33749,
+        "y": 32746,
+        "floor": -15
+      },
+      "role": "Phosphorus (Final)"
+    },
+    {
+      "key": "oteryn:world-prop/make-believe/wayland-forge-entry",
+      "item": "oteryn:item.tibia.i37000",
+      "position": {
+        "x": 33987,
+        "y": 32641,
+        "floor": -6
+      },
+      "role": "Thalassara boss shortcut portals"
+    },
+    {
+      "key": "oteryn:world-prop/make-believe/wayland-forge-exit",
+      "item": "oteryn:item.tibia.i37000",
+      "position": {
+        "x": 33954,
+        "y": 32643,
+        "floor": -6
+      },
+      "role": "Thalassara boss shortcut portals"
     }
   ]
 }

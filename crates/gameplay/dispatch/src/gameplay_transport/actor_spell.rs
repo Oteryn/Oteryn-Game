@@ -130,6 +130,7 @@ pub struct ChannelSpellStates {
     pub(super) encounter_phases: super::encounter_phases::Registry,
     pub(super) maior_attempt: std::sync::Mutex<Option<super::quest_callbacks::maior::Attempt>>,
     pub(super) timira_ending: std::sync::Mutex<Option<super::quest_callbacks::timira::Ending>>,
+    pub(super) phosphorus_trial: std::sync::Mutex<Option<super::quest_callbacks::phosphorus::Trial>>,
     pub(super) native_self_heals: crate::foundation::CreatureSelfHealLedger,
     pub(super) native_self_heal_content: Option<[u8; 32]>,
     pub(super) analyser: std::sync::Arc<super::analyser::AnalyserStreams>,
@@ -357,6 +358,7 @@ impl Default for ChannelSpellStates {
             encounter_phases: Default::default(),
             maior_attempt: Default::default(),
             timira_ending: Default::default(),
+            phosphorus_trial: Default::default(),
             native_self_heals: Default::default(),
             native_self_heal_content: None,
             enchanting_pending: Vec::new(),
@@ -1369,6 +1371,28 @@ enum PlayerHitOrigin<'a> {
 }
 
 impl ChannelSpellStates {
+    pub(in crate::gameplay_transport) fn apply_phosphorus_rift_health_loss(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> bool {
+        let Some(after) = self
+            .get(runtime, actor, session)
+            .and_then(|state| state.after_current_health_loss(40))
+        else {
+            return false;
+        };
+        if self.is_dead(actor)
+            || !self.spell_idle(runtime, actor, session)
+            || !self.commit(runtime, actor, session, after)
+        {
+            return false;
+        }
+        self.owner_wake.notify_one();
+        true
+    }
+
     pub(in crate::gameplay_transport) fn apply_creature_damage_native(
         &mut self,
         runtime: &ChannelRuntimeV1,

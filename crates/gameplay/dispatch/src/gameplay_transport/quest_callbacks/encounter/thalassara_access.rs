@@ -7,6 +7,51 @@ pub(super) const ENTRY: &str = "oteryn:quest-callback/authored-make-believe/step
 pub(super) const PORTAL: &str =
     "oteryn:quest-callback/authored-make-believe/step-into-light-portal";
 const ORNAMENTED_FLOOR: u16 = 51636;
+const CLOSED_PORTAL: u16 = 39238;
+const OPEN_PORTAL: u16 = 37000;
+const NORTH: TilePos = TilePos {
+    x: 33998,
+    y: 32620,
+    floor: -8,
+};
+
+pub(super) fn project_portal(map: &BundleMap, opened: bool) -> bool {
+    let ordinal = 2;
+    let appearance = if opened { OPEN_PORTAL } else { CLOSED_PORTAL };
+    let Some(key) = placement_key(NORTH, ordinal) else {
+        return false;
+    };
+    let Some(id) = map
+        .overlay
+        .base()
+        .tile(NORTH.x, NORTH.y, NORTH.floor)
+        .and_then(|tile| tile.ids().get(usize::from(ordinal)).copied())
+    else {
+        return false;
+    };
+    if map.facts.quest_callback_base_appearance(NORTH, ordinal, id) != Some(OPEN_PORTAL) {
+        return false;
+    }
+    if map
+        .facts
+        .base_entry(NORTH, ordinal, id)
+        .is_some_and(|facts| facts.appearance_id == appearance)
+    {
+        return true;
+    }
+    let Some(after) = map.facts.quest_callback_replacement(key, appearance) else {
+        return false;
+    };
+    map.facts.apply_quest_callback(
+        key,
+        map.facts.object_revision(key),
+        after,
+        &[],
+        &[(key, after, opened)],
+        false,
+        None,
+    )
+}
 const STATUE_HEALTH: u64 = 2_000;
 const PETRIFIED_US: u64 = 40_000_000;
 const WATCH_US: u64 = 250_000;
@@ -87,7 +132,7 @@ impl Access {
         };
         // A statue on a neighbouring tile, one out of its timer window, or a
         // different actor's appearance cannot witness an occupied source floor.
-        self.opened = PADS.into_iter().all(|(x, y)| {
+        let complete = PADS.into_iter().all(|(x, y)| {
             let tile = TilePos { x, y, floor: -8 };
             let Some(base) = map.overlay.base().tile(x, y, -8) else {
                 return false;
@@ -107,6 +152,7 @@ impl Access {
                             })
                     })
         });
+        self.opened = complete && project_portal(map, true);
         self.opened
     }
 }

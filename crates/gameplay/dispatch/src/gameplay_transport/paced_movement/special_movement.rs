@@ -934,6 +934,32 @@ impl ChannelSpellStates {
                 }
             }
         }
+        if let Some(at) = tile_position(destination)
+            && let Some(&(key, _)) = ids.iter().find(|(key, entry)| {
+                *key >> 62 == 2 && entry.appearance_id == 53682 && entry.bound && !entry.pickupable
+            })
+            && super::super::quest_callbacks::phosphorus::permits_hazard(
+                self,
+                runtime,
+                actor,
+                session,
+                destination,
+                now,
+            )
+        {
+            changed |= map
+                .facts
+                .consume_timed_movement_item(at, key, 53682, now, || {
+                    self.apply_phosphorus_rift_health_loss(runtime, actor, session)
+                });
+        }
+        changed |= super::super::quest_callbacks::phosphorus::root_contact(
+            self,
+            runtime,
+            (actor, session),
+            destination,
+            now,
+        );
         let enabled =
             !protection_zone && ids.iter().filter(|(_, e)| e.appearance_id == 3482).count() <= 1;
         if enabled {

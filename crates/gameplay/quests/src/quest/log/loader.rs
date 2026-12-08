@@ -916,6 +916,40 @@ fn make_believe_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
             ])),
         });
     }
+    if lowered
+        .catalogue()
+        .transition("oteryn:quest-reward/make-believe/wayland-fate-forge")
+        .is_some()
+    {
+        missions.extend([
+            QuestLogMission {
+                name: "Twilight of the God".into(),
+                track: super::super::make_believe::THALASSARA.into(),
+                start_value: 10,
+                end_value: 15,
+                journal: QuestJournal::PerStage(
+                    [
+                        (10, "Use the lever to enter Phosphorus's trial."),
+                        (11, "Defeat the five Rivals on their matching pedestals to expose Phosphorus."),
+                        (12, "Phosphorus retreated. Follow him through the ice portal and defeat Maior Domus."),
+                        (13, "Defeat Mimar Haffar to open the passage to Phosphorus."),
+                        (14, "Defeat Phosphorus in his final form."),
+                        (15, "Phosphorus has fallen. Return to the castle and find Wayland Smythers."),
+                    ].into_iter().map(|(stage, text)| (stage, JournalText::Text(text.into()))).collect(),
+                ),
+            },
+            QuestLogMission {
+                name: "Return to Wayland".into(),
+                track: super::super::make_believe::THALASSARA.into(),
+                start_value: 15,
+                end_value: 16,
+                journal: QuestJournal::PerStage(BTreeMap::from([
+                    (15, JournalText::Text("Use the castle's left portal to reach Wayland Smythers.".into())),
+                    (16, JournalText::Text("Wayland opened the Fate Forge and the three boss shortcuts.".into())),
+                ])),
+            },
+        ]);
+    }
     Some(QuestLogQuest {
         key: track.quest.clone(),
         title: "Make Believe".into(),

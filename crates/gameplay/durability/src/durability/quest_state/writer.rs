@@ -2327,7 +2327,24 @@ impl DurabilityRoot {
                             super::super::reward_claim_mint::quest::QuestMintClaim::WorldUse
                         } else { super::super::reward_claim_mint::quest::QuestMintClaim::Once };
                         let alternatives = &world.effects.alternative_rewards;
-                        let reward = if alternatives.is_empty() {
+                        let selected_timira = if oteryn_gameplay_quests::quest::world_callbacks::timira_chest::room(world).is_some() {
+                            use oteryn_gameplay_quests::quest::world_callbacks::timira_chest;
+                            let draw: i32 = sqlx::query_scalar("SELECT floor(random() * $1::integer)::integer")
+                                .bind(timira_chest::VISIBLE_CHANCE_BOUND).fetch_one(&mut *tx).await?;
+                            let pool = timira_chest::pool(draw).ok_or(DurabilityError::InvalidStoredState)?;
+                            let length = i32::try_from(pool.len()).map_err(|_| DurabilityError::InvalidStoredState)?;
+                            let index: i32 = sqlx::query_scalar("SELECT floor(random() * $1::integer)::integer")
+                                .bind(length).fetch_one(&mut *tx).await?;
+                            let i = usize::try_from(index).map_err(|_| DurabilityError::InvalidStoredState)?;
+                            let id = pool.get(i).ok_or(DurabilityError::InvalidStoredState)?;
+                            Some(oteryn_gameplay_quests::quest::reward_callbacks::ItemReward {
+                                item: format!("oteryn:item.tibia.i{id}"),
+                                ..reward.clone()
+                            })
+                        } else { None };
+                        let reward = if let Some(selected) = &selected_timira {
+                            selected
+                        } else if alternatives.is_empty() {
                             reward
                         } else {
                             let outcomes = i32::try_from(alternatives.len() + 1).map_err(|_| DurabilityError::InvalidStoredState)?;

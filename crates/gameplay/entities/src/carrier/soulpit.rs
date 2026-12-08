@@ -1003,7 +1003,8 @@ impl ChannelRuntimeV1 {
         let scaled = u128::from(raw)
             * u128::from(self.echo_attack_percent(actor))
             * u128::from(self.mimar_attack_percent(actor))
-            / 10_000;
+            * u128::from(self.phosphorus_attack_percent(actor))
+            / 1_000_000;
         Ok((
             u64::try_from(scaled).map_err(|_| CarrierError::DamageOverflow)?,
             false,

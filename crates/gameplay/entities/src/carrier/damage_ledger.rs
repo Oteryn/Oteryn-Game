@@ -884,6 +884,9 @@ impl ChannelActorCarrier {
                 } else {
                     damage
                 };
+                let damage = spell_combat
+                    .phosphorus_hall
+                    .map_or(damage, |hall| hall.limit_damage(*health, damage, now_ms));
                 (damage, shields)
             }
             _ => return Err(CarrierError::NotCreature),

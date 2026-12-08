@@ -187,6 +187,7 @@ pub(super) async fn exercise(
     let command = admitted.continuity.next_command_id;
     step(owner, admitted, command, StepDirection::North).await?;
     assert_where(owner, player, ARRIVAL).await?;
+    assert_eq!(gate_appearance(owner)?, 39238);
     assert_eq!(
         attempt_gate(owner, admitted).await?,
         StepDisposition::Blocked
@@ -296,6 +297,7 @@ pub(super) async fn exercise(
         assert_where(owner, defender, pad).await?;
     }
     advance(owner, Duration::from_millis(250)).await?;
+    assert_eq!(gate_appearance(owner)?, 37000);
     assert_eq!(attempt_gate(owner, admitted).await?, StepDisposition::Moved);
     assert_where(owner, player, NEXT).await?;
     let step: i64 =
@@ -318,4 +320,15 @@ async fn advance(owner: &mut ComposedFreshAdmission<'_, '_, '_>, duration: Durat
         .ok_or("Thalassara timer clock")?;
     owner.drain_quest_encounter_deadlines().await;
     Ok(())
+}
+
+
+fn gate_appearance(owner: &ComposedFreshAdmission<'_, '_, '_>) -> TestResult<u16> {
+    use crate::map::view::MapFacts;
+    let map = owner.bundle_map().ok_or("Thalassara World")?;
+    let at = crate::map::overlay::TilePos { x: 33998, y: 32620, floor: -8 };
+    let id = map.overlay.base().tile(at.x, at.y, at.floor)
+        .and_then(|tile| tile.ids().get(2).copied())
+        .ok_or("Thalassara gate placement")?;
+    Ok(map.facts.base_entry(at, 2, id).ok_or("Thalassara gate state")?.appearance_id)
 }

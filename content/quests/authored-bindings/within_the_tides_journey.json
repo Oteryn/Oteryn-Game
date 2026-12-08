@@ -288,6 +288,12 @@
           "maximum": 5
         },
         {
+          "key": "oteryn:quest-progress/authored/within-the-tides/timira-corruption-chest",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
           "key": "oteryn:quest-progress/authored/within-the-tides/timira-defeated",
           "initial": 0,
           "minimum": 0,
@@ -316,6 +322,12 @@
           "initial": 0,
           "minimum": 0,
           "maximum": 5
+        },
+        {
+          "key": "oteryn:quest-progress/authored/within-the-tides/timira-water-chest",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
         },
         {
           "key": "oteryn:quest-progress/authored/within-the-tides/valorcrest-coffin-claim-at",
@@ -473,7 +485,7 @@
               "offerings": [],
               "requires_world_admission": true,
               "return_on_failure": false,
-              "success_message": "You recover the Moonlight Aster\u2019s letter.",
+              "success_message": "You recover the Moonlight Aster’s letter.",
               "sources": [
                 "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Of_Feathers_and_Flowers",
                 "https://www.tibiawiki.com.br/wiki/Ornate_Case",
@@ -3798,6 +3810,18 @@
                   "minimum": 0,
                   "maximum": 5,
                   "set": 0
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-water-chest",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "set": 0
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-corruption-chest",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "set": 0
                 }
               ],
               "requires_world_admission": true,
@@ -4498,6 +4522,84 @@
           }
         },
         {
+          "key": "timira-water-chest",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-within-the-tides/timira-water-chest",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "trigger": "use",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33789,
+                  "y": 32699,
+                  "floor": -10
+                },
+                "native": {
+                  "position": {
+                    "x": 33789,
+                    "y": 32699,
+                    "floor": -10
+                  },
+                  "ordinal": 0,
+                  "appearance": 39390
+                },
+                "appearance": 39390
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/story",
+                  "minimum": 9,
+                  "maximum": 9,
+                  "set": 9,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-room",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-water",
+                  "minimum": 5,
+                  "maximum": 5,
+                  "set": 5,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-water-chest",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Coastal_Concerns",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_boss_timira_fight.lua:203-230,370-394"
+              ],
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i3043",
+                  "count": 1,
+                  "contents": []
+                },
+                "item_reward_per_use": true
+              },
+              "success_message": "You collect a reward from the ornamented chest.",
+              "failure_message": "The chest is empty."
+            }
+          }
+        },
+        {
           "key": "timira-corruption-room",
           "completes": false,
           "trigger": {
@@ -4834,6 +4936,84 @@
               "effects": {
                 "passages_reset_after_ms": 1200000
               }
+            }
+          }
+        },
+        {
+          "key": "timira-corruption-chest",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-within-the-tides/timira-corruption-chest",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "trigger": "use",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33802,
+                  "y": 32703,
+                  "floor": -9
+                },
+                "native": {
+                  "position": {
+                    "x": 33802,
+                    "y": 32703,
+                    "floor": -9
+                  },
+                  "ordinal": 0,
+                  "appearance": 39390
+                },
+                "appearance": 39390
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/story",
+                  "minimum": 9,
+                  "maximum": 9,
+                  "set": 9,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-room",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 2,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-corruption",
+                  "minimum": 5,
+                  "maximum": 5,
+                  "set": 5,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/timira-corruption-chest",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Coastal_Concerns",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/actions_boss_timira_fight.lua:203-230,370-394"
+              ],
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i3043",
+                  "count": 1,
+                  "contents": []
+                },
+                "item_reward_per_use": true
+              },
+              "success_message": "You collect a reward from the ornamented chest.",
+              "failure_message": "The chest is empty."
             }
           }
         },

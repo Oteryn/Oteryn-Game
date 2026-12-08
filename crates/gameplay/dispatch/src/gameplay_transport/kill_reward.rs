@@ -2076,6 +2076,13 @@ pub fn record_creature_kill(
     if let Some(states) = sink.prey {
         super::quest_callbacks::maior::note_guardian_death(states, runtime, target, lethal);
         if let Some(observed) = observed_at {
+            super::quest_callbacks::phosphorus::note_death(
+                states,
+                runtime,
+                target,
+                lethal,
+                observed.get(),
+            );
             super::quest_callbacks::timira::note_death(
                 states,
                 runtime,

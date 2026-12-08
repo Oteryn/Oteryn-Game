@@ -2,7 +2,9 @@
 //! Timing, chance, damage, replay and lethal consequences stay in their existing owners.
 mod ghulosh_beam;
 mod phosphorus_field;
-pub(in crate::gameplay_transport) use phosphorus_field::cures_phosphorus;
+pub(in crate::gameplay_transport) use phosphorus_field::{
+    cures_phosphorus, project as project_phosphorus_field,
+};
 mod smelly_reader;
 use super::*;
 use crate::creature_auto_attack::{AttackFacts, CurrentConditionPolicy, ProfileAbilityProposal};
@@ -368,9 +370,13 @@ pub(super) async fn execute_proposals(
         // Keep the event's exact source qualification even though the current cycle
         // also supports ordinary conditions and composed monster attacks.
         if phosphorus_curse
-            && !native.creature_profiles().records.iter().any(|record| {
+            && (super::super::quest_callbacks::phosphorus::owns_final_curse(
+                states,
+                runtime,
+                proposal.issuer,
+            ) || !native.creature_profiles().records.iter().any(|record| {
                 oteryn_gameplay_encounters::bosses::summer_2026::is_phosphorus_curse(record, source)
-            })
+            }))
         {
             continue;
         }

@@ -112,3 +112,57 @@ pub fn maior_encounter(callback: &Callback) -> bool {
             && room.monsters[0].creature == MAIOR
     })
 }
+
+pub const PHOSPHORUS_FIGHT: &str = "oteryn:quest-callback/authored-make-believe/phosphorus-lever";
+
+/// The final trial is admitted only by its native lever and five staging tiles.
+pub fn phosphorus_encounter(callback: &Callback) -> bool {
+    use super::world_callbacks::{ActorKind, Position, Trigger};
+    let lever = Position {
+        x: 33679,
+        y: 32749,
+        floor: -15,
+    };
+    if callback.key != PHOSPHORUS_FIGHT
+        || callback.quest != QUEST
+        || callback.trigger != Trigger::Use
+        || callback.actor_kind != ActorKind::Player
+        || !callback.requires_world_admission
+        || !callback.has_personal_state()
+        || callback.reversible
+        || callback.lever.is_some()
+        || callback.item_on_target.is_some()
+        || !callback.offerings.is_empty()
+        || callback.selector.native.as_ref().is_none_or(|source| {
+            source.position != lever || source.ordinal != 2 || source.appearance != 8911
+        })
+    {
+        return false;
+    }
+    callback.effects.encounter.as_ref().is_some_and(|room| {
+        room.minimum_level == 300
+            && room
+                .players
+                .iter()
+                .map(|seat| (seat.from.x, seat.from.y, seat.from.floor))
+                .eq([
+                    (33679, 32750, -15),
+                    (33677, 32751, -15),
+                    (33678, 32751, -15),
+                    (33680, 32751, -15),
+                    (33681, 32751, -15),
+                ])
+            && room.phase.is_none()
+            && room.timing.is_none()
+            && room
+                .monsters
+                .iter()
+                .map(|m| m.creature.as_str())
+                .eq(
+                    std::iter::once("oteryn:creature.phosphorus").chain(std::iter::repeat_n(
+                        "oteryn:creature.moonsilver_protector",
+                        4,
+                    )),
+                )
+    })
+}

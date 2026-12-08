@@ -1343,45 +1343,53 @@ pub(super) async fn wire(
     kind: u32,
     payload: Vec<u8>,
 ) -> TestResult<Vec<u8>> {
+    wire_commands(owner, admitted, vec![(id, kind, payload)])
+        .await?
+        .pop()
+        .ok_or_else(|| "no command result".into())
+}
+
+pub(super) async fn wire_commands(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    commands: Vec<(u64, u32, Vec<u8>)>,
+) -> TestResult<Vec<Vec<u8>>> {
     use crate::gameplay_transport::connection::ConnectionEnd;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let frame = oteryn_protocol_oteryn::encode_client_command(
-        admitted.continuity.connection_generation,
-        &oteryn_protocol_oteryn::ClientCommandValue {
-            command_id: id,
-            command_type: kind,
-            payload: &payload,
-        },
-    )
-    .map_err(debug)?;
+    let connection_generation = admitted.continuity.connection_generation;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
-    client
-        .write_all(&u32::try_from(frame.len())?.to_be_bytes())
-        .await?;
-    client.write_all(&frame).await?;
-    // Keep the transport alive while a paced command is buffered. Closing its write half
-    // before the result correctly disconnects a real client before the queued step runs.
     let receiving = async move {
-        let mut result = None;
-        loop {
-            let mut prefix = [0; 4];
-            match client.read_exact(&mut prefix).await {
-                Ok(_) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => break,
-                Err(error) => return Err(error.into()),
-            }
-            let mut frame = vec![0; u32::from_be_bytes(prefix) as usize];
-            client.read_exact(&mut frame).await?;
-            let envelope = decode_wire_envelope(&frame).map_err(debug)?;
-            if envelope.message_type() == MessageType::CommandResult {
-                let command = oteryn_protocol_oteryn::decode_command_result(envelope.payload())
-                    .map_err(debug)?;
-                assert_eq!(command.command_id, id);
-                result = Some(command.payload.to_vec());
-                client.shutdown().await?;
+        let mut results = Vec::with_capacity(commands.len());
+        for (id, kind, payload) in commands {
+            let frame = oteryn_protocol_oteryn::encode_client_command(
+                connection_generation,
+                &oteryn_protocol_oteryn::ClientCommandValue {
+                    command_id: id,
+                    command_type: kind,
+                    payload: &payload,
+                },
+            )
+            .map_err(debug)?;
+            client.write_all(&u32::try_from(frame.len())?.to_be_bytes()).await?;
+            client.write_all(&frame).await?;
+            loop {
+                let mut prefix = [0; 4];
+                client.read_exact(&mut prefix).await
+                    .map_err(|error| format!("quest wire command {id} type {kind}: {error}"))?;
+                let mut frame = vec![0; u32::from_be_bytes(prefix) as usize];
+                client.read_exact(&mut frame).await?;
+                let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+                if envelope.message_type() == MessageType::CommandResult {
+                    let command = oteryn_protocol_oteryn::decode_command_result(envelope.payload())
+                        .map_err(debug)?;
+                    assert_eq!(command.command_id, id);
+                    results.push(command.payload.to_vec());
+                    break;
+                }
             }
         }
-        result.ok_or_else(|| "no command result".into())
+        client.shutdown().await?;
+        Ok(results)
     };
     let reader = tokio::spawn(async move {
         let result: TestResult<_> = receiving.await;
@@ -1389,7 +1397,7 @@ pub(super) async fn wire(
     });
     let end = boxed_quest_connection(&mut server, *admitted, owner).await;
     if let ConnectionEnd::AdmittedThenClosed(_, error) = &end {
-        eprintln!("quest wire command={id} type={kind} closed={error:?}");
+        eprintln!("quest wire connection closed: {error:?}");
     }
     drop(server);
     let result = reader.await?.map_err(Into::into);

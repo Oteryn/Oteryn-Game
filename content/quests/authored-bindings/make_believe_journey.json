@@ -3869,6 +3869,1685 @@
               }
             }
           }
+        },
+        {
+          "key": "phosphorus-lever",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/phosphorus-lever",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "use",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33679,
+                  "y": 32749,
+                  "floor": -15
+                },
+                "native": {
+                  "position": {
+                    "x": 33679,
+                    "y": 32749,
+                    "floor": -15
+                  },
+                  "ordinal": 2,
+                  "appearance": 8911
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 10,
+                  "maximum": 18,
+                  "set": 11,
+                  "at_least": true
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Twilight_of_the_God",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/summer-update-2026/final.otbm",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/summer_update_2026/phosphorus.lua:1-84"
+              ],
+              "effects": {
+                "encounter": {
+                  "minimum_level": 300,
+                  "players": [
+                    {
+                      "from": {
+                        "x": 33679,
+                        "y": 32750,
+                        "floor": -15
+                      },
+                      "to": {
+                        "x": 33743,
+                        "y": 32753,
+                        "floor": -15
+                      }
+                    },
+                    {
+                      "from": {
+                        "x": 33677,
+                        "y": 32751,
+                        "floor": -15
+                      },
+                      "to": {
+                        "x": 33742,
+                        "y": 32753,
+                        "floor": -15
+                      }
+                    },
+                    {
+                      "from": {
+                        "x": 33678,
+                        "y": 32751,
+                        "floor": -15
+                      },
+                      "to": {
+                        "x": 33744,
+                        "y": 32753,
+                        "floor": -15
+                      }
+                    },
+                    {
+                      "from": {
+                        "x": 33680,
+                        "y": 32751,
+                        "floor": -15
+                      },
+                      "to": {
+                        "x": 33742,
+                        "y": 32754,
+                        "floor": -15
+                      }
+                    },
+                    {
+                      "from": {
+                        "x": 33681,
+                        "y": 32751,
+                        "floor": -15
+                      },
+                      "to": {
+                        "x": 33744,
+                        "y": 32754,
+                        "floor": -15
+                      }
+                    }
+                  ],
+                  "monsters": [
+                    {
+                      "creature": "oteryn:creature.phosphorus",
+                      "position": {
+                        "x": 33743,
+                        "y": 32749,
+                        "floor": -15
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.moonsilver_protector",
+                      "position": {
+                        "x": 33739,
+                        "y": 32748,
+                        "floor": -15
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.moonsilver_protector",
+                      "position": {
+                        "x": 33747,
+                        "y": 32748,
+                        "floor": -15
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.moonsilver_protector",
+                      "position": {
+                        "x": 33739,
+                        "y": 32757,
+                        "floor": -15
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.moonsilver_protector",
+                      "position": {
+                        "x": 33747,
+                        "y": 32757,
+                        "floor": -15
+                      }
+                    }
+                  ],
+                  "room_min": {
+                    "x": 33732,
+                    "y": 32744,
+                    "floor": -15
+                  },
+                  "room_max": {
+                    "x": 33753,
+                    "y": 32761,
+                    "floor": -15
+                  },
+                  "return_position": {
+                    "x": 33679,
+                    "y": 32752,
+                    "floor": -15
+                  },
+                  "return_after_ms": 1200000
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "phosphorus-retreat",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/phosphorus-retreat",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33749,
+                  "y": 32745,
+                  "floor": -15
+                },
+                "native": {
+                  "position": {
+                    "x": 33749,
+                    "y": 32745,
+                    "floor": -15
+                  },
+                  "ordinal": 1,
+                  "appearance": 39238
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 11,
+                  "maximum": 18,
+                  "set": 12,
+                  "at_least": true
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Twilight_of_the_God",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/summer-update-2026/final.otbm",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/summer_update_2026/phosphorus.lua:1-84"
+              ],
+              "teleport": {
+                "x": 33807,
+                "y": 32754,
+                "floor": -15
+              },
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33807,
+                      "y": 32754,
+                      "floor": -15
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "phosphorus-maior-passage",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/phosphorus-maior-passage",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33817,
+                  "y": 32756,
+                  "floor": -15
+                },
+                "native": {
+                  "position": {
+                    "x": 33817,
+                    "y": 32756,
+                    "floor": -15
+                  },
+                  "ordinal": 1,
+                  "appearance": 39238
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 12,
+                  "maximum": 18,
+                  "set": 13,
+                  "at_least": true
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Twilight_of_the_God",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/summer-update-2026/final.otbm",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/summer_update_2026/phosphorus.lua:1-84"
+              ],
+              "teleport": {
+                "x": 33865,
+                "y": 32752,
+                "floor": -15
+              },
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33865,
+                      "y": 32752,
+                      "floor": -15
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "phosphorus-mimar-passage",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/phosphorus-mimar-passage",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33879,
+                  "y": 32752,
+                  "floor": -15
+                },
+                "native": {
+                  "position": {
+                    "x": 33879,
+                    "y": 32752,
+                    "floor": -15
+                  },
+                  "ordinal": 2,
+                  "appearance": 39238
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 13,
+                  "maximum": 18,
+                  "set": 14,
+                  "at_least": true
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Twilight_of_the_God",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/summer-update-2026/final.otbm",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/summer_update_2026/phosphorus.lua:1-84"
+              ],
+              "teleport": {
+                "x": 33743,
+                "y": 32754,
+                "floor": -15
+              },
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33743,
+                      "y": 32754,
+                      "floor": -15
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "phosphorus-victory-exit",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/phosphorus-victory-exit",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33749,
+                  "y": 32746,
+                  "floor": -15
+                },
+                "native": {
+                  "position": {
+                    "x": 33749,
+                    "y": 32746,
+                    "floor": -15
+                  },
+                  "ordinal": 2,
+                  "appearance": 39238
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 14,
+                  "maximum": 18,
+                  "set": 15,
+                  "at_least": true
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Twilight_of_the_God",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/summer-update-2026/final.otbm",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/summer_update_2026/phosphorus.lua:1-84"
+              ],
+              "teleport": {
+                "x": 33679,
+                "y": 32752,
+                "floor": -15
+              },
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33679,
+                      "y": 32752,
+                      "floor": -15
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "phosphorus-return-to-castle",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/phosphorus-return-to-castle",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33679,
+                  "y": 32754,
+                  "floor": -15
+                },
+                "native": {
+                  "position": {
+                    "x": 33679,
+                    "y": 32754,
+                    "floor": -15
+                  },
+                  "ordinal": 1,
+                  "appearance": 37000
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 15,
+                  "maximum": 16,
+                  "set": 15,
+                  "read_only": true
+                }
+              ],
+              "requires_world_admission": false,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Return_to_Wayland",
+                "content/world/npc-placements/placements-01000-01179.json",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "teleport": {
+                "x": 33988,
+                "y": 32640,
+                "floor": -6
+              },
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33988,
+                      "y": 32640,
+                      "floor": -6
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "wayland-forge-entry",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/wayland-forge-entry",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33987,
+                  "y": 32641,
+                  "floor": -6
+                },
+                "native": {
+                  "position": {
+                    "x": 33987,
+                    "y": 32641,
+                    "floor": -6
+                  },
+                  "ordinal": 2,
+                  "appearance": 37000
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 15,
+                  "maximum": 16,
+                  "set": 15,
+                  "read_only": true
+                }
+              ],
+              "requires_world_admission": false,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Return_to_Wayland",
+                "content/world/npc-placements/placements-01000-01179.json",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "teleport": {
+                "x": 33954,
+                "y": 32642,
+                "floor": -6
+              },
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33954,
+                      "y": 32642,
+                      "floor": -6
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "wayland-forge-exit",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/wayland-forge-exit",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33954,
+                  "y": 32643,
+                  "floor": -6
+                },
+                "native": {
+                  "position": {
+                    "x": 33954,
+                    "y": 32643,
+                    "floor": -6
+                  },
+                  "ordinal": 2,
+                  "appearance": 37000
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 15,
+                  "maximum": 16,
+                  "set": 15,
+                  "read_only": true
+                }
+              ],
+              "requires_world_admission": false,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Return_to_Wayland",
+                "content/world/npc-placements/placements-01000-01179.json",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "teleport": {
+                "x": 33988,
+                "y": 32641,
+                "floor": -6
+              },
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33988,
+                      "y": 32641,
+                      "floor": -6
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "wayland-fate-forge",
+          "completes": true,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/wayland-fate-forge",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.wayland_smythers",
+              "keywords": [
+                "hi"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 15,
+                  "maximum": 15,
+                  "set": 16,
+                  "preserve": false
+                }
+              ],
+              "requires_premium": true,
+              "npc_area": {
+                "minimum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                }
+              },
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Ah, it is you. As you may have noticed, Doctor Marrow has already taken his leave. Likely for the best.",
+                "There is little to be gained from pursuing the matter further. He was, however, quite insistent on one point: that I remain here to assist those whose efforts made all of this possible.",
+                "So, as a gesture of goodwill, I place my services at your disposal. Should you require it, I now oversee the forge."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Return_to_Wayland",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Forja_das_Armas_Stellar_Moonsilver",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:88856-89337,90133"
+              ]
+            }
+          }
+        },
+        {
+          "key": "forge-shortcut-phosphorus",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/forge-shortcut-phosphorus",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33960,
+                  "y": 32641,
+                  "floor": -6
+                },
+                "native": {
+                  "position": {
+                    "x": 33960,
+                    "y": 32641,
+                    "floor": -6
+                  },
+                  "ordinal": 2,
+                  "appearance": 37000
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 16,
+                  "maximum": 16,
+                  "set": 16,
+                  "read_only": true
+                }
+              ],
+              "requires_world_admission": false,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Return_to_Wayland",
+                "content/world/npc-placements/placements-01000-01179.json",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "teleport": {
+                "x": 33679,
+                "y": 32752,
+                "floor": -15
+              },
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33679,
+                      "y": 32752,
+                      "floor": -15
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "forge-shortcut-maior",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/forge-shortcut-maior",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33960,
+                  "y": 32642,
+                  "floor": -6
+                },
+                "native": {
+                  "position": {
+                    "x": 33960,
+                    "y": 32642,
+                    "floor": -6
+                  },
+                  "ordinal": 2,
+                  "appearance": 37000
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 16,
+                  "maximum": 16,
+                  "set": 16,
+                  "read_only": true
+                }
+              ],
+              "requires_world_admission": false,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Return_to_Wayland",
+                "content/world/npc-placements/placements-01000-01179.json",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "teleport": {
+                "x": 33681,
+                "y": 32685,
+                "floor": -15
+              },
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33681,
+                      "y": 32685,
+                      "floor": -15
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "forge-shortcut-mimar",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/forge-shortcut-mimar",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33960,
+                  "y": 32643,
+                  "floor": -6
+                },
+                "native": {
+                  "position": {
+                    "x": 33960,
+                    "y": 32643,
+                    "floor": -6
+                  },
+                  "ordinal": 2,
+                  "appearance": 37000
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 16,
+                  "maximum": 16,
+                  "set": 16,
+                  "read_only": true
+                }
+              ],
+              "requires_world_admission": false,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Return_to_Wayland",
+                "content/world/npc-placements/placements-01000-01179.json",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "teleport": {
+                "x": 33805,
+                "y": 32685,
+                "floor": -15
+              },
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33805,
+                      "y": 32685,
+                      "floor": -15
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "forge-stellar-epee",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/forge-stellar-epee",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.wayland_smythers",
+              "keywords": [
+                "forge epee"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 16,
+                  "maximum": 16,
+                  "set": 16,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "npc_area": {
+                "minimum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                }
+              },
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i54480",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i34082",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i43864",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i53207",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i53208",
+                "count": 1,
+                "contents": []
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "The Fate Forge has crafted your stellar moonsilver epee."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Return_to_Wayland",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Forja_das_Armas_Stellar_Moonsilver",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:64163-64430,76045-76639,84521-84587,88856-89337,90096"
+              ],
+              "repeatable": true
+            }
+          }
+        },
+        {
+          "key": "forge-stellar-claymore",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/forge-stellar-claymore",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.wayland_smythers",
+              "keywords": [
+                "forge claymore"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 16,
+                  "maximum": 16,
+                  "set": 16,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "npc_area": {
+                "minimum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                }
+              },
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i54480",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i34083",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i43870",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i53209",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i53210",
+                "count": 1,
+                "contents": []
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "The Fate Forge has crafted your stellar moonsilver claymore."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Return_to_Wayland",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Forja_das_Armas_Stellar_Moonsilver",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:64163-64430,76045-76639,84521-84587,88856-89337,90096"
+              ],
+              "repeatable": true
+            }
+          }
+        },
+        {
+          "key": "forge-stellar-axe",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/forge-stellar-axe",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.wayland_smythers",
+              "keywords": [
+                "forge axe"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 16,
+                  "maximum": 16,
+                  "set": 16,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "npc_area": {
+                "minimum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                }
+              },
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i54480",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i34084",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i43868",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i53211",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i53212",
+                "count": 1,
+                "contents": []
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "The Fate Forge has crafted your stellar moonsilver axe."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Return_to_Wayland",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Forja_das_Armas_Stellar_Moonsilver",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:64163-64430,76045-76639,84521-84587,88856-89337,90096"
+              ],
+              "repeatable": true
+            }
+          }
+        },
+        {
+          "key": "forge-stellar-chopper",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/forge-stellar-chopper",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.wayland_smythers",
+              "keywords": [
+                "forge chopper"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 16,
+                  "maximum": 16,
+                  "set": 16,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "npc_area": {
+                "minimum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                }
+              },
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i54480",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i34085",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i43874",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i53213",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i53214",
+                "count": 1,
+                "contents": []
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "The Fate Forge has crafted your stellar moonsilver chopper."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Return_to_Wayland",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Forja_das_Armas_Stellar_Moonsilver",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:64163-64430,76045-76639,84521-84587,88856-89337,90096"
+              ],
+              "repeatable": true
+            }
+          }
+        },
+        {
+          "key": "forge-stellar-crusher",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/forge-stellar-crusher",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.wayland_smythers",
+              "keywords": [
+                "forge crusher"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 16,
+                  "maximum": 16,
+                  "set": 16,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "npc_area": {
+                "minimum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                }
+              },
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i54480",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i34087",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i43872",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i53215",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i53216",
+                "count": 1,
+                "contents": []
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "The Fate Forge has crafted your stellar moonsilver crusher."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Return_to_Wayland",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Forja_das_Armas_Stellar_Moonsilver",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:64163-64430,76045-76639,84521-84587,88856-89337,90096"
+              ],
+              "repeatable": true
+            }
+          }
+        },
+        {
+          "key": "forge-stellar-mace",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/forge-stellar-mace",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.wayland_smythers",
+              "keywords": [
+                "forge mace"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 16,
+                  "maximum": 16,
+                  "set": 16,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "npc_area": {
+                "minimum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                }
+              },
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i54480",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i34086",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i43866",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i53217",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i53218",
+                "count": 1,
+                "contents": []
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "The Fate Forge has crafted your stellar moonsilver mace."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Return_to_Wayland",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Forja_das_Armas_Stellar_Moonsilver",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:64163-64430,76045-76639,84521-84587,88856-89337,90096"
+              ],
+              "repeatable": true
+            }
+          }
+        },
+        {
+          "key": "forge-stellar-channeler",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/forge-stellar-channeler",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.wayland_smythers",
+              "keywords": [
+                "forge channeler"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 16,
+                  "maximum": 16,
+                  "set": 16,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "npc_area": {
+                "minimum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                }
+              },
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i54480",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i34090",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i43882",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i53219",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i53220",
+                "count": 1,
+                "contents": []
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "The Fate Forge has crafted your stellar moonsilver channeler."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Return_to_Wayland",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Forja_das_Armas_Stellar_Moonsilver",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:64163-64430,76045-76639,84521-84587,88856-89337,90096"
+              ],
+              "repeatable": true
+            }
+          }
+        },
+        {
+          "key": "forge-stellar-specre",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/forge-stellar-specre",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.wayland_smythers",
+              "keywords": [
+                "forge specre"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 16,
+                  "maximum": 16,
+                  "set": 16,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "npc_area": {
+                "minimum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                }
+              },
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i54480",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i34091",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i43885",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i53221",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i53222",
+                "count": 1,
+                "contents": []
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "The Fate Forge has crafted your stellar moonsilver specre."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Return_to_Wayland",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Forja_das_Armas_Stellar_Moonsilver",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:64163-64430,76045-76639,84521-84587,88856-89337,90096"
+              ],
+              "repeatable": true
+            }
+          }
+        },
+        {
+          "key": "forge-stellar-katar",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/forge-stellar-katar",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.wayland_smythers",
+              "keywords": [
+                "forge katar"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 16,
+                  "maximum": 16,
+                  "set": 16,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "npc_area": {
+                "minimum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                }
+              },
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i54480",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i50159",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i50157",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i53223",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i53224",
+                "count": 1,
+                "contents": []
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "The Fate Forge has crafted your stellar moonsilver katar."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Return_to_Wayland",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Forja_das_Armas_Stellar_Moonsilver",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:64163-64430,76045-76639,84521-84587,88856-89337,90096"
+              ],
+              "repeatable": true
+            }
+          }
+        },
+        {
+          "key": "forge-stellar-bow",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/forge-stellar-bow",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.wayland_smythers",
+              "keywords": [
+                "forge bow"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 16,
+                  "maximum": 16,
+                  "set": 16,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "npc_area": {
+                "minimum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                }
+              },
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i54480",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i34088",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i43877",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i53225",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i53226",
+                "count": 1,
+                "contents": []
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "The Fate Forge has crafted your stellar moonsilver bow."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Return_to_Wayland",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Forja_das_Armas_Stellar_Moonsilver",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:64163-64430,76045-76639,84521-84587,88856-89337,90096"
+              ],
+              "repeatable": true
+            }
+          }
+        },
+        {
+          "key": "forge-stellar-crossbow",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/forge-stellar-crossbow",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.wayland_smythers",
+              "keywords": [
+                "forge crossbow"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 16,
+                  "maximum": 16,
+                  "set": 16,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "npc_area": {
+                "minimum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                }
+              },
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i54480",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i34089",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i43879",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i53227",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i53228",
+                "count": 1,
+                "contents": []
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "The Fate Forge has crafted your stellar moonsilver crossbow."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Return_to_Wayland",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Forja_das_Armas_Stellar_Moonsilver",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:64163-64430,76045-76639,84521-84587,88856-89337,90096"
+              ],
+              "repeatable": true
+            }
+          }
         }
       ],
       "sources": [

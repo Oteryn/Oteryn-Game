@@ -98,6 +98,7 @@ mod selected_tool_tests;
 mod solid_repair_tests;
 mod solid_repairs;
 mod state_operations;
+pub mod timira_chest;
 mod treasure_source;
 #[cfg(test)]
 mod treasure_source_tests;

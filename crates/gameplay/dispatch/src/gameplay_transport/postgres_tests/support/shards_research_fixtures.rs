@@ -300,17 +300,19 @@ pub(super) async fn speak_quest_wire(
         COMMAND_TYPE_NPC_TALK_INTENT, NpcIntentDisposition, NpcTalkIntent,
         decode_npc_intent_result, encode_npc_talk_intent,
     };
-    for phrase in phrases {
-        owner.clock_origin = owner.clock_origin.checked_sub(std::time::Duration::from_secs(2))
-            .ok_or("quest dialogue clock")?;
-        let command_id = admitted.continuity.next_command_id;
+    owner.clock_origin = owner.clock_origin.checked_sub(std::time::Duration::from_secs(2))
+        .ok_or("quest dialogue clock")?;
+    let first = admitted.continuity.next_command_id;
+    let commands = phrases.iter().enumerate().map(|(index, phrase)| {
+        let command_id = first.checked_add(u64::try_from(index)?).ok_or("quest dialogue command")?;
         let payload = encode_npc_talk_intent(&NpcTalkIntent {
             npc_actor,
             text: (*phrase).into(),
         }).map_err(debug)?;
-        let reply = super::quest_world_callbacks_fixtures::wire(
-            owner, admitted, command_id, COMMAND_TYPE_NPC_TALK_INTENT, payload,
-        ).await?;
+        Ok((command_id, COMMAND_TYPE_NPC_TALK_INTENT, payload))
+    }).collect::<TestResult<Vec<_>>>()?;
+    let replies = super::quest_world_callbacks_fixtures::wire_commands(owner, admitted, commands).await?;
+    for (phrase, reply) in phrases.iter().zip(replies) {
         assert_eq!(decode_npc_intent_result(&reply).map_err(debug)?, NpcIntentDisposition::Ok, "{phrase}");
     }
     Ok(())

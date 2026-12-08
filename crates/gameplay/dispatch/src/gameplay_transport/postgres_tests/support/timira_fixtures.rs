@@ -22,6 +22,7 @@ pub(super) const VARIANT: &str = "timira";
 pub(super) const ENDING_VARIANT: &str = "timira-ending";
 pub(super) const SHORE_VARIANT: &str = "timira-shore";
 pub(super) const WAVES_VARIANT: &str = "timira-waves";
+pub(super) const BONUS_VARIANT: &str = "timira-bonus";
 
 const QUEST: &str = "oteryn:quest.within_the_tides_quest";
 const STORY: &str = "oteryn:quest-progress/authored/within-the-tides/story";
@@ -223,6 +224,24 @@ pub(super) async fn exercise(
     admitted: &mut AdmittedSession,
     h: &Harness,
 ) -> TestResult {
+    journey(owner, admitted, h, false).await
+}
+
+pub(super) async fn exercise_chests(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    journey(owner, admitted, h, true).await
+}
+
+async fn journey(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    chests: bool,
+) -> TestResult {
+    use oteryn_gameplay_quests::quest::world_callbacks::timira_chest::Room;
     prepare_trial(owner, admitted, h, &[]).await?;
     let track =
         |suffix: &str| {
@@ -238,6 +257,7 @@ pub(super) async fn exercise(
         UseDisposition::Committed
     );
     assert_eq!(track("timira-room").await?, 1);
+    if chests { assert!(!chest_visible(owner, Room::Water)?); }
     travel(owner, admitted, FIRST_PASSAGE).await?;
     do_step(owner, admitted, StepDirection::South, FIRST_PASSAGE).await?;
 
@@ -265,9 +285,11 @@ pub(super) async fn exercise(
         assert_eq!(track("timira-water").await?, poured);
         assert_eq!(quantity(h, owner, EMPTY_BUCKET).await?, 1);
     }
+    if chests { collect_chest(owner, admitted, h, Room::Water).await?; }
     travel(owner, admitted, FIRST_PASSAGE).await?;
     do_step(owner, admitted, StepDirection::South, DARK_ROOM).await?;
     assert_eq!(track("timira-room").await?, 2);
+    if chests { assert!(!chest_visible(owner, Room::Corruption)?); }
     travel(owner, admitted, SECOND_PASSAGE).await?;
     do_step(owner, admitted, StepDirection::North, SECOND_PASSAGE).await?;
 
@@ -292,6 +314,7 @@ pub(super) async fn exercise(
             assert!(!has_red_shield(owner, admitted).await?);
         }
     }
+    if chests { collect_chest(owner, admitted, h, Room::Corruption).await?; }
     travel(owner, admitted, SECOND_PASSAGE).await?;
     do_step(owner, admitted, StepDirection::North, BOSS_ROOM).await?;
     let boss = admitted_timira(owner).await?;
@@ -524,13 +547,21 @@ pub(super) async fn exercise_waves(
     assert!(after.contains(&living[1]) && after.contains(&living[2]));
     assert_eq!(census(owner, WATER_ROOM, CORRUPT).await?, corrupt);
 
-    // The full trial case exercises collecting and pouring each bucket. Set up
-    // its completed-water prerequisite here so this case isolates both waves.
-    seed_quest_prerequisites(h, owner, admitted, &[(timira_track("timira-water"), 5)], 250)
-        .await?;
-    owner
-        .refresh_quest_session(admitted.game_session_id, false)
-        .await;
+    // Start at the last pour to exercise the real passage projection while
+    // the full trial separately covers collecting all five buckets.
+    let filled_at: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+        .fetch_one(&h.pool).await?;
+    seed_quest_prerequisites(
+        h, owner, admitted,
+        &[(timira_track("timira-water"), 4), (timira_track("timira-fill-at"), filled_at)],
+        250,
+    ).await?;
+    super::nihaka_fixtures::carried_prerequisites(owner, admitted, SHARDS_APPROACH, &[SPARKLING_BUCKET]).await?;
+    owner.refresh_quest_session(admitted.game_session_id, false).await;
+    assert_eq!(
+        interact_from(owner, admitted, SPARKLING_BUCKET, SHARDS_APPROACH, SHARDS, 1).await?,
+        UseDisposition::Committed,
+    );
     travel(owner, admitted, FIRST_PASSAGE).await?;
     do_step(owner, admitted, StepDirection::South, DARK_ROOM).await?;
     owner.drain_quest_encounter_deadlines().await;
@@ -538,5 +569,43 @@ pub(super) async fn exercise_waves(
         assert!(census(owner, WATER_ROOM, species).await?.is_empty());
         assert_eq!(census(owner, DARK_ROOM, species).await?.len(), 3);
     }
+    Ok(())
+}
+
+
+fn chest_visible(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    room: oteryn_gameplay_quests::quest::world_callbacks::timira_chest::Room,
+) -> TestResult<bool> {
+    use oteryn_gameplay_quests::quest::world_callbacks::timira_chest::APPEARANCE;
+    let world = owner.bundle_map().ok_or("Timira chest World")?;
+    let view = crate::map::view::compose_tile(&world.overlay, &world.facts.pinned(), tile(room.position()))
+        .map_err(debug)?.ok_or("Timira chest tile")?;
+    Ok(view.entries.iter().any(|entry| entry.facts.appearance_id == APPEARANCE))
+}
+
+async fn collect_chest(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    room: oteryn_gameplay_quests::quest::world_callbacks::timira_chest::Room,
+) -> TestResult {
+    use oteryn_gameplay_quests::quest::world_callbacks::timira_chest::{APPEARANCE, Room};
+    let (approach, transition) = match room {
+        Room::Water => (pos(33789, 32698, -10), "oteryn:quest-callback/authored-within-the-tides/timira-water-chest"),
+        Room::Corruption => (pos(33802, 32704, -9), "oteryn:quest-callback/authored-within-the-tides/timira-corruption-chest"),
+    };
+    assert!(chest_visible(owner, room)?);
+    travel(owner, admitted, approach).await?;
+    for outcome in [UseDisposition::Committed, UseDisposition::Rejected] {
+        let command = admitted.continuity.next_command_id;
+        let (reply, _) = use_visible_map_target(owner, admitted, command, VisibleMapUse {
+            position: tile(room.position()), appearance: APPEARANCE, require_handle: true, tool: None,
+        }).await?;
+        assert_eq!(decode_use_result(&reply).map_err(debug)?, outcome);
+    }
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_quest_reward_sources WHERE transition_key=$1")
+        .bind(transition).fetch_one(&h.pool).await?;
+    assert_eq!(count, 1);
     Ok(())
 }

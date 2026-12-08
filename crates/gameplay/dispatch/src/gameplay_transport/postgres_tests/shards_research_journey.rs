@@ -195,6 +195,15 @@ fn only_sparkling_water_and_five_separated_dark_charges_open_timira_and_earn_the
 }
 
 #[test]
+fn both_timira_chests_appear_after_their_crystals_and_pay_once_in_the_trial() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() { return Ok(()); }
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack("within-the-tides-timira-bonus", 256 << 20, || {
+        let name = format!("{}#{}", shards_research_fixtures::WITHIN_TIDES, super::timira_fixtures::BONUS_VARIANT);
+        quest_world_callbacks_fixtures::scenario(&name, super::timira_fixtures::ENTRY_APPROACH, false)
+    })
+}
+
+#[test]
 fn timiras_water_rooms_replace_nagas_and_clear_the_previous_wave_at_the_passage() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());

@@ -53,12 +53,14 @@ mod shared_gate;
 pub(super) use shared_gate::TIMED_GATE_READ;
 #[cfg(test)]
 mod owner_tests;
+pub(super) mod phosphorus;
 mod soul_war_reward;
 mod source_transforms;
 pub(super) mod threatened_dreams;
 mod timed_encounter;
 mod timed_passages;
 pub(super) mod timira;
+mod timira_bonus;
 
 use super::paced_movement::underwater_drown::underwater;
 use crate::durability::{
@@ -153,6 +155,7 @@ pub(super) struct PendingCallbacks {
     source_boss_parties: std::sync::Arc<court_warlock::PublishingParties>,
     timed: std::sync::Mutex<scheduler::QuestScheduler<timed_encounter::TimedEncounter>>,
     encounters: std::sync::Mutex<encounter::EncounterVisits>,
+    timira_bonus: std::sync::Mutex<Option<timira_bonus::Attempt>>,
     pub(super) cancelled_creature_uses: std::sync::Mutex<Vec<ExactActorRef>>,
     ground_use_cleanup: std::sync::Mutex<Vec<definition_target::GroundUseTurn>>,
     ground_uses: std::sync::Mutex<
@@ -611,6 +614,7 @@ fn shared_added_source(
                 appearance,
             )
             || timira_sparkle
+            || timira_bonus::matches_source(callback, pos, appearance)
             || encounter::escape_sources::matches_source(
                 callback,
                 Position {

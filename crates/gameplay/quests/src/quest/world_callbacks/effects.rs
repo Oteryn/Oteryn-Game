@@ -1153,7 +1153,8 @@ pub(super) fn valid(callback: &Callback) -> bool {
         }
     }
     let make_believe_party = super::super::make_believe::mimar_encounter(callback)
-        || super::super::make_believe::maior_encounter(callback);
+        || super::super::make_believe::maior_encounter(callback)
+        || super::super::make_believe::phosphorus_encounter(callback);
     let personal_encounter = effects.encounter.as_ref().is_some_and(|encounter| {
         callback.has_personal_state()
             && callback.requires_world_admission

@@ -5,7 +5,9 @@ use super::quest_world_callbacks_fixtures::{
     input_item, local, native_journal_description_and_resume, wire,
 };
 use super::questpc8_authored_programmes_fixtures::step;
-use super::shards_research_fixtures::{enable_native_views, interact_from, quantity, speak_quest_wire};
+use super::shards_research_fixtures::{
+    enable_native_views, interact_from, quantity, speak_quest_wire,
+};
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_protocol_oteryn::world_object::{
@@ -212,10 +214,51 @@ pub(super) async fn exercise(
         UseDisposition::Committed
     );
     assert_eq!(quantity(h, owner, CORAL_FLOWER).await?, 1);
-    assert_eq!(
-        interact_from(owner, admitted, 39339, BASIN_APPROACH, BASIN, 1).await?,
-        UseDisposition::Committed
-    );
+    let lure = interact_from(owner, admitted, 39339, BASIN_APPROACH, BASIN, 1).await?;
+    if lure != UseDisposition::Committed {
+        let callback = owner
+            .callback_content()
+            .iter()
+            .find(|source| source.key.ends_with("/lovers-damselfly-lure"))
+            .ok_or("native damselfly lure callback")?;
+        let encounter = callback
+            .effects
+            .encounter
+            .as_ref()
+            .ok_or("native damselfly encounter")?;
+        let map = owner.bundle_map().ok_or("damselfly World")?;
+        let runtime = owner.runtime.lock().await;
+        let census = runtime.positioned_melee_census().map_err(debug)?;
+        let cells = owner.movement_cells();
+        for monster in &encounter.monsters {
+            let at = local(monster.position);
+            let collision = cells.index().lookup(
+                cells.scope(),
+                crate::content::LogicalCell {
+                    x: at.x,
+                    y: at.y,
+                    z: i32::from(at.floor),
+                },
+            );
+            let blocked = map.facts.quest_callback_blocked(
+                map.overlay.base(),
+                crate::map::overlay::TilePos {
+                    x: monster.position.x,
+                    y: monster.position.y,
+                    floor: monster.position.floor,
+                },
+                false,
+            );
+            let occupied = census
+                .iter()
+                .any(|(_, position, _)| position.position() == at);
+            eprintln!(
+                "damselfly cell {at:?} collision={collision:?} blocked={blocked} occupied={occupied} policy={}",
+                runtime.companion_policy(&monster.creature).is_ok(),
+            );
+        }
+    }
+    assert_eq!(lure, UseDisposition::Committed);
     assert_eq!(quantity(h, owner, 39339).await?, 0);
     tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     owner.drain_quest_encounter_deadlines().await;

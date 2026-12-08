@@ -690,6 +690,8 @@ def outputs(root=ROOT):
         (34366, "Silvertides mortar", "https://www.tibiawiki.com.br/wiki/Arquivo:Within_the_Tides_Quest_Coastal_Concerns_1-5.gif"),
         (35500, "Marapur magic portal", "https://www.tibiawiki.com.br/wiki/Portal_(Marapur)"),
         (39143, "Pile of Dry Wood", "https://www.tibiawiki.com.br/wiki/Pile_of_Dry_Wood"),
+        (39390, "Timira trial chest", "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Timira_the_Many-Headed"),
+        (53682, "Sanctified Draining Rift", "https://www.tibiawiki.com.br/wiki/Sanctified_Draining_Rift"),
         (54636, "Phosphorus shimmering field", "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Boss:_Phosphorus"),
     ):
         quest_objects.append(shards_static.fixed_record(

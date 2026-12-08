@@ -1109,7 +1109,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if runtime.read_actor_position(actor) == Ok(at)
                 && let Some((outcome, _)) = moved.as_mut()
             {
-                outcome.moved_to = self.wire_observation(&runtime, at.position());
+                if let Some((_, index, _)) = blocked_callback
+                    && self
+                        .callback_content()
+                        .get(index)
+                        .is_some_and(oteryn_gameplay_quests::quest::world_callbacks::marapur_dive)
+                    && origin.is_some_and(|start| start.position() == at.position())
+                {
+                    outcome.disposition = StepDisposition::Blocked;
+                    outcome.moved_to = None;
+                } else {
+                    outcome.moved_to = self.wire_observation(&runtime, at.position());
+                }
             }
         }
         moved.take().unwrap_or_else(|| {

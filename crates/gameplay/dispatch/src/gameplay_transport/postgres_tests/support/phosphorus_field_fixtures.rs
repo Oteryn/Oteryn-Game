@@ -36,7 +36,7 @@ pub(super) fn world(
     super::qc_pinned_world::crop(native, START, &[CAST_CELL])
 }
 
-async fn is_cursed(
+pub(super) async fn is_cursed(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
 ) -> TestResult<bool> {
@@ -66,7 +66,9 @@ pub(super) async fn exercise(
                 && !entry.facts.pickupable
         })
     };
-    assert!(!visible_field(owner.bundle_map().ok_or("published Phosphorus room")?));
+    assert!(!visible_field(
+        owner.bundle_map().ok_or("published Phosphorus room")?
+    ));
     assert!(!is_cursed(owner, admitted).await?);
     let boss = {
         let mut runtime = owner.runtime.lock().await;
@@ -87,7 +89,9 @@ pub(super) async fn exercise(
     }
     assert!(owner.runtime.lock().await.contains_live_creature(boss));
     assert!(is_cursed(owner, admitted).await?);
-    assert!(visible_field(owner.bundle_map().ok_or("published Phosphorus room")?));
+    assert!(visible_field(
+        owner.bundle_map().ok_or("published Phosphorus room")?
+    ));
     let command = admitted.continuity.next_command_id;
     let reply = wire(
         owner,

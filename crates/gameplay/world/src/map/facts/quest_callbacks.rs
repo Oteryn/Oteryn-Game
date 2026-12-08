@@ -1756,6 +1756,29 @@ impl BundleFacts {
     /// The physical owner supplies this exact volatile occurrence, position and
     /// appearance; base/DUR-03/world-change identities cannot be removed here.
     pub fn remove_movement_item(&self, pos: TilePos, key: u64, appearance: u16) -> bool {
+        self.remove_current_movement_item(pos, key, appearance, None, || true)
+    }
+
+    /// A timed terrain source is consumed only while its original lifetime is current.
+    pub fn consume_timed_movement_item(
+        &self,
+        pos: TilePos,
+        key: u64,
+        appearance: u16,
+        now: u64,
+        apply: impl FnOnce() -> bool,
+    ) -> bool {
+        self.remove_current_movement_item(pos, key, appearance, Some(now), apply)
+    }
+
+    fn remove_current_movement_item(
+        &self,
+        pos: TilePos,
+        key: u64,
+        appearance: u16,
+        now: Option<u64>,
+        apply: impl FnOnce() -> bool,
+    ) -> bool {
         if key >> 62 != 2 {
             return false;
         }
@@ -1774,9 +1797,23 @@ impl BundleFacts {
         }) else {
             return false;
         };
+        if now.is_some_and(|now| {
+            !states
+                .timed_movement_items
+                .range((
+                    std::ops::Bound::Excluded((now, u64::MAX)),
+                    std::ops::Bound::Unbounded,
+                ))
+                .any(|((_, entry), at)| *entry == key && *at == pos)
+        }) {
+            return false;
+        }
         let Some(sequence) = states.movement_sequence.checked_add(1) else {
             return false;
         };
+        if !apply() {
+            return false;
+        }
         let states = Arc::make_mut(&mut states);
         let Some(entries) = states.movement_items.get_mut(&pos) else {
             return false;
@@ -1833,7 +1870,8 @@ impl BundleFacts {
             };
             let key = id.get();
             let previous = states.changed.get(&key);
-            let solid = matches!(facts.definition, MapDefinition::Terrain(_))
+            let solid = (matches!(facts.definition, MapDefinition::Terrain(_))
+                || appearance == 39390)
                 && self.movement_solidities.get(&appearance) == Some(&true);
             let additional = 1 + usize::from(previous.is_none()) + usize::from(solid);
             let Some(revision) = previous.map_or(0, |(revision, _)| *revision).checked_add(1)

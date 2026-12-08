@@ -32,6 +32,7 @@ pub(super) struct PreparedPhase {
     maior: Option<super::maior::Attempt>,
     timira: Option<super::timira::Ending>,
     access: Option<thalassara_access::Access>,
+    phosphorus: Option<super::phosphorus::Trial>,
 }
 
 type EncounterPlayer = (ExactActorRef, GameSessionId, MovementPositionSnapshot);
@@ -127,6 +128,7 @@ struct EncounterVisit {
     mimar: Option<mimar::Attempt>,
     timira_wave: Option<timira_waves::Wave>,
     access: Option<thalassara_access::Access>,
+    phosphorus: bool,
 }
 
 struct ReturningVisit {
@@ -203,6 +205,7 @@ impl EncounterVisit {
     fn contains_position(&self, at: MovementLocalPosition) -> bool {
         room_contains(&self.room, at)
             || (self.mimar.is_some() && mimar::upper_floor(at))
+            || (self.phosphorus && super::phosphorus::admits_arena(at))
             || self
                 .moonsnow
                 .as_ref()
@@ -836,7 +839,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let cradle = callback.key == CRADLE_BATTLE_LEVER;
         let mimar_room = oteryn_gameplay_quests::quest::make_believe::mimar_encounter(callback);
         let maior_room = oteryn_gameplay_quests::quest::make_believe::maior_encounter(callback);
-        let make_believe_party = mimar_room || maior_room;
+        let phosphorus_room =
+            oteryn_gameplay_quests::quest::make_believe::phosphorus_encounter(callback);
+        let make_believe_party = mimar_room || maior_room || phosphorus_room;
         let timira_wave = timira_waves::Wave::for_callback(&callback.key, self.owner_now().get());
         let retire_abandoned_visit = cradle
             || make_believe_party
@@ -1245,6 +1250,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
+        let mut phosphorus_slot = if phosphorus_room {
+            let Ok(slot) = states.phosphorus_trial.lock() else {
+                return UseDisposition::Rejected;
+            };
+            if slot.is_some() {
+                return UseDisposition::Occupied;
+            }
+            Some(slot)
+        } else {
+            None
+        };
         let capture_required = prepared.is_some();
         let bind = |runtime: &mut ChannelRuntimeV1, actors: &[ExactActorRef]| {
             let actors = native_koshei.as_ref().map_or(actors, std::slice::from_ref);
@@ -1272,6 +1288,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let access = access_room
                 .then(|| thalassara_access::Access::arm(runtime, actors, self.owner_now().get()))
                 .transpose()?;
+            let phosphorus = phosphorus_room
+                .then(|| {
+                    super::phosphorus::Trial::arm(
+                        runtime,
+                        map,
+                        actors,
+                        &party,
+                        self.owner_now().get(),
+                    )
+                })
+                .transpose()?;
             credits
                 .map(|credits| {
                     super::super::encounter_phases::bind(
@@ -1295,6 +1322,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     maior,
                     timira,
                     access,
+                    phosphorus,
                 })
         };
         let paid = staged_source_boss.is_some();
@@ -1364,6 +1392,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 maior,
                 timira,
                 access,
+                phosphorus,
             },
         )) = result
         else {
@@ -1385,6 +1414,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             **ending = timira;
         }
         drop(timira_ending);
+        if let Some(slot) = &mut phosphorus_slot {
+            **slot = phosphorus;
+        }
+        drop(phosphorus_slot);
+        if access.is_some() {
+            thalassara_access::project_portal(map, false);
+        }
+        if callback.key == super::timira_bonus::LEVER {
+            super::timira_bonus::start(
+                &self.states.quest_callbacks.timira_bonus,
+                runtime,
+                map,
+                &party,
+            );
+        }
         if let Some(visits) = &mut visits {
             let visit = EncounterVisit {
                 abandonment_scope: retire_abandoned_visit.then(|| runtime.encounter_owner_scope()),
@@ -1396,6 +1440,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 mimar,
                 timira_wave,
                 access,
+                phosphorus: phosphorus_room,
             };
             if let Some((deadline, timer)) = room_return {
                 // A hunter can enter again before the old return fires.
@@ -1438,6 +1483,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.tick_moonsnow(runtime, states, &mut visits, map);
         let now = self.owner_now().get();
         super::maior::tick(states, runtime, now);
+        super::phosphorus::tick_owned(runtime, states, map, self.movement_cells(), now);
         let scope = runtime.encounter_owner_scope();
         visits.returns.expedite(now, |pending| {
             pending.timer.scope == scope
@@ -1496,6 +1542,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.project_encounter_movements(runtime, states, map, vec![player], vec![after]);
             true
         });
+        super::timira_bonus::sync(
+            &self.states.quest_callbacks.timira_bonus,
+            runtime,
+            states,
+            map,
+        );
         for entry in visits
             .returns
             .iter_mut()
@@ -1510,6 +1562,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .push_quest_feedback(session, "The way to the inner sanctum is open.");
                 }
             }
+        }
+        if !visits.returns.iter().any(|entry| {
+            entry.timer.scope == scope
+                && entry
+                    .visit
+                    .access
+                    .as_ref()
+                    .is_some_and(thalassara_access::Access::opened)
+        }) {
+            thalassara_access::project_portal(map, false);
         }
         for entry in visits
             .returns
@@ -1660,6 +1722,7 @@ mod departure_tests {
             mimar: None,
             timira_wave: None,
             access: None,
+            phosphorus: false,
         };
 
         assert!(runtime.contains_live_creature(defender));

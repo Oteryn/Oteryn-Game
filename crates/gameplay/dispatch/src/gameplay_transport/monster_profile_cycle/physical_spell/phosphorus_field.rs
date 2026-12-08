@@ -19,7 +19,7 @@ pub(in crate::gameplay_transport) fn cures_phosphorus(entries: &[(u64, EntryFact
     })
 }
 
-pub(super) fn project(
+pub(in crate::gameplay_transport) fn project(
     runtime: &ChannelRuntimeV1,
     cells: &NativeEntryMovementCells,
     world: &BundleMap,

@@ -177,6 +177,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ) {
             return UseDisposition::Rejected;
         }
+        if let Some(room) = world_callbacks::timira_chest::room(callback)
+            && !self
+                .states
+                .quest_callbacks
+                .timira_bonus
+                .lock()
+                .is_ok_and(|bonus| {
+                    bonus
+                        .as_ref()
+                        .is_some_and(|attempt| attempt.admits(runtime, (actor, session), room))
+                })
+        {
+            return UseDisposition::Rejected;
+        }
         // Another user may have obtained the lane after this caller's first
         // receipt check. Only the original batch or its exact receipt can
         // release this placement for a new close.
@@ -290,6 +304,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some((pos, mut after)) = callback_source_entry(map, callback, key) else {
             return UseDisposition::Rejected;
         };
+        if !super::phosphorus::allows_step(
+            states,
+            runtime,
+            actor,
+            session,
+            &callback.key,
+            self.owner_now().get(),
+        ) {
+            return UseDisposition::Rejected;
+        }
         let binding = runtime.binding();
         let activation = runtime.content_pin().activation_sequence();
         let accepted_revision = map.facts.object_revision(key);
@@ -2513,8 +2537,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Personal rewards and observations leave the shared object intact.
             // Filling a container must also retain the original dust decay.
             // Scene changes and shared-world progress still publish their revision.
+            let timira_personal_source = world_callbacks::timira_chest::room(callback).is_some()
+                || super::super::world_respawns::timira_water::is_sparkle_callback(callback);
             let personal_use_preserves_object = (callback.item_reward().is_some()
-                || super::super::world_respawns::timira_water::is_sparkle_callback(callback)
+                || timira_personal_source
                 || matches!(
                     callback.key.as_str(),
                     "oteryn:quest-callback/m09-treasure-telescope-legacy"
@@ -2522,7 +2548,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         | super::cook_quest::FILL_RATHA_CONTAINER
                 ))
                 && callback.effects.item_reward_cycle.is_none()
-                && !callback.effects.item_reward_per_use
+                && (!callback.effects.item_reward_per_use || timira_personal_source)
                 && callback.world_change.is_none()
                 && oteryn_gameplay_quests::quest::shared_world_progress::binding(&callback.key)
                     .is_none()
@@ -2699,6 +2725,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         if let Some(snapshot) = committed_teleport {
             let now = self.owner_now().get();
+            super::phosphorus::note_arrival(states, runtime, (actor, session), &callback.key, now);
             if callback.trigger == Trigger::StepIn && expected.position() != snapshot.position() {
                 stage_quest_step_stairhop(runtime, states, actor, session, now);
             }
@@ -2734,6 +2761,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 now,
                 underwater(map, expected.position()),
                 underwater(map, snapshot.position()),
+            );
+        }
+        if publish_owner_effects {
+            super::timira_bonus::complete_room(
+                &self.states.quest_callbacks.timira_bonus,
+                runtime,
+                map,
+                (actor, session),
+                &callback.key,
             );
         }
         if fresh_effects && publish_owner_effects {
