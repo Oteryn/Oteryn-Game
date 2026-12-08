@@ -838,6 +838,11 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             owner.offered_capabilities(),
             if mode == 9 {
                 &[6, 17, 21][..]
+            } else if mode == 10 {
+                use oteryn_protocol_oteryn::refusal_detail::{
+                    CAPABILITY_COMMAND_REFUSAL_DETAIL_V1, CAPABILITY_REFUSAL_DETAIL_V1,
+                };
+                &[6, 17, 21, CAPABILITY_REFUSAL_DETAIL_V1, 87, CAPABILITY_COMMAND_REFUSAL_DETAIL_V1][..]
             } else if mode == 15 {
                 &[4, 6, 11, 15, 17, 18, 21, 30, 87][..]
             } else {

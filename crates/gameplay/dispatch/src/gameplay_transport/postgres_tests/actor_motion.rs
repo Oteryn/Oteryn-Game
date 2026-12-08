@@ -12,27 +12,32 @@ use oteryn_protocol_oteryn::{actor_motion, appearance, world_spatial_entities as
 
 #[test]
 fn actor_motion_riding_dispatch_postgres() -> TestResult {
-    run_scenario(true)
+    run_scenario(true, false)
 }
 
 #[test]
 fn actor_motion_riding_committed_appearance_without_position_is_settled_postgres() -> TestResult {
-    run_scenario(false)
+    run_scenario(false, false)
 }
 
-fn run_scenario(position_before_change: bool) -> TestResult {
+#[test]
+fn mount_route_distinguishes_no_mount_from_control_loss() -> TestResult {
+    run_scenario(true, true)
+}
+
+fn run_scenario(position_before_change: bool, refusal: bool) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(move || scenario(position_before_change).map_err(|e| e.to_string()))?
+        .spawn(move || scenario(position_before_change, refusal).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "actor motion test thread")??;
     Ok(())
 }
 
-fn scenario(position_before_change: bool) -> TestResult {
+fn scenario(position_before_change: bool, refusal: bool) -> TestResult {
     run(async |admin| {
         let harness = Harness::create_appearance(admin, "actor_motion_riding").await?;
         prepare_current_session(&harness).await?;
@@ -171,6 +176,15 @@ fn scenario(position_before_change: bool) -> TestResult {
             identity: dependencies.actor.placement_identity(),
             generation: dependencies.actor.actor_local_generation(),
         };
+        if refusal {
+            real_connection(&harness, &owner, &dependencies, entity, true).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            harness.cleanup().await?;
+            eprintln!("ACTOR_MOTION_REFUSAL_POSTGRES_CASE_COMPLETED");
+            return Ok(());
+        }
         let initial = owner
             .appearance_observation(
                 dependencies.actor,
@@ -364,7 +378,7 @@ fn scenario(position_before_change: bool) -> TestResult {
             .await,
             Some(false)
         );
-        let ended = real_connection(&harness, &owner, &dependencies, entity).await?;
+        let ended = real_connection(&harness, &owner, &dependencies, entity, false).await?;
         if position_before_change {
             assert_cyclopedia_speed(&owner, &dependencies, ended).await?;
         }
@@ -512,6 +526,7 @@ async fn real_connection(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     dependencies: &Dependencies,
     entity: wire::EntityRef,
+    refusal: bool,
 ) -> TestResult<crate::gameplay_transport::connection::AdmittedSession> {
     use crate::gameplay_transport::{
         capabilities::{OfferedCapability, SelectedCapabilities},
@@ -532,6 +547,10 @@ async fn real_connection(
     admitted.controller.as_mut().ok_or("controller")?.transport =
         current.current_transport().ok_or("transport")?;
     admitted.first_entry = FirstEntryOutcome::Positioned;
+    use oteryn_protocol_oteryn::refusal_detail::{
+        CAPABILITY_COMMAND_REFUSAL_DETAIL_V1, CAPABILITY_REFUSAL_DETAIL_V1, RefusalDetail,
+        split_command_refusal_detail,
+    };
     admitted.continuity.selected_capabilities = SelectedCapabilities::select(
         &[
             OfferedCapability {
@@ -555,11 +574,23 @@ async fn real_connection(
                 requires: &[6],
             },
             OfferedCapability {
+                id: CAPABILITY_REFUSAL_DETAIL_V1,
+                requires: &[],
+            },
+            OfferedCapability {
+                id: CAPABILITY_COMMAND_REFUSAL_DETAIL_V1,
+                requires: &[CAPABILITY_REFUSAL_DETAIL_V1],
+            },
+            OfferedCapability {
                 id: 502,
                 requires: &[6, 13, 25],
             },
         ],
-        &[6, 13, 25, 64, 286, 502],
+        if refusal {
+            &[6, 13, 25, 64, CAPABILITY_REFUSAL_DETAIL_V1, 286, 502, CAPABILITY_COMMAND_REFUSAL_DETAIL_V1]
+        } else {
+            &[6, 13, 25, 64, 286, 502]
+        },
     )
     .ok_or("motion capability selection")?;
     let (mut server, stream) = tokio::io::duplex(256 * 1024);
@@ -609,6 +640,31 @@ async fn real_connection(
                 .mount_look_type,
             0
         );
+        if refusal {
+            let motion = owner.runtime.lock().await.actor_motion(dependencies.actor);
+            for (riding, reason) in [
+                (true, Some(RefusalDetail::NoUsableMount)),
+                (false, None),
+                (false, Some(RefusalDetail::NoPlayerControl)),
+            ] {
+                if reason == Some(RefusalDetail::NoPlayerControl) {
+                    owner.runtime.lock().await.record_control_loss(
+                        dependencies.actor,
+                        admitted.game_session_id,
+                        oteryn_gameplay_entities::ControlLossMark {
+                            epoch: 1,
+                            grace_deadline: i64::MAX,
+                        },
+                    ).map_err(debug)?;
+                }
+                let command = ui::mount_command(true, riding).ok_or("UI mount")?;
+                let result = session.gated_command(command.capability, command.kind, &command.payload).await?;
+                assert_eq!(result.status, if reason.is_some() { CommandStatus::Rejected } else { CommandStatus::Accepted });
+                assert_eq!(split_command_refusal_detail(&result.payload), Ok((&[][..], reason)));
+                assert_eq!(owner.runtime.lock().await.actor_motion(dependencies.actor), motion);
+            }
+            return Ok::<_, Box<dyn std::error::Error>>(());
+        }
         // Exercise the first visibility tick. Later, the independent Serene
         // cadence runs durable gameplay work that needs its writer fence.
         let mut writer = harness.pool.begin().await?;

@@ -228,10 +228,20 @@ pub(super) async fn drive(
             &encode_expert_fight_modes(&modes(ExpertMode::RedFist)),
         )
         .await?;
-        assert_eq!(
-            attack::decode_attack_intent_result(&result).map_err(debug)?,
-            Rejected
-        );
+        use oteryn_protocol_oteryn::refusal_detail::{
+            RefusalDetail, split_command_refusal_detail,
+        };
+        let (legacy, detail) = split_command_refusal_detail(&result).map_err(debug)?;
+        assert_eq!(detail, Some(RefusalDetail::BlackSkullModeRestricted));
+        assert_eq!(attack::decode_attack_intent_result(legacy), Ok(Rejected));
+        let replay = command(
+            client,
+            2,
+            COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
+            &encode_expert_fight_modes(&modes(ExpertMode::RedFist)),
+        ).await?;
+        assert_eq!(replay, result);
+
         // Black skull and in-fight blocks do not prevent a peaceful mode switch.
         set(client, 3, modes(ExpertMode::WhiteHand)).await?;
         delta(client, modes(ExpertMode::WhiteHand)).await?;
