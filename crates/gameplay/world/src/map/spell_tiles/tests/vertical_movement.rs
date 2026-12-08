@@ -169,8 +169,12 @@ fn vertical_world(
     let swimming_landing = hole_landing
         .map(|(key, _)| key)
         .filter(|&key| key != "oteryn:item.tibia.i103");
-    if gate || swimming_landing.is_some() {
+    let authored_coin = hole_landing.is_some_and(|(_, authored_coin)| authored_coin);
+    if gate || swimming_landing.is_some() || authored_coin {
         let mut data = oteryn_world_bundle::bundle::read(&bytes).expect("fixture bundle");
+        if authored_coin {
+            data.manifest.palette[5].key = "oteryn:item.tibia.i3031".into();
+        }
         if gate {
             data.manifest.palette[8].key = "oteryn:item.tibia.i1648".into();
         }
