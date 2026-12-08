@@ -8,12 +8,19 @@ use crate::foundation::{
 };
 use crate::gameplay_transport::{
     ComposedFreshAdmission,
+    connection::{
+        AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority, SessionContinuity,
+        fresh_capability_selection,
+    },
     kill_reward::{DrainOutcome, KillSink},
 };
 use oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin;
 use oteryn_gameplay_domain::domain::echo_warden::{EchoDeathEffect, EchoVariant, WARDEN_ADDS};
 use oteryn_gameplay_entities::carrier::echo_warden::EchoDeathInput;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
+use oteryn_protocol_oteryn::zones_nologout::{
+    CAPABILITY_LEADER_MONSTER_KILLED_V1, CAPABILITY_ZONES_NOLOGOUT_V1, ServerMessage,
+};
 use std::time::Duration;
 use tokio::sync::Mutex;
 
@@ -521,8 +528,32 @@ async fn scenario(h: &Harness, kind: PostgresScenario) -> TestResult {
         return Ok(());
     }
     let mut first_occurrence = None;
-    for &(_, session) in &players {
-        assert!(owner.states.server_messages.join(session, 1));
+    let supported = [CAPABILITY_ZONES_NOLOGOUT_V1, CAPABILITY_LEADER_MONSTER_KILLED_V1];
+    let selected = fresh_capability_selection(&owner, &supported)
+        .await
+        .ok_or("leader-kill selection")?;
+    assert_eq!(selected.as_slice(), supported);
+    assert!(
+        fresh_capability_selection(&owner, &supported[1..])
+            .await
+            .ok_or("selection without server messages")?
+            .as_slice()
+            .is_empty()
+    );
+    for &(actor, session) in &players {
+        assert!(owner.server_messages_joined(AdmittedSession {
+            game_session_id: session,
+            world_id: world,
+            channel_id: channel,
+            runtime_actor: Some(actor),
+            first_entry: FirstEntryOutcome::NotApplicable,
+            controller: None,
+            continuity: SessionContinuity {
+                selected_capabilities: selected,
+                ..SessionContinuity::FRESH
+            },
+            item_fence: None,
+        }));
     }
     for round in 0_u64..2 {
         let warden = {
@@ -582,7 +613,20 @@ async fn scenario(h: &Harness, kind: PostgresScenario) -> TestResult {
         drain(&owner, players[1].1).await?;
         for (index, &(_, session)) in players.iter().enumerate() {
             let notice = owner.states.server_messages.take(session, 1);
-            assert_eq!(notice.is_some(), round == 0 && index < 2, "Echo Warden banner for recipient {index} in round {round}");
+            assert_eq!(
+                notice.is_some(),
+                round == 0 && index < 2,
+                "Echo Warden banner for recipient {index} in round {round}"
+            );
+            if let Some(notice) = notice {
+                assert_eq!(
+                    notice,
+                    ServerMessage::LeaderMonsterKilled {
+                        creature: CREATURE.into(),
+                        charm_points: crate::domain::echo_warden::first_species_charm_points(stars),
+                    }
+                );
+            }
         }
         assert_eq!(
             sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_character_echo_warden_rewards")
@@ -616,6 +660,13 @@ async fn scenario(h: &Harness, kind: PostgresScenario) -> TestResult {
             );
         }
         drain(&owner, players[1].1).await?;
+        for &(_, session) in &players {
+            assert_eq!(
+                owner.states.server_messages.take(session, 1),
+                None,
+                "replay cannot publish another banner"
+            );
+        }
         assert_eq!(scrolls(h).await?, i64::try_from(round + 1)?);
         assert_eq!(
             catalysts(h).await?,

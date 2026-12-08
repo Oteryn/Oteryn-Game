@@ -1,6 +1,5 @@
 //! Session-local FIFO for confirmed progression and unlock banners.
 use super::*;
-use oteryn_client_ui::lfmt;
 use std::{
     collections::{BTreeSet, VecDeque},
     time::Duration,
@@ -82,10 +81,8 @@ fn feed(mut owner: NonSendMut<HostOwner>, time: Res<Time>, mut queue: ResMut<Que
                     .is_none_or(|last| notice.server_sequence > last)
             {
                 let name = oteryn_client_ui::prey::creature_label(creature);
-                notices.push_back(lfmt!(
-                    "Echo Warden Killed — {}. You received {} Charm Points.",
-                    name,
-                    charm_points
+                notices.push_back(format!(
+                    "Echo Warden Killed — {name}. You received {charm_points} Charm Points."
                 ));
                 queue.leader_kill_sequence = Some(notice.server_sequence);
                 capture = true;

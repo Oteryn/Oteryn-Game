@@ -46,12 +46,41 @@ fn server_message_framing_requires_the_domain_and_boss_event_capabilities()
                     true,
                     true,
                 ),
+                (
+                    &[
+                        CAPABILITY_ZONES_NOLOGOUT_V1,
+                        CAPABILITY_LEADER_MONSTER_KILLED_V1,
+                    ][..],
+                    true,
+                    false,
+                    false,
+                ),
             ] {
+                let leader_kills = capabilities.contains(&CAPABILITY_LEADER_MONSTER_KILLED_V1);
                 for (message, legacy_payload) in [
-                    (ServerMessage::StatusText("Status".into()), &b"\x12\x06Status"[..]),
-                    (ServerMessage::Warning("A raid is coming!".into()), &b"\x1a\x11A raid is coming!"[..]),
-                    (ServerMessage::Advance("The army has arrived!".into()), &b"\x22\x15The army has arrived!"[..]),
-                    (ServerMessage::BossDefeated("oteryn:creature.ferumbras".into()), &b"\x2a\x19oteryn:creature.ferumbras"[..]),
+                    (
+                        ServerMessage::StatusText("Status".into()),
+                        &b"\x12\x06Status"[..],
+                    ),
+                    (
+                        ServerMessage::Warning("A raid is coming!".into()),
+                        &b"\x1a\x11A raid is coming!"[..],
+                    ),
+                    (
+                        ServerMessage::Advance("The army has arrived!".into()),
+                        &b"\x22\x15The army has arrived!"[..],
+                    ),
+                    (
+                        ServerMessage::BossDefeated("oteryn:creature.ferumbras".into()),
+                        &b"\x2a\x19oteryn:creature.ferumbras"[..],
+                    ),
+                    (
+                        ServerMessage::LeaderMonsterKilled {
+                            creature: "oteryn:creature.rat".into(),
+                            charm_points: 2,
+                        },
+                        &b"\x3a\x17\x0a\x13oteryn:creature.rat\x10\x02"[..],
+                    ),
                 ] {
                     let mut admitted = AdmittedSession {
                         game_session_id: crate::foundation::GameSessionId::decode(&id(50))?,
@@ -69,7 +98,9 @@ fn server_message_framing_requires_the_domain_and_boss_event_capabilities()
                     )
                     .ok_or("server-message capability")?;
                     let selected = server_messages
-                        && (boss_defeats || !matches!(message, ServerMessage::BossDefeated(_)));
+                        && (boss_defeats || !matches!(message, ServerMessage::BossDefeated(_)))
+                        && (leader_kills
+                            || !matches!(message, ServerMessage::LeaderMonsterKilled { .. }));
                     admitted.continuity.server_message_revision = 4;
                     admitted.continuity.server_sequence = 7;
                     let mut sequence = 7;
@@ -101,7 +132,10 @@ fn server_message_framing_requires_the_domain_and_boss_event_capabilities()
                         if categorized {
                             expected.extend_from_slice(&[0x30, 2]);
                         }
-                        assert_eq!(delta.payload, expected, "old bytes without a leader-banner selection");
+                        assert_eq!(
+                            delta.payload, expected,
+                            "payload for {message:?} with {capabilities:?}"
+                        );
                         let decoded = decode_server_notification(delta.payload)
                             .map_err(|error| format!("{error:?}"))?;
                         assert_eq!(decoded.message, message);

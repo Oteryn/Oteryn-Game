@@ -2,6 +2,16 @@
 use super::*;
 use oteryn_protocol_oteryn::zones_nologout::*;
 
+pub(super) fn offer_leader_monster_killed(
+    base: &[OfferedCapability],
+    available: bool,
+) -> Vec<OfferedCapability> {
+    base.iter()
+        .copied()
+        .filter(|entry| available || entry.id != CAPABILITY_LEADER_MONSTER_KILLED_V1)
+        .collect()
+}
+
 pub(super) fn snapshot<A: FreshAdmissionAuthority>(
     authority: &A,
     admitted: &AdmittedSession,
@@ -93,11 +103,11 @@ pub(super) async fn emit_notification<S: AsyncWrite + Unpin>(
     if !selected(admitted) {
         return Some(());
     }
-    if matches!(notice.message, ServerMessage::BossDefeated(_))
+    if let Some(capability) = notice.message.required_capability()
         && !admitted
             .continuity
             .selected_capabilities
-            .contains(CAPABILITY_BOSS_DEFEATED_V1)
+            .contains(capability)
     {
         return Some(());
     }

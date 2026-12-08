@@ -3,6 +3,7 @@
 //! one atomic publication to the currently connected recipient snapshot.
 use super::{
     ComposedFreshAdmission,
+    capabilities::SelectedCapabilities,
     connection::{AdmittedSession, FreshAdmissionAuthority},
 };
 use crate::durability::DurabilityError;
@@ -13,8 +14,9 @@ use crate::foundation::{
 use crate::map::boot::BundleCollisionIndexExt;
 use oteryn_gameplay_encounter_rules::raid::{MAX_ANNOUNCEMENTS, MAX_CANDIDATES};
 use oteryn_protocol_oteryn::zones_nologout::{
-    CAPABILITY_ZONES_NOLOGOUT_V1, ServerMessage, ServerMessageCategory, ServerNotification,
-    encode_server_message,
+    CAPABILITY_BOSS_DEFEATED_V1, CAPABILITY_LEADER_MONSTER_KILLED_V1,
+    CAPABILITY_SERVER_MESSAGE_CATEGORY_V1, CAPABILITY_ZONES_NOLOGOUT_V1, ServerMessage,
+    ServerMessageCategory, ServerNotification, encode_server_message,
 };
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -31,6 +33,7 @@ struct Recipient {
     connection_root: ConnectionRoot,
     boss_defeats: bool,
     categorized: bool,
+    leader_monster_killed: bool,
     soulpit_completion: Option<[u8; 16]>,
     queue: VecDeque<Arc<ServerNotification>>,
 }
@@ -61,15 +64,14 @@ impl ServerMessageHub {
 
     #[cfg(test)]
     pub(super) fn join(&self, session: GameSessionId, connection_generation: u64) -> bool {
-        self.join_selected(session, connection_generation, false, false)
+        self.join_selected(session, connection_generation, &SelectedCapabilities::NONE)
     }
 
     pub(super) fn join_selected(
         &self,
         session: GameSessionId,
         connection_generation: u64,
-        boss_defeats: bool,
-        categorized: bool,
+        selected: &SelectedCapabilities,
     ) -> bool {
         if connection_generation == 0 {
             return false;
@@ -101,8 +103,9 @@ impl ServerMessageHub {
             Recipient {
                 connection_generation,
                 connection_root,
-                boss_defeats,
-                categorized,
+                boss_defeats: selected.contains(CAPABILITY_BOSS_DEFEATED_V1),
+                categorized: selected.contains(CAPABILITY_SERVER_MESSAGE_CATEGORY_V1),
+                leader_monster_killed: selected.contains(CAPABILITY_LEADER_MONSTER_KILLED_V1),
                 soulpit_completion: None,
                 queue: VecDeque::new(),
             },
@@ -126,6 +129,32 @@ impl ServerMessageHub {
     /// A source callback's personal notice uses the currently joined native
     /// session, without a broadcast identity or a durable gameplay grant.
     pub(super) fn send_current(&self, session: GameSessionId, message: ServerMessage) -> bool {
+        self.send_personal(session, None, message)
+    }
+
+    pub(super) fn send_leader_monster_killed(
+        &self,
+        session: GameSessionId,
+        generation: u64,
+        creature: &str,
+        charm_points: u32,
+    ) {
+        self.send_personal(
+            session,
+            Some(generation),
+            ServerMessage::LeaderMonsterKilled {
+                creature: creature.to_owned(),
+                charm_points,
+            },
+        );
+    }
+
+    fn send_personal(
+        &self,
+        session: GameSessionId,
+        generation: Option<u64>,
+        message: ServerMessage,
+    ) -> bool {
         if encode_server_message(&message).is_err() {
             return false;
         }
@@ -135,9 +164,15 @@ impl ServerMessageHub {
         let Some(recipient) = state.recipients.get_mut(&session) else {
             return false;
         };
-        if recipient.queue.len() >= MAX_ANNOUNCEMENTS
-            || (matches!(message, ServerMessage::BossDefeated(_)) && !recipient.boss_defeats)
-        {
+        let selected = match &message {
+            ServerMessage::BossDefeated(_) => recipient.boss_defeats,
+            ServerMessage::LeaderMonsterKilled { .. } => {
+                recipient.leader_monster_killed
+                    && generation == Some(recipient.connection_generation)
+            }
+            _ => true,
+        };
+        if !selected || recipient.queue.len() >= MAX_ANNOUNCEMENTS {
             return false;
         }
         recipient.queue.push_back(Arc::new(message.into()));
