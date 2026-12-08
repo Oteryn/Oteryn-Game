@@ -16,6 +16,10 @@
       "bytes": 322,
       "sha256": "536052a310b6d96d7d2a8c3153594d897cca44508a2ac3ed47d54b3a68379898"
     },
+    "rename-pending-store-receipt.json": {
+      "bytes": 324,
+      "sha256": "bceae955048d2e6deb79eced94ba7e0b2e5d7c5eebd71f9a5789a708b9a43b4c"
+    },
     "rename-read-request.json": {
       "bytes": 260,
       "sha256": "f6d367dbffab31b2dc920cdf32d6e5836a9bafae75f089aa4beefc31fd3e9dee"
@@ -32,13 +36,14 @@
   "cases": [
     {
       "case": "rename",
-      "given": "Cooldown evaluated at confirmation and issuance using the bound policy. Matching original ADM5 hold and offline ACTIVE revision 10.",
+      "given": "Ordinary v2 Game decision for an offline ACTIVE character at revision 10 with no pending same-character Store service and a free global name key. Paid portal issuance is off.",
       "request": "rename-read-request.json",
       "response": "rename-intent-response.json",
       "receipt": "rename-receipt.json",
       "ack": "receipt-ack-response.json",
       "new_mutations": 1,
-      "settlements": 1
+      "settlements": 0,
+      "decision": "The receipt attests the Game rename only."
     },
     {
       "case": "exact retry",
@@ -66,8 +71,7 @@
       "response": "rename-intent-response.json",
       "receipt": "rename-name-unavailable-receipt.json",
       "new_mutations": 0,
-      "settlements": 0,
-      "platform_releases": 1
+      "settlements": 0
     },
     {
       "case": "cooldown",
@@ -79,9 +83,31 @@
       "settlements": 0
     },
     {
+      "case": "pending Store service refusal",
+      "given": "Alternative first decision with a pending Store service for the same character, including a hold on the requested name.",
+      "request": "rename-read-request.json",
+      "response": "rename-intent-response.json",
+      "receipt": "rename-pending-store-receipt.json",
+      "result_code": "CHAR_CMD_LIFECYCLE_CONFLICT",
+      "decision": "Keep the Store hold. The offline ADM5 rename binding is pending fix PR.",
+      "new_mutations": 0,
+      "settlements": 0,
+      "releases": 0
+    },
+    {
+      "case": "admin World placement with pending Store service",
+      "given": "Admin World placement for a character with an ADM5 hold and all other placement preconditions satisfied.",
+      "request": null,
+      "response": null,
+      "receipt": null,
+      "decision": "World placement can proceed with the hold still bound to the original World. The placement hold guard is pending fix PR.",
+      "settlements": 0,
+      "releases": 0
+    },
+    {
       "case": "pending reservation recovery",
       "given": "Lost result with an unresolved original paid hold",
-      "decision": "Reconcile the original purchase, prevent a new purchase or World transfer and retain the name hold",
+      "decision": "Reconcile the original in-game purchase in its bound World. Keep the name hold and exclude another same-character Store service until matching terminal evidence. Admin World placement is covered separately.",
       "new_mutations": 0,
       "settlements": 0,
       "releases": 0
@@ -94,8 +120,7 @@
       "receipt": "rename-name-unavailable-receipt.json",
       "new_mutations": 0,
       "settlements": 0,
-      "new_cooldowns": 0,
-      "platform_releases": 1
+      "new_cooldowns": 0
     },
     {
       "case": "reopened with surviving receipt",
@@ -104,7 +129,7 @@
       "response": "rename-intent-response.json",
       "receipt": "rename-receipt.json",
       "platform_status": 409,
-      "decision": "Retain receipt bytes and reconcile without settling or releasing",
+      "decision": "Retain receipt bytes and reconcile without a new mutation.",
       "new_mutations": 0,
       "settlements": 0,
       "releases": 0,

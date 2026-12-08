@@ -684,6 +684,7 @@
       ],
       "rollout_order": [
         "lock the merged Game contract revision and digest",
+        "keep paid portal rename off while the ADM5 rename binding and admin World placement hold guard are pending fix PRs",
         "qualify reuse of the ADM5 paid reservation, Platform cooldown and single settlement",
         "qualify offline ADM5 reuse, Platform restore reconciliation and rename drain before enabling paid issuance",
         "qualify the existing Platform v2 exchange before coordinated activation",

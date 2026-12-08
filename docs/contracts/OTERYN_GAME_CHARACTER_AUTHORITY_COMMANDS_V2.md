@@ -223,6 +223,10 @@ readable command or operation-id contradiction or an operation id occupied by
 another command profile. An existing receipt replays only when its command and
 intent bytes match exactly and no applicable durable publication stop exists.
 
+The rename allowlist covers the Game mutation. Paid portal rename stays off
+while the ADM5 rename binding and admin World placement hold guard are
+pending fix PRs. See [rename v1](OTERYN_GAME_CHARACTER_RENAME_V1.md#reuse-the-adm5-reservation-and-name-namespace).
+
 `TransferCharacterWorld` keeps the Game behaviour recorded under *Standard
 World transfer* above, but its activation is a follow-up tracked by
 Oteryn/Oteryn-Platform#320 only. It is outside G-3 and is not enabled or
