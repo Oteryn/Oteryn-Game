@@ -315,7 +315,11 @@ fn cancelled_admission_cannot_be_retried_until_device_revocation_finishes()
         .build()?;
     let fixture = tempfile::tempdir()?;
     let folder = fixture.path().join("device");
-    let mut config = Reentry::device_test_config(folder.clone(), "https://localhost:1")?;
+    let stack = crate::native_entry::test_support::Stack::start_two_channels()?;
+    let admission = stack.config();
+    let mut config = Reentry::device_test_config(folder.clone(), &admission.platform_url)?;
+    config.world_ref = admission.world_ref;
+    config.channel_ref = admission.channel_ref;
     let (browser_opened, observed) = mpsc::channel();
     config.open_browser = Arc::new(move |_| {
         let _ = browser_opened.send(!folder.join("revoke.pending").exists());
@@ -347,6 +351,7 @@ fn cancelled_admission_cannot_be_retried_until_device_revocation_finishes()
     assert!(entry.revocation_for_entry().is_none());
     assert!(observed.recv_timeout(std::time::Duration::from_secs(2))?);
     entry.shutdown();
+    stack.finish();
     Ok(())
 }
 
@@ -426,7 +431,12 @@ fn tearing_down_reentry_returns_while_runtime_browser_callback_is_pending()
     use std::time::{Duration, Instant};
     for explicit_shutdown in [false, true] {
         let folder = tempfile::tempdir()?;
-        let mut config = Reentry::device_test_config(folder.path().into(), "https://localhost:1")?;
+        let stack = crate::native_entry::test_support::Stack::start_two_channels()?;
+        let admission = stack.config();
+        let mut config =
+            Reentry::device_test_config(folder.path().into(), &admission.platform_url)?;
+        config.world_ref = admission.world_ref;
+        config.channel_ref = admission.channel_ref;
         let (start, started) = mpsc::channel();
         let (release, resume) = mpsc::channel();
         let resume = std::sync::Mutex::new(resume);
@@ -459,6 +469,7 @@ fn tearing_down_reentry_returns_while_runtime_browser_callback_is_pending()
         release.send(())?;
         release.send(())?;
         assert!(!result.recv_timeout(Duration::from_secs(5))?);
+        stack.finish();
     }
     Ok(())
 }

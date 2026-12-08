@@ -262,14 +262,15 @@ fn serve(script: &Mutex<Script>, mut stream: impl Read + Write) -> TestResult {
         response.body = serde_json::to_vec(&grant)?;
     }
     if response.status != 0 {
-        write!(
+        let response_write = write!(
             stream,
             "HTTP/1.1 {} Test\r\n{}content-length: {}\r\nconnection: close\r\n\r\n",
             response.status,
             response.headers,
             response.body.len()
-        )?;
-        if let Err(error) = stream.write_all(&response.body)
+        )
+        .and_then(|()| stream.write_all(&response.body));
+        if let Err(error) = response_write
             && !matches!(
                 error.kind(),
                 std::io::ErrorKind::BrokenPipe | std::io::ErrorKind::ConnectionReset
@@ -322,6 +323,7 @@ enum DeviceMode {
     Off,
     Enroll,
     Remembered,
+    Quick,
 }
 
 type CancelBarrier = (std::sync::mpsc::Receiver<()>, std::sync::mpsc::Sender<()>);
@@ -410,12 +412,13 @@ fn run_with(
         let options = oteryn_client::play::MiscellaneousPreferences {
             stay_logged_in: true,
             remember_device: true,
+            quick_login: mode == DeviceMode::Quick,
             ..Default::default()
         };
         if let Some(path) = &config.preference_path {
             options.save(&path.with_extension("session-options.json"))?;
         }
-        if mode == DeviceMode::Remembered {
+        if matches!(mode, DeviceMode::Remembered | DeviceMode::Quick) {
             let platform = oteryn_platform_client::PlatformClientConfig::new(&url)?;
             let client = oteryn_platform_client::native_login::NativeLoginClient::new(
                 &platform, &platform, CLIENT,
@@ -445,6 +448,9 @@ fn run_with(
                     .ok_or("device setup")?;
                 attempt.enroll(&client, &token, cancel).await?;
                 assert!(attempt.has_session());
+                if mode == DeviceMode::Quick {
+                    attempt.remember_selection(CHARACTER, Some(OBSCURA));
+                }
                 Ok::<_, Box<dyn std::error::Error>>(())
             })?;
         }
@@ -556,10 +562,9 @@ fn run_with(
         };
         assert!(reentry.request());
         if let Some((ready, release)) = cancel.take() {
-            if ready.recv_timeout(Duration::from_secs(1)).is_ok() {
-                assert!(reentry.cancel_entry());
-                release.send(())?;
-            }
+            ready.recv_timeout(Duration::from_secs(3))?;
+            assert!(reentry.cancel_entry());
+            release.send(())?;
         }
         let deadline = Instant::now() + Duration::from_secs(5);
         let result = loop {
@@ -669,7 +674,8 @@ fn public_empty_blocks_device_and_browser() -> TestResult {
             json!({"epoch":7,"worlds":[{"id":WORLD,"name":"Aurora","channels":[],"characters":[]}]}),
         ),
         "No Worlds",
-    )
+    )?;
+    with_tls(|| run_device(vec![Step::Http(PUBLIC, vector("directory-empty.json")?)]))
 }
 
 #[test]
@@ -721,6 +727,24 @@ fn invalid_pair_cannot_start_auth() -> TestResult {
             ),
             Step::Topology(true, None),
         ]],
+    )?;
+    let mut directory: Value = serde_json::from_slice(&public()?.body)?;
+    let worlds = directory["worlds"].as_array_mut().ok_or("worlds")?;
+    let mut other = worlds[0].clone();
+    other["id"] = "other-world".into();
+    other["channels"] = json!([{
+        "id":"other-channel", "name":"Other", "pvp_type":"OPEN_PVP", "region":"eu-central"
+    }]);
+    worlds.push(other);
+    run(
+        "other-channel",
+        vec![vec![Step::Http(PUBLIC, Response::json(directory.clone()))]],
+    )?;
+    let worlds = directory["worlds"].as_array_mut().ok_or("worlds")?;
+    worlds.push(worlds[0].clone());
+    run(
+        ANTICA,
+        vec![vec![Step::Http(PUBLIC, Response::json(directory))]],
     )?;
     Ok(())
 }
@@ -819,7 +843,8 @@ fn post_auth_roster_mismatch_blocks_ticket() -> TestResult {
         Step::Http(ROSTER, roster("019a5f4a-3000-7000-8000-000000000011")),
         Step::Http(OWNER, owner()?),
     ]);
-    run(ANTICA, vec![steps])?;
+    let (errors, _) = run(ANTICA, vec![steps])?;
+    assert_eq!(errors, [GameplayEntryError::CharacterWorldMismatch]);
     Ok(())
 }
 
@@ -830,35 +855,39 @@ fn post_auth_channel_removed_blocks_ticket() -> TestResult {
         Step::Http(ROSTER, roster(WORLD)),
         Step::Http(OWNER, vector("directory-empty.json")?),
     ]);
-    run(ANTICA, vec![steps])?;
+    let (errors, _) = run(ANTICA, vec![steps])?;
+    assert_eq!(errors, [GameplayEntryError::TopologyUnavailable]);
     Ok(())
 }
 
 #[test]
 fn post_auth_directory_failure_blocks_both_ticket_routes() -> TestResult {
-    for response in [
-        refused(404),
-        refused(503),
-        refused(500),
-        Response::new(200, "invalid"),
-    ] {
+    let cases = || {
+        [
+            (refused(404), GameplayEntryError::DirectoryDisabled),
+            (refused(503), GameplayEntryError::DirectoryUnavailable),
+            (refused(500), GameplayEntryError::DirectoryRequestFailed),
+            (
+                Response::new(200, "invalid"),
+                GameplayEntryError::DirectoryInvalid,
+            ),
+        ]
+    };
+    for (response, expected) in cases() {
         let mut steps = prefix()?;
         steps.extend([
             Step::Http(ROSTER, roster(WORLD)),
             Step::Http(OWNER, response),
         ]);
-        run(ANTICA, vec![steps])?;
+        let (errors, _) = run(ANTICA, vec![steps])?;
+        assert_eq!(errors, [expected]);
     }
     with_tls(|| {
-        for response in [
-            refused(404),
-            refused(503),
-            refused(500),
-            Response::new(200, "invalid"),
-        ] {
+        for (response, expected) in cases() {
             let mut steps = device_prefix()?;
             steps.push(Step::Http(PUBLIC, response));
-            run_device(steps)?;
+            let (errors, _) = run_with(ANTICA, vec![steps], DeviceMode::Remembered, None)?;
+            assert_eq!(errors, [expected]);
         }
         Ok(())
     })
@@ -1161,7 +1190,17 @@ fn remembered_success_revalidates_without_browser() -> TestResult {
             Step::Http(PUBLIC, public()?),
             Step::Select(vec!["Roster Knight"], SelectionAction::Cancel),
         ]);
-        run_device(steps)
+        run_device(steps)?;
+        let mut quick = device_prefix()?;
+        quick.extend([
+            Step::Http(PUBLIC, public()?),
+            Step::Http(DEVICE_TICKET, device_response('I', Some(true))?),
+            Step::Http(GATEWAY, grant(ANTICA)),
+        ]);
+        let (_, script) = run_with(ANTICA, vec![quick], DeviceMode::Quick, None)?;
+        assert!(script.browser.is_empty());
+        assert_eq!(script.gateway[0]["channel_id"], ANTICA);
+        Ok(())
     })
 }
 

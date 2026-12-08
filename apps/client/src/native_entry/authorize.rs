@@ -227,14 +227,6 @@ pub(super) async fn authorize(
                     GameplayEntryError::PreselectedCharacterUnavailable
                 });
             }
-            if !empty
-                && !explicit_id.is_empty()
-                && !rows
-                    .iter()
-                    .any(|row| row.character.character_id == explicit_id)
-            {
-                return Err(GameplayEntryError::PreselectedCharacterUnavailable);
-            }
             check_cancel(&cancellation)?;
             let action = if let Some(target) = &pinned {
                 if target.train {
@@ -266,18 +258,22 @@ pub(super) async fn authorize(
             };
             quick = false;
             check_cancel(&cancellation)?;
-            let action = match action {
+            let (action, explicit_id) = match action {
                 SelectionAction::TrainMany { characters } => {
+                    // A confirmed batch supplies its own explicit character selections.
                     let first = config
                         .training_queue
                         .start(&rows, characters, pair.clone())
                         .ok_or_else(|| rejected(PublicClass::RetryLogin))?;
-                    SelectionAction::Train {
-                        character_id: first.character_id,
-                        channel_id: first.channel_id,
-                    }
+                    (
+                        SelectionAction::Train {
+                            character_id: first.character_id,
+                            channel_id: first.channel_id,
+                        },
+                        "",
+                    )
                 }
-                action => action,
+                action => (action, explicit_id),
             };
             let training_requested = matches!(&action, SelectionAction::Train { .. });
             match action {
@@ -423,18 +419,25 @@ fn selection_for_ticket<'a>(
     explicit_id: &str,
     character_id: &str,
 ) -> Result<&'a CharacterRow, GameplayEntryError> {
-    if !explicit_id.is_empty() && character_id != explicit_id {
-        return Err(rejected(PublicClass::RetryLogin));
-    }
-    rows.iter()
-        .find(|row| row.available && row.character.character_id == character_id)
+    let required_id = if explicit_id.is_empty() {
+        character_id
+    } else {
+        explicit_id
+    };
+    let selected = rows
+        .iter()
+        .find(|row| row.available && row.character.character_id == required_id)
         .ok_or_else(|| {
             if explicit_id.is_empty() {
                 rejected(PublicClass::RetryLogin)
             } else {
                 GameplayEntryError::PreselectedCharacterUnavailable
             }
-        })
+        })?;
+    if character_id != required_id {
+        return Err(rejected(PublicClass::RetryLogin));
+    }
+    Ok(selected)
 }
 
 /// The consuming ticket and the selection it was issued for.

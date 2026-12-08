@@ -265,12 +265,13 @@ fn directory_vector_sets_keep_the_platform_pin_predicates() -> TestResult {
                 let headers = &case["response_headers"];
                 assert_eq!(headers["cache-control"], "no-store, private", "{set}");
                 assert_eq!(headers["pragma"], "no-cache", "{set}");
-                assert!(
-                    headers["vary"]
-                        .as_str()
-                        .is_some_and(|vary| vary.eq_ignore_ascii_case("authorization")),
-                    "{set}"
-                );
+                let vary = match (set, case["response"].as_str()) {
+                    (BASE, Some("directory-three-channels.json" | "directory-empty.json")) => {
+                        "Authorization"
+                    }
+                    _ => "authorization",
+                };
+                assert_eq!(headers["vary"], vary, "{set}");
                 assert_eq!(headers["content-type"], "application/json", "{set}");
             }
         }

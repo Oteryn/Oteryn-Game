@@ -208,15 +208,15 @@ fn same_client_enters_again_after_server_drops_the_session() -> TestResult {
                     entry.leave_play();
                 }
                 assert_eq!(stack.admissions.load(Ordering::SeqCst), 2);
-                for target in [
-                    "GET /v1/client/directory",
-                    "POST /oauth/token",
-                    "POST /api/v1/game-auth/tickets",
-                    "POST /v1/login",
+                for (target, expected) in [
+                    ("GET /v1/client/directory", 4),
+                    ("POST /oauth/token", 2),
+                    ("POST /api/v1/game-auth/tickets", 2),
+                    ("POST /v1/login", 2),
                 ] {
                     assert_eq!(
                         super::test_support::count(&stack.requests(), target),
-                        2,
+                        expected,
                         "{target}"
                     );
                 }
@@ -288,13 +288,17 @@ fn terminal_refusal_is_its_public_class_without_retry() -> TestResult {
         GameplayEntryError::Rejected(PublicClass::SessionUnavailable)
     );
     let requests = stack.requests();
-    for target in [
-        "GET /v1/client/directory",
-        "POST /oauth/token",
-        "POST /api/v1/game-auth/tickets",
-        "POST /v1/login",
+    for (target, expected) in [
+        ("GET /v1/client/directory", 2),
+        ("POST /oauth/token", 1),
+        ("POST /api/v1/game-auth/tickets", 1),
+        ("POST /v1/login", 1),
     ] {
-        assert_eq!(super::test_support::count(&requests, target), 1, "{target}");
+        assert_eq!(
+            super::test_support::count(&requests, target),
+            expected,
+            "{target}"
+        );
     }
     let token = requests
         .iter()

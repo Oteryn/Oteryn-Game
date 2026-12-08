@@ -155,6 +155,7 @@ fn bevy_explicit_selection(unknown: bool) -> TestResult {
         let deadline = Instant::now() + Duration::from_secs(10);
         while owner.phase == Phase::Entering {
             owner.selection.poll();
+            confirm_fixture_topology(&mut owner);
             assert!(
                 owner.selection.pending().is_none(),
                 "explicit character unexpectedly opened the picker"
@@ -342,6 +343,7 @@ fn poll_authorize_until(owner: &mut HostOwner, done: impl Fn(&HostOwner) -> bool
     let deadline = Instant::now() + Duration::from_secs(10);
     while !done(owner) {
         owner.selection.poll();
+        confirm_fixture_topology(owner);
         owner.poll([800, 600]);
         if Instant::now() >= deadline {
             return Err(format!("Bevy admission did not advance: {}", owner.status).into());
@@ -349,6 +351,14 @@ fn poll_authorize_until(owner: &mut HostOwner, done: impl Fn(&HostOwner) -> bool
         std::thread::yield_now();
     }
     Ok(())
+}
+
+fn confirm_fixture_topology(owner: &mut HostOwner) {
+    if let Some(request) = owner.selection.topology_pending() {
+        assert_eq!(request.worlds.len(), 1);
+        let id = request.id;
+        owner.selection.respond_topology(id, 0, 0);
+    }
 }
 
 fn ticket_requests(stack: &Stack) -> usize {
