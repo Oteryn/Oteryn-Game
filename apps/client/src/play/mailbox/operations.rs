@@ -1,5 +1,18 @@
 //! Session outbox delivery and command lifecycle; state remains owned by the mailbox.
 use super::*;
+impl Mailbox {
+    pub(in crate::play) fn apply_step_outcome(&mut self, mut outcome: StepOutcome) {
+        if let Some(delta) = &mut outcome.world_spatial_delta {
+            self.observe_actor_position(delta.value.actor_position);
+            delta.value.actor_position = self.wire_frame().to_native(delta.value.actor_position);
+        }
+        self.movement_turn = None;
+        let older = std::mem::take(&mut self.pushed);
+        self.before.absorb(older);
+        self.check_server_messages();
+        self.stepped = Some(Box::new(outcome));
+    }
+}
 impl Outbox {
     pub(in crate::play) fn session_cancelled(&self) -> bool {
         // Only owner disposal sets this permanent dialog-lifetime flag. A transport end
@@ -7,17 +20,8 @@ impl Outbox {
         lock(&self.0).player_typing_shutdown
     }
 
-    pub(in crate::play) fn stepped(&self, mut outcome: StepOutcome) {
-        let mut mailbox = lock(&self.0);
-        if let Some(delta) = &mut outcome.world_spatial_delta {
-            mailbox.observe_actor_position(delta.value.actor_position);
-            delta.value.actor_position = mailbox.wire_frame().to_native(delta.value.actor_position);
-        }
-        mailbox.movement_turn = None;
-        let older = std::mem::take(&mut mailbox.pushed);
-        mailbox.before.absorb(older);
-        mailbox.check_server_messages();
-        mailbox.stepped = Some(Box::new(outcome));
+    pub(in crate::play) fn stepped(&self, outcome: StepOutcome) {
+        lock(&self.0).apply_step_outcome(outcome);
     }
 
     /// Delivers validated session events to the native view (also used by the headless harness).

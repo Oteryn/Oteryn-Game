@@ -1,6 +1,7 @@
 //! Session task phases: receive one shell command, service the session, and publish its result.
 use super::feature_0195_weapon_proficiency::protocol::receipt;
 use super::feature_0450_server_modal::protocol::Completion as ModalCompletion;
+use super::mailbox::logout::{ExchangeCommand, ExchangeReply, ExchangeSlot, WireExchange};
 use super::{
     Outbox, feature_0043_vip::protocol::send_vip, public_class, session_stepper::publish,
     step_direction,
@@ -73,6 +74,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
     if outbox.session_cancelled() {
         return;
     }
+    outbox.begin_exchange_admission();
     if let Err(error) = super::session_initialize::initialize_admission(&session, &outbox) {
         outbox.end(public_class(&error));
         return;
@@ -165,7 +167,10 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 }
             }
         }
-        match if scope_waiting || outbox.logout_pending() {
+        match if scope_waiting
+            || outbox.logout_pending()
+            || outbox.owns_exchange_slot(ExchangeSlot::Modal)
+        {
             Ok(None)
         } else {
             modal.poll(&mut session).await
@@ -264,22 +269,33 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             }
             publish(&mut session, &outbox, &mut held);
         }
-        if let Some(exchange) = outbox.next_exchange() {
-            let result = session
-                .feature_exchange(&exchange.command, exchange.stamp, &exchange.progress)
-                .await;
-            if let Err(error) = outbox.hold_exchange_reply(exchange.id, result) {
-                if publish_scope_transition(&error, &mut session, &outbox, &mut held, &mut modal) {
-                    continue;
+        if let Some(mut exchange) = outbox.next_registered_exchange() {
+            loop {
+                let reply = registered_exchange(&mut session, &exchange).await;
+                if let Err(error) = outbox.hold_registered_reply(exchange.id, reply) {
+                    if publish_scope_transition(
+                        &error,
+                        &mut session,
+                        &outbox,
+                        &mut held,
+                        &mut modal,
+                    ) {
+                        continue 'session;
+                    }
+                    outbox.end(public_class(&error));
+                    return;
                 }
-                outbox.end(public_class(&error));
-                return;
+                // Hold the correlated reply before a pushed handoff can retire it, and publish
+                // the post-reply inventory and scope before the reducer validates a child.
+                publish(&mut session, &outbox, &mut held);
+                let (ended, child) = outbox.publish_exchange_reply_and_next(exchange.id);
+                if ended {
+                    outbox.logged_out();
+                    return;
+                }
+                let Some(child) = child else { break };
+                exchange = child;
             }
-            if outbox.publish_exchange_reply(exchange.id) {
-                outbox.logged_out();
-                return;
-            }
-            publish(&mut session, &outbox, &mut held);
             continue;
         }
         let command = bar_fallback
@@ -603,7 +619,9 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                     return;
                 }
                 Ok(refused) => {
-                    reset_modal(&session, &outbox, &mut modal);
+                    if !outbox.owns_exchange_slot(ExchangeSlot::Modal) {
+                        reset_modal(&session, &outbox, &mut modal);
+                    }
                     outbox.logout_refused(refused);
                     publish(&mut session, &outbox, &mut held);
                     continue;
@@ -763,5 +781,41 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
         }
         outbox.end(public_class(&ended));
         return;
+    }
+}
+
+async fn registered_exchange(
+    session: &mut impl Stepper,
+    exchange: &WireExchange<ExchangeCommand>,
+) -> Result<ExchangeReply, oteryn_session::SessionError> {
+    let progress = &exchange.progress;
+    match &exchange.command {
+        ExchangeCommand::Feature(command) => session
+            .feature_exchange(command, exchange.stamp, progress)
+            .await
+            .map(ExchangeReply::Feature),
+        ExchangeCommand::AccountAchievements { page, completion } => session
+            .account_achievements_exchange(*page, *completion, progress)
+            .await
+            .map(
+                |(command_id, response)| ExchangeReply::AccountAchievements {
+                    command_id,
+                    response,
+                },
+            ),
+        ExchangeCommand::Step { direction, .. } => {
+            let outcome = session.step_exchange(*direction, progress).await?;
+            Ok(ExchangeReply::Step {
+                outcome,
+                detail: session.refusal_detail(),
+            })
+        }
+        ExchangeCommand::ItemMove(request) => session
+            .move_item_exchange(*request, progress)
+            .await
+            .map(|(command_id, response)| ExchangeReply::ItemMove {
+                command_id,
+                response,
+            }),
     }
 }

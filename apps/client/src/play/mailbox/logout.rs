@@ -3,7 +3,7 @@ use super::{Mailbox, Outbox, PlayEvent, PlayLink, lock};
 use crate::combat_input::PlayCommand;
 use oteryn_session::LogoutResult;
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use oteryn_client_runtime::raw_feature::{FeatureCommand, GatedCommandResult};
 use oteryn_session::{ExchangeProgress, LogoutGate, LogoutGateOwner, SessionError};
@@ -86,43 +86,239 @@ pub(in crate::play) enum ExchangeOutcome {
     Terminal(TerminalDisposition),
 }
 
+/// Legacy cleanup groups whose registered fields are owned by projection hooks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[allow(
+    dead_code,
+    reason = "the consumer lanes opt into ownership of these slots"
+)]
+pub(in crate::play) enum ExchangeSlot {
+    AccountAchievements,
+    ChannelSwitch,
+    CharacterAchievements,
+    Gift,
+    House,
+    HouseTransfer,
+    Highscores,
+    ItemMove,
+    Modal,
+    Party,
+    Proficiency,
+    Spellbook,
+    Stash,
+    Training,
+}
+
+#[derive(Debug)]
+pub(in crate::play) enum ExchangeReply {
+    Feature(GatedCommandResult),
+    CommandRefused {
+        command_id: u64,
+        code: u32,
+    },
+    Step {
+        outcome: oteryn_session::StepOutcome,
+        detail: Option<oteryn_session::refusal_detail::RefusalDetail>,
+    },
+    ItemMove {
+        command_id: u64,
+        response: oteryn_session::item_movement::MoveResponse,
+    },
+    AccountAchievements {
+        command_id: u64,
+        response: oteryn_session::account_achievements::Response,
+    },
+}
+
+impl ExchangeReply {
+    fn command_id(&self) -> u64 {
+        match self {
+            Self::Feature(reply) => reply.command_id,
+            Self::Step { outcome, .. } => outcome.command_id,
+            Self::CommandRefused { command_id, .. }
+            | Self::ItemMove { command_id, .. }
+            | Self::AccountAchievements { command_id, .. } => *command_id,
+        }
+    }
+}
+
+#[must_use]
+pub(in crate::play) enum ExchangeReduction {
+    Applied,
+    Terminal(TerminalDisposition),
+    #[allow(
+        dead_code,
+        reason = "consumer reducers propose registered continuations"
+    )]
+    Continue(ExchangeRequest<ExchangeCommand>),
+    #[allow(
+        dead_code,
+        reason = "independent enrichment is wired by the consumer lanes"
+    )]
+    ReadContinuations(Vec<ExchangeRequest<ExchangeCommand>>),
+}
+
 /// Owns the pending slot, intent revision, exact cursor and any durable identity.
 /// Hooks run synchronously under the mailbox lock. The typed decoder and reducer can
 /// settle durable evidence even when the presentation which started the work is stale.
 pub(in crate::play) trait ExchangeProjection: std::fmt::Debug + Send {
+    fn slot(&self) -> Option<ExchangeSlot> {
+        None
+    }
     fn reserve(&mut self, mailbox: &mut Mailbox, id: ExchangeId) -> bool;
     fn current(&self, mailbox: &Mailbox, id: ExchangeId) -> bool;
     fn revoke_action(&mut self, mailbox: &mut Mailbox, id: ExchangeId);
     fn apply(
         &mut self,
+        _mailbox: &mut Mailbox,
+        _reply: GatedCommandResult,
+        _current: bool,
+    ) -> Option<TerminalDisposition> {
+        None
+    }
+    /// Reduce a held reply and optionally propose a child. Only reserve the child in its hook.
+    fn reduce(
+        &mut self,
         mailbox: &mut Mailbox,
-        reply: GatedCommandResult,
+        reply: ExchangeReply,
         current: bool,
-    ) -> Option<TerminalDisposition>;
+    ) -> ExchangeReduction {
+        // Typed reducers opt in by overriding this method.
+        #[allow(
+            unused_variables,
+            reason = "typed reply fields are consumed by the consumer lanes"
+        )]
+        match reply {
+            ExchangeReply::Feature(reply) => self
+                .apply(mailbox, reply, current)
+                .map_or(ExchangeReduction::Applied, ExchangeReduction::Terminal),
+            ExchangeReply::CommandRefused { code, .. } => ExchangeReduction::Applied,
+            ExchangeReply::AccountAchievements { response, .. } => ExchangeReduction::Applied,
+            ExchangeReply::ItemMove { response, .. } => ExchangeReduction::Applied,
+            ExchangeReply::Step { detail, .. } => ExchangeReduction::Applied,
+        }
+    }
+    /// Move the reservation of a transferred attempt when a bound handoff replaces the mailbox.
+    fn carry_reservation(
+        &mut self,
+        _source: &mut Mailbox,
+        _destination: &mut Mailbox,
+        _id: ExchangeId,
+    ) {
+    }
     fn resolved(&mut self, mailbox: &mut Mailbox, id: ExchangeId, outcome: ExchangeOutcome);
 }
 
+#[derive(Clone, Debug)]
+#[allow(
+    dead_code,
+    reason = "typed transport constructors are used by the consumer lanes"
+)]
+pub(in crate::play) enum ExchangeCommand {
+    Feature(FeatureCommand),
+    AccountAchievements {
+        page: u32,
+        completion: Option<oteryn_session::account_achievements::AchievementCompletion>,
+    },
+    Step {
+        direction: oteryn_session::StepDirection,
+        not_before: Option<tokio::time::Instant>,
+    },
+    ItemMove(oteryn_session::item_movement::MoveRequest),
+}
+
+impl ExchangeCommand {
+    fn is_ready(&self) -> bool {
+        match self {
+            Self::Step {
+                not_before: Some(at),
+                ..
+            } => tokio::time::Instant::now() >= *at,
+            _ => true,
+        }
+    }
+}
+
+impl From<FeatureCommand> for ExchangeCommand {
+    fn from(command: FeatureCommand) -> Self {
+        Self::Feature(command)
+    }
+}
+
 #[derive(Debug)]
-pub(in crate::play) struct ExchangeRequest {
+pub(in crate::play) struct ExchangeRequest<C = FeatureCommand> {
     pub kind: ExchangeKind,
-    pub command: FeatureCommand,
+    pub command: C,
     pub stamp: Option<SubmissionStamp>,
     pub recovery: Option<FeatureCommand>,
     pub projection: Box<dyn ExchangeProjection>,
 }
 
-#[derive(Debug)]
-struct Exchange {
-    request: ExchangeRequest,
-    progress: ExchangeProgress,
-    held: Option<GatedCommandResult>,
+impl<C> ExchangeRequest<C> {
+    #[allow(dead_code, reason = "consumer lanes use typed request commands")]
+    pub(in crate::play) fn with_command<T>(self, command: T) -> ExchangeRequest<T> {
+        ExchangeRequest {
+            kind: self.kind,
+            command,
+            stamp: self.stamp,
+            recovery: self.recovery,
+            projection: self.projection,
+        }
+    }
+
+    fn into_registered(self) -> ExchangeRequest<ExchangeCommand>
+    where
+        C: Into<ExchangeCommand>,
+    {
+        ExchangeRequest {
+            kind: self.kind,
+            command: self.command.into(),
+            stamp: self.stamp,
+            recovery: self.recovery,
+            projection: self.projection,
+        }
+    }
 }
 
-pub(in crate::play) struct WireExchange {
+impl From<ExchangeRequest> for ExchangeRequest<ExchangeCommand> {
+    fn from(request: ExchangeRequest) -> Self {
+        request.into_registered()
+    }
+}
+
+#[derive(Debug)]
+struct Exchange {
+    request: ExchangeRequest<ExchangeCommand>,
+    progress: ExchangeProgress,
+    held: Option<ExchangeReply>,
+    continuations: Continuations,
+}
+
+pub(in crate::play) struct WireExchange<C = FeatureCommand> {
     pub id: ExchangeId,
-    pub command: FeatureCommand,
+    pub command: C,
     pub stamp: Option<SubmissionStamp>,
     pub progress: ExchangeProgress,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Continuations {
+    Any,
+    ReadOnly,
+    None,
+}
+
+impl Continuations {
+    fn allows(self, kind: ExchangeKind) -> bool {
+        matches!(
+            (self, kind),
+            (Self::Any | Self::ReadOnly, ExchangeKind::ReadContinuation)
+                | (
+                    Self::Any,
+                    ExchangeKind::ActionContinuation | ExchangeKind::Mutation
+                )
+        )
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -140,6 +336,8 @@ pub(super) struct ExchangeRegistry {
     serial: u64,
     destination: Option<[u8; 16]>,
     awaiting_presentation: bool,
+    handoff_committed: bool,
+    gift_registered: bool,
     terminal_end: bool,
     #[cfg(bevy_shell)]
     logout_generation: u64,
@@ -158,13 +356,19 @@ impl ExchangeRegistry {
         })
     }
 
-    fn queue(&mut self, id: ExchangeId, request: ExchangeRequest) {
+    fn queue(
+        &mut self,
+        id: ExchangeId,
+        request: ExchangeRequest<ExchangeCommand>,
+        continuations: Continuations,
+    ) {
         self.entries.insert(
             id,
             Exchange {
                 request,
                 progress: self.gate.new_exchange(),
                 held: None,
+                continuations,
             },
         );
         self.queue.push_back(id);
@@ -185,7 +389,7 @@ impl ExchangeRegistry {
                 return;
             }
             if commands.send(PlayCommand::Logout).is_err() {
-                Self::accepted(mailbox);
+                Self::accepted(mailbox, true);
                 return;
             }
             oteryn_client_ui::target_move::cancel(&mut mailbox.target_walk);
@@ -227,26 +431,62 @@ impl ExchangeRegistry {
         }
     }
 
-    fn apply(mailbox: &mut Mailbox, id: ExchangeId, mut entry: Exchange) {
+    fn apply(
+        mailbox: &mut Mailbox,
+        id: ExchangeId,
+        mut entry: Exchange,
+    ) -> Option<ExchangeReduction> {
         let current = entry.request.projection.current(mailbox, id);
         if !current && !entry.request.kind.durable() {
             Self::release(mailbox, id, entry, Release::Stale);
-            return;
+            return None;
         }
-        let Some(reply) = entry.held.take() else {
-            return;
+        let reply = entry.held.take()?;
+        let reduction = entry.request.projection.reduce(mailbox, reply, current);
+        let outcome = match &reduction {
+            ExchangeReduction::Terminal(disposition) => ExchangeOutcome::Terminal(*disposition),
+            ExchangeReduction::Applied
+            | ExchangeReduction::Continue(_)
+            | ExchangeReduction::ReadContinuations(_) => ExchangeOutcome::Applied,
         };
-        let outcome = entry
-            .request
-            .projection
-            .apply(mailbox, reply, current)
-            .map_or(ExchangeOutcome::Applied, ExchangeOutcome::Terminal);
         entry.request.projection.resolved(mailbox, id, outcome);
         if outcome == ExchangeOutcome::Terminal(TerminalDisposition::Ended) {
             mailbox.exchanges.gate.finish_logout_fence();
             #[cfg(bevy_shell)]
             mailbox.exchanges.training_logout_batch.clear();
             mailbox.exchanges.terminal_end = true;
+        }
+        current.then_some(reduction).filter(|reduction| {
+            matches!(
+                reduction,
+                ExchangeReduction::Continue(_) | ExchangeReduction::ReadContinuations(_)
+            )
+        })
+    }
+
+    fn reserve_children(
+        mailbox: &mut Mailbox,
+        reduction: ExchangeReduction,
+        continuations: Continuations,
+    ) -> Option<ExchangeId> {
+        if mailbox.exchanges.terminal_end {
+            return None;
+        }
+        match reduction {
+            ExchangeReduction::Continue(child) if continuations.allows(child.kind) => {
+                Self::register(mailbox, child, continuations, || true)
+            }
+            ExchangeReduction::ReadContinuations(children)
+                if continuations.allows(ExchangeKind::ReadContinuation) =>
+            {
+                for child in children {
+                    if child.kind == ExchangeKind::ReadContinuation {
+                        Self::register(mailbox, child, continuations, || true);
+                    }
+                }
+                None
+            }
+            _ => None,
         }
     }
 
@@ -269,7 +509,16 @@ impl ExchangeRegistry {
             ExchangeOutcome::Rearmed(new_id)
         };
         entry.request.projection.resolved(mailbox, id, outcome);
-        mailbox.exchanges.queue(new_id, entry.request);
+        let continuations = if transfer {
+            Continuations::None
+        } else if matches!(entry.continuations, Continuations::None) {
+            entry.continuations
+        } else {
+            Continuations::ReadOnly
+        };
+        mailbox
+            .exchanges
+            .queue(new_id, entry.request, continuations);
     }
 
     fn retire(mailbox: &mut Mailbox, transition: Retirement) {
@@ -282,11 +531,22 @@ impl ExchangeRegistry {
         if matches!(transition, Retirement::Handoff) {
             mailbox.exchanges.epoch = mailbox.exchanges.epoch.wrapping_add(1);
         }
+        let mut follow_ups = Vec::new();
         for (id, mut entry) in entries {
             let kind = entry.request.kind;
             if entry.held.is_some() && (kind.durable() || matches!(transition, Retirement::Refusal))
             {
-                Self::apply(mailbox, id, entry);
+                let continuations = match (transition, entry.continuations) {
+                    (Retirement::Refusal, Continuations::Any | Continuations::ReadOnly) => {
+                        Continuations::ReadOnly
+                    }
+                    _ => Continuations::None,
+                };
+                if let Some(reduction) = Self::apply(mailbox, id, entry)
+                    && continuations.allows(ExchangeKind::ReadContinuation)
+                {
+                    follow_ups.push(reduction);
+                }
                 continue;
             }
             let sent = entry.progress.command_id().is_some();
@@ -313,7 +573,7 @@ impl ExchangeRegistry {
                 && let Some(recovery) = entry.request.recovery.take()
             {
                 entry.request.kind = ExchangeKind::ReceiptLookup;
-                entry.request.command = recovery;
+                entry.request.command = recovery.into();
                 Self::rearm(
                     mailbox,
                     id,
@@ -331,16 +591,26 @@ impl ExchangeRegistry {
                 Self::release(mailbox, id, entry, reason);
             }
         }
+        for reduction in follow_ups {
+            Self::reserve_children(mailbox, reduction, Continuations::ReadOnly);
+        }
     }
 
     fn refused(mailbox: &mut Mailbox, result: Option<LogoutResult>) {
         // Hold the gate through the drain. Direct enqueues and deferred reads must
         // never become eligible for dispatch just because the server refused logout.
         crate::play::activity_scope::discard_commands(mailbox);
-        mailbox.cancel_queued_requests();
-        mailbox.cancel_world_gameplay_requests();
+        let owned = mailbox.exchanges.owned_slots();
+        mailbox.cancel_queued_requests(&owned);
+        // A registered item move can still settle a held receipt under the fence.
+        if !owned.contains(&ExchangeSlot::ItemMove) {
+            mailbox.cancel_world_gameplay_requests();
+        }
         mailbox.use_with_pending = false;
         Self::retire(mailbox, Retirement::Refusal);
+        if owned.contains(&ExchangeSlot::ItemMove) {
+            mailbox.cancel_world_gameplay_requests();
+        }
         if !mailbox.exchanges.terminal_end {
             mailbox.exchanges.gate.reopen_logout_fence();
         }
@@ -351,9 +621,52 @@ impl ExchangeRegistry {
         }
     }
 
-    fn accepted(mailbox: &mut Mailbox) {
+    fn owned_slots(&self) -> BTreeSet<ExchangeSlot> {
+        self.entries
+            .values()
+            .filter_map(|entry| entry.request.projection.slot())
+            .collect()
+    }
+
+    fn register(
+        mailbox: &mut Mailbox,
+        mut request: ExchangeRequest<ExchangeCommand>,
+        continuations: Continuations,
+        queue_open: impl FnOnce() -> bool,
+    ) -> Option<ExchangeId> {
+        let id = mailbox.exchanges.next_id()?;
+        if !request.projection.reserve(mailbox, id) {
+            return None;
+        }
+        if !queue_open() {
+            request.projection.resolved(
+                mailbox,
+                id,
+                ExchangeOutcome::Released(Release::QueueClosed),
+            );
+            return None;
+        }
+        mailbox.exchanges.gift_registered |= request.projection.slot() == Some(ExchangeSlot::Gift);
+        mailbox.exchanges.queue(id, request, continuations);
+        Some(id)
+    }
+
+    fn can_register(mailbox: &Mailbox, kind: ExchangeKind) -> bool {
+        !mailbox.exchanges.terminal_end
+            && mailbox.ended.is_none()
+            && (!(mailbox.logout_pending() || mailbox.scope_pending || mailbox.scope_initialize)
+                || matches!(kind, ExchangeKind::Support | ExchangeKind::AdmissionRead))
+    }
+
+    fn accepted(mailbox: &mut Mailbox, keep_training_batch: bool) {
         mailbox.exchanges.gate.finish_logout_fence();
         Self::retire(mailbox, Retirement::Acceptance);
+        #[cfg(bevy_shell)]
+        if !keep_training_batch {
+            mailbox.exchanges.training_logout_batch.clear();
+        }
+        #[cfg(not(bevy_shell))]
+        let _ = keep_training_batch;
     }
 }
 
@@ -374,10 +687,63 @@ impl Mailbox {
     }
 
     pub(in crate::play) fn present_exchange_destination(&mut self, session: Option<[u8; 16]>) {
-        if self.exchange_destination_waiting(session) {
-            self.exchanges.awaiting_presentation = false;
-            self.scope_initialize = true;
+        ExchangeRegistry::present_destination(self, session);
+    }
+
+    #[cfg(test)]
+    pub(super) fn owned_exchange_slots(&self) -> BTreeSet<ExchangeSlot> {
+        self.exchanges.owned_slots()
+    }
+
+    /// Store admission clears Gift. A destination keeps the registered receipt and lookup.
+    #[allow(
+        dead_code,
+        reason = "the Store Gift lane calls this from its initializer"
+    )]
+    pub(in crate::play) fn initialize_store_gift(&mut self) {
+        ExchangeRegistry::initialize_store_gift(self);
+    }
+
+    pub(super) fn carry_exchanges_to(&mut self, destination: &mut Self) {
+        ExchangeRegistry::carry(self, destination);
+    }
+
+    /// Register while the caller holds the mailbox lock.
+    #[allow(dead_code, reason = "locked consumer entry point")]
+    pub(in crate::play) fn register_exchange<C: Into<ExchangeCommand>>(
+        &mut self,
+        commands: &tokio::sync::mpsc::UnboundedSender<PlayCommand>,
+        request: ExchangeRequest<C>,
+    ) -> Option<ExchangeId> {
+        self.register_exchange_if(|| !commands.is_closed(), request)
+    }
+
+    #[allow(
+        dead_code,
+        reason = "consumer callers may already have checked their queue"
+    )]
+    pub(in crate::play) fn register_exchange_locked<C: Into<ExchangeCommand>>(
+        &mut self,
+        queue_open: bool,
+        request: ExchangeRequest<C>,
+    ) -> Option<ExchangeId> {
+        self.register_exchange_if(|| queue_open, request)
+    }
+
+    fn register_exchange_if<C: Into<ExchangeCommand>>(
+        &mut self,
+        queue_open: impl FnOnce() -> bool,
+        request: ExchangeRequest<C>,
+    ) -> Option<ExchangeId> {
+        if !ExchangeRegistry::can_register(self, request.kind) {
+            return None;
         }
+        ExchangeRegistry::register(
+            self,
+            request.into_registered(),
+            Continuations::Any,
+            queue_open,
+        )
     }
 
     pub(super) fn terminate_exchanges(&mut self) {
@@ -386,16 +752,56 @@ impl Mailbox {
 }
 
 impl ExchangeRegistry {
+    fn carry(source: &mut Mailbox, destination: &mut Mailbox) {
+        let mut entries = std::mem::take(&mut source.exchanges.entries);
+        for (&id, entry) in &mut entries {
+            entry
+                .request
+                .projection
+                .carry_reservation(source, destination, id);
+        }
+        if source.exchanges.gift_registered {
+            destination.store.gift = std::mem::take(&mut source.store.gift);
+        }
+        destination.exchanges = std::mem::take(&mut source.exchanges);
+        destination.exchanges.entries = entries;
+    }
+
+    fn begin_admission(mailbox: &mut Mailbox) {
+        mailbox.exchanges.handoff_committed = false;
+        mailbox.exchanges.gift_registered = false;
+    }
+
+    fn initialize_store_gift(mailbox: &mut Mailbox) {
+        mailbox.store.gift_open = false;
+        mailbox.store.gift_fields = Default::default();
+        mailbox.store.gift_reviewed = None;
+        if mailbox.exchanges.handoff_committed && mailbox.exchanges.gift_registered {
+            mailbox.store.gift.quote = None;
+        } else {
+            mailbox.store.gift = Default::default();
+        }
+    }
+
+    fn present_destination(mailbox: &mut Mailbox, session: Option<[u8; 16]>) {
+        if mailbox.exchange_destination_waiting(session) {
+            mailbox.exchanges.awaiting_presentation = false;
+            mailbox.scope_initialize = true;
+        }
+    }
+
     fn handoff(mailbox: &mut Mailbox, destination: Option<[u8; 16]>) -> bool {
         if destination.is_some() && mailbox.exchanges.destination == destination {
             return false;
         }
         mailbox.exchanges.destination = destination;
+        mailbox.exchanges.handoff_committed = true;
         crate::play::activity_scope::discard_scope_commands(mailbox);
+        let owned = mailbox.exchanges.owned_slots();
         Self::retire(mailbox, Retirement::Handoff);
         mailbox.exchanges.awaiting_presentation = !mailbox.exchanges.queue.is_empty();
         // Legacy cleanup still uses the pending projection to retire old window requests.
-        mailbox.cancel_activity_requests();
+        mailbox.cancel_activity_requests_with_owned(&owned);
         #[cfg(bevy_shell)]
         mailbox.exchanges.training_logout_batch.clear();
         if !mailbox.exchanges.terminal_end {
@@ -411,39 +817,19 @@ impl PlayLink {
         dead_code,
         reason = "panel adapters opt into registration in the consumer lanes"
     )]
-    pub(in crate::play) fn register_exchange(
+    pub(in crate::play) fn register_exchange<C: Into<ExchangeCommand>>(
         &self,
-        mut request: ExchangeRequest,
+        request: ExchangeRequest<C>,
     ) -> Option<ExchangeId> {
-        let mut mailbox = lock(&self.mailbox);
-        if (mailbox.logout_pending() || mailbox.scope_pending)
-            && !matches!(
-                request.kind,
-                ExchangeKind::Support | ExchangeKind::AdmissionRead
-            )
-        {
-            return None;
-        }
-        let id = mailbox.exchanges.next_id()?;
-        if !request.projection.reserve(&mut mailbox, id) {
-            return None;
-        }
-        if self.commands.is_closed() {
-            request.projection.resolved(
-                &mut mailbox,
-                id,
-                ExchangeOutcome::Released(Release::QueueClosed),
-            );
-            return None;
-        }
-        mailbox.exchanges.queue(id, request);
-        Some(id)
+        lock(&self.mailbox).register_exchange(&self.commands, request)
     }
 }
 
-impl Outbox {
-    pub(in crate::play) fn next_exchange(&self) -> Option<WireExchange> {
-        let mut mailbox = lock(&self.0);
+impl ExchangeRegistry {
+    fn next_wire(
+        mailbox: &mut Mailbox,
+        only: Option<ExchangeId>,
+    ) -> Option<WireExchange<ExchangeCommand>> {
         if mailbox.logout_pending()
             || mailbox.scope_pending
             || mailbox.scope_initialize
@@ -451,13 +837,22 @@ impl Outbox {
         {
             return None;
         }
-        while let Some(id) = mailbox.exchanges.queue.pop_front() {
+        loop {
+            let position = mailbox.exchanges.queue.iter().position(|id| {
+                only.is_none_or(|only| only == *id)
+                    && mailbox
+                        .exchanges
+                        .entries
+                        .get(id)
+                        .is_none_or(|entry| entry.request.command.is_ready())
+            })?;
+            let id = mailbox.exchanges.queue.remove(position)?;
             let Some(entry) = mailbox.exchanges.entries.get(&id) else {
                 continue;
             };
-            if !entry.request.projection.current(&mailbox, id) {
+            if !entry.request.projection.current(mailbox, id) {
                 if let Some(entry) = mailbox.exchanges.entries.remove(&id) {
-                    ExchangeRegistry::release(&mut mailbox, id, entry, Release::Stale);
+                    Self::release(mailbox, id, entry, Release::Stale);
                 }
                 continue;
             }
@@ -468,53 +863,166 @@ impl Outbox {
                 progress: entry.progress.clone(),
             });
         }
-        None
     }
 
-    pub(in crate::play) fn hold_exchange_reply(
-        &self,
+    fn hold(
+        mailbox: &mut Mailbox,
         id: ExchangeId,
-        result: Result<GatedCommandResult, SessionError>,
+        result: Result<ExchangeReply, SessionError>,
     ) -> Result<(), SessionError> {
-        let mut mailbox = lock(&self.0);
-        match result {
-            Ok(reply) if reply.command_id == 0 => {
+        let reply = match result {
+            Ok(ExchangeReply::Feature(reply)) if reply.command_id == 0 => {
                 if let Some(entry) = mailbox.exchanges.entries.remove(&id) {
-                    ExchangeRegistry::release(&mut mailbox, id, entry, Release::Revoked);
+                    Self::release(mailbox, id, entry, Release::Revoked);
                 }
-                Ok(())
+                return Ok(());
             }
-            Ok(reply) => {
-                if let Some(entry) = mailbox.exchanges.entries.get_mut(&id)
-                    && entry.progress.command_id() == Some(reply.command_id)
-                    && entry.held.is_none()
-                {
-                    entry.held = Some(reply);
-                }
-                Ok(())
+            Ok(reply) => reply,
+            Err(SessionError::CommandRefused { code }) => {
+                let Some(command_id) = mailbox
+                    .exchanges
+                    .entries
+                    .get(&id)
+                    .and_then(|entry| entry.progress.command_id())
+                else {
+                    return Ok(());
+                };
+                ExchangeReply::CommandRefused { command_id, code }
             }
-            Err(SessionError::LogoutInterrupted { sent: false }) => Ok(()),
+            Err(SessionError::LogoutInterrupted { sent: false }) => return Ok(()),
             Err(SessionError::CapabilityNotSelected { .. }) => {
                 if let Some(entry) = mailbox.exchanges.entries.remove(&id) {
-                    ExchangeRegistry::release(&mut mailbox, id, entry, Release::Unavailable);
+                    Self::release(mailbox, id, entry, Release::Unavailable);
                 }
-                Ok(())
+                return Ok(());
             }
-            Err(error) => Err(error),
+            Err(error) => return Err(error),
+        };
+        if let Some(entry) = mailbox.exchanges.entries.get_mut(&id)
+            && entry.progress.command_id() == Some(reply.command_id())
+            && entry.held.is_none()
+        {
+            entry.held = Some(reply);
         }
+        Ok(())
     }
 
-    /// Returns whether the terminal reducer committed the native end disposition.
-    pub(in crate::play) fn publish_exchange_reply(&self, id: ExchangeId) -> bool {
-        let mut mailbox = lock(&self.0);
+    fn publish(mailbox: &mut Mailbox, id: ExchangeId) -> Option<ExchangeId> {
         let closed = mailbox.logout_pending();
         if mailbox.exchanges.entries.get(&id).is_some_and(|entry| {
             entry.held.is_some() && (!closed || entry.request.kind == ExchangeKind::Terminal)
         }) && let Some(entry) = mailbox.exchanges.entries.remove(&id)
         {
-            ExchangeRegistry::apply(&mut mailbox, id, entry);
+            let continuations = if closed || mailbox.scope_pending || mailbox.scope_initialize {
+                Continuations::None
+            } else {
+                entry.continuations
+            };
+            let reduction = Self::apply(mailbox, id, entry)?;
+            return Self::reserve_children(mailbox, reduction, continuations);
         }
+        None
+    }
+
+    #[cfg(bevy_shell)]
+    fn take_training_logout_batch(
+        mailbox: &mut Mailbox,
+    ) -> Vec<crate::character_selection::TrainingSelection> {
+        std::mem::take(&mut mailbox.exchanges.training_logout_batch)
+    }
+}
+
+impl Outbox {
+    pub(in crate::play) fn begin_exchange_admission(&self) {
+        ExchangeRegistry::begin_admission(&mut lock(&self.0));
+    }
+
+    /// Worker-owned registration for admission reads and receipt recovery.
+    #[allow(
+        dead_code,
+        reason = "worker registration is used by the consumer lanes"
+    )]
+    pub(in crate::play) fn register_worker_exchange<C: Into<ExchangeCommand>>(
+        &self,
+        request: ExchangeRequest<C>,
+    ) -> Option<ExchangeId> {
+        let mut mailbox = lock(&self.0);
+        let receiver = mailbox.command_receiver.upgrade();
+        mailbox.register_exchange_if(
+            || {
+                receiver.is_none_or(|receiver| {
+                    !receiver
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .is_closed()
+                })
+            },
+            request,
+        )
+    }
+
+    pub(in crate::play) fn owns_exchange_slot(&self, slot: ExchangeSlot) -> bool {
+        lock(&self.0)
+            .exchanges
+            .entries
+            .values()
+            .any(|entry| entry.request.projection.slot() == Some(slot))
+    }
+
+    pub(in crate::play) fn next_registered_exchange(
+        &self,
+    ) -> Option<WireExchange<ExchangeCommand>> {
+        ExchangeRegistry::next_wire(&mut lock(&self.0), None)
+    }
+
+    #[cfg(test)]
+    pub(in crate::play) fn next_exchange(&self) -> Option<WireExchange> {
+        let wire = self.next_registered_exchange()?;
+        let ExchangeCommand::Feature(command) = wire.command else {
+            return None;
+        };
+        Some(WireExchange {
+            id: wire.id,
+            command,
+            stamp: wire.stamp,
+            progress: wire.progress,
+        })
+    }
+
+    #[cfg(test)]
+    pub(in crate::play) fn hold_exchange_reply(
+        &self,
+        id: ExchangeId,
+        result: Result<GatedCommandResult, SessionError>,
+    ) -> Result<(), SessionError> {
+        self.hold_registered_reply(id, result.map(ExchangeReply::Feature))
+    }
+
+    pub(in crate::play) fn hold_registered_reply(
+        &self,
+        id: ExchangeId,
+        result: Result<ExchangeReply, SessionError>,
+    ) -> Result<(), SessionError> {
+        ExchangeRegistry::hold(&mut lock(&self.0), id, result)
+    }
+
+    #[cfg(test)]
+    pub(in crate::play) fn publish_exchange_reply(&self, id: ExchangeId) -> bool {
+        let mut mailbox = lock(&self.0);
+        ExchangeRegistry::publish(&mut mailbox, id);
         mailbox.exchanges.terminal_end
+    }
+
+    /// Reduce, reserve and take an eligible child in one transaction. The caller then
+    /// dispatches the returned attempt before issuing any other session command.
+    pub(in crate::play) fn publish_exchange_reply_and_next(
+        &self,
+        id: ExchangeId,
+    ) -> (bool, Option<WireExchange<ExchangeCommand>>) {
+        let mut mailbox = lock(&self.0);
+        let child = ExchangeRegistry::publish(&mut mailbox, id)
+            .and_then(|id| ExchangeRegistry::next_wire(&mut mailbox, Some(id)));
+        (mailbox.exchanges.terminal_end, child)
     }
 }
 
@@ -553,18 +1061,14 @@ impl Outbox {
         self.finish_logout(true);
     }
 
-    fn finish_logout(&self, _requested: bool) {
+    fn finish_logout(&self, requested: bool) {
         self.market_details_end();
         self.performance_reset();
         self.inventory_end();
         self.container_end();
         let mut mailbox = lock(&self.0);
-        ExchangeRegistry::accepted(&mut mailbox);
+        ExchangeRegistry::accepted(&mut mailbox, requested);
         crate::play::activity_scope::discard_commands(&mut mailbox);
-        #[cfg(bevy_shell)]
-        if !_requested {
-            mailbox.exchanges.training_logout_batch.clear();
-        }
         mailbox.end_custom_hotkeys();
         if let Some(launcher) = &mailbox.connection.coin_shop {
             launcher.end();
@@ -668,7 +1172,7 @@ impl PlayLink {
     pub(crate) fn take_training_logout_batch(
         &self,
     ) -> Vec<crate::character_selection::TrainingSelection> {
-        std::mem::take(&mut lock(&self.mailbox).exchanges.training_logout_batch)
+        ExchangeRegistry::take_training_logout_batch(&mut lock(&self.mailbox))
     }
 
     #[cfg(any(bevy_shell, test))]

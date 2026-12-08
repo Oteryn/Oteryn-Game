@@ -273,13 +273,47 @@ impl<S: SessionStream> Session<S> {
         outcome
     }
 
+    /// One typed movement attempt. A paced retry has its own registered first-write permit.
+    pub async fn step_exchange(
+        &mut self,
+        direction: StepDirection,
+        progress: &ExchangeProgress,
+    ) -> Result<StepOutcome, SessionError> {
+        self.ensure_usable()?;
+        if direction.is_diagonal()
+            && !self.is_selected(world_spatial::CAPABILITY_DIAGONAL_MOVEMENT_V1)
+        {
+            return Err(SessionError::CapabilityNotSelected {
+                capability: world_spatial::CAPABILITY_DIAGONAL_MOVEMENT_V1,
+            });
+        }
+        let payload = world_spatial::encode_step_intent(direction);
+        let result = self
+            .exchange_step_with_progress(&payload, Some(progress))
+            .await;
+        self.poison_on_error(result)
+    }
+
     pub(super) async fn exchange_step(
         &mut self,
         payload: &[u8],
     ) -> Result<StepOutcome, SessionError> {
-        let result = self
-            .send_and_read_result(world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, payload)
-            .await?;
+        self.exchange_step_with_progress(payload, None).await
+    }
+
+    async fn exchange_step_with_progress(
+        &mut self,
+        payload: &[u8],
+        progress: Option<&ExchangeProgress>,
+    ) -> Result<StepOutcome, SessionError> {
+        let command = world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT;
+        let result = match progress {
+            Some(progress) => {
+                self.send_registered_result(command, payload, progress)
+                    .await?
+            }
+            None => self.send_and_read_result(command, payload).await?,
+        };
         let (payload, detail) = self.item_result_payload(&result.payload)?;
         let step_result = world_spatial::decode_step_result_profile(
             payload,
@@ -301,10 +335,13 @@ impl<S: SessionStream> Session<S> {
         self.last_refusal_detail = detail;
         let world_spatial_delta =
             if result.status == CommandStatus::Accepted && disposition == StepDisposition::Moved {
-                match self
-                    .claim_for_adapter(world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY)
-                    .await?
-                {
+                let domain = world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY;
+                let event = if progress.is_some() {
+                    self.read_claimed_delta(domain).await?.0
+                } else {
+                    self.claim_for_adapter(domain).await?
+                };
+                match event {
                     SessionEvent::WorldSpatial(delta) => Some(delta),
                     SessionEvent::WorldSpatialEntities(delta) => {
                         // The outcome carries only the observation; the entity enter/update/leave
@@ -428,6 +465,141 @@ impl<S: SessionStream> Session<S> {
             result_server_sequence: result.server_sequence,
             actor_vitals_delta,
         })
+    }
+
+    /// One counted or full-stack move. The attempt returns its typed result and command ID.
+    pub async fn move_item_exchange(
+        &mut self,
+        request: item_movement::MoveRequest,
+        progress: &ExchangeProgress,
+    ) -> Result<(u64, item_movement::MoveResponse), SessionError> {
+        self.ensure_usable()?;
+        self.ensure_item_view()?;
+        let selected = self.selected_capabilities();
+        let destination = match request.destination {
+            ItemMoveDestination::Container(handle, Some(_)) if !selected.contains(&510) => {
+                ItemMoveDestination::Container(handle, None)
+            }
+            destination => destination,
+        };
+        let mut payload = item_view::encode_item_move_intent_for(
+            &ItemMoveIntent {
+                source: request.source,
+                destination,
+            },
+            item_movement::selection(selected),
+        )
+        .map_err(SessionError::ItemView)?;
+        if let Some(count) = request.count {
+            if !selected.contains(&61) {
+                return Err(SessionError::CapabilityNotSelected { capability: 61 });
+            }
+            if !(1..=100).contains(&count) {
+                return Err(SessionError::ItemView(
+                    item_view::ItemViewWireError::Malformed,
+                ));
+            }
+            // Command 9 uses field 6 for the negotiated stack count.
+            payload.extend([0x30, count as u8]);
+        }
+        let result = self
+            .send_registered_result(COMMAND_TYPE_ITEM_MOVE_INTENT, &payload, progress)
+            .await;
+        let result = self.poison_on_error(result)?;
+        let reply = (|| {
+            let (payload, detail) = if self
+                .is_selected(refusal_detail::CAPABILITY_REFUSAL_DETAIL_V1)
+                && self.is_selected(refusal_detail::CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1)
+            {
+                refusal_detail::split_item_move_refusal_detail(&result.payload)
+                    .map_err(SessionError::ItemView)?
+            } else {
+                self.item_result_payload(&result.payload)?
+            };
+            let outcome = item_view::decode_item_move_result_for(
+                payload,
+                item_movement::selection(self.selected_capabilities()),
+            )
+            .map_err(SessionError::ItemView)?;
+            item_movement::check_move_status(result.command_id, result.status, outcome)?;
+            if outcome == ItemMoveOutcome::Moved && detail.is_some() {
+                return Err(SessionError::ItemView(
+                    item_view::ItemViewWireError::Malformed,
+                ));
+            }
+            Ok((
+                result.command_id,
+                item_movement::MoveResponse { outcome, detail },
+            ))
+        })();
+        self.poison_on_error(reply)
+    }
+
+    /// Account achievement pages use foundation sequencing even without capability 612.
+    pub async fn account_achievements_exchange(
+        &mut self,
+        page: u32,
+        completion: Option<account_achievements::AchievementCompletion>,
+        progress: &ExchangeProgress,
+    ) -> Result<(u64, account_achievements::Response), SessionError> {
+        use account_achievements::Response;
+        use oteryn_protocol_oteryn::account_achievements as wire;
+
+        self.ensure_usable()?;
+        let (command, payload) = match completion {
+            Some(completion) => {
+                let capability = wire::CAPABILITY_ACHIEVEMENT_COMPLETION_FILTER_V1;
+                if !self.is_selected(capability) {
+                    return Err(SessionError::CapabilityNotSelected { capability });
+                }
+                (
+                    wire::COMMAND_TYPE_ACCOUNT_ACHIEVEMENTS_FILTER,
+                    wire::encode_account_achievements_filter(page, completion),
+                )
+            }
+            None => (
+                wire::COMMAND_TYPE_ACCOUNT_ACHIEVEMENTS_QUERY,
+                wire::encode_account_achievements_query(wire::AccountAchievementsQuery { page }),
+            ),
+        };
+        let result = self
+            .send_registered_result(command, &payload, progress)
+            .await;
+        let result = self.poison_on_error(result)?;
+        let decoded = if matches!(
+            result.status,
+            CommandStatus::Accepted | CommandStatus::DuplicateReplay
+        ) {
+            wire::decode_account_achievements_result(&result.payload)
+                .ok()
+                .filter(|reply| reply.page == page)
+                .map(Response::Page)
+                .ok_or(SessionError::Protocol(
+                    FoundationProtocolError::MalformedFrame,
+                ))
+        } else {
+            Ok(match result.error_code {
+                code if code == FoundationProtocolError::PayloadLimitExceeded.code() => {
+                    Response::PayloadLimitExceeded
+                }
+                code if code == FoundationProtocolError::AccountDataIntegrity.code() => {
+                    Response::AccountDataIntegrity
+                }
+                _ => Response::Refused,
+            })
+        };
+        Ok((result.command_id, self.poison_on_error(decoded)?))
+    }
+
+    async fn send_registered_result(
+        &mut self,
+        command: u32,
+        payload: &[u8],
+        progress: &ExchangeProgress,
+    ) -> Result<ReceivedResult, SessionError> {
+        self.send_and_read_result_if(command, payload, None::<fn() -> Option<()>>, Some(progress))
+            .await?
+            .ok_or(SessionError::SessionUnusable)
     }
 
     /// Sends one command under the next `CommandId` and reads its correlated `CommandResult`.

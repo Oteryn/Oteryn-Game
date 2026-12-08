@@ -171,13 +171,6 @@ fn reset_scope<T: Stepper>(
     let traffic = mailbox.traffic.take();
     let character = std::mem::take(&mut mailbox.party.own_character_name);
     let mut world_field = std::mem::take(&mut mailbox.properties.house.fields[0]);
-    let house_transfer = scope.is_none().then(|| {
-        (
-            std::mem::take(&mut mailbox.properties.house_transfer.summary),
-            std::mem::take(&mut mailbox.properties.house_transfer.feedback),
-            std::mem::take(&mut mailbox.properties.house_transfer.fields[0]),
-        )
-    });
     if let Some(scope) = &scope {
         let world = match scope.scope {
             ActivityScope::Channel { world, channel } => {
@@ -206,6 +199,14 @@ fn reset_scope<T: Stepper>(
     let hud_resource = mailbox.hud_resource.for_destination();
     let own_vocation_id = mailbox.cyclopedia_character.own_vocation_id;
     retire_source_requests(mailbox, binding);
+    // The registered terminal reducer runs during retirement and can settle the receipt here.
+    let house_transfer = scope.is_none().then(|| {
+        (
+            std::mem::take(&mut mailbox.properties.house_transfer.summary),
+            std::mem::take(&mut mailbox.properties.house_transfer.feedback),
+            std::mem::take(&mut mailbox.properties.house_transfer.fields[0]),
+        )
+    });
     let own_statistics = mailbox.cyclopedia_character.own_statistics;
     mailbox.reset_scope_state();
     mailbox.hud_resource = hud_resource;

@@ -376,6 +376,28 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
     ) -> Result<oteryn_session::GatedCommandResult, SessionError> {
         oteryn_client_runtime::raw_feature::send(self, command).await
     }
+    async fn step_exchange(
+        &mut self,
+        direction: oteryn_session::StepDirection,
+        progress: &oteryn_session::ExchangeProgress,
+    ) -> Result<oteryn_session::StepOutcome, SessionError> {
+        Session::step_exchange(self, direction, progress).await
+    }
+    async fn move_item_exchange(
+        &mut self,
+        request: oteryn_session::item_movement::MoveRequest,
+        progress: &oteryn_session::ExchangeProgress,
+    ) -> Result<(u64, oteryn_session::item_movement::MoveResponse), SessionError> {
+        Session::move_item_exchange(self, request, progress).await
+    }
+    async fn account_achievements_exchange(
+        &mut self,
+        page: u32,
+        completion: Option<oteryn_session::account_achievements::AchievementCompletion>,
+        progress: &oteryn_session::ExchangeProgress,
+    ) -> Result<(u64, oteryn_session::account_achievements::Response), SessionError> {
+        Session::account_achievements_exchange(self, page, completion, progress).await
+    }
     async fn feature_exchange(
         &mut self,
         command: &oteryn_client_runtime::raw_feature::FeatureCommand,

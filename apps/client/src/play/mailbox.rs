@@ -319,7 +319,6 @@ impl Mailbox {
         self.server_modal.clear();
         let mut destination = Self {
             connection: std::mem::take(&mut self.connection),
-            exchanges: std::mem::take(&mut self.exchanges),
             player_typing_shutdown: self.player_typing_shutdown,
             deferred_support: std::mem::take(&mut self.deferred_support),
             server_modal: std::mem::take(&mut self.server_modal),
@@ -343,6 +342,7 @@ impl Mailbox {
         destination.properties.appearance.open = self.properties.appearance.open;
         destination.discovery.inspection.catalogue_open = self.discovery.inspection.catalogue_open;
         destination.market.open = self.market.open;
+        self.carry_exchanges_to(&mut destination);
         *self = destination;
         #[cfg(bevy_shell)]
         self.bind_analyser_dismissals();

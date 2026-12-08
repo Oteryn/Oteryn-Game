@@ -746,3 +746,6 @@ fn claimed_delta_survives_activation_after_the_correlated_result() -> Result<(),
         Ok(())
     })
 }
+
+#[path = "consumer_api.rs"]
+mod consumer_api;

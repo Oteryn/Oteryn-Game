@@ -93,6 +93,11 @@ async fn wire_admission(
                 .then(|| wire::item_view::encode_character_inventory(&Default::default()))
                 .transpose()
                 .map_err(SessionError::ItemView)?;
+            let container_views = caps
+                .contains(&14)
+                .then(|| wire::container_tree::encode_container_views(&Default::default()))
+                .transpose()
+                .map_err(|error| format!("{error:?}"))?;
             let map = caps
                 .contains(&18)
                 .then(|| {
@@ -133,6 +138,14 @@ async fn wire_admission(
                     revision: 1,
                     snapshot_type: 1,
                     payload: inventory,
+                });
+            }
+            if let Some(views) = &container_views {
+                domains.push(DomainSnapshot {
+                    domain_id: 14,
+                    revision: 1,
+                    snapshot_type: wire::container_tree::SNAPSHOT_TYPE_CONTAINER_VIEWS_V1,
+                    payload: views,
                 });
             }
             if let Some(map) = &map {

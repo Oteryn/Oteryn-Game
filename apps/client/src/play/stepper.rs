@@ -279,6 +279,28 @@ super::feature_0014_container_tree::protocol::session_trait! {
     {
         async { Err(SessionError::CapabilityNotSelected { capability: 0 }) }
     }
+    fn step_exchange(
+        &mut self,
+        _direction: oteryn_session::StepDirection,
+        _progress: &oteryn_session::ExchangeProgress,
+    ) -> impl Future<Output = Result<oteryn_session::StepOutcome, SessionError>> + Send {
+        async { Err(SessionError::SessionUnusable) }
+    }
+    fn move_item_exchange(
+        &mut self,
+        _request: oteryn_session::item_movement::MoveRequest,
+        _progress: &oteryn_session::ExchangeProgress,
+    ) -> impl Future<Output = Result<(u64, oteryn_session::item_movement::MoveResponse), SessionError>> + Send {
+        async { Err(SessionError::SessionUnusable) }
+    }
+    fn account_achievements_exchange(
+        &mut self,
+        _page: u32,
+        _completion: Option<oteryn_session::account_achievements::AchievementCompletion>,
+        _progress: &oteryn_session::ExchangeProgress,
+    ) -> impl Future<Output = Result<(u64, oteryn_session::account_achievements::Response), SessionError>> + Send {
+        async { Err(SessionError::SessionUnusable) }
+    }
     fn feature_exchange(
         &mut self,
         _command: &oteryn_client_runtime::raw_feature::FeatureCommand,

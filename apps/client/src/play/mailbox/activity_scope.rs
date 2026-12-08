@@ -1,10 +1,17 @@
 //! Invalidate source actions before presenting a committed activity destination.
 #[cfg(test)]
 use super::lock;
-use super::{Mailbox, Pushed, SessionEvent};
+use super::{Mailbox, Pushed, SessionEvent, logout::ExchangeSlot};
+use std::collections::BTreeSet;
 
 impl Mailbox {
+    #[cfg(test)]
     pub(in crate::play) fn cancel_activity_requests(&mut self) {
+        let owned = self.owned_exchange_slots();
+        self.cancel_activity_requests_with_owned(&owned);
+    }
+
+    pub(super) fn cancel_activity_requests_with_owned(&mut self, owned: &BTreeSet<ExchangeSlot>) {
         self.retire_death_scope();
         if let Some(cancel) = self.channel_probe_cancel.take() {
             cancel.cancel();
@@ -19,7 +26,7 @@ impl Mailbox {
         }
         self.reset_wire_frame();
         self.chat.scope = self.chat.scope.wrapping_add(1);
-        self.cancel_queued_requests();
+        self.cancel_queued_requests(owned);
     }
 
     fn discard_cyclopedia_requests(&mut self) {
@@ -29,7 +36,7 @@ impl Mailbox {
     }
 
     // Release controls for discarded commands without inventing success or retrying a mutation.
-    pub(super) fn cancel_queued_requests(&mut self) {
+    pub(super) fn cancel_queued_requests(&mut self, owned: &BTreeSet<ExchangeSlot>) {
         let logout = self.logout_pending();
         self.bar_actions.item_cooldown_read = None;
         self.bar_actions.deferred_item_read = None;
@@ -40,7 +47,9 @@ impl Mailbox {
         self.battle.pending = false;
         self.battle.pending_command = None;
         self.reset_live_status();
-        self.spellbook_details.pending = None;
+        if !owned.contains(&ExchangeSlot::Spellbook) {
+            self.spellbook_details.pending = None;
+        }
         self.server_info.pending.clear();
         self.quest_info_revision = None;
         self.quest.titles.clear();
@@ -87,8 +96,10 @@ impl Mailbox {
         self.cyclopedia_character.gallery.cancel_request();
         self.cyclopedia_character.protection.awaiting = false;
         self.cyclopedia_character.profile_pending = false;
-        self.cyclopedia_character.achievement_pending = false;
-        self.cyclopedia_character.achievements.pending = None;
+        if !owned.contains(&ExchangeSlot::CharacterAchievements) {
+            self.cyclopedia_character.achievement_pending = false;
+            self.cyclopedia_character.achievements.pending = None;
+        }
         self.cyclopedia_character.requested_tab = None;
         self.cyclopedia_character.auxiliary_pending = false;
         self.cyclopedia_character.misc_resources_due = false;
@@ -111,7 +122,9 @@ impl Mailbox {
         self.cyclopedia_tracker.queued = Default::default();
         self.world_event.pending = Default::default();
         self.daily_boost.pending = Default::default();
-        self.highscores.pending = Default::default();
+        if !owned.contains(&ExchangeSlot::Highscores) {
+            self.highscores.pending = Default::default();
+        }
         self.depot_search.pending = Default::default();
         self.hotkey_equip.pending = Default::default();
         self.bar_actions.equip_pending = false;
@@ -129,13 +142,17 @@ impl Mailbox {
             selected: self.tutorial_vocation.selected,
             ..Default::default()
         };
-        if logout {
-            self.weapon_proficiency.pending = false;
-            self.weapon_proficiency.clear_confirmation = None;
-        } else {
-            self.weapon_proficiency.invalidate_observation();
+        if !owned.contains(&ExchangeSlot::Proficiency) {
+            if logout {
+                self.weapon_proficiency.pending = false;
+                self.weapon_proficiency.clear_confirmation = None;
+            } else {
+                self.weapon_proficiency.invalidate_observation();
+            }
         }
-        self.achievements.pending = Default::default();
+        if !owned.contains(&ExchangeSlot::AccountAchievements) {
+            self.achievements.pending = Default::default();
+        }
         self.wheel.pending = Default::default();
         self.wheel.gems.invalidate();
         self.wheel.diagram.invalidate();
@@ -148,27 +165,31 @@ impl Mailbox {
         self.skill_progress.pending = Default::default();
         self.party_effects.pending = Default::default();
         self.loyalty_skills.pending = Default::default();
-        if let Some((reverse, last_page)) = self.stash_previous_order.take()
-            && logout
-        {
-            self.stash.reverse = reverse;
-            self.stash.last_server_page = last_page;
-            self.stash.preferences_edit = crate::play::feature_0017_attack::view::next_edit();
-        }
-        self.stash.pending = false;
-        self.stash.container_stow = Default::default();
-        self.stash_stow_source = None;
-        #[cfg(any(test, bevy_shell))]
-        if self
-            .stash_price
-            .as_ref()
-            .is_some_and(|(_, price)| price.is_none())
-        {
-            self.stash_price = None;
+        if !owned.contains(&ExchangeSlot::Stash) {
+            if let Some((reverse, last_page)) = self.stash_previous_order.take()
+                && logout
+            {
+                self.stash.reverse = reverse;
+                self.stash.last_server_page = last_page;
+                self.stash.preferences_edit = crate::play::feature_0017_attack::view::next_edit();
+            }
+            self.stash.pending = false;
+            self.stash.container_stow = Default::default();
+            self.stash_stow_source = None;
+            #[cfg(any(test, bevy_shell))]
+            if self
+                .stash_price
+                .as_ref()
+                .is_some_and(|(_, price)| price.is_none())
+            {
+                self.stash_price = None;
+            }
         }
         self.mount_pending = None;
-        self.channel_switch.pending = false;
-        self.channel_switch.switching = None;
+        if !owned.contains(&ExchangeSlot::ChannelSwitch) {
+            self.channel_switch.pending = false;
+            self.channel_switch.switching = None;
+        }
         self.target_walk.pending = false;
         self.target_walk.response = None;
         self.guild.pending = Default::default();
@@ -185,8 +206,10 @@ impl Mailbox {
         self.player_trade.pending = Default::default();
         self.player_trade.items.pending = false;
         self.vip.pending = Default::default();
-        self.party.pending = Default::default();
-        self.party_notice_refresh.cancel_query();
+        if !owned.contains(&ExchangeSlot::Party) {
+            self.party.pending = Default::default();
+            self.party_notice_refresh.cancel_query();
+        }
         self.hireling.pending = Default::default();
         self.hireling_management.pending = Default::default();
         self.hireling_management_refresh_queued = false;
@@ -230,9 +253,13 @@ impl Mailbox {
             *reports = Default::default();
         }
         self.properties.guildhall.pending = Default::default();
-        self.properties.house.invalidate();
+        if !owned.contains(&ExchangeSlot::House) {
+            self.properties.house.invalidate();
+        }
         self.properties.house_move_out.pending = Default::default();
-        self.properties.house_transfer.pending = Default::default();
+        if !owned.contains(&ExchangeSlot::HouseTransfer) {
+            self.properties.house_transfer.pending = Default::default();
+        }
         self.properties.staff.pending = Default::default();
         self.properties.player_report.pending = Default::default();
         self.properties.pvp_expert.pending = Default::default();
@@ -245,7 +272,9 @@ impl Mailbox {
             self.properties.expiry_reply = None;
         }
         self.properties.timed_item.pending = Default::default();
-        self.properties.training.pending = Default::default();
+        if !owned.contains(&ExchangeSlot::Training) {
+            self.properties.training.pending = Default::default();
+        }
         self.properties.guild_bank.pending = Default::default();
     }
 }
