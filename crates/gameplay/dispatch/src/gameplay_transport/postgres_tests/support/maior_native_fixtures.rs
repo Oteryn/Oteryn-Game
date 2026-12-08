@@ -359,6 +359,7 @@ pub(super) async fn exercise(
     tick(owner, 1).await?;
     shielded(owner, leader, boss, 90_053).await;
     for (i, pad) in PAD.iter().enumerate() {
+        let command = 90_060 + 3 * u64::try_from(i)?;
         travel(owner, leader, pad[0]).await?;
         travel(owner, &peer, pad[1]).await?;
         tick(owner, 1).await?;
@@ -367,7 +368,7 @@ pub(super) async fn exercise(
             boss,
             leader,
             owner.owner_now().get() / 1_000,
-            90_060 + u64::try_from(i)?,
+            command,
             1,
         )
         .map_err(|error| format!("Maior must be vulnerable on energy floor {i}: {error:?}"))?;
@@ -377,12 +378,12 @@ pub(super) async fn exercise(
             boss,
             leader,
             owner.owner_now().get() / 1_000,
-            90_064 + u64::try_from(i)?,
+            command + 1,
             1,
         )
         .map_err(|error| format!("Maior energy floor {i} must still be active: {error:?}"))?;
         tick(owner, 1).await?;
-        shielded(owner, leader, boss, 90_070 + u64::try_from(i)?).await;
+        shielded(owner, leader, boss, command + 2).await;
     }
     travel(owner, leader, PAD[0][0]).await?;
     travel(owner, &peer, PAD[0][1]).await?;

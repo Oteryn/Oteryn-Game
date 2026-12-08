@@ -341,7 +341,9 @@ pub(super) async fn exercise(
             .checked_sub(std::time::Duration::from_secs(12))
             .ok_or("miner wave clock")?;
         owner.drain_quest_encounter_deadlines().await;
-        loot_crystal(owner, admitted, h, occurrence).await?;
+        loot_crystal(owner, admitted, h, occurrence)
+            .await
+            .map_err(|error| format!("Moonsilver Crystal {}: {error}", occurrence + 1))?;
     }
     travel(owner, admitted, UPPER_NORTH).await?;
     {
@@ -353,9 +355,14 @@ pub(super) async fn exercise(
     let now = owner.owner_now().get() / 1_000;
     protected(&mut *owner.runtime.lock().await, 95_001, now)?;
     fill_cannon(owner, admitted, RIGHT_CANNON, at(33877, 32689, -15)).await?;
-    let unspent: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_instances WHERE definition_production_key=$1 AND lifecycle=1")
-        .bind(CRYSTAL).fetch_one(&h.pool).await?;
-    assert_eq!(unspent, 0);
+    let (mined, unspent): (i64, i64) = sqlx::query_as(
+        "SELECT count(*), count(*) FILTER (WHERE lifecycle=1)
+           FROM game_item_instances WHERE definition_production_key=$1",
+    )
+    .bind(CRYSTAL)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!((mined, unspent), (20, 0));
     lethal_creature(owner, admitted, boss, 95_002, MIMAR).await?;
     let finished: i64 =
         sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE track_key=$1")

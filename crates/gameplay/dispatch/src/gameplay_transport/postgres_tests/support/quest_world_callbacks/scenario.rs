@@ -2091,7 +2091,8 @@ fn scenario_case(
             _ if magnolia || full_shards => Some(550),
             _ if phosphorus_field => Some(1_000),
             _ if light || phosphorus_fight => Some(300),
-            _ if within_timira || name == super::super::shards_research_fixtures::NAME => Some(250),
+            _ if within_timira || coastal_timira
+                || name == super::super::shards_research_fixtures::NAME => Some(250),
             _ if mimar => Some(350),
             // The starter staff still has to land a real hit through the mine leader's
             // physical resistance, defence and armor, independent of the content digest's rolls.

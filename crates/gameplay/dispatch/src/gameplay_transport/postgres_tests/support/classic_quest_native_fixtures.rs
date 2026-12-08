@@ -54,6 +54,10 @@ const VAMPIRE_GATE: Position = p(33190, 31684, 14);
 const SKJAAR: Position = p(32450, 32039, 8);
 const NOBLE_ARMOR_GATE: Position = p(32448, 32042, 8);
 const NOBLE_ARMOR_CRYPT: Position = p(32450, 32044, 8);
+const PANPIPE_ENTRANCE: Position = p(32649, 32093, 7);
+const PANPIPE_KEY: Position = p(32652, 32107, 7);
+const PANPIPE_LOCK: Position = p(32643, 32128, 8);
+const PANPIPE_CHEST: Position = p(32644, 32131, 8);
 const WATERFALL_UPPER_POOL: Position = p(32968, 32626, 5);
 const ORC_FORTRESS_GATE: Position = p(32981, 31760, 9);
 
@@ -66,6 +70,7 @@ fn start(route: &str) -> TestResult<Position> {
         "medusa-shield-journey" => p(32988, 32405, 12),
         "noble-armor-journey" => p(32449, 32039, 8),
         "orc-fortress-journey" => p(32981, 31761, 9),
+        "panpipe-journey" => p(PANPIPE_ENTRANCE.x, PANPIPE_ENTRANCE.y - 1, 7),
         "vampire-shield-journey" => p(33115, 31674, 13),
         "waterfall-pool" => WATERFALL_UPPER_POOL,
         "portals" => p(32670, 31653, 10),
@@ -222,6 +227,14 @@ pub(super) fn world(
         ],
         "noble-armor-journey" => &[(SKJAAR.x, SKJAAR.y)],
         "orc-fortress-journey" => &[(ORC_FORTRESS_GATE.x, ORC_FORTRESS_GATE.y)],
+        "panpipe-journey" => &[
+            (PANPIPE_ENTRANCE.x, PANPIPE_ENTRANCE.y),
+            (PANPIPE_KEY.x, PANPIPE_KEY.y),
+            (32644, 32121),
+            (32616, 32095),
+            (32624, 32112),
+            (PANPIPE_CHEST.x, PANPIPE_CHEST.y),
+        ],
         "vampire-shield-journey" => &[(33114, 31674), (VAMPIRE_GATE.x, VAMPIRE_GATE.y)],
         "waterfall-pool" => &[(WATERFALL_UPPER_POOL.x, WATERFALL_UPPER_POOL.y)],
         _ => &[],
@@ -822,6 +835,7 @@ pub(super) async fn exercise(
         "medusa-shield-journey" => medusa_shield(owner, admitted, h).await?,
         "noble-armor-journey" => noble_armor(owner, admitted, h).await?,
         "orc-fortress-journey" => orc_fortress(owner, admitted, h).await?,
+        "panpipe-journey" => panpipe(owner, admitted, h).await?,
         "vampire-shield-journey" => vampire_shield(owner, admitted, h).await?,
         "waterfall-pool" => waterfall_pool(owner, admitted, h).await?,
         "portals" => {
@@ -913,6 +927,93 @@ async fn fanfare(
     reward(owner, admitted, FANFARE_CHEST, 1).await?;
     assert!(completed(owner, admitted, QUEST).await?);
     assert_minted(h, &["oteryn:item.tibia.i2955"]).await
+}
+
+async fn panpipe(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    const QUEST: &str = "oteryn:quest.panpipe_quest";
+    let fence = admitted.item_fence.ok_or("Panpipe tools item fence")?;
+    for (ordinal, key) in ["oteryn:item.tibia.i3457", "oteryn:item.tibia.i3003"]
+        .into_iter()
+        .enumerate()
+    {
+        super::quest_world_callbacks_fixtures::input_item(
+            owner,
+            fence,
+            &oteryn_gameplay_quests::quest::world_callbacks::Offering {
+                position: start("panpipe-journey")?,
+                item: key.into(),
+                count: 1,
+            },
+            900 + u64::try_from(ordinal)?,
+            true,
+        )
+        .await?;
+    }
+
+    walk_to(owner, admitted, PANPIPE_KEY, 1).await?;
+    reward(owner, admitted, PANPIPE_KEY, 1).await?;
+    assert!(!completed(owner, admitted, QUEST).await?);
+
+    walk_to(owner, admitted, start("panpipe-journey")?, 0).await?;
+    assert!(has(owner, PANPIPE_ENTRANCE, 606)?);
+    step(owner, admitted, StepDirection::South).await?;
+    assert_eq!(at(owner, admitted).await?, PANPIPE_ENTRANCE);
+    step(owner, admitted, StepDirection::North).await?;
+    assert_eq!(
+        use_tool(owner, admitted, 3457, PANPIPE_ENTRANCE, 0, 0).await?,
+        UseDisposition::Committed,
+    );
+    assert!(has(owner, PANPIPE_ENTRANCE, 607)?);
+    step(owner, admitted, StepDirection::South).await?;
+    assert_eq!(at(owner, admitted).await?, p(PANPIPE_ENTRANCE.x, PANPIPE_ENTRANCE.y, 8));
+
+    let first_ladder = p(32644, 32121, 12);
+    walk_to(owner, admitted, first_ladder, 1).await?;
+    assert_eq!(use_object(owner, admitted, first_ladder, 1).await?, UseDisposition::Committed);
+    assert_eq!(at(owner, admitted).await?.floor, -11);
+    for spot in [p(32616, 32095, 11), p(32615, 32095, 10)] {
+        walk_to(owner, admitted, spot, 1).await?;
+        assert_eq!(use_tool(owner, admitted, 3003, spot, 0, 0).await?, UseDisposition::Committed);
+        assert_eq!(at(owner, admitted).await?.floor, spot.floor + 1);
+    }
+    let last_ladder = p(32624, 32112, 9);
+    walk_to(owner, admitted, last_ladder, 1).await?;
+    assert_eq!(use_object(owner, admitted, last_ladder, 1).await?, UseDisposition::Committed);
+    assert_eq!(at(owner, admitted).await?.floor, -8);
+
+    walk_to(owner, admitted, p(PANPIPE_LOCK.x, PANPIPE_LOCK.y - 1, 8), 0).await?;
+    assert_eq!(use_object(owner, admitted, PANPIPE_LOCK, 1).await?, UseDisposition::Locked);
+    use_carried_key(owner, admitted, h, PANPIPE_LOCK, 4055).await?;
+    step(owner, admitted, StepDirection::South).await?;
+    assert_eq!(at(owner, admitted).await?, PANPIPE_LOCK);
+    walk_to(owner, admitted, PANPIPE_CHEST, 1).await?;
+    reward(owner, admitted, PANPIPE_CHEST, 1).await?;
+    assert!(completed(owner, admitted, QUEST).await?);
+    assert_minted(h, &["oteryn:item.tibia.i2853", "oteryn:item.tibia.i2969"]).await?;
+    let contents: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT item.definition_production_key, item.quantity
+           FROM game_reward_claim_mint_receipts receipt
+           JOIN game_item_instances bag USING (item_instance_id)
+           JOIN game_item_nested_entries entry ON entry.parent_item_instance_id = bag.item_instance_id
+           JOIN game_item_instances item ON item.item_instance_id = entry.item_instance_id
+          WHERE bag.definition_production_key = 'oteryn:item.tibia.i2853'
+          ORDER BY item.definition_production_key",
+    )
+    .fetch_all(&h.pool)
+    .await?;
+    assert_eq!(
+        contents,
+        [
+            ("oteryn:item.tibia.i2953".to_owned(), 1),
+            ("oteryn:item.tibia.i3033".to_owned(), 2),
+            ("oteryn:item.tibia.i3050".to_owned(), 1),
+        ],
+    );
+    Ok(())
 }
 
 async fn black_knight(

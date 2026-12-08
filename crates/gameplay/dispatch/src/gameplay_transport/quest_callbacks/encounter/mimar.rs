@@ -107,13 +107,19 @@ impl Attempt {
             return;
         }
         self.roster_clock = now.saturating_add(MINER_WAVE_US);
+        // Keep a miner's generation until its corpse settlement releases it.
+        // The corpse projection outlives the actor slot, which the next wave can reuse.
+        self.miners.retain(|&actor| {
+            runtime.contains_live_creature(actor)
+                || runtime.corpse_projection_pinned(actor)
+                || (runtime.read_actor_position(actor).is_ok()
+                    && runtime.remove_encounter_actor(actor).is_err())
+        });
+        creatures.retain(|actor| runtime.contains_live_creature(*actor));
         if !runtime.contains_live_creature(self.boss) {
             self.battery.reset();
             return;
         }
-        self.miners
-            .retain(|actor| runtime.contains_live_creature(*actor));
-        creatures.retain(|actor| runtime.contains_live_creature(*actor));
         let Ok(policy) = runtime.companion_policy(MINER) else {
             return;
         };

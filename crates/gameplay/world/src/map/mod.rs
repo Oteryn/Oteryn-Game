@@ -719,13 +719,17 @@ fn palette(manifest: &Manifest) -> Vec<PaletteGround> {
                     (terrain.kind == TerrainKind::Ground)
                         .then_some((terrain.walkable?, terrain.ground_speed?))
                 })
-                .or_else(|| {
-                    // The shovel owns this palette entry as an Item. Crystal's
-                    // closed grass hole has walkable ground at the same speed
-                    // as its open Terrain counterpart (594).
-                    (entry.family == oteryn_world_bundle::bundle::Family::Item
-                        && entry.key == "oteryn:item.tibia.i593")
-                        .then_some((true, 160))
+                .or_else(|| match (entry.family, entry.key.as_str()) {
+                    // The shovel keeps these covers as Items. Their official
+                    // appearances still carry walkable ground (Crystal
+                    // items.xml:1002–1006 and 1020–1026).
+                    (oteryn_world_bundle::bundle::Family::Item, "oteryn:item.tibia.i593") => {
+                        Some((true, 160))
+                    }
+                    (oteryn_world_bundle::bundle::Family::Item, "oteryn:item.tibia.i606") => {
+                        Some((true, 170))
+                    }
+                    _ => None,
                 }),
         })
         .collect()
