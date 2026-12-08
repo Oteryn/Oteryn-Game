@@ -32,7 +32,10 @@ pub(super) async fn exchange_selected(
     current_source: Option<std::num::NonZeroU32>,
     source_offset: usize,
 ) -> TestResult<(AdmittedSession, UseDisposition, Vec<u8>)> {
-    exchange_with_map_item(owner, admitted, command_id, payload, current_source, source_offset, None).await
+    exchange_with_map_item(
+        owner, admitted, command_id, payload, current_source, source_offset, None, None,
+    )
+    .await
 }
 
 pub(super) async fn exchange_with_map_item(
@@ -43,6 +46,7 @@ pub(super) async fn exchange_with_map_item(
     current_source: Option<std::num::NonZeroU32>,
     source_offset: usize,
     map_item: Option<(i32, i32, i16, u16)>,
+    reply_received: Option<&tokio::sync::Notify>,
 ) -> TestResult<(AdmittedSession, UseDisposition, Vec<u8>)> {
     exchange_selected_operands(
         owner,
@@ -52,6 +56,7 @@ pub(super) async fn exchange_with_map_item(
         current_source,
         source_offset,
         map_item.map(|(x, y, floor, appearance)| SelectedTarget::OnMap(x, y, floor, appearance)),
+        reply_received,
     )
     .await
 }
@@ -72,6 +77,7 @@ pub(super) async fn exchange_carried(
         current_source,
         0,
         current_target.map(SelectedTarget::Carried),
+        None,
     )
     .await
 }
@@ -90,6 +96,7 @@ async fn exchange_selected_operands(
     current_source: Option<std::num::NonZeroU32>,
     source_offset: usize,
     selected_target: Option<SelectedTarget>,
+    reply_received: Option<&tokio::sync::Notify>,
 ) -> TestResult<(AdmittedSession, UseDisposition, Vec<u8>)> {
     use oteryn_protocol_oteryn::world_map::{MapOrigin, STATE_DOMAIN_WORLD_MAP_VIEW, decode_world_map_snapshot};
     use oteryn_protocol_oteryn::world_object::MapUseTarget;
@@ -163,6 +170,9 @@ async fn exchange_selected_operands(
                 let result = oteryn_protocol_oteryn::decode_command_result(envelope.payload())?;
                 if result.command_id == command_id {
                     let disposition = oteryn_protocol_oteryn::world_object::decode_use_result(result.payload).map_err(debug)?;
+                    if let Some(reply_received) = reply_received {
+                        reply_received.notify_one();
+                    }
                     client.shutdown().await?;
                     return Ok::<_, Box<dyn std::error::Error>>((disposition, actual));
                 }
