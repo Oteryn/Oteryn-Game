@@ -260,16 +260,19 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                     .map(|op| op.name().into()),
             );
         }
-        // Remove this gate when the Game ships its rescue authorization adapter.
-        operations.remove(Operation::CharacterRescueTeleport.name());
         operations
     }
 
     pub async fn hello(&mut self) -> Result<(), E> {
         self.negotiated = None;
         self.check_environment_trust()?;
+        // Keep rescue out of Platform discovery until the Game ships its authorization adapter.
+        let advertised_pairs = || {
+            self.operation_pairs()
+                .filter(|pair| pair.operation != Operation::CharacterRescueTeleport.name())
+        };
         let legacy = WireVersions {
-            operations: self.operation_pairs().filter(Self::legacy_pair).collect(),
+            operations: advertised_pairs().filter(Self::legacy_pair).collect(),
             result_schema_revisions: [ResultSchemaRevision::V1.number()].into(),
         };
         let mut body = json!({
@@ -284,7 +287,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         }
 
         let offer = WireVersions {
-            operations: self.operation_pairs().collect(),
+            operations: advertised_pairs().collect(),
             result_schema_revisions: ResultSchemaRevision::ALL
                 .iter()
                 .map(|r| r.number())
