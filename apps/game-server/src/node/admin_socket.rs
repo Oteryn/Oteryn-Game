@@ -340,7 +340,23 @@ async fn offline_receipt(
     let mut holder = match root.checkout_ready().checkout_outcome() {
         CheckoutOutcome::Acquired(holder) => holder,
         CheckoutOutcome::Busy(_) => return Err(refused(E::AdmBusy)),
-        CheckoutOutcome::Failed(_) => return Err(Reply::ReadFailed),
+        CheckoutOutcome::Failed(
+            DurabilityError::AdmissionGameSessionLedgerExhausted
+            | DurabilityError::SessionUseAuthorization(_)
+            | DurabilityError::Unavailable
+            | DurabilityError::Database(_)
+            | DurabilityError::Migration(_)
+            | DurabilityError::SchemaIncompatible(_)
+            | DurabilityError::InvalidConfiguration
+            | DurabilityError::RootNotReady
+            | DurabilityError::HolderBusy(_)
+            | DurabilityError::RootPassDeadlineExceeded
+            | DurabilityError::CommitRejected
+            | DurabilityError::CommitTransactionTimeout
+            | DurabilityError::CommitOutcomeUnknown
+            | DurabilityError::RootTaskFailed
+            | DurabilityError::InvalidStoredState,
+        ) => return Err(Reply::ReadFailed),
     };
     let mut tx = holder.begin().await.map_err(read_error)?;
     let request = &envelope.request;
@@ -482,7 +498,23 @@ async fn execute_with_recovery(
         NodeCommand::CharacterRenameStaff(ref params) => {
             staff_rename::prepare(&mut holder, scope, &input, params).await
         }
-        _ => prepare(root, &mut holder, scope, input, recovery).await,
+        NodeCommand::CharacterItemCompensate(_)
+        | NodeCommand::CharacterItemConfiscate(_)
+        | NodeCommand::CharacterRescueTeleport(_)
+        | NodeCommand::CharacterSessionDisconnect(_)
+        | NodeCommand::CharacterTransferPlacement(_)
+        | NodeCommand::NodeDrain(_)
+        | NodeCommand::PlayerGmGrant(_)
+        | NodeCommand::PlayerKick(_)
+        | NodeCommand::PlayerMessage(_)
+        | NodeCommand::PlayerStatsSet(_)
+        | NodeCommand::PlayerTeleport(_)
+        | NodeCommand::WorldBroadcast(_)
+        | NodeCommand::WorldBroadcastPublish(_)
+        | NodeCommand::WorldMotdSet(_)
+        | NodeCommand::WorldRestart(_)
+        | NodeCommand::WorldSaveNow(_)
+        | NodeCommand::WorldStateSet(_) => prepare(root, &mut holder, scope, input, recovery).await,
     };
     match prepared {
         Ok(Prepared::Replied(reply)) => reply,
