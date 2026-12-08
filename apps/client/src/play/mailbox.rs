@@ -1,6 +1,8 @@
 //! Bounded, non-blocking mailbox between the session task and the shell.
 
-use super::{ServerMessageInbox, StepDir};
+use super::{
+    ServerMessageInbox, StepDir, feature_0195_weapon_proficiency::protocol::receipt::Character,
+};
 use crate::combat_input::{CombatCommand, CombatReport, PlayCommand};
 use oteryn_platform_client::native_login::PublicClass;
 use oteryn_session::{LogoutResult, SessionEvent, StepOutcome, WorldSpatialEntity};
@@ -43,6 +45,8 @@ pub(super) struct ConnectionInputs {
     #[cfg(bevy_shell)]
     pub(super) analyser_dismissals:
         Option<std::sync::Weak<dyn AsRef<std::sync::atomic::AtomicU64> + Send + Sync>>,
+    // Captured when the admitted play channel is created.
+    pub(super) proficiency_character: Option<Character>,
     pub(super) channel_character: String,
     pub(super) channel_current: Option<[u8; 16]>,
     pub(super) channel_rows: Vec<oteryn_client_ui::channel_switch::ChannelRow>,
@@ -228,6 +232,7 @@ pub(super) struct Mailbox {
     pub(super) quest_automatic_pending: bool,
     pub(super) quest_shutdown: bool,
     pub(super) stash: oteryn_client_ui::stash::StashPanel,
+    pub(super) stash_previous_order: Option<(bool, Option<u32>)>,
     pub(super) stash_stow_source: Option<oteryn_session::ItemEntry>,
     #[cfg(any(test, bevy_shell))]
     /// Handle of the inspected row and its confirmed quote, or None while awaiting the server.
@@ -247,8 +252,10 @@ pub(super) struct Mailbox {
     pub(super) pushed: Pushed,
     /// Combat answers not yet polled; the oldest is dropped past [`MAX_COMBAT_REPORTS`].
     combat: VecDeque<CombatReport>,
+    pub(super) logout: oteryn_session::LogoutGate,
+    #[cfg(bevy_shell)]
+    logout_generation: u64,
     /// The latest refused logout not yet polled.
-    logout_requested: Option<std::time::Instant>,
     logout_refused: Option<Option<LogoutResult>>,
     ended: Option<PlayEvent>,
     pub(super) task_board: oteryn_client_ui::task_board::TaskBoardPanel,
@@ -316,6 +323,9 @@ impl Mailbox {
         self.server_modal.clear();
         let mut destination = Self {
             connection: std::mem::take(&mut self.connection),
+            logout: self.logout.clone(),
+            #[cfg(bevy_shell)]
+            logout_generation: self.logout_generation,
             player_typing_shutdown: self.player_typing_shutdown,
             deferred_support: std::mem::take(&mut self.deferred_support),
             server_modal: std::mem::take(&mut self.server_modal),

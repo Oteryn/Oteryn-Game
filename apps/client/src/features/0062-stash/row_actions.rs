@@ -76,11 +76,12 @@ impl Outbox {
         let page = browse.intent.page;
         let (mut response, opened, valid) = preflight::reopen(session, &browse, intent.row).await?;
         let mut mailbox = lock(&self.0);
+        let logout_pending = mailbox.logout_pending();
         let panel = &mut mailbox.stash;
         if panel.row_action != Some(intent) {
             return Ok(false);
         }
-        if !valid || !panel.open {
+        if !valid || !panel.open || logout_pending {
             panel.pending = false;
             panel.row_action = None;
             if panel.open {

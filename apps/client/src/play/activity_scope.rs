@@ -10,13 +10,21 @@ use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::mpsc::{UnboundedReceiver, error::TryRecvError};
 
 type Receiver = Arc<Mutex<UnboundedReceiver<PlayCommand>>>;
+pub(super) fn discard_commands(mailbox: &mut mailbox::Mailbox) {
+    mailbox.deferred_support.clear();
+    if let Some(receiver) = mailbox.command_receiver.upgrade() {
+        let mut receiver = receiver.lock().unwrap_or_else(PoisonError::into_inner);
+        while receiver.try_recv().is_ok() {}
+    }
+}
+
 fn discard_source_commands(
     mailbox: &mut mailbox::Mailbox,
     receiver: &mut UnboundedReceiver<PlayCommand>,
 ) -> TryRecvError {
     loop {
         match receiver.try_recv() {
-            Ok(command @ PlayCommand::SupportDelivery(..)) => {
+            Ok(command @ PlayCommand::SupportDelivery(..)) if !mailbox.logout_pending() => {
                 mailbox.deferred_support.push_back(command);
             }
             Ok(_) => {}
@@ -25,7 +33,7 @@ fn discard_source_commands(
     }
 }
 
-fn discard_commands(mailbox: &mut mailbox::Mailbox) {
+fn discard_scope_commands(mailbox: &mut mailbox::Mailbox) {
     if let Some(receiver) = mailbox.command_receiver.upgrade() {
         let mut receiver = receiver.lock().unwrap_or_else(PoisonError::into_inner);
         discard_source_commands(mailbox, &mut receiver);
@@ -44,7 +52,12 @@ impl Outbox {
         }
         if mailbox.activity_reset_commands {
             discard_source_commands(&mut mailbox, &mut receiver);
-        } else if !mailbox.scope_initialize
+        }
+        if mailbox.logout_pending() {
+            return mailbox.receive_logout(&mut receiver);
+        }
+        if !mailbox.activity_reset_commands
+            && !mailbox.scope_initialize
             && let Some(delivery) = mailbox.deferred_support.pop_front()
         {
             return Ok(delivery);
@@ -134,7 +147,7 @@ impl Outbox {
     }
 }
 fn retire_source_requests(mailbox: &mut mailbox::Mailbox) {
-    discard_commands(mailbox);
+    discard_scope_commands(mailbox);
     mailbox.cancel_activity_requests();
     if let Some(launcher) = &mailbox.connection.coin_shop {
         launcher.cancel_active();
@@ -233,7 +246,7 @@ impl PlayLink {
                 .or_else(|| mailbox.activity_scope.as_ref().map(|scope| scope.session))
                 == Some(session)
         {
-            discard_commands(&mut mailbox);
+            discard_scope_commands(&mut mailbox);
             // This presentation already drained the retired namespace. A later
             // legacy drain would discard the first fresh destination command.
             mailbox.activity_reset_commands = false;

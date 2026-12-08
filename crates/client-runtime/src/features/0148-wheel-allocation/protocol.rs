@@ -101,9 +101,11 @@ fn refresh_result(
 ) -> Result<Option<Result<Vec<u8>, CommandStatus>>, SessionError> {
     match result {
         Ok(result) => Ok(Some(query_payload(result))),
-        Err(error @ (SessionError::ActivityScopeChanged | SessionError::ScopeChanged)) => {
-            Err(error)
-        }
+        Err(
+            error @ (SessionError::ActivityScopeChanged
+            | SessionError::ScopeChanged
+            | SessionError::LogoutInterrupted { .. }),
+        ) => Err(error),
         // A failed read cannot undo a received mutation. The session still owns
         // transport failure handling and rejects further traffic if poisoned.
         Err(_) if preserve_receipt => Ok(None),
@@ -114,6 +116,15 @@ fn refresh_result(
 pub async fn send<S: SessionStream>(
     session: &mut Session<S>,
     request: &WheelCommand,
+) -> Result<WheelResponse, SessionError> {
+    send_with_refresh(session, request, || true).await
+}
+
+/// Keep the operation receipt even when the play owner has stopped follow-up requests.
+pub async fn send_with_refresh<S: SessionStream>(
+    session: &mut Session<S>,
+    request: &WheelCommand,
+    refresh_allowed: impl Fn() -> bool,
 ) -> Result<WheelResponse, SessionError> {
     let checked = WheelCommand::new(request.kind, request.payload.clone());
     if checked.as_ref() != Some(request) {
@@ -134,57 +145,61 @@ pub async fn send<S: SessionStream>(
     let result = session
         .gated_command(request_capability, request.kind, &request.payload)
         .await?;
+    let mut response = WheelResponse {
+        kind: request.kind,
+        status: result.status,
+        payload: result.payload,
+        wheel: None,
+        atelier: None,
+        resources: None,
+        gift_activation: None,
+    };
     if matches!(
         request.kind,
         wheel_presentation::COMMAND_TYPE_WHEEL_INSPECT_CHARACTER
             | wheel_presentation::COMMAND_TYPE_WHEEL_GIFT_OF_LIFE_STATUS
     ) {
-        let gift_activation = if request.kind
-            == wheel_presentation::COMMAND_TYPE_WHEEL_GIFT_OF_LIFE_STATUS
+        if request.kind == wheel_presentation::COMMAND_TYPE_WHEEL_GIFT_OF_LIFE_STATUS
             && session.is_selected(CAPABILITY_GAMEPLAY_OCCURRENCES_V1)
+            && refresh_allowed()
         {
-            Some(query_payload(session.wheel_gift_activation().await?))
-        } else {
-            None
-        };
-        return Ok(WheelResponse {
-            kind: request.kind,
-            status: result.status,
-            payload: result.payload,
-            wheel: None,
-            atelier: None,
-            resources: None,
-            gift_activation,
-        });
+            response.gift_activation = Some(query_payload(session.wheel_gift_activation().await?));
+        }
+        return Ok(response);
     }
-    let wheel = session
-        .gated_command(
-            wheel::CAPABILITY_WHEEL_ALLOCATION_V1,
-            wheel::COMMAND_TYPE_WHEEL_ALLOCATION,
-            &[8, 0],
-        )
-        .await;
-    let wheel = refresh_result(wheel, request.mutation)?.and_then(Result::ok);
-    // With 483 the live Atelier view is the v2 reply; its commands are gated on 483.
-    let atelier = if session.is_selected(atelier::v2::CAPABILITY_GEM_ATELIER_V2) {
-        session
-            .gated_command(
-                atelier::v2::CAPABILITY_GEM_ATELIER_V2,
-                atelier::v2::COMMAND_TYPE_ATELIER_V2_QUERY,
-                &atelier::v2::encode_query(),
-            )
-            .await
-    } else {
-        session
+    if refresh_allowed() {
+        let wheel = session
             .gated_command(
                 wheel::CAPABILITY_WHEEL_ALLOCATION_V1,
-                atelier::COMMAND_TYPE_ATELIER_QUERY,
-                &[],
+                wheel::COMMAND_TYPE_WHEEL_ALLOCATION,
+                &[8, 0],
             )
-            .await
-    };
-    let atelier = refresh_result(atelier, request.mutation)?;
-    let resources = if session.is_selected(atelier::resources::CAPABILITY_ATELIER_RESOURCES_V1) {
+            .await;
+        response.wheel = refresh_result(wheel, request.mutation)?.and_then(Result::ok);
+    }
+    if refresh_allowed() {
+        // With 483 the live Atelier view is the v2 reply.
+        let atelier = if session.is_selected(atelier::v2::CAPABILITY_GEM_ATELIER_V2) {
+            session
+                .gated_command(
+                    atelier::v2::CAPABILITY_GEM_ATELIER_V2,
+                    atelier::v2::COMMAND_TYPE_ATELIER_V2_QUERY,
+                    &atelier::v2::encode_query(),
+                )
+                .await
+        } else {
+            session
+                .gated_command(
+                    wheel::CAPABILITY_WHEEL_ALLOCATION_V1,
+                    atelier::COMMAND_TYPE_ATELIER_QUERY,
+                    &[],
+                )
+                .await
+        };
+        response.atelier = refresh_result(atelier, request.mutation)?;
+    }
+    if session.is_selected(atelier::resources::CAPABILITY_ATELIER_RESOURCES_V1) && refresh_allowed()
+    {
         let result = session
             .gated_command(
                 atelier::resources::CAPABILITY_ATELIER_RESOURCES_V1,
@@ -192,19 +207,9 @@ pub async fn send<S: SessionStream>(
                 &atelier::resources::encode_query(),
             )
             .await;
-        refresh_result(result, request.mutation)?
-    } else {
-        None
-    };
-    Ok(WheelResponse {
-        kind: request.kind,
-        status: result.status,
-        payload: result.payload,
-        wheel,
-        atelier,
-        resources,
-        gift_activation: None,
-    })
+        response.resources = refresh_result(result, request.mutation)?;
+    }
+    Ok(response)
 }
 
 #[cfg(test)]

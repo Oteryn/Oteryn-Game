@@ -205,7 +205,7 @@ pub(super) fn keyboard(
                             break;
                         }
                         KeyCode::Escape => {
-                            play.view.logout();
+                            play.view.logout(&play.link);
                             break;
                         }
                         _ => {}

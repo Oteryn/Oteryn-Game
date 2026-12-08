@@ -146,6 +146,10 @@ macro_rules! dispatch {
             Ok(crate::combat_input::PlayCommand::MoveContents(requests)) => {
                 let mut failure = None;
                 for request in requests {
+                    if $outbox.logout_pending() {
+                        $outbox.container_bulk_result(None);
+                        break;
+                    }
                     match $session.move_item(request).await {
                         Ok(response) => {
                             let more = $outbox.container_bulk_result(response);
