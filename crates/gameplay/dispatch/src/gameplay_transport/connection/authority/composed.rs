@@ -5,6 +5,7 @@ use crate::gameplay_transport::connection::{
 };
 use crate::gameplay_transport::item_view::ItemKey;
 use crate::gameplay_transport::*;
+use oteryn_protocol_oteryn::{attack::AttackIntentDisposition, refusal_detail::RefusalDetail};
 
 impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     async fn command_controller_current(&self, admitted: AdmittedSession) -> bool {
@@ -2530,6 +2531,17 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
+    async fn attack_target_with_refusal(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        command_id: u64,
+        target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
+    ) -> Result<AttackIntentDisposition, RefusalDetail> {
+        self.select_attack_target_with_refusal(actor, session, command_id, target)
+            .await
+    }
+
     async fn fight_modes(
         &self,
         actor: ExactActorRef,
@@ -2550,6 +2562,18 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         crate::durability::DurabilityError,
     > {
         self.set_expert_fight_modes(actor, session, command_id, modes)
+            .await
+    }
+
+    async fn expert_fight_modes_with_refusal(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        command_id: u64,
+        modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+    ) -> Result<Result<AttackIntentDisposition, RefusalDetail>, crate::durability::DurabilityError>
+    {
+        self.set_expert_fight_modes_with_refusal(actor, session, command_id, modes)
             .await
     }
 

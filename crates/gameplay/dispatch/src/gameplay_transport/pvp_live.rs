@@ -193,34 +193,31 @@ fn park(hit: PendingPvpHit) -> Box<dyn std::any::Any + Send> {
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     #[allow(clippy::too_many_arguments)]
-    pub(super) async fn pvp_selection_allowed(
+    pub(super) async fn check_pvp_selection(
         &self,
         permit: &SpellLanePermit,
         runtime: &ChannelRuntimeV1,
         states: &ChannelSpellStates,
-        room: Option<&QualifiedNativeEntryRoom>,
+        room: &QualifiedNativeEntryRoom,
         actor: ExactActorRef,
         session: crate::foundation::GameSessionId,
         command_id: u64,
         target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
-    ) -> bool {
-        let Some(named) = target else { return true };
+    ) -> Result<(), oteryn_protocol_oteryn::refusal_detail::RefusalDetail> {
+        use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
+        let Some(named) = target else { return Ok(()) };
         let visible = runtime.visible_entities();
         let Some(player) = visible.players.iter().find(|p| {
             p.actor.placement_identity() == named.identity && p.generation == named.generation
         }) else {
-            return true;
+            return Ok(());
         };
         if player.actor == actor {
-            return true;
+            return Ok(());
         }
-        let Some(room) = room else {
-            return false;
-        };
         let modes = self.states.attack.lock().await.expert_modes(actor, session);
-        let Ok(id) = crate::foundation::CommandId::new(command_id) else {
-            return false;
-        };
+        let id = crate::foundation::CommandId::new(command_id)
+            .map_err(|_| RefusalDetail::InvalidRequest)?;
         let objects = self.door.lock().await;
         self.pvp_target_legal(
             permit,
@@ -234,7 +231,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             modes,
         )
         .await
-        .is_ok_and(|result| result.is_some())
+        .map_err(|error| super::pvp_expert::root_refusal(&error))?
+        .map(|_| ())
+        .ok_or(RefusalDetail::TargetNotAllowed)
     }
 
     /// A source-fenced transaction is also used for target selection: no receipt or damage there.

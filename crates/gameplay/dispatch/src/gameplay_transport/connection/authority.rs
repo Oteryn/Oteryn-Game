@@ -2151,6 +2151,21 @@ pub trait FreshAdmissionAuthority {
         async { AttackIntentDisposition::Rejected }
     }
 
+    fn attack_target_with_refusal(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        command_id: u64,
+        target: Option<WireEntityRef>,
+    ) -> impl Future<
+        Output = Result<
+            AttackIntentDisposition,
+            oteryn_protocol_oteryn::refusal_detail::RefusalDetail,
+        >,
+    > {
+        async move { Ok(self.attack_target(actor, session, command_id, target).await) }
+    }
+
     /// ATTACK-1b: one `FIGHT_MODES_INTENT` (command 12) of the admitted actor.
     fn fight_modes(
         &self,
@@ -2170,6 +2185,25 @@ pub trait FreshAdmissionAuthority {
     ) -> impl Future<Output = Result<AttackIntentDisposition, crate::durability::DurabilityError>>
     {
         async { Ok(AttackIntentDisposition::Rejected) }
+    }
+
+    fn expert_fight_modes_with_refusal(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        command_id: u64,
+        modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+    ) -> impl Future<
+        Output = Result<
+            Result<AttackIntentDisposition, oteryn_protocol_oteryn::refusal_detail::RefusalDetail>,
+            crate::durability::DurabilityError,
+        >,
+    > {
+        async move {
+            self.expert_fight_modes(actor, session, command_id, modes)
+                .await
+                .map(Ok)
+        }
     }
 
     fn observe_expert_modes(

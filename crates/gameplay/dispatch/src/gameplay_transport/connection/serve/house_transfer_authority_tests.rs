@@ -221,9 +221,14 @@ impl FreshAdmissionAuthority for CommandAuthority {
         Reply::Quests(vec![(1, "A House quest".into())]).encode()
     }
 
-    async fn mount(&self, _: ExactActorRef, _: UseCommand, riding: bool) -> Option<bool> {
+    async fn mount(
+        &self,
+        _: ExactActorRef,
+        _: UseCommand,
+        riding: bool,
+    ) -> Result<(), oteryn_protocol_oteryn::refusal_detail::RefusalDetail> {
         assert!(riding);
-        Some(true)
+        Ok(())
     }
 
     async fn item_inscription_read(
@@ -3122,5 +3127,82 @@ fn house_boundary_malformed_podium(expire_guard: bool) -> Result<(), String> {
         .await
         .map_err(|e| e.to_string())?;
         result
+    })
+}
+
+#[test]
+fn house_mount_rejects_invalid_request_with_negotiated_detail() -> Result<(), String> {
+    run_command_test(|| async {
+        use oteryn_protocol_oteryn::{
+            actor_motion::{COMMAND_TYPE_MOUNT, encode_mount},
+            refusal_detail::{
+                CAPABILITY_COMMAND_REFUSAL_DETAIL_V1, CAPABILITY_REFUSAL_DETAIL_V1, RefusalDetail,
+                append_command_refusal_detail,
+            },
+        };
+        for detailed in [true, false] {
+            let mut caps = vec![4, CAPABILITY_REFUSAL_DETAIL_V1, 502];
+            if detailed {
+                caps.push(CAPABILITY_COMMAND_REFUSAL_DETAIL_V1);
+            }
+            let (admitted, _) = command_fixture(&caps)?;
+            let owner = CommandAuthority {
+                framed: true,
+                ..CommandAuthority::default()
+            };
+            owner.commands.admit(admitted.game_session_id);
+            let (mut server, client) = tokio::io::duplex(1 << 16);
+            let serving = async {
+                let _ = serve(
+                    &mut server,
+                    admitted,
+                    &owner,
+                    &owner,
+                    &mut None,
+                    Join {
+                        policy: IDLE_LIVENESS,
+                        integrity: &mut integrity::Integrity::default(),
+                        require_session_binding: true,
+                        deadline: None,
+                        repaired_io: None,
+                    },
+                )
+                .await;
+                drop(server);
+            };
+            let driving = async move {
+                let mut client = client;
+                boundary_message(&mut client, MessageType::SnapshotCommit).await?;
+                let mut expected = Vec::new();
+                append_command_refusal_detail(&mut expected, &caps, RefusalDetail::InvalidRequest);
+                for status in [CommandStatus::Rejected, CommandStatus::DuplicateReplay] {
+                    boundary_send(&mut client, admitted, 1, COMMAND_TYPE_MOUNT, &[8, 2]).await?;
+                    assert_eq!(
+                        boundary_result(&mut client).await?,
+                        (1, status, expected.clone())
+                    );
+                }
+                boundary_send(
+                    &mut client,
+                    admitted,
+                    2,
+                    COMMAND_TYPE_MOUNT,
+                    &encode_mount(true),
+                )
+                .await?;
+                assert_eq!(
+                    boundary_result(&mut client).await?,
+                    (2, CommandStatus::Accepted, Vec::new())
+                );
+                Ok::<_, String>(())
+            };
+            let (_, result) = tokio::time::timeout(Duration::from_secs(5), async {
+                tokio::join!(serving, driving)
+            })
+            .await
+            .map_err(|error| error.to_string())?;
+            result?;
+        }
+        Ok(())
     })
 }
