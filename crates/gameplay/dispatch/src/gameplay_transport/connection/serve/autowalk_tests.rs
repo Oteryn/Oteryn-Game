@@ -159,6 +159,8 @@ mod step_clock {
         steps: Cell<usize>,
         step_started: tokio::sync::Notify,
         action_calls: Cell<usize>,
+        idle_checks: Cell<usize>,
+        closure_checks: Cell<usize>,
         step_timeout: Cell<bool>,
         clock: RefCell<ChannelAttackStates>,
     }
@@ -170,6 +172,16 @@ mod step_clock {
     }
 
     impl FreshAdmissionAuthority for Owner {
+        async fn account_closure_check(&self, _: AdmittedSession) -> bool {
+            self.closure_checks.set(self.closure_checks.get() + 1);
+            false
+        }
+
+        async fn gameplay_idle_exemptions(&self, _: AdmittedSession) -> Option<(bool, bool)> {
+            self.idle_checks.set(self.idle_checks.get() + 1);
+            Some((false, false))
+        }
+
         async fn enter_input(
             &self,
             _: GameSessionId,
@@ -467,6 +479,8 @@ mod step_clock {
             steps: Cell::new(0),
             step_started: tokio::sync::Notify::new(),
             action_calls: Cell::new(0),
+            idle_checks: Cell::new(0),
+            closure_checks: Cell::new(0),
             step_timeout: Cell::new(step_timeout),
             clock: RefCell::default(),
         };
@@ -688,6 +702,104 @@ mod step_clock {
             )
         );
         Ok(())
+    }
+
+    async fn due_retry_flood(command_type: u32) -> TestResult {
+        tokio::time::pause();
+        let (owner, mut session, mut stream, mut client, frame) =
+            walk_setup(command_type, false).await?;
+        owner.busy.set(false);
+        let ledger = SessionCommands::default();
+        session.commands =
+            SessionCommandStream::open(Some(&ledger), &session.admitted).ok_or("ledger")?;
+        session.liveness = Liveness::new(LivenessPolicy {
+            missed_limit: IDLE_LIVENESS.missed_limit * 2,
+            ..IDLE_LIVENESS
+        });
+        let idle_before = owner.idle_checks.get();
+        let closure_before = owner.closure_checks.get();
+        write_frame(&mut client, &frame).await?;
+
+        // Keep the same ordinal readable from the first STEP through the wire result.
+        // The producer waits on readiness and has no frame-count cutoff.
+        let flood = async {
+            owner.step_started.notified().await;
+            loop {
+                if let Err(error) = write_frame(&mut client, &frame).await {
+                    return error;
+                }
+            }
+        };
+        let dispatch = async {
+            let next = poll::Next::Frame(session.frames.next(&mut stream).await);
+            issue(&mut stream, &owner, &mut session, next).await
+        };
+        tokio::select! {
+            result = tokio::time::timeout(IDLE_LIVENESS.interval * 4, dispatch) => {
+                result.map_err(|_| format!(
+                    "retry flood starved autowalk: steps={}, actions={}, idle={}, closure={}",
+                    owner.steps.get(), owner.action_calls.get(),
+                    owner.idle_checks.get() - idle_before,
+                    owner.closure_checks.get() - closure_before,
+                ))??;
+            }
+            error = flood => return Err(error.into()),
+        }
+        assert_eq!(owner.steps.get(), 2);
+        assert_eq!(
+            owner.action_calls.get(),
+            2,
+            "arrival must reach the original owner"
+        );
+        assert!(owner.idle_checks.get() > idle_before);
+        assert!(owner.closure_checks.get() > closure_before);
+        assert!(matches!(
+            tokio::task::unconstrained(ready_input(
+                &mut stream, &mut session.frames, &mut session.held, Some(0)
+            )).await,
+            Some(poll::Next::Frame(Ok(retry))) if retry == frame
+        ));
+
+        let mut frames = FrameReader::default();
+        let mut probe = None;
+        loop {
+            let bytes =
+                tokio::time::timeout(IDLE_LIVENESS.interval, frames.next(&mut client)).await??;
+            let message = decode_wire_envelope(&bytes)?;
+            match message.message_type() {
+                MessageType::LivenessProbe => {
+                    probe = Some(oteryn_protocol_oteryn::decode_liveness_probe(
+                        message.payload(),
+                    )?);
+                }
+                MessageType::CommandResult => {
+                    assert_eq!(decode_command_result(message.payload())?.command_id, 1);
+                    assert!(probe.is_some(), "a probe must precede the arrival result");
+                    return Ok(());
+                }
+                _ => {}
+            }
+        }
+    }
+
+    #[test]
+    fn autowalk_due_retry_flood_item_move_reaches_arrival() -> TestResult {
+        run_connection_test(|| due_retry_flood(item_view::COMMAND_TYPE_ITEM_MOVE_INTENT))
+    }
+
+    #[test]
+    fn autowalk_due_retry_flood_use_reaches_arrival() -> TestResult {
+        run_connection_test(|| due_retry_flood(COMMAND_TYPE_USE_INTENT))
+    }
+
+    #[test]
+    fn autowalk_due_retry_flood_item_rotate_reaches_arrival() -> TestResult {
+        run_connection_test(|| due_retry_flood(item_rotate::COMMAND_TYPE_ITEM_ROTATE))
+    }
+
+    #[test]
+    fn autowalk_due_retry_flood_browse_field_reaches_arrival() -> TestResult {
+        run_connection_test(|| due_retry_flood(browse_field::COMMAND_TYPE_BROWSE_FIELD_INTENT))
     }
 
     #[test]

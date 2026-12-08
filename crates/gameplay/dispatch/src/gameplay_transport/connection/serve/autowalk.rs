@@ -352,22 +352,39 @@ where
     A: FreshAdmissionAuthority,
 {
     let mut deadline = WaitDeadline::new(due);
+    let mut scan_until = None;
     loop {
-        let event = deadline
-            .next(poll::next_with_held(
-                stream,
-                authority,
-                session,
-                lookahead.held_offset,
-            ))
-            .await;
+        let event = if scan_until.is_none() {
+            deadline
+                .next(poll::next_with_held(
+                    stream,
+                    authority,
+                    session,
+                    lookahead.held_offset,
+                ))
+                .await
+        } else {
+            None
+        };
         let reached_deadline = event.is_none();
         let event = match event {
             Some(event) => event,
             None => {
-                // Keep scanning ready input across retries and ACKs. Yield to
-                // Tokio without giving the walk a turn ahead of its successor.
+                // Read the ready prefix in wire order for at most one liveness
+                // interval per due turn. Retries and ACKs share that allowance.
+                let until = *scan_until
+                    .get_or_insert_with(|| tokio::time::Instant::now() + session.policy.interval);
                 tokio::task::consume_budget().await;
+                let probe_due = std::future::poll_fn(|cx| {
+                    std::task::Poll::Ready(session.cadence.poll_tick(cx).is_ready())
+                })
+                .await;
+                if probe_due {
+                    let _ = inbound::receive(stream, authority, session, poll::Next::Probe).await?;
+                }
+                if tokio::time::Instant::now() >= until {
+                    return Ok(true);
+                }
                 // A cooperative yield must not look like a gap in socket input.
                 let Some(event) = tokio::task::unconstrained(ready_input(
                     stream,

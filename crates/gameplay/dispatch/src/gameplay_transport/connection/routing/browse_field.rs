@@ -5,7 +5,9 @@ use super::super::{
     SessionItemView,
 };
 use super::Dispatch;
-use crate::gameplay_transport::{WriteState, pending_holder_busy};
+use crate::gameplay_transport::{
+    WriteState, browse_field::PARK_ON_FENCE_CONTENTION, pending_holder_busy,
+};
 use oteryn_protocol_oteryn::ClientCommandView;
 use oteryn_protocol_oteryn::browse_field::decode_browse_field_intent;
 
@@ -35,7 +37,19 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             Some(Dispatch::ContainerView(outcome, delta))
         }
         Some(ContainerPlan::Observe(pending)) => {
-            let observation = authority.observe_container_with_house_capacity(actor, admitted.item_fence, pending.key(), admitted.continuity.selected_capabilities.contains(oteryn_protocol_oteryn::container_tree::CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2)).await;
+            let observation = PARK_ON_FENCE_CONTENTION
+                .scope(
+                    (),
+                    authority.observe_container_with_house_capacity(
+                        actor,
+                        admitted.item_fence,
+                        pending.key(),
+                        admitted.continuity.selected_capabilities.contains(
+                            oteryn_protocol_oteryn::container_tree::CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2,
+                        ),
+                    ),
+                )
+                .await;
             if pending_holder_busy() {
                 // The command loop retries this read after the holder turns.
                 return Some(Dispatch::Interrupted(WriteState::not_issued()));

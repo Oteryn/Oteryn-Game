@@ -1629,6 +1629,7 @@ mod queue_regressions {
     };
 
     const PACE: Duration = Duration::from_millis(450);
+    const LONG_ACK_PREFIX: usize = 96;
     const PREFIX_DELAY: Duration = Duration::from_millis(75);
 
     #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1642,6 +1643,8 @@ mod queue_regressions {
         DueRotation,
         StepSendFailure,
         WaitRetry { holder: bool, due: bool },
+        StepAckPrefix { holder: bool },
+        SaturatedHolder,
         DuePrefix(DuePrefix),
         RetryFlood,
     }
@@ -1653,6 +1656,8 @@ mod queue_regressions {
         Retained,
         ReadError,
         DelayedAck,
+        LongAck,
+        AckFlood,
         LimitedPending,
         LimitedRetained,
         DelayedReplay,
@@ -1713,21 +1718,35 @@ mod queue_regressions {
         ) -> (StepOutcome, Option<Duration>) {
             if matches!(
                 self.case,
-                QueueCase::Holder | QueueCase::WaitRetry { holder: true, .. }
+                QueueCase::Holder
+                    | QueueCase::WaitRetry { holder: true, .. }
+                    | QueueCase::StepAckPrefix { holder: true }
+                    | QueueCase::SaturatedHolder
             ) && !self.busy_once.replace(true)
             {
-                if self.case
-                    == (QueueCase::WaitRetry {
+                if matches!(
+                    self.case,
+                    QueueCase::WaitRetry {
                         holder: true,
-                        due: true,
-                    })
-                {
+                        due: true
+                    } | QueueCase::StepAckPrefix { holder: true }
+                        | QueueCase::SaturatedHolder
+                ) {
                     self.readable_at.set(Some(
                         Instant::now() + crate::gameplay_transport::HOLDER_RETRY_FLOOR,
                     ));
                 }
                 park_command(HolderBusy::for_test());
                 return (StepOutcome::rejected(), None);
+            }
+            if self.case == QueueCase::SaturatedHolder {
+                use crate::gameplay_transport::{COMMAND_HOLDER_WINDOW, HOLDER_RETRY_FLOOR};
+                assert!(
+                    self.readable_at.get().is_some_and(|ready| {
+                        Instant::now() < ready + COMMAND_HOLDER_WINDOW - HOLDER_RETRY_FLOOR
+                    }),
+                    "the STEP retry must reach the movement owner within its original window"
+                );
             }
             let moves = self.moves.get() + 1;
             self.moves.set(moves);
@@ -1758,7 +1777,10 @@ mod queue_regressions {
             due: Option<Instant>,
         ) {
             match self.case {
-                QueueCase::DuePrefix(prefix) if prefix.disconnects() => {
+                QueueCase::DuePrefix(prefix)
+                    if prefix.disconnects()
+                        || matches!(prefix, DuePrefix::LongAck | DuePrefix::AckFlood) =>
+                {
                     self.readable_at.set(due);
                 }
                 QueueCase::DueRotation | QueueCase::DuePrefix(_) => {
@@ -1769,7 +1791,10 @@ mod queue_regressions {
                 QueueCase::WaitRetry {
                     holder: false,
                     due: true,
-                } if self.moves.get() == 1 => {
+                }
+                | QueueCase::StepAckPrefix { holder: false }
+                    if self.moves.get() == 1 =>
+                {
                     self.readable_at.set(due);
                 }
                 _ => {}
@@ -1777,15 +1802,18 @@ mod queue_regressions {
         }
 
         fn npc_replies_acknowledged(&self, _: GameSessionId, _: u64) {
-            if self.case == QueueCase::DuePrefix(DuePrefix::DelayedAck) {
-                // Move the paused clock inside ACK handling, before the next queue poll.
-                let now = Instant::now();
-                let mut advance = std::pin::pin!(tokio::time::advance(PREFIX_DELAY));
-                let _ = advance
-                    .as_mut()
-                    .poll(&mut Context::from_waker(Waker::noop()));
-                assert_eq!(now.elapsed(), PREFIX_DELAY);
-            }
+            let elapsed = match self.case {
+                QueueCase::DuePrefix(DuePrefix::DelayedAck) => PREFIX_DELAY,
+                QueueCase::DuePrefix(DuePrefix::AckFlood) => Duration::from_millis(1),
+                _ => return,
+            };
+            // Move the paused clock inside ACK handling, before the next queue poll.
+            let now = Instant::now();
+            let mut advance = std::pin::pin!(tokio::time::advance(elapsed));
+            let _ = advance
+                .as_mut()
+                .poll(&mut Context::from_waker(Waker::noop()));
+            assert_eq!(now.elapsed(), elapsed);
         }
 
         async fn logout(&self, _: AdmittedSession) -> LogoutReply {
@@ -1800,7 +1828,7 @@ mod queue_regressions {
                 self.final_reads.set(self.final_reads.get() + 1);
                 Approach::Ready
             } else if matches!(self.case, QueueCase::DueRotation)
-                || matches!(self.case, QueueCase::DuePrefix(prefix) if !prefix.disconnects())
+                || matches!(self.case, QueueCase::DuePrefix(prefix) if !prefix.disconnects() && !matches!(prefix, DuePrefix::LongAck | DuePrefix::AckFlood))
             {
                 Approach::Walk(vec![StepDirection::East])
             } else {
@@ -1864,6 +1892,7 @@ mod queue_regressions {
         skipped_due_poll: bool,
         read_before_gate: Option<usize>,
         repeat: io::Cursor<Vec<u8>>,
+        flood_refused: &'a Cell<bool>,
     }
 
     impl AsyncRead for RotationRead<'_> {
@@ -1915,7 +1944,7 @@ mod queue_regressions {
             }
             if read.is_pending()
                 && self.owner.case == QueueCase::RetryFlood
-                && self.owner.final_reads.get() == 0
+                && !self.flood_refused.get()
                 && self.owner.approach_started.get()
             {
                 if self.repeat.position() == self.repeat.get_ref().len() as u64 {
@@ -1923,17 +1952,28 @@ mod queue_regressions {
                 }
                 return Pin::new(&mut self.repeat).poll_read(cx, buf);
             }
+            if gated
+                && self.owner.case == QueueCase::DuePrefix(DuePrefix::AckFlood)
+                && (self.owner.moves.get() == 1 || self.repeat.position() != 0)
+            {
+                let read = Pin::new(&mut self.repeat).poll_read(cx, buf);
+                if self.repeat.position() == self.repeat.get_ref().len() as u64 {
+                    self.repeat.set_position(0);
+                }
+                return read;
+            }
             read
         }
     }
 
-    struct ReplayWriter {
+    struct ReplayWriter<'a> {
         writer: WriteHalf<DuplexStream>,
+        flood_refused: Option<&'a Cell<bool>>,
         delay_replay: bool,
         delay: Option<Pin<Box<tokio::time::Sleep>>>,
     }
 
-    impl AsyncWrite for ReplayWriter {
+    impl AsyncWrite for ReplayWriter<'_> {
         fn poll_write(
             mut self: Pin<&mut Self>,
             cx: &mut Context<'_>,
@@ -1952,7 +1992,19 @@ mod queue_regressions {
                 std::task::ready!(delay.as_mut().poll(cx));
                 self.delay_replay = false;
             }
-            Pin::new(&mut self.writer).poll_write(cx, bytes)
+            let written = Pin::new(&mut self.writer).poll_write(cx, bytes);
+            if let Some(flood_refused) = self.flood_refused
+                && matches!(&written, Poll::Ready(Ok(n)) if *n == bytes.len())
+                && decode_wire_envelope(bytes).is_ok_and(|frame| {
+                    frame.message_type() == MessageType::CommandResult
+                        && decode_command_result(frame.payload()).is_ok_and(|result| {
+                            result.command_id == 2 && result.status == CommandStatus::Rejected
+                        })
+                })
+            {
+                flood_refused.set(true);
+            }
+            written
         }
 
         fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
@@ -2007,23 +2059,33 @@ mod queue_regressions {
     ) -> TestResult<AdmittedSession> {
         let (server, mut client) = tokio::io::duplex(65536);
         let (reader, writer) = tokio::io::split(server);
+        let flood_refused = Cell::new(false);
         let mut repeat = Vec::new();
-        if owner.case == QueueCase::RetryFlood {
-            let retry = encode_client_command(
-                admitted.continuity.connection_generation,
-                &ClientCommandValue {
-                    command_id: 1,
-                    command_type: wire::COMMAND_QUERY,
-                    payload: &id(71),
-                },
-            )
-            .map_err(debug)?;
-            repeat.extend_from_slice(&(retry.len() as u32).to_be_bytes());
-            repeat.extend_from_slice(&retry);
-        }
         let generation = admitted.continuity.connection_generation;
+        let flood_frame = match owner.case {
+            QueueCase::RetryFlood => Some(
+                encode_client_command(
+                    admitted.continuity.connection_generation,
+                    &ClientCommandValue {
+                        command_id: 1,
+                        command_type: wire::COMMAND_QUERY,
+                        payload: &id(71),
+                    },
+                )
+                .map_err(debug)?,
+            ),
+            QueueCase::DuePrefix(DuePrefix::AckFlood) => {
+                Some(oteryn_protocol_oteryn::encode_liveness_ack(generation, 1, 0).map_err(debug)?)
+            }
+            _ => None,
+        };
+        if let Some(frame) = flood_frame {
+            repeat.extend_from_slice(&(frame.len() as u32).to_be_bytes());
+            repeat.extend_from_slice(&frame);
+        }
         let gate_after = match owner.case {
-            QueueCase::WaitRetry { due: true, .. } => Some(2),
+            QueueCase::WaitRetry { due: true, .. } | QueueCase::StepAckPrefix { .. } => Some(2),
+            QueueCase::SaturatedHolder => Some(100),
             QueueCase::DuePrefix(prefix) if prefix.held() => Some(2),
             _ => None,
         };
@@ -2055,9 +2117,11 @@ mod queue_regressions {
                 skipped_due_poll: false,
                 read_before_gate,
                 repeat: io::Cursor::new(repeat),
+                flood_refused: &flood_refused,
             },
             ReplayWriter {
                 writer,
+                flood_refused: (owner.case == QueueCase::RetryFlood).then_some(&flood_refused),
                 delay_replay: owner.case == QueueCase::DuePrefix(DuePrefix::DelayedReplay),
                 delay: None,
             },
@@ -2078,7 +2142,12 @@ mod queue_regressions {
             }
             if matches!(
                 owner.case,
-                QueueCase::DuePrefix(DuePrefix::Ack | DuePrefix::DelayedAck)
+                QueueCase::DuePrefix(
+                    DuePrefix::Ack
+                        | DuePrefix::DelayedAck
+                        | DuePrefix::LongAck
+                        | DuePrefix::AckFlood
+                ) | QueueCase::StepAckPrefix { .. }
             ) {
                 loop {
                     let frame = read_frame(&mut client).await?;
@@ -2230,21 +2299,24 @@ mod queue_regressions {
                 framed(&owner, admitted, &commands, &expected).await?;
                 assert_eq!(owner.rotations.get(), 1);
             }
-            QueueCase::WaitRetry { holder, .. } => {
+            QueueCase::WaitRetry { holder, .. } | QueueCase::StepAckPrefix { holder } => {
                 let (prior_type, prior_payload, prior_status) = if holder {
                     (UNSELECTED, &[][..], Rejected)
                 } else {
                     (STEP, step.as_slice(), Accepted)
                 };
+                commands.extend([(1, prior_type, prior_payload), (2, STEP, step.as_slice())]);
+                if matches!(case, QueueCase::StepAckPrefix { .. }) {
+                    commands.extend(std::iter::repeat_n((0, 0, &[][..]), LONG_ACK_PREFIX));
+                }
+                commands.extend([
+                    (1, prior_type, prior_payload),
+                    (3, wire::COMMAND_PROJECTION, &item),
+                ]);
                 framed(
                     &owner,
                     admitted,
-                    &[
-                        (1, prior_type, prior_payload),
-                        (2, STEP, &step),
-                        (1, prior_type, prior_payload),
-                        (3, wire::COMMAND_PROJECTION, &item),
-                    ],
+                    &commands,
                     &[
                         (1, prior_status),
                         (1, DuplicateReplay),
@@ -2255,6 +2327,28 @@ mod queue_regressions {
                 .await?;
                 assert_eq!(owner.moves.get(), if holder { 1 } else { 2 });
                 assert_eq!(owner.projections.get(), 1);
+            }
+            QueueCase::SaturatedHolder => {
+                // STEP fills the integrity window, parks, then wakes with its retained predecessor ready.
+                for id in 1..100 {
+                    commands.push((id, UNSELECTED, &[]));
+                    expected.push((id, Rejected));
+                }
+                commands.extend([(100, STEP, step.as_slice()), (99, UNSELECTED, &[])]);
+                expected.extend([(99, DuplicateReplay), (100, Accepted)]);
+                framed(&owner, admitted, &commands, &expected).await?;
+                assert_eq!(owner.moves.get(), 1);
+            }
+            QueueCase::DuePrefix(DuePrefix::AckFlood) => {
+                framed(
+                    &owner,
+                    admitted,
+                    &[(1, wire::COMMAND_QUERY, &item)],
+                    &[(1, Accepted)],
+                )
+                .await?;
+                assert_eq!(owner.moves.get(), 2);
+                assert_eq!(owner.final_reads.get(), 1);
             }
             QueueCase::DuePrefix(prefix) => {
                 let prior = if prefix.limited() {
@@ -2274,6 +2368,9 @@ mod queue_regressions {
                 commands.push((query, wire::COMMAND_QUERY, &item));
                 match prefix {
                     DuePrefix::Ack | DuePrefix::DelayedAck => commands.push((0, 0, &[])),
+                    DuePrefix::LongAck => {
+                        commands.extend(std::iter::repeat_n((0, 0, &[][..]), LONG_ACK_PREFIX));
+                    }
                     DuePrefix::Pending | DuePrefix::LimitedPending => {
                         commands.push((query, wire::COMMAND_QUERY, &item));
                     }
@@ -2284,7 +2381,7 @@ mod queue_regressions {
                     DuePrefix::HeldReadError | DuePrefix::PeerEof => {
                         commands.push((query + 1, UNSELECTED, &[]));
                     }
-                    DuePrefix::ReadError => {}
+                    DuePrefix::ReadError | DuePrefix::AckFlood => {}
                 }
                 if !prefix.disconnects() {
                     commands.push((query + 1, rotation::COMMAND, &rotation));
@@ -2439,6 +2536,31 @@ mod queue_regressions {
             holder: true,
             due: true,
         })
+    }
+
+    #[test]
+    fn house_queue_due_turn_progresses_during_continuously_readable_acks() -> TestResult {
+        run_case(QueueCase::DuePrefix(DuePrefix::AckFlood))
+    }
+
+    #[test]
+    fn house_queue_due_long_ack_prefix_reaches_selected_successor_before_step() -> TestResult {
+        run_case(QueueCase::DuePrefix(DuePrefix::LongAck))
+    }
+
+    #[test]
+    fn house_queue_due_long_ack_prefix_replays_predecessor_before_paced_step() -> TestResult {
+        run_case(QueueCase::StepAckPrefix { holder: false })
+    }
+
+    #[test]
+    fn house_queue_due_long_ack_prefix_replays_predecessor_before_holder_step() -> TestResult {
+        run_case(QueueCase::StepAckPrefix { holder: true })
+    }
+
+    #[test]
+    fn house_queue_due_saturated_retry_preserves_ready_holder_step() -> TestResult {
+        run_case(QueueCase::SaturatedHolder)
     }
 
     #[test]

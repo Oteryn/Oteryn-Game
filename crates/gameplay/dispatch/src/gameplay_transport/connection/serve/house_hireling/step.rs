@@ -3,8 +3,8 @@ use super::*;
 #[path = "logout.rs"]
 mod logout;
 
-// Allow a full held queue's worth of retries plus the next frame.
-const DUE_FRAME_LIMIT: usize = MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP + 1;
+// The original House podium input grace also applies to buffered STEP turns.
+const DUE_INPUT_GRACE: std::time::Duration = std::time::Duration::from_millis(50);
 
 pub(in crate::gameplay_transport::connection::serve) enum Event {
     Input(inbound::Input),
@@ -263,7 +263,7 @@ pub(in crate::gameplay_transport::connection::serve) struct Queue {
     buffered: Option<BufferedStep>,
     podium: Option<PodiumDue>,
     podium_successor: Option<u64>,
-    due_frames: usize,
+    due_input: Option<DueInput>,
     held: std::collections::VecDeque<HeldFrame>,
 }
 
@@ -302,6 +302,29 @@ impl HeldFrame {
     }
 }
 
+struct DueInput {
+    until: tokio::time::Instant,
+    holder_step: Option<u64>,
+    took_boundary_command: bool,
+}
+
+impl DueInput {
+    fn allows(&mut self, frame: &[u8], generation: u64, buffered: Option<u64>) -> bool {
+        if tokio::time::Instant::now() < self.until {
+            return true;
+        }
+        if self.took_boundary_command {
+            return false;
+        }
+        // A dispatched ACK, retry or replay can use up the grace. Check the frame
+        // already at the head of the stream for a cancellation or retained replay.
+        let decisive = command_id(frame, generation)
+            .is_some_and(|id| buffered.is_none_or(|original| id.checked_add(1) == Some(original)));
+        self.took_boundary_command = decisive;
+        decisive
+    }
+}
+
 enum PodiumDue {
     Paced(tokio::time::Instant),
     Holder {
@@ -324,7 +347,7 @@ impl Queue {
         &mut self,
         due: Option<tokio::time::Instant>,
     ) {
-        self.due_frames = 0;
+        self.due_input = None;
         self.podium = due.map(PodiumDue::Paced);
         if due.is_none() {
             self.podium_successor = None;
@@ -336,7 +359,7 @@ impl Queue {
         earliest: tokio::time::Instant,
         deadline: tokio::time::Instant,
     ) {
-        self.due_frames = 0;
+        self.due_input = None;
         self.podium = Some(PodiumDue::Holder { earliest, deadline });
     }
 
@@ -409,7 +432,7 @@ impl Queue {
     }
 
     pub(in crate::gameplay_transport::connection::serve) fn park(&mut self, step: BufferedStep) {
-        self.due_frames = 0;
+        self.due_input = None;
         self.buffered = Some(step);
     }
 
@@ -429,6 +452,30 @@ impl Queue {
         }
     }
 
+    pub(in crate::gameplay_transport::connection::serve) fn admit_due_step_retry(
+        &mut self,
+        authority: &impl FreshAdmissionAuthority,
+        command_id: u64,
+        reserve_limited: impl FnOnce(tokio::time::Instant) -> bool,
+    ) -> Option<FrameAdmission> {
+        let scan = self.due_input.as_mut()?;
+        let original = scan.holder_step?;
+        let cutoff = scan.until;
+        if !(command_id == original || command_id.checked_add(1) == Some(original))
+            || !reserve_limited(cutoff)
+        {
+            return None;
+        }
+        // Pending retries and retained replays both use ingress before any new dispatch.
+        // End the grace so this retry's deferred charge cannot extend the ready holder turn.
+        scan.until = tokio::time::Instant::now();
+        Some(FrameAdmission::new(
+            authority.gameplay_idle_now(),
+            cutoff,
+            true,
+        ))
+    }
+
     pub(in crate::gameplay_transport::connection::serve) async fn next<S: AsyncRead + Unpin>(
         &mut self,
         stream: &mut S,
@@ -440,13 +487,15 @@ impl Queue {
     ) -> Result<Event, ServeEnd> {
         enum Ready {
             Frame(Result<Vec<u8>, ServeEnd>),
-            Due(ParkWake),
+            Due(ParkWake, Option<Vec<u8>>),
             Held(usize),
             Probe,
             Services,
             PodiumWalk(ParkWake, Option<Vec<u8>>),
         }
         loop {
+            // The due socket poll bypasses Tokio's budget to distinguish it from I/O readiness.
+            tokio::task::consume_budget().await;
             let mut due = self.buffered.as_ref().map(|step| Box::pin(step.wait(root)));
             let mut podium = self.podium.as_ref().map(|due| {
                 Box::pin(async move {
@@ -461,10 +510,14 @@ impl Queue {
                     }
                 })
             });
-            let retry_before = self
-                .buffered
-                .as_ref()
-                .and_then(|step| command_id(&step.frame, generation)?.checked_add(1))
+            let buffered_command = self.buffered.as_ref().and_then(|step| {
+                decode_wire_envelope(&step.frame)
+                    .and_then(|envelope| envelope.client_command(generation))
+                    .ok()
+            });
+            let buffered_id = buffered_command.map(|command| command.command_id);
+            let retry_before = buffered_id
+                .and_then(|id| id.checked_add(1))
                 .or(self.podium_successor);
             let held_ready = if let Some(next) = retry_before {
                 // Keep the original reservation or retained outcome available to ingress.
@@ -484,24 +537,67 @@ impl Queue {
                     if services.poll_tick(cx).is_ready() {
                         return std::task::Poll::Ready(Ready::Services);
                     }
-                    if let Some(index) = held_ready {
-                        return std::task::Poll::Ready(Ready::Held(index));
-                    }
-                    let step = due.as_mut().and_then(|due| match due.as_mut().poll(cx) {
-                        std::task::Poll::Ready(wake) => Some(wake),
-                        std::task::Poll::Pending => None,
-                    });
+                    let step = if let Some(step) = self.buffered.as_ref().filter(|_| {
+                        self.due_input
+                            .as_ref()
+                            .is_some_and(|scan| scan.holder_step.is_some())
+                    }) {
+                        // The holder already gave the STEP a turn. Keep its execution cutoff
+                        // even if the lookahead has run into the reserved execution time.
+                        let deadline = step
+                            .admission
+                            .execution_deadline
+                            .unwrap_or(step.deadline)
+                            .min(step.deadline);
+                        Some(if tokio::time::Instant::now() < deadline {
+                            ParkWake::Turn
+                        } else {
+                            ParkWake::Expired
+                        })
+                    } else {
+                        due.as_mut().and_then(|due| match due.as_mut().poll(cx) {
+                            std::task::Poll::Ready(wake) => Some(wake),
+                            std::task::Poll::Pending => None,
+                        })
+                    };
                     let walk = podium.as_mut().and_then(|due| match due.as_mut().poll(cx) {
                         std::task::Poll::Ready(wake) => Some(wake),
                         std::task::Poll::Pending => None,
                     });
-                    let held_successor = walk.filter(|_| self.podium_successor.is_some());
                     let turn_due = step.is_some() || walk.is_some();
-                    if reading
-                        && (!turn_due
-                            || held_successor.is_some()
-                            || self.due_frames < DUE_FRAME_LIMIT)
+                    let mut scan = turn_due.then(|| {
+                        self.due_input.get_or_insert_with(|| {
+                            let mut until = tokio::time::Instant::now() + DUE_INPUT_GRACE;
+                            let holder_step = if step == Some(ParkWake::Turn)
+                                && let Some((buffered, command)) =
+                                    self.buffered.as_ref().zip(buffered_command)
+                                && command.command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
+                            {
+                                let cutoff = buffered
+                                    .admission
+                                    .parked_receipt_deadline()
+                                    .unwrap_or(buffered.deadline - PARK_RESERVE);
+                                until = until.min(cutoff);
+                                Some(command.command_id)
+                            } else {
+                                None
+                            };
+                            DueInput {
+                                until,
+                                holder_step,
+                                took_boundary_command: false,
+                            }
+                        })
+                    });
+                    if let Some(index) = held_ready
+                        && scan.as_deref_mut().is_none_or(|scan| {
+                            scan.allows(&self.held[index].frame, generation, buffered_id)
+                        })
                     {
+                        return std::task::Poll::Ready(Ready::Held(index));
+                    }
+                    let mut deferred_frame = None;
+                    if reading && held_ready.is_none() {
                         let frame = if turn_due {
                             // Check socket readiness even when Tokio's task budget is spent.
                             let mut read =
@@ -514,20 +610,32 @@ impl Queue {
                             read.as_mut().poll(cx)
                         };
                         if let std::task::Poll::Ready(frame) = frame {
-                            // An already-held successor gives the walk priority over
-                            // more frames. A read error still ends the connection.
-                            return std::task::Poll::Ready(match (held_successor, frame) {
-                                (Some(wake), Ok(frame)) => Ready::PodiumWalk(wake, Some(frame)),
-                                (_, frame) => {
-                                    self.due_frames += usize::from(turn_due);
-                                    Ready::Frame(frame.map_err(|_| ServeEnd::Disconnected))
+                            // A held successor gives the walk priority. Always propagate a
+                            // socket error before advancing a due turn.
+                            match frame {
+                                Ok(frame)
+                                    if (walk.is_some() && self.podium_successor.is_some())
+                                        || scan.is_some_and(|scan| {
+                                            !scan.allows(&frame, generation, buffered_id)
+                                        }) =>
+                                {
+                                    deferred_frame = Some(frame);
                                 }
-                            });
+                                frame => {
+                                    return std::task::Poll::Ready(Ready::Frame(
+                                        frame.map_err(|_| ServeEnd::Disconnected),
+                                    ));
+                                }
+                            }
                         }
                     }
-                    step.map(Ready::Due)
-                        .or_else(|| walk.map(|wake| Ready::PodiumWalk(wake, None)))
-                        .map_or(std::task::Poll::Pending, std::task::Poll::Ready)
+                    if let Some(wake) = step {
+                        std::task::Poll::Ready(Ready::Due(wake, deferred_frame))
+                    } else if let Some(wake) = walk {
+                        std::task::Poll::Ready(Ready::PodiumWalk(wake, deferred_frame))
+                    } else {
+                        std::task::Poll::Pending
+                    }
                 })
                 .await
             };
@@ -542,7 +650,11 @@ impl Queue {
                     }
                     return Ok(Event::PodiumWalk(wake));
                 }
-                Ready::Due(wake) => {
+                Ready::Due(wake, frame) => {
+                    if let Some(frame) = frame {
+                        self.frames.put_back(Ok(frame));
+                    }
+                    self.due_input = None;
                     let step = self.buffered.take().ok_or(ServeEnd::Disconnected)?;
                     let (dispatched_at, deadline) = wake.command_timing(
                         step.received_at,

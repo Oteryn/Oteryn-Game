@@ -2639,11 +2639,16 @@ impl FreshAdmissionAuthority for HouseBoundaryOwner {
     }
 }
 
+trait BoundaryStream: AsyncRead + AsyncWrite + Unpin {}
+
+impl<S: AsyncRead + AsyncWrite + Unpin> BoundaryStream for S {}
+
 async fn boundary_serve(
-    mut stream: tokio::io::DuplexStream,
+    mut stream: impl BoundaryStream,
     admitted: AdmittedSession,
     owner: &HouseBoundaryOwner,
 ) -> Result<AdmittedSession, Box<ConnectionEnd>> {
+    let mut stream: &mut dyn BoundaryStream = &mut stream;
     serve(
         &mut stream,
         admitted,
@@ -2668,7 +2673,17 @@ async fn boundary_send(
     command_type: u32,
     payload: &[u8],
 ) -> Result<(), String> {
-    let frame = oteryn_protocol_oteryn::encode_client_command_for_session(
+    let frame = boundary_command(admitted, command_id, command_type, payload)?;
+    write_frame(stream, &frame).await.map_err(|e| e.to_string())
+}
+
+fn boundary_command(
+    admitted: AdmittedSession,
+    command_id: u64,
+    command_type: u32,
+    payload: &[u8],
+) -> Result<Vec<u8>, String> {
+    oteryn_protocol_oteryn::encode_client_command_for_session(
         admitted.continuity.connection_generation,
         &oteryn_protocol_oteryn::ClientCommandValue {
             command_id,
@@ -2677,8 +2692,7 @@ async fn boundary_send(
         },
         admitted.game_session_id.as_bytes(),
     )
-    .map_err(|e| format!("{e:?}"))?;
-    write_frame(stream, &frame).await.map_err(|e| e.to_string())
+    .map_err(|e| format!("{e:?}"))
 }
 
 async fn boundary_message(
@@ -2895,6 +2909,124 @@ fn house_boundary_final_podium_retry(retry: u64) -> Result<(), String> {
         .await
         .map_err(|e| e.to_string())?;
         result
+    })
+}
+
+#[test]
+fn house_boundary_final_podium_reply_under_pending_retry_flood() -> Result<(), String> {
+    house_boundary_final_podium_retry_flood(false)
+}
+
+#[test]
+fn house_boundary_final_podium_retained_replay_under_retry_flood() -> Result<(), String> {
+    house_boundary_final_podium_retry_flood(true)
+}
+
+fn house_boundary_final_podium_retry_flood(retained: bool) -> Result<(), String> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    struct RepeatFrame(std::io::Cursor<Vec<u8>>);
+
+    impl AsyncRead for RepeatFrame {
+        fn poll_read(
+            mut self: std::pin::Pin<&mut Self>,
+            cx: &mut std::task::Context<'_>,
+            buf: &mut tokio::io::ReadBuf<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            if self.0.position() == self.0.get_ref().len() as u64 {
+                self.0.set_position(0);
+            }
+            std::pin::Pin::new(&mut self.0).poll_read(cx, buf)
+        }
+    }
+
+    run_command_test(move || async move {
+        tokio::time::pause();
+        let (admitted, _) = command_fixture(&[podium_wire::CAPABILITY_HOUSE_PODIUM_V1])?;
+        let owner = HouseBoundaryOwner {
+            walk: true,
+            ..Default::default()
+        };
+        owner.commands.admit(admitted.game_session_id);
+        let item = [7; 16];
+        let (server, mut client) = tokio::io::duplex(1 << 16);
+        let retry = boundary_command(admitted, 2, podium_wire::COMMAND_QUERY, &item)?;
+        let mut framed_retry = (retry.len() as u32).to_be_bytes().to_vec();
+        framed_retry.extend_from_slice(&retry);
+        let (reader, writer) = tokio::io::split(server);
+        let server = tokio::io::join(
+            reader.chain(RepeatFrame(std::io::Cursor::new(framed_retry))),
+            writer,
+        );
+        let driving = async {
+            boundary_message(&mut client, MessageType::SnapshotCommit).await?;
+            boundary_send(
+                &mut client,
+                admitted,
+                1,
+                podium_wire::COMMAND_PROJECTION,
+                &item,
+            )
+            .await?;
+            assert_eq!(
+                boundary_result(&mut client).await?,
+                (1, CommandStatus::Accepted, vec![0])
+            );
+            boundary_send(&mut client, admitted, 2, podium_wire::COMMAND_QUERY, &item).await?;
+            boundary_send(&mut client, admitted, 3, rotation_wire::COMMAND, &[]).await?;
+            owner.final_read.notified().await;
+            if retained {
+                for _ in 0..MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP {
+                    write_frame(&mut client, &retry)
+                        .await
+                        .map_err(|e| e.to_string())?;
+                }
+                boundary_send(
+                    &mut client,
+                    admitted,
+                    1,
+                    podium_wire::COMMAND_PROJECTION,
+                    &item,
+                )
+                .await?;
+            }
+            // The reader switches to an inexhaustible retry stream after the queued prefix.
+            client.shutdown().await.map_err(|e| e.to_string())?;
+            owner.release_read.notify_one();
+            let results = async {
+                if retained {
+                    assert_eq!(
+                        boundary_result(&mut client).await?,
+                        (1, CommandStatus::DuplicateReplay, vec![0])
+                    );
+                }
+                assert_eq!(
+                    boundary_result(&mut client).await?,
+                    (2, CommandStatus::Accepted, vec![0])
+                );
+                assert_eq!(
+                    boundary_result(&mut client).await?,
+                    (3, CommandStatus::Rejected, Vec::new())
+                );
+                Ok::<_, String>(())
+            };
+            tokio::time::timeout(Duration::from_secs(2), results)
+                .await
+                .map_err(
+                    |_| "completed podium reply or successor refusal starved during retry flood",
+                )??;
+            assert_eq!(owner.reads.get(), 2);
+            Ok::<_, String>(())
+        };
+        tokio::time::timeout(Duration::from_secs(5), async {
+            let mut driving = std::pin::pin!(driving);
+            tokio::select! {
+                result = driving.as_mut() => result,
+                _ = boundary_serve(server, admitted, &owner) => driving.await,
+            }
+        })
+        .await
+        .map_err(|e| e.to_string())?
     })
 }
 

@@ -273,18 +273,19 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             let settling_podium = final_podium_reply.is_some();
             let finish_podium = || house_hireling::step::Event::PodiumWalk(ParkWake::Paced);
             let timer_was_deferred = deferred_timer.is_some();
-            if let Some((_, remaining @ 0)) = final_podium_reply.as_mut() {
-                // Yield between batches while both command outcomes are still available.
-                tokio::task::yield_now().await;
-                *remaining = MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP;
+            if settling_podium {
+                // A continuously ready input poll still shares the task budget.
+                tokio::task::consume_budget().await;
             }
-            let event = if let Some(timer) = deferred_timer.take() {
+            let event = if final_podium_reply
+                .as_ref()
+                .is_some_and(|(_, drain_until)| Instant::now() >= *drain_until)
+            {
+                Ok(finish_podium())
+            } else if let Some(timer) = deferred_timer.take() {
                 Ok(timer)
             } else {
-                if settling_podium {
-                    // Keep the completed walk's timer out of this nonblocking input poll.
-                    queue.set_podium_due(Some(Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW));
-                } else {
+                if !settling_podium {
                     let mut sequence = admitted.continuity.server_sequence;
                     zones_nologout_transport::drain(stream, authority, &mut admitted, &mut sequence)
                         .await
@@ -440,8 +441,11 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         }
                         PodiumTurn::ReadComplete(dispatch) => {
                             // Classify ready retries while this query is pending and its
-                            // predecessor's result is still retained. Keep the successor held.
-                            final_podium_reply = Some((dispatch, MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP));
+                            // predecessor's result is still retained. Keep the successor held
+                            // and give the entire drain one command window.
+                            let drain_until = Instant::now() + crate::gameplay_transport::COMMAND_HOLDER_WINDOW;
+                            queue.set_podium_due(Some(drain_until));
+                            final_podium_reply = Some((dispatch, drain_until));
                         }
                         PodiumTurn::Finish(dispatch) => {
                             integrity.observe(&dispatch);
@@ -459,9 +463,6 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 }
                 house_hireling::step::Event::Input(input) => input,
             };
-            if let Some((_, remaining)) = final_podium_reply.as_mut() {
-                *remaining -= 1;
-            }
             let envelope = decode_wire_envelope(&frame).map_err(ServeEnd::Closed)?;
             if envelope.connection_generation() != generation {
                 return Err(ServeEnd::Closed(
@@ -496,8 +497,13 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 queue.hold_for_podium(frame, arrived_while_buffered, received_at, successor);
                 continue;
             }
+            let admission = admission.map(|admission| *admission).or_else(|| {
+                queue.admit_due_step_retry(authority, command.command_id, |cutoff| {
+                    integrity.reserve_if_delayed_past(cutoff)
+                })
+            });
             let mut admission = super::command::admit_frame(
-                authority, integrity, admission.map(|admission| *admission), priority_reply.as_ref(),
+                authority, integrity, admission, priority_reply.as_ref(),
             ).await;
             admission.holder_turned |= park == Some(ParkWake::Turn);
             let mut limited = admission.limited;

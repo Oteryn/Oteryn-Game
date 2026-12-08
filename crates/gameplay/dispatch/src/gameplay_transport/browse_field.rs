@@ -9,6 +9,11 @@ use crate::foundation::ExactActorRef;
 use crate::map::overlay::TilePos;
 use oteryn_protocol_oteryn::item_view::WorldTilePosition;
 
+tokio::task_local! {
+    // The browse command can retry its own fences. A refresh defers its projection on a busy read.
+    pub(super) static PARK_ON_FENCE_CONTENTION: ();
+}
+
 pub(super) async fn observe(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
@@ -131,7 +136,9 @@ async fn current(
     let session = super::FreshAdmissionStore::from_root(admission.root.clone())
         .current_session_at(fence.game_session_id)
         .await
-        .inspect_err(super::flag_checkout_ref)
+        .inspect_err(|error| {
+            let _ = PARK_ON_FENCE_CONTENTION.try_with(|()| super::flag_checkout_ref(error));
+        })
         .ok()?
         .0;
     Some(
