@@ -120,6 +120,8 @@ def seal_plate(appearances, members):
         {"attrs": {}}, appearances[SEAL_PLATE], SOURCE,
     )
     del definition["provenance"]["item_pointer"]
+    definition["blocks_projectile"] = world_objects.known(bool(flags.get("flags.unsight")))
+    definition["provenance"]["fields"]["blocks_projectile"] = ["appearance:flags.unsight"]
     record = static_record(SEAL_PLATE, appearances[SEAL_PLATE], definition)
     record["policy"].update(ground=True, ground_speed=flags["bank.waypoints"])
     return record

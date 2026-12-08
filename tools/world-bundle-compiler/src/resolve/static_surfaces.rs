@@ -99,4 +99,24 @@ mod tests {
         }
         Ok(())
     }
+
+    #[test]
+    fn citadel_seal_plate_compiles_with_the_runtime_projectile_fact() -> Result<(), Error> {
+        let mut registry = Registry::default();
+        registry.add_catalogue(
+            "Terrain",
+            include_bytes!("../../../../content/world/terrain/terrain-08887-08887.json"),
+        )?;
+        registry.seal()?;
+        assert_eq!(
+            registry.terrain_of("oteryn:terrain.tibia.i54637")?,
+            Some(Terrain {
+                kind: TerrainKind::Ground,
+                walkable: Some(true),
+                ground_speed: Some(150),
+                blocks_projectile: Some(false),
+            }),
+        );
+        Ok(())
+    }
 }
