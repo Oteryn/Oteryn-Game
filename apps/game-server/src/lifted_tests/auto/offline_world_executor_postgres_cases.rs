@@ -511,6 +511,27 @@ fn executor_partial_request_eof_is_idle() -> TestResult {
 }
 
 #[test]
+fn executor_incomplete_reply_hits_frame_deadline() -> TestResult {
+    use crate::node::offline_admin::socket::{FRAME_TIMEOUT, REPLY_BYTES, read_frame};
+    use tokio::io::AsyncWriteExt;
+
+    executor_case("executor_incomplete_reply_hits_frame_deadline", async |fixture| {
+        let (mut client, mut worker) = tokio::net::UnixStream::pair()?;
+        worker.write_u32(128).await?;
+        worker.write_all(b"{").await?;
+        let outcome = tokio::time::timeout(
+            FRAME_TIMEOUT + Duration::from_secs(2),
+            read_frame(&mut client, REPLY_BYTES),
+        )
+        .await
+        .map_err(|_| "offline reply exceeded its frame deadline")?;
+        assert!(matches!(outcome, Err(error) if error.kind() == std::io::ErrorKind::TimedOut));
+        assert_eq!(fixture.audit_count().await?, 0);
+        Ok(())
+    })
+}
+
+#[test]
 fn executor_socket_refuses_malformed_or_foreign_requests() -> TestResult {
     use crate::node::offline_admin::socket::{Incoming, receive, write_frame};
 

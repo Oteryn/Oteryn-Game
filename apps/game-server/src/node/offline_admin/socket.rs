@@ -24,7 +24,7 @@ pub async fn receive(
     deployment: Option<&str>,
 ) -> io::Result<Incoming> {
     verify_peer(stream, operator_uid)?;
-    let Ok(Ok(bytes)) = timeout(FRAME_TIMEOUT, read_frame(stream, REQUEST_BYTES)).await else {
+    let Ok(bytes) = read_frame(stream, REQUEST_BYTES).await else {
         return Ok(Incoming::Idle);
     };
     let Ok(request) = serde_json::from_slice::<WorldRequest>(&bytes) else {
@@ -52,13 +52,17 @@ pub fn verify_peer(stream: &UnixStream, operator_uid: u32) -> io::Result<()> {
 }
 
 pub async fn read_frame(input: &mut (impl AsyncRead + Unpin), max: usize) -> io::Result<Vec<u8>> {
-    let len = usize::try_from(input.read_u32().await?)
-        .ok()
-        .filter(|len| *len > 0 && *len <= max)
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "offline frame length"))?;
-    let mut bytes = vec![0; len];
-    input.read_exact(&mut bytes).await?;
-    Ok(bytes)
+    timeout(FRAME_TIMEOUT, async {
+        let len = usize::try_from(input.read_u32().await?)
+            .ok()
+            .filter(|len| *len > 0 && *len <= max)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "offline frame length"))?;
+        let mut bytes = vec![0; len];
+        input.read_exact(&mut bytes).await?;
+        Ok(bytes)
+    })
+    .await
+    .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "offline frame deadline exceeded"))?
 }
 
 pub async fn write_frame(output: &mut (impl AsyncWrite + Unpin), bytes: &[u8]) -> io::Result<()> {
