@@ -4072,7 +4072,7 @@
               "storage": [
                 {
                   "track": "oteryn:quest-progress/make-believe/thalassara",
-                  "minimum": 11,
+                  "minimum": 10,
                   "maximum": 18,
                   "set": 12,
                   "at_least": true

@@ -2384,7 +2384,7 @@ fn scenario_case(
             .initialize_pinned_test_position(deps.actor, origin)
             .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
-        let premium = if koshei || cook_journey || recifar || shards_research || name.starts_with("authored-")
+        let premium = if koshei || cook_journey || recifar || shards_research || light || phosphorus_fight || name.starts_with("authored-")
             || paradox_source_probe
             || name == "nx6-wayfarer"
             || name == "m07-carrot-premium"
@@ -2421,6 +2421,10 @@ fn scenario_case(
             };
             let (consumer, clock, activation, _) =
                 purchase_fixture::current(super::super::fixture::id(40));
+            if phosphorus_fight {
+                let (_, _, _, teammate) = purchase_fixture::current(id(63));
+                consumer.prove_for_test(teammate);
+            }
             latch_premium(
                 &h.root,
                 &activation.activation_id,

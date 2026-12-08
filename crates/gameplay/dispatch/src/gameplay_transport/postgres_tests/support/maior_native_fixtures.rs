@@ -44,7 +44,7 @@ pub(super) fn world(
     )
 }
 
-async fn peer(
+pub(super) async fn peer(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     h: &Harness,
     leader: &AdmittedSession,

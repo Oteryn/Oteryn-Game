@@ -563,10 +563,24 @@ pub(super) async fn consume(
             .is_some_and(|item| item.selected_instance);
     if exact != context.selected_tool.is_some()
         || context.selected_tool.as_ref().is_some_and(|tool| {
-            (tool.bare || tool.direct)
-                && !callback.fixed_horn_target()
-                && callback.effects.direct_use_area.is_none()
-                && !direct_corpse
+            let wrong_station = tool.projected_source.is_some_and(|key| {
+                use oteryn_gameplay_quests::quest::world_callbacks::{Position, timira_water};
+                oteryn_gameplay_items::event_planting::world_change_item_source(key).is_none_or(
+                    |(appearance, x, y, z)| {
+                        z != 10
+                            || !timira_water::matches_source(
+                                callback,
+                                Position { x, y, floor: -10 },
+                                appearance,
+                            )
+                    },
+                )
+            });
+            wrong_station
+                || ((tool.bare || tool.direct)
+                    && !callback.fixed_horn_target()
+                    && callback.effects.direct_use_area.is_none()
+                    && !direct_corpse)
         })
     {
         return Ok(false);

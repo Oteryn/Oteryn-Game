@@ -99,6 +99,7 @@ mod solid_repair_tests;
 mod solid_repairs;
 mod state_operations;
 pub mod timira_chest;
+pub mod timira_water;
 mod treasure_source;
 #[cfg(test)]
 mod treasure_source_tests;

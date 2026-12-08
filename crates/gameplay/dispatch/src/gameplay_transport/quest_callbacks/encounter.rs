@@ -1010,7 +1010,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return UseDisposition::Rejected;
         }
-        if maior_room {
+        if let Some(minimum) = [(maior_room, 8), (phosphorus_room, 10)]
+            .into_iter()
+            .find_map(|(matches, minimum)| matches.then_some(minimum))
+        {
             let Ok(sessions) = self.states.quest_sessions.lock() else {
                 return UseDisposition::Rejected;
             };
@@ -1022,7 +1025,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         copy.tracks()
                             .get(oteryn_gameplay_quests::quest::make_believe::THALASSARA)
                     })
-                    .is_some_and(|stage| *stage >= 8)
+                    .is_some_and(|stage| *stage >= minimum)
             }) {
                 return UseDisposition::Rejected;
             }

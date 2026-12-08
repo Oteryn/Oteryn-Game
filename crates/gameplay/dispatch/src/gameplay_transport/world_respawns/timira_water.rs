@@ -1,33 +1,14 @@
 //! Timira's shallow water periodically projects one of two source sparkles.
 use crate::foundation::ChannelRuntimeV1;
 use crate::map::boot::BundleMap;
-use oteryn_gameplay_quests::quest::world_callbacks::{Callback, ItemOnTarget, Position, Trigger};
+use oteryn_gameplay_quests::quest::world_callbacks::{Callback, ItemOnTarget, Trigger};
+use oteryn_gameplay_quests::quest::world_callbacks::timira_water::{FIRST_SPARKLE, SECOND_SPARKLE, WATER};
+pub(in crate::gameplay_transport) use oteryn_gameplay_quests::quest::world_callbacks::timira_water::{is_sparkle_callback, matches_source};
 
 const QUEST: &str = "oteryn:quest.within_the_tides_quest";
 const PREFIX: &str = "oteryn:quest-callback/authored-within-the-tides/";
 const PERIOD_MS: u64 = 8_000;
 const VISIBLE_MS: u64 = 2_000;
-const FIRST_SPARKLE: u16 = 1722;
-const SECOND_SPARKLE: u16 = 1723;
-// Crystal actions_boss_timira_fight.lua:64–80 and 262–296.
-const WATER: [(u16, u16); 15] = [
-    (33793, 32679),
-    (33794, 32679),
-    (33793, 32680),
-    (33794, 32680),
-    (33795, 32680),
-    (33793, 32681),
-    (33794, 32681),
-    (33795, 32681),
-    (33796, 32681),
-    (33794, 32682),
-    (33795, 32682),
-    (33796, 32682),
-    (33794, 32683),
-    (33795, 32683),
-    (33796, 32683),
-];
-
 // Crystal actions_boss_timira_fight.lua:88–94, 298–338. The other
 // retained cells in WATER project whichever sparkle is currently present.
 const SHORE: [(u16, u16, u16); 13] = [
@@ -148,35 +129,6 @@ pub(in crate::gameplay_transport) fn shore_available(map: &BundleMap, callback: 
     active == sparkling
 }
 
-pub(in crate::gameplay_transport) fn matches_source(
-    callback: &Callback,
-    at: Position,
-    appearance: u16,
-) -> bool {
-    if callback.quest != QUEST
-        || callback.trigger != Trigger::Use
-        || at.floor != -10
-        || !WATER.contains(&(at.x, at.y))
-        || !matches!(appearance, FIRST_SPARKLE | SECOND_SPARKLE)
-    {
-        return false;
-    }
-    let Some(source) = callback.selector.native.as_ref() else {
-        return false;
-    };
-    let key = match appearance {
-        FIRST_SPARKLE => "timira-sparkling-water-1722",
-        SECOND_SPARKLE => "timira-sparkling-water-1723",
-        _ => return false,
-    };
-    let (x, y) = WATER[0];
-    source.position == (Position { x, y, floor: -10 })
-        && callback.selector.position == Some(source.position)
-        && source.ordinal == 0
-        && source.appearance == appearance
-        && callback.key.strip_prefix(PREFIX) == Some(key)
-}
-
 pub(in crate::gameplay_transport) fn accepts_tool(callback: &Callback) -> bool {
     is_shore_callback(callback)
         || callback.item_on_target.as_ref().is_some_and(|tool| {
@@ -189,14 +141,6 @@ pub(in crate::gameplay_transport) fn accepts_tool(callback: &Callback) -> bool {
                         )
                         && callback.quest == QUEST))
         })
-}
-
-pub(in crate::gameplay_transport) fn is_sparkle_callback(callback: &Callback) -> bool {
-    callback
-        .selector
-        .native
-        .as_ref()
-        .is_some_and(|source| matches_source(callback, source.position, source.appearance))
 }
 
 pub(in crate::gameplay_transport) fn sync(

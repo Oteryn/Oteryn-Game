@@ -1921,7 +1921,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let (resuming_publication, context, selected_tool, paid_arrivals, ground_actors) =
                 context;
             let context = if let Some((source, intent)) = selected_tool {
-                let Some(context) = context.with_selected_tool(source, intent) else {
+                let matched =
+                    if super::super::world_respawns::timira_water::is_sparkle_callback(callback) {
+                        context.with_selected_timira_tool(source, intent, key)
+                    } else {
+                        context.with_selected_tool(source, intent)
+                    };
+                let Some(context) = matched else {
+                    if !resuming_publication
+                        && let Ok(mut pending) = self.states.quest_callbacks.records.lock()
+                    {
+                        pending.remove(&session);
+                    }
                     return UseDisposition::Rejected;
                 };
                 context

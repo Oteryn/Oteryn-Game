@@ -17,6 +17,8 @@ pub(super) const NAME: &str = "make-believe-phosphorus-journey";
 pub(super) const START: Position = at(33679, 32750);
 const LEVER: Position = at(33679, 32749);
 const HALL: Position = at(33743, 32753);
+const PEER_STAND: Position = at(33678, 32751);
+const PEER_LANDING: Position = at(33744, 32753);
 const FIRST: &str = "oteryn:creature.phosphorus";
 const ROLES: [(&str, Position); 5] = [
     ("oteryn:creature.knight_rival", at(33752, 32756)),
@@ -177,6 +179,9 @@ pub(super) async fn exercise(
     super::fresh_session_fixtures::publish_open_world_policy(h).await?;
     enable_native_views(owner, admitted)?;
     super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, admitted).await?;
+    let _source = super::house_transfer_fixtures::RecoverySource::start(h).await?;
+    let mut peer = super::maior_native_fixtures::peer(owner, h, admitted).await?;
+    owner.admit_premium(super::fixture::id(63), peer.game_session_id);
     let pin = owner
         .quest_catalogue
         .as_ref()
@@ -188,9 +193,33 @@ pub(super) async fn exercise(
     owner
         .refresh_quest_session(admitted.game_session_id, false)
         .await;
+    let peer_character = peer.item_fence.ok_or("Phosphorus peer fence")?.character_id;
+    seed_quest_prerequisites(h, owner, &peer, &[(THALASSARA.into(), 9)], 177).await?;
+    super::qc_pinned_world::seed_unfinished_state_for(
+        h,
+        *peer_character.as_bytes(),
+        QUEST,
+        &oteryn_world_bundle::npc::hex(&pin),
+    )
+    .await?;
+    owner.refresh_quest_session(peer.game_session_id, true).await;
+    travel(owner, &peer, PEER_STAND).await?;
+    assert_eq!(
+        super::lovers_fixtures::use_source(owner, admitted, LEVER, 2).await?,
+        UseDisposition::Rejected,
+        "a party member must complete the Guardian Trial before admission"
+    );
+    seed_quest_prerequisites(h, owner, &peer, &[(THALASSARA.into(), 10)], 178).await?;
+    owner.refresh_quest_session(peer.game_session_id, true).await;
+    let peer_actor = peer.runtime_actor.ok_or("Phosphorus peer actor")?;
+    assert!(owner.refresh_source_party_presence(peer_actor, peer.game_session_id).await);
     assert_eq!(
         super::lovers_fixtures::use_source(owner, admitted, LEVER, 2).await?,
         UseDisposition::Committed
+    );
+    assert_eq!(
+        owner.runtime.lock().await.read_actor_position(peer_actor).map_err(debug)?.position(),
+        local(PEER_LANDING),
     );
     advance(owner, Duration::from_secs(1)).await?;
     let boss = subject(owner, FIRST).await?;
@@ -238,6 +267,13 @@ pub(super) async fn exercise(
             local(arrival)
         );
         advance(owner, Duration::from_secs(1)).await?;
+        if index == 0 {
+            let (first_approach, direction, first_arrival, _) = ROUNDS[0];
+            travel(owner, admitted, at(first_arrival.x, first_arrival.y + 1)).await?;
+            step_to(owner, &mut peer, first_approach, direction, first_arrival).await?;
+            let value = character_stage(h, peer_character.as_bytes()).await?;
+            assert_eq!(value, 12, "only the lever user previously held stage eleven");
+        }
         let rematch = subject(owner, key).await?;
         if index == 0 {
             walk_into_a_rooting_cloud(owner, admitted).await?;
@@ -266,13 +302,21 @@ pub(super) async fn exercise(
             .position(),
         local(EXIT_LANDING)
     );
-    let value: i64 =
-        sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE track_key=$1")
-            .bind(THALASSARA)
-            .fetch_one(&h.pool)
-            .await?;
+    let character = admitted.item_fence.ok_or("Phosphorus victor fence")?.character_id;
+    let value = character_stage(h, character.as_bytes()).await?;
     assert_eq!(value, 15);
     complete_at_fate_forge(owner, admitted, h).await
+}
+
+async fn character_stage(h: &Harness, character: &[u8]) -> TestResult<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT value FROM game_character_quest_tracks
+         WHERE track_key=$1 AND character_id=encode($2,'hex')::uuid",
+    )
+    .bind(THALASSARA)
+    .bind(character)
+    .fetch_one(&h.pool)
+    .await?)
 }
 
 async fn step_to(
@@ -329,11 +373,14 @@ async fn complete_at_fate_forge(
     }
     assert_eq!(quantity(h, owner, BOW).await?, 0);
     speak_quest_wire(owner, admitted, wayland, &["hi", "forge bow"]).await?;
+    let character = admitted.item_fence.ok_or("Fate Forge character fence")?.character_id;
     let finished: bool = sqlx::query_scalar(
         "SELECT completed_character_revision IS NOT NULL
-         FROM game_character_quest_states WHERE quest_key=$1",
+         FROM game_character_quest_states
+         WHERE quest_key=$1 AND character_id=encode($2,'hex')::uuid",
     )
     .bind(QUEST)
+    .bind(character.as_bytes().as_slice())
     .fetch_one(&h.pool)
     .await?;
     assert!(finished);
