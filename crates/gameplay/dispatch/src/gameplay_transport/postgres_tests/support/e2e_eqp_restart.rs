@@ -14,7 +14,7 @@ use crate::foundation::{
     ScopeOwnershipGeneration,
 };
 use crate::gameplay_transport::{
-    ComposedFreshAdmission, SecureIdentifiers,
+    ComposedFreshAdmission, SeamRooms, SecureIdentifiers,
     connection::{
         AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS, admit_frame,
         serve_admitted,
@@ -22,7 +22,7 @@ use crate::gameplay_transport::{
     tcp_tls::{read_frame, write_frame},
     world_required_capabilities::BoundRequiredCapabilities,
 };
-use oteryn_protocol_oteryn::{self as wire, item_view as items};
+use oteryn_protocol_oteryn::{self as wire, item_view as items, timed_item};
 use std::num::NonZeroU32;
 use std::time::Duration;
 use tokio::io::AsyncWriteExt;
@@ -298,14 +298,30 @@ pub(super) async fn exercise(
         "boot drain preserves the settled ring and audit rows"
     );
 
-    let entry = reset_pin.entry_start();
+    let map = crate::map::spell_tiles::tests::movement_arena::world();
+    let cells = map
+        .movement_cells(reset_room.movement_cells())
+        .map_err(debug)?;
+    let entry = crate::content::NativeEntryStart {
+        x: 100,
+        y: 100,
+        floor: 7,
+    };
+    let bundle_room = reset_room
+        .bundle_view(
+            cells.clone(),
+            map.frame_binding_digest(world),
+            map.map_revision_digest(),
+            entry,
+        )
+        .ok_or("fresh bundle room")?;
     let pin = ChannelContentPin::from_activation(
         world,
         sequence + 2,
         reset_pin.identity().server_artifact_digest(),
         reset_pin.identity().client_artifact_digest(),
-        reset_pin.frame_binding().digest(),
-        reset_room.map_revision_digest(),
+        bundle_room.frame_binding().digest(),
+        bundle_room.map_revision_digest(),
         (entry.x, entry.y, entry.floor),
     );
     let fresh_deps = Dependencies::with_content(
@@ -331,37 +347,54 @@ pub(super) async fn exercise(
     );
     let mut restarted = fresh_deps.owner_from(&h.root, &node, character);
     restarted.runtime = (&runtime).into();
+    restarted.movement_cells = (&cells).into();
+    restarted.rooms = SeamRooms::new(None, Some(&bundle_room));
     restarted.evidence = &recovery.evidence;
     restarted.active_generation = reset_content.active();
     restarted.reset_epoch = reset_epoch;
     restarted.required_capabilities = BoundRequiredCapabilities::for_channel_boot(
-        &[],
+        &[
+            wire::world_interaction::CAPABILITY_WORLD_INTERACTION_V1,
+            wire::world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
+            wire::capability_tables::CAPABILITY_WORLD_SPATIAL_FIELDS,
+        ],
         scope,
         generation,
         "policy-1",
         restarted.offered_capabilities(),
     )
     .map_err(debug)?;
-    let index = restarted
+    let native = restarted
         .active_generation
         .and_then(|active| active.native_gameplay())
-        .and_then(|native| native.item_index())
-        .ok_or("fresh item definitions")?;
+        .ok_or("fresh item rules")?;
+    let index = native.item_index().ok_or("fresh item definitions")?;
     let gold = index
         .definition_ref("Item", super::e2e_eqp_cases::GOLD, "definition-r1")
         .ok_or("fresh gold definition")?;
     let ring = index
         .definition_ref("Item", super::e2e_eqp_cases::RING, "definition-r1")
         .ok_or("fresh ring definition")?;
+    let worn_ref = index
+        .definition_ref(&worn.family, &worn.production_key, &worn.revision_ref)
+        .ok_or("fresh worn ring definition")?;
     let token = RecoverySource::fresh_token_for_generation(94, id(40), id(41), generation)?;
     let before_login = fresh_admission_counts(&h.pool).await?;
     assert_eq!(before_login, before_reassignment);
+    let mut supported = successor
+        .continuity
+        .selected_capabilities
+        .as_slice()
+        .to_vec();
+    supported.extend_from_slice(restarted.required_capabilities.effective());
+    supported.sort_unstable();
+    supported.dedup();
     let frame = wire::encode_client_bootstrap(&wire::ClientBootstrapValue {
         schema_revision: 1,
         character_id: CharacterId::decode(&id(41)).map_err(debug)?,
         admission_material: token.as_bytes(),
         client_build_id: "item-continuity-fresh",
-        supported_capabilities: successor.continuity.selected_capabilities.as_slice(),
+        supported_capabilities: &supported,
     })?;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = async {
@@ -370,14 +403,6 @@ pub(super) async fn exercise(
             .await
             .map_err(|error| format!("fresh login after boot drain: {error:?}"))?;
         assert_eq!(admitted.first_entry, FirstEntryOutcome::Positioned);
-        // This room offers inventory on fresh entry. The signed successor above
-        // negotiated equipment, and the fresh session's equipment is checked in PostgreSQL.
-        assert!(
-            !admitted
-                .continuity
-                .selected_capabilities
-                .contains(items::CAPABILITY_ITEM_EQUIP_DROP_V1)
-        );
         assert_ne!(admitted.game_session_id, session);
         assert_eq!(
             admitted
@@ -398,15 +423,49 @@ pub(super) async fn exercise(
         assert_eq!(accepted.message_type(), wire::MessageType::ServerAccepted);
         let accepted = wire::decode_server_accepted(accepted.payload())?;
         assert_ne!(accepted.game_session_id, session);
-        let begin = read_frame(&mut client).await?;
-        let begin = wire::decode_wire_envelope(&begin)?;
-        assert_eq!(begin.message_type(), wire::MessageType::SnapshotBegin);
-        assert_eq!(
-            begin.connection_generation(),
-            accepted.connection_generation
+        assert!(
+            accepted
+                .selected_capabilities
+                .contains(&items::CAPABILITY_ITEM_EQUIP_DROP_V1)
         );
-        let inventory = read_inventory_snapshot(&mut client).await?;
+        assert!(
+            accepted
+                .selected_capabilities
+                .contains(&timed_item::CAPABILITY_TIMED_ITEM_V1)
+        );
+        let inventory =
+            read_inventory_snapshot(&mut client, accepted.connection_generation).await?;
+        assert_inventory(&inventory, gold, worn_ref, 0, 1);
         assert_inventory(&inventory, gold, ring, 0, 0);
+        let [equipped] = inventory.equipment.as_slice() else {
+            return Err("expected one equipped ring in the fresh snapshot".into());
+        };
+        assert_eq!(equipped.slot, items::EquipmentSlot::Ring);
+        let inspect = timed_item::encode_timed_item_intent(timed_item::TimedItemIntent {
+            action: timed_item::TimedAction::Inspect,
+            target: equipped.item.handle,
+            expected_revision: 0,
+            npc: None,
+        })
+        .map_err(debug)?;
+        send_command(
+            &mut client,
+            accepted.connection_generation,
+            accepted.next_command_id,
+            timed_item::COMMAND_TYPE_TIMED_ITEM_INTENT,
+            &inspect,
+        )
+        .await?;
+        let result = read_result(
+            &mut client,
+            accepted.connection_generation,
+            accepted.next_command_id,
+            wire::CommandStatus::Accepted,
+        )
+        .await?;
+        let inspected = timed_item::decode_timed_item_result(&result).map_err(debug)?;
+        assert_eq!(inspected.disposition, timed_item::TimedDisposition::Ok);
+        assert_eq!(inspected.remaining_ms, Some(u64::try_from(remaining)?));
         client.shutdown().await?;
         Ok::<_, Box<dyn std::error::Error>>(())
     };

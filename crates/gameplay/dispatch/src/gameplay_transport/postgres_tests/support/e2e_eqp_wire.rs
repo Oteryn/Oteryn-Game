@@ -76,25 +76,57 @@ pub(super) async fn publish_loss(
     Ok(())
 }
 
+async fn read_snapshot_payload(
+    client: &mut DuplexStream,
+    generation: u64,
+    kind: MessageType,
+) -> TestResult<Vec<u8>> {
+    let frame = read_frame(client).await?;
+    let envelope = wire::decode_wire_envelope(&frame)?;
+    envelope.validate(wire::Direction::ServerToClient, true)?;
+    if envelope.message_type() != kind || envelope.connection_generation() != generation {
+        return Err(format!("expected {kind:?} for snapshot generation {generation}").into());
+    }
+    Ok(envelope.payload().to_vec())
+}
+
+pub(super) async fn read_snapshot_body(
+    client: &mut DuplexStream,
+    generation: u64,
+) -> TestResult<Vec<u8>> {
+    let begin = wire::decode_snapshot_begin(
+        &read_snapshot_payload(client, generation, MessageType::SnapshotBegin).await?,
+    )?;
+    let mut body = Vec::new();
+    for expected_index in 0..begin.chunk_count {
+        let chunk = read_snapshot_payload(client, generation, MessageType::SnapshotChunk).await?;
+        if wire::decode_snapshot_id(&chunk)? != begin.snapshot_id {
+            return Err("snapshot chunk id does not match begin".into());
+        }
+        let (index, bytes) = wire::decode_snapshot_chunk_framing(&chunk)?;
+        if index != expected_index {
+            return Err("snapshot chunk index is not contiguous".into());
+        }
+        if u64::try_from(body.len() + bytes.len())? > begin.total_encoded_bytes {
+            return Err("snapshot exceeds declared length".into());
+        }
+        body.extend_from_slice(bytes);
+    }
+    if u64::try_from(body.len())? != begin.total_encoded_bytes {
+        return Err("snapshot length does not match begin".into());
+    }
+    let commit = read_snapshot_payload(client, generation, MessageType::SnapshotCommit).await?;
+    if wire::decode_snapshot_id(&commit)? != begin.snapshot_id {
+        return Err("snapshot commit id does not match begin".into());
+    }
+    Ok(body)
+}
+
 pub(super) async fn read_inventory_snapshot(
     client: &mut DuplexStream,
+    generation: u64,
 ) -> TestResult<CharacterInventory> {
-    let mut body = Vec::new();
-    let mut next_chunk = 0;
-    loop {
-        let frame = read_frame(client).await?;
-        let envelope = wire::decode_wire_envelope(&frame)?;
-        match envelope.message_type() {
-            MessageType::SnapshotChunk => {
-                let (index, bytes) = wire::decode_snapshot_chunk_framing(envelope.payload())?;
-                assert_eq!(index, next_chunk);
-                next_chunk += 1;
-                body.extend_from_slice(bytes);
-            }
-            MessageType::SnapshotCommit => break,
-            _ => {}
-        }
-    }
+    let body = read_snapshot_body(client, generation).await?;
     let domains = wire::decode_snapshot_body(&body)?;
     let domain = domains
         .iter()
@@ -163,7 +195,7 @@ pub(super) async fn assert_no_result(client: &mut DuplexStream, ordinal: u64) ->
             assert_ne!(
                 wire::decode_command_result(envelope.payload())?.command_id,
                 ordinal,
-                "first stream terminalized the lost command"
+                "unexpected command result for ordinal {ordinal}"
             );
         }
     }
@@ -270,6 +302,7 @@ struct ReconnectRows {
     grants: serde_json::Value,
     retained: serde_json::Value,
     lifecycle_attempts: serde_json::Value,
+    loss_continuity: serde_json::Value,
 }
 
 async fn reconnect_rows(
@@ -293,7 +326,10 @@ async fn reconnect_rows(
             FROM game_durability_admission_lifecycle_receipts l
             WHERE EXISTS(SELECT 1 FROM (VALUES ('complete-reconnect-prepare-v1'), ('complete-reconnect-commit-v1')) phases(phase)
                          WHERE substring(operation_key FOR octet_length(convert_to(phase, 'UTF8'))+16)
-                             = convert_to(phase, 'UTF8') || uuid_send(s.game_session_id))) AS lifecycle_attempts
+                             = convert_to(phase, 'UTF8') || uuid_send(s.game_session_id))) AS lifecycle_attempts,
+         (SELECT coalesce(jsonb_agg(to_jsonb(c) ORDER BY c.control_loss_epoch),'[]')
+            FROM game_durability_control_loss_continuity c
+            WHERE c.character_id=s.character_id) AS loss_continuity
          FROM game_durability_reconnect_sessions s
          WHERE game_session_id=encode($1,'hex')::uuid",
     ).bind(session.as_bytes().as_slice()).bind([nonce; 16].as_slice()).bind([nonce; 32].as_slice()).fetch_one(pool).await?)
@@ -338,6 +374,7 @@ pub(super) async fn signed_successor(
             serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await,
             "successor",
         )?;
+        drop(server);
         assert_eq!(
             end.continuity.next_command_id,
             original.ordinal + 1 + u64::from(original.target.is_some())
@@ -349,7 +386,7 @@ pub(super) async fn signed_successor(
         let accepted = read_frame(&mut client).await?;
         let envelope = wire::decode_wire_envelope(&accepted)?;
         assert_eq!(envelope.message_type(), MessageType::ServerResumeAccepted);
-        let inventory = read_inventory_snapshot(&mut client).await?;
+        let inventory = read_inventory_snapshot(&mut client, generation).await?;
         send_command(
             &mut client,
             generation,
@@ -377,6 +414,7 @@ pub(super) async fn signed_successor(
             .await?;
         }
         client.shutdown().await?;
+        assert_no_result(&mut client, original.ordinal).await?;
         Ok::<_, Box<dyn std::error::Error>>((inventory, reply))
     };
     let (end, (inventory, reply)) = tokio::time::timeout(Duration::from_secs(30), async {
@@ -446,6 +484,7 @@ fn assert_added_rows(
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Durable {
     pub(super) placement: (i64, i64, i64),
+    pub(super) custody_rows: serde_json::Value,
     pub(super) instances: i64,
     pub(super) gold: i64,
     pub(super) receipts: (i64, i64),
@@ -460,7 +499,7 @@ pub(super) struct Durable {
 pub(super) async fn durable(pool: &sqlx::PgPool, session: GameSessionId) -> TestResult<Durable> {
     // All items in this per-case database belong to Fixture Hero. Include the
     // complete audit rows even when the expected delta for the command is zero.
-    let (source, target, equipment, instances, gold, equips, moves, audit, timed, values, revision, source_used, target_used, move_capacity) = sqlx::query_as(
+    let (source, target, equipment, instances, gold, equips, moves, audit, timed, values, revision, source_used, target_used, move_capacity, custody_rows) = sqlx::query_as(
         "SELECT
            (SELECT count(*) FROM game_item_container_entries WHERE item_instance_id=item AND parent_item_instance_id=source),
            (SELECT count(*) FROM game_item_nested_entries WHERE item_instance_id=item AND parent_item_instance_id=target),
@@ -487,7 +526,15 @@ pub(super) async fn durable(pool: &sqlx::PgPool, session: GameSessionId) -> Test
            (SELECT count(*) FROM game_item_container_entries WHERE parent_item_instance_id=source),
            (SELECT count(*) FROM game_item_nested_entries WHERE parent_item_instance_id=target),
            (SELECT l.to_capacity FROM game_item_loop_move_lines l JOIN game_item_loop_move_receipts r USING(transaction_id)
-             WHERE r.game_session_id=original AND l.item_instance_id=item AND l.to_parent_item_instance_id=target)
+             WHERE r.game_session_id=original AND l.item_instance_id=item AND l.to_parent_item_instance_id=target),
+           jsonb_build_object(
+             'item', (SELECT to_jsonb(i) FROM game_item_instances i WHERE item_instance_id=item),
+             'direct', (SELECT to_jsonb(e) FROM game_item_container_entries e WHERE item_instance_id=item),
+             'nested', (SELECT to_jsonb(e) FROM game_item_nested_entries e WHERE item_instance_id=item),
+             'slots', (SELECT coalesce(jsonb_agg(to_jsonb(e) ORDER BY slot),'[]')
+                       FROM game_character_equipment_slots e WHERE character_id=hero),
+             'receipts', (SELECT coalesce(jsonb_agg(to_jsonb(r) ORDER BY command_id),'[]')
+                          FROM game_character_equipment_receipts r WHERE game_session_id=original))
          FROM (SELECT encode($1,'hex')::uuid AS hero, encode($2,'hex')::uuid AS source,
                       encode($3,'hex')::uuid AS item, encode($4,'hex')::uuid AS target,
                       encode($5,'hex')::uuid AS original, encode($6,'hex')::uuid AS account) f",
@@ -495,6 +542,7 @@ pub(super) async fn durable(pool: &sqlx::PgPool, session: GameSessionId) -> Test
         .bind(session.as_bytes().as_slice()).bind(id(40).as_slice()).fetch_one(pool).await?;
     Ok(Durable {
         placement: (source, target, equipment),
+        custody_rows,
         instances,
         gold,
         receipts: (equips, moves),
@@ -596,6 +644,7 @@ async fn assert_target_contents(
                         return Err("expected exactly one open target bag".into());
                     };
                     assert_eq!(view.container_handle, handle);
+                    assert_eq!(view.capacity, super::e2e_eqp_cases::BAG_CAPACITY);
                     let [entry] = view.entries.as_slice() else {
                         return Err("expected exactly one item in target bag".into());
                     };
