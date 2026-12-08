@@ -1617,17 +1617,19 @@ mod queue_regressions {
     };
     use std::{
         cell::Cell,
+        future::Future,
         io,
         pin::Pin,
-        task::{Context, Poll},
+        task::{Context, Poll, Waker},
     };
     use tokio::{
-        io::{AsyncRead, DuplexStream, ReadBuf, ReadHalf},
+        io::{AsyncRead, AsyncWrite, DuplexStream, ReadBuf, ReadHalf, WriteHalf},
         sync::Notify,
         time::{Instant, sleep},
     };
 
     const PACE: Duration = Duration::from_millis(450);
+    const PREFIX_DELAY: Duration = Duration::from_millis(75);
 
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum QueueCase {
@@ -1639,7 +1641,7 @@ mod queue_regressions {
         SlowProbe,
         DueRotation,
         StepSendFailure,
-        WaitRetry { holder: bool },
+        WaitRetry { holder: bool, due: bool },
         DuePrefix(DuePrefix),
         RetryFlood,
     }
@@ -1650,6 +1652,26 @@ mod queue_regressions {
         Pending,
         Retained,
         ReadError,
+        DelayedAck,
+        LimitedPending,
+        LimitedRetained,
+        DelayedReplay,
+        HeldReadError,
+        PeerEof,
+    }
+
+    impl DuePrefix {
+        fn limited(self) -> bool {
+            matches!(self, Self::LimitedPending | Self::LimitedRetained)
+        }
+
+        fn held(self) -> bool {
+            matches!(self, Self::HeldReadError | Self::PeerEof)
+        }
+
+        fn disconnects(self) -> bool {
+            self.held() || self == Self::ReadError
+        }
     }
 
     struct Owner {
@@ -1691,9 +1713,19 @@ mod queue_regressions {
         ) -> (StepOutcome, Option<Duration>) {
             if matches!(
                 self.case,
-                QueueCase::Holder | QueueCase::WaitRetry { holder: true }
+                QueueCase::Holder | QueueCase::WaitRetry { holder: true, .. }
             ) && !self.busy_once.replace(true)
             {
+                if self.case
+                    == (QueueCase::WaitRetry {
+                        holder: true,
+                        due: true,
+                    })
+                {
+                    self.readable_at.set(Some(
+                        Instant::now() + crate::gameplay_transport::HOLDER_RETRY_FLOOR,
+                    ));
+                }
                 park_command(HolderBusy::for_test());
                 return (StepOutcome::rejected(), None);
             }
@@ -1725,15 +1757,34 @@ mod queue_regressions {
             _: &std::sync::Arc<()>,
             due: Option<Instant>,
         ) {
-            if matches!(self.case, QueueCase::DueRotation | QueueCase::DuePrefix(_)) {
-                // A final read adds 400 ms to the pacing turn.
-                self.readable_at.set(due.map(|due| {
-                    if self.case == QueueCase::DuePrefix(DuePrefix::ReadError) {
-                        due
-                    } else {
-                        due + Duration::from_millis(400)
-                    }
-                }));
+            match self.case {
+                QueueCase::DuePrefix(prefix) if prefix.disconnects() => {
+                    self.readable_at.set(due);
+                }
+                QueueCase::DueRotation | QueueCase::DuePrefix(_) => {
+                    // A final read adds 400 ms to the pacing turn.
+                    self.readable_at
+                        .set(due.map(|due| due + Duration::from_millis(400)));
+                }
+                QueueCase::WaitRetry {
+                    holder: false,
+                    due: true,
+                } if self.moves.get() == 1 => {
+                    self.readable_at.set(due);
+                }
+                _ => {}
+            }
+        }
+
+        fn npc_replies_acknowledged(&self, _: GameSessionId, _: u64) {
+            if self.case == QueueCase::DuePrefix(DuePrefix::DelayedAck) {
+                // Move the paused clock inside ACK handling, before the next queue poll.
+                let now = Instant::now();
+                let mut advance = std::pin::pin!(tokio::time::advance(PREFIX_DELAY));
+                let _ = advance
+                    .as_mut()
+                    .poll(&mut Context::from_waker(Waker::noop()));
+                assert_eq!(now.elapsed(), PREFIX_DELAY);
             }
         }
 
@@ -1748,13 +1799,9 @@ mod queue_regressions {
             if self.approach_started.replace(true) {
                 self.final_reads.set(self.final_reads.get() + 1);
                 Approach::Ready
-            } else if matches!(
-                self.case,
-                QueueCase::DueRotation
-                    | QueueCase::DuePrefix(
-                        DuePrefix::Ack | DuePrefix::Pending | DuePrefix::Retained
-                    )
-            ) {
+            } else if matches!(self.case, QueueCase::DueRotation)
+                || matches!(self.case, QueueCase::DuePrefix(prefix) if !prefix.disconnects())
+            {
                 Approach::Walk(vec![StepDirection::East])
             } else {
                 Approach::Walk(vec![StepDirection::East; 2])
@@ -1815,6 +1862,7 @@ mod queue_regressions {
         reader: ReadHalf<DuplexStream>,
         owner: &'a Owner,
         skipped_due_poll: bool,
+        read_before_gate: Option<usize>,
         repeat: io::Cursor<Vec<u8>>,
     }
 
@@ -1824,11 +1872,16 @@ mod queue_regressions {
             cx: &mut Context<'_>,
             buf: &mut ReadBuf<'_>,
         ) -> Poll<io::Result<()>> {
-            let gated = self.owner.case == QueueCase::SlowProbe
-                || (matches!(
-                    self.owner.case,
-                    QueueCase::DueRotation | QueueCase::DuePrefix(_)
-                ) && self.owner.approach_started.get());
+            let gated = self.read_before_gate.map_or_else(
+                || {
+                    self.owner.case == QueueCase::SlowProbe
+                        || (matches!(
+                            self.owner.case,
+                            QueueCase::DueRotation | QueueCase::DuePrefix(_)
+                        ) && self.owner.approach_started.get())
+                },
+                |left| left == 0,
+            );
             if gated {
                 if self
                     .owner
@@ -1838,16 +1891,28 @@ mod queue_regressions {
                 {
                     return Poll::Pending;
                 }
-                if self.owner.case != QueueCase::SlowProbe && !self.skipped_due_poll {
+                if self.read_before_gate.is_none()
+                    && self.owner.case != QueueCase::SlowProbe
+                    && !self.skipped_due_poll
+                {
                     // Complete the buffered frame on the due turn's lookahead.
                     self.skipped_due_poll = true;
                     return Poll::Pending;
                 }
             }
-            if gated && self.owner.case == QueueCase::DuePrefix(DuePrefix::ReadError) {
+            if gated
+                && matches!(
+                    self.owner.case,
+                    QueueCase::DuePrefix(DuePrefix::ReadError | DuePrefix::HeldReadError)
+                )
+            {
                 return Poll::Ready(Err(io::ErrorKind::ConnectionReset.into()));
             }
+            let filled = buf.filled().len();
             let read = Pin::new(&mut self.reader).poll_read(cx, buf);
+            if let Some(left) = self.read_before_gate.as_mut() {
+                *left = left.saturating_sub(buf.filled().len() - filled);
+            }
             if read.is_pending()
                 && self.owner.case == QueueCase::RetryFlood
                 && self.owner.final_reads.get() == 0
@@ -1859,6 +1924,43 @@ mod queue_regressions {
                 return Pin::new(&mut self.repeat).poll_read(cx, buf);
             }
             read
+        }
+    }
+
+    struct ReplayWriter {
+        writer: WriteHalf<DuplexStream>,
+        delay_replay: bool,
+        delay: Option<Pin<Box<tokio::time::Sleep>>>,
+    }
+
+    impl AsyncWrite for ReplayWriter {
+        fn poll_write(
+            mut self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+            bytes: &[u8],
+        ) -> Poll<io::Result<usize>> {
+            if self.delay_replay
+                && decode_wire_envelope(bytes).is_ok_and(|frame| {
+                    frame.message_type() == MessageType::CommandResult
+                        && decode_command_result(frame.payload())
+                            .is_ok_and(|result| result.status == CommandStatus::DuplicateReplay)
+                })
+            {
+                let delay = self
+                    .delay
+                    .get_or_insert_with(|| Box::pin(sleep(PREFIX_DELAY)));
+                std::task::ready!(delay.as_mut().poll(cx));
+                self.delay_replay = false;
+            }
+            Pin::new(&mut self.writer).poll_write(cx, bytes)
+        }
+
+        fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Pin::new(&mut self.writer).poll_flush(cx)
+        }
+
+        fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Pin::new(&mut self.writer).poll_shutdown(cx)
         }
     }
 
@@ -1919,16 +2021,47 @@ mod queue_regressions {
             repeat.extend_from_slice(&(retry.len() as u32).to_be_bytes());
             repeat.extend_from_slice(&retry);
         }
+        let generation = admitted.continuity.connection_generation;
+        let gate_after = match owner.case {
+            QueueCase::WaitRetry { due: true, .. } => Some(2),
+            QueueCase::DuePrefix(prefix) if prefix.held() => Some(2),
+            _ => None,
+        };
+        let encode = |(command_id, command_type, payload)| {
+            if command_id == 0 {
+                return oteryn_protocol_oteryn::encode_liveness_ack(generation, 1, 0);
+            }
+            encode_client_command(
+                generation,
+                &ClientCommandValue {
+                    command_id,
+                    command_type,
+                    payload,
+                },
+            )
+        };
+        let frames = commands
+            .iter()
+            .copied()
+            .map(encode)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(debug)?;
+        let read_before_gate =
+            gate_after.map(|count| frames.iter().take(count).map(|frame| 4 + frame.len()).sum());
         let mut server = tokio::io::join(
             RotationRead {
                 reader,
                 owner,
                 skipped_due_poll: false,
+                read_before_gate,
                 repeat: io::Cursor::new(repeat),
             },
-            writer,
+            ReplayWriter {
+                writer,
+                delay_replay: owner.case == QueueCase::DuePrefix(DuePrefix::DelayedReplay),
+                delay: None,
+            },
         );
-        let generation = admitted.continuity.connection_generation;
         let client_side = async {
             loop {
                 let frame = read_frame(&mut client).await?;
@@ -1943,7 +2076,10 @@ mod queue_regressions {
                     .readable_at
                     .set(Some(Instant::now() + IDLE_LIVENESS.interval));
             }
-            if owner.case == QueueCase::DuePrefix(DuePrefix::Ack) {
+            if matches!(
+                owner.case,
+                QueueCase::DuePrefix(DuePrefix::Ack | DuePrefix::DelayedAck)
+            ) {
                 loop {
                     let frame = read_frame(&mut client).await?;
                     if decode_wire_envelope(&frame).map_err(debug)?.message_type()
@@ -1953,23 +2089,15 @@ mod queue_regressions {
                     }
                 }
             }
-            for &(command_id, command_type, payload) in commands {
-                if command_id == 0 {
-                    let ack = oteryn_protocol_oteryn::encode_liveness_ack(generation, 1, 0)
-                        .map_err(debug)?;
-                    write_frame(&mut client, &ack).await?;
-                    continue;
-                }
-                let frame = encode_client_command(
-                    generation,
-                    &ClientCommandValue {
-                        command_id,
-                        command_type,
-                        payload,
-                    },
-                )
-                .map_err(debug)?;
-                write_frame(&mut client, &frame).await?;
+            if matches!(owner.case, QueueCase::DuePrefix(prefix) if prefix.limited()) {
+                // Put the integrity wake between service ticks so it reaches due arbitration.
+                tokio::time::advance(Duration::from_millis(200)).await;
+            }
+            for frame in &frames {
+                write_frame(&mut client, frame).await?;
+            }
+            if owner.case == QueueCase::DuePrefix(DuePrefix::PeerEof) {
+                client.shutdown().await?;
             }
             if owner.case == QueueCase::StepSendFailure && generation == 1 {
                 owner.step_committed.notified().await;
@@ -1992,8 +2120,8 @@ mod queue_regressions {
                     }
                 }
             }
-            if owner.case == QueueCase::DuePrefix(DuePrefix::ReadError) {
-                // Wait for the server to observe the injected read error.
+            if matches!(owner.case, QueueCase::DuePrefix(prefix) if prefix.disconnects()) {
+                // Keep reading until the server observes the read error or half-close.
                 while read_frame(&mut client).await.is_ok() {}
             }
             drop(client);
@@ -2102,7 +2230,7 @@ mod queue_regressions {
                 framed(&owner, admitted, &commands, &expected).await?;
                 assert_eq!(owner.rotations.get(), 1);
             }
-            QueueCase::WaitRetry { holder } => {
+            QueueCase::WaitRetry { holder, .. } => {
                 let (prior_type, prior_payload, prior_status) = if holder {
                     (UNSELECTED, &[][..], Rejected)
                 } else {
@@ -2129,34 +2257,43 @@ mod queue_regressions {
                 assert_eq!(owner.projections.get(), 1);
             }
             QueueCase::DuePrefix(prefix) => {
-                let query = if prefix == DuePrefix::Retained {
-                    commands.push((1, UNSELECTED, &[]));
-                    expected.push((1, Rejected));
-                    2
+                let prior = if prefix.limited() {
+                    // Fill the 100-command integrity window with the query at slot 100.
+                    99
                 } else {
-                    1
+                    u64::from(matches!(
+                        prefix,
+                        DuePrefix::Retained | DuePrefix::DelayedReplay
+                    ))
                 };
+                for id in 1..=prior {
+                    commands.push((id, UNSELECTED, &[]));
+                    expected.push((id, Rejected));
+                }
+                let query = prior + 1;
                 commands.push((query, wire::COMMAND_QUERY, &item));
                 match prefix {
-                    DuePrefix::Ack => commands.push((0, 0, &[])),
-                    DuePrefix::Pending => commands.push((query, wire::COMMAND_QUERY, &item)),
-                    DuePrefix::Retained => {
-                        commands.push((1, UNSELECTED, &[]));
-                        expected.push((1, DuplicateReplay));
+                    DuePrefix::Ack | DuePrefix::DelayedAck => commands.push((0, 0, &[])),
+                    DuePrefix::Pending | DuePrefix::LimitedPending => {
+                        commands.push((query, wire::COMMAND_QUERY, &item));
+                    }
+                    DuePrefix::Retained | DuePrefix::LimitedRetained | DuePrefix::DelayedReplay => {
+                        commands.push((prior, UNSELECTED, &[]));
+                        expected.push((prior, DuplicateReplay));
+                    }
+                    DuePrefix::HeldReadError | DuePrefix::PeerEof => {
+                        commands.push((query + 1, UNSELECTED, &[]));
                     }
                     DuePrefix::ReadError => {}
                 }
-                if prefix != DuePrefix::ReadError {
+                if !prefix.disconnects() {
                     commands.push((query + 1, rotation::COMMAND, &rotation));
                     expected.extend([(query, Rejected), (query + 1, Accepted)]);
                 }
                 framed(&owner, admitted, &commands, &expected).await?;
                 assert_eq!(owner.moves.get(), 1);
                 assert_eq!(owner.final_reads.get(), 0);
-                assert_eq!(
-                    owner.rotations.get(),
-                    usize::from(prefix != DuePrefix::ReadError)
-                );
+                assert_eq!(owner.rotations.get(), usize::from(!prefix.disconnects()));
             }
             QueueCase::RetryFlood => {
                 framed(
@@ -2249,12 +2386,18 @@ mod queue_regressions {
 
     #[test]
     fn house_queue_paced_step_replays_retained_retry_before_completion() -> TestResult {
-        run_case(QueueCase::WaitRetry { holder: false })
+        run_case(QueueCase::WaitRetry {
+            holder: false,
+            due: false,
+        })
     }
 
     #[test]
     fn house_queue_holder_wait_replays_retained_retry_before_completion() -> TestResult {
-        run_case(QueueCase::WaitRetry { holder: true })
+        run_case(QueueCase::WaitRetry {
+            holder: true,
+            due: false,
+        })
     }
 
     #[test]
@@ -2280,6 +2423,52 @@ mod queue_regressions {
     #[test]
     fn house_queue_unselected_successor_and_pending_retry_flood_allow_progress() -> TestResult {
         run_case(QueueCase::RetryFlood)
+    }
+
+    #[test]
+    fn house_queue_due_regression_paced_step_replays_ready_retry() -> TestResult {
+        run_case(QueueCase::WaitRetry {
+            holder: false,
+            due: true,
+        })
+    }
+
+    #[test]
+    fn house_queue_due_regression_holder_turn_replays_ready_retry() -> TestResult {
+        run_case(QueueCase::WaitRetry {
+            holder: true,
+            due: true,
+        })
+    }
+
+    #[test]
+    fn house_queue_due_regression_delayed_ack_checks_successor() -> TestResult {
+        run_case(QueueCase::DuePrefix(DuePrefix::DelayedAck))
+    }
+
+    #[test]
+    fn house_queue_due_regression_limited_pending_retry_checks_successor() -> TestResult {
+        run_case(QueueCase::DuePrefix(DuePrefix::LimitedPending))
+    }
+
+    #[test]
+    fn house_queue_due_regression_limited_retained_retry_checks_successor() -> TestResult {
+        run_case(QueueCase::DuePrefix(DuePrefix::LimitedRetained))
+    }
+
+    #[test]
+    fn house_queue_due_regression_delayed_replay_checks_successor() -> TestResult {
+        run_case(QueueCase::DuePrefix(DuePrefix::DelayedReplay))
+    }
+
+    #[test]
+    fn house_queue_due_regression_held_successor_read_error_stops_walk() -> TestResult {
+        run_case(QueueCase::DuePrefix(DuePrefix::HeldReadError))
+    }
+
+    #[test]
+    fn house_queue_due_regression_held_successor_peer_eof_stops_walk() -> TestResult {
+        run_case(QueueCase::DuePrefix(DuePrefix::PeerEof))
     }
 
     #[test]

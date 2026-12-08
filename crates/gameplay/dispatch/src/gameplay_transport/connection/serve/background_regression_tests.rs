@@ -25,15 +25,6 @@ fn holder_return_wakes_parked_command_before_deadline() -> TestResult {
 }
 
 #[test]
-fn house_buffered_attempt_does_not_refresh_its_deadline() {
-    let house = include_str!("house_transfer.rs");
-    assert!(house.contains("let retry_until = deadline;"));
-    assert!(!house.contains(
-        "tokio::time::Instant::now() + crate::gameplay_transport::COMMAND_HOLDER_WINDOW"
-    ));
-}
-
-#[test]
 fn committed_map_mint_is_replayed_before_retryable_preflight() {
     let pickup = include_str!("../../loop_map_pickup.rs");
     let receipt = pickup.find("let committed_mint = match");

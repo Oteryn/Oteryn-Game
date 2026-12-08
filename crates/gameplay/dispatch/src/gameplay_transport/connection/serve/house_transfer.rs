@@ -273,12 +273,18 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             let settling_podium = final_podium_reply.is_some();
             let finish_podium = || house_hireling::step::Event::PodiumWalk(ParkWake::Paced);
             let timer_was_deferred = deferred_timer.is_some();
-            let event = if matches!(final_podium_reply, Some((_, 0))) {
-                Ok(finish_podium())
-            } else if let Some(timer) = deferred_timer.take() {
+            if let Some((_, remaining @ 0)) = final_podium_reply.as_mut() {
+                // Yield between batches while both command outcomes are still available.
+                tokio::task::yield_now().await;
+                *remaining = MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP;
+            }
+            let event = if let Some(timer) = deferred_timer.take() {
                 Ok(timer)
             } else {
-                if !settling_podium {
+                if settling_podium {
+                    // Keep the completed walk's timer out of this nonblocking input poll.
+                    queue.set_podium_due(Some(Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW));
+                } else {
                     let mut sequence = admitted.continuity.server_sequence;
                     zones_nologout_transport::drain(stream, authority, &mut admitted, &mut sequence)
                         .await
@@ -293,7 +299,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     podium.as_ref().and_then(|walk| walk.waiter.as_ref()),
                 ));
                 let mut notices = std::pin::pin!(authority.server_messages_changed(admitted));
-                match std::future::poll_fn(|cx| {
+                let poll_input = std::future::poll_fn(|cx| {
                     if let std::task::Poll::Ready(event) = input.as_mut().poll(cx) {
                         return std::task::Poll::Ready(Some(event));
                     }
@@ -301,9 +307,14 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         return std::task::Poll::Ready(Some(Ok(finish_podium())));
                     }
                     notices.as_mut().poll(cx).map(|()| None)
-                })
-                .await
-                {
+                });
+                let ready = if settling_podium {
+                    // Check socket readiness independently of Tokio's cooperative budget.
+                    tokio::task::unconstrained(poll_input).await
+                } else {
+                    poll_input.await
+                };
+                match ready {
                     Some(event) => event,
                     None => continue,
                 }
@@ -430,7 +441,6 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         PodiumTurn::ReadComplete(dispatch) => {
                             // Classify ready retries while this query is pending and its
                             // predecessor's result is still retained. Keep the successor held.
-                            queue.set_podium_due(Some(Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW));
                             final_podium_reply = Some((dispatch, MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP));
                         }
                         PodiumTurn::Finish(dispatch) => {
@@ -584,17 +594,18 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 super::wake_exit_matrix::probe(authority, &admitted, command).or(replayed);
             let expired = park == Some(ParkWake::Expired);
             limited |= expired;
-            // A fresh command gets its input budget after a successful staff refresh.
-            let (dispatched_at, retry_until) = if refreshed && park.is_none() {
-                let now = Instant::now();
-                (now, now + crate::gameplay_transport::COMMAND_HOLDER_WINDOW)
+            // A successful staff refresh rebases the fresh attempt's execution window.
+            // If it has to buffer or park, the original retry cutoff still applies.
+            let retry_until = deadline;
+            let dispatched_at = if refreshed && park.is_none() {
+                Instant::now()
             } else {
-                (dispatched_at, deadline)
+                dispatched_at
             };
             let deadline = if retry_receipt {
                 admission.receipt_deadline
             } else if matches!(park, Some(ParkWake::Turn | ParkWake::Expired)) {
-                admission.execution_deadline.unwrap_or(retry_until)
+                admission.execution_deadline.unwrap_or(retry_until).min(retry_until)
             } else {
                 dispatched_at
                     + if command.command_type == COMMAND_TYPE_LOGOUT_INTENT {

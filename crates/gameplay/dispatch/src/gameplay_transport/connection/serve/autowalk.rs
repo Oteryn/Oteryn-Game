@@ -352,8 +352,6 @@ where
     A: FreshAdmissionAuthority,
 {
     let mut deadline = WaitDeadline::new(due);
-    // Give the successor one read after a full batch of ready retries.
-    let mut ready_budget = MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP + 1;
     loop {
         let event = deadline
             .next(poll::next_with_held(
@@ -367,14 +365,10 @@ where
         let event = match event {
             Some(event) => event,
             None => {
-                // Count every ready frame, including ACKs and retries that do
-                // not take a queue slot, so a busy peer cannot defer the turn.
-                if ready_budget == 0 {
-                    return Ok(true);
-                }
-                ready_budget -= 1;
-                // The bounded scan polls each read once. A Tokio budget yield
-                // must not be mistaken for a gap in ready socket input.
+                // Keep scanning ready input across retries and ACKs. Yield to
+                // Tokio without giving the walk a turn ahead of its successor.
+                tokio::task::consume_budget().await;
+                // A cooperative yield must not look like a gap in socket input.
                 let Some(event) = tokio::task::unconstrained(ready_input(
                     stream,
                     &mut session.frames,

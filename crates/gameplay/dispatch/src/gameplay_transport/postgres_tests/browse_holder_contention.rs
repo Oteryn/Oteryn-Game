@@ -209,10 +209,12 @@ async fn exercise(
     let parked = &Notify::new();
     let contention_armed = &Cell::new(false);
     let serving = DurabilityRoot::with_holder_owner(async {
-        let serving = FENCE_READ_BARRIER.scope(
-            (Cell::new(fence_read), Arc::clone(barrier)),
-            serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
-        );
+        let serving =
+            FENCE_READ_BARRIER.scope((fence_read, Cell::new(0), Arc::clone(barrier)), async {
+                let end = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
+                let reads = FENCE_READ_BARRIER.with(|(_, reads, _)| reads.get());
+                (end, reads)
+            });
         tokio::pin!(serving);
         std::future::poll_fn(|cx| {
             let result = serving.as_mut().poll(cx);
@@ -286,12 +288,14 @@ async fn exercise(
         client.shutdown().await?;
         Ok::<_, Box<dyn std::error::Error>>(())
     };
-    let (end, result) =
+    let ((end, reads), result) =
         tokio::time::timeout(Duration::from_secs(20), join_two(serving, client_task)).await?;
     result?;
     assert!(
         matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
         "{end:?}"
     );
+    // The retry starts at the first fence, including after a final-fence refusal.
+    assert_eq!(reads, if fence_read == 3 { 5 } else { 4 });
     Ok(())
 }

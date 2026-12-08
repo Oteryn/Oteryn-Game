@@ -157,6 +157,7 @@ mod step_clock {
         position: MovementPositionSnapshot,
         busy: Cell<bool>,
         steps: Cell<usize>,
+        step_started: tokio::sync::Notify,
         action_calls: Cell<usize>,
         step_timeout: Cell<bool>,
         clock: RefCell<ChannelAttackStates>,
@@ -335,6 +336,7 @@ mod step_clock {
             Option<MovementPositionSnapshot>,
         ) {
             self.steps.set(self.steps.get() + 1);
+            self.step_started.notify_one();
             (moved(), Some(PACE), Some(expected))
         }
 
@@ -422,8 +424,11 @@ mod step_clock {
         }
     }
 
-    async fn woken_autowalk(command_type: u32, step_timeout: bool) -> TestResult {
-        tokio::time::pause();
+    async fn walk_setup(
+        command_type: u32,
+        step_timeout: bool,
+    ) -> Result<(Owner, ServeState, DuplexStream, DuplexStream, Vec<u8>), Box<dyn std::error::Error>>
+    {
         let id = |tag| {
             let mut bytes = [tag; 16];
             bytes[6] = 0x70;
@@ -460,6 +465,7 @@ mod step_clock {
             position,
             busy: Cell::new(true),
             steps: Cell::new(0),
+            step_started: tokio::sync::Notify::new(),
             action_calls: Cell::new(0),
             step_timeout: Cell::new(step_timeout),
             clock: RefCell::default(),
@@ -491,8 +497,8 @@ mod step_clock {
                 ..SessionContinuity::FRESH
             },
         };
-        let (mut stream, mut client) = tokio::io::duplex(1 << 20);
-        let mut session = setup::prepare(
+        let (mut stream, client) = tokio::io::duplex(1 << 20);
+        let session = setup::prepare(
             &mut stream,
             &mut admitted,
             &owner,
@@ -550,6 +556,13 @@ mod step_clock {
                 payload: &payload,
             },
         )?;
+        Ok((owner, session, stream, client, frame))
+    }
+
+    async fn woken_autowalk(command_type: u32, step_timeout: bool) -> TestResult {
+        tokio::time::pause();
+        let (owner, mut session, mut stream, mut client, frame) =
+            walk_setup(command_type, step_timeout).await?;
         crate::gameplay_transport::tcp_tls::write_frame(&mut client, &frame).await?;
         let next = poll::Next::Frame(session.frames.next(&mut stream).await);
         issue(&mut stream, &owner, &mut session, next).await?;
@@ -604,6 +617,103 @@ mod step_clock {
             )
         );
         Ok(())
+    }
+
+    async fn successor_after_due_prefix(command_type: u32, with_ack: bool) -> TestResult {
+        tokio::time::pause();
+        let (owner, mut session, mut stream, mut client, frame) =
+            walk_setup(command_type, false).await?;
+        owner.busy.set(false);
+        let ledger = SessionCommands::default();
+        session.commands =
+            SessionCommandStream::open(Some(&ledger), &session.admitted).ok_or("ledger")?;
+        let ack = if with_ack {
+            let probe = session.liveness.tick().map_err(|_| "probe")?;
+            Some(oteryn_protocol_oteryn::encode_liveness_ack(1, probe, 0)?)
+        } else {
+            None
+        };
+        write_frame(&mut client, &frame).await?;
+        {
+            let next = poll::Next::Frame(session.frames.next(&mut stream).await);
+            let mut dispatch = std::pin::pin!(issue(&mut stream, &owner, &mut session, next));
+            tokio::select! {
+                result = &mut dispatch => return result.and(Err("walk ended before pacing".into())),
+                () = owner.step_started.notified() => {}
+            }
+            assert_eq!(owner.steps.get(), 1);
+
+            // Consume one retry while the second STEP is still paced. The timer
+            // then wins arbitration before any frame in the following batch.
+            write_frame(&mut client, &frame).await?;
+            let pending = std::future::poll_fn(|cx| {
+                std::task::Poll::Ready(dispatch.as_mut().poll(cx).is_pending())
+            })
+            .await;
+            assert!(pending);
+            tokio::time::advance(PACE + Duration::from_millis(1)).await;
+            for _ in 0..(65 - usize::from(with_ack)) {
+                write_frame(&mut client, &frame).await?;
+            }
+            if let Some(ack) = ack {
+                write_frame(&mut client, &ack).await?;
+            }
+            let successor = command_frame(
+                1,
+                2,
+                COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+                &world_spatial::encode_step_intent(StepDirection::East),
+            )
+            .map_err(debug)?;
+            write_frame(&mut client, &successor).await?;
+            dispatch.await?;
+        }
+
+        assert_eq!(
+            owner.steps.get(),
+            1,
+            "due walk stepped before its successor"
+        );
+        assert_eq!(owner.action_calls.get(), 1, "original action retried");
+        assert_eq!(command_result(&mut client).await?.0, 1);
+        dispatch_next(&mut stream, &owner, &mut session)
+            .await
+            .map_err(debug)?;
+        assert_eq!(
+            command_result(&mut client).await?,
+            (
+                2,
+                CommandStatus::Accepted,
+                world_spatial::encode_step_result(StepDisposition::Moved),
+            )
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn autowalk_due_prefix_item_move_cancels_before_step() -> TestResult {
+        run_connection_test(|| {
+            successor_after_due_prefix(item_view::COMMAND_TYPE_ITEM_MOVE_INTENT, false)
+        })
+    }
+
+    #[test]
+    fn autowalk_due_prefix_use_cancels_before_step() -> TestResult {
+        run_connection_test(|| successor_after_due_prefix(COMMAND_TYPE_USE_INTENT, true))
+    }
+
+    #[test]
+    fn autowalk_due_prefix_item_rotate_cancels_before_step() -> TestResult {
+        run_connection_test(|| {
+            successor_after_due_prefix(item_rotate::COMMAND_TYPE_ITEM_ROTATE, false)
+        })
+    }
+
+    #[test]
+    fn autowalk_due_prefix_browse_field_cancels_before_step() -> TestResult {
+        run_connection_test(|| {
+            successor_after_due_prefix(browse_field::COMMAND_TYPE_BROWSE_FIELD_INTENT, true)
+        })
     }
 
     #[test]
@@ -892,19 +1002,19 @@ fn autowalk_due_scan_checks_successor_after_sixty_four_retries() -> TestResult {
 }
 
 #[test]
-fn autowalk_due_scan_yields_with_retries_still_readable() -> TestResult {
+fn autowalk_due_scan_yields_and_resumes_with_retries_still_readable() -> TestResult {
     run_due_scan(MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP * 4, false, true)
 }
 
-fn run_due_scan(retry_count: usize, with_ack: bool, walk_has_priority: bool) -> TestResult {
+fn run_due_scan(retry_count: usize, with_ack: bool, expect_yield: bool) -> TestResult {
     run_connection_test(move || async move {
-        due_scan(retry_count, with_ack, walk_has_priority)
+        due_scan(retry_count, with_ack, expect_yield)
             .await
             .map_err(|error| error.to_string().into())
     })
 }
 
-async fn due_scan(retry_count: usize, with_ack: bool, walk_has_priority: bool) -> WireResult {
+async fn due_scan(retry_count: usize, with_ack: bool, expect_yield: bool) -> WireResult {
     tokio::time::pause();
     use super::super::poll::tests::{SlowSerene, admitted, observation};
     let authority = SlowSerene::default();
@@ -948,22 +1058,28 @@ async fn due_scan(retry_count: usize, with_ack: bool, walk_has_priority: bool) -
     }
     write_frame(&mut client, &step).await?;
     let mut lookahead = WalkLookahead::default();
-    let turn_due = wait_until(
-        &mut server,
-        &authority,
-        &mut session,
-        1,
-        tokio::time::Instant::now() - Duration::from_millis(10),
-        &mut lookahead,
-    )
-    .await
-    .map_err(|_| "wait for successor")?;
-    assert_eq!(turn_due, walk_has_priority, "unexpected due walk turn");
-    assert_eq!(session.held.len(), usize::from(!walk_has_priority));
-    if walk_has_priority {
-        assert_eq!(session.frames.next(&mut server).await?, retry);
-        return Ok(());
-    }
+    let turn_due = {
+        let mut wait = std::pin::pin!(wait_until(
+            &mut server,
+            &authority,
+            &mut session,
+            1,
+            tokio::time::Instant::now() - Duration::from_millis(10),
+            &mut lookahead,
+        ));
+        if expect_yield {
+            assert!(
+                std::future::poll_fn(|cx| {
+                    std::task::Poll::Ready(wait.as_mut().poll(cx).is_pending())
+                })
+                .await,
+                "a long scan must yield cooperatively"
+            );
+        }
+        wait.await.map_err(|_| "wait for successor")?
+    };
+    assert!(!turn_due, "the selected successor must cancel the walk");
+    assert_eq!(session.held.len(), 1);
     let result = encode_command_result(1, session.sequence + 1, 1, CommandStatus::Rejected, &[])?;
     session
         .commands

@@ -103,7 +103,11 @@ pub(super) async fn observe(
 
 #[cfg(test)]
 tokio::task_local! {
-    pub(super) static FENCE_READ_BARRIER: (std::cell::Cell<usize>, std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>);
+    pub(super) static FENCE_READ_BARRIER: (
+        usize,
+        std::cell::Cell<usize>,
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>,
+    );
 }
 
 async fn current(
@@ -111,21 +115,23 @@ async fn current(
     fence: CurrentCharacterItemFence,
 ) -> Option<bool> {
     #[cfg(test)]
-    if FENCE_READ_BARRIER
-        .try_with(|(remaining, _)| {
-            let reads = remaining.get();
-            remaining.set(reads.saturating_sub(1));
-            reads == 1
-        })
-        .unwrap_or(false)
+    if super::PARK_COMMAND.try_with(|_| ()).is_ok()
+        && FENCE_READ_BARRIER
+            .try_with(|(pause_at, reads, _)| {
+                let count = reads.get() + 1;
+                reads.set(count);
+                count == *pause_at
+            })
+            .unwrap_or(false)
     {
-        let barrier = FENCE_READ_BARRIER.with(|(_, barrier)| std::sync::Arc::clone(barrier));
+        let barrier = FENCE_READ_BARRIER.with(|(_, _, barrier)| std::sync::Arc::clone(barrier));
         barrier.0.notify_one();
         barrier.1.notified().await;
     }
     let session = super::FreshAdmissionStore::from_root(admission.root.clone())
         .current_session_at(fence.game_session_id)
         .await
+        .inspect_err(super::flag_checkout_ref)
         .ok()?
         .0;
     Some(

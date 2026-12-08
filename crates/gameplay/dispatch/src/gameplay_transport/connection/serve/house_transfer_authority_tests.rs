@@ -2517,6 +2517,7 @@ struct HouseBoundaryOwner {
     walk: bool,
     approaches: Cell<usize>,
     moves: Cell<usize>,
+    busy_rotation: bool,
     final_read: tokio::sync::Notify,
     release_read: tokio::sync::Notify,
     reads: Cell<usize>,
@@ -2624,7 +2625,14 @@ impl FreshAdmissionAuthority for HouseBoundaryOwner {
         _: u64,
         _: rotation_wire::Request,
     ) -> Option<rotation_wire::Reply> {
-        self.rotations.set(self.rotations.get() + 1);
+        let attempts = self.rotations.get() + 1;
+        self.rotations.set(attempts);
+        if self.busy_rotation && attempts == 1 {
+            crate::gameplay_transport::park_command(
+                crate::gameplay_transport::HolderBusy::for_test(),
+            );
+            return None;
+        }
         Some(rotation_wire::Reply::Applied(
             rotation_wire::UseDisposition::Committed,
         ))
@@ -2703,23 +2711,37 @@ async fn boundary_result(
 
 #[test]
 fn house_boundary_held_projection_after_refresh() -> Result<(), String> {
-    house_boundary_held_after_refresh(false)
+    house_boundary_held_after_refresh(RefreshCommand::Projection)
 }
 
 #[test]
 fn house_boundary_held_rotation_after_refresh() -> Result<(), String> {
-    house_boundary_held_after_refresh(true)
+    house_boundary_held_after_refresh(RefreshCommand::Rotation)
 }
 
-fn house_boundary_held_after_refresh(rotate: bool) -> Result<(), String> {
+#[test]
+fn house_buffered_attempt_does_not_refresh_its_deadline() -> Result<(), String> {
+    house_boundary_held_after_refresh(RefreshCommand::Projection)?;
+    house_boundary_held_after_refresh(RefreshCommand::BusyRotation)
+}
+
+enum RefreshCommand {
+    Projection,
+    Rotation,
+    BusyRotation,
+}
+
+fn house_boundary_held_after_refresh(command: RefreshCommand) -> Result<(), String> {
     run_command_test(move || async move {
         tokio::time::pause();
         let (admitted, _) = command_fixture(&[
             podium_wire::CAPABILITY_HOUSE_PODIUM_V1,
             rotation_wire::CAPABILITY_HOUSE_FURNITURE_ROTATION_V1,
         ])?;
+        let rotate = !matches!(command, RefreshCommand::Projection);
         let owner = HouseBoundaryOwner {
             slow_refresh: true,
+            busy_rotation: matches!(command, RefreshCommand::BusyRotation),
             ..Default::default()
         };
         owner.commands.admit(admitted.game_session_id);
@@ -2748,7 +2770,12 @@ fn house_boundary_held_after_refresh(rotate: bool) -> Result<(), String> {
                 ))
                 .encode()
                 .ok_or("rotation request")?;
-                let reply = rotation_wire::Reply::Applied(rotation_wire::UseDisposition::Committed)
+                let disposition = if owner.busy_rotation {
+                    rotation_wire::UseDisposition::Exhausted
+                } else {
+                    rotation_wire::UseDisposition::Committed
+                };
+                let reply = rotation_wire::Reply::Applied(disposition)
                     .encode()
                     .ok_or("rotation reply")?;
                 (rotation_wire::COMMAND, request, reply)
@@ -2822,12 +2849,23 @@ fn house_boundary_final_podium_retry(retry: u64) -> Result<(), String> {
             boundary_send(&mut client, admitted, 2, podium_wire::COMMAND_QUERY, &item).await?;
             boundary_send(&mut client, admitted, 3, rotation_wire::COMMAND, &[]).await?;
             owner.final_read.notified().await;
+            for _ in 0..MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP {
+                boundary_send(&mut client, admitted, 2, podium_wire::COMMAND_QUERY, &item).await?;
+            }
             let kind = if retry == 1 {
                 podium_wire::COMMAND_PROJECTION
             } else {
                 podium_wire::COMMAND_QUERY
             };
             boundary_send(&mut client, admitted, retry, kind, &item).await?;
+            boundary_send(
+                &mut client,
+                admitted,
+                4,
+                podium_wire::COMMAND_PROJECTION,
+                &item,
+            )
+            .await?;
             owner.release_read.notify_one();
             if retry == 1 {
                 assert_eq!(
@@ -2843,17 +2881,9 @@ fn house_boundary_final_podium_retry(retry: u64) -> Result<(), String> {
                 boundary_result(&mut client).await?,
                 (3, CommandStatus::Rejected, Vec::new())
             );
-            boundary_send(
-                &mut client,
-                admitted,
-                4,
-                podium_wire::COMMAND_PROJECTION,
-                &item,
-            )
-            .await?;
             assert_eq!(
-                boundary_result(&mut client).await?,
-                (4, CommandStatus::Accepted, vec![0])
+                boundary_result(&mut client).await,
+                Ok((4, CommandStatus::Accepted, vec![0]))
             );
             assert_eq!(owner.reads.get(), 3);
             drop(client);
