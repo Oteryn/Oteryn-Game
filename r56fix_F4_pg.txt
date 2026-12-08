@@ -1,0 +1,85 @@
+r56fix F4 PostgreSQL evidence
+Merged base (fast-forward): 5ff1c70b929ceb5cd2cf580ce77e626b330fe0eb
+SELECT version()
+PostgreSQL 18.6 (Debian 18.6-1.pgdg13+2) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+
+CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 OTERYN_DISPATCH_PG_UNITS=separate
+Each run set OTERYN_DISPATCH_PG_SHARD to the shard stated below.
+cargo test --locked -p oteryn-gameplay-dispatch --lib <full case name> -- --exact --test-threads=1 --nocapture
+
+coin_exchange::coin_converter_unknown_commit_does_not_decline_ownership
+Baseline FAIL at 910a5a1ec895ba055cadd8a5447d5fbf1136c4a7 (30/32, 26.63s).
+FIXTURE: crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/coin_exchange.rs:1120 (baseline) omitted bundle movement cells. The room-only offer excluded targeted USE and the fixture request decoded as Malformed at postgres_tests/support/rust_lottery_fixtures.rs:378. The same request had a placeholder for a coin target with no carried coin definition supplied.
+POSTGRES_STARTED goldconv2
+join_snapshot_summary domains=4 map_selected=false map_present=false spatial_floor=7
+Error: "Malformed"
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 803 filtered out; finished in 26.63s
+
+Final PASS (25/32, 23.41s). Bundle-backed targeted USE resolved both handles from the live snapshot. Signed replacement transport resumed the original owner and replayed the committed toggle.
+DURABILITY_ROOT_REESTABLISHED
+POSTGRES_STARTED goldconv2
+DURABILITY_PASS_RETIRED caller=crates/gameplay/durability/src/durability/coin_exchange.rs:453:14 reason=commit_outcome_unknown
+COIN_CONVERTER_ACK_LOST
+DURABILITY_ROOT_REESTABLISHED
+COIN_CONVERTER_UNKNOWN_OK disposition=DuplicateReplay definition=i28526 journal=once
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 814 filtered out; finished in 23.41s
+
+house_wrap::dispenser_lost_ack_recovers_on_real_resume
+PASS on 5ff1c70b929ceb5cd2cf580ce77e626b330fe0eb with the existing dispenser fixture (24/32, 25.31s).
+No failure reproduced. The inherited repair at crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/house_wrap.rs:195 selects the walkable bundle and publishes native activation for the reconnect path. The live House USE reached the pending dispenser receipt and signed resume replayed it exactly once.
+DURABILITY_ROOT_REESTABLISHED
+T135 live House session {"connection":1,"epoch":1,"lease":3,"scope_generation":1,"state":2,"transport":true}
+SRX1_PG House keg placement/take/replay preserves 498 charges
+serve_end reason=command_recovery path=command_receipt_unresolved source=crates/gameplay/dispatch/src/gameplay_transport/connection/serve/house_transfer.rs:1305:36 next_command_id=6 server_sequence=11
+DISPENSER_LOST_ACK_OK
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 779 filtered out; finished in 25.31s
+
+timed_equipment_release::timed_equipment_repairs_committed_moves_and_settles_expired_grace_postgres
+Merged F12 fixture baseline FAIL (16/32, 28.85s). PostgreSQL retained equipment operation 1 for command 1.
+DURABILITY_ROOT_REESTABLISHED
+DURABILITY_PASS_RETIRED caller=crates/gameplay/durability/src/durability/character_equipment.rs:2054:31 reason=commit_outcome_unknown
+DURABILITY_ROOT_REESTABLISHED
+Error: "recover receipt"
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 783 filtered out; finished in 28.85s
+
+Baseline confirmation (16/32, 14.80s).
+Error: "recover receipt"
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 783 filtered out; finished in 14.80s
+
+The contention probe observed a refused checkout in receipt recovery. Deferring the retry until the concurrent checkpoint returned let commands 1 and 2 replay as Moved, then the fixture surfaced a busy checkout from the checkpoint side.
+TIMED_EQUIPMENT_RECEIPT_CHECKOUT_BUSY command=1
+TIMED_EQUIPMENT_RECEIPT_RECOVERED command=1 worn=true outcome=Moved
+TIMED_EQUIPMENT_RECEIPT_RECOVERED command=2 worn=false outcome=Moved
+Error: "game durability holder is busy"
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 813 filtered out; finished in 22.72s
+
+FIXTURE: crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/timed_equipment_release.rs:141 (merged baseline) joined one-shot receipt recovery with a checkpoint that used the same single holder. A readiness check at line 132 did not reserve the holder. A temporary refusal blocked the original receipt probe; a readiness check inside the competing checkpoint lane could also return HolderBusy (crates/gameplay/durability/src/durability/db.rs:1821). The test keeps both operations concurrent and, after both return, retries only a failed operation with an observed refused checkout.
+
+First final-tree invocation (16/32, 3.47s) stopped during authority setup before the scenario. The same build was rerun.
+DURABILITY_PASS_RETIRED caller=crates/gameplay/durability/src/durability/character_authority.rs:413:14 reason=closed
+Error: "Unavailable(RootPassDeadlineExceeded)"
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 785 filtered out; finished in 3.47s
+
+Final PASS (16/32, 22.72s).
+DURABILITY_ROOT_REESTABLISHED
+DURABILITY_PASS_RETIRED caller=crates/gameplay/durability/src/durability/character_equipment.rs:2054:31 reason=commit_outcome_unknown
+DURABILITY_ROOT_REESTABLISHED
+TIMED_EQUIPMENT_RECEIPT_CHECKOUT_BUSY command=1
+TIMED_EQUIPMENT_RECEIPT_RECOVERED command=1 worn=true outcome=Moved
+TIMED_EQUIPMENT_RECEIPT_RECOVERED command=2 worn=false outcome=Moved
+TIMED_EQUIPMENT_CHECKPOINT_CHECKOUT_BUSY command=2
+TIMED_EQUIPMENT_RECEIPT_RECOVERED command=3 worn=true outcome=Moved
+TIMED_EQUIPMENT_CHECKPOINT_CHECKOUT_BUSY command=3
+TIMED_EQUIPMENT_GRACE_RELEASED remaining_ms=1179811 saved_ms=1199953
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 785 filtered out; finished in 22.72s
+
+Final confirmation PASS (16/32).
+DURABILITY_PASS_RETIRED caller=crates/gameplay/durability/src/durability/character_equipment.rs:2054:31 reason=commit_outcome_unknown
+TIMED_EQUIPMENT_RECEIPT_CHECKOUT_BUSY command=1
+TIMED_EQUIPMENT_RECEIPT_RECOVERED command=1 worn=true outcome=Moved
+TIMED_EQUIPMENT_RECEIPT_RECOVERED command=2 worn=false outcome=Moved
+TIMED_EQUIPMENT_CHECKPOINT_CHECKOUT_BUSY command=2
+TIMED_EQUIPMENT_RECEIPT_RECOVERED command=3 worn=true outcome=Moved
+TIMED_EQUIPMENT_CHECKPOINT_CHECKOUT_BUSY command=3
+TIMED_EQUIPMENT_GRACE_RELEASED remaining_ms=1179848 saved_ms=1199953
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 785 filtered out; finished in 13.80s

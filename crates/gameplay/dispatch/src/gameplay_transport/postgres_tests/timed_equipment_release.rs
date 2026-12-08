@@ -130,25 +130,33 @@ fn exercise() -> TestResult {
             // The lost COMMIT acknowledgement retires the single holder. Observe its
             // replacement before starting either of the two follow-up operations.
             owner.root.await_ready().await?;
-            let checkpoint = async {
+            let checkpoint = || async {
                 let _permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
                 owner.root.await_ready().await?;
                 Ok::<_, Box<dyn std::error::Error>>(
                     owner.checkpoint_timed_equipment(deps.actor, session, false).await,
                 )
             };
-            let (recovered, checkpointed) = tokio::time::timeout(
-                std::time::Duration::from_secs(10),
-                async {
-                    tokio::join!(
-                        recover(&owner, admitted, reference),
-                        checkpoint
-                    )
-                },
-            )
+            let recovering = crate::durability::observe_checkout_refusal(
+                recover(&owner, admitted, reference),
+            );
+            let checkpointing = crate::durability::observe_checkout_refusal(checkpoint());
+            let ((recovered, receipt_busy), (checkpointed, checkpoint_busy)) =
+                tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                    tokio::join!(recovering, checkpointing)
+                })
             .await
             .map_err(|_| "receipt settlement/checkpoint interleaving timed out")?;
-            let (next, payload) = recovered?;
+            // Both operations have returned. If the checkpoint took the shared
+            // holder during the receipt probe, wait for readiness and read the
+            // same pending receipt again without reissuing the equip or unequip.
+            let (next, payload) = if recovered.is_err() && receipt_busy.is_some() {
+                eprintln!("TIMED_EQUIPMENT_RECEIPT_CHECKOUT_BUSY command={command_id}");
+                owner.root.await_ready().await?;
+                recover(&owner, admitted, reference).await?
+            } else {
+                recovered?
+            };
             admitted = next;
             assert_eq!(
                 item_view::decode_item_move_result(&payload).map_err(debug)?,
@@ -157,7 +165,13 @@ fn exercise() -> TestResult {
             eprintln!(
                 "TIMED_EQUIPMENT_RECEIPT_RECOVERED command={command_id} worn={worn} outcome=Moved"
             );
-            assert!(checkpointed?, "the concurrent timed checkpoint must settle");
+            let checkpointed = if !matches!(checkpointed, Ok(true)) && checkpoint_busy.is_some() {
+                eprintln!("TIMED_EQUIPMENT_CHECKPOINT_CHECKOUT_BUSY command={command_id}");
+                checkpoint().await?
+            } else {
+                checkpointed?
+            };
+            assert!(checkpointed, "the concurrent timed checkpoint must settle");
             let runtime = owner.runtime.lock().await;
             let states = owner.states.spell_states.lock().await;
             let state = states
