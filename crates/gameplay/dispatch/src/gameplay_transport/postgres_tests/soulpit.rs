@@ -15,20 +15,41 @@ use tokio::io::AsyncWriteExt;
 
 #[test]
 fn soulpit_craft_wire_custody_replay_refusals_and_ground_delivery() -> TestResult {
+    run_scenario(Contention::None)
+}
+
+#[test]
+fn soulpit_craft_busy_candidate_parks_before_issuance() -> TestResult {
+    run_scenario(Contention::Candidate)
+}
+
+#[test]
+fn soulpit_craft_busy_history_parks_exact_retry() -> TestResult {
+    run_scenario(Contention::History)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Contention {
+    None,
+    Candidate,
+    History,
+}
+
+fn run_scenario(contention: Contention) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         eprintln!("SOULPIT POSTGRES_CASE_NOT_RUN: no configured PostgreSQL route");
         return Ok(());
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario().map_err(|error| error.to_string()))?
+        .spawn(move || scenario(contention).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "Soulpit craft PostgreSQL scenario panicked")??;
-    eprintln!("SOULPIT POSTGRES_CASE_COMPLETED: wire custody replay refusals ground delivery");
+    eprintln!("SOULPIT POSTGRES_CASE_COMPLETED: {contention:?}");
     Ok(())
 }
 
-fn scenario() -> TestResult {
+fn scenario(contention: Contention) -> TestResult {
     run(async |admin| {
         let harness =
             Harness::create_with_admission_seed(admin, "soulpit_craft", true, false).await?;
@@ -240,6 +261,13 @@ fn scenario() -> TestResult {
         owner.movement_cells = (&cells).into();
         deps.initialize(&owner).await;
 
+        if contention == Contention::Candidate {
+            let before = custody_snapshot(&harness).await?;
+            let busy = assert_soul_core_parks(&owner, admitted, &intent, contention).await;
+            assert_eq!(custody_snapshot(&harness).await?, before);
+            busy?;
+        }
+
         // Two distinct inputs produce one receipt, one Item and one bounded audit envelope.
         let (_, result, first_payload) =
             exchange(&owner, admitted, 1, &placeholder, Some(refs(rat, orc)?)).await?;
@@ -273,7 +301,11 @@ fn scenario() -> TestResult {
         .bind(&output_id)
         .fetch_one(&harness.pool)
         .await?;
-        assert_eq!(output_custody, (1, 1, 1), "the sole output is live in exactly one carried slot");
+        assert_eq!(
+            output_custody,
+            (1, 1, 1),
+            "the sole output is live in exactly one carried slot"
+        );
         let input_custody: Vec<(i16, i64)> = sqlx::query_as(
             "SELECT i.lifecycle,count(e.*) FROM game_item_instances i \
              LEFT JOIN game_item_container_entries e USING(item_instance_id) \
@@ -296,10 +328,27 @@ fn scenario() -> TestResult {
         owner.active_generation = Some(active);
         owner.movement_cells = (&cells).into();
         deps.initialize(&owner).await;
+        if contention == Contention::History {
+            let retry = oteryn_protocol_oteryn::world_object::decode_use_intent_target(
+                initial.continuity.selected_capabilities.as_slice(),
+                &first_payload,
+            )
+            .map_err(debug)?;
+            let before = custody_snapshot(&harness).await?;
+            let busy = assert_soul_core_parks(&owner, initial, &retry, contention).await;
+            assert_eq!(custody_snapshot(&harness).await?, before);
+            busy?;
+        }
         let (_, replayed, _) = exchange(&owner, initial, 1, &first_payload, None).await?;
         assert_eq!(replayed, UseDisposition::Committed);
         assert_eq!(receipt(&harness, 1).await?, first);
         assert_eq!(receipt_count(&harness).await?, 1);
+        if contention != Contention::None {
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         // Historical success precedes entry-only live generation checks. The fresh stale
         // command below still refuses; this retry must only read its original receipt.
         // A fresh connection owner makes this reach durable custody admission instead of
@@ -630,6 +679,76 @@ fn scenario() -> TestResult {
         drop(seal);
         harness.cleanup().await
     })
+}
+
+async fn assert_soul_core_parks(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    intent: &UseIntent,
+    contention: Contention,
+) -> TestResult {
+    use crate::gameplay_transport::item_view::ItemKey;
+    use crate::gameplay_transport::{detect_parked_command, fixture_checkout};
+    use std::future::{Future, poll_fn};
+    use std::task::Poll;
+
+    owner.root.await_ready().await?;
+    let held_lane = if contention == Contention::History {
+        Some(owner.spell_lane_permit().await?)
+    } else {
+        None
+    };
+    let fresh = contention == Contention::Candidate;
+    let mut attempt = std::pin::pin!(detect_parked_command(owner.dispatch_soulpit_items(
+        admitted.runtime_actor.ok_or("Soul Core actor")?,
+        UseCommand {
+            game_session_id: admitted.game_session_id,
+            command_id: 1,
+            item_fence: admitted.item_fence,
+        },
+        intent,
+        fresh.then(|| ItemKey::Instance(id(71))),
+        fresh.then(|| ItemKey::Instance(id(72))),
+    )));
+    if held_lane.is_some() {
+        // Start the candidate read while the spell lane is held. The read can
+        // return its holder, but the history probe still needs the spell lane.
+        poll_fn(|cx| {
+            assert!(attempt.as_mut().poll(cx).is_pending());
+            assert!(!owner.root.is_ready(), "candidate did not take the holder");
+            Poll::Ready(())
+        })
+        .await;
+        let mut returned = tokio::time::interval(std::time::Duration::from_millis(5));
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            tokio::select! {
+                _ = attempt.as_mut() => Err("history ran before the spell lane was released"),
+                () = async {
+                    while !owner.root.is_ready() {
+                        returned.tick().await;
+                    }
+                } => Ok(()),
+            }
+        })
+        .await??;
+    }
+    let holder = fixture_checkout(owner.root.checkout_semantic_pass())?;
+    drop(held_lane);
+    let (result, refused) = crate::durability::observe_checkout_refusal(attempt.as_mut()).await;
+    drop(holder);
+    owner.root.await_ready().await?;
+    if refused.is_none() {
+        return Err(format!("{contention:?}: no checkout refusal observed").into());
+    }
+    match result {
+        Err(_) => Ok(()),
+        Ok(Err(())) => Err(format!("{contention:?}: escalated contention without parking").into()),
+        Ok(Ok(outcome)) => Err(format!(
+            "{contention:?}: expected parking, got {:?}",
+            outcome.map(|outcome| outcome.disposition)
+        )
+        .into()),
+    }
 }
 
 async fn custody_snapshot(harness: &Harness) -> TestResult<serde_json::Value> {

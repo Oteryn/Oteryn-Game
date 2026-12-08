@@ -8,7 +8,7 @@ use crate::durability::house_furniture_destroy::{HouseDestroyCommand, HouseDestr
 use crate::durability::house_scope_handoff::HouseId;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
-use crate::foundation::ExactActorRef;
+use crate::foundation::{ChannelRuntimeV1, ExactActorRef};
 use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseDisposition, UseIntent, UseTarget};
 use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
@@ -118,6 +118,26 @@ fn destroy_roll(root: [u8; 32], occurrence: [u8; 16], label: &str) -> Option<u8>
     }
 }
 
+fn command_house(
+    runtime: &ChannelRuntimeV1,
+    actor: ExactActorRef,
+    command: UseCommand,
+) -> Option<HouseId> {
+    let fence = command.item_fence?;
+    let state = runtime
+        .house_actor_state(actor, command.game_session_id)
+        .ok()?;
+    if fence.game_session_id != command.game_session_id
+        || state.scope != fence.runtime_scope
+        || state.generation != fence.scope_ownership_generation
+        || state.lease.generation() != fence.character_lease_generation
+        || state.lease.character_id().as_bytes() != fence.character_id.as_bytes()
+    {
+        return None;
+    }
+    HouseId::new(state.scope.world_id(), &state.house)
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn observe_house_destroy_impl(
         &self,
@@ -126,20 +146,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         source: [u8; 16],
         target: [u8; 16],
     ) -> Option<Candidate> {
-        let fence = command.item_fence?;
         let house = {
             let runtime = self.runtime.lock().await;
-            let state = runtime
-                .house_actor_state(actor, command.game_session_id)
-                .ok()?;
-            if state.scope != fence.runtime_scope
-                || state.generation != fence.scope_ownership_generation
-                || state.lease.generation() != fence.character_lease_generation
-                || state.lease.character_id().as_bytes() != fence.character_id.as_bytes()
-            {
-                return None;
-            }
-            HouseId::new(fence.runtime_scope.world_id(), &state.house)?
+            command_house(&runtime, actor, command)?
         };
         let observation = self
             .root
@@ -220,11 +229,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             let runtime = self.runtime.lock().await;
             let states = self.states.spell_states.lock().await;
-            if !runtime
-                .player_control_facts(actor, command.game_session_id)
-                .is_ok_and(|f| f.control_loss.is_none())
+            let session = command.game_session_id;
+            if command_house(&runtime, actor, command).as_ref() != Some(&input.house)
+                || !runtime
+                    .house_player_control_facts(actor, session)
+                    .is_ok_and(|facts| facts.control_loss.is_none())
                 || states.is_dead(actor)
-                || !states.spell_idle(&runtime, actor, command.game_session_id)
+                || states.has_pending_spell_commit(actor, session)
+                || runtime
+                    .assert_house_actor_spell_unreserved(actor, session)
+                    .is_err()
             {
                 return Some(UseOutcome::rejected());
             }

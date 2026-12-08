@@ -7,6 +7,7 @@ use super::item_ref_admission::{NativeItemWeights, pinned_index};
 use super::item_view::ItemKey;
 use crate::durability::item_craft::soulpit::{SoulCoreCraftRequest, is_soul_core_craft_source};
 use crate::durability::item_mint::GroundPlacement;
+use crate::durability::{CheckoutOutcome, CheckoutResult};
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
 use oteryn_protocol_oteryn::world_object::{
     MapUseTarget, UseDisposition, UseIntent, UseTarget, encode_item_use_intent,
@@ -112,7 +113,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .as_ref()
             .is_some_and(|definition| is_soul_core_craft_source(native, definition))
         {
-            match self
+            let candidate = self
                 .root
                 .has_soul_core_craft_candidate(
                     self.character,
@@ -121,15 +122,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     instance,
                     native,
                 )
-                .await
-            {
-                Ok(true) => {}
-                Ok(false) => return Ok(None),
-                Err(crate::durability::DurabilityError::HolderBusy(busy)) => {
+                .await;
+            match CheckoutResult::classify(candidate).checkout_outcome() {
+                CheckoutOutcome::Acquired(true) => {}
+                CheckoutOutcome::Acquired(false) => return Ok(None),
+                CheckoutOutcome::Busy(busy) => {
                     crate::gameplay_transport::park_command(busy);
                     return Ok(None);
                 }
-                Err(_) => return Err(()),
+                CheckoutOutcome::Failed(_) => return Err(()),
             }
         }
 
@@ -160,12 +161,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &NativeItemWeights(native).with_suspended_imbuements(self, None),
                 true,
             )
-            .await
-            .map_err(|_| ());
-        match history {
-            Ok(Some(result)) => return Ok(Some(outcome(result))),
-            Ok(None) => {}
-            Err(()) => return Ok(Some(outcome(UseDisposition::Rejected))),
+            .await;
+        match CheckoutResult::classify(history).checkout_outcome() {
+            CheckoutOutcome::Acquired(Some(result)) => return Ok(Some(outcome(result))),
+            CheckoutOutcome::Acquired(None) => {}
+            CheckoutOutcome::Busy(busy) => {
+                // A prior craft can already have committed. Keep receipt recovery
+                // available if the holder wait reaches its deadline.
+                super::command_write::retain_receipt_read_failure();
+                super::park_command(busy);
+                return Ok(None);
+            }
+            CheckoutOutcome::Failed(_) => return Ok(Some(outcome(UseDisposition::Rejected))),
         }
         // Historical receipts above remain readable after ownership changes. A new
         // command must reject a stale scope before the fenced inventory reader;

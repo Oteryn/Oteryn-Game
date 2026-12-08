@@ -131,6 +131,12 @@ pub(crate) fn record_committed() {
     advance_write(WriteState::Committed(()));
 }
 
+pub(super) fn retain_receipt_read_failure() {
+    advance_write(WriteState::ReceiptReadFailed(
+        ReceiptReadFailure::RetainedOwner,
+    ));
+}
+
 pub(crate) fn record_unresolved() {
     if let Some(state) = unresolved_write() {
         advance_write(state);
