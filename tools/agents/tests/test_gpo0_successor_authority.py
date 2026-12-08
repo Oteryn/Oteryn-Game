@@ -15,7 +15,7 @@ from tools.agents.tests.test_gpo0_disposition_fixtures import (
     _noncanonical_publications,
 )
 from tools.agents.tests.test_gpo0_error_stage_conformance import assert_stage_error
-from tools.agents.tests.test_gpo0_publication_signatures import verify_control_signature
+from tools.agents.tests.test_gpo0_publication_signatures import verify_control_exchange_signature
 
 # The section around the canonical proofs and the bare recovery example in
 # delivery-dispositions.md specify these route-owner transitions.
@@ -47,8 +47,8 @@ class Gpo0SuccessorAuthorityTests(unittest.TestCase):
         publisher = {field: request[field] for field in PUBLISHER_FIELDS}
         self.assertEqual(tuple(publisher.values()), CURRENT_OWNER, f"{ref} recovery requester")
         statement = request["recovery"]
-        now = exchange.get("db_now", self.policies["publication_now"])
-        self.assertTrue(verify_control_signature(statement, self.policies, now=now), "invalid control signature")
+        self.assertTrue(verify_control_exchange_signature(exchange, "recovery", self.policies),
+                        "invalid control signature")
         binding = {
             "dispatch_ref": ref,
             "route": ROLLOVER_ROUTES[ref],
@@ -92,7 +92,7 @@ class Gpo0SuccessorAuthorityTests(unittest.TestCase):
         self.assertEqual(assignment["admission_generation"], generation)
         ingress = continuation["request"]["ingress"]
         self.assertTrue(
-            verify_control_signature(ingress, self.policies, now=self.policies["publication_now"]),
+            verify_control_exchange_signature(continuation, "ingress", self.policies),
             "invalid control signature",
         )
         expected = {
@@ -145,6 +145,15 @@ class Gpo0SuccessorAuthorityTests(unittest.TestCase):
             self.check_704(self.control["continue_ingress"], self.rollover, self.wire["704"])
         with self.subTest(dispatch="706"):
             self.check_706(self.control)
+
+    def test_rollover_control_acceptance_precedes_publication(self):
+        policies = deepcopy(self.policies)
+        policies["key_examples"]["control"]["validity"]["not_after"] = "2026-11-05T12:00:20Z"
+        with patch.object(self, "policies", policies):
+            with self.subTest(dispatch="701"):
+                self.check_701(self.control["recover_disposition"])
+            with self.subTest(dispatch="704"):
+                self.check_704(self.control["continue_ingress"], self.rollover, self.wire["704"])
 
     def test_rollover_requires_trusted_successor_key(self):
         for mutation in ({"validity": {"revoked": True}},

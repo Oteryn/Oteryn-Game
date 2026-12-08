@@ -116,6 +116,7 @@
     }
   },
   "continue_ingress": {
+    "db_now": "2026-11-05T12:00:10Z",
     "request": {
       "kind": "continue_ingress",
       "ingress": {
@@ -139,6 +140,7 @@
     }
   },
   "recover_disposition": {
+    "db_now": "2026-11-05T12:00:10Z",
     "request": {
       "kind": "recover_disposition",
       "recovery": {
@@ -160,6 +162,7 @@
     }
   },
   "confirm_install": {
+    "db_now": "2026-11-05T12:00:10Z",
     "request": {
       "kind": "confirm_install",
       "install": {

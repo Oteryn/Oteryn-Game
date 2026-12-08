@@ -6,7 +6,7 @@ from copy import deepcopy
 from unittest.mock import Mock, patch
 
 from tools.agents.tests import test_gpo0_recovery_contract as recovery
-from tools.agents.tests.test_gpo0_disposition_fixtures import _jcs, _load
+from tools.agents.tests.test_gpo0_disposition_fixtures import _jcs, _load, _sign_fixture
 from tools.agents.tests.test_gpo0_error_stage_conformance import assert_stage_error, receive_post
 
 # portal-rs/crates/admin/src/control/catalog.rs:220-240,263-271
@@ -45,18 +45,22 @@ def game_result_error_action(reply):
     return "close_delivery" if closes else "retain"
 
 
-def record_bare_terminal(body, work):
+def record_bare_terminal(body, work, request, db_now):
     """Apply the pinned store transition after receiver qualification."""
-    # portal-rs/crates/admin/src/control/store.rs:1138-1166 returns an exact
-    # qualified retry before considering the transition.
-    if work["recorded"] is None or _jcs(body) != _jcs(work["recorded"]):
-        # portal-rs/crates/admin/src/control/store.rs:51-66,1186-1188
-        # The fixture clock is before expiry. These inputs are Rejected or Succeeded.
-        if work["status"] != "delivered":
-            # portal-rs/crates/admin/src/control/http.rs:159-161,168-172
-            return result_error(409, "ADM_PRECONDITION_FAILED")
-        # portal-rs/crates/admin/src/control/store.rs:1189-1208
-        work.update(status=body["status"], recorded=body)
+    # portal-rs/crates/admin/src/control/store.rs:1138-1166
+    if work["recorded"] is not None and _jcs(body) == _jcs(work["recorded"]):
+        return RECORDED
+    # This sequence starts Delivered and submits only Rejected or Succeeded.
+    # portal-rs/crates/admin/src/control/store.rs:51-66,1168-1188,1553-1584
+    instant = recovery._rfc3339_instant
+    expires = instant(request["expires_at"])
+    completed = body["completed_at"]
+    reconciles = completed is not None and instant(request["issued_at"]) <= instant(completed) < expires
+    if work["status"] != "delivered" or (expires <= instant(db_now) and not reconciles):
+        # portal-rs/crates/admin/src/control/http.rs:159-161,168-172
+        return result_error(409, "ADM_PRECONDITION_FAILED")
+    # portal-rs/crates/admin/src/control/store.rs:1189-1208
+    work.update(status=body["status"], recorded=body)
     # portal-rs/crates/admin/src/control/http.rs:550-574
     return RECORDED
 
@@ -88,9 +92,10 @@ class Gpo0PinnedSequencesTests(unittest.TestCase):
         records = self.qualification.authority_records
         policies = records["policies.json"]
         binding = policies["bare_result_binding"]
-        key = policies["key_examples"]["agent"]
+        request = None
 
         def authority(body):
+            nonlocal request
             # http.rs:520-522 and store.rs:1594-1604 consult the delivery audit
             # after signature verification. The sequence supplies those rows.
             epochs = delivered_epochs.get((body["request_id"], body["agent_id"]), ())
@@ -104,25 +109,21 @@ class Gpo0PinnedSequencesTests(unittest.TestCase):
             return None, request, binding["db_now"], phase2
 
         body, _ = receive_post(
-            "results", _jcs(case["body"]), claimant=binding["agent_id"], public_key=key.get("public_key"),
-            bare_result_binding=binding, result_authority=authority,
+            "results", _jcs(case["body"]), bare_result_policies=policies, result_authority=authority,
             result_store=self.qualification.validate_result_store, result_params=self.qualification.qualify_prepared_result,
         )
-        # store.rs:1167-1188 checks the same transaction clock before writing.
-        self.assertLess(recovery._rfc3339_instant(binding["db_now"]),
-                        recovery._rfc3339_instant(self.issuance["request"]["expires_at"]))
-        return body
+        return body, request, binding["db_now"]
 
     def post_bare_terminal(self, case, delivered_epochs, work):
         try:
-            body = self.qualified_body(case, delivered_epochs)
+            body, request, db_now = self.qualified_body(case, delivered_epochs)
         except recovery.ReceiverError as error:
             return {"status": error.response["status"], "body": json.loads(error.response["body_utf8"])}
-        return record_bare_terminal(body, work)
+        return record_bare_terminal(body, work, request, db_now)
 
     def test_bare_706_sequence_uses_the_bound_key_validity(self):
         records = deepcopy(self.qualification.authority_records)
-        records["policies.json"]["bare_result_binding"]["validity"]["revoked"] = True
+        records["policies.json"]["key_examples"]["agent"]["validity"]["revoked"] = True
         with patch.object(self.qualification, "authority_records", records):
             with assert_stage_error(self, "Signer trust", "inactive result key"):
                 self.qualified_body(self.vector["posts"]["matching_success"], {})
@@ -136,7 +137,8 @@ class Gpo0PinnedSequencesTests(unittest.TestCase):
                 records = deepcopy(self.qualification.authority_records)
                 binding = records["policies.json"]["bare_result_binding"]
                 if status == 403:
-                    binding["db_now"] = binding["validity"]["not_after"] = "2026-11-05T12:00:21Z"
+                    binding["db_now"] = "2026-11-05T12:00:21Z"
+                    records["policies.json"]["key_examples"]["agent"]["validity"]["not_after"] = binding["db_now"]
                 else:
                     binding["allowed_worlds"] = []
                 request_id = self.issuance["request"]["request_id"]
@@ -148,6 +150,58 @@ class Gpo0PinnedSequencesTests(unittest.TestCase):
                             response = self.post_bare_terminal(self.vector["posts"][name], epochs, work)
                         self.assertEqual(response, result_error(status, code))
                         self.assertEqual(work, {"status": "delivered", "recorded": None})
+
+    def test_bare_706_sequence_refuses_another_agents_key(self):
+        epochs = {(self.issuance["request"]["request_id"], "agent-a"): (10,)}
+        for mutation in ("changed owner", "swapped records", "revoked registration"):
+            records = deepcopy(self.qualification.authority_records)
+            keys = records["policies.json"]["key_examples"]
+            if mutation == "changed owner":
+                keys["agent"]["agent_id"] = "agent-c"
+            elif mutation == "swapped records":
+                keys["agent"], keys["successor_agent"] = keys["successor_agent"], keys["agent"]
+            else:
+                keys["agent"]["validity"]["revoked"] = True
+            work = {"status": "delivered", "recorded": None}
+            for name in self.vector["post_order"]:
+                with self.subTest(mutation=mutation, post=name):
+                    case = deepcopy(self.vector["posts"][name])
+                    if mutation == "swapped records":
+                        case["body"]["signature"] = _sign_fixture(case["body"], "33")
+                    with patch.object(self.qualification, "authority_records", records):
+                        response = self.post_bare_terminal(case, epochs, work)
+                    self.assertEqual(response, result_error(403, "ADM_SIGNER_UNTRUSTED"))
+                    self.assertEqual(work, {"status": "delivered", "recorded": None})
+
+    def test_bare_706_retry_at_expiry_keeps_recorded_ack(self):
+        request = self.issuance["request"]
+        epochs = {(request["request_id"], "agent-a"): (10,)}
+        case = self.vector["posts"]["signed_rejection"]
+        work = {"status": "delivered", "recorded": None}
+        self.assertEqual(self.post_bare_terminal(case, epochs, work), RECORDED)
+        records = deepcopy(self.qualification.authority_records)
+        binding = records["policies.json"]["bare_result_binding"]
+        binding["receiver_now"] = binding["db_now"] = request["expires_at"]
+        with patch.object(self.qualification, "authority_records", records):
+            with self.subTest(post="exact retry"):
+                self.assertEqual(self.post_bare_terminal(case, epochs, work), RECORDED)
+                self.assertEqual(work, {"status": "rejected", "recorded": case["body"]})
+            with self.subTest(post="changed body"):
+                response = self.post_bare_terminal(self.vector["posts"]["matching_success"], epochs, work)
+                self.assertEqual(response, result_error(409, "ADM_PRECONDITION_FAILED"))
+                self.assertEqual(work, {"status": "rejected", "recorded": case["body"]})
+            with self.subTest(post="new refusal completed at expiry"):
+                fresh = {"status": "delivered", "recorded": None}
+                late = deepcopy(case)
+                late["body"]["completed_at"] = request["expires_at"]
+                late["body"]["signature"] = _sign_fixture(late["body"], "22")
+                self.assertEqual(self.post_bare_terminal(late, epochs, fresh),
+                                 result_error(409, "ADM_PRECONDITION_FAILED"))
+                self.assertEqual(fresh, {"status": "delivered", "recorded": None})
+            with self.subTest(post="new refusal completed before expiry"):
+                fresh = {"status": "delivered", "recorded": None}
+                self.assertEqual(self.post_bare_terminal(case, epochs, fresh), RECORDED)
+                self.assertEqual(fresh, {"status": "rejected", "recorded": case["body"]})
 
     def test_bare_706_records_rejection_before_both_successes(self):
         agent = self.issuance["original_agent_id"]

@@ -212,19 +212,25 @@ def _check_current_result_key(public_key, validity, now):
     _check_result_key_window(validity, now)
 
 
-def trusted_registry_key(registry, *, environment, purpose, now, key_id=None, owner=None):
+def registered_key(registry, *, environment, purpose, key_id=None, owner=None, entry=None):
     # The pin uses a single key in the authenticated agent's binding (http.rs:82-96,501-511).
     # Revision one extends that binding with environment, key purpose, ID and agent/epoch.
+    agent_id, epoch = owner if owner is not None else (None, None)
     keys = [
-        key for key in registry.values()
-        if (key.get("environment"), key.get("purpose")) == (environment, purpose)
+        key for name, key in registry.items()
+        if (entry is None or name == entry)
+        and (key.get("environment"), key.get("purpose")) == (environment, purpose)
         and (key_id is None or key.get("key_id") == key_id)
-        and (owner is None or (type(key.get("owner_epoch")) is int
-                              and (key.get("agent_id"), key["owner_epoch"]) == owner))
+        and (owner is None or key.get("agent_id") == agent_id)
+        and (epoch is None or (type(key.get("owner_epoch")) is int and key["owner_epoch"] == epoch))
     ]
     if len(keys) != 1:
         raise ReceiverError("Signer trust", "publication authority: missing or ambiguous key binding")
-    key = keys[0]
+    return keys[0]
+
+
+def trusted_registry_key(registry, *, environment, purpose, now, key_id=None, owner=None):
+    key = registered_key(registry, environment=environment, purpose=purpose, key_id=key_id, owner=owner)
     public_key = key.get("public_key")
     _check_current_result_key(public_key, key.get("validity", {}), now)
     return public_key
@@ -241,17 +247,18 @@ def authenticate_publication_session(hello, key, *, claimant, environment, gener
             or hello["admission_generation"] != generation
             or type(epoch) is not int or not 1 <= epoch < 2**53):
         raise ReceiverError("Authority/scope", "publication authority: negotiated hello binding")
-    if tuple(key.get(field) for field in ("key_id", "environment", "purpose", "agent_id")) != (
-        hello["result_key_id"], environment, "agent_result", claimant,
-    ):
-        raise ReceiverError("Signer trust", "publication authority: negotiated result key")
-    if key.get("owner_epoch") != epoch:
+    try:
+        key = registered_key(
+            {"negotiated": key}, environment=environment, purpose="agent_result",
+            key_id=hello["result_key_id"], owner=(claimant, None),
+        )
+    except ReceiverError as error:
+        raise ReceiverError("Signer trust", "publication authority: negotiated result key") from error
+    if type(key.get("owner_epoch")) is not int or key["owner_epoch"] != epoch:
         raise ReceiverError("Authority/scope", "publication authority: result key epoch differs from current session")
-    publisher = (claimant, epoch)
-    return publisher, trusted_registry_key(
-        {"negotiated": key}, environment=environment, purpose="agent_result",
-        now=now, key_id=hello["result_key_id"], owner=publisher,
-    )
+    public_key = key.get("public_key")
+    _check_current_result_key(public_key, key.get("validity", {}), now)
+    return (claimant, epoch), public_key
 
 
 def visible_original_dispatch_refs(wire, bridge, publisher, world_scope):
@@ -273,10 +280,10 @@ def visible_original_dispatch_refs(wire, bridge, publisher, world_scope):
     return refs
 
 
-def receive_post(endpoint, wire_body, *, negotiated=False, publication=None, claimant=None, public_key=None,
+def receive_post(endpoint, wire_body, *, negotiated=False, publication=None, claimant=None,
                  dispatch=None, visible_dispatch_refs=(), publisher=None, publication_authority=None,
                  dispatch_visibility=None,
-                 signature_label=None, bare_result_binding=None, result_authority=None, result_params=None,
+                 signature_label=None, bare_result_policies=None, result_authority=None, result_params=None,
                  result_store=None, hello_scope=((), ()), phase2_allowlist=(), competing_owner=False,
                  registered_hello=None,
                  content_type="application/json", content_encoding=None, transfer_encoding=None,
@@ -379,17 +386,28 @@ def receive_post(endpoint, wire_body, *, negotiated=False, publication=None, cla
         return {"status": "registered"}
 
     purpose = "result" if endpoint == "results" else "disposition"
+    public_key = None
     if endpoint == "results":
         # portal-rs/crates/admin/src/control/http.rs:310-318,500-504
         try:
             _type_result(body)
         except ValueError as error:
             raise ReceiverError("Params", f"typed result envelope {error}") from error
+        if not negotiated:
+            binding = bare_result_policies["bare_result_binding"]
+            claimant = binding["agent_id"]
         if body["agent_id"] != claimant:
             raise ReceiverError("Authority/scope", "publication authority: result claimant")
         # portal-rs/crates/admin/src/control/http.rs:505-509
         if not negotiated:
-            _check_current_result_key(public_key, bare_result_binding["validity"], bare_result_binding["receiver_now"])
+            key = registered_key(
+                bare_result_policies["key_examples"], entry=binding["result_key"],
+                environment=binding["environment"],
+                purpose="agent_result", owner=(claimant, None),
+            )
+            public_key = key.get("public_key")
+            validity = key.get("validity", {})
+            _check_current_result_key(public_key, validity, binding["receiver_now"])
 
     # portal-rs/crates/admin/src/control/http.rs:244-268
     # The negotiated extension has its own closed publication proof type.
@@ -446,7 +464,7 @@ def receive_post(endpoint, wire_body, *, negotiated=False, publication=None, cla
             publisher = dispatch["original_agent_id"], dispatch["original_owner_epoch"]
         else:
             # portal-rs/crates/admin/src/control/http.rs:535-539
-            _check_result_key_window(bare_result_binding["validity"], db_now)
+            _check_result_key_window(validity, db_now)
     if proof is not None:
         # portal-rs/crates/admin/src/control/http.rs:244-268
         # Visible dispatch scope and fingerprint responses are revision-one contract rules.

@@ -1295,7 +1295,7 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
                     self.check_bare_recovery_operator_authorization(exchanges)
 
     def check_bare_recovery_operator_authorization(self, exchanges):
-        from tools.agents.tests.test_gpo0_publication_signatures import verify_control_signature
+        from tools.agents.tests.test_gpo0_publication_signatures import verify_control_exchange_signature
 
         recovery = exchanges["recover_bare_disposition"]
         original = exchanges["lookup_bare_issuance"]["response"]["request"]
@@ -1350,7 +1350,7 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
                          "authorization expiry must respect the five-minute and staff session limits")
         self.assertIsNone(authorization["consumed_at"])
         self.assertEqual(consumed, {**authorization, "consumed_at": recovery["db_now"]})
-        exchange = {"request": request, "response": recovery["response"]}
+        exchange = {field: recovery[field] for field in ("request", "response", "db_now")}
         self.assertTrue(self.check("recover_disposition_exchange", exchange))
         self.assertFalse(self.check("recover_disposition_exchange", {**exchange, "request": handler}))
         self.assertTrue(self.check("bare_recovery_handler_request", handler))
@@ -1362,7 +1362,7 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         self.check_historical_receipt(frame["payload"])
         self.assertEqual(frame["payload"], self.wire["704"]["frame"]["payload"])
         attestation = request["recovery"]
-        self.assertTrue(verify_control_signature(attestation, self.policies, now=recovery["db_now"]),
+        self.assertTrue(verify_control_exchange_signature(exchange, "recovery", self.policies),
                         "invalid control signature")
         self.assertEqual(attestation["body_sha256"], _digest(_jcs(frame)))
         for field in ("dispatch_ref", "request_fingerprint", "route", "disposition_id"):

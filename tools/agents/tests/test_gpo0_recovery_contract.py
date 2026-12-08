@@ -34,7 +34,7 @@ from tools.agents.tests.test_gpo0_error_stage_conformance import (
     receive_post,
     visible_original_dispatch_refs,
 )
-from tools.agents.tests.test_gpo0_publication_signatures import verify_control_signature, verify_signed_object
+from tools.agents.tests.test_gpo0_publication_signatures import verify_control_exchange_signature, verify_signed_object
 
 ROOT = Path(__file__).resolve().parents[3]
 CONTRACT = ROOT / "docs/contracts/admin-control/v1/delivery-dispositions.md"
@@ -86,7 +86,7 @@ def _check_historical_settlement_proof(exchanges, policies):
                               policies=policies, now=recovery["db_now"],
                               signature_label="historical proof")
 
-    assert verify_control_signature(request["recovery"], policies, now=recovery["db_now"]), "invalid control signature"
+    assert verify_control_exchange_signature(recovery, "recovery", policies), "invalid control signature"
     publication = recovery["publication"]
     proof = publication["proof"]
     assert proof["contract"] == "oteryn.admin-publication.v1", "historical proof contract mismatch"
@@ -280,6 +280,14 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
                 with self.assertRaisesRegex(AssertionError, "invalid historical evidence signature"):
                     check()
 
+    def test_rollover_trace_uses_each_control_acceptance_clock(self):
+        records = deepcopy(self.authority_records)
+        policies = records["policies.json"]
+        cutoff = "2026-11-05T12:00:20Z"
+        policies["key_examples"]["control"]["validity"]["not_after"] = cutoff
+        with patch.object(self, "authority_records", records):
+            self.test_rollover_between_ingress_and_staging()
+
     def test_rollover_between_ingress_and_staging(self):
         vector = self.vector("rollover_between_ingress_and_staging")
         self.assertEqual(
@@ -306,9 +314,9 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
                         "rollover recovery exchange must match the contract schema")
         request = exchange["request"]
         statement = request["recovery"]
-        ingress = self.authority_records["control.json"]["continue_ingress"]["request"]["ingress"]
-        for proof in (ingress, statement):
-            self.assertTrue(verify_control_signature(proof, policies, now=policies["publication_now"]),
+        continuation = self.authority_records["control.json"]["continue_ingress"]
+        for accepted, member in ((continuation, "ingress"), (exchange, "recovery")):
+            self.assertTrue(verify_control_exchange_signature(accepted, member, policies),
                             "invalid control signature")
         self.assertEqual(statement["body_sha256"], vector["frame_sha256"])
         for field in ("dispatch_ref", "route", "request_fingerprint", "disposition_id"):
@@ -583,10 +591,8 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
 
     def compare_prepared_post(self, vector, case, frame, records, compare_receipt, *, negotiated=True):
         wire_body = case["wire_body"] if "wire_body" in case else _jcs(case["body"])
-        key = _authority_record(records, "policies.json#/key_examples/agent")
         state = vector.get("negotiated", {}) if negotiated else {}
-        binding = None if negotiated else records["policies.json"]["bare_result_binding"]
-        claimant = state.get("authenticated_agent_id", key["agent_id"]) if negotiated else binding["agent_id"]
+        policies = records["policies.json"]
         issuance = hello = None
 
         def publication_authority():
@@ -595,13 +601,11 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
             hello = _authority_record(records, state["hello_ref"])
             negotiated_key = _authority_record(records, state["result_key_ref"])
             environment = frame["payload"]["evidence"]["issuer"].removeprefix("platform/")
-            publisher, public_key = authenticate_publication_session(
+            return authenticate_publication_session(
                 hello, negotiated_key, claimant=state["authenticated_agent_id"], environment=environment,
                 generation=state["current_admission_generation"],
                 now=state["db_now"],
             )
-            self.assertEqual(public_key, key["public_key"], "publication authority: result key material")
-            return publisher, public_key
 
         def dispatch_visibility(publisher):
             bridge = _authority_record(records, "control.json#/bridge_bare_delivery/response")
@@ -611,6 +615,7 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         def authority(body):
             nonlocal issuance
             if not negotiated:
+                binding = policies["bare_result_binding"]
                 issuance, phase2 = self.check_bare_publication_authority(body, records, binding)
                 return None, issuance["request"], binding["db_now"], phase2
             dispatch, request = self.check_prepared_dispatch(vector, frame, records, hello)
@@ -623,9 +628,9 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
 
         body, body_digest = receive_post(
             "results", wire_body, negotiated=negotiated, publication=case.get("publication"),
-            claimant=claimant, public_key=None if negotiated else key.get("public_key"),
+            claimant=state.get("authenticated_agent_id"),
             publication_authority=publication_authority, dispatch_visibility=dispatch_visibility,
-            bare_result_binding=binding, result_authority=authority,
+            bare_result_policies=policies, result_authority=authority,
             result_params=self.qualify_prepared_result, result_store=self.validate_result_store,
         )
         if not negotiated:
@@ -871,7 +876,7 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
                 records = deepcopy(self.authority_records)
                 binding = records["policies.json"]["bare_result_binding"]
                 binding["db_now"] = "2026-11-05T12:00:21Z"
-                binding["validity"].update(validity)
+                records["policies.json"]["key_examples"]["agent"]["validity"].update(validity)
                 self.assertTrue(verify_signed_object(
                     case["body"], records["policies.json"]["key_examples"]["agent"]["public_key"],
                 ))
@@ -891,6 +896,28 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
             self.compare_prepared_post(vector, case, frame, records, compare, negotiated=False)
         self.assertEqual(caught.exception.response, self.http["ADM_SIGNER_UNTRUSTED"])
         compare.assert_not_called()
+
+    def test_706_refuses_another_agents_key_before_comparison(self):
+        for negotiated in (False, True):
+            for mutation in ("changed owner", "swapped records", "revoked registration"):
+                with self.subTest(negotiated=negotiated, mutation=mutation):
+                    vector, case, frame = self.post_context("matching_success")
+                    records = deepcopy(self.authority_records)
+                    keys = records["policies.json"]["key_examples"]
+                    if mutation == "changed owner":
+                        keys["agent"]["agent_id"] = "agent-c"
+                    elif mutation == "swapped records":
+                        keys["agent"], keys["successor_agent"] = keys["successor_agent"], keys["agent"]
+                        body = case["body"]
+                        body["signature"] = _sign_fixture(body, "33")
+                        case["body_sha256"] = _digest(_jcs(body))
+                    else:
+                        keys["agent"]["validity"]["revoked"] = True
+                    compare = Mock(return_value=(True, "match"))
+                    with self.assertRaises(ReceiverError) as caught:
+                        self.compare_prepared_post(vector, case, frame, records, compare, negotiated=negotiated)
+                    self.assertEqual(caught.exception.response, self.http["ADM_SIGNER_UNTRUSTED"])
+                    compare.assert_not_called()
 
     def test_706_negotiated_requires_publication_header(self):
         vector, case, frame = self.post_context("matching_success")

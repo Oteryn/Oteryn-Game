@@ -60,7 +60,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `db.query.read.result.schema.json` | `b6d6dc84ffd3451f87c632b801414282d72d265dd6f9e53f0cb78712cf380f5a` |
 | `db.status.params.schema.json` | `9d1560bc438b4e29985c3576e8ccf35c6185fea5191ef8d5f589f132046255a4` |
 | `db.status.result.schema.json` | `d5d9fe475150a94bcce45b0ed31e3574505c47cd423060b5aa789080eebee64d` |
-| `delivery-dispositions.md` | `beb58c3736957cf8fb0bcd646cbd63d0e67a141a4ee1d3f2de859b9867ce0be7` |
+| `delivery-dispositions.md` | `9b8c9c87b19331d6c49be3eb21c30a07b817344cf50a07fc05083f301146e10e` |
 | `fixtures/adm-g11/world.content.activate.v1.params.schema.json` | `c1aba04c09fde76da6616d19d0e119ec895f5357017c96b5dab094617315d521` |
 | `fixtures/adm-g11/world.content.activate.v1.result.schema.json` | `42adf605d5bc8cb871e8438ab45c34fe2ce182b6c71d98427fb2ad8937afa24f` |
 | `fixtures/adm-g11/world.content.activate.v1.vectors.json` | `74aec407465a1a3253f0574fd27159937df770dced170b52cfd7ff91bca7ce15` |
@@ -82,13 +82,13 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `fixtures/adm-g7/db.backup.list-invalid.json` | `8819c3dae8d927f243e2750ae79fb3824741a1f2f69a7cef685e24d563fa905c` |
 | `fixtures/adm-g7/db.backup.list-valid.json` | `f2ec8df16f17835d9f0f4eb2601e425035abae47f0c7a607b301bbc65d744fbb` |
 | `fixtures/adm-g7/db.backup.list.result.json` | `91c6540660dbbf4510ed4f7a8d81b1a827ecdaef9437774b509770f6d64de7fd` |
-| `fixtures/delivery-dispositions/contract.schema.json` | `d38a24392b97da43ca714d9c1bab657c5e12a9e2d60d501ba7bf25365bf710e9` |
-| `fixtures/delivery-dispositions/control.json` | `f19d55324dcf0d622bb3dd6b5ef6d425e7097df36324d806905a6631d60f1aa7` |
+| `fixtures/delivery-dispositions/contract.schema.json` | `3d2caca1c3221aa8da94b31b7d53f09573872733225beb337af5321a4ceea49c` |
+| `fixtures/delivery-dispositions/control.json` | `7b277631e6c0ad7e0c55e41fd31f01da2e1c3a2de5f7c598b93aa80163cf3bd0` |
 | `fixtures/delivery-dispositions/http.json` | `620a84bd1065a260988655e5b8a0c6de39e8b6cfbf3e9f8c1882044755d9d5cb` |
 | `fixtures/delivery-dispositions/node-admin.reply.schema.json` | `ad1198be665315f6a7002c3db4a094c7387ffa6c0e4c14f442226e5a100a036e` |
 | `fixtures/delivery-dispositions/node-reply.json` | `f3c41b93a6b5a1626b4db0ee281b21b7a0ea10a8f115c56eadfa4cf7c64a12cb` |
-| `fixtures/delivery-dispositions/policies.json` | `546104445a6f058f598ff8846b62f804beb55bed74de4897e226fce26e3592f0` |
-| `fixtures/delivery-dispositions/recovery.json` | `3f1c3d4aa3d79991a7d914d31fc62c9427a5e26f56968e91ebb9086d56e71ea6` |
+| `fixtures/delivery-dispositions/policies.json` | `a47bce5fca2cf5e6792b1a8bb025fe4ba9cf05e211b400cbf616666b079b1a33` |
+| `fixtures/delivery-dispositions/recovery.json` | `64095f6ef97a4b3df33fc93b9915cc0718eafbbeb29dafff0b06efe7abc69f23` |
 | `fixtures/delivery-dispositions/wire.json` | `d2cc5b63ed10119d5188bd8142f9ac54276b6870b4626dc91064734e459b8dce` |
 | `fixtures/gpo-10/adm-bad-signature.json` | `3b0b81f25ed86018f1a74e495e5a82092650e1a0a607d9a6194658d260b78524` |
 | `fixtures/gpo-10/adm-busy.json` | `c742cb89ca82669b7fa9df09c0d4debeaa6ad8a0046684276df18a37f78c2de4` |

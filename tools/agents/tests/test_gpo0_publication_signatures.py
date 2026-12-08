@@ -145,6 +145,12 @@ def verify_control_signature(statement, policies, *, now):
     return verify_signed_object(statement, key)
 
 
+def verify_control_exchange_signature(exchange, member, policies):
+    # The negotiated exchange records its own acceptance time. The pin obtains
+    # its transaction time after ownership checks at http.rs:520-539.
+    return verify_control_signature(exchange["request"][member], policies, now=exchange["db_now"])
+
+
 def _publication(wire, dispatch, index):
     item = wire[dispatch]
     if index is None:
@@ -174,7 +180,9 @@ class Gpo0PublicationSignatureTests(unittest.TestCase):
         cls.control_documents = {
             path: (checks.ROOT / path).read_bytes() for path in (_CONTROL, _RECOVERY, _POLICIES, _WIRE, _CONTRACT)
         }
-        cls.lock = (checks.ROOT / "LOCK.md").read_text(encoding="utf-8")
+        # The contract lock test checks the on-disk manifest against every file.
+        # Use a local manifest to track the signed documents in mutation tests.
+        cls.lock = "\n".join(_lock_row(path, data) for path, data in cls.control_documents.items())
         cls.schema = checks._load(checks.FIXTURES / "contract.schema.json")["$defs"]
 
     def check_publication(self, documents, lock, dispatch, index, agent_id, epoch):
@@ -240,7 +248,7 @@ class Gpo0PublicationSignatureTests(unittest.TestCase):
                 with self.assertRaisesRegex(AssertionError, "invalid publication signature"):
                     self.check_publication(documents, lock, dispatch, index, agent_id, epoch)
 
-    def check_control_statement(self, documents, lock, name, *, db_now="2026-11-05T12:00:10Z"):
+    def check_control_statement(self, documents, lock, name):
         for path, data in documents.items():
             self.assertIn(_lock_row(path, data), lock.splitlines())
         path, exchange_path, member = _CONTROL_STATEMENTS[name]
@@ -252,10 +260,9 @@ class Gpo0PublicationSignatureTests(unittest.TestCase):
             self.assertEqual(exchange["handler_request"][member], statement)
         policies = json.loads(documents[_POLICIES])
         negotiated = policies["negotiation"]
-        if name == "706 bare recovery":
-            db_now = exchange["db_now"]
+        db_now = exchange["db_now"]
         self.assertTrue(
-            verify_control_signature(statement, policies, now=db_now),
+            verify_control_exchange_signature(exchange, member, policies),
             "invalid control signature",
         )
         if name in ("704 ingress continuation", "704 frame recovery"):
@@ -280,13 +287,36 @@ class Gpo0PublicationSignatureTests(unittest.TestCase):
             with self.subTest(statement=name):
                 self.check_control_statement(self.control_documents, self.lock, name)
 
-    def control_statement_mutation(self, name, **changes):
+    def test_control_statements_use_recorded_acceptance_clock(self):
+        for name in ("701 recovery", "704 ingress continuation", "704 frame recovery", "install confirmation"):
+            path, exchange_path, _ = _CONTROL_STATEMENTS[name]
+            for now, accepted in (("2026-11-05T12:00:10Z", True), ("2026-11-05T12:00:20Z", False)):
+                with self.subTest(statement=name, db_now=now):
+                    document = json.loads(self.control_documents[path])
+                    exchange = document
+                    for field in exchange_path:
+                        exchange = exchange[field]
+                    exchange["db_now"] = now
+                    policies = json.loads(self.control_documents[_POLICIES])
+                    policies["key_examples"]["control"]["validity"]["not_after"] = "2026-11-05T12:00:20Z"
+                    documents = {**self.control_documents, path: self.checks._jcs(document),
+                                 _POLICIES: self.checks._jcs(policies)}
+                    lock = self.updated_control_lock(documents)
+                    if accepted:
+                        self.check_control_statement(documents, lock, name)
+                    else:
+                        with self.assertRaisesRegex(AssertionError, "invalid control signature"):
+                            self.check_control_statement(documents, lock, name)
+
+    def control_statement_mutation(self, name, *, db_now=None, **changes):
         checks = self.checks
         path, exchange_path, member = _CONTROL_STATEMENTS[name]
         document = json.loads(self.control_documents[path])
         exchange = document
         for field in exchange_path:
             exchange = exchange[field]
+        if db_now is not None:
+            exchange["db_now"] = db_now
         statement = exchange["request"][member]
         original_signature = statement["signature"]
         statement.update(changes)
@@ -348,7 +378,6 @@ class Gpo0PublicationSignatureTests(unittest.TestCase):
                     self.check_control_statement(documents, lock, "701 recovery")
 
     def assert_initial_control_freshness_window(self, name):
-        db_now = "2026-11-05T12:00:10Z"
         for attested_at, fresh in (
             ("2026-11-05T11:55:10Z", True),   # 300 s past
             ("2026-11-05T12:00:40Z", True),   # 30 s future
@@ -358,10 +387,10 @@ class Gpo0PublicationSignatureTests(unittest.TestCase):
             with self.subTest(attested_at=attested_at, fresh=fresh):
                 documents, lock = self.control_statement_mutation(name, attested_at=attested_at)
                 if fresh:
-                    self.check_control_statement(documents, lock, name, db_now=db_now)
+                    self.check_control_statement(documents, lock, name)
                 else:
                     with self.assertRaisesRegex(AssertionError, "database clock freshness"):
-                        self.check_control_statement(documents, lock, name, db_now=db_now)
+                        self.check_control_statement(documents, lock, name)
 
     def test_701_initial_recovery_grant_requires_fresh_attestation(self):
         self.assert_initial_control_freshness_window("701 recovery")
@@ -380,8 +409,8 @@ class Gpo0PublicationSignatureTests(unittest.TestCase):
                 ("2026-11-05T12:01:15Z", "2026-11-05T12:00:45Z"),  # 30 s future
             ):
                 with self.subTest(statement=name, attested_at=attested_at):
-                    documents, lock = self.control_statement_mutation(name, attested_at=attested_at)
-                    self.check_control_statement(documents, lock, name, db_now=db_now)
+                    documents, lock = self.control_statement_mutation(name, db_now=db_now, attested_at=attested_at)
+                    self.check_control_statement(documents, lock, name)
 
     def test_resigned_704_control_statements_reject_attestations_outside_freshness_window(self):
         for name in ("704 ingress continuation", "704 frame recovery"):
@@ -390,9 +419,11 @@ class Gpo0PublicationSignatureTests(unittest.TestCase):
                 "2026-11-05T12:01:16Z",  # 31 s future
             ):
                 with self.subTest(statement=name, attested_at=attested_at):
-                    documents, lock = self.control_statement_mutation(name, attested_at=attested_at)
+                    documents, lock = self.control_statement_mutation(
+                        name, db_now="2026-11-05T12:00:45Z", attested_at=attested_at,
+                    )
                     with self.assertRaisesRegex(AssertionError, "database clock freshness"):
-                        self.check_control_statement(documents, lock, name, db_now="2026-11-05T12:00:45Z")
+                        self.check_control_statement(documents, lock, name)
 
     def test_resigned_control_statements_reject_stale_or_misbound_values(self):
         cases = (
