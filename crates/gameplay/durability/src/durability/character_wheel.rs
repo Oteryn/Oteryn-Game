@@ -76,6 +76,7 @@ const VESSEL_REFUSALS: [WheelRefusal; 12] = [
 #[path = "character_wheel/presentation.rs"]
 mod presentation;
 pub use presentation::{WheelPointBudget, WheelPresentationRead};
+pub(super) use presentation::read_in_transaction as read_presentation_in_transaction;
 #[path = "character_wheel/capacity.rs"]
 mod capacity;
 #[path = "character_wheel/gift.rs"]
@@ -279,7 +280,14 @@ pub enum WheelCommitOutcome {
     Committed(CommittedWheelChange),
     AlreadyCommitted(CommittedWheelChange),
     Refused(WheelRefusal),
+    RecordedVesselRefusal {
+        reason: WheelRefusal,
+        reply: Option<Vec<u8>>,
+    },
 }
+
+pub type EncodeVesselRefusal<'a> =
+    dyn Fn(WheelPresentationRead) -> Option<Vec<u8>> + Sync + 'a;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WheelResetOutcome {
@@ -323,6 +331,7 @@ impl DurabilityRoot {
             facts,
             gate,
             &|| true,
+            None,
         )
         .await
     }
@@ -340,6 +349,7 @@ impl DurabilityRoot {
         facts: WheelChangeFacts,
         gate: &G,
         admit: &(impl Fn() -> bool + Sync),
+        encode_refusal: Option<&EncodeVesselRefusal<'_>>,
     ) -> Result<WheelCommitOutcome> {
         let pilgrimage_points = oteryn_gameplay_quests::quest::monk_shrines::final_points()
             .ok_or(CharacterProgressionError::InvalidInput)?;
@@ -354,10 +364,10 @@ impl DurabilityRoot {
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
 
-        let mut context = (gate, admit);
+        let mut context = (gate, admit, encode_refusal);
         self.try_issue_semantic_pass()?
             .run_with_context(&mut context, move |holder, deadline, context| {
-                let (gate, admit) = *context;
+                let (gate, admit, encode_refusal) = *context;
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
@@ -376,8 +386,9 @@ impl DurabilityRoot {
                         return Ok(Ok(WheelCommitOutcome::AlreadyCommitted(committed)));
                     }
 
-                    if let Some((stored, bytes)) = sqlx::query_as::<_, (Vec<u8>, Vec<u8>)>(
-                        "SELECT request_binding, refusal FROM game_character_vessel_refusal_receipts
+                    if let Some(row) = sqlx::query(
+                        "SELECT request_binding, refusal, board_reply
+                           FROM game_character_vessel_refusal_receipts
                          WHERE character_id=encode($1,'hex')::uuid AND operation_id=encode($2,'hex')::uuid",
                     )
                     .bind(fence.character_id.as_bytes().as_slice())
@@ -385,49 +396,32 @@ impl DurabilityRoot {
                     .fetch_optional(&mut *tx)
                     .await?
                     {
-                        if stored != binding {
+                        if row.try_get::<Vec<u8>, _>("request_binding")? != binding {
                             return Ok(Err(CharacterProgressionError::ConflictingOccurrence));
                         }
+                        let bytes: Vec<u8> = row.try_get("refusal")?;
                         let [code] = bytes.as_slice() else {
                             return Err(DurabilityError::InvalidStoredState);
                         };
                         let refusal = *VESSEL_REFUSALS
                             .get(usize::from(*code))
                             .ok_or(DurabilityError::InvalidStoredState)?;
+                        let outcome = if encode_refusal.is_some() {
+                            WheelCommitOutcome::RecordedVesselRefusal {
+                                reason: refusal,
+                                reply: row.try_get("board_reply")?,
+                            }
+                        } else {
+                            WheelCommitOutcome::Refused(refusal)
+                        };
                         commit_semantic_read(tx, deadline).await?;
-                        return Ok(Ok(WheelCommitOutcome::Refused(refusal)));
+                        return Ok(Ok(outcome));
                     }
 
                     let replace_vessel = matches!(request.vessels, Some(WheelVesselIntent::Place { .. }));
-                    let refuse = async |mut tx: Transaction<'_>, refusal| -> std::result::Result<Result<WheelCommitOutcome>, DurabilityError> {
-                        if replace_vessel {
-                            let code = VESSEL_REFUSALS.iter().position(|stored| *stored == refusal)
-                                .and_then(|index| u8::try_from(index).ok())
-                                .ok_or(DurabilityError::InvalidStoredState)?;
-                            sqlx::query(
-                                "INSERT INTO game_character_vessel_refusal_receipts
-                                   (character_id, operation_id, request_binding, refusal)
-                                 VALUES (encode($1,'hex')::uuid, encode($2,'hex')::uuid, $3, $4)",
-                            )
-                            .bind(fence.character_id.as_bytes().as_slice())
-                            .bind(request.occurrence.as_bytes().as_slice())
-                            .bind(&binding)
-                            .bind([code].as_slice())
-                            .execute(&mut *tx)
-                            .await?;
-                            commit_semantic_transaction(tx, deadline).await?;
-                        }
-                        Ok(Ok(WheelCommitOutcome::Refused(refusal)))
-                    };
-                    if !admit() {
-                        if replace_vessel
-                            && let Err(error) = super::character_progression::assert_item_only_fence(
-                                &mut tx, &fence.item_fence(), &node,
-                            ).await?
-                        {
-                            return Ok(Err(error));
-                        }
-                        return refuse(tx, WheelRefusal::Exhausted).await;
+                    let exhausted = !admit();
+                    if exhausted && !replace_vessel {
+                        return Ok(Ok(WheelCommitOutcome::Refused(WheelRefusal::Exhausted)));
                     }
                     // Match promotion's lock order: the Premium latch precedes the
                     // Character root, so activation cannot deadlock with a purchase that
@@ -475,6 +469,44 @@ impl DurabilityRoot {
                     }
                     let level = u32::try_from(state.try_get::<i64, _>("level")?)
                         .map_err(|_| DurabilityError::InvalidStoredState)?;
+                    let refuse = async |mut tx: Transaction<'_>, refusal| -> std::result::Result<Result<WheelCommitOutcome>, DurabilityError> {
+                        if replace_vessel {
+                            let code = VESSEL_REFUSALS.iter().position(|stored| *stored == refusal)
+                                .and_then(|index| u8::try_from(index).ok())
+                                .ok_or(DurabilityError::InvalidStoredState)?;
+                            let reply = if let Some(encode) = encode_refusal {
+                                let board = read_presentation_in_transaction(
+                                    &mut tx, fence.character_id, &ruleset, level, premium_permitted,
+                                    pilgrimage_points,
+                                ).await?;
+                                Some(encode(board).ok_or(DurabilityError::InvalidStoredState)?)
+                            } else {
+                                None
+                            };
+                            sqlx::query(
+                                "INSERT INTO game_character_vessel_refusal_receipts
+                                   (character_id, operation_id, request_binding, refusal, board_reply)
+                                 VALUES (encode($1,'hex')::uuid, encode($2,'hex')::uuid, $3, $4, $5)",
+                            )
+                            .bind(fence.character_id.as_bytes().as_slice())
+                            .bind(request.occurrence.as_bytes().as_slice())
+                            .bind(&binding)
+                            .bind([code].as_slice())
+                            .bind(reply.as_deref())
+                            .execute(&mut *tx)
+                            .await?;
+                            commit_semantic_transaction(tx, deadline).await?;
+                            if let Some(reply) = reply {
+                                return Ok(Ok(WheelCommitOutcome::RecordedVesselRefusal {
+                                    reason: refusal, reply: Some(reply),
+                                }));
+                            }
+                        }
+                        Ok(Ok(WheelCommitOutcome::Refused(refusal)))
+                    };
+                    if exhausted {
+                        return refuse(tx, WheelRefusal::Exhausted).await;
+                    }
                     let stored = lock_wheel_state(&mut tx, fence.character_id).await?;
 
                     let currency = match &stored {
@@ -748,6 +780,42 @@ impl DurabilityRoot {
     /// the active revision. A slot above its capacity under the stored revision, a total that is
     /// not the sum of the slots, or an unknown stored revision fails the load closed with
     /// `Unavailable(InvalidStoredState)`.
+    /// Read both live projections under one root lock. This also waits for a
+    /// writer whose commit acknowledgement was lost to settle before reloading.
+    pub async fn read_character_gem_build(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        character: CharacterId,
+        ruleset: std::sync::Arc<WheelRuleset>,
+    ) -> Result<(
+        WheelAllocation,
+        Option<oteryn_gameplay_progression::atelier::AtelierState>,
+    )> {
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    sqlx::query(
+                        "SELECT character_id FROM game_character_roots
+                         WHERE character_id=encode($1,'hex')::uuid FOR SHARE",
+                    )
+                    .bind(character.as_bytes().as_slice())
+                    .fetch_one(&mut *tx)
+                    .await?;
+                    let stored = read_wheel_state(&mut tx, character, false).await?;
+                    let allocation = allocation_from_stored(&mut tx, stored, &ruleset).await?;
+                    let atelier = super::character_atelier::load_in_transaction(&mut tx, character).await?;
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(Ok((allocation, atelier)))
+                })
+            })
+            .await?
+    }
+
     pub async fn read_character_wheel(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
