@@ -1,0 +1,102 @@
+Market offer lifecycle / scenario 3
+Base: fbd7fc431fb0f43a7383c2d5a239ccbff4d0ceeb
+
+PostgreSQL start (exit 0)
+  set +x
+  export OTERYN_AUTO_START=0
+  source /workspace/oteryn-env/env.sh
+  source /workspace/oteryn-env/start.sh
+  pg_ctl start exit code: 0
+  SELECT 1 exit code: 0
+  settings stdout: 'on|on|on|127.0.0.1\n'
+  Listener: 127.0.0.1:55432
+  select version():
+PostgreSQL 18.6 (Debian 18.6-1.pgdg13+2) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+
+Inputs and consequential production lines
+- Sell a one-unit depot item for 100 gold. The Market reads depot stock at
+  apps/game-server/migrations/3690_market_stock_eligibility.sql:12. Faulting
+  depot removal or escrow insertion at apps/game-server/migrations/0191_market_settlement.sql:411
+  and :417 breaks the before/after custody checks. The production selector
+  sources the seller's depot inventory.
+- Accept from a separate Character and Account. The inbox transfer at
+  apps/game-server/migrations/0191_market_settlement.sql:418 determines
+  delivery of the original instance. Faulting :425 or :426 breaks the exact
+  buyer debit, seller credit and gold-conservation checks. The 20-gold
+  placement fee is charged at :421 and included when comparing against the
+  balance before placement. Balances plus escrow alone are conserved across
+  acceptance. Terminal state and released reservations depend on :434-444.
+- Cancel with a lost acknowledgement and settle an expired placement by
+  reading History twice. Faulting the terminal return at
+  apps/game-server/migrations/0191_market_settlement.sql:329 or :418,
+  or expiry detection/settlement at
+  crates/gameplay/durability/src/durability/market/settlement.rs:288 and
+  :316, breaks the return and terminal state checks. The immutable
+  occurrence lookup at apps/game-server/migrations/0191_market_settlement.sql:287
+  and receipt insert at :460 underpin exactly-once operations.
+- The post-COMMIT fault stalls the response at
+  crates/gameplay/durability/src/durability/db.rs:2997-3001 after the real
+  Market writer commits at
+  crates/gameplay/durability/src/durability/market/settlement.rs:175. The
+  real route must close without a terminal result at
+  crates/gameplay/dispatch/src/gameplay_transport/connection/routing/market.rs:43.
+  Control loss must publish at
+  crates/gameplay/dispatch/src/gameplay_transport/control_loss.rs:81.
+  Invalid credentials must leave ingress pending before the recovery
+  work at crates/gameplay/dispatch/src/gameplay_transport/resume.rs:745.
+- After a valid successor is admitted, the exact retained payload must be
+  emitted as DuplicateReplay at
+  crates/gameplay/dispatch/src/gameplay_transport/connection/serve/outbound.rs:180.
+  Cold resume depends on loss-epoch recovery at
+  crates/gameplay/dispatch/src/gameplay_transport/resume.rs:280-330. Fresh
+  admission after grace uses the original durable deadline and claim release
+  at crates/gameplay/durability/src/durability/fresh_admission/release_requests.rs:10-29.
+
+Filtered canonical PostgreSQL command
+  export CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0
+  export OTERYN_DISPATCH_PG_UNITS=separate OTERYN_DISPATCH_PG_SHARD=3/16
+  cargo test --locked -p oteryn-gameplay-dispatch --features test-support --lib e2e_mkt -- --test-threads=1 --nocapture
+
+Red run excerpt
+running 2 tests
+test gameplay_transport::monk_save::postgres_tests::e2e_mkt_lifecycle::e2e_mkt_cancel_and_expiry_return_escrow_once ... e2e_mkt_cancel_and_expiry_return_escrow_once start elapsed_ms=0
+Market action 7 ordinal 5: COMMIT durable, first result absent, loss published, invalid resume left pending
+Market action 7 signed successor reached verified recovery=true
+Market cancel successor replay=Err("signed Market action 7 successor admission: ResumeUnavailable")
+e2e_mkt_cancel_and_expiry_return_escrow_once end elapsed_ms=22373
+Error: "signed Market action 7 successor admission: ResumeUnavailable"
+test gameplay_transport::monk_save::postgres_tests::e2e_mkt_lifecycle::e2e_mkt_sell_accept_restart_replays_both ... e2e_mkt_sell_accept_restart_replays_both start elapsed_ms=0
+Market action 6 ordinal 1: COMMIT durable, first result absent, loss published, invalid resume left pending
+Market action 8 ordinal 1: COMMIT durable, first result absent, loss published, invalid resume left pending
+Market action 6 signed successor reached verified recovery=false
+Market action 8 signed successor reached verified recovery=false
+Market restart outcomes seller_resume=Err("signed Market action 6 successor admission: ResumeUnavailable") buyer_resume=Err("signed Market action 8 successor admission: ResumeUnavailable") seller_login=Ok(())
+e2e_mkt_sell_accept_restart_replays_both end elapsed_ms=80327
+Error: "signed Market action 6 successor admission: ResumeUnavailable"
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 996 filtered out; finished in 102.72s
+Cargo exit: 101
+
+Durable assertions reached
+- e2e_mkt_sell_accept_restart_replays_both checked seller depot to escrow,
+  one live unit of the same instance in the buyer's Inbox, settled offer,
+  original SQL receipts, 1,080 seller gold, 900 buyer gold and zero escrow.
+  The combined 1,980 gold after placement was unchanged by acceptance,
+  restart, both resume attempts and the seller's successful fresh login
+  after grace. Including the single 20-gold fee reconciles the initial 2,000.
+- e2e_mkt_cancel_and_expiry_return_escrow_once checked both original instances
+  in the seller's Inbox, with one terminal receipt each, zero remaining
+  escrow custody and unchanged Market rows across the signed cancel attempt.
+  Two History requests observed the same single expiry.
+
+Production failures
+PRODUCTION BUG: crates/gameplay/dispatch/src/gameplay_transport/resume.rs:328 signed seller resume for committed Market sell ordinal 1 after owner/runtime restart returns ResumeUnavailable before verified recovery; waiting on the new process's loss map cannot reconstruct the published PostgreSQL loss.
+PRODUCTION BUG: crates/gameplay/dispatch/src/gameplay_transport/resume.rs:328 signed buyer resume for committed Market accept ordinal 1 after owner/runtime restart returns ResumeUnavailable before verified recovery despite durable loss and settlement.
+PRODUCTION BUG: crates/gameplay/dispatch/src/gameplay_transport/resume.rs:758 verified signed resume for committed Market cancel ordinal 5 returns ResumeUnavailable with the original pending; the recovery path at :745-757 does not reconcile the existing Market receipt.
+
+Local checks
+cargo fmt --all exit=0
+python3 tools/repository/check_dispatch_pg_shards.py 3 exit=0
+1/3: 4,753,354 test bytes (4.753 MB), 8,555,789 shared bytes, 1,445 named tests
+2/3: 4,837,074 test bytes (4.837 MB), 8,555,789 shared bytes, 1,435 named tests
+3/3: 4,836,913 test bytes (4.837 MB), 8,555,789 shared bytes, 1,218 named tests
+Union matches all 4,098 named tests, zero duplicates
