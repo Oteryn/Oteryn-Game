@@ -125,6 +125,47 @@ fn world_context_live_map_target_dispatch_and_stale_dismissal() -> Result<(), Ba
 }
 
 #[test]
+fn bullwreck_uses_either_native_controller_component() -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_session::world_map::{
+        MapOrigin, decode_world_map_snapshot, encode_world_map_snapshot, first_visible_floor_start,
+    };
+
+    let approach = ActorPosition { x: 32923, y: 32315, floor: 11 };
+    for (x, appearance) in [(32923, 44720), (32924, 44719)] {
+        let (link, mut commands, outbox) = play_channel();
+        outbox.world_context_initialize(true, true);
+        let mut view = PlayView::new(
+            TileCoord::new(approach.x, approach.y),
+            approach.floor,
+            &[],
+        )?;
+        let position = ActorPosition { x, y: 32314, ..approach };
+        let mut snapshot = super::feature_local_world_view::live_snapshot(x);
+        snapshot.header.origin = approach;
+        snapshot.header.first_visible_floor = first_visible_floor_start(approach.floor);
+        snapshot.tiles[0].position = position;
+        snapshot.tiles[0].items[0].appearance_id = appearance;
+        snapshot.tiles[0].items[0].origin = MapOrigin::BaseOrdinal { ordinal: 1, object_revision: 0 };
+        let bytes = encode_world_map_snapshot(&snapshot).map_err(|error| format!("{error:?}"))?;
+        let map = decode_world_map_snapshot(&bytes).map_err(|error| format!("{error:?}"))?;
+        view.set_live_map(&map)?;
+        let menu = view.world_context(TileCoord::new(x, position.y), &link)
+            .ok_or("native Bullwreck context menu")?;
+        assert!(view.world_context_choose(&link, &menu, Action::Use));
+        let crate::combat_input::PlayCommand::WorldContext(command) = commands.try_recv()? else {
+            return Err("expected native use on the Bullwreck controller".into());
+        };
+        assert_eq!(command.action, Action::Use);
+        assert_eq!(command.target, menu.target);
+        assert!(matches!(command.target, Target::Object(_)));
+        assert_eq!(command.selection.ok_or("Bullwreck selection")?.position, position);
+        assert!(view.inputs.is_empty());
+        assert!(commands.try_recv().is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn koshei_corpse_menu_offers_use_without_open() -> Result<(), BatchError> {
     let mut view = view()?;
     let mut map = super::feature_local_world_view::live_snapshot(101);

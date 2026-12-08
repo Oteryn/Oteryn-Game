@@ -455,6 +455,68 @@ fn timira_water_bucket_uses_the_live_sparkle_handle() -> Result<(), Box<dyn std:
 }
 
 #[test]
+fn stony_face_offerings_target_the_native_face_from_the_walkable_approach()
+-> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_session::world_map::{
+        MapOrigin, decode_world_map_snapshot, encode_world_map_snapshot, first_visible_floor_start,
+    };
+    use std::num::NonZeroU64;
+
+    let face = ActorPosition { x: 33776, y: 32733, floor: 2 };
+    let approach = ActorPosition { x: face.x + 2, ..face };
+    let mut view = PlayView::new(
+        TileCoord::new(approach.x, approach.y),
+        approach.floor,
+        &[],
+    )?;
+    let mut snapshot = super::feature_local_world_view::live_snapshot(face.x);
+    snapshot.header.origin = approach;
+    snapshot.header.first_visible_floor = first_visible_floor_start(approach.floor);
+    snapshot.tiles[0].position = face;
+    snapshot.tiles[0].items[0].appearance_id = 39549;
+    snapshot.tiles[0].items[0].origin = MapOrigin::BaseOrdinal {
+        ordinal: 2,
+        object_revision: 6,
+    };
+    let bytes = encode_world_map_snapshot(&snapshot).map_err(|error| format!("{error:?}"))?;
+    let map = decode_world_map_snapshot(&bytes).map_err(|error| format!("{error:?}"))?;
+    view.set_live_map(&map)?;
+    let target = TileCoord::new(face.x, face.y);
+
+    for appearance in [39418, 39571, 39580] {
+        let (link, mut commands, outbox) = play_channel();
+        outbox.targeting_initialize(true);
+        let handle = NonZeroU64::MIN;
+        let mut offering = carried(handle.get())?;
+        offering.appearance_id = appearance;
+        outbox.inventory_initialize(
+            Some(oteryn_session::CharacterInventory {
+                main_backpack: Some(carried(5)?),
+                entries: vec![offering],
+                equipment: Vec::new(),
+            }),
+            false,
+        );
+        assert!(link.inventory_select(handle));
+        assert!(link.inventory_use_with());
+        view.primary_click(target, &link)?;
+        let crate::combat_input::PlayCommand::WorldContext(command) = commands.try_recv()? else {
+            return Err("expected native use on the Stony Face".into());
+        };
+        assert_eq!(command.action, Action::UseOn(handle));
+        let Target::Object(object) = command.target else {
+            return Err("the Stony Face must use its map placement".into());
+        };
+        assert_eq!(command.selection.ok_or("Stony Face selection")?.position, face);
+        assert_eq!(object.expected_revision, 6);
+        assert_eq!(object.placement.last(), Some(&2));
+        assert!(view.inputs.is_empty());
+        assert!(commands.try_recv().is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn mimar_crystal_targets_the_current_native_cannon() -> Result<(), Box<dyn std::error::Error>> {
     use oteryn_protocol_oteryn::world_spatial_entities::{
         WorldSpatialEntitiesSnapshot, decode_world_spatial_entities_snapshot,
