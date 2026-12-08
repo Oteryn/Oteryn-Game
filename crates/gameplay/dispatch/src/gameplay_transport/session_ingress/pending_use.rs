@@ -128,6 +128,7 @@ pub(in crate::gameplay_transport) enum ItemMutationReceipt {
         reply: RotationReply,
     },
     InboxWithdrawal([u8; 16]),
+    Depot(CurrentCharacterItemFence),
 }
 
 #[derive(Clone, Copy)]

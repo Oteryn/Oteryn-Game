@@ -4,6 +4,9 @@ use super::super::{
     AdmittedSession, ExactActorRef, FreshAdmissionAuthority, ItemKey, SessionItemView, UseCommand,
 };
 use super::Dispatch;
+use crate::foundation::{CommandId, CommandRef};
+use crate::gameplay_transport::session_ingress::{ItemMutationReceipt, UseReceipt};
+use std::sync::Arc;
 use oteryn_protocol_oteryn::{
     ClientCommandView,
     depot::{DepotAction, DepotOutcome},
@@ -27,6 +30,19 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             admitted.continuity.selected_capabilities.as_slice(),
         ) {
             let intent = request.intent;
+            if intent.action != DepotAction::Browse
+                && let Some(ledger) = authority.session_commands()
+                && let Some(fence) = admitted.item_fence
+            {
+                ledger.bind_use_receipt(
+                    CommandRef::new(
+                        admitted.game_session_id,
+                        CommandId::new(command.command_id).ok()?,
+                    ),
+                    command.payload,
+                    UseReceipt::ItemMutation(Arc::new(ItemMutationReceipt::Depot(fence))),
+                )?;
+            }
             let item = match intent.action {
                 DepotAction::Deposit(handle) => {
                     item_view.as_ref().and_then(|view| view.resolve(handle))

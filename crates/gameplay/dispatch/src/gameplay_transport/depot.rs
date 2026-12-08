@@ -1,16 +1,19 @@
 //! Live depot composition. The admitted World and session supply locker and Character authority.
-use super::ComposedFreshAdmission;
 use super::connection::{DepotObservation, UseCommand};
 use super::equipment_move::native_for_move;
 use super::item_ref_admission::{NativeItemWeights, definition_ref};
 use super::item_view::ItemKey;
+use super::{AdmittedSession, ComposedFreshAdmission};
+use crate::content::item_ref::ItemDefinitionIndex;
+use crate::durability::character_depot::CharacterDepotPage;
 use crate::durability::item_loop_move::{DepotMove, LoopMoveRefusal, LoopMoveReplay};
+use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
 use crate::map::boot::BundleMap;
 use crate::map::overlay::TilePos;
 use oteryn_protocol_oteryn::depot::{
     DepotAction, DepotEntry, DepotIntent, DepotOutcome, DepotReply, DepotRequest,
-    encode_depot_request,
+    decode_depot_request, encode_depot_request,
 };
 use oteryn_protocol_oteryn::world_spatial::ActorPosition;
 use sha2::{Digest, Sha256};
@@ -118,14 +121,7 @@ pub(super) async fn execute(
         command.game_session_id,
         CommandId::new(command.command_id).ok()?,
     );
-    let access = DepotMove {
-        town: intent.town.unwrap_or(0),
-        premium: crate::domain::premium::PremiumGate::CLOSED,
-        box_number: intent.box_number,
-        deposit: matches!(intent.action, DepotAction::Deposit(_)),
-        // The canonical digest includes the slot and any cross-town opt-in.
-        request_digest: Sha256::digest(encode_depot_request(request).ok()?).into(),
-    };
+    let access = receipt_access(request)?;
     // Replay before resolving ephemeral source handles/ordinals. No second effect after a lost reply.
     let replay = if intent.action == DepotAction::Browse {
         LoopMoveReplay::Absent
@@ -320,9 +316,75 @@ pub(super) async fn execute(
             },
         ));
     }
-    let index = native.item_index()?;
+    // The live lane stays held while projecting the exact page read above.
+    observe_page(native.item_index()?, intent, town, outcome, page)
+}
+
+pub(super) async fn recover(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    command: CommandRef,
+    fence: CurrentCharacterItemFence,
+    wire: &[u8],
+    lost: &AdmittedSession,
+) -> Option<DepotReply> {
+    let request =
+        decode_depot_request(wire, lost.continuity.selected_capabilities.as_slice()).ok()?;
+    let intent = request.intent;
+    let town = intent.town?;
+    match admission
+        .root
+        .read_depot_move_replay(
+            admission.character,
+            fence.character_id,
+            command,
+            receipt_access(request)?,
+        )
+        .await
+        .ok()?
+    {
+        LoopMoveReplay::Conflicting => return None,
+        LoopMoveReplay::Absent => return Some(empty(intent, DepotOutcome::Rejected).reply),
+        LoopMoveReplay::Moved => {}
+    }
+    let page = admission
+        .root
+        .read_depot_page(
+            admission.character,
+            fence.character_id,
+            town,
+            intent.box_number,
+            intent.page,
+        )
+        .await
+        .ok()?;
+    let index = {
+        let runtime = admission.runtime.lock().await;
+        super::item_ref_admission::pinned_index(&runtime, admission.active_generation)?
+    };
+    Some(observe_page(index, intent, town, DepotOutcome::Moved, page)?.reply)
+}
+
+fn receipt_access(request: DepotRequest) -> Option<DepotMove> {
+    let intent = request.intent;
+    Some(DepotMove {
+        town: intent.town.unwrap_or(0),
+        premium: crate::domain::premium::PremiumGate::CLOSED,
+        box_number: intent.box_number,
+        deposit: matches!(intent.action, DepotAction::Deposit(_)),
+        // The canonical digest includes the slot and any cross-town opt-in.
+        request_digest: Sha256::digest(encode_depot_request(request).ok()?).into(),
+    })
+}
+
+fn observe_page(
+    index: &ItemDefinitionIndex,
+    intent: DepotIntent,
+    town: u16,
+    outcome: DepotOutcome,
+    page: CharacterDepotPage,
+) -> Option<DepotObservation> {
     // Preserve the native identities from this exact post-move page read; an ordinal
-    // is a depot-local address, never an ItemInstanceId. The lane stays held here.
+    // is a depot-local address, never an ItemInstanceId.
     let items = page
         .entries
         .iter()
