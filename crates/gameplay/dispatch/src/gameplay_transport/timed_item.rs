@@ -301,7 +301,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(ItemKey::Instance(item)) = target else {
             return refusal(TimedDisposition::Stale);
         };
-        let _lane = self.optional_spell_lane_permit().await?;
+        let _lane = match self.try_spell_lane_permit().await.checkout_outcome() {
+            super::CheckoutOutcome::Acquired(permit) => permit,
+            super::CheckoutOutcome::Busy(busy) => {
+                super::park_command(busy);
+                return None;
+            }
+            super::CheckoutOutcome::Failed(error) => {
+                super::report_checkout_failure(&error);
+                return refusal(TimedDisposition::Rejected);
+            }
+        };
         if !self
             .states
             .player_trades

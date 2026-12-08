@@ -1007,12 +1007,12 @@ fn converter_scenario() -> TestResult {
         assert_eq!(converter_row(&h, 180).await?, ("oteryn:item.tibia.i28525".into(), 1, Some(498)));
         assert!(!owner.states.timed_items.magic_converters.lock().await.contains_key(&session));
         // Targeted USE with a surviving carried coin owns the same toggle receipt in both directions.
-        seed_converter_bag(&h, &[(186, platinum, 1, None)]).await?;
-        let targeted_on = owner.use_gold_converter(deps.actor, command(7), ItemKey::Instance(id(180)), ItemKey::Instance(id(186))).await.ok_or("targeted switch on")?.map_err(|_| "unknown targeted switch-on outcome")?;
+        seed_converter_bag(&h, &[(188, platinum, 1, None)]).await?;
+        let targeted_on = owner.use_gold_converter(deps.actor, command(7), ItemKey::Instance(id(180)), ItemKey::Instance(id(188))).await.ok_or("targeted switch on")?.map_err(|_| "unknown targeted switch-on outcome")?;
         assert_eq!(targeted_on.disposition, UseDisposition::Committed);
         assert_eq!(converter_row(&h, 180).await?.0, "oteryn:item.tibia.i28526");
         assert!(owner.states.timed_items.magic_converters.lock().await.contains_key(&session));
-        let targeted_off = owner.use_gold_converter(deps.actor, command(8), ItemKey::Instance(id(180)), ItemKey::Instance(id(186))).await.ok_or("targeted switch off")?.map_err(|_| "unknown targeted switch-off outcome")?;
+        let targeted_off = owner.use_gold_converter(deps.actor, command(8), ItemKey::Instance(id(180)), ItemKey::Instance(id(188))).await.ok_or("targeted switch off")?.map_err(|_| "unknown targeted switch-off outcome")?;
         assert_eq!(targeted_off.disposition, UseDisposition::Committed);
         assert_eq!(converter_row(&h, 180).await?.0, "oteryn:item.tibia.i28525");
         assert!(!owner.states.timed_items.magic_converters.lock().await.contains_key(&session));
@@ -1080,7 +1080,7 @@ fn converter_unknown_scenario() -> TestResult {
         // Fail the transaction at COMMIT, after the converter writer has exercised its
         // receipt, inventory and charge writes.  A BEFORE INSERT fault only tests receipt
         // acceptance and can never distinguish an unbound magic writer from a bound one.
-        sqlx::raw_sql("CREATE FUNCTION reject_converter() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected converter commit failure'; END $$; CREATE CONSTRAINT TRIGGER reject_converter AFTER INSERT ON game_coin_exchange_receipts DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_converter()")
+        sqlx::raw_sql("CREATE FUNCTION reject_converter() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected converter commit failure'; END $$; CREATE CONSTRAINT TRIGGER reject_converter AFTER UPDATE ON game_coin_exchange_receipts DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_converter()")
             .execute(&h.pool).await?;
         let outcome = FreshAdmissionAuthority::use_coin_converter(&owner, deps.actor, command(1), ItemKey::Instance(id(162)), ItemKey::Instance(id(164))).await;
         assert_eq!(format!("{outcome:?}"), "Err(())", "unknown converter commit must disconnect");
@@ -1113,6 +1113,8 @@ fn magic_converter_wire_scenario() -> TestResult {
     run(async |admin| {
         reset();
         let h = Harness::create_with_admission_seed(admin, "magic_converter_wire", true, false).await?;
+        let _recovery_source =
+            super::house_transfer_fixtures::RecoverySource::start(&h).await?;
         prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
@@ -1121,9 +1123,12 @@ fn magic_converter_wire_scenario() -> TestResult {
         let active = controller.active().ok_or("active")?;
         let native = active.native_gameplay().ok_or("native")?;
         let index = native.item_index().ok_or("item index")?;
-        let magic = index
+        let magic_inactive = index
             .definition_ref("Item", "oteryn:item.tibia.i28525", "definition-r1")
             .ok_or("magic converter ref")?;
+        let magic_active = index
+            .definition_ref("Item", "oteryn:item.tibia.i28526", "definition-r1")
+            .ok_or("active magic converter ref")?;
         let platinum = index
             .definition_ref("Item", "oteryn:item.tibia.i3035", "definition-r1")
             .ok_or("platinum ref")?;
@@ -1157,6 +1162,11 @@ fn magic_converter_wire_scenario() -> TestResult {
             (3, targeted.as_slice(), Some(platinum), true),
             (4, targeted.as_slice(), Some(platinum), false),
         ] {
+            let magic = if enabled {
+                magic_inactive
+            } else {
+                magic_active
+            };
             let (lost, actual) = crate::durability::coin_exchange::magic_toggle_fault::post_commit_unknown(
                 super::rust_lottery_fixtures::exchange_targeted_lost_ack(
                     &owner,
@@ -1172,6 +1182,13 @@ fn magic_converter_wire_scenario() -> TestResult {
             let reference = crate::foundation::CommandRef::new(
                 session,
                 crate::foundation::CommandId::new(command).map_err(debug)?,
+            );
+            owner.root.await_ready().await?;
+            assert_eq!(
+                owner
+                    .lose_control_for_cause(lost, std::time::Duration::ZERO, None)
+                    .await,
+                crate::gameplay_transport::connection::ControlLossResult::Recorded
             );
             let (next, replay) = super::item_mutation_receipt::resume_replay_command(
                 &owner,

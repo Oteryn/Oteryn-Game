@@ -162,8 +162,14 @@ pub(super) async fn resume_replay_command(
     );
 
     super::maintain_ready(owner.root).await?;
-    let token = super::house_transfer_fixtures::RecoverySource::token(71)?;
-    let new_transport = Replacement(AuthenticatedTransportRefV1::decode(&[71; 16]).map_err(debug)?);
+    let nonce = u8::try_from(lost.continuity.connection_generation)
+        .ok()
+        .and_then(|generation| generation.checked_add(80))
+        .ok_or("replacement transport nonce")?;
+    let token = super::house_transfer_fixtures::RecoverySource::token(nonce)?;
+    let new_transport = Replacement(
+        AuthenticatedTransportRefV1::decode(&[nonce; 16]).map_err(debug)?,
+    );
     let resume = encode_resume(token.as_bytes())?;
     let original_id = reference.command_id().get();
     let (mut server, mut client) = tokio::io::duplex(1 << 20);

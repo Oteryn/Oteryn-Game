@@ -552,7 +552,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await
                 {
                     Ok(target) => target,
-                    Err(_) => return ImbuementReply::Unavailable,
+                    Err(_) => {
+                        // No write was issued. Release the speculative owner so the route
+                        // can sequence a refusal instead of treating this read failure as
+                        // an ambiguous COMMIT.
+                        self.mark_use_receipt(
+                            UseCommand {
+                                game_session_id: admitted.game_session_id,
+                                command_id: id,
+                                item_fence: admitted.item_fence,
+                            },
+                            None,
+                        );
+                        return ImbuementReply::Unavailable;
+                    }
                 };
                 let runtime = self.runtime.lock().await;
                 if runtime.content_pin().activation_sequence() != pin {

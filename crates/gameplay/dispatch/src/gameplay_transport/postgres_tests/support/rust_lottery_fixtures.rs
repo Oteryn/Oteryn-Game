@@ -297,7 +297,7 @@ async fn exchange_selected_source(
                 })
                 .map_err(debug)?;
             let frame = oteryn_protocol_oteryn::encode_client_command(
-                1,
+                admitted.continuity.connection_generation,
                 &oteryn_protocol_oteryn::ClientCommandValue {
                     command_id: command_id - 1,
                     command_type: containers::COMMAND_TYPE_CONTAINER_VIEW_INTENT,
@@ -350,7 +350,7 @@ async fn exchange_selected_source(
             payload.to_vec()
         };
         let frame = oteryn_protocol_oteryn::encode_client_command(
-            1,
+            admitted.continuity.connection_generation,
             &oteryn_protocol_oteryn::ClientCommandValue {
                 command_id,
                 command_type: 2,

@@ -138,7 +138,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             Ok(Some(_)) => return Ok(Some(UseDisposition::Committed)),
             Ok(None) => {}
-            Err(crate::durability::item_use::ItemUseError::Unavailable(_)) => return Ok(None),
+            Err(crate::durability::item_use::ItemUseError::Unavailable(_)) => {
+                return Err(UseDisposition::Rejected);
+            }
             Err(_) => return Err(UseDisposition::Rejected),
         }
         let native = self

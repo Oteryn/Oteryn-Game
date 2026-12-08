@@ -1713,7 +1713,13 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             {
                 Ok(Some(outcome)) => return Some(outcome),
                 Ok(None) => {}
-                Err(_) => return None,
+                Err(item_craft::rope::RopeUseError::Preflight) => {
+                    return Some(UseOutcome::rejected());
+                }
+                Err(
+                    item_craft::rope::RopeUseError::HolderBusy(_)
+                    | item_craft::rope::RopeUseError::OutcomeUnknown,
+                ) => return None,
             }
         }
         if let Some(outcome) = self

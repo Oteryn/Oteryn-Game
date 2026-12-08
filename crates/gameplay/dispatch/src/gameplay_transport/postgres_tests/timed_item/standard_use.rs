@@ -15,19 +15,12 @@ pub(super) async fn exercise(
         .bind(id(41).as_slice()).bind(id(70).as_slice()).bind(id(120).as_slice()).bind(id(42).as_slice()).bind(id(122).as_slice()).execute(&mut *tx).await?;
     tx.commit().await?;
     // Existing ITEM_USE_V1 sessions also reach the timed writer through ordinary USE.
-    let offered = [
-        crate::gameplay_transport::capabilities::OfferedCapability {
-            id: 4,
-            requires: &[],
-        },
-        crate::gameplay_transport::capabilities::OfferedCapability {
-            id: 15,
-            requires: &[4],
-        },
-    ];
     admitted.continuity.selected_capabilities =
-        crate::gameplay_transport::capabilities::SelectedCapabilities::select(&offered, &[4, 15])
-            .ok_or("use selection")?;
+        crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+            crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
+            &[4, 6, 12, 15, CAPABILITY_TIMED_ITEM_V1],
+        )
+        .ok_or("use selection")?;
     let command = admitted.continuity.next_command_id;
     let payload = oteryn_protocol_oteryn::world_object::encode_use_item_intent(
         live_item_handle(owner, &admitted, id(120)).await?,

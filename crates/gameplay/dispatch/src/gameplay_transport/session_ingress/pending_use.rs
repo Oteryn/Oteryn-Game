@@ -17,6 +17,10 @@ pub(in crate::gameplay_transport) enum UseReceipt {
     Dispenser(Vec<u8>),
     Drome,
     Forge(CurrentCharacterItemFence),
+    FieldRemoval {
+        tool: [u8; 16],
+        binding: [u8; 32],
+    },
     Harvest,
     House,
     HouseDestroy(std::sync::Arc<crate::durability::house_furniture_destroy::HouseDestroyCommand>),

@@ -448,7 +448,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                     )
                     .await
                 {
-                    Ok(_) | Err(crate::durability::item_timed_state::TimedWriteError::NotHeld) => {}
+                    Ok(_) => {}
                     Err(error) => return Err(error.into()),
                 }
                 retired_equipment = true;

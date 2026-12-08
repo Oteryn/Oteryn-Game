@@ -513,6 +513,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .map_or(UseDisposition::Rejected, |result| result.disposition);
             return ingress.complete_item_use(reference, disposition);
         }
+        if let UseReceipt::FieldRemoval { tool, binding } = receipt {
+            let committed = self
+                .read_field_removal_receipt(fence, reference.command_id().get(), tool, binding)
+                .await?;
+            return ingress.complete_item_use(
+                reference,
+                if committed {
+                    UseDisposition::Committed
+                } else {
+                    UseDisposition::Rejected
+                },
+            );
+        }
         if let UseReceipt::Dispenser(intent) = receipt {
             let result = self
                 .root
@@ -882,7 +895,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 self.refresh_quest_session(lost.game_session_id, false)
                     .await;
-                super::task_board::quest_entries::after_acceptance(
+                let quest_entry_committed = super::task_board::quest_entries::after_acceptance(
                     self,
                     actor,
                     UseCommand {
@@ -892,6 +905,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     },
                 )
                 .await;
+                if !super::task_board::quest_entries::recovery_can_complete(quest_entry_committed) {
+                    // The Board receipt is durable, but its authored quest entry is not yet.
+                    // Preserve the ordinal so authenticated recovery retries both as one unit.
+                    return None;
+                }
             }
             let selected = &lost.continuity.selected_capabilities;
             let payload = if legacy {
@@ -1118,6 +1136,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let disposition = match receipt {
             UseReceipt::ItemMutation(_)
             | UseReceipt::ConsumeTransform(_)
+            | UseReceipt::FieldRemoval { .. }
             | UseReceipt::Dispenser(_)
             | UseReceipt::Planting(_)
             | UseReceipt::Skinning(_)

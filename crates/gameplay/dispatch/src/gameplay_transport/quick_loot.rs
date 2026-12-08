@@ -149,12 +149,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let dead = states.is_dead(actor);
         let pending = states.has_pending_spell_commit(actor, command.game_session_id);
         drop(states);
-        let content = super::equipment_move::native_for_move(
+        let Some(content) = super::equipment_move::native_for_move(
             &runtime,
             self.active_generation,
             dead,
             pending,
-        )?;
+        ) else {
+            return refused();
+        };
         // D85 corpse identity and the durable instance have different lifetimes.
         // Keep the incoming bytes for replay, and move only from the bound item.
         let corpse = match &input {

@@ -26,6 +26,7 @@ fn is_agent_tool(key: &str) -> bool {
 enum FieldUse {
     Declined,
     OutOfReach,
+    Refused,
     Removed,
     Jam,
 }
@@ -267,6 +268,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 read.items().iter().find(|row|row.item_instance_id==item)
             } else { read.items().first() };
             let Some(item)=item.filter(|row| field_definition(&row.definition.production_key, &row.definition.revision_ref)) else { return Ok(FieldUse::Declined) };
+            if !owner.bind_use_receipt_owner(command, Some(super::session_ingress::UseReceipt::FieldRemoval { tool, binding })) {
+                tx.rollback().await?;
+                return Ok(FieldUse::Refused);
+            }
             if super::item_craft::rope::agent_tool_jams(command, key, tool) {
                 tx.rollback().await?;
                 return Ok(FieldUse::Jam);
@@ -300,7 +305,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(FieldUse::Declined) if is_agent_tool(&tool_item.item.definition.production_key) => {
                 None
             }
-            Ok(FieldUse::Declined | FieldUse::OutOfReach) => refused(),
+            Ok(FieldUse::Declined | FieldUse::OutOfReach | FieldUse::Refused) => refused(),
             Err(_) => {
                 if context.3 {
                     Some(None)
@@ -309,6 +314,40 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
         }
+    }
+
+    pub(super) async fn read_field_removal_receipt(
+        &self,
+        fence: CurrentCharacterItemFence,
+        command: u64,
+        tool: [u8; 16],
+        binding: [u8; 32],
+    ) -> Option<bool> {
+        let pass = self.root.checkout_semantic_pass().checkout_outcome();
+        let super::CheckoutOutcome::Acquired(pass) = pass else {
+            return None;
+        };
+        let mut context = (fence, command, tool, binding);
+        pass.run_with_context(&mut context, |holder, deadline, context| {
+            Box::pin(async move {
+                let mut tx = storage::begin_spell_owner_transaction(holder, deadline).await?;
+                let (fence, command, tool, binding) = context;
+                let done: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM game_field_removals WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric AND character_id=encode($3,'hex')::uuid AND tool_item_instance_id=encode($4,'hex')::uuid AND intent_binding=$5)",
+                )
+                .bind(fence.game_session_id.as_bytes().as_slice())
+                .bind(command.to_string())
+                .bind(fence.character_id.as_bytes().as_slice())
+                .bind(tool.as_slice())
+                .bind(binding.as_slice())
+                .fetch_one(&mut *tx)
+                .await?;
+                tx.rollback().await?;
+                Ok(done)
+            })
+        })
+        .await
+        .ok()
     }
 
     pub(super) async fn resolve_field_removal(

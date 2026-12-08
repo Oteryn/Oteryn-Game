@@ -1026,7 +1026,40 @@ async fn quick_loot_handle_click(
     };
     let before = remaining().await?;
     assert_eq!(before.len(), 2);
-    admitted.continuity.item_view.open_corpse = Some(ItemKey::Instance(corpse));
+    let corpse_actor = {
+        let mut runtime = owner.runtime.lock().await;
+        let actor = runtime
+            .admit_source_pinned_lab_creature(
+                MovementLocalPosition {
+                    x: 7,
+                    y: 0,
+                    floor: 7,
+                },
+                "fixture:quick-loot-handle-corpse",
+                1,
+            )
+            .map_err(debug)?;
+        runtime
+            .commit_monster_lab_damage(actor, b"quick-loot-handle-corpse", 1)
+            .map_err(debug)?;
+        {
+            let mut death = runtime.borrow_combat_death();
+            oteryn_gameplay_entities::project_fixed_one_creature_death(&mut death, actor)
+                .map_err(debug)?;
+        }
+        runtime
+            .bind_corpse_item(
+                actor,
+                corpse,
+                "Item",
+                "oteryn:item.tibia.i5973",
+                "definition-r1",
+            )
+            .map_err(debug)?;
+        actor
+    };
+    admitted.continuity.item_view.open_corpse =
+        Some(ItemKey::Entity(corpse_actor.corpse_identity()));
     let (invalid, root, handle, status, result) =
         quick_loot_live_click(owner, admitted).await?;
     assert!(invalid.get() > handle.get());

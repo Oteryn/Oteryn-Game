@@ -543,6 +543,11 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 {
                     return Ok(Dispatch::Use(outcome));
                 }
+                // A targeted imbuement owns the retained USE wire before COMMIT. If its
+                // acknowledgement is lost, no later map-use owner may terminalize it.
+                if authority.item_use_pending(actor, admitted.game_session_id).await {
+                    return Err(issued_unknown);
+                }
                 if let (
                     Some(source),
                     Some(oteryn_protocol_oteryn::world_object::MapUseTarget::Object(door)),
@@ -587,6 +592,11 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     item_fence: admitted.item_fence,
                 }, intent.clone(), item_view.as_ref()).await {
                     return Ok(Dispatch::Use(outcome));
+                }
+                // House destroy binds before its durable write, so a missing result with a
+                // retained owner is an ambiguous COMMIT rather than a tool fall-through.
+                if authority.item_use_pending(actor, admitted.game_session_id).await {
+                    return Err(issued_unknown);
                 }
                 match transport::mining::dispatch_map_use(authority, actor, UseCommand {
                     game_session_id: admitted.game_session_id,

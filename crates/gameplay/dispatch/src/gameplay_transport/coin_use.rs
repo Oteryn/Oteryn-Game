@@ -136,7 +136,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Some(UseOutcome::rejected());
         }
-        let permit = self.optional_spell_lane_permit().await?;
+        let permit = match self.try_spell_lane_permit().await.checkout_outcome() {
+            super::CheckoutOutcome::Acquired(permit) => permit,
+            super::CheckoutOutcome::Busy(busy) => {
+                super::park_command(busy);
+                return None;
+            }
+            super::CheckoutOutcome::Failed(error) => {
+                super::report_checkout_failure(&error);
+                return Some(UseOutcome::rejected());
+            }
+        };
         let transaction = super::npc_trade_command::derived(
             b"oteryn:magic-converter-toggle:v1",
             command.game_session_id,

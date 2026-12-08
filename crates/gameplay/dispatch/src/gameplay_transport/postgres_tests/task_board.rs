@@ -123,7 +123,7 @@ async fn serve_attempt_kind(
     let mut input = Vec::new();
     for (command_id, payload) in (first..).zip(payloads) {
         let bytes = oteryn_protocol_oteryn::encode_client_command(
-            1,
+            admitted.continuity.connection_generation,
             &oteryn_protocol_oteryn::ClientCommandValue {
                 command_id,
                 command_type: kind,

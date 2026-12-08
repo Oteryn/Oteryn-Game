@@ -893,6 +893,50 @@ async fn run(
                         },
                         "the authored source is empty and only a committed drop has destination custody"
                     );
+                    if action == RopeUse::PullAuthoredMintRollback {
+                        use crate::gameplay_transport::world_map::{
+                            MapUpdate, SessionMapView,
+                        };
+                        use oteryn_protocol_oteryn::world_map::{
+                            MapOrigin, decode_world_map_snapshot,
+                        };
+
+                        let mut map_view = SessionMapView::starting_after(
+                            resumed.continuity.world_map_revision,
+                        );
+                        let mut item_view = SessionItemView::resume(
+                            resumed.continuity.item_view,
+                        );
+                        let actor = resumed.runtime_actor.ok_or("resumed rope actor")?;
+                        let update = owner
+                            .observe_world_map(actor, &mut map_view, &mut item_view)
+                            .await
+                            .ok_or("resumed rope map projection")?
+                            .map_err(debug)?;
+                        let Some(MapUpdate::Snapshot(snapshot)) = update else {
+                            return Err("expected rebuilt rope map snapshot".into());
+                        };
+                        let map = decode_world_map_snapshot(&snapshot.payload).map_err(debug)?;
+                        let tile = map
+                            .tiles
+                            .iter()
+                            .find(|tile| {
+                                (tile.position.x, tile.position.y, tile.position.floor)
+                                    == (11, 10, 7)
+                            })
+                            .ok_or("authored rope coin origin")?;
+                        assert_eq!(
+                            tile.items
+                                .iter()
+                                .filter(|item| {
+                                    item.appearance_id == 3031
+                                        && matches!(item.origin, MapOrigin::Handle(_))
+                                })
+                                .count(),
+                            1,
+                            "the rolled-back authored coin is visible and movable at its origin"
+                        );
+                    }
                 }
                 eprintln!("ROPE_PULL_LOST_ACK_OK");
                 drop(owner);

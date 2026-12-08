@@ -3,6 +3,7 @@
 use super::super::super as transport;
 use super::super::{AdmittedSession, FreshAdmissionAuthority, SessionItemView};
 use super::Dispatch;
+use crate::gameplay_transport::{PendingCommand, WriteState};
 use oteryn_protocol_oteryn::ClientCommandView;
 
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
@@ -32,7 +33,18 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             }
             transport::imbuement::ImbuementReply::Rejected => Dispatch::Unregistered,
             transport::imbuement::ImbuementReply::Unavailable => {
-                Dispatch::Reply(crate::foundation::CommandStatus::Rejected, Vec::new())
+                if authority
+                    .item_use_pending(
+                        admitted.runtime_actor?,
+                        admitted.game_session_id,
+                    )
+                    .await
+                {
+                    let pending = PendingCommand::from_wire(admitted.game_session_id, command)?;
+                    Dispatch::Interrupted(WriteState::IssuedUnknown(pending))
+                } else {
+                    Dispatch::Reply(crate::foundation::CommandStatus::Rejected, Vec::new())
+                }
             }
         }
     })

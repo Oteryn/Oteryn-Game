@@ -215,12 +215,16 @@ async fn live_item_handle(
         .observe_character_inventory(actor, admitted.game_session_id)
         .await
         .ok_or("inventory for live item handle")?;
+    let equipment = owner
+        .observe_character_equipment(actor, admitted.game_session_id)
+        .await
+        .ok_or("equipment for live item handle")?;
     let key = ItemKey::Instance(item);
     let offset = inventory
         .main_backpack
         .iter()
         .chain(&inventory.entries)
-        .chain(inventory.equipment.iter().map(|(_, entry)| entry))
+        .chain(equipment.iter().map(|(_, entry)| entry))
         .position(|entry| entry.key == key)
         .ok_or("item absent from live inventory view")?;
     let handle = admitted
