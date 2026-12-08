@@ -1,4 +1,5 @@
 //! PostgreSQL coin USE continuity at the post-COMMIT boundary.
+use super::e2e_coin_restart::{drain_retired_holder, publish_restart_reset};
 use super::fixture::{Harness, debug, id, run};
 use super::house_transfer_fixtures::{RecoveryIdentifiers, RecoverySource, prepare_owned_session};
 use super::item_look_fixtures::seed_main_backpack;
@@ -98,6 +99,7 @@ async fn exercise(h: &Harness, converter: bool) -> TestResult {
     let source = RecoverySource::start(h).await?;
     prepare_owned_session(h).await?;
     if converter {
+        super::atelier_fixtures::fixture::eligible(&h.pool).await?;
         // Use 99 gold to keep an enabled converter idle throughout the restart.
         seed_main_backpack(h, &[(GOLD, 99), (PLATINUM, 2), (MAGIC_CONVERTER_ACTIVE, 1)]).await?;
     } else {
@@ -110,7 +112,12 @@ async fn exercise(h: &Harness, converter: bool) -> TestResult {
         .await
         .map_err(debug)?;
     let world = WorldId::decode(&id(42)).map_err(debug)?;
-    let (controller, pin) = activated_with_loot_tables(world, None);
+    let (controller, pin) = if converter {
+        // Fresh entry settles offline training against the Character's content revision.
+        super::death_ml_loss_composed_fixtures::production_generation_with_pin(world, "content-1")?
+    } else {
+        activated_with_loot_tables(world, None)
+    };
     let active = controller.active().ok_or("active generation")?;
     let native = active.native_gameplay().ok_or("native generation")?;
     let index = native.item_index().ok_or("item index")?;
@@ -169,17 +176,32 @@ async fn exercise(h: &Harness, converter: bool) -> TestResult {
         },
     )
     .map_err(debug)?;
-    let room = pin.qualified_room().clone();
+    let room = pin.qualified_room();
+    let cells = map.movement_cells(room.movement_cells()).map_err(debug)?;
+    let room = if converter {
+        room.bundle_view(
+            cells.clone(),
+            map.frame_binding_digest(world),
+            map.map_revision_digest(),
+            crate::content::NativeEntryStart {
+                x: 2,
+                y: 0,
+                floor: 7,
+            },
+        )
+        .ok_or("coin bundle entry room")?
+    } else {
+        room.clone()
+    };
     let channel_pin = ChannelContentPin::from_activation(
         world,
         pin.activation_sequence(),
         pin.identity().server_artifact_digest(),
         pin.identity().client_artifact_digest(),
-        pin.frame_binding().digest(),
+        room.frame_binding().digest(),
         room.map_revision_digest(),
         (2, 0, 7),
     );
-    let cells = map.movement_cells(room.movement_cells()).map_err(debug)?;
     let deps = Dependencies::with_content(channel_pin, room, native.spell_book().clone())?;
     let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(active);
@@ -208,7 +230,7 @@ async fn exercise(h: &Harness, converter: bool) -> TestResult {
     .bind(id(43).as_slice())
     .bind(pin.identity().server_artifact_digest().as_slice())
     .bind(pin.identity().client_artifact_digest().as_slice())
-    .bind(pin.frame_binding().digest().as_slice())
+    .bind(deps.room.frame_binding().digest().as_slice())
     .execute(&h.pool)
     .await?;
     deps.initialize(&owner).await;
@@ -785,7 +807,9 @@ async fn converter_restart(
     let active_generation = owner.active_generation;
     let authority = owner.character;
     drop(owner);
-    let (node, generation) = replace_channel(h, deps).await?;
+    let reset = publish_restart_reset(h, &deps.room).await?;
+    let (node, assignment) = replace_channel(h, deps).await?;
+    let generation = assignment.ownership_generation;
     let mut restarted = deps.owner_from(&h.root, &node, authority);
     restarted.active_generation = active_generation;
     restarted.evidence = evidence;
@@ -826,7 +850,39 @@ async fn converter_restart(
     // FND-04B s22. The old ordinal belongs to the fenced runtime. Its signed resume
     // fails closed and the new runtime publishes state through a separate fresh login.
     refuse_resume(h, &restarted, lost, 83, &RecoverySource::token(83)?).await?;
-    await_grace_expiry(h, lost.game_session_id).await?;
+    restarted.reset_epoch =
+        drain_retired_holder(h, &restarted, &reset, &deps.room, lost.game_session_id).await?;
+    assert_eq!(restarted.reset_epoch, 1);
+    let (state, _, _) = reconnect_rows(h, lost.game_session_id).await?;
+    assert_eq!(state, 3, "the drain must terminalize the predecessor");
+    assert_eq!(
+        durable(h).await?,
+        committed,
+        "retired-holder drain changed coin state"
+    );
+    h.root.claim_native_admission_source_custody(&node).await?;
+    publish_replacement_ready(h, &node, scope, generation).await?;
+    {
+        let mut runtime = deps.runtime.lock().await;
+        let pin = runtime.content_pin();
+        let start = pin.entry_start();
+        let reset_pin = ChannelContentPin::from_activation(
+            pin.world_id(),
+            pin.activation_sequence() + 1,
+            pin.server_artifact_digest(),
+            pin.client_artifact_digest(),
+            pin.frame_binding_digest(),
+            pin.map_revision_digest(),
+            (start.x, start.y, start.floor),
+        );
+        *runtime = replacement_runtime(&assignment, &node, reset_pin)?;
+        use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt as _;
+        active_generation
+            .and_then(|active| active.native_gameplay())
+            .ok_or("replacement native gameplay")?
+            .install_companion_policies(&mut runtime)
+            .map_err(debug)?;
+    }
     let fresh = fresh_snapshot(&restarted, generation).await;
     assert_eq!(
         durable(h).await?,
@@ -866,41 +922,13 @@ async fn converter_restart(
     Ok(())
 }
 
-async fn await_grace_expiry(h: &Harness, session: GameSessionId) -> TestResult {
-    let store = crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone());
-    let (predecessor, now) = store.current_session_at(session).await?;
-    let grace = predecessor
-        .current_original_grace_deadline()
-        .ok_or("lost session grace")?;
-    let remaining = u64::try_from(grace.saturating_sub(now).max(0))?;
-    tokio::time::timeout(Duration::from_secs(remaining + 5), async {
-        let mut tick = tokio::time::interval(Duration::from_millis(250));
-        loop {
-            tick.tick().await;
-            let (current, now) = store.current_session_at(session).await?;
-            assert_eq!(current.current_original_grace_deadline(), Some(grace));
-            if now >= grace {
-                eprintln!("original reconnect grace expired db_now={now} deadline={grace}");
-                return Ok::<(), Box<dyn std::error::Error>>(());
-            }
-        }
-    })
-    .await??;
-    Ok(())
-}
-
 async fn replace_channel(
     h: &Harness,
     deps: &Dependencies,
-) -> TestResult<(NodeIncarnationProof, u64)> {
-    use crate::durability::admission_authority_guards::{
-        AdmissionGuardStore, GuardPublicationDisposition,
-    };
-    use crate::foundation::admission_authority_publication::{
-        AdmissionAuthorityGuardKeyV1, AdmissionAuthorityGuardStateV1,
-        AdmissionAuthorityPublicationV1, AdmissionPublicationPreconditionV1,
-    };
-
+) -> TestResult<(
+    NodeIncarnationProof,
+    crate::durability::runtime_scope_assignment::RuntimeScopeAssignment,
+)> {
     let scope = RuntimeScopeRefV1::channel(deps.admitted.world_id, deps.admitted.channel_id);
     h.root
         .revoke_node_registration(h.node.fact())
@@ -908,7 +936,6 @@ async fn replace_channel(
         .map_err(debug)?;
     let node = crate::bestiary_postgres_harness::register(&h.root, 2).await?;
     assert_ne!(h.node.fact(), node.fact());
-    h.root.claim_native_admission_source_custody(&node).await?;
     sqlx::query(
         "INSERT INTO game_control_scope_grants VALUES
                  (session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,2)",
@@ -944,6 +971,59 @@ async fn replace_channel(
     let assignment = receipt.assignment;
     let generation = assignment.ownership_generation;
     assert_eq!(generation, 2);
+    let mut runtime = deps.runtime.lock().await;
+    *runtime = replacement_runtime(&assignment, &node, runtime.content_pin().clone())?;
+    drop(runtime);
+    let generation_fence = ScopeOwnershipGeneration::new(generation).map_err(debug)?;
+    let content = crate::world_runtime::ReferenceContentGeneration::from_content(deps.room.door())
+        .map_err(debug)?;
+    let fence = crate::world_runtime::ScopeContentGenerationFence::for_test(
+        scope,
+        generation_fence,
+        content,
+    );
+    *deps.door.lock().await = crate::world_runtime::bind_native_entry_door(
+        deps.room.door(),
+        &fence,
+        scope,
+        generation_fence,
+    )
+    .map_err(debug)?;
+    Ok((node, assignment))
+}
+
+fn replacement_runtime(
+    assignment: &crate::durability::runtime_scope_assignment::RuntimeScopeAssignment,
+    node: &NodeIncarnationProof,
+    pin: ChannelContentPin,
+) -> TestResult<ChannelRuntimeV1> {
+    ChannelRuntimeV1::from_committed_assignment(
+        pin.world_id(),
+        assignment.scope.channel_id().ok_or("replacement Channel")?,
+        node.fact().node_id(),
+        node.fact().registration_revision(),
+        assignment.ownership_generation,
+        assignment.source_revision,
+        &assignment.decision_identity,
+        2,
+        pin,
+    )
+    .map_err(debug)
+}
+
+async fn publish_replacement_ready(
+    h: &Harness,
+    node: &NodeIncarnationProof,
+    scope: RuntimeScopeRefV1,
+    generation: u64,
+) -> TestResult {
+    use crate::durability::admission_authority_guards::{
+        AdmissionGuardStore, GuardPublicationDisposition,
+    };
+    use crate::foundation::admission_authority_publication::{
+        AdmissionAuthorityGuardKeyV1, AdmissionAuthorityGuardStateV1,
+        AdmissionAuthorityPublicationV1, AdmissionPublicationPreconditionV1,
+    };
     let key = AdmissionAuthorityGuardKeyV1::Runtime(scope);
     let previous = AdmissionGuardStore::from_root(h.root.clone())
         .load(std::slice::from_ref(&key))
@@ -974,42 +1054,13 @@ async fn replace_channel(
     let publication = AdmissionAuthorityPublicationV1::prepare(&publisher, now).map_err(debug)?;
     assert_eq!(
         h.root
-            .publish_runtime_readiness(&node, &publication)
+            .publish_runtime_readiness(node, &publication)
             .await
             .map_err(debug)?,
         GuardPublicationDisposition::Applied
     );
 
-    let mut runtime = deps.runtime.lock().await;
-    *runtime = ChannelRuntimeV1::from_committed_assignment(
-        deps.admitted.world_id,
-        deps.admitted.channel_id,
-        node.fact().node_id(),
-        node.fact().registration_revision(),
-        generation,
-        assignment.source_revision,
-        &assignment.decision_identity,
-        2,
-        runtime.content_pin().clone(),
-    )
-    .map_err(debug)?;
-    drop(runtime);
-    let generation_fence = ScopeOwnershipGeneration::new(generation).map_err(debug)?;
-    let content = crate::world_runtime::ReferenceContentGeneration::from_content(deps.room.door())
-        .map_err(debug)?;
-    let fence = crate::world_runtime::ScopeContentGenerationFence::for_test(
-        scope,
-        generation_fence,
-        content,
-    );
-    *deps.door.lock().await = crate::world_runtime::bind_native_entry_door(
-        deps.room.door(),
-        &fence,
-        scope,
-        generation_fence,
-    )
-    .map_err(debug)?;
-    Ok((node, generation))
+    Ok(())
 }
 
 async fn fresh_snapshot(
@@ -1045,8 +1096,8 @@ async fn fresh_snapshot(
         client.shutdown().await?;
         Ok::<_, Box<dyn std::error::Error>>(chunks)
     };
-    Ok(tokio::time::timeout(DEADLINE, async {
+    tokio::time::timeout(DEADLINE, async {
         tokio::try_join!(Box::pin(serving), driving)
     })
-    .await??)
+    .await?
 }
