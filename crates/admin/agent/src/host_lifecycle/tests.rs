@@ -60,13 +60,17 @@ impl TestAuthority {
     }
 
     fn start(&self, seq: u64, dry_run: bool) -> Result<Vec<u8>, WireError> {
+        self.command("start", seq, dry_run)
+    }
+
+    fn command(&self, verb: &str, seq: u64, dry_run: bool) -> Result<Vec<u8>, WireError> {
         let now = unix_now()?;
         let mut value = json!({
             "contract": "oteryn.admin-host-lifecycle.v1",
-            "command_id": format!("start-{seq}"),
+            "command_id": format!("{verb}-{seq}"),
             "host_id": self.host_id,
             "node_id": self.node_id,
-            "action": { "verb": "start", "arguments": {} },
+            "action": { "verb": verb, "arguments": {} },
             "delegation": null,
             "environment": "test",
             "seq": seq,
@@ -613,23 +617,96 @@ async fn failed_unit_starts_with_fresh_launch_authority() -> Result<(), WireErro
 }
 
 #[tokio::test]
-async fn status_observes_stopped_unit_during_database_outage() -> Result<(), WireError> {
+async fn status_observes_quiescent_units_during_database_outage() -> Result<(), WireError> {
     let directory = TestDirectory::new()?;
     let mut executor = state(&directory.0, HostEnvironment::Test)?;
     let authority = TestAuthority::new()?;
-    let machine = FakeMachine {
+    for (seq, initial_failed) in [(1, false), (2, true)] {
+        let machine = FakeMachine {
+            initial_failed,
+            fail_launch: true,
+            ..Default::default()
+        };
+        let wire = authority.command("status", seq, false)?;
+        let receipt = result(executor.execute(&wire, authority.context(), &machine).await)?;
+        assert_eq!(receipt.status, HostReceiptStatus::Succeeded);
+        assert_eq!(receipt.state, HostState::Stopped);
+        assert_eq!(machine.starts.get(), 0);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn journal_replays_exact_receipts_during_database_outage() -> Result<(), WireError> {
+    let directory = TestDirectory::new()?;
+    let mut executor = state(&directory.0, HostEnvironment::Test)?;
+    let authority = TestAuthority::new()?;
+    let online = FakeMachine {
+        ready: Some(ready()),
+        ..Default::default()
+    };
+    let mut recorded = Vec::new();
+    for (seq, verb, dry_run) in [
+        (1, "start", false),
+        (2, "status", false),
+        (3, "start", true),
+        (4, "status", true),
+    ] {
+        let wire = authority.command(verb, seq, dry_run)?;
+        let mut emitted = Vec::new();
+        let receipt = result(
+            executor
+                .execute_emitting(&wire, authority.context(), &online, |receipt| {
+                    emitted.push(receipt.clone());
+                })
+                .await,
+        )?;
+        assert_eq!(receipt.status, HostReceiptStatus::Succeeded);
+        assert_eq!(receipt.state, HostState::Running);
+        assert_eq!(receipt.impact.is_some(), dry_run);
+        recorded.push((
+            wire,
+            serde_json::to_vec(&receipt)?,
+            serde_json::to_vec(&emitted)?,
+        ));
+    }
+    assert_eq!(online.starts.get(), 1);
+
+    drop(executor);
+    let mut reopened = state(&directory.0, HostEnvironment::Test)?;
+    let offline = FakeMachine {
+        fail_read: true,
         fail_launch: true,
         ..Default::default()
     };
-    let mut command: serde_json::Value = serde_json::from_slice(&authority.start(1, false)?)?;
-    command["action"] = json!({"verb":"status","arguments":{}});
-    command["signature"] = sign(&command, &authority.signer)?.into();
-    let wire = serde_json::to_vec(&command)?;
-    let receipt = result(executor.execute(&wire, authority.context(), &machine).await)?;
-    assert_eq!(receipt.status, HostReceiptStatus::Succeeded);
-    assert_eq!(receipt.state, HostState::Stopped);
-    assert_eq!(machine.starts.get(), 0);
+    for (wire, original, original_emitted) in recorded {
+        let mut emitted = Vec::new();
+        let replay = result(
+            reopened
+                .execute_emitting(&wire, authority.context(), &offline, |receipt| {
+                    emitted.push(receipt.clone());
+                })
+                .await,
+        )?;
+        assert_eq!(serde_json::to_vec(&replay)?, original);
+        assert_eq!(serde_json::to_vec(&emitted)?, original_emitted);
+    }
+    assert_eq!(offline.reads.get(), 0);
+    assert_eq!(offline.starts.get(), 0);
     Ok(())
+}
+
+#[test]
+fn socket_activation_allows_requests_during_database_outage() {
+    let unit =
+        include_str!("../../../../../deploy/admin-host-lifecycle/oteryn-host-supervisor@.service");
+    assert!(
+        !unit
+            .lines()
+            .any(|line| line.trim_start().starts_with("ExecStartPre=")
+                && line.contains("oteryn-check-postgres-socket")),
+        "the PostgreSQL probe blocks quiescent status and journal replay before the request handler"
+    );
 }
 
 #[tokio::test]

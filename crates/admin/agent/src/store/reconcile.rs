@@ -196,6 +196,30 @@ impl PostgresStore {
         .map_err(ack_error)?;
         Ok(receipt.map(|Json(receipt)| receipt))
     }
+
+    pub(crate) async fn rollback_preview(
+        pool: &PgPool,
+        agent: &str,
+        owner_epoch: u64,
+        request: &Request,
+        binding: &str,
+    ) -> Result<Option<Value>, E> {
+        sqlx::query_scalar(
+            "SELECT rollback_preview FROM public.admin_result_delivery
+             WHERE agent_id=$1 AND owner_epoch=$2 AND request_id=$3::uuid
+               AND request=$4 AND binding=$5 AND retry_at <> 'infinity'
+               AND rollback_preview IS NOT NULL",
+        )
+        .bind(agent)
+        .bind(i64::try_from(owner_epoch).map_err(|_| E::AdmInvalidParams)?)
+        .bind(&request.request_id)
+        .bind(Json(request))
+        .bind(binding)
+        .fetch_optional(pool)
+        .await
+        .map_err(ack_error)
+    }
+
     pub(super) async fn disconnect_preview(
         &self,
         agent: &str,

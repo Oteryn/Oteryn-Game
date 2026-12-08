@@ -724,6 +724,142 @@ async fn preview_body_write_failure(pool: &sqlx::PgPool) -> Result<(), WireError
 }
 
 #[test]
+fn postgres_rollback_kick_preview_recovers_after_lost_reply() -> Result<(), WireError> {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    run_optional(rollback_kick_preview_lost_reply)
+}
+
+async fn rollback_kick_preview_lost_reply(pool: &sqlx::PgPool) -> Result<(), WireError> {
+    use crate::config::NodeAdminConfig;
+    use std::time::Duration;
+    use tokio::{
+        io::AsyncReadExt,
+        net::{UnixListener, UnixStream},
+    };
+
+    let mut agent = setup(pool).await?;
+    let template = timed_ban(pool, &mut agent.clock, &mut agent.policy).await?;
+    let dir = tempfile::tempdir()?;
+    let socket_path = dir.path().join("admin.sock");
+    let listener = UnixListener::bind(&socket_path)?;
+    let (peer, _) = UnixStream::pair()?;
+    let node = uuid::Uuid::now_v7().to_string();
+    agent.config.nodes = vec![node.clone()];
+    agent.config.node_admin = Some(NodeAdminConfig {
+        socket_path,
+        world_id: WORLD.into(),
+        node_id: node.clone(),
+        node_uid: peer.peer_cred()?.uid(),
+    });
+    let op = Operation::PlayerKick;
+    agent.policy.operations.insert(
+        op.name().into(),
+        OperationPolicy {
+            min_risk_class: op.minimum(),
+            allowed_permissions: [op.permission().into()].into(),
+            worlds: [WORLD.into()].into(),
+        },
+    );
+
+    let session_id = session(pool, CHARACTER, WORLD).await?;
+    let mut request = command(
+        op,
+        json!({"world_id":WORLD,"node_id":node,"character_id":CHARACTER}),
+        json!({"expected_game_session_id":session_id,"expected_session_generation":"1"}),
+    )?;
+    request.operation_version = 2;
+    request.dry_run = true;
+    request.admin_operation_id.clone_from(&request.request_id);
+    request.issued_at = template.issued_at;
+    request.expires_at = template.expires_at;
+    request.actor.step_up_at = Some(request.issued_at.clone());
+    resign(&mut request)?;
+    let effects = vec![Effect {
+        aggregate: "session_fence".into(),
+        id: session_id.clone(),
+        before_revision: Some("1".into()),
+        after_revision: None,
+    }];
+    let preview = Preview {
+        digest: digest(&effects)?,
+        effects,
+    };
+    let agent_id = agent.config.agent_id.clone();
+    let serve = async {
+        let (mut socket, _) = listener.accept().await?;
+        let length = socket.read_u32().await? as usize;
+        assert!(length <= NODE_ADMIN_MAX_FRAME);
+        let mut bytes = vec![0; length];
+        socket.read_exact(&mut bytes).await?;
+        let sent: NodeAdminRequest = serde_json::from_slice(&bytes)?;
+        assert_eq!(sent.agent_id, agent_id);
+        assert_eq!(
+            serde_json::to_value(&sent.request)?,
+            serde_json::to_value(&request)?
+        );
+        let mut tx = pool.begin().await?;
+        tx.execute("SET LOCAL ROLE oteryn_game_runtime").await?;
+        let retained: Value =
+            sqlx::query_scalar("SELECT public.game_admin_retain_kick_preview($1,$2,$3,$4,$5)")
+                .bind(&sent.agent_id)
+                .bind(serde_json::to_value(&sent.request)?)
+                .bind(node_command_binding(&sent.request)?)
+                .bind("1")
+                .bind(serde_json::to_value(&preview)?)
+                .fetch_one(&mut *tx)
+                .await?;
+        assert_eq!(retained, serde_json::to_value(&preview)?);
+        tx.commit().await?;
+        // Closing the socket here loses the node reply after the projection commits.
+        Ok::<_, WireError>(())
+    };
+    let (reply, delivered) = tokio::time::timeout(Duration::from_secs(6), async {
+        tokio::join!(serve, agent.deliver(json!([&request])))
+    })
+    .await?;
+    reply?;
+    delivered.map_err(code)?;
+    assert!(agent.transport.take_results().map_err(code)?.is_empty());
+
+    let (body, projection): (Option<Value>, Value) = sqlx::query_as(
+        "SELECT body,rollback_preview FROM admin_result_delivery WHERE request_id=$1::uuid",
+    )
+    .bind(&request.request_id)
+    .fetch_one(pool)
+    .await?;
+    assert!(body.is_none());
+    agent.reconcile().await.map_err(code)?;
+    let posts = agent.transport.take_results().map_err(code)?;
+    let [post] = posts.as_slice() else {
+        return Err(format!("expected one recovered kick POST, got {}", posts.len()).into());
+    };
+    crate::tests::assert_platform_preview(post, "1");
+    assert_eq!(post["request_id"], request.request_id);
+    assert_eq!(post["admin_operation_id"], request.admin_operation_id);
+    assert_eq!(post["completed_at"], projection["completed_at"]);
+    assert_eq!(post["dry_run_preview"], serde_json::to_value(preview)?);
+    verify_signature(
+        post,
+        post["signature"].as_str().ok_or("missing signature")?,
+        &agent.signing_key.verifying_key(),
+    )?;
+    assert!(!fenced(pool, &session_id).await?);
+    let acknowledged: bool = sqlx::query_scalar(
+        "SELECT retry_at='infinity' FROM admin_result_delivery WHERE request_id=$1::uuid",
+    )
+    .bind(&request.request_id)
+    .fetch_one(pool)
+    .await?;
+    assert!(acknowledged);
+    agent.reconcile().await.map_err(code)?;
+    assert!(agent.transport.take_results().map_err(code)?.is_empty());
+    eprintln!("ADMIN_PG_EXECUTED: lost kick v2 socket reply, one recovered POST");
+    Ok(())
+}
+
+#[test]
 fn postgres_rollback_sanction_previews_recover_after_agent_restart() -> Result<(), WireError> {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
@@ -798,13 +934,14 @@ async fn rollback_sanction_preview_restart(pool: &sqlx::PgPool) -> Result<(), Wi
                 return Err("the unacknowledged preview never reached Platform".into());
             };
             crate::tests::assert_platform_preview(first, revision);
-            let body: Option<Value> = sqlx::query_scalar(
-                "SELECT body FROM admin_result_delivery WHERE request_id=$1::uuid",
+            let (body, projection): (Option<Value>, Value) = sqlx::query_as(
+                "SELECT body,rollback_preview FROM admin_result_delivery WHERE request_id=$1::uuid",
             )
             .bind(&preview.request_id)
             .fetch_one(pool)
             .await?;
             assert!(body.is_none());
+            assert_eq!(projection, *first);
 
             let restarted = Agent {
                 transport: crate::tests::channel::agent()?.transport,
@@ -822,8 +959,10 @@ async fn rollback_sanction_preview_restart(pool: &sqlx::PgPool) -> Result<(), Wi
             agent.reconcile().await.map_err(code)?;
             assert_eq!(
                 agent.transport.take_results().map_err(code)?.as_slice(),
-                std::slice::from_ref(first)
+                std::slice::from_ref(first),
+                "restart recovery for {profile} {operation:?}"
             );
+            eprintln!("ADMIN_PG_EXECUTED: recovered {profile} {operation:?} after restart");
             pool.execute(
                 "ALTER TABLE admin_result_delivery ENABLE TRIGGER test_block_preview_body",
             )
@@ -841,10 +980,14 @@ async fn rollback_sanction_preview_restart(pool: &sqlx::PgPool) -> Result<(), Wi
             assert_eq!(fenced(pool, &live_session).await?, was_fenced);
             execute.params["preview_digest"] = first["dry_run_preview"]["digest"].clone();
             resign(&mut execute)?;
-            assert_eq!(
-                agent.process(&execute).await.map_err(code)?.status,
-                Status::Succeeded
-            );
+            // Acknowledge the fixture execution before the next preview recovery.
+            agent.deliver(json!([&execute])).await.map_err(code)?;
+            let posts = agent.transport.take_results().map_err(code)?;
+            let [executed] = posts.as_slice() else {
+                return Err("expected one acknowledged execution result".into());
+            };
+            assert_eq!(executed["status"], "succeeded");
+            assert_eq!(executed["request_id"], execute.request_id);
         }
     }
     Ok(())

@@ -3,7 +3,7 @@ use crate::{
     policy::Policy,
     store::{
         DATABASE_REPLY_BUDGET, DeliverySave, FinishError, IdempotencyStore, NonceStore,
-        StoredEffect,
+        PostgresStore, StoredEffect,
     },
     verifier::{self, Evidence},
 };
@@ -35,6 +35,13 @@ enum DeliveryEvidence {
     Replay,
     LegacyJournal,
     EffectJournal,
+}
+
+#[derive(serde::Deserialize)]
+struct RollbackKickPreview {
+    effective_revision: String,
+    preview: Preview,
+    completed_at: String,
 }
 
 pub trait Transport {
@@ -1164,6 +1171,41 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         let Some(op) = Operation::parse(&request.operation) else {
             return Ok(None);
         };
+        let kick_v2 = op == Operation::PlayerKick && request.operation_version == 2;
+        if request.kind == Kind::Command
+            && request.dry_run
+            && (kick_v2 || op.is_sanction_write())
+            // The store exposes its PostgreSQL writer pool for incident evidence.
+            && let Some(pool) = self.store.incident_pool()
+            && let Some(projection) = PostgresStore::rollback_preview(
+                pool,
+                &self.config.agent_id,
+                self.config.owner_epoch,
+                request,
+                binding,
+            )
+            .await?
+        {
+            if kick_v2 {
+                let evidence: RollbackKickPreview =
+                    serde_json::from_value(projection).map_err(|_| E::AdmInternal)?;
+                let mut response = self.response(request, Ok(None))?;
+                response.game_ledger_id = None;
+                response.completed_at = Some(evidence.completed_at);
+                response.finish_preview(evidence.effective_revision, evidence.preview)?;
+                response.signature =
+                    sign(&response, &self.signing_key).map_err(|_| E::AdmInternal)?;
+                return Ok(Some(response));
+            }
+            if !delivery_ids_match(request, &projection)
+                || projection["agent_id"] != self.config.agent_id
+            {
+                return Err(E::AdmInternal);
+            }
+            return serde_json::from_value(projection)
+                .map(Some)
+                .map_err(|_| E::AdmInternal);
+        }
         if op == Operation::CharacterSessionDisconnect && request.dry_run {
             let Some(evidence) = self
                 .store
@@ -1185,7 +1227,6 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             return Ok(Some(response));
         }
         if ACTIVE_NODE_OPERATIONS.contains(&op) {
-            // G4 disconnect-preview recovery call site: read typed preview evidence here.
             let Some(receipt) = self.store.node_receipt(request, binding).await? else {
                 return Ok(None);
             };

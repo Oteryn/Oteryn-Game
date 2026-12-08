@@ -5,7 +5,6 @@ import configparser
 import json
 import os
 from pathlib import Path
-import shlex
 import socket
 import subprocess
 import tempfile
@@ -18,19 +17,13 @@ def dry_run():
     service = unit["Service"]
     if service.get("PrivateTmp") != "yes":
         raise SystemExit("FAIL: supervisor must retain PrivateTmp=yes")
-    preflight = service.get("ExecStartPre")
-    if not preflight:
-        raise SystemExit("FAIL: supervisor starts without checking postgres_socket in its namespace")
-    python, isolated, helper, installed_config = shlex.split(preflight)
-    if installed_config != "/etc/oteryn/host-lifecycle.toml":
-        raise SystemExit("FAIL: preflight must use the supervisor's installed config")
 
     # An existing directory with no visible endpoint models PrivateTmp's /tmp.
     with tempfile.TemporaryDirectory(prefix="adm03-", dir="/tmp") as work:
         route = Path(work)
         config = route / "host-lifecycle.toml"
         config.write_text(f'postgres_socket = "{route}"\n', encoding="utf-8")
-        cmd = [python, isolated, directory / Path(helper).name, config]
+        cmd = ["/usr/bin/python3", "-I", directory / "oteryn-check-postgres-socket.py", config]
         env = {**os.environ, "PGPORT": "55432"}
         missing = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=5)
         if (

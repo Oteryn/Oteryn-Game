@@ -1,4 +1,4 @@
-"""Validate the configured Unix socket from the supervisor's systemd sandbox."""
+"""Validate the PostgreSQL Unix socket during deployment qualification."""
 
 import os
 from pathlib import Path
@@ -10,7 +10,7 @@ import tomllib
 
 
 def load_socket_directory(path):
-    # This runs as root before the supervisor verifies the relay peer.
+    # Deployment qualification runs as root against the installed inventory.
     directory_fd = os.open(path.parent, os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         metadata = os.fstat(directory_fd)
