@@ -92,6 +92,27 @@ impl<S: SessionStream> Session<S> {
             payload: result.payload,
         };
         self.poison_on_error(appearance_state::validate_result(command_type, &result))?;
+        use property_services::house;
+        if command_type == house::COMMAND_TYPE_HOUSE_QUERY
+            && house::decode_house_query(payload).is_ok_and(|query| query.acl.is_some())
+        {
+            let valid = match result.status {
+                CommandStatus::DuplicateReplay if result.payload.is_empty() => true,
+                CommandStatus::Accepted | CommandStatus::DuplicateReplay => {
+                    house::decode_house_acl_reply(
+                        &result.payload,
+                        self.is_selected(house::CAPABILITY_HOUSE_GUILD_ACL_SNAPSHOT_V1),
+                    )
+                    .is_ok()
+                }
+                CommandStatus::Rejected | CommandStatus::DuplicateOutcomeExpired => {
+                    result.payload.is_empty()
+                }
+            };
+            if !valid {
+                return self.poison_on_error(Err(SessionError::SessionUnusable));
+            }
+        }
         if command_type == property_services::house_transfer::COMMAND_TYPE_HOUSE_TRANSFER {
             let handoff = self.house_handoff(payload, &result).await;
             self.poison_on_error(handoff)?;

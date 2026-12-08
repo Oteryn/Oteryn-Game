@@ -349,6 +349,97 @@ fn house_transfer_discards_queued_source_step_and_cancels_probe() -> Result<(), 
 }
 
 #[test]
+fn activity_handoff_restores_destination_quick_loot_filters() -> Result<(), Error> {
+    use oteryn_session::activity_scope::{
+        ActivityScope, ActivityScopeSnapshot, encode_activity_scope,
+    };
+    use oteryn_session::quick_loot::{
+        CAPABILITY_QUICK_LOOT_FILTER_SNAPSHOT_V1, CAPABILITY_QUICK_LOOT_V1, QuickLootFilterMode,
+        QuickLootFilterSnapshot, encode_quick_loot_filter_snapshot,
+    };
+    scenario(async {
+        let caps = &[
+            CAPABILITY_QUICK_LOOT_V1,
+            117,
+            CAPABILITY_QUICK_LOOT_FILTER_SNAPSHOT_V1,
+        ];
+        let (client, mut peer) = tokio::io::duplex(256 * 1024);
+        let (session, joined) = tokio::join!(admit(client, caps), join(&mut peer, caps));
+        joined?;
+        let (link, commands, outbox) = play_channel();
+        let task = tokio::spawn(run_session(session?, commands, outbox));
+        while !link.quick_loot_panel().selected && !task.is_finished() {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(
+            link.quick_loot_panel().active_filter_mode,
+            Some(QuickLootFilterMode::Skip)
+        );
+
+        let scope = encode_activity_scope(&ActivityScopeSnapshot {
+            handoff: id(9),
+            source_session: id(1),
+            session: id(5),
+            scope: ActivityScope::Instance {
+                world: id(2),
+                instance: id(6),
+            },
+            scope_generation: 2,
+            connection_generation: 1,
+            lease_generation: 2,
+            selection: caps.to_vec(),
+            requires_ack: false,
+        })
+        .map_err(|error| format!("{error:?}"))?;
+        let scope = DomainSnapshot {
+            domain_id: 99,
+            revision: 1,
+            snapshot_type: 1,
+            payload: &scope,
+        };
+        let expected = QuickLootFilterSnapshot {
+            active_mode: QuickLootFilterMode::Accept,
+            skipped_definition_refs: [43].into(),
+            accepted_definition_refs: [53].into(),
+        };
+        let payload =
+            encode_quick_loot_filter_snapshot(&expected).map_err(|error| format!("{error:?}"))?;
+        snapshot(&mut peer, 1, std::slice::from_ref(&scope)).await?;
+        snapshot(
+            &mut peer,
+            0,
+            &[
+                DomainSnapshot {
+                    domain_id: 1,
+                    revision: 1,
+                    snapshot_type: 1,
+                    payload: &spatial(200),
+                },
+                scope,
+                house_scope::quick_loot_domain(&payload),
+            ],
+        )
+        .await?;
+        while lock(&link.mailbox).pushed.scope_session != Some(id(5)) && !task.is_finished() {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(lock(&link.mailbox).pushed.scope_session, Some(id(5)));
+        let mut view = super::view()?;
+        view.tick(&link).map_err(|error| format!("{error:?}"))?;
+        while !link.quick_loot_panel().selected && !task.is_finished() {
+            tokio::task::yield_now().await;
+        }
+        let panel = link.quick_loot_panel();
+        assert_eq!(panel.active_filter_mode, Some(expected.active_mode));
+        assert_eq!(panel.skipped, expected.skipped_definition_refs);
+        assert_eq!(panel.accepted, expected.accepted_definition_refs);
+        drop(link);
+        task.await?;
+        Ok(())
+    })
+}
+
+#[test]
 fn idle_handoff_discards_queued_source_modal_answer() -> Result<(), Error> {
     use oteryn_client_runtime::server_modal::{Dialog, Reply};
     use oteryn_session::activity_scope::{

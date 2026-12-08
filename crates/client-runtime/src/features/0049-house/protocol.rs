@@ -7,8 +7,8 @@ pub use oteryn_session::property_services::house_sale;
 pub use wire::{
     CAPABILITY_HOUSE_AUCTION_ORDER_V1, CAPABILITY_HOUSE_GUILD_ACL_SNAPSHOT_V1,
     CAPABILITY_HOUSE_GUILD_ACL_V1, COMMAND_TYPE_HOUSE_AUCTION_LIST, COMMAND_TYPE_HOUSE_QUERY,
-    HouseAclRead, HouseAclSelector, HouseAclSnapshot, decode_house_acl_snapshot,
-    encode_house_acl_snapshot,
+    HouseAclRead, HouseAclSelector, HouseAclSnapshot, decode_house_acl_reply,
+    decode_house_acl_snapshot, encode_house_acl_snapshot,
 };
 
 use crate::raw_feature::FeatureCommand;

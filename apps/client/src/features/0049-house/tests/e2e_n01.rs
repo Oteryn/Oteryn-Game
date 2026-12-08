@@ -447,12 +447,12 @@ fn missing_guild_acl_snapshot_blocks_save(
     kind: u32,
 ) -> Result<(), WireError> {
     house_scenario(async move {
-        let (link, mut peer) = house_session(&[
+        let caps = [
             wire::CAPABILITY_HOUSE_V1,
             wire::CAPABILITY_HOUSE_GUILD_ACL_V1,
             wire::CAPABILITY_HOUSE_GUILD_ACL_SNAPSHOT_V1,
-        ])
-        .await?;
+        ];
+        let (link, mut peer) = house_session(&caps).await?;
         let destination_house = "oteryn:house.thais.test_row_b";
         let page = wire::encode_house_page(
             &[summary(HOUSE, 7), summary(destination_house, 8)],
@@ -471,8 +471,10 @@ fn missing_guild_acl_snapshot_blocks_save(
 
         link.house_edit(2, "2".into());
         link.house_edit(5, "101 200 7".into());
+        assert_eq!(link.house_panel().model.page.rows[1].acl_revision, 8);
         house_action(&link, load);
         house_exchange(&link, &mut peer, 3, 57, &acl_snapshot(9, None)?).await?;
+        assert_house_session_ended(&link);
         link.house_edit(6, "CONFIRM".into());
         link.house_request(save);
         let panel = link.house_panel();
@@ -480,13 +482,18 @@ fn missing_guild_acl_snapshot_blocks_save(
             panel.model.pending.is_none(),
             "stale guild ACL save was queued"
         );
-        assert_eq!(panel.model.page.rows[1].acl_revision, 8);
+        assert!(panel.model.page.rows.is_empty());
         assert!(panel.model.acl_snapshot.is_none());
         assert!(panel.fields[7].is_empty());
 
+        let (link, mut peer) = house_session(&caps).await?;
+        house_action(&link, 0);
+        house_exchange(&link, &mut peer, 1, 57, &page).await?;
+        link.house_edit(2, "2".into());
+        link.house_edit(5, "101 200 7".into());
         house_action(&link, load);
         let destination = acl_snapshot(9, Some(vec![]))?;
-        house_exchange(&link, &mut peer, 4, 57, &destination).await?;
+        house_exchange(&link, &mut peer, 2, 57, &destination).await?;
         assert!(link.house_panel().fields[7].is_empty());
         assert!(link.house_panel().fields[6].is_empty());
 
@@ -506,7 +513,7 @@ fn missing_guild_acl_snapshot_blocks_save(
         let payload = house_exchange(
             &link,
             &mut peer,
-            5,
+            3,
             kind,
             &wire::encode_house_result(wire::HouseDisposition::Ok, 10),
         )
@@ -568,21 +575,61 @@ fn house_acl_field_two_requires_capability_752() -> Result<(), WireError> {
         house_exchange(&link, &mut peer, 1, 57, &page).await?;
         link.house_edit(2, "1".into());
         house_action(&link, 11);
-        let extended = acl_snapshot(8, Some(vec!["@Unnegotiated".into()]))?;
-        house_exchange(&link, &mut peer, 2, 57, &extended).await?;
-        let panel = link.house_panel();
-        assert!(panel.model.acl_snapshot.is_none());
-        assert_eq!(panel.model.page.rows[0].acl_revision, 7);
-        assert!(panel.fields[7].is_empty());
-
-        house_action(&link, 11);
-        house_exchange(&link, &mut peer, 3, 57, &acl_snapshot(8, None)?).await?;
+        house_exchange(&link, &mut peer, 2, 57, &acl_snapshot(8, None)?).await?;
         let panel = link.house_panel();
         assert_eq!(
             panel.model.acl_snapshot.and_then(|row| row.guild_selectors),
             None
         );
         assert_eq!(panel.model.page.rows[0].acl_revision, 8);
+
+        house_action(&link, 11);
+        let extended = acl_snapshot(9, Some(vec!["@Unnegotiated".into()]))?;
+        house_exchange(&link, &mut peer, 3, 57, &extended).await?;
+        assert_house_session_ended(&link);
+        let panel = link.house_panel();
+        assert!(panel.model.acl_snapshot.is_none());
+        assert!(panel.fields[7].is_empty());
+        Ok(())
+    })
+}
+
+fn assert_house_session_ended(link: &crate::play::PlayLink) {
+    use crate::play::PlayEvent;
+    assert!(
+        std::iter::from_fn(|| link.poll()).any(|event| matches!(
+            event,
+            PlayEvent::Ended(oteryn_platform_client::native_login::PublicClass::SessionUnavailable)
+        )),
+        "the invalid ACL reply reached the panel without ending the session"
+    );
+}
+
+#[test]
+fn malformed_house_acl_reply_ends_the_native_session() -> Result<(), WireError> {
+    house_scenario(async {
+        let (link, mut peer) = house_session(&[
+            wire::CAPABILITY_HOUSE_V1,
+            wire::CAPABILITY_HOUSE_GUILD_ACL_V1,
+            wire::CAPABILITY_HOUSE_GUILD_ACL_SNAPSHOT_V1,
+        ])
+        .await?;
+        let page = wire::encode_house_page(&[summary(HOUSE, 7)], None, false)
+            .map_err(|error| format!("{error:?}"))?;
+        house_action(&link, 0);
+        house_exchange(&link, &mut peer, 1, 57, &page).await?;
+        link.house_edit(2, "1".into());
+
+        house_action(&link, 11);
+        let refused = wire::encode_house_result(wire::HouseDisposition::Rejected, 0);
+        house_exchange(&link, &mut peer, 2, 57, &refused).await?;
+        assert!(link.house_panel().model.selected);
+
+        house_action(&link, 11);
+        let mut malformed = acl_snapshot(8, Some(vec!["@Explorers".into()]))?;
+        malformed.truncate(malformed.len() - 1);
+        house_exchange(&link, &mut peer, 3, 57, &malformed).await?;
+        assert_house_session_ended(&link);
         Ok(())
     })
 }

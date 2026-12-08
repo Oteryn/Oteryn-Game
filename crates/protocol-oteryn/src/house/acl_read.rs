@@ -114,6 +114,25 @@ pub fn encode_house_acl_snapshot(snapshot: &HouseAclSnapshot) -> Result<Vec<u8>>
 }
 
 pub fn decode_house_acl_snapshot(body: &[u8]) -> Result<HouseAclSnapshot> {
+    decode_acl_result(body)?.ok_or(Error::Malformed)
+}
+
+/// Decode an ACL read's result. A typed refusal carries no snapshot.
+pub fn decode_house_acl_reply(
+    body: &[u8],
+    guild_snapshot_selected: bool,
+) -> Result<Option<HouseAclSnapshot>> {
+    let snapshot = decode_acl_result(body)?;
+    if snapshot
+        .as_ref()
+        .is_some_and(|row| row.guild_selectors.is_some() != guild_snapshot_selected)
+    {
+        return Err(Error::Malformed);
+    }
+    Ok(snapshot)
+}
+
+fn decode_acl_result(body: &[u8]) -> Result<Option<HouseAclSnapshot>> {
     if body.len() > MAX_RESULT_BYTES {
         return Err(Error::LimitExceeded);
     }
@@ -150,12 +169,21 @@ pub fn decode_house_acl_snapshot(body: &[u8]) -> Result<HouseAclSnapshot> {
             _ => return Err(Error::Malformed),
         }
     }
-    if disposition != Some(HouseDisposition::Ok as u64) {
-        return Err(Error::Malformed);
+    let revision = revision.ok_or(Error::Malformed)?;
+    match (disposition, members) {
+        (Some(disposition), Some(members)) if disposition == HouseDisposition::Ok as u64 => {
+            Ok(Some(HouseAclSnapshot {
+                revision,
+                members,
+                guild_selectors,
+            }))
+        }
+        (Some(disposition), None)
+            if disposition == HouseDisposition::Rejected as u64
+                || disposition == HouseDisposition::Conflict as u64 =>
+        {
+            Ok(None)
+        }
+        _ => Err(Error::Malformed),
     }
-    Ok(HouseAclSnapshot {
-        revision: revision.ok_or(Error::Malformed)?,
-        members: members.ok_or(Error::Malformed)?,
-        guild_selectors,
-    })
 }

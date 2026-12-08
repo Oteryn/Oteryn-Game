@@ -49,19 +49,22 @@ impl Panel {
         if !matches!(
             reply.status,
             CommandStatus::Accepted | CommandStatus::DuplicateReplay
-        ) {
+        ) || (acl_read
+            && reply.status == CommandStatus::DuplicateReplay
+            && reply.payload.is_empty())
+        {
             self.collecting = false;
             self.feedback = tr!("The server refused the request").into();
             return;
         }
         let mut success_feedback = tr!("House updated");
         let result = if acl_read {
-            house::decode_house_acl_snapshot(&reply.payload)
+            house::decode_house_acl_reply(&reply.payload, self.guild_acl_snapshot_selected)
                 .map_err(|_| "Invalid house ACL reply")
                 .and_then(|snapshot| {
-                    if snapshot.guild_selectors.is_some() != self.guild_acl_snapshot_selected {
-                        return Err("Invalid house ACL reply");
-                    }
+                    let Some(snapshot) = snapshot else {
+                        return Err(tr!("The server refused the request"));
+                    };
                     if let Some(row) = self.page.rows.get_mut(self.pending_index) {
                         row.acl_revision = snapshot.revision;
                     }
