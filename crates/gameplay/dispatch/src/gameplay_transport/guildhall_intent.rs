@@ -1,48 +1,64 @@
 //! Leadership transfer delegates to the existing fenced Guild/Premium writer.
-use super::{ComposedFreshAdmission, connection::AdmittedSession, guild_intent::GuildReply};
+use super::{
+    ComposedFreshAdmission,
+    connection::AdmittedSession,
+    guild_intent::{GuildReply, guild_fence_current},
+};
 use crate::domain::{CharacterId, guild::GuildId};
 use crate::durability::guild::{
     GuildCommand, GuildError, GuildOperationIdentity, GuildOutcome, GuildRequest,
     GuildResignRequest,
 };
 use crate::foundation::{CommandId, CommandRef};
-use oteryn_protocol_oteryn::{guild, house};
+use oteryn_protocol_oteryn::{guild, house, refusal_detail::RefusalDetail};
 use sha2::{Digest, Sha256};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    // Called under guild_wire's current Channel/controller/connection fence.
+    pub(super) async fn guildhall_leadership_wire(
+        &self,
+        admitted: AdmittedSession,
+        id: u64,
+        payload: &[u8],
+    ) -> Result<GuildReply, RefusalDetail> {
+        let fence = admitted.item_fence.ok_or(RefusalDetail::AuthorityChanged)?;
+        let runtime = self.runtime.lock().await;
+        if !guild_fence_current(&runtime, admitted, fence) {
+            return Err(RefusalDetail::AuthorityChanged);
+        }
+        self.guildhall_leadership(admitted, id, payload).await
+    }
+
+    // The caller keeps the same Channel custody used by the common Guild writer.
     pub(super) async fn guildhall_leadership(
         &self,
         admitted: AdmittedSession,
         id: u64,
         payload: &[u8],
-    ) -> GuildReply {
+    ) -> Result<GuildReply, RefusalDetail> {
+        use RefusalDetail as Reason;
         if !admitted
             .continuity
             .selected_capabilities
             .contains(house::CAPABILITY_GUILDHALL_V1)
         {
-            return GuildReply::Rejected;
+            return Err(Reason::InvalidRequest);
         }
-        let (Some(fence), Some(premium), Ok(intent), Ok(command)) = (
-            admitted.item_fence,
-            self.premium_coordinator,
-            house::decode_guildhall_leadership(payload),
-            CommandId::new(id),
-        ) else {
-            return GuildReply::Rejected;
-        };
+        let fence = admitted.item_fence.ok_or(Reason::AuthorityChanged)?;
+        let intent =
+            house::decode_guildhall_leadership(payload).map_err(|_| Reason::InvalidRequest)?;
+        let command = CommandId::new(id).map_err(|_| Reason::InvalidRequest)?;
+        let premium = self.premium_coordinator.ok_or(Reason::Unavailable)?;
         let (Ok(guild_id), Ok(successor)) = (
             GuildId::from_bytes(intent.guild),
             CharacterId::from_bytes(intent.successor),
         ) else {
-            return GuildReply::Rejected;
+            return Err(Reason::InvalidRequest);
         };
         let Ok(now) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) else {
-            return GuildReply::Unavailable;
+            return Ok(GuildReply::Unavailable);
         };
         let Ok(now) = i64::try_from(now.as_millis()) else {
-            return GuildReply::Unavailable;
+            return Ok(GuildReply::Unavailable);
         };
         let derived =
             |tag: &[u8]| super::npc_trade_command::derived(tag, admitted.game_session_id, id);
@@ -59,7 +75,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             operation: GuildCommand::Resign(successor),
         };
         let Ok(request) = GuildResignRequest::new(common, intent.expected_revision) else {
-            return GuildReply::Rejected;
+            return Err(Reason::InvalidRequest);
         };
         match self
             .root
@@ -68,18 +84,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             Ok(GuildOutcome::Committed(receipt) | GuildOutcome::Replayed(receipt)) => {
                 let Ok(code) = u8::try_from(receipt.result.code() + 1) else {
-                    return GuildReply::Unavailable;
+                    return Ok(GuildReply::Unavailable);
                 };
-                guild::encode_guild_intent_result(&guild::GuildIntentResult {
-                    code,
-                    guild: intent.guild,
-                    revision: receipt.revision,
-                })
-                .map_or(GuildReply::Unavailable, GuildReply::Payload)
+                Ok(
+                    guild::encode_guild_intent_result(&guild::GuildIntentResult {
+                        code,
+                        guild: intent.guild,
+                        revision: receipt.revision,
+                    })
+                    .map_or(GuildReply::Unavailable, GuildReply::Payload),
+                )
             }
-            Err(GuildError::Unavailable(error)) if error.is_holder_unavailable() => GuildReply::Rejected,
-            Err(GuildError::Unavailable(_)) => GuildReply::Unavailable,
-            Err(_) => GuildReply::Rejected,
+            Err(GuildError::Unavailable(error)) if error.is_holder_unavailable() => {
+                Err(Reason::Busy)
+            }
+            Err(GuildError::Unavailable(_)) => Ok(GuildReply::Unavailable),
+            Err(GuildError::InvalidInput) => Err(Reason::InvalidRequest),
+            Err(GuildError::NotCurrent) => Err(Reason::AuthorityChanged),
+            Err(GuildError::ConflictingOccurrence) => Err(Reason::ReplayConflict),
         }
     }
 }

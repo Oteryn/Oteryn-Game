@@ -3,7 +3,9 @@ mod acl;
 mod acl_read;
 pub use acl_read::HouseAclView;
 mod query;
-use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
+use super::character_authority::{
+    ReconciledCharacterAuthority, assert_recovery_fence, recovery_fence_is_current,
+};
 use super::character_progression::{assert_item_only_fence, numeric_u64};
 use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
@@ -27,6 +29,11 @@ type Tx<'a> = Transaction<'a, Postgres>;
 #[derive(Debug)]
 pub enum HouseManagementError {
     Rejected,
+    AuthorityChanged,
+    AccessDenied,
+    ContentChanged,
+    InvalidNoticeWindow,
+    NoCancellableNotice,
     Conflict,
     Unavailable(DurabilityError),
 }
@@ -65,13 +72,15 @@ impl DurabilityRoot {
         }
         let recovery = authority
             .record_for(self)
-            .map_err(|_| HouseManagementError::Rejected)?;
+            .map_err(|_| HouseManagementError::AuthorityChanged)?;
         let node = node.clone();
         self.try_issue_semantic_pass()?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    if !recovery_fence_is_current(&mut tx, &recovery, true).await? {
+                        return Ok(Err(HouseManagementError::AuthorityChanged));
+                    }
                     lock_admission_relations(&mut tx).await?;
                     // A historical receipt is observable only under this admitted current session.
                     // Replacing a transport can never let the old generation perform a fresh write.
@@ -79,7 +88,7 @@ impl DurabilityRoot {
                         .await?
                         .is_err()
                     {
-                        return Ok(Err(HouseManagementError::Rejected));
+                        return Ok(Err(HouseManagementError::AuthorityChanged));
                     }
                     let outcome = apply(&mut tx, &fence, &request).await;
                     if outcome.is_ok() {
@@ -176,17 +185,18 @@ async fn apply(
     let property = sqlx::query("SELECT state,content_digest,ownership_generation::text,acl_revision::text FROM game_house_property_lock(encode($1,'hex')::uuid,$2)")
         .bind(world.as_bytes().as_slice()).bind(house).fetch_optional(&mut **tx).await?
         .ok_or(HouseManagementError::Rejected)?;
-    if ![3_i16, 4].contains(&property.try_get("state")?)
-        || property.try_get::<Vec<u8>, _>("content_digest")? != request.content_digest
-    {
-        return Err(HouseManagementError::Rejected);
+    if ![3_i16, 4].contains(&property.try_get("state")?) {
+        return Err(HouseManagementError::AccessDenied);
+    }
+    if property.try_get::<Vec<u8>, _>("content_digest")? != request.content_digest {
+        return Err(HouseManagementError::ContentChanged);
     }
     let ownership = numeric_u64(&property, "ownership_generation")?;
     // The property lock already serializes tenure writes. The runtime role can
     // read the matching ownership revision but cannot take a write lock on it.
     let owner: Option<Vec<u8>> = sqlx::query_scalar("SELECT uuid_send(game_house_effective_owner(world_id,house_key)) FROM game_house_ownership WHERE world_id=encode($1,'hex')::uuid AND house_key=$2 AND ownership_revision=$3::text::numeric")
         .bind(world.as_bytes().as_slice()).bind(house).bind(ownership.to_string()).fetch_one(&mut **tx).await?;
-    let owner = owner.ok_or(HouseManagementError::Rejected)?;
+    let owner = owner.ok_or(HouseManagementError::AccessDenied)?;
     let mut qualified_guild = None;
     let revision = match &request.action {
         HouseManagementAction::ReplaceAcl {
@@ -236,7 +246,7 @@ async fn apply(
         }
         HouseManagementAction::MoveOut { .. } | HouseManagementAction::CancelMoveOut => {
             if owner != fence.character_id.as_bytes() {
-                return Err(HouseManagementError::Rejected);
+                return Err(HouseManagementError::AccessDenied);
             }
             notice(tx, request, ownership).await?
         }
@@ -278,9 +288,12 @@ async fn notice(tx: &mut Tx<'_>, request: &HouseManagementRequest, ownership: u6
                 .ok()
                 .is_some_and(|now| valid_move_out_date(now, due_at_unix_ms))
             {
-                return Err(HouseManagementError::Rejected);
+                return Err(HouseManagementError::InvalidNoticeWindow);
             }
-            Some(i64::try_from(due_at_unix_ms).map_err(|_| HouseManagementError::Rejected)?)
+            Some(
+                i64::try_from(due_at_unix_ms)
+                    .map_err(|_| HouseManagementError::InvalidNoticeWindow)?,
+            )
         }
         HouseManagementAction::CancelMoveOut => None,
         _ => return Err(HouseManagementError::Rejected),
@@ -295,7 +308,7 @@ async fn notice(tx: &mut Tx<'_>, request: &HouseManagementRequest, ownership: u6
             false
         };
         if !pending {
-            return Err(HouseManagementError::Rejected);
+            return Err(HouseManagementError::NoCancellableNotice);
         }
     }
     let revision = previous
