@@ -5461,6 +5461,7 @@ dependencies = [
 name = "oteryn-gameplay-progression"
 version = "0.1.0"
 dependencies = [
+ "oteryn-error-codes",
  "oteryn-gameplay-content",
  "oteryn-gameplay-domain",
  "oteryn-simulation-determinism",

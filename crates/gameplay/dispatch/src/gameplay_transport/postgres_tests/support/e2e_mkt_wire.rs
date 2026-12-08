@@ -3,8 +3,8 @@ use crate::foundation::{AuthenticatedTransportRefV1, CommandId, CommandRef, Game
 use crate::gameplay_transport::{
     ComposedFreshAdmission, canonical_uuid,
     connection::{
-        AdmittedSession, ConnectionEnd, ConnectionIdentifiers, ControlLossResult,
-        FreshAdmissionAuthority, IDLE_LIVENESS, admit_frame, serve_admitted,
+        AdmissionRefusal, AdmittedSession, ConnectionEnd, ConnectionIdentifiers, ControlLossResult,
+        FreshAdmissionAuthority, IDLE_LIVENESS, ResumeAttempt, admit_frame, serve_admitted,
     },
     resume::{PREPARE_TEST_BARRIER, PrepareTestBarrier},
     tcp_tls::{read_frame, write_frame},
@@ -172,6 +172,12 @@ impl LostMarket {
         owner: &ComposedFreshAdmission<'_, '_, '_>,
         nonce: u8,
     ) -> TestResult {
+        assert!(
+            !owner
+                .states
+                .command_ingress
+                .pending_reconciliation(self.command)
+        );
         let (session, now) = super::FreshAdmissionStore::from_root(owner.root.clone())
             .current_session_at(self.session.game_session_id)
             .await?;
@@ -205,6 +211,121 @@ impl LostMarket {
         eprintln!(
             "Market action {} signed resume after restart: ResumeUnavailable",
             self.request.action
+        );
+        self.assert_still_reconnectable(owner).await
+    }
+
+    pub(super) async fn assert_foreign_generation_rejected(
+        &self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        pool: &PgPool,
+        nonce: u8,
+    ) -> TestResult {
+        use sha2::{Digest, Sha256};
+        let fence = self.session.item_fence.ok_or("Market issuing fence")?;
+        let (world_id, channel_id) = crate::durability::item_transfer::scope_of(&fence)?;
+        assert_eq!(self.request.action, 7);
+        let mut legacy = Sha256::new();
+        legacy.update(b"oteryn:market:v1");
+        legacy.update(fence.character_id.as_bytes());
+        legacy.update(world_id.as_bytes());
+        legacy.update(encode_request(self.request).map_err(debug)?);
+        let legacy = legacy.finalize();
+        let receipt_binding = |generation: u64| {
+            let mut hash = Sha256::new();
+            hash.update(b"oteryn:market:receipt:v2");
+            hash.update(legacy);
+            hash.update(world_id.as_bytes());
+            hash.update([1]);
+            hash.update(channel_id.as_bytes());
+            hash.update(generation.to_le_bytes());
+            hash.update(fence.character_lease_generation.to_le_bytes());
+            hash.update(fence.scope_ownership_generation.get().to_le_bytes());
+            <[u8; 32]>::from(hash.finalize())
+        };
+        let generation = fence.connection_generation.get();
+        let original = receipt_binding(generation);
+        let foreign = receipt_binding(generation + 1);
+        self.replace_receipt_binding(pool, original, foreign)
+            .await?;
+        let result = self.attempt(owner, nonce).await;
+        self.replace_receipt_binding(pool, foreign, original)
+            .await?;
+        assert!(matches!(result?, Err(AdmissionRefusal::Rejected)));
+        assert!(
+            owner
+                .states
+                .command_ingress
+                .pending_reconciliation(self.command)
+        );
+        self.assert_still_reconnectable(owner).await
+    }
+
+    async fn replace_receipt_binding(
+        &self,
+        pool: &PgPool,
+        old: [u8; 32],
+        new: [u8; 32],
+    ) -> TestResult {
+        let mut tx = pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        let updated = sqlx::query(
+            "UPDATE game_market_operations SET request_binding=$3
+             WHERE occurrence=decode('0101','hex')||$1||$2 AND request_binding=$4",
+        )
+        .bind(self.command.game_session_id().as_bytes().as_slice())
+        .bind(self.command.command_id().get().to_be_bytes().as_slice())
+        .bind(new.as_slice())
+        .bind(old.as_slice())
+        .execute(&mut *tx)
+        .await?;
+        assert_eq!(updated.rows_affected(), 1);
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn attempt(
+        &self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        nonce: u8,
+    ) -> TestResult<Result<AdmittedSession, AdmissionRefusal>> {
+        let token = self.recovery_token(nonce, true)?;
+        let proof = std::sync::Arc::new(PrepareTestBarrier::default());
+        let attempt = ResumeAttempt {
+            game_session_id: self.session.game_session_id,
+            recovery_material: token.as_bytes(),
+            transport: AuthenticatedTransportRefV1::decode(&[nonce; 16]).map_err(debug)?,
+            last_applied_server_sequence: self.last_applied,
+            supported_capabilities: self.session.continuity.selected_capabilities.as_slice(),
+        };
+        let result = PREPARE_TEST_BARRIER
+            .scope(proof.clone(), owner.resume(attempt))
+            .await;
+        assert!(
+            tokio::time::timeout(Duration::ZERO, proof.ready.notified())
+                .await
+                .is_ok(),
+            "the signed successor must reach authenticated recovery"
+        );
+        Ok(result)
+    }
+
+    async fn assert_still_reconnectable(
+        &self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+    ) -> TestResult {
+        let current = super::FreshAdmissionStore::from_root(owner.root.clone())
+            .current_session(self.session.game_session_id)
+            .await?;
+        assert_eq!(
+            current.session_state(),
+            crate::foundation::GameSessionState::Reconnectable
+        );
+        assert_eq!(
+            current.current_connection_generation().get(),
+            self.session.continuity.connection_generation
         );
         Ok(())
     }
@@ -290,6 +411,19 @@ impl LostMarket {
     }
 
     fn resume_frame(&self, nonce: u8, valid: bool) -> TestResult<Vec<u8>> {
+        let token = self.recovery_token(nonce, valid)?;
+        encode_client_resume(&ClientResumeValue {
+            game_session_id: self.session.game_session_id,
+            reconnect_material: token.as_bytes(),
+            last_applied_server_sequence: self.last_applied,
+            schema_revision: 1,
+            client_build_id: "e2e-market",
+            supported_capabilities: self.session.continuity.selected_capabilities.as_slice(),
+        })
+        .map_err(debug)
+    }
+
+    fn recovery_token(&self, nonce: u8, valid: bool) -> TestResult<String> {
         use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD as codec};
         use ed25519_dalek::Signer as _;
 
@@ -308,19 +442,10 @@ impl LostMarket {
         claims["character_id"] = canonical_uuid(fence.character_id.as_bytes()).into();
         let message = format!("{header}.{}", codec.encode(serde_json::to_vec(&claims)?));
         let key = ed25519_dalek::SigningKey::from_bytes(&[if valid { 23 } else { 24 }; 32]);
-        let token = format!(
+        Ok(format!(
             "{message}.{}",
             codec.encode(key.sign(message.as_bytes()).to_bytes())
-        );
-        encode_client_resume(&ClientResumeValue {
-            game_session_id: self.session.game_session_id,
-            reconnect_material: token.as_bytes(),
-            last_applied_server_sequence: self.last_applied,
-            schema_revision: 1,
-            client_build_id: "e2e-market",
-            supported_capabilities: self.session.continuity.selected_capabilities.as_slice(),
-        })
-        .map_err(debug)
+        ))
     }
 }
 

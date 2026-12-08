@@ -1,0 +1,249 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/catalogue"
+    },
+    {
+      "$ref": "#/$defs/complete"
+    },
+    {
+      "$ref": "#/$defs/partial"
+    },
+    {
+      "$ref": "#/$defs/unavailable"
+    }
+  ],
+  "$defs": {
+    "achievement_id": {
+      "type": "string",
+      "pattern": "^oteryn:achievement/[a-z0-9]+(_[a-z0-9]+)*$",
+      "maxLength": 160
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "positive_decimal": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]{0,18}$"
+    },
+    "watermark": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "epoch",
+        "revision"
+      ],
+      "properties": {
+        "epoch": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,19}$"
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,19}$"
+        }
+      }
+    },
+    "catalogue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_version",
+        "source_revision",
+        "catalogue_revision",
+        "achievements"
+      ],
+      "properties": {
+        "contract_version": {
+          "const": 1,
+          "type": "integer"
+        },
+        "source_revision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "catalogue_revision": {
+          "$ref": "#/$defs/digest"
+        },
+        "achievements": {
+          "type": "array",
+          "maxItems": 4096,
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "achievement_id",
+              "name",
+              "version",
+              "featureable"
+            ],
+            "properties": {
+              "achievement_id": {
+                "$ref": "#/$defs/achievement_id"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "version": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+              },
+              "featureable": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    },
+    "complete": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_version",
+        "character_id",
+        "catalogue_revision",
+        "watermark",
+        "updated_at",
+        "complete_through",
+        "completeness",
+        "earned"
+      ],
+      "properties": {
+        "contract_version": {
+          "const": 1,
+          "type": "integer"
+        },
+        "character_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "catalogue_revision": {
+          "$ref": "#/$defs/digest"
+        },
+        "watermark": {
+          "$ref": "#/$defs/watermark"
+        },
+        "updated_at": {
+          "$ref": "#/$defs/positive_decimal"
+        },
+        "complete_through": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,18})$"
+        },
+        "completeness": {
+          "const": "complete"
+        },
+        "earned": {
+          "type": "array",
+          "maxItems": 1024,
+          "minItems": 0,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "achievement_id",
+              "earned_at"
+            ],
+            "properties": {
+              "achievement_id": {
+                "$ref": "#/$defs/achievement_id"
+              },
+              "earned_at": {
+                "$ref": "#/$defs/positive_decimal"
+              }
+            }
+          }
+        }
+      }
+    },
+    "partial": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_version",
+        "character_id",
+        "catalogue_revision",
+        "watermark",
+        "updated_at",
+        "complete_through",
+        "completeness"
+      ],
+      "properties": {
+        "contract_version": {
+          "const": 1,
+          "type": "integer"
+        },
+        "character_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "catalogue_revision": {
+          "$ref": "#/$defs/digest"
+        },
+        "watermark": {
+          "$ref": "#/$defs/watermark"
+        },
+        "updated_at": {
+          "$ref": "#/$defs/positive_decimal"
+        },
+        "complete_through": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,18})$"
+        },
+        "completeness": {
+          "const": "partial"
+        }
+      }
+    },
+    "unavailable": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_version",
+        "character_id",
+        "completeness",
+        "watermark",
+        "last_updated_at"
+      ],
+      "properties": {
+        "contract_version": {
+          "const": 1,
+          "type": "integer"
+        },
+        "character_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "completeness": {
+          "const": "unavailable"
+        },
+        "watermark": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/watermark"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_updated_at": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/positive_decimal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

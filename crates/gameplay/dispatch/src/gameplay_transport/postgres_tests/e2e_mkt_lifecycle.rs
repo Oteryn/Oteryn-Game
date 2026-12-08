@@ -395,9 +395,33 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         assert_return(h, cancelled, 200, 3).await?;
         let replay = if case == Case::CancelReplay {
             let before = super::market_fixtures::snapshot(h).await?;
+            let operations = || {
+                sqlx::query_as::<_, (i64, i64)>(
+                    "SELECT (SELECT count(*) FROM game_market_operations),
+                        (SELECT count(*) FROM game_market_settlements)",
+                )
+                .fetch_one(&h.pool)
+            };
+            let committed = operations().await?;
+            // Recreate the node-local owners using the same durable store and content.
+            // The committed receipt alone cannot recover a FND-02 boundary after restart.
+            {
+                let mut restarted =
+                    Dependencies::with_content(pin.clone(), room, native.spell_book().clone())?;
+                restarted.runtime = tokio::sync::Mutex::new(make_runtime()?);
+                let mut restarted_owner = restarted.owner(h, &authority);
+                restarted_owner.active_generation = Some(generation);
+                restarted_owner.movement_cells = (&cells).into();
+                restarted_owner.evidence = &evidence.evidence;
+                lost.assert_restart_refused(&restarted_owner, 81).await?;
+            }
+            lost.assert_foreign_generation_rejected(&owner, &h.pool, 82)
+                .await?;
             let replay = lost.replay(&owner, cancelled, 84).await;
             eprintln!("Market cancel successor replay={replay:?}");
             assert_eq!(super::market_fixtures::snapshot(h).await?, before);
+            assert_eq!(operations().await?, committed);
+            lost.assert_receipt(&h.pool, cancelled).await?;
             replay
         } else {
             Ok(())
