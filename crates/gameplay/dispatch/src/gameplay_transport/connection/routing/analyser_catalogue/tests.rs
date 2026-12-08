@@ -13,6 +13,22 @@ impl FreshAdmissionAuthority for Authority {
     ) -> Result<AdmittedSession, AdmissionRefusal> {
         Err(AdmissionRefusal::Unavailable)
     }
+    async fn observe(
+        &self,
+        _actor: crate::foundation::ExactActorRef,
+    ) -> Option<crate::gameplay_transport::world_spatial::WorldSpatialObservation> {
+        use crate::gameplay_transport::world_spatial::{ActorPosition, WorldSpatialObservation};
+
+        Some(WorldSpatialObservation {
+            content_generation: [0x5c; 32],
+            actor_position: ActorPosition {
+                x: 0,
+                y: 0,
+                floor: 0,
+            },
+        })
+    }
+
     async fn analyser_npc_prices_query(
         &self,
         _: AdmittedSession,
@@ -318,6 +334,12 @@ async fn assert_refusal_replay(
     let server =
         async move { serve_admitted(&mut server, admitted, authority, IDLE_LIVENESS).await };
     let client = async move {
+        loop {
+            let frame = read_frame(&mut client).await?;
+            if decode_wire_envelope(&frame)?.message_type() == MessageType::SnapshotCommit {
+                break;
+            }
+        }
         let mut original = None;
         for status in [CommandStatus::Rejected, CommandStatus::DuplicateReplay] {
             write_frame(&mut client, &command).await?;
