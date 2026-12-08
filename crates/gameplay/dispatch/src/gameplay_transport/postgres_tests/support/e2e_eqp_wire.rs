@@ -224,17 +224,8 @@ pub(super) async fn refuse_resume(
     nonce: u8,
     corrupt_signature: bool,
 ) -> TestResult<String> {
-    let reconnect_rows =
-        || {
-            sqlx::query_as::<_, (i16, i64, bool)>(
-        "SELECT attempt_count, (SELECT count(*) FROM game_durability_transport_ref_reservations
-          WHERE game_session_id=s.game_session_id AND reservation_owner=1),
-          EXISTS(SELECT 1 FROM game_durability_transport_ref_reservations WHERE transport_ref=$2)
-         FROM game_durability_reconnect_sessions s WHERE game_session_id=encode($1,'hex')::uuid",
-    ).bind(lost.game_session_id.as_bytes().as_slice()).bind(vec![nonce; 16]).fetch_one(&h.pool)
-        };
-    let before = reconnect_rows().await?;
-    assert!(!before.2);
+    let before = reconnect_rows(&h.pool, lost.game_session_id, nonce).await?;
+    assert!(!before.candidate_reserved);
     let signed = RecoverySource::token(nonce)?;
     let token = if corrupt_signature {
         let (claims, signature) = signed.rsplit_once('.').ok_or("recovery signature")?;
@@ -256,12 +247,56 @@ pub(super) async fn refuse_resume(
         matches!(outcome, Err(ConnectionEnd::ResumeUnavailable)),
         "expected resume refusal, got {outcome:?}"
     );
+    let after = reconnect_rows(&h.pool, lost.game_session_id, nonce).await?;
     assert_eq!(
-        reconnect_rows().await?,
-        before,
-        "refusal leaves attempts and transport reservations unchanged"
+        after.grants, before.grants,
+        "refusal consumes no recovery grant"
+    );
+    assert_eq!(
+        after, before,
+        "refusal leaves grace, retained attempts and transport reservations unchanged"
     );
     Ok(signed)
+}
+
+#[derive(Debug, PartialEq, Eq, sqlx::FromRow)]
+struct ReconnectRows {
+    attempt_count: i16,
+    prepared: Option<Vec<u8>>,
+    loss_epoch: Option<String>,
+    grace_deadline: Option<i64>,
+    candidate_reserved: bool,
+    reservations: serde_json::Value,
+    grants: serde_json::Value,
+    retained: serde_json::Value,
+    lifecycle_attempts: serde_json::Value,
+}
+
+async fn reconnect_rows(
+    pool: &sqlx::PgPool,
+    session: GameSessionId,
+    nonce: u8,
+) -> TestResult<ReconnectRows> {
+    Ok(sqlx::query_as(
+        "SELECT attempt_count, prepared_attempt_ref AS prepared,
+         control_loss_epoch::text AS loss_epoch, original_grace_deadline AS grace_deadline,
+         EXISTS(SELECT 1 FROM game_durability_transport_ref_reservations
+                WHERE transport_ref=$2) AS candidate_reserved,
+         (SELECT coalesce(jsonb_agg(to_jsonb(r) ORDER BY transport_ref),'[]')
+            FROM game_durability_transport_ref_reservations r WHERE r.game_session_id=s.game_session_id) AS reservations,
+         (SELECT coalesce(jsonb_agg(to_jsonb(g) ORDER BY recovery_grant_nonce),'[]')
+            FROM game_durability_recovery_grant_consumptions g
+            WHERE g.game_session_id=s.game_session_id OR g.recovery_grant_nonce=$3) AS grants,
+         (SELECT coalesce(jsonb_agg(to_jsonb(a) ORDER BY reconnect_attempt_ref),'[]')
+            FROM game_durability_reconnect_attempts a WHERE a.game_session_id=s.game_session_id) AS retained,
+         (SELECT coalesce(jsonb_agg(to_jsonb(l) ORDER BY operation_key),'[]')
+            FROM game_durability_admission_lifecycle_receipts l
+            WHERE EXISTS(SELECT 1 FROM (VALUES ('complete-reconnect-prepare-v1'), ('complete-reconnect-commit-v1')) phases(phase)
+                         WHERE substring(operation_key FOR octet_length(convert_to(phase, 'UTF8'))+16)
+                             = convert_to(phase, 'UTF8') || uuid_send(s.game_session_id))) AS lifecycle_attempts
+         FROM game_durability_reconnect_sessions s
+         WHERE game_session_id=encode($1,'hex')::uuid",
+    ).bind(session.as_bytes().as_slice()).bind([nonce; 16].as_slice()).bind([nonce; 32].as_slice()).fetch_one(pool).await?)
 }
 
 pub(super) struct Replay<'a> {
@@ -272,11 +307,16 @@ pub(super) struct Replay<'a> {
 }
 
 pub(super) async fn signed_successor(
+    pool: &sqlx::PgPool,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     lost: AdmittedSession,
     (nonce, token): (u8, &str),
     original: &Replay<'_>,
 ) -> TestResult<(AdmittedSession, CharacterInventory, Vec<u8>)> {
+    let before = reconnect_rows(pool, lost.game_session_id, nonce).await?;
+    assert_eq!(before.attempt_count, 0);
+    assert_eq!(before.prepared, None);
+    assert!(!before.candidate_reserved);
     maintain_ready(owner.root).await?;
     let frame = resume_frame(lost, token)?;
     let generation = lost.continuity.connection_generation + 1;
@@ -343,7 +383,64 @@ pub(super) async fn signed_successor(
         tokio::try_join!(serving, driving)
     })
     .await??;
+    let after = reconnect_rows(pool, lost.game_session_id, nonce).await?;
+    assert_eq!(after.attempt_count, before.attempt_count + 1);
+    assert_eq!(after.prepared, None);
+    assert!(after.candidate_reserved);
+    let matching_grant_and_transport: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_durability_recovery_grant_consumptions g
+         JOIN game_durability_transport_ref_reservations r USING(game_session_id,reconnect_attempt_ref)
+         WHERE g.game_session_id=encode($1,'hex')::uuid AND g.recovery_grant_nonce=$2 AND r.transport_ref=$3)",
+    )
+    .bind(lost.game_session_id.as_bytes().as_slice())
+    .bind([nonce; 32].as_slice())
+    .bind([nonce; 16].as_slice())
+    .fetch_one(pool)
+    .await?;
+    assert!(
+        matching_grant_and_transport,
+        "signed resume binds the offered grant and transport to the same attempt"
+    );
+    assert_added_rows(
+        &before.grants,
+        &after.grants,
+        1,
+        "signed resume consumes exactly one grant",
+    );
+    assert_added_rows(
+        &before.reservations,
+        &after.reservations,
+        1,
+        "signed resume reserves exactly one transport",
+    );
+    assert_added_rows(
+        &before.lifecycle_attempts,
+        &after.lifecycle_attempts,
+        2,
+        "one retained prepare and commit",
+    );
+    assert_eq!(after.retained, before.retained);
     Ok((end, inventory, reply))
+}
+
+fn assert_added_rows(
+    before: &serde_json::Value,
+    after: &serde_json::Value,
+    count: usize,
+    message: &str,
+) {
+    let before_len = before.as_array().map(Vec::len);
+    assert_eq!(
+        after.as_array().map(Vec::len),
+        before_len.map(|length| length + count),
+        "{message}"
+    );
+    assert!(
+        before.as_array().is_some_and(|rows| rows
+            .iter()
+            .all(|row| after.as_array().is_some_and(|next| next.contains(row)))),
+        "{message}"
+    );
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -354,12 +451,16 @@ pub(super) struct Durable {
     pub(super) receipts: (i64, i64),
     pub(super) audit: serde_json::Value,
     pub(super) timed: serde_json::Value,
+    pub(super) unchanged_values: serde_json::Value,
+    pub(super) equipment_revision: i64,
+    pub(super) bag_occupancy: (i64, i64),
+    pub(super) move_capacity: Option<i16>,
 }
 
 pub(super) async fn durable(pool: &sqlx::PgPool, session: GameSessionId) -> TestResult<Durable> {
     // All items in this per-case database belong to Fixture Hero. Include the
     // complete audit rows even when the expected delta for the command is zero.
-    let (source, target, equipment, instances, gold, equips, moves, audit, timed) = sqlx::query_as(
+    let (source, target, equipment, instances, gold, equips, moves, audit, timed, values, revision, source_used, target_used, move_capacity) = sqlx::query_as(
         "SELECT
            (SELECT count(*) FROM game_item_container_entries WHERE item_instance_id=item AND parent_item_instance_id=source),
            (SELECT count(*) FROM game_item_nested_entries WHERE item_instance_id=item AND parent_item_instance_id=target),
@@ -376,12 +477,22 @@ pub(super) async fn durable(pool: &sqlx::PgPool, session: GameSessionId) -> Test
                            WHERE r.character_id=hero)),
            jsonb_build_array(
              (SELECT to_jsonb(t) FROM game_item_timed_states t WHERE item_instance_id=item),
-             (SELECT coalesce(jsonb_agg(to_jsonb(w) ORDER BY expected_revision, transaction_id),'[]') FROM game_item_timed_state_writes w WHERE item_instance_id=item))
+             (SELECT coalesce(jsonb_agg(to_jsonb(w) ORDER BY expected_revision, transaction_id),'[]') FROM game_item_timed_state_writes w WHERE item_instance_id=item)),
+           jsonb_build_object(
+             'coins', (SELECT jsonb_agg(to_jsonb(i) ORDER BY item_instance_id) FROM game_item_instances i WHERE definition_production_key='oteryn:item.tibia.i3031'),
+             'bank', (SELECT jsonb_agg(to_jsonb(b) ORDER BY world_id) FROM game_account_bank_balances b WHERE account_id=account),
+             'bank_entries', (SELECT jsonb_agg(to_jsonb(b) ORDER BY to_jsonb(b)) FROM game_account_bank_entries b WHERE account_id=account),
+             'inbox', (SELECT to_jsonb(c) FROM game_character_inbox_counters c WHERE character_id=hero)),
+           (SELECT revision::bigint FROM game_character_equipment_state WHERE character_id=hero),
+           (SELECT count(*) FROM game_item_container_entries WHERE parent_item_instance_id=source),
+           (SELECT count(*) FROM game_item_nested_entries WHERE parent_item_instance_id=target),
+           (SELECT l.to_capacity FROM game_item_loop_move_lines l JOIN game_item_loop_move_receipts r USING(transaction_id)
+             WHERE r.game_session_id=original AND l.item_instance_id=item AND l.to_parent_item_instance_id=target)
          FROM (SELECT encode($1,'hex')::uuid AS hero, encode($2,'hex')::uuid AS source,
                       encode($3,'hex')::uuid AS item, encode($4,'hex')::uuid AS target,
-                      encode($5,'hex')::uuid AS original) f",
+                      encode($5,'hex')::uuid AS original, encode($6,'hex')::uuid AS account) f",
     ).bind(id(41).as_slice()).bind(id(70).as_slice()).bind(id(71).as_slice()).bind(id(72).as_slice())
-        .bind(session.as_bytes().as_slice()).fetch_one(pool).await?;
+        .bind(session.as_bytes().as_slice()).bind(id(40).as_slice()).fetch_one(pool).await?;
     Ok(Durable {
         placement: (source, target, equipment),
         instances,
@@ -389,6 +500,10 @@ pub(super) async fn durable(pool: &sqlx::PgPool, session: GameSessionId) -> Test
         receipts: (equips, moves),
         audit,
         timed,
+        unchanged_values: values,
+        equipment_revision: revision,
+        bag_occupancy: (source_used, target_used),
+        move_capacity,
     })
 }
 

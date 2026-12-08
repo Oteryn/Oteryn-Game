@@ -207,6 +207,45 @@ async fn exercise(admin: String, case: Case) -> TestResult {
         (0, 0, 1)
     };
     assert_eq!(committed.placement, placement);
+    assert_eq!(before.gold, 37);
+    assert_eq!(before.equipment_revision, 1);
+    assert_eq!(before.bag_occupancy, (3, 0));
+    assert_eq!(before.move_capacity, None);
+    assert_eq!(
+        committed.unchanged_values, before.unchanged_values,
+        "move/equip charges no gold and reserves no inbox entries"
+    );
+    assert_eq!(
+        committed.equipment_revision,
+        before.equipment_revision + i64::from(case != Case::Container)
+    );
+    assert_eq!(
+        committed.bag_occupancy,
+        (
+            before.bag_occupancy.0 - 1,
+            i64::from(case == Case::Container)
+        )
+    );
+    let native = active.native_gameplay().ok_or("native item rules")?;
+    let bag = crate::durability::item_mint::TypedDefinitionRef {
+        family: "Item".into(),
+        production_key: BAG.into(),
+        revision_ref: "definition-r1".into(),
+    };
+    let bag_facts =
+        crate::gameplay_transport::item_ref_admission::generation_item_facts(native, &bag)
+            .map_err(debug)?;
+    let capacity = i16::try_from(
+        bag_facts
+            .container_capacity
+            .ok_or("destination capacity")?
+            .min(20),
+    )?;
+    assert_eq!(
+        committed.move_capacity,
+        (case == Case::Container).then_some(capacity),
+        "durable destination capacity"
+    );
     assert_eq!(
         committed.audit["item"], before.audit["item"],
         "ordinary custody transfers write zero game_item_audit_outbox rows"
@@ -240,14 +279,16 @@ async fn exercise(admin: String, case: Case) -> TestResult {
             &deps,
             owner,
             lost,
-            &recovery,
+            (
+                &recovery,
+                &Replay {
+                    ordinal,
+                    kind,
+                    payload: &payload,
+                    target: None,
+                },
+            ),
             (gold_definition, definition),
-            &Replay {
-                ordinal,
-                kind,
-                payload: &payload,
-                target: None,
-            },
             committed,
         )
         .await?;
@@ -269,7 +310,7 @@ async fn exercise(admin: String, case: Case) -> TestResult {
         );
         assert_eq!(durable(&h.pool, admitted.game_session_id).await?, committed);
         let (_, inventory, replay) =
-            signed_successor(&owner, lost, (72, &token), &original).await?;
+            signed_successor(&h.pool, &owner, lost, (72, &token), &original).await?;
         let expected =
             items::encode_item_move_result(items::ItemMoveOutcome::Moved).map_err(debug)?;
         assert_eq!(replay, expected, "exact successful response bytes");

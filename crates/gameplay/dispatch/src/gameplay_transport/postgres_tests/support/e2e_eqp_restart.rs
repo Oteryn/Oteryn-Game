@@ -32,9 +32,8 @@ pub(super) async fn exercise(
     deps: &Dependencies,
     mut owner: ComposedFreshAdmission<'_, '_, '_>,
     lost: AdmittedSession,
-    recovery: &RecoverySource,
+    (recovery, replay): (&RecoverySource, &Replay<'_>),
     (gold, ring): (NonZeroU32, NonZeroU32),
-    replay: &Replay<'_>,
     equipped: Durable,
 ) -> TestResult {
     let actor = lost.runtime_actor.ok_or("equipped actor")?;
@@ -110,6 +109,10 @@ pub(super) async fn exercise(
         "a partial duration tick has no item audit event"
     );
     assert_eq!(settled.placement, equipped.placement);
+    assert_eq!(settled.unchanged_values, equipped.unchanged_values);
+    assert_eq!(settled.equipment_revision, equipped.equipment_revision);
+    assert_eq!(settled.bag_occupancy, equipped.bag_occupancy);
+    assert_eq!(settled.move_capacity, equipped.move_capacity);
     assert_eq!(settled.receipts, equipped.receipts);
     assert_eq!(
         (settled.gold, settled.instances),
@@ -120,8 +123,14 @@ pub(super) async fn exercise(
     // positive control for the same continuity through the replacement owner.
     publish_loss(&owner, lost).await?;
     assert_eq!(durable(&h.pool, session).await?, settled);
-    let (successor, inventory, reply) =
-        signed_successor(&owner, lost, (82, &RecoverySource::token(82)?), replay).await?;
+    let (successor, inventory, reply) = signed_successor(
+        &h.pool,
+        &owner,
+        lost,
+        (82, &RecoverySource::token(82)?),
+        replay,
+    )
+    .await?;
     assert_eq!(
         reply,
         items::encode_item_move_result(items::ItemMoveOutcome::Moved).map_err(debug)?
@@ -136,6 +145,16 @@ pub(super) async fn exercise(
     assert_eq!(durable(&h.pool, session).await?, settled);
     publish_loss(&owner, successor).await?;
     assert_eq!(durable(&h.pool, session).await?, settled);
+
+    let store = crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone());
+    let prior = store.current_session(session).await?;
+    let before_reassignment = fresh_admission_counts(&h.pool).await?;
+    let deadline = prior
+        .current_original_grace_deadline()
+        .ok_or("published grace deadline")?;
+    let epoch = prior
+        .current_control_loss_epoch()
+        .ok_or("published loss epoch")?;
 
     let world = owner.world_id;
     let channel = owner.channel_id;
@@ -203,17 +222,25 @@ pub(super) async fn exercise(
     )
     .map_err(debug)?;
 
-    let store = crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone());
-    let (prior, now) = store.current_session_at(session).await?;
-    let deadline = prior
-        .current_original_grace_deadline()
-        .ok_or("published grace deadline")?;
+    let (reassigned, now) = store.current_session_at(session).await?;
+    assert_eq!(
+        reassigned.current_control_loss_epoch(),
+        Some(epoch),
+        "scope reassignment preserves the loss epoch"
+    );
+    assert_eq!(
+        reassigned.current_original_grace_deadline(),
+        Some(deadline),
+        "scope reassignment preserves the original grace deadline"
+    );
     assert!(
         now < deadline,
         "restart refusal must be exercised within grace"
     );
+    assert_eq!(fresh_admission_counts(&h.pool).await?, before_reassignment);
     assert_eq!(durable(&h.pool, session).await?, settled);
     refuse_resume(h, &restarted, successor, 93, false).await?;
+    assert_eq!(fresh_admission_counts(&h.pool).await?, before_reassignment);
     assert_eq!(durable(&h.pool, session).await?, settled);
     assert!(store.recovery_runtime_publication(session).await?.is_none());
     let after_refusal = store.current_session(session).await?;
@@ -225,6 +252,7 @@ pub(super) async fn exercise(
         after_refusal.current_original_grace_deadline(),
         Some(deadline)
     );
+    assert_eq!(after_refusal.current_control_loss_epoch(), Some(epoch));
     assert_eq!(
         after_refusal.current_connection_generation(),
         prior.current_connection_generation()
@@ -326,6 +354,8 @@ pub(super) async fn exercise(
         .definition_ref("Item", super::e2e_eqp_cases::RING, "definition-r1")
         .ok_or("fresh ring definition")?;
     let token = RecoverySource::fresh_token_for_generation(94, id(40), id(41), generation)?;
+    let before_login = fresh_admission_counts(&h.pool).await?;
+    assert_eq!(before_login, before_reassignment);
     let frame = wire::encode_client_bootstrap(&wire::ClientBootstrapValue {
         schema_revision: 1,
         character_id: CharacterId::decode(&id(41)).map_err(debug)?,
@@ -381,6 +411,33 @@ pub(super) async fn exercise(
         Ok::<_, Box<dyn std::error::Error>>(())
     };
     let (fresh, ()) = tokio::try_join!(serving, driving)?;
+    let after_login = fresh_admission_counts(&h.pool).await?;
+    assert_eq!(
+        after_login,
+        (
+            before_login.0 + 1,
+            before_login.1 + 1,
+            before_login.2 + 1,
+            before_login.3 + 1,
+        ),
+        "fresh login advances the session ledger and reserves one transport"
+    );
+    let matching_membership: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_durability_fresh_admission_receipts f
+          JOIN game_durability_session_use_memberships m USING(game_session_id,character_id)
+          JOIN game_durability_transport_ref_reservations r USING(game_session_id,transport_ref)
+          WHERE f.game_session_id=encode($1,'hex')::uuid AND m.membership_revision=$2
+            AND m.operation_binding=f.transport_ref AND r.fresh_replay_key=f.replay_key
+            AND r.reservation_owner=2 AND r.reconnect_attempt_ref IS NULL)",
+    )
+    .bind(fresh.game_session_id.as_bytes().as_slice())
+    .bind(after_login.0)
+    .fetch_one(&h.pool)
+    .await?;
+    assert!(
+        matching_membership,
+        "fresh session owns the new reservation"
+    );
     assert_eq!(
         durable(&h.pool, session).await?,
         settled,
@@ -391,12 +448,37 @@ pub(super) async fn exercise(
         (0, 0)
     );
     refuse_resume(h, &restarted, successor, 95, false).await?;
+    let after_refusal = store.current_session(session).await?;
+    assert_eq!(fresh_admission_counts(&h.pool).await?, after_login);
+    assert_eq!(
+        after_refusal.current_control_loss_epoch(),
+        Some(epoch),
+        "terminal refusal preserves the original loss epoch"
+    );
+    assert_eq!(
+        after_refusal.current_original_grace_deadline(),
+        Some(deadline),
+        "terminal refusal preserves the original grace deadline"
+    );
     assert_eq!(
         durable(&h.pool, session).await?,
         settled,
         "retrying obsolete continuity cannot decrement the clock"
     );
     Ok(())
+}
+
+async fn fresh_admission_counts(pool: &sqlx::PgPool) -> TestResult<(i64, i64, i64, i64)> {
+    Ok(sqlx::query_as(
+        "SELECT revision::bigint, revision_floor::bigint,
+          (SELECT count(*) FROM game_durability_session_use_memberships m WHERE m.character_id=l.character_id),
+          (SELECT count(*) FROM game_durability_transport_ref_reservations r
+            JOIN game_durability_reconnect_sessions s USING(game_session_id) WHERE s.character_id=l.character_id)
+         FROM game_durability_session_use_ledgers l WHERE character_id=encode($1,'hex')::uuid AND complete",
+    )
+    .bind(id(41).as_slice())
+    .fetch_one(pool)
+    .await?)
 }
 
 async fn replace_scope(
