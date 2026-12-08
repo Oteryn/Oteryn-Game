@@ -455,6 +455,11 @@ pub struct OpsConfig {
     pub character: CharacterFenceConfig,
     /// Required for offline commands. Must match the database deployment.
     pub offline_deployment: Option<String>,
+    /// Local activation socket used by offline commands.
+    pub offline_socket: Option<PathBuf>,
+    /// Trusted node configuration files available to the offline worker.
+    #[serde(default)]
+    pub offline_node_configs: Vec<PathBuf>,
     /// `projection resync`: absent, the command refuses.
     pub projection: Option<ProjectionOpsConfig>,
     /// `public-projection resync`: absent, the command refuses.
@@ -1223,6 +1228,20 @@ impl OpsConfig {
         }
         check_database(&config.database)?;
         check_character(&config.character)?;
+        if config
+            .offline_socket
+            .as_deref()
+            .is_some_and(|path| !absolute(path))
+        {
+            return reject("offline_socket");
+        }
+        if config
+            .offline_node_configs
+            .iter()
+            .any(|path| !absolute(path))
+        {
+            return reject("offline_node_configs");
+        }
         if let Some(projection) = &config.projection {
             if !outside(&projection.epoch_fence_file, &config.character) {
                 return reject("projection.epoch_fence_file");

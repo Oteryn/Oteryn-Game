@@ -126,6 +126,15 @@ async fn assert_offline_release_preserves_activity_source(
 ) -> TestResult {
     let current = h.node.fact();
     let store = FreshAdmissionStore::from_root(h.root.clone());
+    let deployment = format!("test:{}", crate::gameplay_transport::canonical_uuid(&id(96)));
+    let label: String = sqlx::query_scalar(
+        "SELECT format('ALTER DATABASE %I SET oteryn.offline_deployment = %L',
+                       current_database(), $1::text)",
+    )
+    .bind(&deployment)
+    .fetch_one(&h.pool)
+    .await?;
+    sqlx::query(sqlx::AssertSqlSafe(label)).execute(&h.pool).await?;
     for require_kick in [false, true] {
         // Roll back the temporary registration ending and optional kick fence
         // so the fixture can still exercise its original recovery path.
@@ -146,6 +155,38 @@ async fn assert_offline_release_preserves_activity_source(
         .fetch_one(&mut *tx)
         .await?;
         assert!(ended);
+        sqlx::query("SET LOCAL transaction_timeout = '1s'")
+            .execute(&mut *tx)
+            .await?;
+        let actor: String = sqlx::query_scalar(
+            "INSERT INTO game_admin_offline_executor_actors
+             SELECT oid, $1, rolname FROM pg_roles WHERE rolname=session_user
+             RETURNING actor::text",
+        )
+        .bind(&deployment)
+        .fetch_one(&mut *tx)
+        .await?;
+        sqlx::query("SELECT public.game_admin_offline_lock_executor_slot()")
+            .execute(&mut *tx)
+            .await?;
+        let uuid = crate::gameplay_transport::canonical_uuid;
+        let canonical = serde_json::to_vec(&serde_json::json!({
+            "version": 1,
+            "operation_id": uuid(&id(97)),
+            "world_id": uuid(source.runtime_scope.world_id().as_bytes()),
+            "deployment": deployment,
+            "operator": actor,
+            "reason": "activity custody regression",
+            "action": {
+                "action": "logout",
+                "request": {
+                    "character": uuid(source.character_id.as_bytes()),
+                    "session": uuid(source.game_session_id.as_bytes()),
+                    "generation": source.connection_generation.get(),
+                    "require_kick": require_kick,
+                }
+            }
+        }))?;
         let result = store
             .release_offline_session(
                 &mut tx,
@@ -157,7 +198,7 @@ async fn assert_offline_release_preserves_activity_source(
                     connection_generation: source.connection_generation.get(),
                     require_kick,
                 },
-                b"", // An ineligible session is refused before recording an ADM request.
+                &canonical,
             )
             .await;
         tx.rollback().await?;

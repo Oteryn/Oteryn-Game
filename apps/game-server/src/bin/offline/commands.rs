@@ -123,61 +123,71 @@ fn number(value: &str) -> Result<i64, Failure> {
         .map_err(|_| Failure::Input("invalid sanction integer".into()))
 }
 
-pub(super) async fn submit(
-    root: &DurabilityRoot,
+pub(super) async fn execute(
+    executor: &offline_admin::OfflineWorldExecutor,
     config: &OpsConfig,
     request: &WorldRequest,
-) -> Result<Committed, Failure> {
-    let first = offline_admin::submit(root, request, None).await;
-    // A recorded result can be reconciled without reopening the old bundle.
+    closed: impl std::future::Future<Output = ()>,
+) -> worker::Reply {
+    tokio::pin!(closed);
+    let first = executor.execute(request, None, closed.as_mut()).await;
     let result = if let (
         WorldAction::Relocate { request: relocate },
         Err(offline_admin::Failure::NotIssued(offline_admin::Refusal::MissingTemple)),
     ) = (&request.action, &first)
     {
-        let map = temple_map(config, request, relocate)?;
-        let fence = &config.character;
-        let store = CharacterRecoveryStore::open_owned_by(
-            &fence.fence_directory,
-            fence.authority_scope_id.clone(),
-            fence.issuer_identity.clone(),
-            config.operator.service_uid,
-        )
-        .map_err(|error| {
-            Failure::Unavailable(format!("ReadFailed: Character recovery store ({error:?})"))
-        })?;
-        let seal = store.seal_current().map_err(|error| {
-            Failure::Unavailable(format!("ReadFailed: Character recovery seal ({error:?})"))
-        })?;
-        offline_admin::submit(
-            root,
+        relocate_with_context(executor, config, request, relocate, closed.as_mut()).await
+    } else {
+        first
+    };
+    use offline_admin::{Failure, Refusal};
+    match result {
+        Ok(receipt) => worker::Reply::Committed(receipt),
+        Err(Failure::Checkout(oteryn_game_server::durability::DurabilityError::HolderBusy(_))) => {
+            worker::Reply::NotIssued(Refusal::Busy)
+        }
+        Err(Failure::NotIssued(reason)) => worker::Reply::NotIssued(reason),
+        Err(Failure::Checkout(_) | Failure::ReadFailed) => worker::Reply::ReadFailed,
+        Err(Failure::IssuedUnknown) => worker::Reply::IssuedUnknown,
+    }
+}
+
+async fn relocate_with_context(
+    executor: &offline_admin::OfflineWorldExecutor,
+    config: &OpsConfig,
+    request: &WorldRequest,
+    relocate: &RelocateRequest,
+    closed: impl std::future::Future<Output = ()>,
+) -> Result<Committed, offline_admin::Failure> {
+    use offline_admin::{Failure, Refusal};
+    if !config
+        .offline_node_configs
+        .iter()
+        .any(|path| path == Path::new(&relocate.node_config))
+    {
+        return Err(Failure::NotIssued(Refusal::MissingTemple));
+    }
+    let map = temple_map(config, request, relocate)
+        .map_err(|_| Failure::NotIssued(Refusal::MissingTemple))?;
+    let fence = &config.character;
+    let store = CharacterRecoveryStore::open_owned_by(
+        &fence.fence_directory,
+        fence.authority_scope_id.clone(),
+        fence.issuer_identity.clone(),
+        config.operator.service_uid,
+    )
+    .map_err(|_| Failure::ReadFailed)?;
+    let seal = store.seal_current().map_err(|_| Failure::ReadFailed)?;
+    executor
+        .execute(
             request,
             Some(CharacterContext {
                 seal: &seal,
                 map: &map,
             }),
+            closed,
         )
         .await
-    } else {
-        first
-    };
-    result.map_err(|failure| match failure {
-        offline_admin::Failure::Checkout(
-            oteryn_game_server::durability::DurabilityError::HolderBusy(_),
-        ) => Failure::Rejected("NotIssued: Busy".into()),
-        offline_admin::Failure::Checkout(error) => {
-            Failure::Unavailable(format!("ReadFailed: durability checkout ({error})"))
-        }
-        offline_admin::Failure::NotIssued(reason) => {
-            Failure::Rejected(format!("NotIssued: {reason:?}"))
-        }
-        offline_admin::Failure::ReadFailed => {
-            Failure::Unavailable("ReadFailed: offline authority, state or receipt".into())
-        }
-        offline_admin::Failure::IssuedUnknown => {
-            Failure::Ambiguous("IssuedUnknown: use the same retained request to reconcile".into())
-        }
-    })
 }
 
 fn temple_map(

@@ -1,4 +1,5 @@
 //! Emergency control-login permissions, live refusal and real durable effects.
+use super::offline_world_executor_postgres_cases::{begin_sql_fixture, bind_actor};
 use super::offline_world_admin_postgres_cases::label_deployment;
 use crate::bestiary_postgres_harness::{
     CHANNEL, CHARACTER, Harness, SESSION, TestResult, WORLD, configured_admin, debug, id, register,
@@ -125,7 +126,7 @@ async fn exercise(
     let password = format!("{login}_test");
     for statement in [
         format!(
-            "CREATE ROLE {login} LOGIN PASSWORD '{password}' IN ROLE oteryn_game_offline_admin"
+            "CREATE ROLE {login} LOGIN PASSWORD '{password}' IN ROLE oteryn_game_offline_executor"
         ),
         format!("GRANT CONNECT ON DATABASE {database} TO {login}"),
     ] {
@@ -145,6 +146,7 @@ async fn exercise(
     }
 
     let deployment = label_deployment(h, "staging").await?;
+    bind_actor(h, login, &deployment, login).await?;
     if check_privileges {
         cross_world_admission(h, login, &offline_url, &deployment, now).await?;
     } else {
@@ -429,10 +431,13 @@ async fn cross_world_admission(
 
 async fn stalled_status(offline_url: &str, request: &WorldRequest) -> TestResult<PgConnection> {
     let mut connection = PgConnection::connect(offline_url).await?;
-    sqlx::query("SET transaction_timeout='10min'")
+    sqlx::query("SET transaction_timeout='1s'")
         .execute(&mut connection)
         .await?;
     sqlx::query("BEGIN ISOLATION LEVEL READ COMMITTED")
+        .execute(&mut connection)
+        .await?;
+    sqlx::query("SELECT public.game_admin_offline_lock_executor_slot()")
         .execute(&mut connection)
         .await?;
     sqlx::query("SELECT game_admin_offline_status($1)")
@@ -505,11 +510,13 @@ async fn check_pending_death(
         submit_with_context(connection, logout, Some(&h.root), None).await,
         Err(Failure::NotIssued(Refusal::StaleTarget))
     ));
-    let error = sqlx::query("SELECT game_admin_offline_terminal($1,0,'')")
+    let mut tx = begin_sql_fixture(connection).await?;
+    let direct = sqlx::query("SELECT game_admin_offline_terminal($1,0,'')")
         .bind(oteryn_admin_contracts::canonical(logout).map_err(debug)?)
-        .execute(connection)
-        .await
-        .err()
+        .execute(&mut *tx)
+        .await;
+    tx.rollback().await?;
+    let error = direct.err()
         .ok_or("direct terminal writer ignored pending death items")?;
     let error = error
         .as_database_error()
@@ -754,12 +761,13 @@ async fn relocate(
     // loaded temple context on the same one-connection current-thread root.
     let offline_root = crate::durability::DurabilityRoot::connect_test_runtime(offline_url)?;
     assert!(offline_root.maintain_ready_once().await?);
+    let executor = OfflineWorldExecutor::new(offline_root);
     assert!(matches!(
-        submit(&offline_root, &reset, None).await,
+        executor.execute(&reset, None, std::future::pending()).await,
         Err(Failure::NotIssued(Refusal::MissingTemple))
     ));
     assert!(
-        matches!(submit(&offline_root, &reset, Some(context)).await.map_err(debug)?,
+        matches!(executor.execute(&reset, Some(context), std::future::pending()).await.map_err(debug)?,
             Committed::Character(receipt) if matches!(receipt.effect, CharacterEffect::TempleRelocated { x, y, floor }
                 if (x, y, floor) == (cell.x, cell.y, cell.floor)))
     );
@@ -768,7 +776,7 @@ async fn relocate(
             Committed::Character(receipt) if matches!(receipt.effect, CharacterEffect::TempleRelocated { x, y, floor }
                 if (x, y, floor) == (cell.x, cell.y, cell.floor)))
     );
-    drop(offline_root);
+    drop(executor);
     let stored: (i32, i32, i16, i32, i32, Vec<i32>, String, bool) = sqlx::query_as(
         "SELECT tile_x,tile_y,tile_floor,health,mana,rest,write_sequence::text,
             house_key IS NULL AND origin_channel_id IS NULL AND origin_tile_x IS NULL
@@ -813,7 +821,10 @@ async fn relocate(
     let result = relocate().execute(&mut *old).await;
     old.rollback().await?;
     assert_offline_sqlstate(result, "25001")?;
-    assert_offline_sqlstate(relocate().execute(connection).await, "OA005")?;
+    let mut current = begin_sql_fixture(connection).await?;
+    let result = relocate().execute(&mut *current).await;
+    current.rollback().await?;
+    assert_offline_sqlstate(result, "OA005")?;
     assert_eq!(h.count("admin_command_ledger").await?, counts);
     Ok(())
 }
