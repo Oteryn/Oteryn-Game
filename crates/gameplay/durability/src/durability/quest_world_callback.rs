@@ -681,7 +681,13 @@ pub(super) async fn consume(
         }
     }
     if let Some(requirements) = &callback.character_requirements
-        && !character_requirements::satisfied(tx, fence.character_id, requirements).await?
+        && !character_requirements::satisfied(
+            tx,
+            fence.character_id,
+            world_id.as_bytes(),
+            requirements,
+        )
+        .await?
     {
         return Ok(false);
     }

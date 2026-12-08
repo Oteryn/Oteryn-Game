@@ -652,7 +652,7 @@ async fn seed_quest_prerequisites_with_completions(
     for quest in completed_quests {
         let hash = catalogue
             .definition_hash(quest)
-            .ok_or("canonical prerequisite quest")?;
+            .ok_or_else(|| format!("missing canonical prerequisite quest {quest}"))?;
         let changed = sqlx::query(
             "INSERT INTO game_character_quest_states(
                 character_id, quest_key, pinned_content_revision, definition_hash,

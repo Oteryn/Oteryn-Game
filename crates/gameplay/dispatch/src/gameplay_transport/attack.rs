@@ -507,13 +507,10 @@ fn target_facts(
     };
     let to = target_snapshot.position();
     let visible = target_snapshot.context() == attacker_snapshot.context() && sees(from, to);
-    let (attackable_kind, alive) = match runtime.companion_snapshot(target) {
-        Ok(snapshot) => (
-            snapshot.state.master.is_none() && !snapshot.state.policy.is_familiar,
-            snapshot.health > 0,
-        ),
-        Err(_) => (true, false),
-    };
+    let attackable_kind = runtime.companion_snapshot(target).map_or(true, |snapshot| {
+        snapshot.state.master.is_none() && !snapshot.state.policy.is_familiar
+    });
+    let alive = runtime.live_creature_health(target).is_some();
     let dx = (i64::from(to.x) - i64::from(from.x)).unsigned_abs();
     let dy = (i64::from(to.y) - i64::from(from.y)).unsigned_abs();
     Some(TargetFacts {

@@ -2727,6 +2727,252 @@
               }
             }
           }
+        },
+        {
+          "key": "wreck-crystal-flask",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/wreck-crystal-flask",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 32971,
+                  "y": 32981,
+                  "floor": -7
+                },
+                "appearance": 40092,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 32971,
+                    "y": 32981,
+                    "floor": -7
+                  },
+                  "ordinal": 1,
+                  "appearance": 40092
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 14,
+                  "maximum": 16,
+                  "set": 14,
+                  "at_least": true
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "success_message": "You take an empty crystal flask from the pile.",
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:74029-74031",
+                "https://www.tibiawiki.com.br/wiki/Pile_of_Ominous_Flasks_(A)",
+                "content/world/placements/region-z07-x128-y128.b3"
+              ],
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i53696",
+                  "count": 1
+                },
+                "item_reward_per_use": true
+              }
+            }
+          }
+        },
+        {
+          "key": "volcano-blue-lava",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/volcano-blue-lava",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33098,
+                  "y": 32947,
+                  "floor": -6
+                },
+                "appearance": 43903,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33098,
+                    "y": 32947,
+                    "floor": -6
+                  },
+                  "ordinal": 0,
+                  "appearance": 43903
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 14,
+                  "maximum": 16,
+                  "set": 15,
+                  "at_least": true
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "success_message": "Your Moon Mirror shelters you while you fill the flask with blue lava.",
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:76750-76754",
+                "https://www.tibiawiki.com.br/wiki/Moon_Mirror",
+                "content/world/placements/region-z06-x129-y128.b3"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i53696",
+                "count": 1,
+                "selected_instance": true,
+                "reusable": false,
+                "replacement": "oteryn:item.tibia.i54564",
+                "target_replacement": null,
+                "alternatives": []
+              },
+              "character_requirements": {
+                "equipped_extra": "oteryn:item.tibia.i25975"
+              },
+              "failure_message": "Equip your Moon Mirror in the extra slot before taking blue lava."
+            }
+          }
+        },
+        {
+          "key": "niral-consecrate",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/authored-shards/niral-consecrate",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "npc": "oteryn:npc.niral",
+              "keywords": [
+                "moon",
+                "consecrate"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 15,
+                  "maximum": 15,
+                  "set": 16
+                }
+              ],
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i54564",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i54566",
+                "count": 1
+              },
+              "outfit": null,
+              "achievement": null,
+              "requires_premium": true,
+              "reply": [
+                "The blue lava is blessed. Use it one square south of each of the four Large Crystal Apparatus in the Citadel."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/niral.lua:64-73"
+              ],
+              "npc_area": {
+                "minimum": {
+                  "x": 33028,
+                  "y": 32913,
+                  "floor": -9
+                },
+                "maximum": {
+                  "x": 33028,
+                  "y": 32913,
+                  "floor": -9
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "niral-consecrate-again",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/authored-shards/niral-consecrate-again",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "npc": "oteryn:npc.niral",
+              "keywords": [
+                "moon",
+                "consecrate"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 16,
+                  "maximum": 16,
+                  "set": 16,
+                  "preserve": true
+                }
+              ],
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i54564",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i54566",
+                "count": 1
+              },
+              "outfit": null,
+              "achievement": null,
+              "requires_premium": true,
+              "reply": [
+                "The blue lava is blessed. Use it one square south of each of the four Large Crystal Apparatus in the Citadel."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/niral.lua:64-73"
+              ],
+              "npc_area": {
+                "minimum": {
+                  "x": 33028,
+                  "y": 32913,
+                  "floor": -9
+                },
+                "maximum": {
+                  "x": 33028,
+                  "y": 32913,
+                  "floor": -9
+                }
+              },
+              "repeatable": true
+            }
+          }
         }
       ],
       "sources": [

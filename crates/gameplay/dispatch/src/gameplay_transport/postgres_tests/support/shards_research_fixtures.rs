@@ -65,6 +65,10 @@ const LARGE_APPARATUS: Position = at(33868, 32663, -9);
 const NIRAL: Position = at(33028, 32914, -9);
 const RAKESH_APPROACH: Position = at(33038, 32964, -8);
 const RAKESH_LAIR: Position = at(33045, 32988, -8);
+const FLASK_PILE: Position = at(32971, 32981, -7);
+const FLASK_APPROACH: Position = at(32971, 32982, -7);
+const LAVA_POOL: Position = at(33098, 32947, -6);
+const LAVA_APPROACH: Position = at(33097, 32947, -6);
 
 pub(super) fn world(
     native: &crate::content::native_gameplay::NativeGameplayState,
@@ -98,6 +102,8 @@ pub(super) fn world(
             NIRAL,
             RAKESH_APPROACH,
             RAKESH_LAIR,
+            FLASK_PILE,
+            LAVA_POOL,
         ],
     )
 }
@@ -336,7 +342,8 @@ pub(super) async fn exercise(
     visit_citadel(owner, admitted, h, sharai).await?;
     open_lower_citadel(owner, admitted, h, javala).await?;
     investigate_laboratory(owner, admitted, h, sharai).await?;
-    defeat_rakesh(owner, admitted, h, niral).await
+    defeat_rakesh(owner, admitted, h, niral).await?;
+    collect_and_bless_lava(owner, admitted, h, niral).await
 }
 
 async fn visit_citadel(
@@ -481,7 +488,7 @@ async fn open_lower_citadel(
     Ok(())
 }
 
-async fn use_laboratory_object(
+async fn use_native_object(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     target: Position,
@@ -517,37 +524,37 @@ async fn investigate_laboratory(
     let turquoise = (TURQUOISE, south(TURQUOISE));
     let violet = (VIOLET, at(33878, 32687, -9));
     assert_eq!(
-        use_laboratory_object(owner, admitted, SMALL_APPARATUS, west(SMALL_APPARATUS)).await?,
+        use_native_object(owner, admitted, SMALL_APPARATUS, west(SMALL_APPARATUS)).await?,
         UseDisposition::Rejected,
         "entering the Citadel alone cannot advance the laboratory investigation"
     );
     assert_eq!(
-        use_laboratory_object(owner, admitted, SEALED_DOOR, south(SEALED_DOOR)).await?,
+        use_native_object(owner, admitted, SEALED_DOOR, south(SEALED_DOOR)).await?,
         UseDisposition::Rejected
     );
     assert_eq!(
-        use_laboratory_object(owner, admitted, PLINTH, south(PLINTH)).await?,
+        use_native_object(owner, admitted, PLINTH, south(PLINTH)).await?,
         UseDisposition::Committed
     );
     for (color, approach) in [red, violet, turquoise] {
         assert_eq!(
-            use_laboratory_object(owner, admitted, color, approach).await?,
+            use_native_object(owner, admitted, color, approach).await?,
             UseDisposition::Committed
         );
     }
     assert_eq!(
-        use_laboratory_object(owner, admitted, SEALED_DOOR, south(SEALED_DOOR)).await?,
+        use_native_object(owner, admitted, SEALED_DOOR, south(SEALED_DOOR)).await?,
         UseDisposition::Rejected,
         "wrong input resets the sequence"
     );
     for (color, approach) in [red, turquoise, violet] {
         assert_eq!(
-            use_laboratory_object(owner, admitted, color, approach).await?,
+            use_native_object(owner, admitted, color, approach).await?,
             UseDisposition::Committed
         );
     }
     assert_eq!(
-        use_laboratory_object(owner, admitted, SEALED_DOOR, south(SEALED_DOOR)).await?,
+        use_native_object(owner, admitted, SEALED_DOOR, south(SEALED_DOOR)).await?,
         UseDisposition::Committed
     );
     let actor = admitted.runtime_actor.ok_or("Citadel laboratory player")?;
@@ -557,7 +564,7 @@ async fn investigate_laboratory(
     );
     for apparatus in [SMALL_APPARATUS, LARGE_APPARATUS] {
         assert_eq!(
-            use_laboratory_object(owner, admitted, apparatus, west(apparatus)).await?,
+            use_native_object(owner, admitted, apparatus, west(apparatus)).await?,
             UseDisposition::Committed
         );
     }
@@ -642,5 +649,80 @@ async fn defeat_rakesh(
         owner, admitted, "Shards of a Broken Moon", "Defeat Rakesh Moonfang", true,
     ).await?;
     assert!(journal.contains("blue lava"), "{journal}");
+    Ok(())
+}
+
+async fn collect_and_bless_lava(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    niral: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
+) -> TestResult {
+    use crate::gameplay_transport::connection::UseCommand;
+    use crate::gameplay_transport::item_move::{EquipmentMove, EquipmentMoveResult};
+    use crate::gameplay_transport::item_view::ItemKey;
+    use oteryn_protocol_oteryn::item_view::EquipmentSlot;
+
+    const EMPTY_FLASK: u32 = 53696;
+    const BLUE_LAVA: u32 = 54564;
+    const BLESSED_LAVA: u32 = 54566;
+    const MOON_MIRROR: &str = "oteryn:item.tibia.i25975";
+
+    assert_eq!(
+        use_native_object(owner, admitted, FLASK_PILE, FLASK_APPROACH).await?,
+        UseDisposition::Committed,
+    );
+    assert_eq!(quantity(h, owner, EMPTY_FLASK).await?, 1);
+    let fence = owner.current_quest_fence(admitted.game_session_id).await
+        .map_err(|()| "Moon Mirror inventory fence")?.ok_or("Moon Mirror inventory fence")?;
+    input_item(
+        owner, fence.item_fence(), &Offering {
+            item: MOON_MIRROR.into(), count: 1, position: FLASK_APPROACH,
+        }, 800, true,
+    ).await?;
+    let mirror = sqlx::query_scalar::<_, Vec<u8>>(
+        "SELECT uuid_send(item_instance_id) FROM game_item_instances
+         WHERE definition_production_key=$1 AND lifecycle=1",
+    ).bind(MOON_MIRROR).fetch_one(&h.pool).await?;
+    assert_eq!(
+        interact_from(owner, admitted, EMPTY_FLASK, LAVA_APPROACH, LAVA_POOL, 0).await?,
+        UseDisposition::Rejected,
+        "a Moon Mirror in the backpack does not protect against the heat",
+    );
+    assert_eq!(quantity(h, owner, EMPTY_FLASK).await?, 1);
+    assert_eq!(quantity(h, owner, BLUE_LAVA).await?, 0);
+    assert_eq!(stage(h).await?, 14);
+    let fence = owner.current_quest_fence(admitted.game_session_id).await
+        .map_err(|()| "Moon Mirror equipment fence")?.ok_or("Moon Mirror equipment fence")?;
+    let equipment = crate::gameplay_transport::equipment_move::move_equipment(
+        owner,
+        admitted.runtime_actor.ok_or("player with Moon Mirror")?,
+        UseCommand {
+            game_session_id: admitted.game_session_id, command_id: 3540,
+            item_fence: Some(fence.item_fence()),
+        },
+        EquipmentMove::Equip {
+            item: ItemKey::Instance(mirror.try_into().map_err(|_| "Moon Mirror instance id")?),
+            to: EquipmentSlot::Ammo,
+        },
+    ).await;
+    assert!(matches!(equipment, EquipmentMoveResult::Committed));
+    assert_eq!(
+        interact_from(owner, admitted, EMPTY_FLASK, LAVA_APPROACH, LAVA_POOL, 0).await?,
+        UseDisposition::Committed,
+    );
+    assert_eq!(quantity(h, owner, EMPTY_FLASK).await?, 0);
+    assert_eq!(quantity(h, owner, BLUE_LAVA).await?, 1);
+    assert_eq!(stage(h).await?, 15);
+    travel(owner, admitted, NIRAL).await?;
+    talk(owner, admitted, niral, 3541, "hi").await?;
+    talk(owner, admitted, niral, 3542, "moon").await?;
+    assert_eq!(quantity(h, owner, BLUE_LAVA).await?, 0);
+    assert_eq!(quantity(h, owner, BLESSED_LAVA).await?, 1);
+    assert_eq!(stage(h).await?, 16);
+    let journal = native_journal_description_and_resume(
+        owner, admitted, "Shards of a Broken Moon", "Blue Lava", true,
+    ).await?;
+    assert!(journal.contains("four runes"), "{journal}");
     Ok(())
 }

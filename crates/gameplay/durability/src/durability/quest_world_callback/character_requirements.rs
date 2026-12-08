@@ -7,12 +7,33 @@ use oteryn_gameplay_quests::quest::world_callbacks::CharacterRequirements;
 pub(super) async fn satisfied(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     character: CharacterId,
+    world: &[u8; 16],
     requirements: &CharacterRequirements,
 ) -> Result<bool, DurabilityError> {
     if requirements.promoted
         && !crate::durability::character_promotion::read_durable_promotion(tx, character).await?
     {
         return Ok(false);
+    }
+    if let Some(item) = &requirements.equipped_extra {
+        // The quest writer holds the Character root. Slot 10 is the native Extra slot.
+        let equipped: Option<bool> = sqlx::query_scalar(
+            "SELECT true FROM game_character_equipment_slots s
+             JOIN game_item_instances i USING(item_instance_id)
+             WHERE s.character_id=encode($1,'hex')::uuid
+               AND s.world_id=encode($2,'hex')::uuid
+               AND i.world_id=s.world_id AND s.slot=10 AND i.lifecycle=1
+               AND i.definition_family='Item' AND i.definition_production_key=$3
+             FOR UPDATE OF i",
+        )
+        .bind(character.as_bytes().as_slice())
+        .bind(world.as_slice())
+        .bind(item)
+        .fetch_optional(&mut **tx)
+        .await?;
+        if equipped.is_none() {
+            return Ok(false);
+        }
     }
     let held: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_blessings WHERE character_id=encode($1,'hex')::uuid AND blessing_key=ANY($2::text[])")
         .bind(character.as_bytes().as_slice())
@@ -117,13 +138,16 @@ mod tests {
                 // The production quest writer already owns this root before consume().
                 sqlx::query("SELECT character_id FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid FOR UPDATE")
                     .bind(character.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
-                let mut requirements = CharacterRequirements { premium: false, promoted: true, blessings: vec![] };
-                assert!(!satisfied(&mut tx, character, &requirements).await?);
+                let world = harness::id(harness::WORLD);
+                let mut requirements = CharacterRequirements {
+                    premium: false, promoted: true, blessings: vec![], equipped_extra: None,
+                };
+                assert!(!satisfied(&mut tx, character, &world, &requirements).await?);
                 // A deferred purchase FK is deliberately never committed: this fixture
                 // tests observation, not the independent promotion purchase owner.
                 sqlx::query("INSERT INTO game_character_promotions(character_id,purchase_occurrence_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid)")
                     .bind(character.as_bytes().as_slice()).bind(harness::id(201).as_slice()).execute(&mut *tx).await?;
-                assert!(satisfied(&mut tx, character, &requirements).await?);
+                assert!(satisfied(&mut tx, character, &world, &requirements).await?);
                 // Main moved the time machine to the catalogue-scoped authored owner.
                 // Read the same callbacks as the durable quest writer, retaining every live guard.
                 let loaded = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
@@ -132,15 +156,15 @@ mod tests {
                     .find(|callback| callback.key == "oteryn:quest-callback/qm03/anniversary-25095")
                     .and_then(|callback| callback.character_requirements).ok_or("registered time machine requirements")?.blessings;
                 assert_eq!(requirements.blessings.len(), 5);
-                assert!(!satisfied(&mut tx, character, &requirements).await?);
+                assert!(!satisfied(&mut tx, character, &world, &requirements).await?);
                 for key in &requirements.blessings {
                     sqlx::query("INSERT INTO game_character_blessings(character_id,blessing_key,provenance) VALUES(encode($1,'hex')::uuid,$2,'m03-fixture')")
                         .bind(character.as_bytes().as_slice()).bind(key).execute(&mut *tx).await?;
                 }
-                assert!(satisfied(&mut tx, character, &requirements).await?);
+                assert!(satisfied(&mut tx, character, &world, &requirements).await?);
                 sqlx::query("DELETE FROM game_character_blessings WHERE character_id=encode($1,'hex')::uuid AND blessing_key=$2")
                     .bind(character.as_bytes().as_slice()).bind(&requirements.blessings[0]).execute(&mut *tx).await?;
-                assert!(!satisfied(&mut tx, character, &requirements).await?, "death-consumed blessing must not survive in a cached admission");
+                assert!(!satisfied(&mut tx, character, &world, &requirements).await?, "death-consumed blessing must not survive in a cached admission");
                 tx.rollback().await?;
                 eprintln!("M03 REAL POSTGRES: missing promotion, acquired promotion, missing blessings, all held, consumed blessing: PASS");
                 Ok(())

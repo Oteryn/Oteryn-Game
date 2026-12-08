@@ -16,11 +16,20 @@ pub struct CharacterRequirements {
     pub promoted: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub blessings: Vec<String>,
+    /// A currently equipped native Item in the Extra slot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub equipped_extra: Option<String>,
 }
 
 impl CharacterRequirements {
     pub(super) fn valid(&self) -> bool {
-        (self.premium || self.promoted || !self.blessings.is_empty())
+        (self.premium
+            || self.promoted
+            || !self.blessings.is_empty()
+            || self.equipped_extra.is_some())
+            && self.equipped_extra.as_ref().is_none_or(|item| {
+                item.starts_with("oteryn:item.") && super::super::valid_quest_key(item)
+            })
             && self.blessings.len() <= 8
             && self.blessings.iter().all(|key| {
                 key.len() <= 128

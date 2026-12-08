@@ -909,6 +909,22 @@ fn marapur_research_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest
                     .collect(),
                 ),
             },
+            QuestLogMission {
+                name: "Blue Lava".into(),
+                track: track.key.clone(),
+                start_value: 14,
+                end_value: 16,
+                journal: QuestJournal::PerStage(
+                    [
+                        (14, "Take an empty crystal flask from the wreck. Equip the Moon Mirror in your Extra slot before collecting blue lava at the Oskayaat volcano."),
+                        (15, "Bring the flask of blue lava to Niral for consecration."),
+                        (16, "Niral blessed the blue lava. Return to the Citadel and draw the four runes beside the large apparatus."),
+                    ]
+                    .into_iter()
+                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                    .collect(),
+                ),
+            },
         ],
     })
 }

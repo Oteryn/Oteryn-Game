@@ -1,7 +1,7 @@
 use super::{TestResult, quest_world_callbacks_fixtures, shards_research_fixtures};
 
 #[test]
-fn marapur_research_opens_the_citadel_and_rakeshs_defeat_unlocks_the_sealing_ritual() -> TestResult {
+fn marapur_research_and_rakeshs_defeat_lead_to_a_flask_of_blessed_blue_lava() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
