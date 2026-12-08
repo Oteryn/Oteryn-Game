@@ -2216,6 +2216,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     if fresh_effects {
                         success_message = committed.hoard_reward.as_deref().and_then(super::committed_copy::hoard_message)
                             .or_else(|| callback.committed_message(&committed.changes).map(str::to_owned));
+                        if let Some(oteryn_gameplay_quests::quest::native_rules::NativeRule::CitadelCrystals { interaction }) = callback.native_rule {
+                            success_message = interaction.message(&committed.changes);
+                        }
                         // Crystal action_mead.lua:8-11 says both lines on the winning sip.
                         if callback.native_rule == Some(oteryn_gameplay_quests::quest::native_rules::NativeRule::BarbarianMead)
                             && committed.changes.iter().any(|change|

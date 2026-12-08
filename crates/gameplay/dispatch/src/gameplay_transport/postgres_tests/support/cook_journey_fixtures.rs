@@ -202,7 +202,7 @@ async fn single_live_creature(
         .filter(|&actor| runtime.matches_live_creature_identity(actor, creature.as_bytes()));
     let actor = matching
         .next()
-        .ok_or("expected a live Cook quest creature")?;
+        .ok_or_else(|| format!("expected a live Cook quest creature {creature}"))?;
     assert!(matching.next().is_none());
     Ok(actor)
 }

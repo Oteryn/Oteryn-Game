@@ -280,8 +280,9 @@ TRAVERSAL_NOTES = {
 }
 COOK_SHARD = "content/world/objects/objects-13115-13125.json"
 COOK_NOTE = " Additionally eleven 20 Years a Cook WorldObject records."
-SHARDS_RESEARCH_SHARD = "content/world/objects/objects-13126-13128.json"
-SHARDS_RESEARCH_NOTE = " Additionally three Marapur quest WorldObject records."
+QUEST_OBJECT_SHARD = "content/world/objects/objects-13126-13134.json"
+QUEST_OBJECT_NOTE = " Additionally eight Marapur quest WorldObjects and one Venore storehouse web."
+WAREHOUSE_WEB = 12747
 REGISTRY = "content/world/source-static-definitions.json"
 NOTE = " Additionally SRX-3 pinned activity static geometry: 61 Terrain and 177 WorldObject records; no Item aliases."
 
@@ -654,17 +655,27 @@ def outputs(root=ROOT):
         "WorldObject", [row["catalogue_record"] for row in cook]
     )
     official = official_appearances(root)
-    research = list(shards_static.records(*official))
-    marker = shards_static.tide_marker(root, *official)
-    files[SHARDS_RESEARCH_SHARD] = traversal_shard(
-        "WorldObject", [row["catalogue_record"] for row in research]
+    quest_objects = list(shards_static.records(*official))
+    web = shards_static.fixed_record(
+        WAREHOUSE_WEB, "Venore storehouse web", *official,
+        shards_static.SOURCE | {
+            "profile": "OTERYN_MAKE_BELIEVE_STOREHOUSE_APPEARANCES/v1",
+            "evidence": "https://www.tibiawiki.com.br/index.php?curid=67437&oldid=440735#Talked_to_Weyland",
+        },
+    )
+    if web["policy"]["block_solid"]:
+        raise ValueError("the Venore warehouse web must be walkable")
+    quest_objects.append(web)
+    quest_objects.sort(key=lambda row: row["source_item_id"])
+    existing_quest_objects = list(shards_static.published_records(root, *official))
+    files[QUEST_OBJECT_SHARD] = traversal_shard(
+        "WorldObject", [row["catalogue_record"] for row in quest_objects]
     )
     registry.extend(cook)
-    registry.extend(research)
-    registry.append(marker)
+    registry.extend(quest_objects)
+    registry.extend(existing_quest_objects)
     terrain_keys.update(row["identity"]["key"] for row in cook)
-    terrain_keys.update(row["identity"]["key"] for row in research)
-    terrain_keys.add(marker["identity"]["key"])
+    terrain_keys.update(row["identity"]["key"] for row in quest_objects + existing_quest_objects)
     registry.sort(key=lambda row: row["source_item_id"])
     terrain_keys.update(row["identity"]["key"] for row in traversal["Terrain"])
     terrain_keys.update(row["identity"]["key"] for row in traversal_static)
@@ -698,14 +709,28 @@ def outputs(root=ROOT):
     ).encode()
     placement_path = "content/world/placements/index.json"
     placement = json.loads((root / placement_path).read_bytes())
+    warehouse_placements = "content/world/placements/authored-make-believe-storehouse.json"
+    (warehouse_pin,) = (
+        pin for pin in placement["authored_props"] if pin["path"] == warehouse_placements
+    )
+    warehouse_pin["sha256"] = hashlib.sha256(
+        (root / warehouse_placements).read_bytes()
+    ).hexdigest()
     compose_placement_palette(placement, registry, soulpit_rows, root)
     ground_keys = {
         row["provenance"]["source_item_id"]: row["identity"]["key"]
         for row in traversal["Terrain"]
     }
+    citadel_world_objects = {
+        row["source_item_id"]: row["identity"]["key"]
+        for row in existing_quest_objects
+        if row["source_item_id"] != shards_static.TIDE_MARKER
+    }
     for row in placement["palette"]:
-        if row["source_item_id"] in ground_keys:
-            row.update(key=ground_keys[row["source_item_id"]], provisional=False)
+        identifier = row["source_item_id"]
+        exact = ground_keys.get(identifier) or citadel_world_objects.get(identifier)
+        if exact is not None:
+            row.update(key=exact, provisional=False)
     files[placement_path] = encode(placement)
     for family, directory in [("Terrain", "terrain"), ("WorldObject", "objects")]:
         name = f"content/world/{directory}/index.json"
@@ -719,12 +744,13 @@ def outputs(root=ROOT):
                     r" Additionally SRX-3 pinned activity static geometry: [0-9]+ Terrain and [0-9]+ WorldObject records; no Item aliases\.",
                     "",
                     marker["notes"],
-                ).replace(note, "").replace(COOK_NOTE, "").replace(SHARDS_RESEARCH_NOTE, "")
+                ).replace(note, "").replace(COOK_NOTE, "").replace(QUEST_OBJECT_NOTE, "")
                 .replace(" Additionally two Marapur research WorldObject records.", "")
+                .replace(" Additionally three Marapur quest WorldObject records.", "")
                 + NOTE
                 + note
                 + COOK_NOTE
-                + SHARDS_RESEARCH_NOTE
+                + QUEST_OBJECT_NOTE
             )
         files[name] = (json.dumps(marker, indent=2, ensure_ascii=False) + "\n").encode()
     return files
@@ -796,12 +822,16 @@ def main():
                         "refusing to replace unrelated static geometry shard"
                     )
                 previous.unlink()
-        previous_research = ROOT / "content/world/objects/objects-13126-13127.json"
-        if previous_research.exists():
-            old = json.loads(previous_research.read_bytes())
-            if [row["provenance"]["source_item_id"] for row in old["records"]] != [53532, 53542]:
-                raise ValueError("refusing to replace unrelated Marapur geometry")
-            previous_research.unlink()
+        for legacy, expected in (
+            ("objects-13126-13127.json", [53532, 53542]),
+            ("objects-13126-13128.json", [53380, 53532, 53542]),
+        ):
+            previous_objects = ROOT / "content/world/objects" / legacy
+            if previous_objects.exists():
+                old = json.loads(previous_objects.read_bytes())
+                if [row["provenance"]["source_item_id"] for row in old["records"]] != expected:
+                    raise ValueError("refusing to replace unrelated Marapur geometry")
+                previous_objects.unlink()
     for name, raw in planned.items():
         path = ROOT / name
         if path.is_file() and path.read_bytes() == raw:

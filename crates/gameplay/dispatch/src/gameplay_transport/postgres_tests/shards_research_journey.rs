@@ -1,7 +1,7 @@
 use super::{TestResult, quest_world_callbacks_fixtures, shards_research_fixtures};
 
 #[test]
-fn marapur_research_earns_javalas_key_and_opens_the_lower_citadel() -> TestResult {
+fn marapur_research_opens_the_citadel_and_reports_the_moonsilver_apparatus() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }

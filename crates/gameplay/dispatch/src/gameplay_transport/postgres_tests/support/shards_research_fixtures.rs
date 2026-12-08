@@ -54,6 +54,13 @@ const DOOR: Position = at(33899, 32666, -8);
 const DOOR_APPROACH: Position = at(33899, 32667, -8);
 const JAVALA: Position = at(33889, 32655, -8);
 const LOWER_HALLS: Position = at(33898, 32664, -9);
+const PLINTH: Position = at(33881, 32685, -9);
+const RED: Position = at(33878, 32685, -9);
+const TURQUOISE: Position = at(33880, 32685, -9);
+const VIOLET: Position = at(33877, 32687, -9);
+const SEALED_DOOR: Position = at(33874, 32686, -9);
+const SMALL_APPARATUS: Position = at(33874, 32661, -9);
+const LARGE_APPARATUS: Position = at(33868, 32663, -9);
 
 pub(super) fn world(
     native: &crate::content::native_gameplay::NativeGameplayState,
@@ -80,6 +87,10 @@ pub(super) fn world(
             DOOR,
             JAVALA,
             LOWER_HALLS,
+            PLINTH,
+            SEALED_DOOR,
+            SMALL_APPARATUS,
+            LARGE_APPARATUS,
         ],
     )
 }
@@ -316,7 +327,8 @@ pub(super) async fn exercise(
     .await?;
     assert!(journal.contains("Emerald Gardens"), "{journal}");
     visit_citadel(owner, admitted, h, sharai).await?;
-    open_lower_citadel(owner, admitted, h, javala).await
+    open_lower_citadel(owner, admitted, h, javala).await?;
+    investigate_laboratory(owner, admitted, h, sharai).await
 }
 
 async fn visit_citadel(
@@ -458,5 +470,96 @@ async fn open_lower_citadel(
         owner, admitted, "Shards of a Broken Moon", "A Dangerous Alliance", true,
     ).await?;
     assert!(journal.contains("You used Javala's key"), "{journal}");
+    Ok(())
+}
+
+async fn use_laboratory_object(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    target: Position,
+    approach: Position,
+) -> TestResult<UseDisposition> {
+    travel(owner, admitted, approach).await?;
+    let object = object_target(
+        owner,
+        TilePos { x: target.x, y: target.y, floor: target.floor },
+        1,
+    )?;
+    let command = admitted.continuity.next_command_id;
+    use_target(owner, admitted, command, &object).await
+}
+
+async fn investigate_laboratory(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    sharai: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
+) -> TestResult {
+    use super::quest_world_callbacks_fixtures::local;
+
+    const fn south(position: Position) -> Position {
+        Position { y: position.y + 1, ..position }
+    }
+    const fn west(position: Position) -> Position {
+        Position { x: position.x - 1, ..position }
+    }
+    // This day starts with red, then turquoise and violet. The next day changes the order.
+    let _clock = h.root.scoped_test_quest_clock(21_000 * 86_400)?;
+    let red = (RED, south(RED));
+    let turquoise = (TURQUOISE, south(TURQUOISE));
+    let violet = (VIOLET, at(33878, 32687, -9));
+    assert_eq!(
+        use_laboratory_object(owner, admitted, SMALL_APPARATUS, west(SMALL_APPARATUS)).await?,
+        UseDisposition::Rejected,
+        "entering the Citadel alone cannot advance the laboratory investigation"
+    );
+    assert_eq!(
+        use_laboratory_object(owner, admitted, SEALED_DOOR, south(SEALED_DOOR)).await?,
+        UseDisposition::Rejected
+    );
+    assert_eq!(
+        use_laboratory_object(owner, admitted, PLINTH, south(PLINTH)).await?,
+        UseDisposition::Committed
+    );
+    for (color, approach) in [red, violet, turquoise] {
+        assert_eq!(
+            use_laboratory_object(owner, admitted, color, approach).await?,
+            UseDisposition::Committed
+        );
+    }
+    assert_eq!(
+        use_laboratory_object(owner, admitted, SEALED_DOOR, south(SEALED_DOOR)).await?,
+        UseDisposition::Rejected,
+        "wrong input resets the sequence"
+    );
+    for (color, approach) in [red, turquoise, violet] {
+        assert_eq!(
+            use_laboratory_object(owner, admitted, color, approach).await?,
+            UseDisposition::Committed
+        );
+    }
+    assert_eq!(
+        use_laboratory_object(owner, admitted, SEALED_DOOR, south(SEALED_DOOR)).await?,
+        UseDisposition::Committed
+    );
+    let actor = admitted.runtime_actor.ok_or("Citadel laboratory player")?;
+    assert_eq!(
+        owner.runtime.lock().await.read_actor_position(actor).map_err(debug)?.position(),
+        local(at(33874, 32685, -9))
+    );
+    for apparatus in [SMALL_APPARATUS, LARGE_APPARATUS] {
+        assert_eq!(
+            use_laboratory_object(owner, admitted, apparatus, west(apparatus)).await?,
+            UseDisposition::Committed
+        );
+    }
+    travel(owner, admitted, SHARAI).await?;
+    talk(owner, admitted, sharai, 3520, "hi").await?;
+    talk(owner, admitted, sharai, 3521, "moon").await?;
+    assert_eq!(stage(h).await?, 11);
+    let journal = native_journal_description_and_resume(
+        owner, admitted, "Shards of a Broken Moon", "The Citadel Laboratory", true,
+    ).await?;
+    assert!(journal.contains("Niral in Oskayaat"), "{journal}");
     Ok(())
 }

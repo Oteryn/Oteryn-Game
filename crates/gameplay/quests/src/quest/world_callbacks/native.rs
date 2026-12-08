@@ -11,6 +11,7 @@ pub(super) fn valid_native_callback(callback: &Callback, rule: NativeRule) -> bo
         NativeRule::IceSealPaint { seal } => {
             return crate::quest::ice_islands_seals::callbacks::admitted(callback, seal);
         }
+        NativeRule::CitadelCrystals { interaction } => return interaction.accepts(callback),
         NativeRule::LionTrial { .. } => return false,
         NativeRule::BarbarianMead => (
             Trigger::Use,
@@ -168,7 +169,7 @@ impl Callback {
                     None
                 }
             }
-            Some(NativeRule::IceSealPaint { .. }) => None,
+            Some(NativeRule::IceSealPaint { .. } | NativeRule::CitadelCrystals { .. }) => None,
             Some(NativeRule::SoulWarRemorse | NativeRule::SoulWarEnergy) => None,
             None if self.key.starts_with("oteryn:quest-callback/spike/nest-")
                 && changes.iter().any(|change| {

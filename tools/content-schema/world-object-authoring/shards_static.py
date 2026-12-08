@@ -12,12 +12,22 @@ SOURCE = {
     "evidence": "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
 }
 TIDE_MARKER = 53782
-TIDE_MARKER_CATALOGUE = "content/world/objects/objects-12782-12876.json"
+PUBLISHED_CATALOGUE = "content/world/objects/objects-12782-12876.json"
+PUBLISHED_OBJECTS = {
+    53514: "Crystal Apparatus",
+    TIDE_MARKER: "tide marker",
+    54515: "Crystal Plinth",
+}
 
 FIXED_OBJECTS = {
     53380: "Asura Citadel stone door",
     53532: "bluish Whisper Reed",
     53542: "bluish Tide Veil",
+    53747: "Large Crystal Apparatus",
+    54481: "red crystal",
+    54613: "sealed laboratory door",
+    54626: "turquoise crystal",
+    54627: "violet crystal",
 }
 
 
@@ -49,32 +59,37 @@ def static_record(identifier, appearance, definition):
     }
 
 
-def tide_marker(root, appearances, members):
-    key = f"oteryn:world-object.tibia.i{TIDE_MARKER}"
-    catalogue = json.loads((root / TIDE_MARKER_CATALOGUE).read_bytes())
-    (marker,) = (row for row in catalogue["records"] if row["identity"]["key"] == key)
-    appearance = fixed_appearance(TIDE_MARKER, "tide marker", appearances, members)
-    if (
-        marker["identity"]["family"] != "WorldObject"
-        or marker["provenance"]["source_item_id"] != TIDE_MARKER
-        or marker["client_projection"]["value"]["appearance_id"] != TIDE_MARKER
-        or marker["movable"] != world_objects.known(False)
-        or marker["collision"]["blocks_movement"]
-        != world_objects.known(bool(appearance["flags"].get("flags.unpass")))
-    ):
-        raise ValueError("the published Marapur tide marker changed")
-    return static_record(TIDE_MARKER, appearance, marker)
+def published_records(root, appearances, members):
+    catalogue = json.loads((root / PUBLISHED_CATALOGUE).read_bytes())
+    by_key = {row["identity"]["key"]: row for row in catalogue["records"]}
+    for identifier, role in PUBLISHED_OBJECTS.items():
+        definition = by_key[f"oteryn:world-object.tibia.i{identifier}"]
+        appearance = fixed_appearance(identifier, role, appearances, members)
+        if (
+            definition["identity"]["family"] != "WorldObject"
+            or definition["provenance"]["source_item_id"] != identifier
+            or definition["client_projection"]["value"]["appearance_id"] != identifier
+            or definition["movable"] != world_objects.known(False)
+            or definition["collision"]["blocks_movement"]
+            != world_objects.known(bool(appearance["flags"].get("flags.unpass")))
+        ):
+            raise ValueError(f"published Marapur {role} changed")
+        yield static_record(identifier, appearance, definition)
+
+
+def fixed_record(identifier, role, appearances, members, source):
+    appearance = fixed_appearance(identifier, role, appearances, members)
+    definition = world_objects.build_world_object(
+        identifier, f"oteryn:item.tibia.i{identifier}", "object",
+        {"attrs": {}}, appearance, deepcopy(source),
+    )
+    del definition["provenance"]["item_pointer"]
+    projectile = bool(appearance["flags"].get("flags.unsight"))
+    definition["collision"]["blocks_projectile"] = world_objects.known(projectile)
+    definition["provenance"]["fields"]["collision.blocks_projectile"] = ["appearance:flags.unsight"]
+    return static_record(identifier, appearance, definition)
 
 
 def records(appearances, members):
     for identifier, role in FIXED_OBJECTS.items():
-        appearance = fixed_appearance(identifier, role, appearances, members)
-        definition = world_objects.build_world_object(
-            identifier, f"oteryn:item.tibia.i{identifier}", "object",
-            {"attrs": {}}, appearance, deepcopy(SOURCE),
-        )
-        del definition["provenance"]["item_pointer"]
-        projectile = bool(appearance["flags"].get("flags.unsight"))
-        definition["collision"]["blocks_projectile"] = world_objects.known(projectile)
-        definition["provenance"]["fields"]["collision.blocks_projectile"] = ["appearance:flags.unsight"]
-        yield static_record(identifier, appearance, definition)
+        yield fixed_record(identifier, role, appearances, members, SOURCE)

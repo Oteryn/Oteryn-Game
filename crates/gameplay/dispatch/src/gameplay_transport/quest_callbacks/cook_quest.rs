@@ -68,7 +68,7 @@ pub(super) fn left_ratha_apartment(
 ) -> bool {
     // The native Kazordoon exit returns from the apartment to the approach portal.
     before.floor == 15
-        && (33389..=33394).contains(&before.x)
+        && (33387..=33394).contains(&before.x)
         && (31452..=31454).contains(&before.y)
         && after
             == (MovementLocalPosition {

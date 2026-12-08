@@ -877,6 +877,21 @@ fn marapur_research_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest
                     .collect(),
                 ),
             },
+            QuestLogMission {
+                name: "The Citadel Laboratory".into(),
+                track: track.key.clone(),
+                start_value: 10,
+                end_value: 11,
+                journal: QuestJournal::PerStage(
+                    [
+                        (10, "Read the crystal plinth, open the sealed door, and inspect both sizes of apparatus. Report your findings to Sharai."),
+                        (11, "Sharai sent you to Niral in Oskayaat to learn how to seal the moonsilver."),
+                    ]
+                    .into_iter()
+                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                    .collect(),
+                ),
+            },
         ],
     })
 }

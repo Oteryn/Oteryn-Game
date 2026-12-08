@@ -90,6 +90,36 @@
           "initial": 0,
           "minimum": 0,
           "maximum": 10000
+        },
+        {
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/crystal-day",
+          "initial": -1,
+          "minimum": -1,
+          "maximum": 2147483647
+        },
+        {
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/crystal-input",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 3
+        },
+        {
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/laboratory-entered",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/small-apparatus",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/large-apparatus",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
         }
       ],
       "stages": [
@@ -1584,6 +1614,855 @@
                 "replacement": null,
                 "target_replacement": null,
                 "alternatives": []
+              }
+            }
+          }
+        },
+        {
+          "key": "crystal-plinth",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/crystal-plinth",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33881,
+                  "y": 32685,
+                  "floor": -9
+                },
+                "appearance": 54515,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33881,
+                    "y": 32685,
+                    "floor": -9
+                  },
+                  "ordinal": 1,
+                  "appearance": 54515
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 10,
+                  "maximum": 16,
+                  "set": 10,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/crystal-day",
+                  "minimum": -1,
+                  "maximum": 2147483647,
+                  "set": -1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/crystal-input",
+                  "minimum": 0,
+                  "maximum": 3,
+                  "set": 0,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/laboratory-entered",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "set": 0,
+                  "preserve": true
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/asura_sanctuary_1530.otbm",
+                "content/world/placements/region-z09-x132-y127.b3"
+              ],
+              "native_rule": {
+                "kind": "citadel_crystals",
+                "interaction": "read"
+              }
+            }
+          }
+        },
+        {
+          "key": "red-crystal",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/red-crystal",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33878,
+                  "y": 32685,
+                  "floor": -9
+                },
+                "appearance": 54481,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33878,
+                    "y": 32685,
+                    "floor": -9
+                  },
+                  "ordinal": 1,
+                  "appearance": 54481
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 10,
+                  "maximum": 16,
+                  "set": 10,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/crystal-day",
+                  "minimum": -1,
+                  "maximum": 2147483647,
+                  "set": -1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/crystal-input",
+                  "minimum": 0,
+                  "maximum": 3,
+                  "set": 0,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/laboratory-entered",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "set": 0,
+                  "preserve": true
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/asura_sanctuary_1530.otbm",
+                "content/world/placements/region-z09-x132-y127.b3"
+              ],
+              "native_rule": {
+                "kind": "citadel_crystals",
+                "interaction": "red"
+              }
+            }
+          }
+        },
+        {
+          "key": "turquoise-crystal",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/turquoise-crystal",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33880,
+                  "y": 32685,
+                  "floor": -9
+                },
+                "appearance": 54626,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33880,
+                    "y": 32685,
+                    "floor": -9
+                  },
+                  "ordinal": 1,
+                  "appearance": 54626
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 10,
+                  "maximum": 16,
+                  "set": 10,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/crystal-day",
+                  "minimum": -1,
+                  "maximum": 2147483647,
+                  "set": -1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/crystal-input",
+                  "minimum": 0,
+                  "maximum": 3,
+                  "set": 0,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/laboratory-entered",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "set": 0,
+                  "preserve": true
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/asura_sanctuary_1530.otbm",
+                "content/world/placements/region-z09-x132-y127.b3"
+              ],
+              "native_rule": {
+                "kind": "citadel_crystals",
+                "interaction": "turquoise"
+              }
+            }
+          }
+        },
+        {
+          "key": "violet-crystal",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/violet-crystal",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33877,
+                  "y": 32687,
+                  "floor": -9
+                },
+                "appearance": 54627,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33877,
+                    "y": 32687,
+                    "floor": -9
+                  },
+                  "ordinal": 1,
+                  "appearance": 54627
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 10,
+                  "maximum": 16,
+                  "set": 10,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/crystal-day",
+                  "minimum": -1,
+                  "maximum": 2147483647,
+                  "set": -1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/crystal-input",
+                  "minimum": 0,
+                  "maximum": 3,
+                  "set": 0,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/laboratory-entered",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "set": 0,
+                  "preserve": true
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/asura_sanctuary_1530.otbm",
+                "content/world/placements/region-z09-x132-y127.b3"
+              ],
+              "native_rule": {
+                "kind": "citadel_crystals",
+                "interaction": "violet"
+              }
+            }
+          }
+        },
+        {
+          "key": "sealed-laboratory-door",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/sealed-laboratory-door",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33874,
+                  "y": 32686,
+                  "floor": -9
+                },
+                "appearance": 54613,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33874,
+                    "y": 32686,
+                    "floor": -9
+                  },
+                  "ordinal": 1,
+                  "appearance": 54613
+                }
+              },
+              "teleport": {
+                "x": 33874,
+                "y": 32685,
+                "floor": -9
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 10,
+                  "maximum": 16,
+                  "set": 10,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/crystal-day",
+                  "minimum": -1,
+                  "maximum": 2147483647,
+                  "set": -1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/crystal-input",
+                  "minimum": 0,
+                  "maximum": 3,
+                  "set": 0,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/laboratory-entered",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "set": 0,
+                  "preserve": true
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/asura_sanctuary_1530.otbm",
+                "content/world/placements/region-z09-x132-y127.b3"
+              ],
+              "native_rule": {
+                "kind": "citadel_crystals",
+                "interaction": "enter"
+              }
+            }
+          }
+        },
+        {
+          "key": "inspect-small-apparatus-33874-32661",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/inspect-small-apparatus-33874-32661",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33874,
+                  "y": 32661,
+                  "floor": -9
+                },
+                "appearance": 53514,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33874,
+                    "y": 32661,
+                    "floor": -9
+                  },
+                  "ordinal": 1,
+                  "appearance": 53514
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 10,
+                  "maximum": 10,
+                  "set": 10,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/laboratory-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/small-apparatus",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "success_message": "The apparatus mixes plant essence with moonsilver. You lack the reagents to disrupt it safely.",
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/asura_sanctuary_1530.otbm",
+                "content/world/placements/region-z09-x132-y127.b3"
+              ]
+            }
+          }
+        },
+        {
+          "key": "inspect-small-apparatus-33874-32677",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/inspect-small-apparatus-33874-32677",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33874,
+                  "y": 32677,
+                  "floor": -9
+                },
+                "appearance": 53514,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33874,
+                    "y": 32677,
+                    "floor": -9
+                  },
+                  "ordinal": 1,
+                  "appearance": 53514
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 10,
+                  "maximum": 10,
+                  "set": 10,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/laboratory-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/small-apparatus",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "success_message": "The apparatus mixes plant essence with moonsilver. You lack the reagents to disrupt it safely.",
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/asura_sanctuary_1530.otbm",
+                "content/world/placements/region-z09-x132-y127.b3"
+              ]
+            }
+          }
+        },
+        {
+          "key": "inspect-large-apparatus-33868-32663",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/inspect-large-apparatus-33868-32663",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33868,
+                  "y": 32663,
+                  "floor": -9
+                },
+                "appearance": 53747,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33868,
+                    "y": 32663,
+                    "floor": -9
+                  },
+                  "ordinal": 1,
+                  "appearance": 53747
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 10,
+                  "maximum": 10,
+                  "set": 10,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/laboratory-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/large-apparatus",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "success_message": "Moonlight flows from the crystals into the large apparatus. It is dangerous to tamper with the machinery.",
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/asura_sanctuary_1530.otbm",
+                "content/world/placements/region-z09-x132-y127.b3"
+              ]
+            }
+          }
+        },
+        {
+          "key": "inspect-large-apparatus-33880-32663",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/inspect-large-apparatus-33880-32663",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33880,
+                  "y": 32663,
+                  "floor": -9
+                },
+                "appearance": 53747,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33880,
+                    "y": 32663,
+                    "floor": -9
+                  },
+                  "ordinal": 1,
+                  "appearance": 53747
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 10,
+                  "maximum": 10,
+                  "set": 10,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/laboratory-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/large-apparatus",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "success_message": "Moonlight flows from the crystals into the large apparatus. It is dangerous to tamper with the machinery.",
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/asura_sanctuary_1530.otbm",
+                "content/world/placements/region-z09-x132-y127.b3"
+              ]
+            }
+          }
+        },
+        {
+          "key": "inspect-large-apparatus-33868-32675",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/inspect-large-apparatus-33868-32675",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33868,
+                  "y": 32675,
+                  "floor": -9
+                },
+                "appearance": 53747,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33868,
+                    "y": 32675,
+                    "floor": -9
+                  },
+                  "ordinal": 1,
+                  "appearance": 53747
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 10,
+                  "maximum": 10,
+                  "set": 10,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/laboratory-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/large-apparatus",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "success_message": "Moonlight flows from the crystals into the large apparatus. It is dangerous to tamper with the machinery.",
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/asura_sanctuary_1530.otbm",
+                "content/world/placements/region-z09-x132-y127.b3"
+              ]
+            }
+          }
+        },
+        {
+          "key": "inspect-large-apparatus-33880-32675",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/inspect-large-apparatus-33880-32675",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33880,
+                  "y": 32675,
+                  "floor": -9
+                },
+                "appearance": 53747,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33880,
+                    "y": 32675,
+                    "floor": -9
+                  },
+                  "ordinal": 1,
+                  "appearance": 53747
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 10,
+                  "maximum": 10,
+                  "set": 10,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/laboratory-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/large-apparatus",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "success_message": "Moonlight flows from the crystals into the large apparatus. It is dangerous to tamper with the machinery.",
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/asura_sanctuary_1530.otbm",
+                "content/world/placements/region-z09-x132-y127.b3"
+              ]
+            }
+          }
+        },
+        {
+          "key": "sharai-laboratory-report",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/authored-shards/sharai-laboratory-report",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "npc": "oteryn:npc.sharai",
+              "keywords": [
+                "moon",
+                "machines"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 10,
+                  "maximum": 10,
+                  "set": 11
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/small-apparatus",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/large-apparatus",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "requires_premium": true,
+              "reply": [
+                "The machines are too dangerous to break. Find Niral in Oskayaat and ask how to seal the shard’s energy."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sharai.lua:64-73"
+              ],
+              "npc_area": {
+                "minimum": {
+                  "x": 33874,
+                  "y": 32661,
+                  "floor": -5
+                },
+                "maximum": {
+                  "x": 33874,
+                  "y": 32661,
+                  "floor": -5
+                }
               }
             }
           }

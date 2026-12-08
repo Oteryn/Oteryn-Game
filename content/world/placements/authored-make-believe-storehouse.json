@@ -35,7 +35,7 @@
     },
     {
       "key": "oteryn:world-prop/make-believe/warehouse-web",
-      "item": "oteryn:item.tibia.i12747",
+      "item": "oteryn:world-object.tibia.i12747",
       "position": {
         "x": 32954,
         "y": 32104,

@@ -1499,8 +1499,12 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                     .world_requirements
                     .iter()
                     .any(|r| r.ground.is_some()))
-                && (!callback.has_state_writes()
-                    || callback.native_rule.is_some()))
+                && (!callback.has_state_writes() || callback.native_rule.is_some())
+                && !matches!(
+                    callback.native_rule,
+                    Some(NativeRule::CitadelCrystals { interaction })
+                        if interaction.accepts(callback)
+                ))
             || (callback.opening_only
                 && (callback.trigger != Trigger::Use
                     || callback.lever.is_none()
