@@ -155,6 +155,7 @@ pub(in crate::gameplay_transport) async fn execute(
                 ),
             ),
         );
+        let weights = NativeItemWeights(native).for_admission(owner);
         let outcome = crate::durability::observe_house_command_commit(
             super::super::command_write::record_house_commit_issue,
             owner.root.commit_store_inbox_retrieval(
@@ -163,7 +164,7 @@ pub(in crate::gameplay_transport) async fn execute(
                 owner.holder,
                 fence.item_fence(),
                 command,
-                &NativeItemWeights(native).for_admission(owner),
+                &weights,
                 item,
                 delivery,
             ),

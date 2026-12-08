@@ -279,7 +279,7 @@ impl crate::native_admission_source::store::StoreTransport for PurchaseResponseL
     > {
         use crate::native_admission_source::{
             descriptor::Operation,
-            store::{StoreTransport, TransportFailure},
+            store::TransportFailure,
         };
         let lose_debit = self.lose_debit.clone();
         let lose_intent = self.lose_intent.clone();
@@ -1179,7 +1179,7 @@ fn store_claim_committed_in_channel_replays_original_source_in_house_postgres() 
             .map_err(debug)?,
         );
         // The actual item move remains under its accepted Channel authority.
-        let original = store_house_serve(&owner, &mut admitted, &[claim.clone()]).await?;
+        let original = store_house_serve(&owner, &mut admitted, std::slice::from_ref(&claim)).await?;
         assert_eq!(original.len(), 1);
         assert_eq!(original[0].0, CommandStatus::Accepted);
         assert_eq!(

@@ -514,7 +514,7 @@ async fn twist_of_fate_available(
     owner.root
         .store_twist_of_fate_available(owner.character, owner.holder, fence)
         .await
-        .inspect_err(purchase_recovery::flag)
+        .inspect_err(purchase_recovery::flag_durable)
         .ok()
 }
 
@@ -1149,11 +1149,11 @@ async fn retain_platform_answer(
     recovery_fence: Option<CurrentCharacterGameplayFence>,
 ) -> Result<Vec<u8>, crate::durability::store::StoreDurabilityError> {
     #[cfg(test)]
-    if let Ok(probe) = STORE_REDISPATCH_PROBE.try_with(Arc::clone) {
-        if !probe.armed.swap(true, std::sync::atomic::Ordering::SeqCst) {
-            probe.answer_issued.notify_one();
-            probe.continue_answer.notified().await;
-        }
+    if let Ok(probe) = STORE_REDISPATCH_PROBE.try_with(Arc::clone)
+        && !probe.armed.swap(true, std::sync::atomic::Ordering::SeqCst)
+    {
+        probe.answer_issued.notify_one();
+        probe.continue_answer.notified().await;
     }
     let history = match answer {
         PurchaseResult::Accepted { order_id, .. } => {
@@ -1372,11 +1372,11 @@ async fn gameplay_fence(
 ) -> Option<CurrentCharacterGameplayFence> {
     let expected = admitted.item_fence?;
     #[cfg(test)]
-    if let Ok(probe) = STORE_REDISPATCH_PROBE.try_with(Arc::clone) {
-        if probe.armed.swap(false, std::sync::atomic::Ordering::SeqCst) {
-            probe.retry_fence.notify_one();
-            probe.continue_fence.notified().await;
-        }
+    if let Ok(probe) = STORE_REDISPATCH_PROBE.try_with(Arc::clone)
+        && probe.armed.swap(false, std::sync::atomic::Ordering::SeqCst)
+    {
+        probe.retry_fence.notify_one();
+        probe.continue_fence.notified().await;
     }
     let (current, _) = FreshAdmissionStore::from_root(owner.root.clone())
         .current_session_at(admitted.game_session_id)
