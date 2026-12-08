@@ -231,6 +231,88 @@ fn unconfirmed_tier_page(app: &mut App) -> Result<bool, Box<dyn std::error::Erro
 }
 
 #[test]
+fn market_buy_order_sale_without_catalogue_entry() -> TestResult {
+    sell_without_catalogue_entry(false)
+}
+
+#[test]
+fn market_task_board_buy_order_sale_without_catalogue_entry() -> TestResult {
+    sell_without_catalogue_entry(true)
+}
+
+fn sell_without_catalogue_entry(shortcut: bool) -> TestResult {
+    let mut catalogue = catalogue();
+    let wire::Reply::Catalogue { items, .. } = &mut catalogue else {
+        return Err("catalogue".into());
+    };
+    items[0].definition = 43;
+    let (mut app, mut commands, outbox, _) = setup_with_catalogue(&catalogue)?;
+    let link = &app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link;
+    let query = MarketQuery::Book {
+        definition: 42,
+        page: 0,
+    };
+    if shortcut {
+        outbox.bevy_task_board_fixture(oteryn_client_ui::task_board::TaskBoardPanel {
+            open: true,
+            ..default()
+        });
+        assert!(link.market_open_book(42));
+    } else {
+        assert!(link.market_query(query.clone()));
+    }
+    let book = feature(&mut commands)?;
+    assert_eq!(
+        wire::decode_query(&book.payload).map_err(|err| format!("{err:?}"))?,
+        query
+    );
+    let order = market::MarketRow { side: 1, ..row() };
+    outbox.bevy_market_reply(
+        &book,
+        &result(&wire::Reply::Book {
+            definition: 42,
+            page: 0,
+            rows: vec![order.clone()],
+            statistics: wire::Statistics {
+                definition: 42,
+                as_of_us: 2592000000000,
+                ..default()
+            },
+            has_next: false,
+        })?,
+    );
+    if shortcut {
+        assert!(link.market_finish_open_book(true));
+    }
+    assert_eq!(link.market_panel().details.items[0].definition, 43);
+    app.update();
+
+    click(&mut app, "market.offer.select.0")?;
+    edit(&mut app, "market.offer.quantity", "3")?;
+    let accept = find(&mut app, "market.offer.accept")?;
+    assert!(
+        app.world()
+            .get::<bevy::ui::InteractionDisabled>(accept)
+            .is_none(),
+        "a buy order must remain actionable without a catalogue stock count"
+    );
+    click(&mut app, "market.offer.accept")?;
+    let request = command(&mut commands)?;
+    assert_eq!(
+        (request.action, request.offer, request.amount),
+        (8, order.offer, 3)
+    );
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}
+
+#[test]
 fn market_refused_filter_disables_unconfirmed_buy_order() -> TestResult {
     let mut catalogue = catalogue();
     let wire::Reply::Catalogue { items, .. } = &mut catalogue else {
@@ -273,6 +355,10 @@ fn market_refused_filter_disables_unconfirmed_buy_order() -> TestResult {
     ));
     outbox.bevy_market_reply(&filter, &result(&wire::Reply::Refused { code: 15 })?);
     app.update();
+    let state = app.world().resource::<State>();
+    let panel = state.seen.as_ref().ok_or("rendered market")?;
+    assert!(panel.details.items.is_empty());
+    assert!(panel.details.feedback.is_some());
 
     click(&mut app, "market.offer.select.0")?;
     click(&mut app, "market.offer.accept")?;

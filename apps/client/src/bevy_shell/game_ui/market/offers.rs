@@ -76,25 +76,22 @@ pub(super) fn current(owner: &HostOwner, state: &State, key: Key) -> Option<Mark
 }
 fn selectable(panel: &MarketPanel, row: &MarketRow) -> bool {
     row.state == 1
-        && (panel.view != MarketView::Browse || row.side != 1 || depot_units(panel, row).is_some())
+        && (panel.view != MarketView::Browse
+            || row.side != 1
+            || panel.details.retained_depot_units(row.definition) != Some(0))
 }
 fn selected<'a>(state: &State, panel: &'a MarketPanel) -> Option<&'a MarketRow> {
     panel.rows.get(state.offer?).filter(|row| {
         selectable(panel, row) && row.amount > 0 && row.price > 0 && matches!(row.side, 1 | 2)
     })
 }
-fn depot_units(panel: &MarketPanel, row: &MarketRow) -> Option<u32> {
-    panel
-        .details
-        .items
-        .iter()
-        .find(|ware| ware.definition == row.definition)
-        .map(|ware| u32::try_from(ware.depot_units).unwrap_or(u32::MAX))
-}
 fn limit(panel: &MarketPanel, row: &MarketRow) -> u32 {
     let maximum = row.amount.min(64_000);
     if row.side == 1 {
-        maximum.min(depot_units(panel, row).unwrap_or(0))
+        panel
+            .details
+            .depot_units(row.definition)
+            .map_or(maximum, |units| units.min(u64::from(maximum)) as u32)
     } else {
         maximum
     }

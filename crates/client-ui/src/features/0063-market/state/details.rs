@@ -17,6 +17,23 @@ pub struct Details {
     pub feedback: Option<&'static str>,
     pending_stash_book: bool,
     shortcut_book: Option<u32>,
+    retained_book_stock: Option<(u32, u64)>,
+}
+
+impl Details {
+    pub fn depot_units(&self, definition: u32) -> Option<u64> {
+        self.items
+            .iter()
+            .find(|ware| ware.definition == definition)
+            .map(|ware| ware.depot_units)
+            .or_else(|| self.retained_depot_units(definition))
+    }
+
+    pub fn retained_depot_units(&self, definition: u32) -> Option<u64> {
+        self.retained_book_stock
+            .filter(|&(item, _)| item == definition)
+            .map(|(_, units)| units)
+    }
 }
 
 pub fn shortcut_book(panel: &super::MarketPanel) -> Option<u32> {
@@ -140,6 +157,12 @@ pub fn request(panel: &mut super::MarketPanel, mut query: Query) -> Option<Featu
     let command = encode(&query)?;
     match &query {
         Query::Catalogue { filter, .. } if *filter != panel.details.filter => {
+            // A refused replacement leaves the open book and its known stock in effect.
+            let definition = panel.definition;
+            panel.details.retained_book_stock = panel
+                .details
+                .depot_units(definition)
+                .map(|units| (definition, units));
             panel.details.filter = filter.clone();
             panel.details.items.clear();
             panel.details.categories.clear();
@@ -206,6 +229,13 @@ fn apply_book(panel: &mut super::MarketPanel, book: Reply) {
         has_next,
     } = book
     {
+        if panel
+            .details
+            .retained_book_stock
+            .is_some_and(|(item, _)| item != definition)
+        {
+            panel.details.retained_book_stock = None;
+        }
         panel.selected_offer = None;
         panel.view = super::MarketView::Browse;
         panel.definition = definition;
@@ -266,6 +296,7 @@ pub fn apply(
             },
         ) if page == expected => {
             panel.details.items = items;
+            panel.details.retained_book_stock = None;
             panel.details.categories = categories;
             panel.details.page = page;
             panel.details.has_next = has_next;
