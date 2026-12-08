@@ -5,13 +5,14 @@ import hashlib
 import json
 import re
 import subprocess
+import unicodedata
 import unittest
 from calendar import monthrange
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from tools.agents.tests.test_gpo0_disposition_fixtures import (
     _assert_disposition_proof,
@@ -19,12 +20,18 @@ from tools.agents.tests.test_gpo0_disposition_fixtures import (
     _check_schema,
     _digest,
     _jcs,
+    _sign_fixture,
     _unb64,
 )
+from tools.agents.tests.test_gpo0_publication_signatures import verify_signed_object
 
 ROOT = Path(__file__).resolve().parents[3]
 CONTRACT = ROOT / "docs/contracts/admin-control/v1/delivery-dispositions.md"
 FIXTURES = CONTRACT.parent / "fixtures/delivery-dispositions"
+
+
+def _canonical_json(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
 
 def _signature_message(signed):
@@ -32,19 +39,7 @@ def _signature_message(signed):
 
 
 def _verify_signature(signed, public_key, label):
-    with TemporaryDirectory() as directory:
-        key = Path(directory) / "ed25519.spki"
-        message = Path(directory) / "message"
-        signature = Path(directory) / "signature"
-        # RFC 8410 SubjectPublicKeyInfo prefix followed by the raw public key.
-        key.write_bytes(bytes.fromhex("302a300506032b6570032100") + _unb64(public_key))
-        message.write_bytes(_signature_message(signed))
-        signature.write_bytes(_unb64(signed["signature"]))
-        result = subprocess.run([
-            "openssl", "pkeyutl", "-verify", "-rawin", "-pubin", "-keyform", "DER",
-            "-inkey", str(key), "-in", str(message), "-sigfile", str(signature),
-        ], capture_output=True, text=True)
-    assert result.returncode == 0, f"{label} signature verification failed: {result.stderr.strip()}"
+    assert verify_signed_object(signed, public_key), f"403 ADM_BAD_SIGNATURE: {label} signature verification failed"
 
 
 def _corrupt_signature(signed):
@@ -171,6 +166,9 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         cls.world_state_result_schema = json.loads(
             (CONTRACT.parent / "world.state.set.result.schema.json").read_text(encoding="utf-8")
         )
+        cls.game_error_codes = set(cls.result_schema["$defs"]["ErrorCode"]["enum"])
+        qualification = cls.machine_vectors["prepared_bare_post_requires_attested_receipt"]["qualification"]
+        cls.result_schema["$defs"]["ErrorCode"]["enum"] = qualification["error_codes"]
         _enforce_integer_formats(cls.result_schema)
         _enforce_integer_formats(cls.world_state_result_schema)
         cls.schema = json.loads((FIXTURES / "contract.schema.json").read_text(encoding="utf-8"))["$defs"]
@@ -181,9 +179,8 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         block = re.search(r"^```json\n(.*?)\n```$", section, re.MULTILINE | re.DOTALL)
         self.assertIsNotNone(block, "missing recovery sequence JSON")
         vectors = json.loads(block[1])
-        canonical = json.dumps(vectors, sort_keys=True, separators=(",", ":")).encode()
         header = section[:block.start()]
-        digest = base64.urlsafe_b64encode(hashlib.sha256(canonical).digest()).decode().rstrip("=")
+        digest = _digest(_canonical_json(vectors))
         self.assertIn(f"SHA-256 `{digest}`", header)
         self.assertIn(name, vectors)
         self.assertIn(name, self.machine_vectors)
@@ -295,6 +292,12 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
             for entry in self.wire[vector["dispatch_ref"]]["publication"]
         ), "rollover recovery requires a successor disposition proof for the staged frame")
 
+    def bare_post_decision(self, fence, settlement, agreement, body, recorded_body):
+        recorded_agreement = "not_recorded"
+        if recorded_body is not None:
+            recorded_agreement = "matches" if _canonical_json(body) == _canonical_json(recorded_body) else "differs"
+        return self.rule("Bare mapping fence", (fence, settlement, agreement, recorded_agreement))
+
     def test_install_failure_after_mapping_commit_then_fallback_retry_settles(self):
         vector = self.vector("install_failure_after_mapping_commit_then_fallback_retry_settles")
         self.assertEqual(
@@ -307,15 +310,23 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         self.assertEqual(vector["dispatch_ref_before_retry"], vector["dispatch_ref_after_retry"])
         prepared = self.vector("prepared_bare_post_requires_attested_receipt")
         self.assertEqual(vector["post_body_sha256"], prepared["posts"]["matching_success"]["body_sha256"])
+        body = prepared["posts"]["matching_success"]["body"]
+        recorded_body = vector["recorded_body"]
+        self.assertEqual(recorded_body, body)
         outcomes = [
-            self.rule("Bare mapping fence", (vector["fence"], state, "matches"))
+            self.bare_post_decision(
+                vector["fence"], state, "matches", body,
+                recorded_body if state == "matching_bare_terminal" else None,
+            )
             for state in vector["post_states"]
         ]
         self.assertEqual([outcome for outcome, _ in outcomes], ["settle_and_link", "stored_ack"])
         self.assertEqual([outcome for outcome, _ in outcomes], vector["post_outcomes"])
         self.assertEqual(sum(int(delta) for _, delta in outcomes), 1)
         self.assertEqual(vector["terminal_transitions"], 1)
-        self.assertEqual(self.rule("Bare mapping fence", ("confirmed", "unsettled", "matches")), ("fenced", "0"))
+        self.assertEqual(
+            self.bare_post_decision("confirmed", "unsettled", "matches", body, None), ("fenced", "0"),
+        )
         self.assertEqual(
             self.rule("Disposition settlement", ("matching_bare_terminal",)),
             ("record_recovery_ack", "0"),
@@ -346,13 +357,7 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         receipt = json.loads(receipt_bytes)
         self.assertRegex(receipt["completed_at"], r"\.[0-9]{6}Z\Z")
 
-        def digest(body):
-            return base64.urlsafe_b64encode(hashlib.sha256(body).digest()).decode().rstrip("=")
-
-        def canonical(body):
-            return json.dumps(body, sort_keys=True, separators=(",", ":")).encode()
-
-        self.assertEqual(digest(receipt_bytes), evidence["receipt_sha256"])
+        self.assertEqual(_digest(receipt_bytes), evidence["receipt_sha256"])
         self.assertEqual(vector["original_request_fingerprint"], evidence["original_request_fingerprint"])
         self.assertEqual(vector["original_owner_epoch"], evidence["original_owner_epoch"])
         self.assertEqual(receipt["result"]["operation"], "world.state.set")
@@ -368,10 +373,11 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
             "dry_run_preview": receipt["preview"],
             "effective_revision": receipt["operation_id"],
         }
-        result_digest = digest(canonical(receipt["result"]["result"]))
+        result_digest = _digest(_canonical_json(receipt["result"]["result"]))
         self.assertEqual(result_digest, vector["attested_result_sha256"])
 
         settlement = "unsettled"
+        recorded_body = None
         terminal_transitions = 0
         self.assertEqual(vector["post_order"], ["signed_rejection", "wrong_result_digest", "matching_success"])
         def compare_receipt(body, actual_digest):
@@ -391,11 +397,12 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
                     vector, case, frame, self.authority_records, compare_receipt,
                 )
                 self.assertEqual(agreement, case["receipt_agreement"])
-                decision, delta = self.rule("Bare mapping fence", ("prepared", settlement, agreement))
+                decision, delta = self.bare_post_decision("prepared", settlement, agreement, body, recorded_body)
                 self.assertEqual((decision, int(delta)), (case["decision"], case["terminal_transitions"]))
                 terminal_transitions += int(delta)
                 if decision == "settle_and_link":
                     settlement = "matching_bare_terminal"
+                    recorded_body = body
                 self.assertEqual(settlement, case["settlement_after"])
                 self.assertEqual(vector["dispatch_ref"], case["dispatch_ref_after"])
                 if name == "signed_rejection":
@@ -506,7 +513,6 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
             "publishing_epoch": dispatch["original_owner_epoch"],
             "signature": proof["signature"],
         })
-        self.assertRegex(proof["signature"], r"\A[A-Za-z0-9_-]{86}\Z")
         self.assertEqual(publication["header_base64url"], _b64(_jcs(proof)))
         _verify_signature(proof, public_key, "result proof")
         _verify_signature(body, public_key, "result body")
@@ -523,7 +529,7 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
             "publication authority: result IDs and claimant",
         )
         self.qualify_prepared_result(body, request, vector["negotiated"]["db_now"])
-        result_digest = _digest(_jcs(body["result"]))
+        result_digest = _digest(_canonical_json(body["result"]))
         self.assertEqual(result_digest, case["result_sha256"])
         agreement = compare_receipt(body, result_digest)
         self.assertIs(case.get("receipt_comparison_reached"), True,
@@ -533,6 +539,15 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
     def qualify_prepared_result(self, body, request, db_now):
         # Pinned Platform result_schema.rs qualifies the frame before status and payload.
         invalid = "result qualification"
+        # Pinned store.rs validate_result measures the compact serialized envelope.
+        _require_valid_result(len(_canonical_json(body)) <= 1_048_576, f"{invalid}: payload exceeds 1048576 bytes")
+        ledger = body["game_ledger_id"]
+        if ledger is not None:
+            _require_valid_result(
+                ledger.strip() and len(ledger.encode("utf-8")) <= 256
+                and not any(unicodedata.category(char) == "Cc" for char in ledger),
+                f"{invalid}: invalid game_ledger_id",
+            )
         _require_valid_result(body["dry_run_preview"] is None, f"{invalid}: live command forbids a dry-run preview")
         completed = None
         if body["completed_at"] is not None:
@@ -580,6 +595,181 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
                 _require_valid_result(error is not None, f"{invalid}: failure requires an error")
             _require_valid_result(result is None, f"{invalid}: terminal refusal forbids a result")
             _require_valid_result(progress is None, f"{invalid}: terminal refusal forbids progress")
+
+    def post_context(self, name):
+        vector = self.vector("prepared_bare_post_requires_attested_receipt")
+        return vector, deepcopy(vector["posts"][name]), self.check_frame(vector["attested_history"])
+
+    def assert_post_refused_before_comparison(self, vector, case, frame, error):
+        compare_receipt = Mock(return_value=(False, "mismatch"))
+        with self.assertRaisesRegex(AssertionError, error):
+            self.compare_prepared_post(vector, case, frame, self.authority_records, compare_receipt)
+        compare_receipt.assert_not_called()
+
+    def test_706_rejects_ledger_and_payload_bounds_before_comparison(self):
+        vector, _, frame = self.post_context("signed_rejection")
+        for ledger in ("", " \u2003", "ledger\x00", "ledger\u0085", "é" * 128 + "x"):
+            with self.subTest(ledger=ledger):
+                case = deepcopy(vector["posts"]["signed_rejection"])
+                case["body"]["game_ledger_id"] = ledger
+                _sign_with_original_fixture_key(case["body"])
+                _rebind_result_proof(case)
+                self.assert_post_refused_before_comparison(
+                    vector, case, frame, r"^400 ADM_INVALID_PARAMS: .*ledger",
+                )
+
+        case = deepcopy(vector["posts"]["signed_rejection"])
+        body = case["body"]
+        body["game_ledger_id"] = "é" * 128
+        # Count the whole signed envelope, using a multibyte message to pin the byte limit.
+        size = len(json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+        remaining = 1048576 - size + len(body["error"]["message"].encode("utf-8"))
+        body["error"]["message"] = "é" * (remaining // 2) + "x" * (remaining % 2)
+        _sign_with_original_fixture_key(body)
+        _rebind_result_proof(case)
+        compare_receipt = Mock(return_value=(False, "mismatch"))
+        self.compare_prepared_post(vector, case, frame, self.authority_records, compare_receipt)
+        compare_receipt.assert_called_once()
+
+        body["error"]["message"] += "x"
+        _sign_with_original_fixture_key(body)
+        _rebind_result_proof(case)
+        self.assert_post_refused_before_comparison(
+            vector, case, frame, r"^400 ADM_INVALID_PARAMS: .*payload",
+        )
+
+    def test_706_uses_platform_error_enum_before_comparison(self):
+        vector, case, frame = self.post_context("signed_rejection")
+        qualification = vector["qualification"]
+        source = (
+            "https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/"
+            "portal-rs/crates/admin/src/control/fixtures/admin-control-v1/result.schema.json#L713-L735"
+        )
+        self.assertEqual(qualification["source"], source)
+        self.assertIn(f"[platform-result-error-enum]: {source}", self.contract)
+        codes = qualification["error_codes"]
+        self.assertIn(", ".join(f"`{code}`" for code in codes), self.contract)
+        allowed = set(codes)
+        self.assertTrue({"CASE_SCOPE_REQUIRED", "SCOPE_DENIED"}.isdisjoint(allowed))
+        for code in sorted(self.game_error_codes | allowed | {"ADM_UNKNOWN_ERROR"}):
+            with self.subTest(code=code):
+                case["body"]["error"]["code"] = code
+                _sign_with_original_fixture_key(case["body"])
+                _rebind_result_proof(case)
+                if code in allowed:
+                    compare_receipt = Mock(return_value=(False, "mismatch"))
+                    self.compare_prepared_post(vector, case, frame, self.authority_records, compare_receipt)
+                    compare_receipt.assert_called_once()
+                else:
+                    self.assert_post_refused_before_comparison(
+                        vector, case, frame, r"^400 ADM_INVALID_PARAMS",
+                    )
+
+    def assert_only_exact_recorded_body_returns_ack(self, fence):
+        vector, case, frame = self.post_context("matching_success")
+        fallback = self.vector("install_failure_after_mapping_commit_then_fallback_retry_settles")
+        recorded_body = fallback["recorded_body"]
+        self.assertEqual(recorded_body, case["body"])
+        settlement = "matching_bare_terminal"
+        compare_receipt = Mock(return_value=(True, "matches"))
+        for build, outcome in ((recorded_body["agent_build"], "stored_ack"), ("other-build", "fenced")):
+            with self.subTest(build=build):
+                body = case["body"]
+                body["agent_build"] = build
+                _sign_with_original_fixture_key(body)
+                _rebind_result_proof(case)
+                _, agreement = self.compare_prepared_post(
+                    vector, case, frame, self.authority_records, compare_receipt,
+                )
+                self.assertEqual(
+                    self.bare_post_decision(fence, settlement, agreement, body, recorded_body),
+                    (outcome, "0"),
+                )
+
+    def test_706_prepared_settled_retry_requires_recorded_body(self):
+        self.assert_only_exact_recorded_body_returns_ack("prepared")
+
+    def test_706_confirmed_settled_retry_requires_recorded_body(self):
+        self.assert_only_exact_recorded_body_returns_ack("confirmed")
+
+    def test_706_rejects_noncanonical_result_signature(self):
+        vector, case, frame = self.post_context("matching_success")
+        signature = case["body"]["signature"]
+        for encoded in (signature + "==", signature[:-1] + "R"):
+            with self.subTest(encoded=encoded):
+                self.assertEqual(base64.urlsafe_b64decode(encoded.rstrip("=") + "=="), _unb64(signature))
+                case["body"]["signature"] = encoded
+                _rebind_result_proof(case)
+                self.assert_post_refused_before_comparison(vector, case, frame, r"^403 ADM_BAD_SIGNATURE: result body signature")
+
+    def test_706_rejects_noncanonical_publication_signature(self):
+        vector, case, frame = self.post_context("matching_success")
+        publication = case["publication"]
+        proof = publication["proof"]
+        signature = proof["signature"]
+        for encoded in (signature + "==", signature[:-1] + "B"):
+            with self.subTest(encoded=encoded):
+                self.assertEqual(base64.urlsafe_b64decode(encoded.rstrip("=") + "=="), _unb64(signature))
+                proof["signature"] = encoded
+                publication["header_base64url"] = _b64(_jcs(proof))
+                self.assert_post_refused_before_comparison(vector, case, frame, r"^403 ADM_BAD_SIGNATURE: result proof signature")
+
+    def test_706_rejects_noncanonical_historical_settlement_signature(self):
+        exchanges = deepcopy(self.authority_records["control.json"])
+        publication = exchanges["recover_bare_disposition"]["publication"]
+        proof = publication["proof"]
+        signature = proof["signature"]
+        for encoded in (signature + "==", signature[:-1] + "x"):
+            with self.subTest(encoded=encoded):
+                self.assertEqual(base64.urlsafe_b64decode(encoded.rstrip("=") + "=="), _unb64(signature))
+                proof["signature"] = encoded
+                publication["header_base64url"] = _b64(_jcs(proof))
+                with self.assertRaisesRegex((AssertionError, ValueError), r"^403 ADM_BAD_SIGNATURE: (historical proof signature|noncanonical base64url)"):
+                    _check_historical_settlement_proof(exchanges)
+
+    def test_recovery_vector_digest_hashes_utf8_json(self):
+        name = "synthetic_recovery"
+        vectors = {name: {"timeline": ["réessayer"]}}
+        canonical = '{"synthetic_recovery":{"timeline":["réessayer"]}}'
+        self.contract = (
+            f"### Recovery sequence vectors\nSHA-256 `{_digest(canonical.encode('utf-8'))}`"
+            f"\n\n```json\n{canonical}\n```\n"
+        )
+        self.machine_vectors = vectors
+        self.assertEqual(self.vector(name), vectors[name])
+
+    def test_attested_result_digest_hashes_utf8_json(self):
+        vector = deepcopy(self.vector("prepared_bare_post_requires_attested_receipt"))
+        frame = self.check_frame(vector["attested_history"])
+        payload = frame["payload"]
+        receipt = json.loads(_unb64(payload["receipt_base64url"]))
+        result_json = '{"previous_state":"réservé","sessions_kicked":0,"state":"maintenance"}'
+        receipt["result"]["result"] = json.loads(result_json)
+        receipt_bytes = json.dumps(receipt, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        payload["receipt_base64url"] = _b64(receipt_bytes)
+        evidence = payload["evidence"]
+        evidence["receipt_sha256"] = _digest(receipt_bytes)
+        evidence["signature"] = _sign_fixture(evidence, "44")
+        vector["attested_result_sha256"] = _digest(result_json.encode("utf-8"))
+
+        case = vector["posts"]["matching_success"]
+        case["body"]["result"] = receipt["result"]["result"]
+        case["result_sha256"] = vector["attested_result_sha256"]
+        _sign_with_original_fixture_key(case["body"])
+        _rebind_result_proof(case)
+
+        # Give this synthetic receipt a non-ASCII state without changing the pinned schema.
+        schema = deepcopy(self.world_state_result_schema)
+        schema["$defs"]["WorldState"]["enum"].append("réservé")
+        records = deepcopy(self.authority_records)
+        bridge = _authority_record(records, vector["negotiated"]["bridge_ref"])
+        bridge["request"].update(payload)
+        with (
+            patch.object(self, "check_frame", return_value=frame),
+            patch.object(self, "world_state_result_schema", schema),
+            patch.object(self, "authority_records", records),
+        ):
+            self.check_prepared_bare_post_requires_attested_receipt(vector)
 
     def test_706_authority_mutations_block_receipt_comparison(self):
         vector = self.vector("prepared_bare_post_requires_attested_receipt")

@@ -143,15 +143,21 @@ Apply the receipt comparison below to any already accepted ordinary result under
 - For an agent result, require equality of the complete JCS signed envelope to the attested receipt. This binds the outcome, error, result and preview payloads, ledger and completion fields, and original signature.
 - For a node receipt, project its original successful outcome using the Game result conversion for the bound operation/version and request. Require the projected status and error, both IDs, ledger ID, completion time, any bound effective revision and preview, and the SHA-256 of the JCS result payload to agree. For example, a live World-state result uses the receipt's operation ID as its effective revision and the receipt's typed result payload. A preview uses its exact receipt preview and a null result. Ordinary schema validation still applies to wrapper fields the receipt does not bind. [Game node result conversion][node-response]
 
-Use the same original work-row settlement for bare and historical acceptance. A matching first bare POST settles the work and links the mapping atomically. A conflicting POST returns `ADM_IDEMPOTENCY_CONFLICT` with `retryable:false` (422 negotiated, 409 v1 fallback) and zero terminal transitions, leaving the same mapping **prepared and unsettled** with its original evidence. An authorized historical disposition can still settle it. A matching ordinary result already accepted can recover its existing ack under the original fence. If a historical disposition settled first, preserve that terminal result.
+Before receipt comparison, require any non-null `game_ledger_id` to be nonblank after trimming Unicode whitespace, contain no Unicode control characters, and occupy at most 256 UTF-8 bytes. Limit the complete typed result envelope, including its signature, to 1,048,576 bytes after compact JSON serialization. Fail either check with `400 ADM_INVALID_PARAMS`. [Pinned result bounds][platform-result-bounds] · [Pinned bounded string predicate][platform-bounded]
 
-| Bare mapping fence | Original work settlement | Attested receipt agreement | Valid original bare POST decision | Terminal transitions |
-| --- | --- | --- | --- | --- |
-| `prepared` | `unsettled` | `matches` | `settle_and_link` | 1 |
-| `prepared` | `unsettled` | `mismatch` | `receipt_conflict` | 0 |
-| `prepared` | `matching_bare_terminal` | `matches` | `stored_ack` | 0 |
-| `confirmed` | `unsettled` | `any` | `fenced` | 0 |
-| `confirmed` | `matching_bare_terminal` | `matches` | `stored_ack` | 0 |
+The pinned Platform result schema's `ErrorCode` enum for 706 is `ADM_UNKNOWN_OPERATION`, `ADM_SIGNER_UNTRUSTED`, `ADM_BAD_SIGNATURE`, `ADM_EXPIRED`, `ADM_REPLAY`, `ADM_INVALID_PARAMS`, `ADM_FORBIDDEN`, `ADM_RISK_CLASS_MISMATCH`, `ADM_CONTROL_MISSING`, `ADM_PREVIEW_STALE`, `ADM_IDEMPOTENCY_CONFLICT`, `ADM_TARGET_NOT_FOUND`, `ADM_PRECONDITION_FAILED`, `ADM_TARGET_UNAVAILABLE`, `ADM_BUSY`, `ADM_AGENT_SUPERSEDED`, `ADM_LIMIT_EXCEEDED`, `ADM_INTERNAL`. Reject other codes with `400 ADM_INVALID_PARAMS` before receipt comparison. [Pinned result error enum][platform-result-error-enum]
+
+Use the same original work-row settlement for bare and historical acceptance. A matching first bare POST settles the work and links the mapping atomically. A conflicting POST returns `ADM_IDEMPOTENCY_CONFLICT` with `retryable:false` (422 negotiated, 409 v1 fallback) and zero terminal transitions, leaving the same mapping **prepared and unsettled** with its original evidence. An authorized historical disposition can still settle it. An ordinary result already accepted can recover its existing ack under the original fence when the complete signed POST payload equals the recorded payload, including all wrapper fields and the signature. Reject a different payload after bare settlement with `ADM_PRECONDITION_FAILED` and `retryable:false` (422 negotiated, 409 v1 fallback). [Pinned recorded payload comparison][platform-result-retry] If a historical disposition settled first, preserve that terminal result.
+
+| Bare mapping fence | Original work settlement | Attested receipt agreement | Recorded body equality | Valid original bare POST decision | Terminal transitions |
+| --- | --- | --- | --- | --- | --- |
+| `prepared` | `unsettled` | `matches` | `not_recorded` | `settle_and_link` | 1 |
+| `prepared` | `unsettled` | `mismatch` | `not_recorded` | `receipt_conflict` | 0 |
+| `prepared` | `matching_bare_terminal` | `matches` | `matches` | `stored_ack` | 0 |
+| `prepared` | `matching_bare_terminal` | `any` | `differs` | `fenced` | 0 |
+| `confirmed` | `unsettled` | `any` | `not_recorded` | `fenced` | 0 |
+| `confirmed` | `matching_bare_terminal` | `matches` | `matches` | `stored_ack` | 0 |
+| `confirmed` | `matching_bare_terminal` | `any` | `differs` | `fenced` | 0 |
 
 A successful install confirmation and a racing first bare POST are ordered by those fences. A bare result accepted first remains the terminal result. After confirmation, an unsettled mapped delivery uses historical recovery. [Pinned result acceptance][bare-accepted]
 
@@ -316,7 +322,7 @@ For bridged dispatch `706`, the operator authorization binds dispatch digest `3A
 
 ### Recovery sequence vectors
 
-These are contract state vectors. They reuse the existing signed wire fixtures and add no wire members. For the replay traces use the original live disclosure grant throughout. For the fallback trace keep the original claimant and its publication epoch valid and preserve the mapped dispatch. SHA-256 `oWZWiTkY4HF5jFxgOxe9rOTXxF2QA4W05O5y68z6pSU` is over the JCS of the JSON object below.
+These are contract state vectors. They reuse the existing signed wire fixtures and add no wire members. For the replay traces use the original live disclosure grant throughout. For the fallback trace keep the original claimant and its publication epoch valid and preserve the mapped dispatch. SHA-256 `caLRZ8NI6zSxHwYhY5cdiiWI-uzA2uFkaEDPUcr7vGU` is over the JCS of the JSON object below.
 
 ```json
 {
@@ -423,7 +429,27 @@ These are contract state vectors. They reuse the existing signed wire fixtures a
       "stored_ack"
     ],
     "terminal_transitions": 1,
-    "post_body_sha256": "kDJRk7LOFbzJEpltVBf74YcMcOcB7k9g1SfH96xda84"
+    "post_body_sha256": "kDJRk7LOFbzJEpltVBf74YcMcOcB7k9g1SfH96xda84",
+    "recorded_body": {
+      "request_id": "019a5620-0000-7000-8000-000000000021",
+      "admin_operation_id": "019a5620-0000-7000-8000-000000000021",
+      "status": "succeeded",
+      "error": null,
+      "result": {
+        "previous_state": "open",
+        "state": "maintenance",
+        "sessions_kicked": 0
+      },
+      "dry_run_preview": null,
+      "game_ledger_id": "019a5620-0000-7000-8000-000000000023",
+      "audit_event_ids": [],
+      "effective_revision": "019a5620-0000-7000-8000-000000000021",
+      "progress": null,
+      "completed_at": "2026-11-05T12:00:00.000000Z",
+      "agent_id": "agent-a",
+      "agent_build": "fixture",
+      "signature": "WdqP779G0BYe99C9x0MsVZd-YrAx5pUJve6jTr7ESE5IPB-ZcjakuiEEXCGdJEMGlu2_64YdK9zZcn79m1ohCQ"
+    }
   },
   "prepared_bare_post_requires_attested_receipt": {
     "dispatch_ref": "706",
@@ -433,6 +459,29 @@ These are contract state vectors. They reuse the existing signed wire fixtures a
       "dispatch_ref": "704",
       "disposition_id": "019a5620-0000-7000-8000-000000000064",
       "frame_sha256": "6b0Mv7nwXFuru1cjgtX_51vngnej11I8bdaTo7y846M"
+    },
+    "qualification": {
+      "source": "https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/fixtures/admin-control-v1/result.schema.json#L713-L735",
+      "error_codes": [
+        "ADM_UNKNOWN_OPERATION",
+        "ADM_SIGNER_UNTRUSTED",
+        "ADM_BAD_SIGNATURE",
+        "ADM_EXPIRED",
+        "ADM_REPLAY",
+        "ADM_INVALID_PARAMS",
+        "ADM_FORBIDDEN",
+        "ADM_RISK_CLASS_MISMATCH",
+        "ADM_CONTROL_MISSING",
+        "ADM_PREVIEW_STALE",
+        "ADM_IDEMPOTENCY_CONFLICT",
+        "ADM_TARGET_NOT_FOUND",
+        "ADM_PRECONDITION_FAILED",
+        "ADM_TARGET_UNAVAILABLE",
+        "ADM_BUSY",
+        "ADM_AGENT_SUPERSEDED",
+        "ADM_LIMIT_EXCEEDED",
+        "ADM_INTERNAL"
+      ]
     },
     "attested_result_sha256": "Kwa1jdT1xdIkc8QjArgiatZ7gvnM1WNn9hRLxyBaBA8",
     "post_order": [
@@ -734,3 +783,7 @@ Platform consumer cases:
 [platform-phase2-audit]: https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/store.rs#L699-L710
 [platform-phase2-results]: https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/http.rs#L528-L555
 [platform-result-version]: https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/result_schema.rs#L108-L123
+[platform-result-bounds]: https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/store.rs#L1062-L1079
+[platform-bounded]: https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/store.rs#L1409-L1411
+[platform-result-error-enum]: https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/fixtures/admin-control-v1/result.schema.json#L713-L735
+[platform-result-retry]: https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/store.rs#L1138-L1165

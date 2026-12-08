@@ -244,15 +244,12 @@ class Gpo0PublicationSignatureTests(unittest.TestCase):
                 < datetime.fromisoformat(grant["expires_at"]),
                 "704 disclosure grant must be live at the database clock",
             )
-            self.assertTrue(
-                self.checks._control_statement_is_fresh(statement["attested_at"], db_now),
-                "704 control statement violates database clock freshness",
-            )
         if name == "706 bare recovery":
-            self.assertTrue(
-                self.checks._control_statement_is_fresh(statement["attested_at"], exchange["db_now"]),
-                "706 control statement violates database clock freshness",
-            )
+            db_now = exchange["db_now"]
+        self.assertTrue(
+            self.checks._control_statement_is_fresh(statement["attested_at"], db_now),
+            f"{name} control statement violates database clock freshness",
+        )
         if member == "install":
             for field in ("environment", "admission_generation"):
                 self.assertEqual(statement[field], negotiated[field], f"install {field} mismatch")
@@ -318,6 +315,28 @@ class Gpo0PublicationSignatureTests(unittest.TestCase):
                 lock = self.updated_control_lock(documents)
                 with self.assertRaisesRegex(AssertionError, "invalid control signature"):
                     self.check_control_statement(documents, lock, "701 recovery")
+
+    def assert_initial_control_freshness_window(self, name):
+        db_now = "2026-11-05T12:00:10Z"
+        for attested_at, fresh in (
+            ("2026-11-05T11:55:10Z", True),   # 300 s past
+            ("2026-11-05T12:00:40Z", True),   # 30 s future
+            ("2026-11-05T11:55:09Z", False),  # 301 s past
+            ("2026-11-05T12:00:41Z", False),  # 31 s future
+        ):
+            with self.subTest(attested_at=attested_at, fresh=fresh):
+                documents, lock = self.control_statement_mutation(name, attested_at=attested_at)
+                if fresh:
+                    self.check_control_statement(documents, lock, name, db_now=db_now)
+                else:
+                    with self.assertRaisesRegex(AssertionError, "database clock freshness"):
+                        self.check_control_statement(documents, lock, name, db_now=db_now)
+
+    def test_701_initial_recovery_grant_requires_fresh_attestation(self):
+        self.assert_initial_control_freshness_window("701 recovery")
+
+    def test_initial_install_confirmation_requires_fresh_attestation(self):
+        self.assert_initial_control_freshness_window("install confirmation")
 
     def test_resigned_704_control_statements_accept_fresh_attestations(self):
         for name in ("704 ingress continuation", "704 frame recovery"):

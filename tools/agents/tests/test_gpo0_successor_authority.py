@@ -10,6 +10,7 @@ from tools.agents.tests.test_gpo0_disposition_fixtures import (
     _digest,
     _jcs,
     _load,
+    _noncanonical_publications,
 )
 
 # The section around the canonical proofs and the bare recovery example in
@@ -185,3 +186,11 @@ class Gpo0SuccessorAuthorityTests(unittest.TestCase):
         publication["header_base64url"] = _b64(_jcs(publication["proof"]))
         with self.assertRaisesRegex(AssertionError, "706 recovery requester"):
             self.check_706(exchanges)
+
+    def test_706_rejects_noncanonical_settlement_proof(self):
+        recovery = self.control["recover_bare_disposition"]
+        for field, mutation, publication in _noncanonical_publications(recovery["publication"]):
+            with self.subTest(field=field, mutation=mutation):
+                exchanges = {**self.control, "recover_bare_disposition": {**recovery, "publication": publication}}
+                with self.assertRaisesRegex(ValueError, "403 ADM_BAD_SIGNATURE"):
+                    self.check_706(exchanges)

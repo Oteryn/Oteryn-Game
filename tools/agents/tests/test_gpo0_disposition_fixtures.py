@@ -22,8 +22,8 @@ def _load(path):
 
 
 def _jcs(value):
-    # These fixture values have ASCII keys and strings, with interoperable integers.
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
+    # These fixture values have ASCII keys and interoperable integers.
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
 
 def _b64(data):
@@ -31,7 +31,13 @@ def _b64(data):
 
 
 def _unb64(encoded):
-    return base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4))
+    try:
+        decoded = base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4))
+    except ValueError as error:
+        raise ValueError("403 ADM_BAD_SIGNATURE: invalid base64url") from error
+    if _b64(decoded) != encoded:
+        raise ValueError("403 ADM_BAD_SIGNATURE: noncanonical base64url")
+    return decoded
 
 
 def _digest(data):
@@ -70,6 +76,30 @@ def _flip_signature(signature):
     return _b64(raw)
 
 
+def _noncanonical_base64url_cases(encoded):
+    alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    # The selected vectors end with unused bits, all zero in the canonical form.
+    trailing_bits = alphabet[alphabet.index(encoded[-1]) + 1]
+    return (
+        ("padding", encoded + "=" * (-len(encoded) % 4)),
+        ("trailing bits", encoded[:-1] + trailing_bits),
+        ("outside alphabet", encoded + "!!!!"),
+    )
+
+
+def _noncanonical_publications(publication):
+    for field, encoded in (("signature", publication["proof"]["signature"]),
+                           ("header", publication["header_base64url"])):
+        for mutation, replacement in _noncanonical_base64url_cases(encoded):
+            changed = deepcopy(publication)
+            if field == "signature":
+                changed["proof"]["signature"] = replacement
+                changed["header_base64url"] = _b64(_jcs(changed["proof"]))
+            else:
+                changed["header_base64url"] = replacement
+            yield field, mutation, changed
+
+
 def _assert_disposition_proof(publication, frame, dispatch, publisher_agent_id, publishing_epoch):
     proof = publication.get("proof")
     assert isinstance(proof, dict), "missing disposition proof"
@@ -78,6 +108,9 @@ def _assert_disposition_proof(publication, frame, dispatch, publisher_agent_id, 
         assert proof.get(field) == dispatch[field] == frame[field], f"disposition proof {field} mismatch"
     assert proof.get("publisher_agent_id") == publisher_agent_id, "disposition proof publisher_agent_id mismatch"
     assert proof.get("publishing_epoch") == publishing_epoch, "disposition proof publishing_epoch mismatch"
+    signature = _unb64(proof["signature"])
+    assert _unb64(publication["header_base64url"]) == _jcs(proof), "disposition proof header mismatch"
+    return signature
 
 
 def _check_schema(value, shape, definitions):
@@ -127,6 +160,37 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
 
     def check(self, name, value):
         return _check_schema(value, self.schema[name], self.schema)
+
+    def test_request_evidence_result_and_publication_use_utf8(self):
+        from tools.agents.tests.test_gpo0_publication_signatures import verify_ed25519
+
+        item = deepcopy(self.wire["705"])
+        bundle = item["frame"]["payload"]
+        result = json.loads(_unb64(bundle["receipt_base64url"]))
+        proof = item["publication"][0]["proof"]
+        item["request"]["reason"]["text"] = "café"
+        bundle["evidence"]["original_agent_id"] = "café"
+        result["error"]["message"] = "café"
+        proof["publisher_agent_id"] = "café"
+
+        def expected_utf8(value):
+            ascii_json = json.dumps(value, sort_keys=True, separators=(",", ":")).encode("ascii")
+            return ascii_json.replace(rb"\u00e9", b"\xc3\xa9")
+
+        keys = self.policies["key_examples"]
+        for use, value, seed, key in (
+            ("request", item["request"], "11", "0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc"),
+            ("evidence", bundle["evidence"], "44", keys["control"]["public_key"]),
+            ("result", result, "22", keys["agent"]["public_key"]),
+            ("publication", proof, "22", keys["agent"]["public_key"]),
+        ):
+            signature = value["signature"] = _sign_fixture(value, seed)
+            unsigned = {name: field for name, field in value.items() if name != "signature"}
+            with self.subTest(use=use, check="signature"):
+                self.assertTrue(verify_ed25519(_unb64(key), expected_utf8(unsigned), _unb64(signature)),
+                                "signature does not verify over UTF-8 JSON")
+            with self.subTest(use=use, check="digest"):
+                self.assertEqual(_digest(_jcs(value)), _digest(expected_utf8(value)), "UTF-8 JSON digest")
 
     def test_dispatch_storage_and_negotiated_owner(self):
         state = self.policies["storage"]
@@ -530,10 +594,10 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         publications = item.get("publication", [])
         self.assertEqual(len(publications), 1, "705 requires exactly one disposition proof")
         dispatch = item["poll_item"]["assignment"]
-        _assert_disposition_proof(publications[0], item["frame"], dispatch,
-                                  dispatch["agent_id"], dispatch["owner_epoch"])
+        signature = _assert_disposition_proof(publications[0], item["frame"], dispatch,
+                                              dispatch["agent_id"], dispatch["owner_epoch"])
         proof = dict(publications[0]["proof"])
-        signature = _unb64(proof.pop("signature"))
+        del proof["signature"]
         key = self.policies["key_examples"]["agent"]
         self.assertEqual((key["agent_id"], key["owner_epoch"]), (dispatch["agent_id"], dispatch["owner_epoch"]))
         self.assertEqual(key["purpose"], "agent_result")
@@ -567,6 +631,14 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         publication["header_base64url"] = _b64(_jcs(proof))
         with self.assertRaisesRegex(AssertionError, "705 publication signature"):
             self.check_705_disposition_proof(item)
+
+    def test_705_rejects_noncanonical_disposition_proof(self):
+        original = self.wire["705"]
+        for field, mutation, publication in _noncanonical_publications(original["publication"][0]):
+            with self.subTest(field=field, mutation=mutation):
+                item = {**original, "publication": [publication]}
+                with self.assertRaisesRegex(ValueError, "403 ADM_BAD_SIGNATURE"):
+                    self.check_705_disposition_proof(item)
 
     def test_705_rejects_missing_or_mismatched_disposition_proof(self):
         collision = self.wire["701"]
