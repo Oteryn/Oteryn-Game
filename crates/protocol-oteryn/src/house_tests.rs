@@ -223,15 +223,24 @@ fn house_acl_read_round_trips_the_exact_list_and_bounded_snapshot()
         .map_err(|e| format!("{e:?}"))?;
     let decoded = decode_house_query(&encoded).map_err(|e| format!("{e:?}"))?;
     assert_eq!(decoded.acl, Some(read));
-    let snapshot = HouseAclSnapshot {
+    let mut snapshot = HouseAclSnapshot {
         revision: 7,
         members: vec![id(2), id(3)],
+        guild_selectors: None,
     };
     let encoded = encode_house_acl_snapshot(&snapshot).map_err(|e| format!("{e:?}"))?;
     assert_eq!(
         decode_house_acl_snapshot(&encoded).map_err(|e| format!("{e:?}"))?,
         snapshot
     );
+    for rules in [vec![], vec!["@Explorers".into(), "Officer@Rangers".into()]] {
+        snapshot.guild_selectors = Some(rules);
+        let encoded = encode_house_acl_snapshot(&snapshot).map_err(|e| format!("{e:?}"))?;
+        assert_eq!(
+            decode_house_acl_snapshot(&encoded).map_err(|e| format!("{e:?}"))?,
+            snapshot
+        );
+    }
     let mut duplicate = snapshot.clone();
     duplicate.members.push(id(2));
     assert!(encode_house_acl_snapshot(&duplicate).is_err());

@@ -43,6 +43,9 @@ impl Panel {
                 })
                 .collect::<Vec<_>>()
                 .join("\r\n");
+            if let Some(selectors) = &snapshot.guild_selectors {
+                self.fields[7] = selectors.join("\r\n");
+            }
             self.fields[6].clear();
         }
     }

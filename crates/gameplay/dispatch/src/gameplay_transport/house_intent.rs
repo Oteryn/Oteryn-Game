@@ -15,14 +15,8 @@ pub(super) async fn dispatch(
     actor: ExactActorRef,
     command: UseCommand,
     body: &[u8],
-    query: bool,
-    include_kind: bool,
     include_guild_acl: bool,
 ) -> Option<Vec<u8>> {
-    if query {
-        return super::house_query::dispatch(authority, actor, command, body, include_kind, false)
-            .await;
-    }
     let Ok(intent) = wire::decode_house_intent_selected(body, include_guild_acl) else {
         return Some(wire::encode_house_result(D::Rejected, 0));
     };
@@ -301,6 +295,21 @@ pub(super) fn offer_guild_acl(
     offers
 }
 
+pub(super) fn offer_guild_acl_snapshot(
+    base: &[super::capabilities::OfferedCapability],
+    available: bool,
+) -> Vec<super::capabilities::OfferedCapability> {
+    let mut offers = base.to_vec();
+    if !available
+        || !base
+            .iter()
+            .any(|offer| offer.id == wire::CAPABILITY_HOUSE_GUILD_ACL_V1)
+    {
+        offers.retain(|offer| offer.id != wire::CAPABILITY_HOUSE_GUILD_ACL_SNAPSHOT_V1);
+    }
+    offers
+}
+
 macro_rules! authority_methods {
     () => {
         fn house_guild_acl_available(&self) -> bool {
@@ -326,6 +335,7 @@ macro_rules! authority_methods {
             _query: oteryn_protocol_oteryn::house::HouseQuery,
             _include_kind: bool,
             _auction_order: bool,
+            _include_guild_selectors: bool,
         ) -> impl std::future::Future<Output = Option<Vec<u8>>> {
             async {
                 Some(oteryn_protocol_oteryn::house::encode_house_result(
@@ -357,9 +367,17 @@ macro_rules! composed_methods {
             query: oteryn_protocol_oteryn::house::HouseQuery,
             include_kind: bool,
             auction_order: bool,
+            include_guild_selectors: bool,
         ) -> Option<Vec<u8>> {
-            self.query_houses(actor, command, query, include_kind, auction_order)
-                .await
+            self.query_houses(
+                actor,
+                command,
+                query,
+                include_kind,
+                auction_order,
+                include_guild_selectors,
+            )
+            .await
         }
     };
 }

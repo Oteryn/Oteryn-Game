@@ -3,5 +3,6 @@ commands=56,57
 transport=house_intent
 composed=house_intent
 authority=house_intent
+offer=745,house_intent::offer_guild_acl_snapshot,house_guild_acl_available
 [route]
 routing::house::route(authority, session.actor, &session.admitted, command).await

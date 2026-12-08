@@ -1,4 +1,5 @@
 use super::*;
+use crate::durability::house_management::HouseAclQuery;
 use crate::durability::house_scope_handoff::HouseId;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use oteryn_gameplay_housing::house_management::HouseManagementList;
@@ -11,6 +12,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         read: wire::HouseAclRead,
         content_digest: [u8; 32],
         guildhalls: bool,
+        include_guild_selectors: bool,
     ) -> Option<Vec<u8>> {
         let refuse = || Some(wire::encode_house_result(D::Rejected, 0));
         let Some(record) = catalogue()?
@@ -63,14 +65,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 HouseManagementList::Door { x, y, floor }
             }
         };
+        let query = HouseAclQuery {
+            house,
+            list,
+            include_guild_selectors,
+        };
         match super::super::house_intent::retry_management(self.root, async || {
             self.root
                 .read_house_acl(
                     self.character,
                     self.holder,
                     fence,
-                    house.clone(),
-                    list,
+                    query.clone(),
                     content_digest,
                 )
                 .await
@@ -80,6 +86,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(view) => wire::encode_house_acl_snapshot(&wire::HouseAclSnapshot {
                 revision: view.revision,
                 members: view.members,
+                guild_selectors: view.guild_selectors,
             })
             .ok(),
             Err(error) => super::super::house_intent::reply(Err(error)),
