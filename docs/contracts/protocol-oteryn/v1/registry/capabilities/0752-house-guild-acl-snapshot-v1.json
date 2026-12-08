@@ -1,0 +1,13 @@
+{
+  "id": 752,
+  "name": "HOUSE_GUILD_ACL_SNAPSHOT_V1",
+  "owner_decision": "L09-0515 coordinator allocation",
+  "owner": "House management",
+  "requires": [
+    515
+  ],
+  "command_types": [],
+  "state_domains": [],
+  "offered": false,
+  "offer_gate": "BUNDLE_WORLD_OFFERED_CAPABILITIES where House guild ACL is available."
+}
