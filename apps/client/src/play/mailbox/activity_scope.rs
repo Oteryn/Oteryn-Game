@@ -177,8 +177,7 @@ impl Mailbox {
         self.task_board.pending = Default::default();
         self.task_board.fights = Default::default();
         self.task_board.soulseals_open = false;
-        self.npc_shop.pending = Default::default();
-        self.npc_shop.live.pending = false;
+        self.npc_shop.finish_request();
         self.npc_shop.live.weight_pending = None;
         self.npc_shop.live.weights.clear();
         self.dialogue.pending = false;
@@ -193,13 +192,8 @@ impl Mailbox {
         self.hireling_management.pending = Default::default();
         self.hireling_management_refresh_queued = false;
         self.hireling_management_refresh_pending = false;
-        self.market.pending = Default::default();
-        self.market.details = Default::default();
-        self.market.hand_pending = None;
-        self.market.hand_positions.clear();
-        self.market.funds_pending = false;
-        self.market.funds = None;
-        self.market.funds_feedback = None;
+        self.market.reset_activity_scope();
+        self.market_shortcut = Default::default();
         self.chat_private.pending = Default::default();
         self.boss_rewards.pending = Default::default();
         self.discovery.loot.pending = Default::default();
@@ -281,7 +275,7 @@ impl Mailbox {
         self.dialogue.target = None;
         self.dialogue.open = false;
         self.npc_shop.live.conversation = None;
-        self.npc_shop.live.window = Default::default();
+        self.npc_shop.apply_window(Default::default());
         self.npc_shop.live.inventory = None;
         self.npc_shop.live.containers = Default::default();
         self.player_trade.offer = None;

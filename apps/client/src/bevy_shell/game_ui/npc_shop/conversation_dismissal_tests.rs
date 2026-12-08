@@ -169,7 +169,7 @@ fn npc_dismissal_suppresses_late_shop_after_talk_or_purchase_and_resets_for_new_
         assert!(!link.npc_dialogue_is_visible());
         let retained = link.npc_shop_panel();
         assert!(retained.open);
-        assert!(!retained.live.pending);
+        assert_eq!(retained.live.pending, purchase);
         assert_eq!(retained.live.quotes()[0].price, 15);
         assert!(!link.npc_dialogue_panel().pending);
         assert!(commands.try_recv().is_err());
@@ -268,7 +268,7 @@ fn npc_service_reconnect_applies_one_debit_and_clears_old_focus() -> Result {
         assert!(!link.npc_dialogue_is_visible());
         let retained = link.npc_shop_panel();
         assert!(retained.open);
-        assert!(!retained.live.pending);
+        assert_eq!(retained.live.pending, purchase);
         assert_eq!(retained.live.quotes()[0].price, 15);
         assert!(!link.npc_dialogue_panel().pending);
         assert!(commands.try_recv().is_err());

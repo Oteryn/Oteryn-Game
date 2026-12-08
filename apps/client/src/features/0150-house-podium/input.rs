@@ -92,6 +92,7 @@ pub(in crate::play) fn edit(
             panel.summary.clear();
             panel.projection.clear();
             panel.revision = None;
+            panel.loaded_appearance = false;
             panel.loaded_item.clear();
         }
     }
