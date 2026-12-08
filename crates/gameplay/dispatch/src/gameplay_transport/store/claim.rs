@@ -167,6 +167,7 @@ pub(in crate::gameplay_transport) async fn execute(
                 &weights,
                 item,
                 delivery,
+                payload,
             ),
         );
         #[cfg(test)]
@@ -262,6 +263,7 @@ pub(in crate::gameplay_transport) async fn recover(
     command: CommandRef,
     fence: crate::durability::item_transfer::CurrentCharacterItemFence,
     recovery: &Recovery,
+    wire: &[u8],
 ) -> Option<()> {
     use crate::durability::item_loop_move::DepotSearchRetrieval;
     let result = if recovery.source_only {
@@ -269,7 +271,13 @@ pub(in crate::gameplay_transport) async fn recover(
     } else {
         owner
             .root
-            .read_store_inbox_retrieval_receipt(owner.character, fence, command, recovery.item)
+            .read_store_inbox_retrieval_receipt(
+                owner.character,
+                fence,
+                command,
+                recovery.item,
+                wire,
+            )
             .await
             .inspect_err(super::super::flag_checkout_ref)
             .ok()?

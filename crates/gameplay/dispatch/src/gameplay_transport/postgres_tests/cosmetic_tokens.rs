@@ -1427,7 +1427,7 @@ async fn cosmetic_regression(
             let replies = serve(owner, admitted, std::slice::from_ref(&original)).await?;
             assert!(replies.is_empty(), "uncertain cosmetic purchase terminalized: {replies:?}");
             let ingress = &owner.states.command_ingress;
-            assert!(ingress.pending(pending));
+            assert!(ingress.pending_reconciliation(pending));
             let (reference, payload, receipt) = ingress
                 .pending_use_receipt(admitted.game_session_id, admitted.item_fence)
                 .ok_or("pending cosmetic read")?.ok_or("cosmetic purchase owner")?;
@@ -1545,7 +1545,7 @@ async fn recover_cosmetic_purchase(
     use crate::gameplay_transport::session_ingress::{CommandAction, SessionCommandStream};
     assert_eq!(owner.recover_pending_use_receipt_at_loss(admitted, None).await, Some(()));
     let ingress = &owner.states.command_ingress;
-    assert!(!ingress.pending(command));
+    assert!(!ingress.pending_reconciliation(command));
     ingress.recover_trade_continuity(admitted).ok_or("cosmetic continuity")?;
     let mut resumed = SessionCommandStream::open(Some(ingress), admitted).ok_or("cosmetic stream")?;
     let Ok(CommandAction::Replay(frame, _)) = resumed.begin(command.command_id().get(),

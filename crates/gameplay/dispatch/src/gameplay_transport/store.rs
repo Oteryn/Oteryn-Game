@@ -1132,6 +1132,8 @@ async fn request_platform_purchase(
 pub(in crate::gameplay_transport) struct StoreRedispatchProbe {
     pub answer_issued: tokio::sync::Notify,
     pub continue_answer: tokio::sync::Notify,
+    pub answer_refused: tokio::sync::Notify,
+    pub continue_refused: tokio::sync::Notify,
     pub retry_fence: tokio::sync::Notify,
     pub continue_fence: tokio::sync::Notify,
     armed: std::sync::atomic::AtomicBool,
@@ -1198,7 +1200,16 @@ async fn retain_platform_answer(
         assert!(stalled, "the real answer writer must reach COMMIT");
         return result;
     }
-    write.await
+    let result = write.await;
+    #[cfg(test)]
+    if matches!(&result, Err(crate::durability::store::StoreDurabilityError::Unavailable(error))
+        if error.holder_busy().is_some())
+        && let Ok(probe) = STORE_REDISPATCH_PROBE.try_with(Arc::clone)
+    {
+        probe.answer_refused.notify_one();
+        probe.continue_refused.notified().await;
+    }
+    result
 }
 
 /// Read the Platform intent and apply its effect under the current gameplay fence.

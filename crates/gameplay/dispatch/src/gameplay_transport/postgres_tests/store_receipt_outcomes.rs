@@ -112,11 +112,10 @@ fn case(read_failure: bool) -> TestResult {
             CommandId::new(admitted.continuity.next_command_id).map_err(debug)?,
         );
         if read_failure {
-            // A real pre-issue PostgreSQL refusal, after fence admission succeeded.
-            let mut blocker = h.pool.begin().await?;
-            sqlx::query("LOCK TABLE game_store_claim_operations IN ACCESS EXCLUSIVE MODE")
-                .execute(&mut *blocker)
-                .await?;
+            // A statement error preserves the holder and connection. Exhausting
+            // a pass deadline instead retires the holder, which tests node recovery.
+            sqlx::query("ALTER TABLE game_store_claim_operations RENAME TO store_claim_operations_unavailable")
+                .execute(&h.pool).await?;
             let outcome = owner
                 .store_command_receipt(
                     admitted,
@@ -146,11 +145,12 @@ fn case(read_failure: bool) -> TestResult {
                 ],
             )
             .await?;
-            blocker.rollback().await?;
+            sqlx::query("ALTER TABLE store_claim_operations_unavailable RENAME TO game_store_claim_operations")
+                .execute(&h.pool).await?;
             assert_eq!(replies.len(), 2, "read refusal must preserve the stream");
             assert_eq!(replies[0].0, CommandStatus::Rejected);
             assert_eq!(replies[1].0, CommandStatus::Accepted);
-            assert!(!owner.states.command_ingress.pending(command));
+            assert!(!owner.states.command_ingress.pending_reconciliation(command));
         } else {
             // Park the actual Channel serve loop before dispatch, then wake its holder ticket.
             let held =
@@ -176,7 +176,7 @@ fn case(read_failure: bool) -> TestResult {
                 reply.is_empty(),
                 "uncertain COMMIT must send no terminal Rejected"
             );
-            assert!(owner.states.command_ingress.pending(command));
+            assert!(owner.states.command_ingress.pending_reconciliation(command));
             let pending = owner
                 .states
                 .command_ingress
@@ -195,7 +195,7 @@ fn case(read_failure: bool) -> TestResult {
                     .await,
                 Some(())
             );
-            assert!(!owner.states.command_ingress.pending(command));
+            assert!(!owner.states.command_ingress.pending_reconciliation(command));
             owner
                 .states
                 .command_ingress
@@ -277,10 +277,7 @@ impl crate::native_admission_source::store::StoreTransport for PurchaseResponseL
                 + 'a,
         >,
     > {
-        use crate::native_admission_source::{
-            descriptor::Operation,
-            store::TransportFailure,
-        };
+        use crate::native_admission_source::{descriptor::Operation, store::TransportFailure};
         let lose_debit = self.lose_debit.clone();
         let lose_intent = self.lose_intent.clone();
         let response = self.inner.exchange(operation, body);
@@ -405,7 +402,7 @@ fn purchase_fault_case(fault: PurchaseFault) -> TestResult {
             "issued purchase must withhold terminal Rejected"
         );
         let ingress = &owner.states.command_ingress;
-        assert!(ingress.pending(command));
+        assert!(ingress.pending_reconciliation(command));
         assert_purchase_owner(ingress, admitted, command, &commands[0].1)?;
         assert_eq!(
             store_item_count(&h).await?,
@@ -429,7 +426,7 @@ fn purchase_fault_case(fault: PurchaseFault) -> TestResult {
                 recovered, None,
                 "answer writer failure is not proof of absence"
             );
-            assert!(ingress.pending(command));
+            assert!(ingress.pending_reconciliation(command));
             assert_purchase_owner(ingress, admitted, command, &commands[0].1)?;
             let answered: i64 =
                 sqlx::query_scalar("SELECT count(*) FROM store_purchase_requests WHERE state=2")
@@ -449,7 +446,7 @@ fn purchase_fault_case(fault: PurchaseFault) -> TestResult {
                     .await,
                 None
             );
-            assert!(ingress.pending(command));
+            assert!(ingress.pending_reconciliation(command));
             assert_eq!(store_item_count(&h).await?, 0);
         }
         // Record real control loss: fulfilment must use the original generations
@@ -472,7 +469,7 @@ fn purchase_fault_case(fault: PurchaseFault) -> TestResult {
                 .await,
             Some(())
         );
-        assert!(!ingress.pending(command));
+        assert!(!ingress.pending_reconciliation(command));
         assert_eq!(
             store_item_count(&h).await?,
             1,
@@ -579,6 +576,7 @@ fn store_claim_house_read_failure_after_holder_wake_keeps_stream_usable_postgres
         ));
         let mut admitted =
             initialize_transfer_source(&h, &owner, &deps, cells.scope().generation_digest).await?;
+        bind_store_house_boot(&mut owner, admitted)?;
         admitted.continuity.selected_capabilities =
             crate::gameplay_transport::connection::fresh_capability_selection(
                 &owner,
@@ -631,13 +629,25 @@ fn store_claim_house_read_failure_after_holder_wake_keeps_stream_usable_postgres
             admitted.game_session_id,
             CommandId::new(admitted.continuity.next_command_id).map_err(debug)?,
         );
-        let mut blocker = h.pool.begin().await?;
-        let blocker_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
-            .fetch_one(&mut *blocker)
-            .await?;
-        sqlx::query("LOCK TABLE game_store_claim_operations IN ACCESS EXCLUSIVE MODE")
-            .execute(&mut *blocker)
-            .await?;
+        // A real statement failure preserves the holder. A pass deadline
+        // intentionally retires the root/node and cannot prove stream reuse.
+        sqlx::query("ALTER TABLE game_store_claim_operations RENAME TO store_house_claim_operations_unavailable")
+            .execute(&h.pool).await?;
+        let outcome = owner
+            .store_command_receipt(
+                admitted,
+                command.command_id().get(),
+                wire::COMMAND_TYPE_STORE_INBOX_CLAIM,
+                payload.clone(),
+            )
+            .await;
+        assert!(
+            matches!(
+                outcome,
+                crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(_)
+            ),
+            "House claim lookup failure must retain its pre-issue read classification"
+        );
         let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
         let commands = [
             (wire::COMMAND_TYPE_STORE_INBOX_CLAIM, payload),
@@ -657,32 +667,16 @@ fn store_claim_house_read_failure_after_holder_wake_keeps_stream_usable_postgres
                 }
             }).await??;
             held.run(|_, _| Box::pin(async { Ok(()) })).await?;
-            // Prove that the resumed command reached the actual claim SELECT;
-            // a generic House admission refusal cannot satisfy this barrier.
-            let waiting = async {
-                loop {
-                    let blocked: bool = sqlx::query_scalar(
-                        "SELECT EXISTS(SELECT 1 FROM pg_locks WHERE NOT granted AND $1=ANY(pg_blocking_pids(pid)))",
-                    ).bind(blocker_pid).fetch_one(&h.pool).await?;
-                    if blocked {
-                        return Ok::<_, sqlx::Error>(());
-                    }
-                    tokio::task::yield_now().await;
-                }
-            };
-            tokio::select! {
-                result = &mut serving => return Err(format!("House stream skipped claim read barrier: {result:?}").into()),
-                result = tokio::time::timeout(Duration::from_secs(10), waiting) => result??,
-            }
-            // Keep the real table lock through the read deadline. The next
-            // catalogue command uses the same House connection and must succeed.
+            // The real claim lookup still fails after its holder wake; the
+            // catalogue command must succeed on the same House connection.
             tokio::time::timeout(Duration::from_secs(30), &mut serving).await??
         };
-        blocker.rollback().await?;
+        sqlx::query("ALTER TABLE store_house_claim_operations_unavailable RENAME TO game_store_claim_operations")
+            .execute(&h.pool).await?;
         assert_eq!(replies.len(), 2);
         assert_eq!(replies[0], (CommandStatus::Rejected, Vec::new()));
         assert_eq!(replies[1].0, CommandStatus::Accepted);
-        assert!(!owner.states.command_ingress.pending(command));
+        assert!(!owner.states.command_ingress.pending_reconciliation(command));
         assert_eq!(admitted.item_fence, Some(fence));
         eprintln!("STORE_RECEIPT_OUTCOMES_POSTGRES_EXECUTED house_claim_read_failure");
         drop(owner);
@@ -690,6 +684,31 @@ fn store_claim_house_read_failure_after_holder_wake_keeps_stream_usable_postgres
         drop(seal);
         h.cleanup().await
     })
+}
+
+// These scopes really transfer, unlike Dependencies' gameplay-only default.
+// Boot must retain the configured Store selection when authenticating handoff.
+fn bind_store_house_boot(
+    owner: &mut crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+) -> TestResult {
+    use crate::gameplay_transport::capabilities::OfferedCapability;
+    const OFFERS: &[OfferedCapability] = &[
+        OfferedCapability {
+            id: oteryn_protocol_oteryn::house_transfer::CAPABILITY_HOUSE_TRANSFER_V1,
+            requires: &[],
+        },
+        OfferedCapability {
+            id: wire::CAPABILITY_STORE_V1,
+            requires: &[],
+        },
+    ];
+    let fence = admitted.item_fence.ok_or("House source fence")?;
+    owner.required_capabilities =
+        crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(
+            &[], fence.runtime_scope, fence.scope_ownership_generation.get(), "policy-1", OFFERS,
+        ).map_err(debug)?;
+    Ok(())
 }
 
 // House handoff advances the connection generation; encode each stream with
@@ -870,9 +889,11 @@ fn store_token_recovery_transaction_timeout_completes_original_postgres() -> Tes
             command,
             &commands[0].1,
         )?;
-        // Fire at COMMIT, after staging the debit and answer. PostgreSQL itself
-        // terminates the transaction with 25P04; no classified error is injected.
-        sqlx::raw_sql("CREATE FUNCTION store_token_commit_timeout() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.state=2 THEN PERFORM set_config('transaction_timeout','1ms',true); PERFORM pg_sleep(1); END IF; RETURN NEW; END; $$; CREATE CONSTRAINT TRIGGER store_token_commit_timeout AFTER INSERT OR UPDATE ON store_purchase_requests DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION store_token_commit_timeout();")
+        // Fire at COMMIT, after staging the debit and answer. A positive
+        // transaction_timeout change does not rearm PostgreSQL's already active
+        // native pass timer: disable it first, then arm the shorter real timer.
+        // PostgreSQL itself raises 25P04; no classified error is injected.
+        sqlx::raw_sql("CREATE FUNCTION store_token_commit_timeout() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.state=2 THEN PERFORM set_config('transaction_timeout','0',true); PERFORM set_config('transaction_timeout','1ms',true); PERFORM pg_sleep(1); END IF; RETURN NEW; END; $$; CREATE CONSTRAINT TRIGGER store_token_commit_timeout AFTER INSERT OR UPDATE ON store_purchase_requests DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION store_token_commit_timeout();")
             .execute(&h.pool).await?;
         let completed = crate::gameplay_transport::AdmissionRetryBudget::for_command(owner.root)
             .retry_until(async || {
@@ -886,7 +907,7 @@ fn store_token_recovery_transaction_timeout_completes_original_postgres() -> Tes
             completed,
             "serialized absence following real 25P04 must finish the original"
         );
-        assert!(!owner.states.command_ingress.pending(command));
+        assert!(!owner.states.command_ingress.pending_reconciliation(command));
         owner
             .states
             .command_ingress
@@ -896,6 +917,30 @@ fn store_token_recovery_transaction_timeout_completes_original_postgres() -> Tes
             admitted.continuity.next_command_id,
             command.command_id().get() + 1
         );
+        let mut resumed = crate::gameplay_transport::session_ingress::SessionCommandStream::open(
+            Some(&owner.states.command_ingress),
+            &admitted,
+        )
+        .ok_or("token resumed stream")?;
+        let Ok(crate::gameplay_transport::session_ingress::CommandAction::Replay(frame, _)) =
+            resumed.begin(
+                command.command_id().get(),
+                admitted.continuity.connection_generation,
+                admitted.continuity.server_sequence,
+                false,
+            )
+        else {
+            return Err("rolled-back token command did not retain its result".into());
+        };
+        let envelope = oteryn_protocol_oteryn::decode_wire_envelope(&frame).map_err(debug)?;
+        let result =
+            oteryn_protocol_oteryn::decode_command_result(envelope.payload()).map_err(debug)?;
+        assert_eq!(result.command_id, command.command_id().get());
+        // Duplicate replay rewrites the Foundation status for every terminal
+        // result. The empty retained refusal has no accepted Store payload.
+        assert_eq!(result.status, CommandStatus::DuplicateReplay);
+        assert!(result.payload.is_empty());
+        drop(resumed);
         let balance: i64 = sqlx::query_scalar(
             "SELECT balance FROM game_character_cosmetic_tokens WHERE character_id=$1",
         )
@@ -912,6 +957,22 @@ fn store_token_recovery_transaction_timeout_completes_original_postgres() -> Tes
         .fetch_one(&h.pool)
         .await?;
         assert_eq!(answers, 0);
+        let debits: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_cosmetic_token_purchases WHERE purchase_id=$1",
+        )
+        .bind(sqlx::types::Uuid::from_bytes(request_id))
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(debits, 0);
+        let spent: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(sum(spent),0)::bigint FROM game_character_cosmetic_token_spends WHERE character_id=$1",
+        ).bind(sqlx::types::Uuid::from_bytes(*admitted.item_fence.ok_or("token fence")?.character_id.as_bytes()))
+            .fetch_one(&h.pool).await?;
+        assert_eq!(spent, 0);
+        let grants: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_character_store_cosmetics WHERE purchase_id=$1 AND operation_id IS NOT NULL",
+        ).bind(sqlx::types::Uuid::from_bytes(request_id)).fetch_one(&h.pool).await?;
+        assert_eq!(grants, 0);
         eprintln!("STORE_TOKEN_DEFINITIVE_NONCOMMIT_POSTGRES_EXECUTED");
         drop(owner);
         drop(authority);
@@ -919,9 +980,65 @@ fn store_token_recovery_transaction_timeout_completes_original_postgres() -> Tes
         h.cleanup().await
     })
 }
+
 #[test]
 fn store_purchase_issued_holder_redispatch_preserves_owner_after_fence_read_failure_postgres()
 -> TestResult {
+    // Keep input open while the buffered original parks and wakes. Queuing EOF
+    // up front can disconnect an issued command before its intended redispatch.
+    async fn serve_open(
+        owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+        admitted: &mut crate::gameplay_transport::connection::AdmittedSession,
+        commands: &[(u32, Vec<u8>)],
+    ) -> TestResult<Vec<(CommandStatus, Vec<u8>)>> {
+        use crate::foundation::{MessageType, decode_wire_envelope};
+        use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let mut input = Vec::new();
+        for (command_id, (command_type, payload)) in
+            (admitted.continuity.next_command_id..).zip(commands)
+        {
+            let frame = oteryn_protocol_oteryn::encode_client_command(
+                admitted.continuity.connection_generation,
+                &oteryn_protocol_oteryn::ClientCommandValue {
+                    command_id,
+                    command_type: *command_type,
+                    payload,
+                },
+            )
+            .map_err(debug)?;
+            input.extend(u32::try_from(frame.len())?.to_be_bytes());
+            input.extend(frame);
+        }
+        let (mut server, mut client) = tokio::io::duplex(1 << 20);
+        client.write_all(&input).await?;
+        let end = serve_admitted(&mut server, *admitted, owner, IDLE_LIVENESS).await;
+        drop(server);
+        if let ConnectionEnd::AdmittedThenDisconnected(current)
+        | ConnectionEnd::AdmittedThenClosed(current, _) = end
+        {
+            *admitted = current;
+        } else {
+            return Err(format!("Store redispatch connection end: {end:?}").into());
+        }
+        let mut output = Vec::new();
+        client.read_to_end(&mut output).await?;
+        let mut cursor = 0;
+        let mut replies = Vec::new();
+        while cursor < output.len() {
+            let length = u32::from_be_bytes(output[cursor..cursor + 4].try_into()?) as usize;
+            let envelope =
+                decode_wire_envelope(&output[cursor + 4..cursor + 4 + length]).map_err(debug)?;
+            cursor += length + 4;
+            if envelope.message_type() == MessageType::CommandResult {
+                let result = oteryn_protocol_oteryn::decode_command_result(envelope.payload())
+                    .map_err(debug)?;
+                replies.push((result.status, result.payload.to_vec()));
+            }
+        }
+        Ok(replies)
+    }
+
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -1009,27 +1126,30 @@ fn store_purchase_issued_holder_redispatch_preserves_owner_after_fence_read_fail
         let replies = {
             let mut serving = std::pin::pin!(
                 crate::gameplay_transport::store::STORE_REDISPATCH_PROBE
-                    .scope(probe.clone(), serve(&owner, &mut admitted, &commands),)
+                    .scope(probe.clone(), serve_open(&owner, &mut admitted, &commands),)
             );
             tokio::select! {
                 result = &mut serving => return Err(format!("purchase ended before send barrier: {result:?}").into()),
                 result = tokio::time::timeout(Duration::from_secs(10), probe.answer_issued.notified()) => result?,
             }
             assert_eq!(ledger.lock().map_err(debug)?.debits, [25]);
+            // The direct fixture has no maintenance cadence. Establish readiness
+            // before retaining its pass, never while the pass is checked out.
+            super::maintain_authority_ready(&owner).await;
             // The failed checkout occurs after the actual remote debit.
             let held =
                 crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
             probe.continue_answer.notify_one();
-            tokio::time::timeout(Duration::from_secs(10), async {
-                loop {
-                    tokio::select! {
-                        result = &mut serving => return Err(format!("issued command ended before holder park: {result:?}").into()),
-                        _ = tokio::task::yield_now() => {}
-                    }
-                    if h.root.has_holder_waiter() { return Ok::<_, Box<dyn std::error::Error>>(()); }
-                }
-            }).await??;
+            tokio::select! {
+                result = &mut serving => return Err(format!("issued command ended before refused checkout: {result:?}").into()),
+                result = tokio::time::timeout(Duration::from_secs(10), probe.answer_refused.notified()) => result?,
+            }
+            // has_holder_waiter() is scoped to the polled serve owner's FIFO
+            // identity, so the outer fixture cannot use it as a readiness signal.
+            // Observe the real Busy conversion, return the pass promptly, then
+            // require the buffered command's actual redispatch below.
             held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+            probe.continue_refused.notify_one();
             tokio::select! {
                 result = &mut serving => return Err(format!("purchase ended before redispatch fence: {result:?}").into()),
                 result = tokio::time::timeout(Duration::from_secs(10), probe.retry_fence.notified()) => result?,
@@ -1067,7 +1187,7 @@ fn store_purchase_issued_holder_redispatch_preserves_owner_after_fence_read_fail
             "issued redispatch sent a terminal result"
         );
         let ingress = &owner.states.command_ingress;
-        assert!(ingress.pending(command));
+        assert!(ingress.pending_reconciliation(command));
         assert_purchase_owner(ingress, admitted, command, &commands[0].1)?;
         assert_eq!(store_item_count(&h).await?, 0);
         // b56fd10e overwrites this owner before the failed fence read, losing
@@ -1078,7 +1198,7 @@ fn store_purchase_issued_holder_redispatch_preserves_owner_after_fence_read_fail
                 .await,
             Some(())
         );
-        assert!(!ingress.pending(command));
+        assert!(!ingress.pending_reconciliation(command));
         assert_eq!(store_item_count(&h).await?, 1);
         assert_eq!(ledger.lock().map_err(debug)?.debits, [25]);
         assert_eq!(
@@ -1149,6 +1269,7 @@ fn store_claim_committed_in_channel_replays_original_source_in_house_postgres() 
         .fetch_one(&h.pool)
         .await?;
         admitted.controller.as_mut().ok_or("controller")?.account_id = *account.as_bytes();
+        bind_store_house_boot(&mut owner, admitted)?;
         admitted.continuity.selected_capabilities =
             crate::gameplay_transport::connection::fresh_capability_selection(
                 &owner,
@@ -1179,7 +1300,8 @@ fn store_claim_committed_in_channel_replays_original_source_in_house_postgres() 
             .map_err(debug)?,
         );
         // The actual item move remains under its accepted Channel authority.
-        let original = store_house_serve(&owner, &mut admitted, std::slice::from_ref(&claim)).await?;
+        let original =
+            store_house_serve(&owner, &mut admitted, std::slice::from_ref(&claim)).await?;
         assert_eq!(original.len(), 1);
         assert_eq!(original[0].0, CommandStatus::Accepted);
         assert_eq!(

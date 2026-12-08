@@ -46,7 +46,7 @@ struct Candidate {
 
 enum Retrieval {
     Definition { client_id: u32, all: bool, wire: Option<Vec<u8>> },
-    StoreItem { item: [u8; 16], delivery: [u8; 16] },
+    StoreItem { item: [u8; 16], delivery: [u8; 16], wire: Vec<u8> },
     MailRoot([u8; 16]),
 }
 
@@ -194,11 +194,13 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         command: CommandRef,
         item: [u8; 16],
+        wire: &[u8],
     ) -> Result<Option<DepotSearchRetrieval>, DurabilityError> {
         if command.game_session_id() != fence.game_session_id {
             return Err(DurabilityError::InvalidStoredState);
         }
         let binding = item;
+        let wire = wire.to_vec();
         let record = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
@@ -207,9 +209,10 @@ impl DurabilityRoot {
             let row: Option<(bool, i64)> = sqlx::query_as(
                 "SELECT found,retrieved FROM game_depot_search_retrieve_receipts
                  WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric
-                   AND character_id=encode($3,'hex')::uuid AND request=$4 AND original_fence=$5"
+                   AND character_id=encode($3,'hex')::uuid AND request=$4 AND original_fence=$5 AND wire_intent=$6"
             ).bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string())
                 .bind(fence.character_id.as_bytes().as_slice()).bind(binding.as_slice()).bind(super::super::command_replay::encode_receipt_fence(fence))
+                .bind(&wire)
                 .fetch_optional(&mut *tx).await?;
             let outcome = match row {
                 Some((true, retrieved)) => Some(DepotSearchRetrieval::Retrieved(
@@ -235,9 +238,10 @@ impl DurabilityRoot {
         content: &C,
         item: [u8; 16],
         delivery: [u8; 16],
+        wire: &[u8],
     ) -> std::result::Result<std::result::Result<Option<StoreClaimSource>, LoopMoveRefusal>, DurabilityError> {
         self.commit_custody_retrieval(permit, recovery, node, fence, command, content,
-            Retrieval::StoreItem { item, delivery }).await.map(|result| result.map(|(_, source)| source))
+            Retrieval::StoreItem { item, delivery, wire: wire.to_vec() }).await.map(|result| result.map(|(_, source)| source))
     }
 
     #[allow(clippy::too_many_arguments, reason = "retrieval uses the existing fenced item owners")]
@@ -259,7 +263,7 @@ impl DurabilityRoot {
                 request.push(u8::from(all));
                 (request, Some(format!("oteryn:item.tibia.i{client_id}")), all, None, None, false, wire)
             }
-            Retrieval::StoreItem { item, delivery } => (item.to_vec(), None, false, Some(item), Some(delivery), false, None),
+            Retrieval::StoreItem { item, delivery, wire } => (item.to_vec(), None, false, Some(item), Some(delivery), false, Some(wire)),
             Retrieval::MailRoot(item) => {
                 let Some(binding) = mail_receipt_binding(item) else {
                     return Ok(Err(LoopMoveRefusal::Rejected));
@@ -317,7 +321,7 @@ impl DurabilityRoot {
                         reconstruction.record(&mut tx, &fence, command).await?;
                     }
                 }
-                if wire.is_some() {
+                if wire.is_some() && delivery.is_none() {
                     super::super::command_replay::finish_receipt_read(tx, deadline).await?;
                     let result = if found { DepotSearchRetrieval::Retrieved(retrieved) }
                         else { DepotSearchRetrieval::NotFound };

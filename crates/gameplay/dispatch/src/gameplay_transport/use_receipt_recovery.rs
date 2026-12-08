@@ -441,7 +441,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if lost.item_fence != Some(*original) {
                 return None;
             }
-            return super::store::claim::recover(self, reference, *original, recovery).await;
+            return super::store::claim::recover(self, reference, *original, recovery, &wire).await;
         }
         if let UseReceipt::StorePurchase(original, recovery) = &receipt {
             if lost.item_fence != Some(*original) {
