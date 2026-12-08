@@ -28,6 +28,7 @@ enum Case {
     GroundLast,
     Nested,
     NestedLast,
+    MangoHoneyJuice,
 }
 
 impl Case {
@@ -81,6 +82,11 @@ fn item_craft_carried_flour_on_water_vessel_full_bag_is_no_room_postgres() -> Te
 fn srx1_keg_fills_flasks_and_debits_charges_atomically_postgres() -> TestResult {
     postgres_case(Case::Keg, "srx1_keg")?;
     postgres_case(Case::KegLast, "srx1_keg_last")
+}
+
+#[test]
+fn nihakas_mango_honey_juice_uses_both_selected_ingredients_and_keeps_the_squeezer() -> TestResult {
+    postgres_case(Case::MangoHoneyJuice, "marapur_mango_honey_juice")
 }
 
 fn postgres_case(case: Case, name: &'static str) -> TestResult {
@@ -223,6 +229,14 @@ fn scenario(case: Case, name: &str) -> TestResult {
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
 
+        if matches!(case, Case::MangoHoneyJuice) {
+            let mut admitted = deps.admitted;
+            admitted.runtime_actor = Some(deps.actor);
+            admitted.first_entry = FirstEntryOutcome::Positioned;
+            admitted.item_fence = Some(fence);
+            return mango_honey_juice(&owner, admitted, &harness, reference).await;
+        }
+
         let mut entries = vec![(flour, 2), (vessel, 1)];
         if case.nested() {entries.push((bag,1));}
         if case.moves() {entries.push((flour,2));entries.push((bag,1));}
@@ -307,7 +321,7 @@ fn scenario(case: Case, name: &str) -> TestResult {
             Case::Milk => Some(9_i16),
             Case::Empty | Case::Keg | Case::KegLast | Case::KegMove | Case::KegFull
             | Case::GroundFull | Case::Ground | Case::GroundLast | Case::Nested
-            | Case::NestedLast => None,
+            | Case::NestedLast | Case::MangoHoneyJuice => None,
         };
         let snapshot_subtype = match initial_fluid {
             Some(fluid) => u32::try_from(fluid)?,
@@ -368,6 +382,7 @@ fn scenario(case: Case, name: &str) -> TestResult {
             .fetch_one(&harness.pool)
             .await?;
         match case {
+            Case::MangoHoneyJuice => unreachable!(),
             Case::GroundFull => {
                 assert_eq!(result,UseDisposition::NoRoom,"capacity must be checked before any dispenser debit/retirement");
                 assert_eq!(flour_state,(2,1));assert_eq!(vessel_state,(1,0));assert_eq!(craft_records,0);
@@ -621,6 +636,49 @@ async fn live_backpack_item_count(
             .await?
     };
     Ok(count)
+}
+
+async fn mango_honey_juice(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: AdmittedSession,
+    harness: &Harness,
+    reference: impl Fn(&str) -> Option<std::num::NonZeroU32>,
+) -> TestResult {
+    let squeezer = "oteryn:item.tibia.i5865";
+    let mango = "oteryn:item.tibia.i5096";
+    let honeycomb = "oteryn:item.tibia.i5902";
+    let mango_juice = "oteryn:item.tibia.i39338";
+    let honey_juice = "oteryn:item.tibia.i39339";
+    super::item_look_fixtures::seed_main_backpack(harness, &[(squeezer, 1), (mango, 2), (honeycomb, 2)]).await?;
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 11, 15, 18])
+            .ok_or("carried craft capabilities")?;
+    let payload = encode_item_use_intent(&UseIntent {
+        target: UseTarget::Item(std::num::NonZeroU64::new(1).ok_or("source")?),
+        use_with: None,
+        use_with_map_item: Some(MapUseTarget::Item(std::num::NonZeroU64::new(2).ok_or("target")?)),
+        use_with_position: None,
+    }).map_err(debug)?;
+    let (continued, squeezed, _) = super::item_craft_fixtures::exchange_carried(
+        owner, admitted, 1, &payload, reference(squeezer), reference(mango),
+    ).await?;
+    assert_eq!(squeezed, UseDisposition::Committed, "the selected mango makes the first juice");
+    let (_continued, mixed, _) = super::item_craft_fixtures::exchange_carried(
+        owner, continued, 2, &payload, reference(mango_juice), reference(honeycomb),
+    ).await?;
+    assert_eq!(mixed, UseDisposition::Committed, "the selected honeycomb makes the bait");
+    for key in [squeezer, mango, honeycomb, honey_juice] {
+        assert_eq!(super::qengine_outfit_stories_fixtures::quantity(harness, key).await?, 1, "{key}");
+    }
+    assert_eq!(super::qengine_outfit_stories_fixtures::quantity(harness, mango_juice).await?, 0);
+    let committed: Vec<(String, bool)> = sqlx::query_as(
+        "SELECT recipe, consume_source FROM game_item_craft_records ORDER BY command_id",
+    ).fetch_all(&harness.pool).await?;
+    assert_eq!(committed, [
+        ("oteryn:quest-craft/within-the-tides/mango-juice".into(), false),
+        ("oteryn:quest-craft/within-the-tides/mango-honey-juice".into(), true),
+    ]);
+    Ok(())
 }
 
 async fn exchange_carried(

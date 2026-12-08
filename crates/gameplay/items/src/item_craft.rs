@@ -37,6 +37,7 @@ impl CookingConversion {
 pub struct CarriedCookingConversion {
     pub conversion: CookingConversion,
     pub target_debit: u32,
+    pub consumes_source: bool,
     /// The caller must have observed the target quantity, including when it is one.
     pub requires_quantity_witness: bool,
 }
@@ -44,7 +45,8 @@ pub struct CarriedCookingConversion {
 impl CarriedCookingConversion {
     /// Compatibility boundary for owners which cannot supply a locked quantity.
     pub fn into_quantity_blind_conversion(self) -> Option<CookingConversion> {
-        (!self.requires_quantity_witness && self.target_debit == 1).then_some(self.conversion)
+        (self.consumes_source && !self.requires_quantity_witness && self.target_debit == 1)
+            .then_some(self.conversion)
     }
 }
 
@@ -81,11 +83,7 @@ pub fn carried_cooking_conversion_with_quantity(
         return None;
     }
     if let Some(conversion) = quest_recipes::carried(native, used, target) {
-        return Some(CarriedCookingConversion {
-            conversion,
-            target_debit: 1,
-            requires_quantity_witness: false,
-        });
+        return Some(conversion);
     }
     let rows = catalogue_rows()?;
     let used_ref = source_ref(native, used)?;
@@ -277,6 +275,7 @@ fn carried_row(
         },
         target_debit,
         requires_quantity_witness: target_operand.capture_target_stack,
+        consumes_source: true,
     })
 }
 
@@ -430,6 +429,42 @@ mod target_stack_tests {
         assert!(carried_cooking_conversion(state, &herb, &antlers).is_none());
         assert!(carried_cooking_conversion_with_sub_type(state, &herb, &antlers, None).is_none());
         assert!(carried_cooking_conversion(state, &definition(6276), &definition(6574)).is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn the_mango_juice_recipe_uses_the_mango_and_keeps_the_squeezer()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use oteryn_gameplay_content::content::native_gameplay::test_support;
+        let seed = test_support::activated_with_item_keys(None);
+        let world = seed.active().ok_or("seed")?.identity().world_id();
+        let (controller, _) = test_support::activated_with_loot_tables(world, None);
+        let state = controller
+            .active()
+            .and_then(|g| g.native_gameplay())
+            .ok_or("native")?;
+        let item = |id| TypedDefinitionRef {
+            family: "Item".into(),
+            production_key: format!("oteryn:item.tibia.i{id}"),
+            revision_ref: "definition-r1".into(),
+        };
+
+        let squeeze =
+            carried_cooking_conversion_with_quantity(state, &item(5865), &item(5096), None, 2)
+                .ok_or("selected squeezer and mango have a native recipe")?;
+        assert!(!squeeze.consumes_source);
+        assert_eq!(squeeze.target_debit, 1);
+        assert_eq!(squeeze.conversion.outputs, [(item(39338), 1)]);
+        let mix =
+            carried_cooking_conversion_with_quantity(state, &item(39338), &item(5902), None, 2)
+                .ok_or("selected mango juice and honeycomb have a native recipe")?;
+        assert!(mix.consumes_source);
+        assert_eq!(mix.target_debit, 1);
+        assert_eq!(mix.conversion.outputs, [(item(39339), 1)]);
+        assert!(
+            carried_cooking_conversion_with_quantity(state, &item(5096), &item(5865), None, 1)
+                .is_none()
+        );
         Ok(())
     }
 
