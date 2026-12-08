@@ -399,3 +399,57 @@ fn cgap_0091_field_runes() -> Result<(), Box<dyn std::error::Error>> {
     rune_uses_position_on_item_tiles_including_own_tile_and_tools_keep_items().map_err(|error| format!("{error:?}"))?;
     crate::registration_tests::assert_handler("0091-field-runes", "supported", &[])
 }
+
+#[test]
+fn timira_water_bucket_uses_the_live_sparkle_handle() -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_session::world_map::{
+        MapDefinition, MapOrigin, decode_world_map_snapshot, encode_world_map_snapshot,
+        first_visible_floor_start,
+    };
+    use std::num::{NonZeroU32, NonZeroU64};
+
+    let position = ActorPosition { x: 33796, y: 32682, floor: 10 };
+    let tile = TileCoord::new(position.x, position.y);
+    let start = TileCoord::new(position.x - 1, position.y);
+    let mut view = PlayView::new(start, position.floor, &[])?;
+    let (link, mut commands, outbox) = play_channel();
+    outbox.targeting_initialize(true);
+    let bucket_handle = NonZeroU64::MIN;
+    let mut bucket = carried(bucket_handle.get())?;
+    bucket.appearance_id = 39242;
+    outbox.inventory_initialize(
+        Some(oteryn_session::CharacterInventory {
+            main_backpack: Some(carried(5)?),
+            entries: vec![bucket],
+            equipment: Vec::new(),
+        }),
+        false,
+    );
+
+    let mut snapshot = super::feature_local_world_view::live_snapshot(position.x);
+    snapshot.header.origin = ActorPosition { x: start.x, y: start.y, floor: position.floor };
+    snapshot.header.first_visible_floor = first_visible_floor_start(position.floor);
+    snapshot.tiles[0].position = position;
+    let mut sparkle = snapshot.tiles[0].items[0].clone();
+    sparkle.appearance_id = 1723;
+    sparkle.definition = MapDefinition::Terrain(NonZeroU32::MIN);
+    let sparkle_handle = NonZeroU64::new(19).ok_or("sparkling water handle")?;
+    sparkle.origin = MapOrigin::Handle(sparkle_handle);
+    snapshot.tiles[0].items = vec![sparkle];
+
+    let bytes = encode_world_map_snapshot(&snapshot).map_err(|error| format!("{error:?}"))?;
+    let decoded = decode_world_map_snapshot(&bytes).map_err(|error| format!("{error:?}"))?;
+    view.set_live_map(&decoded)?;
+    assert!(link.inventory_select(bucket_handle));
+    assert!(link.inventory_use_with());
+    view.primary_click(tile, &link)?;
+    assert!(matches!(
+        commands.try_recv()?,
+        crate::combat_input::PlayCommand::WorldContext(command)
+            if command.action == Action::UseOn(bucket_handle)
+                && command.target == Target::Item(sparkle_handle)
+    ));
+    assert!(commands.try_recv().is_err());
+    assert!(view.inputs.is_empty());
+    Ok(())
+}
