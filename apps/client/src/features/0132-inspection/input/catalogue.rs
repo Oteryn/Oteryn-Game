@@ -246,21 +246,16 @@ pub(in crate::play) fn submit(
             panel.feedback = "Select a catalogue item before browsing offers".into();
             return;
         };
-        if mailbox.market.pending.is_some() || !mailbox.market.selected {
-            panel.feedback = "Market offers are unavailable or waiting for the server".into();
-            return;
-        }
-        panel.catalogue_market = Some(definition);
-        mailbox.market.definition = definition;
-        mailbox.market.page = 0;
-        mailbox.market.view = oteryn_client_ui::market::MarketView::Browse;
-        mailbox.market.rows.clear();
-        mailbox.market.selected_offer = None;
-        crate::play::feature_0063_market::input::enqueue(
+        if crate::play::feature_0063_market::input::enqueue_legacy_book(
             mailbox,
             commands,
-            oteryn_client_ui::market::Intent::Browse,
-        );
+            definition,
+        ) {
+            mailbox.discovery.inspection.catalogue_market = Some(definition);
+        } else {
+            mailbox.discovery.inspection.feedback =
+                "Market offers are unavailable or waiting for the server".into();
+        }
         return;
     }
     if action == 4 || action == 5 {

@@ -45,7 +45,7 @@ pub(super) fn own(owner: NonSend<HostOwner>, time: Res<Time>, mut refresh: ResMu
         && let Some(play) = &owner.play
         && !play.link.market_shortcut_busy()
     {
-        play.link.market_request(Intent::Refresh);
+        play.link.market_refresh_personal();
         refresh.due = false;
         refresh.queried = Some(now);
     }
