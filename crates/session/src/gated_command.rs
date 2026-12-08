@@ -63,6 +63,20 @@ impl<S: SessionStream> Session<S> {
                 capability: item_forge::CAPABILITY_ITEM_FORGE_V1,
             });
         }
+        // Raid subscribe and notice ack control the capability 92 server-message stream.
+        if capability == oteryn_protocol_oteryn::raid_schedule::CAPABILITY_RAID_SCHEDULE_V1
+            && matches!(
+                command_type,
+                oteryn_protocol_oteryn::raid_schedule::COMMAND_TYPE_RAID_SUBSCRIBE
+                    | oteryn_protocol_oteryn::raid_schedule::COMMAND_TYPE_RAID_NOTICE_ACK
+            )
+            && !self
+                .is_selected(oteryn_protocol_oteryn::zones_nologout::CAPABILITY_ZONES_NOLOGOUT_V1)
+        {
+            return Err(SessionError::CapabilityNotSelected {
+                capability: oteryn_protocol_oteryn::zones_nologout::CAPABILITY_ZONES_NOLOGOUT_V1,
+            });
+        }
         let outcome = self
             .send_and_read_result_if(command_type, payload, acquire)
             .await;
