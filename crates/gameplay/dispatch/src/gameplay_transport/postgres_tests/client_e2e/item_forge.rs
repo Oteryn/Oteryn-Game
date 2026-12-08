@@ -55,6 +55,11 @@ fn client_e2e_item_forge_mutation_requires_reach() -> TestResult {
 }
 
 #[test]
+fn client_e2e_item_forge_legacy_mutation_requires_reach() -> TestResult {
+    support::scenario(Case::ItemForgeLegacyOutOfReach)
+}
+
+#[test]
 fn client_e2e_item_forge_missing_native_capability_is_typed() -> TestResult {
     support::scenario(Case::ItemForgeCapabilityUnavailable)
 }
@@ -164,6 +169,37 @@ pub(super) async fn exercise_refusal(
             0
         );
     }
+    Ok(())
+}
+
+pub(super) async fn exercise_legacy_reach(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+) -> TestResult {
+    use super::super::item_forge_fixtures::support::{balances, gain_dust, request};
+
+    assert!(!admitted
+        .continuity
+        .selected_capabilities
+        .contains(CAPABILITY_REFUSAL_DETAIL_V1));
+    gain_dust(h, *admitted, 100).await?;
+    let before = balances(h).await?;
+    let upgrade = request(wire::Operation::DustLimit, 111);
+    assert_eq!(
+        sequenced_reply(owner, admitted, 1, upgrade).await?,
+        (CommandStatus::Rejected, Vec::new()),
+        "out-of-reach legacy Forge writes use the existing empty refusal"
+    );
+    assert_eq!(balances(h).await?, before);
+    for query in [
+        "SELECT count(*) FROM game_forge_reservations",
+        "SELECT count(*) FROM game_forge_operations",
+        "SELECT count(*) FROM game_forge_cooldowns",
+    ] {
+        assert_eq!(count(h, query).await?, 0);
+    }
+    eprintln!("POSTGRES_CASE_COMPLETED item_forge_legacy_reach");
     Ok(())
 }
 

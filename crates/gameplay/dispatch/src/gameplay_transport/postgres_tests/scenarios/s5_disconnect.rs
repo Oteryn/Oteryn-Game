@@ -27,7 +27,7 @@ fn s5_disconnect_forge_lost_reply_retains_one_debit() -> TestResult {
 }
 
 fn scenario(case: Case) -> TestResult {
-    world_scenario!("xmech_s5", |h,
+    world_scenario!("xmech_s5", forge_at: matches!(case, Case::Forge).then_some((6, 1)), |h,
                                  request,
                                  seal,
                                  authority,
