@@ -9,6 +9,7 @@
 //! committed switch restores control of the still-present actor and returns the resumed
 //! session. A refused or unproven PREPARE is withdrawn, never left to strand the session.
 
+use super::committed_reply::committed_reply_payload;
 use super::connection::fast_reconnect_exchange;
 use super::connection::join_recovery::{self, JoinAction};
 use super::connection::{
@@ -751,6 +752,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         };
         recover_pending().await?;
+        let recovered_command = if let Some(key) = self
+            .states
+            .command_ingress
+            .committed_receipt_for_resume(&lost)
+            .ok_or(Rejected)?
+        {
+            let proof = retry
+                .retry_durability("resume_command_receipt", || {
+                    store.read_reconnect_command_receipt(self.holder, session, key)
+                })
+                .await
+                .map_err(resume_read_refusal)?
+                .ok_or(Rejected)?;
+            let (rejected, payload) =
+                committed_reply_payload(lost.continuity.selected_capabilities, &proof.reply)
+                    .ok_or(Rejected)?;
+            let proof = Arc::new(proof);
+            self.states
+                .command_ingress
+                .complete_committed_receipt(&lost, Arc::clone(&proof), rejected, &payload)
+                .ok_or(Rejected)?;
+            Some(proof)
+        } else {
+            None
+        };
         self.states
             .command_ingress
             .recover_trade_continuity(&mut lost)
@@ -804,6 +830,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let now = sample_time().await?;
         check_time(now)?;
+        let store = match recovered_command {
+            Some(proof) => store.with_recovered_command(proof),
+            None => store,
+        };
         let identity = ReconnectIdentityV1::new(
             session_id,
             attempt_ref,
