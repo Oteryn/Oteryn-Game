@@ -30,7 +30,7 @@ fn prey_route_distinguishes_cards_quote_and_slot_refusals() -> TestResult {
         return Ok(());
     }
     std::thread::Builder::new()
-        .stack_size(256 << 20)
+        .stack_size(64 << 20)
         .spawn(|| {
             (|| {
                 scenario(Some(true))?;
@@ -804,13 +804,16 @@ async fn verify_refusals(
     // durable refusal receipt can settle the original reroll occurrence now.
     owner.states.command_ingress.forget(admitted.game_session_id);
     admitted.continuity.next_command_id = 1;
-    let retained = exchange(owner, admitted, &[(1, &query), (2, &offered), (3, &payloads[0])]).await?;
+    let retained = exchange(
+        owner,
+        admitted,
+        &[(1, &query), (2, &offered), (3, &payloads[0])],
+    )
+    .await?;
     assert_eq!(retained[2].0, CommandStatus::Rejected);
     assert_eq!(
         split_command_refusal_detail(&retained[2].1).map_err(debug)?,
         (&[][..], selected.then_some(Reason::SlotLocked)),
     );
-
-
     Ok(())
 }

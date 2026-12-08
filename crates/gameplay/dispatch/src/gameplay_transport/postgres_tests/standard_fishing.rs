@@ -34,7 +34,7 @@ fn run_fishing_case(contend: bool, missing_bait: bool) -> TestResult {
     }
     let started = std::time::Instant::now();
     std::thread::Builder::new()
-        .stack_size(256 << 20)
+        .stack_size(if missing_bait { 64 << 20 } else { 256 << 20 })
         .spawn(move || scenario(contend, missing_bait).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "fishing e2e panic")??;
@@ -645,7 +645,11 @@ fn run_gathering_at(
     }
     let started = std::time::Instant::now();
     std::thread::Builder::new()
-        .stack_size(256 << 20)
+        .stack_size(if matches!(setup, SculptureSetup::MissingBait) {
+            64 << 20
+        } else {
+            256 << 20
+        })
         .spawn(move || {
             gathering_scenario(
                 tool, target, after, yield_item, committed, in_sewers, setup,
