@@ -353,7 +353,7 @@ mod refused_logout {
     };
     use tokio::{
         io::{AsyncRead, DuplexStream, ReadBuf, ReadHalf},
-        sync::Notify,
+        sync::{Notify, futures::Notified},
     };
 
     #[derive(Clone, Copy, PartialEq, Eq)]
@@ -379,6 +379,10 @@ mod refused_logout {
         started: Notify,
         release: Notify,
         submitted: Cell<bool>,
+        second_step: Notify,
+        read_bytes: Cell<usize>,
+        retry_offset: Cell<Option<usize>>,
+        retry_waited: Cell<bool>,
     }
 
     fn observation() -> WorldSpatialObservation {
@@ -472,6 +476,9 @@ mod refused_logout {
             _: StepDirection,
         ) -> (StepOutcome, Option<Duration>) {
             self.moves.set(self.moves.get() + 1);
+            if self.moves.get() == 2 {
+                self.second_step.notify_one();
+            }
             let mut moved_to = observation();
             moved_to.actor_position.x += self.moves.get() as i32;
             (
@@ -495,7 +502,11 @@ mod refused_logout {
         }
     }
 
-    struct LogoutRead<'a>(ReadHalf<DuplexStream>, &'a Owner);
+    struct LogoutRead<'a> {
+        reader: ReadHalf<DuplexStream>,
+        owner: &'a Owner,
+        second_step: Pin<Box<Notified<'a>>>,
+    }
 
     impl AsyncRead for LogoutRead<'_> {
         fn poll_read(
@@ -503,14 +514,28 @@ mod refused_logout {
             cx: &mut Context<'_>,
             buf: &mut ReadBuf<'_>,
         ) -> Poll<io::Result<()>> {
-            let read = Pin::new(&mut self.0).poll_read(cx, buf);
+            let read_bytes = self.owner.read_bytes.get();
+            if self.owner.retry_offset.get() == Some(read_bytes) {
+                // FrameReader polls each prefix and body separately. The retry is
+                // already in the pipe, but becomes readable when STEP 2 executes.
+                if self.second_step.as_mut().poll(cx).is_pending() {
+                    self.owner.retry_waited.set(true);
+                    return Poll::Pending;
+                }
+                self.owner.retry_offset.set(None);
+            }
+            let filled = buf.filled().len();
+            let read = Pin::new(&mut self.reader).poll_read(cx, buf);
+            self.owner
+                .read_bytes
+                .set(read_bytes + (buf.filled().len() - filled));
             // DuplexStream can yield with unread bytes when its task budget runs out.
             if read.is_pending()
                 && tokio::task::coop::has_budget_remaining()
-                && self.1.logout_calls.get() != 0
-                && self.1.submitted.get()
+                && self.owner.logout_calls.get() != 0
+                && self.owner.submitted.get()
             {
-                self.1.release.notify_one();
+                self.owner.release.notify_one();
             }
             read
         }
@@ -581,12 +606,22 @@ mod refused_logout {
             started: Notify::new(),
             release: Notify::new(),
             submitted: Cell::new(false),
+            second_step: Notify::new(),
+            read_bytes: Cell::new(0),
+            retry_offset: Cell::new(None),
+            retry_waited: Cell::new(false),
         };
-        // The logout releases once the reader drains; the pipe must hold a whole
-        // flood of held frames so a full buffer cannot release it early.
+        // Give the peer room to submit the whole flood in one write.
         let (server, mut client) = tokio::io::duplex(1 << 16);
         let (reader, writer) = tokio::io::split(server);
-        let mut server = tokio::io::join(LogoutRead(reader, &owner), writer);
+        let mut server = tokio::io::join(
+            LogoutRead {
+                reader,
+                owner: &owner,
+                second_step: Box::pin(owner.second_step.notified()),
+            },
+            writer,
+        );
         let step = encode_step_intent(StepDirection::East);
         let current = owner.exit.map_or(game_session_id, |exit| exit.game_session_id);
         let destination_frame = |command_id, command_type, payload| {
@@ -681,34 +716,41 @@ mod refused_logout {
                     .map(|_| stale_logout())
                     .collect::<Result<Vec<_>, _>>()?,
             };
-            crate::gameplay_transport::tcp_tls::write_frame(&mut client, &step_frame(1)?).await?;
+            let mut batch = Vec::new();
+            crate::gameplay_transport::tcp_tls::write_frame(&mut batch, &step_frame(1)?).await?;
             if preheld {
-                crate::gameplay_transport::tcp_tls::write_frame(&mut client, &step_frame(2)?)
+                crate::gameplay_transport::tcp_tls::write_frame(&mut batch, &step_frame(2)?)
                     .await?;
             }
-            crate::gameplay_transport::tcp_tls::write_frame(&mut client, &logout_frame(logout)?)
+            crate::gameplay_transport::tcp_tls::write_frame(&mut batch, &logout_frame(logout)?)
                 .await?;
             if !preheld {
+                client.write_all(&batch).await?;
+                batch.clear();
                 owner.started.notified().await;
             }
             for frame in &extra_frames {
-                crate::gameplay_transport::tcp_tls::write_frame(&mut client, frame).await?;
+                crate::gameplay_transport::tcp_tls::write_frame(&mut batch, frame).await?;
             }
             if retained {
                 if preheld {
-                    // The logout and flood arrive behind the paced STEP. Wait for
-                    // it to settle so the retry can replay its retained result.
-                    owner.started.notified().await;
+                    owner
+                        .retry_offset
+                        .set(Some(owner.read_bytes.get() + batch.len()));
                 }
-                crate::gameplay_transport::tcp_tls::write_frame(&mut client, &step_frame(logout - 1)?)
+                crate::gameplay_transport::tcp_tls::write_frame(&mut batch, &step_frame(logout - 1)?)
                     .await?;
             }
             if !preheld && extra != Extra::Second {
                 crate::gameplay_transport::tcp_tls::write_frame(
-                    &mut client,
+                    &mut batch,
                     &step_frame(logout + 1)?,
                 )
                 .await?;
+            }
+            client.write_all(&batch).await?;
+            if preheld {
+                assert_eq!(owner.logout_calls.get(), 0);
             }
             owner.submitted.set(true);
             let mut expected = vec![(1, Accepted)];
@@ -789,6 +831,9 @@ mod refused_logout {
             );
         }
         assert_eq!(owner.logout_calls.get(), 1);
+        if preheld && extra == Extra::StaleFlood {
+            assert!(owner.retry_waited.get());
+        }
         assert_eq!(
             owner.moves.get(),
             1 + usize::from(preheld) + usize::from(extra != Extra::Second)
