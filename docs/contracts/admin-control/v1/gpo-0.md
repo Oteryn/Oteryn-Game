@@ -195,8 +195,9 @@ ready: result-schema-revision
 The [mutation fixtures] pin the World State preview and approval evidence,
 ledger outcomes, and deferred plan. Fixture set SHA-256 is
 `623ac2a40e5cab1cd7af456bf7bcadbc3148d66e03a6566ad141eaa56fdb81ea` (`LC_ALL=C sha256sum *.json | sha256sum`).
-Migration 3636 is the foundation migration for this branch. Use the migration
-from the final candidate when qualifying a fresh database.
+Migration 3636 installs the inert ADM4 foundation. Forward migration 3688
+enables Game control to provision the authority snapshot. A migrated database
+stays at revision zero until Game control installs its first snapshot.
 
 [mutation fixtures]: ../../fixtures/adm-gpo-0-mutations/
 [revision 2 schema]: revisions/2/result.schema.json

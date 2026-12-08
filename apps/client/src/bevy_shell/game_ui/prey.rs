@@ -33,6 +33,7 @@ enum Kind {
     ChooseAny(u8),
     ConfirmAny(Intent),
     Choose(u8, u8),
+    Offer(usize),
 }
 #[derive(Component)]
 struct Wildcard(u8);
@@ -136,10 +137,13 @@ fn escape(
     {
         return;
     }
-    // A pending slot or wildcard confirmation is cancelled first; otherwise the window closes.
-    let pending = state.confirmation.take().is_some() | state.wildcard.take().is_some();
-    if !pending && let Some(play) = &owner.play {
-        play.link.prey_set_open(false);
+    if let Some(play) = &owner.play {
+        let pending = state.confirmation.take().is_some()
+            | state.wildcard.take().is_some()
+            | play.link.prey_cancel_offer();
+        if !pending {
+            play.link.prey_set_open(false);
+        }
     }
 }
 fn bonus_name(bonus: u8) -> &'static str {
@@ -366,7 +370,9 @@ fn activate(
         Kind::Cancel => {
             state.confirmation = None;
             state.wildcard = None;
+            play.link.prey_cancel_offer();
         }
+        Kind::Offer(row) => play.link.prey_confirm_offer(row),
         Kind::Store => {
             state.confirmation = None;
             play.link.store_open_from_prey();

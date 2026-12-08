@@ -63,6 +63,13 @@ impl PostgresStore {
             // The legacy sanction preview lacks a Game-owned canonical impact.
             return Err(E::AdmControlMissing);
         }
+        let legacy_preview = r.dry_run && attempt == Attempt::Legacy;
+        if legacy_preview {
+            sqlx::query("SAVEPOINT admin_sanction_preview")
+                .execute(&mut *tx)
+                .await
+                .map_err(ack_error)?;
+        }
         let (outcome, fenced) =
             decide_admin_enforcement(&mut tx, &decision)
                 .await
@@ -104,9 +111,32 @@ impl PostgresStore {
         finish_sanction_projection(r, &decision, &mut response, fenced)?;
         if r.dry_run {
             response.game_ledger_id = None;
-            tx.rollback().await.map_err(ack_error)?;
             response.signature = sign(&response, commit.signing_key).map_err(|_| E::AdmInternal)?;
-            if attempt == Attempt::Legacy {
+            if legacy_preview && response.dry_run_preview.is_some() {
+                sqlx::query("ROLLBACK TO SAVEPOINT admin_sanction_preview")
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(ack_error)?;
+                let Json(response) = sqlx::query_scalar(
+                    "UPDATE public.admin_result_delivery AS d
+                     SET rollback_preview=COALESCE(d.rollback_preview,$5)
+                     WHERE d.agent_id=$1 AND d.request_id=$2::uuid
+                       AND d.request=$3 AND d.binding=$4 AND d.retry_at <> 'infinity'
+                     RETURNING d.rollback_preview",
+                )
+                .bind(&response.agent_id)
+                .bind(&r.request_id)
+                .bind(&request_json)
+                .bind(commit.replay_digest)
+                .bind(Json(&response))
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(ack_error)?
+                .ok_or(E::AdmIdempotencyConflict)?;
+                return Ok((Some(tx), response));
+            }
+            tx.rollback().await.map_err(ack_error)?;
+            if legacy_preview {
                 return Ok((None, response));
             }
             // The sanction simulation has rolled back. Retain only its

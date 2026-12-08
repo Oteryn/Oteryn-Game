@@ -1,29 +1,49 @@
 use oteryn_client_runtime::combat::EntityRef;
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Copy)]
+pub enum QueryError {
+    Refused,
+    Expired,
+    InvalidReply,
+    Unavailable,
+}
+
+#[derive(Debug, Default, Clone, Copy)]
 pub struct ActorLiveState {
     pub selected: bool,
     pub follow_pending: bool,
     pub shield_pending: bool,
-    pub follow: Option<EntityRef>,
-    pub shield: Option<u32>,
+    pub follow: Option<Result<Option<EntityRef>, QueryError>>,
+    pub shield: Option<Result<u32, QueryError>>,
 }
 
 impl ActorLiveState {
-    pub fn finish_follow(&mut self, target: Option<EntityRef>) {
+    pub fn finish_follow(&mut self, target: Result<Option<EntityRef>, QueryError>) {
         if std::mem::take(&mut self.follow_pending) {
-            self.follow = target;
+            self.follow = Some(target);
         }
     }
 
-    pub fn finish_shield(&mut self, capacity: Option<u32>) {
+    pub fn finish_shield(&mut self, capacity: Result<u32, QueryError>) {
         if std::mem::take(&mut self.shield_pending) {
-            self.shield = capacity.filter(|&amount| amount > 0);
+            self.shield = Some(capacity);
         }
+    }
+
+    pub fn follow_target(&self) -> Option<EntityRef> {
+        self.follow.and_then(Result::ok).flatten()
+    }
+
+    pub fn shield_capacity(&self) -> Option<u32> {
+        self.shield
+            .and_then(Result::ok)
+            .filter(|&amount| amount > 0)
     }
 
     pub fn retain_visible(&mut self, visible: impl FnOnce(EntityRef) -> bool) {
-        self.follow = self.follow.filter(|target| visible(*target));
+        if let Some(Ok(target)) = &mut self.follow {
+            *target = target.filter(|target| visible(*target));
+        }
     }
 
     pub fn reset(&mut self) {
@@ -50,16 +70,16 @@ mod tests {
             shield_pending: true,
             ..Default::default()
         };
-        state.finish_follow(Some(target));
-        state.finish_shield(Some(1));
-        assert_eq!(state.follow, Some(target));
-        assert_eq!(state.shield, Some(1));
+        state.finish_follow(Ok(Some(target)));
+        state.finish_shield(Ok(1));
+        assert_eq!(state.follow_target(), Some(target));
+        assert_eq!(state.shield_capacity(), Some(1));
         state.retain_visible(|_| false);
-        assert_eq!(state.follow, None);
-        state.finish_follow(Some(target));
-        assert_eq!(state.follow, None);
+        assert_eq!(state.follow_target(), None);
+        state.finish_follow(Ok(Some(target)));
+        assert_eq!(state.follow_target(), None);
         state.shield_pending = true;
-        state.finish_shield(Some(0));
-        assert_eq!(state.shield, None);
+        state.finish_shield(Ok(0));
+        assert_eq!(state.shield_capacity(), None);
     }
 }

@@ -1,5 +1,5 @@
 use super::*;
-use oteryn_admin_contracts::NodeReceipt;
+use oteryn_admin_contracts::{Kind, NodeReceipt, Operation};
 use serde_json::Value;
 use sqlx::types::Json;
 
@@ -195,5 +195,84 @@ impl PostgresStore {
         .await
         .map_err(ack_error)?;
         Ok(receipt.map(|Json(receipt)| receipt))
+    }
+
+    pub(crate) async fn rollback_preview(
+        pool: &PgPool,
+        agent: &str,
+        owner_epoch: u64,
+        request: &Request,
+        binding: &str,
+    ) -> Result<Option<Value>, E> {
+        sqlx::query_scalar(
+            "SELECT rollback_preview FROM public.admin_result_delivery
+             WHERE agent_id=$1 AND owner_epoch=$2 AND request_id=$3::uuid
+               AND request=$4 AND binding=$5 AND retry_at <> 'infinity'
+               AND rollback_preview IS NOT NULL",
+        )
+        .bind(agent)
+        .bind(i64::try_from(owner_epoch).map_err(|_| E::AdmInvalidParams)?)
+        .bind(&request.request_id)
+        .bind(Json(request))
+        .bind(binding)
+        .fetch_optional(pool)
+        .await
+        .map_err(ack_error)
+    }
+
+    pub(super) async fn disconnect_preview(
+        &self,
+        agent: &str,
+        owner_epoch: u64,
+        request: &Request,
+        binding: &str,
+    ) -> Result<Option<DisconnectPreviewEvidence>, E> {
+        let operation = Operation::CharacterSessionDisconnect;
+        if request.kind != Kind::Command
+            || !request.dry_run
+            || request.operation != operation.name()
+            || !operation.supports_version(request.operation_version)
+        {
+            return Ok(None);
+        }
+        // Migration 3639 sets token expiry to the decision time plus five
+        // minutes. Token validity and consumption do not govern delivery.
+        let evidence: Option<(Json<Preview>, String)> = sqlx::query_as(
+            r#"SELECT p.preview,
+                      to_char((p.expires_at - interval '5 minutes') AT TIME ZONE 'UTC',
+                              'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+               FROM game_admin_disconnect_previews p
+               JOIN admin_result_delivery d USING (request_id, binding)
+               WHERE p.operation_id=$1::uuid AND p.request_id=$2::uuid AND p.binding=$3
+                 AND d.request=$4 AND d.agent_id=$5 AND d.owner_epoch=$6"#,
+        )
+        .bind(&request.admin_operation_id)
+        .bind(&request.request_id)
+        .bind(binding)
+        .bind(Json(request))
+        .bind(agent)
+        .bind(i64::try_from(owner_epoch).map_err(|_| E::AdmInvalidParams)?)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(ack_error)?;
+        Ok(
+            evidence.map(|(Json(preview), completed_at)| DisconnectPreviewEvidence {
+                preview,
+                completed_at,
+            }),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn disconnect_preview_recovery_reads_committed_projection() {
+        let source = include_str!("reconcile.rs");
+        let production = source.split("#[cfg(test)]").next().unwrap_or_default();
+        assert!(
+            production.contains("FROM game_admin_disconnect_previews"),
+            "bodyless disconnect previews cannot be recovered from node receipts alone"
+        );
     }
 }

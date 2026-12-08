@@ -77,6 +77,7 @@ pub fn apply_result(p: &mut ItemForgePanel, r: &ServerMechanicResponse) {
     let submitted = p.submitted.take();
     let reason = RefusalReason::decode(&r.payload);
     if reason.is_none()
+        && !(r.status == CommandStatus::DuplicateReplay && r.payload.is_empty())
         && matches!(
             r.status,
             CommandStatus::Accepted | CommandStatus::DuplicateReplay
@@ -155,29 +156,80 @@ pub fn apply_result(p: &mut ItemForgePanel, r: &ServerMechanicResponse) {
                 _ => {}
             }
         }
-        p.feedback = Some(if submitted_mutation && p.retry_uncertain {
-            "The forge outcome is unconfirmed. Retry the same attempt.".into()
+        let message = match reason {
+            Some(reason) => refusal_text(reason),
+            None if r.status == CommandStatus::DuplicateOutcomeExpired => {
+                tr!("The Forge action result expired. Check Forge history before retrying.")
+            }
+            None => tr!("The server refused the Forge action."),
+        };
+        let feedback = if submitted_mutation && p.retry_uncertain {
+            match reason {
+                Some(RefusalReason::Busy) => {
+                    tr!("The Forge is busy. Retry the same attempt.").into()
+                }
+                Some(RefusalReason::Uncertain) => message.into(),
+                _ => lfmt!(
+                    "{} The earlier outcome is unconfirmed. Retry the same attempt.",
+                    message
+                ),
+            }
         } else {
-            reason.map_or_else(
-                || lfmt!("Server refused forge action: {:?}", r.status),
-                |reason| lfmt!("Server refused forge action: {:?}", reason),
-            )
-        });
+            message.into()
+        };
         if was_pending
             && submitted.is_some_and(|r| {
                 oteryn_client_runtime::forge_preview::resource_operation(r.operation)
             })
         {
-            if p.retry_uncertain {
-                p.resource_dialog.message(
-                    "The operation result could not be confirmed. Retry the same attempt.",
-                );
-            } else {
-                p.resource_dialog.message("The server refused the resource operation. Refresh your resources before another attempt.");
-            }
+            p.resource_dialog.message(&feedback);
+        }
+        p.feedback = Some(feedback);
+    }
+}
+fn refusal_text(reason: RefusalReason) -> &'static str {
+    match reason {
+        RefusalReason::InvalidRequest => {
+            tr!("The Forge request was invalid. Check the selected items and options.")
+        }
+        RefusalReason::CapabilityUnavailable => {
+            tr!("This Forge action is unavailable in this session.")
+        }
+        RefusalReason::SessionStale => tr!("Your Forge session expired. Open the Forge again."),
+        RefusalReason::Busy => tr!("The Forge is busy."),
+        RefusalReason::CharacterDead => tr!("You cannot use the Forge while dead."),
+        RefusalReason::ControlUnavailable => {
+            tr!("You cannot use the Forge while character controls are unavailable.")
+        }
+        RefusalReason::NotAtForge => tr!("Move closer to the Forge."),
+        RefusalReason::InvalidItemHandle => {
+            tr!("The selected item is no longer available. Refresh your items.")
+        }
+        RefusalReason::UnsupportedItem => tr!("The selected item cannot be used in the Forge."),
+        RefusalReason::WrongTier => tr!("The selected item has the wrong tier."),
+        RefusalReason::WrongClassification => {
+            tr!("The selected item has the wrong classification.")
+        }
+        RefusalReason::ItemsNotMatching => tr!("Choose two different copies of the same item."),
+        RefusalReason::ConvergenceRules => {
+            tr!("Convergence requires class 4 items for the same equipment slot.")
+        }
+        RefusalReason::InsufficientDust => tr!("You do not have enough Forge dust."),
+        RefusalReason::InsufficientGold => tr!("You do not have enough gold."),
+        RefusalReason::InsufficientCores => tr!("You do not have enough exalted cores."),
+        RefusalReason::InsufficientSlivers => tr!("You do not have enough slivers."),
+        RefusalReason::NoRoom => tr!("Make room in your inventory for the Forge result."),
+        RefusalReason::Overweight => tr!("You cannot carry the weight of the Forge result."),
+        RefusalReason::MaximumDustLimit => tr!("Your dust limit is already at its maximum."),
+        RefusalReason::DustLimitChanged => {
+            tr!("Your dust limit changed. Refresh your Forge resources.")
+        }
+        RefusalReason::Uncertain => {
+            tr!("The Forge outcome is unconfirmed. Retry the same attempt.")
         }
     }
 }
+
 /// Read-only projection through the existing Forge capability.
 pub fn preview_request(
     panel: &mut ItemForgePanel,

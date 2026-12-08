@@ -255,4 +255,11 @@ impl crate::play::Outbox {
     ) {
         self.browse_field_result(response);
     }
+
+    pub(crate) fn bevy_browse_field_moved(&self) {
+        self.browse_field_moved(Some(oteryn_client_runtime::inventory::MoveResponse {
+            outcome: oteryn_session::ItemMoveOutcome::Moved,
+            detail: None,
+        }));
+    }
 }

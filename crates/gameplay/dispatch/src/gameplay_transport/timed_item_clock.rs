@@ -448,7 +448,12 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                     )
                     .await
                 {
-                    Ok(_) | Err(crate::durability::item_timed_state::TimedWriteError::NotHeld) => {}
+                    Ok(_) => {}
+                    // An independent custody writer (notably the death-item writer) can
+                    // remove equipment after an Advance was issued but before its retry.
+                    // NotHeld proves that the old item can no longer consume elapsed time;
+                    // retire the in-memory lane so it cannot block another move or logout.
+                    Err(TimedWriteError::NotHeld) => {}
                     Err(error) => return Err(error.into()),
                 }
                 retired_equipment = true;

@@ -48,6 +48,16 @@ pub(in crate::play) fn enqueue_move(
     }
     m.browse_field.pending = true;
     m.browse_field.feedback = None;
+    let mut matching_views = m.browse_field.views.views.iter().filter(|view| {
+        view.browse.is_some_and(|page| {
+            view.entries.iter().any(|entry| entry.handle == source)
+                || destination == oteryn_session::ItemMoveDestination::Ground(page.position)
+        })
+    });
+    m.browse_field.feedback_target = matching_views
+        .next()
+        .filter(|_| matching_views.next().is_none())
+        .map(|view| oteryn_client_ui::browse_field::FeedbackTarget::View(view.view_id));
     if commands
         .send(PlayCommand::BrowseFieldMove(
             oteryn_session::ItemMoveIntent {

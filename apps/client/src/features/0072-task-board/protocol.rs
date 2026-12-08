@@ -35,7 +35,7 @@ impl Outbox {
             response.status,
             oteryn_session::CommandStatus::Accepted
                 | oteryn_session::CommandStatus::DuplicateReplay
-        ) && !response.reply.refused;
+        ) && response.reply.as_ref().is_some_and(|reply| !reply.refused);
         crate::play::feature_0010_analyser::protocol::task_progress(&mut mailbox, confirmed);
     }
 }

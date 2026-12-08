@@ -409,3 +409,13 @@ fn guild_bank_form_disband_requires_the_confirmation_name() -> Result<(), Error>
     assert!(link.guild_bank_panel().pending);
     Ok(())
 }
+
+#[cfg(bevy_shell)]
+impl crate::play::Outbox {
+    pub(crate) fn bevy_guild_bank_selected(&self) {
+        crate::play::mailbox::lock(&self.0)
+            .properties
+            .guild_bank
+            .selected = true;
+    }
+}

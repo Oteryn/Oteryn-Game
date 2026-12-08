@@ -2,7 +2,7 @@ use crate::{combat_input::PlayCommand, play::play_channel};
 use oteryn_session::{CommandStatus, GatedCommandResult, tutorial_vocation as wire};
 
 #[test]
-fn tutorial_vocation_background_refusal_stays_silent_in_play()
+fn tutorial_vocation_background_refusal_has_feedback_in_play()
 -> Result<(), Box<dyn std::error::Error>> {
     let (link, mut commands, outbox) = play_channel();
     outbox.tutorial_vocation_initialize(true);
@@ -21,6 +21,9 @@ fn tutorial_vocation_background_refusal_stays_silent_in_play()
     });
     let panel = link.tutorial_vocation_panel();
     assert!(!panel.pending);
-    assert_eq!(panel.feedback, None);
+    assert_eq!(
+        panel.feedback,
+        Some("The server refused the vocation offer request.")
+    );
     Ok(())
 }

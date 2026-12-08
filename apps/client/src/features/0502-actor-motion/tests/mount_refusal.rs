@@ -141,11 +141,11 @@ async fn send_join(peer: &mut DuplexStream) -> TestResult {
     Ok(())
 }
 
-pub(super) async fn scenario() -> TestResult {
-    tokio::time::timeout(DEADLINE, refusal()).await?
+pub(super) async fn scenario(world_info: Option<&str>) -> TestResult {
+    tokio::time::timeout(DEADLINE, refusal(world_info)).await?
 }
 
-async fn refusal() -> TestResult {
+async fn refusal(world_info: Option<&str>) -> TestResult {
     let (client, mut peer) = tokio::io::duplex(64 * 1024);
     let (session, joined) = tokio::join!(
         Session::admit(
@@ -165,6 +165,8 @@ async fn refusal() -> TestResult {
     joined?;
     let (link, commands, outbox) = play_channel();
     let task = tokio::spawn(run_session(session?, commands, outbox));
+    let (probe_result, updates) = tokio::sync::watch::channel(None);
+    let receiver = world_info.map(|_| tokio::spawn(link.receive_world_info(updates)));
     while link.riding() != Some(false) {
         tokio::task::yield_now().await;
     }
@@ -192,15 +194,25 @@ async fn refusal() -> TestResult {
         tokio::task::yield_now().await;
     }
     assert_eq!(link.riding(), Some(false));
+    if let (Some(text), Some(receiver)) = (world_info, receiver) {
+        probe_result.send(Some(text.to_owned()))?;
+        receiver.await?;
+    }
     let (_, notices) = link.take_screen_notices(&mut screen_cursor);
     assert_eq!(
         notices
             .iter()
-            .map(|notice| (notice.kind, notice.text.as_str()))
+            .map(|notice| notice.text.as_str())
             .collect::<Vec<_>>(),
-        [(NoticeKind::System, tr!("Sorry, not possible."))],
+        std::iter::once(tr!("Sorry, not possible."))
+            .chain(world_info)
+            .collect::<Vec<_>>(),
     );
     assert!(link.take_screen_notices(&mut screen_cursor).1.is_empty());
+    assert_eq!(
+        notices.front().map(|notice| notice.kind),
+        Some(NoticeKind::System)
+    );
     drop(link);
     task.await?;
     Ok(())

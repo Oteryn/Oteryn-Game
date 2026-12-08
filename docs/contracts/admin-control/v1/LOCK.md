@@ -6,7 +6,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 
 | Path | SHA-256 |
 |---|---|
-| `README.md` | `82a50cb667b375aaf23de95dd31ed1c99548abc936684ae0db14e10a5f3f43ff` |
+| `README.md` | `33dd99eca6f8a760bf8a92489a92e8fd16a88378a645004984499b46b5571197` |
 | `adm-g11.md` | `d792f172bb4e424af7dc26477cdcc28c9262138de8440beef9e5de5fabc64f4b` |
 | `adm-g14.md` | `010b680708ec27cd45f98f48865093050739b9ba3708eddeb3d698088831f796` |
 | `adm-g15.md` | `0b668ca30e9f7c1d0fc80d0a3767a4da40ee91d935458dd71ce65402bd3d633c` |
@@ -202,7 +202,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `fixtures/gpo-7/refusals/CHAR_CMD_NAME_UNAVAILABLE.json` | `5d53e5770db20b1895682dff94c0f64ea9ea08756a8e9ed601213756a6d45ea5` |
 | `fixtures/gpo-7/refusals/CHAR_CMD_OWNER_MISMATCH.json` | `414b96e1db4d431876df8ab0a4dd4f3c988cff413df4fd4a45377a374b14ee34` |
 | `fixtures/gpo-7/refusals/CHAR_CMD_STALE_PRECONDITION.json` | `4a2359469ed41504780ad35812a5be77a8a2419b2c01902d7e6e48209aa03194` |
-| `gpo-0.md` | `a35e537bf816d2bc21b81ac96c42d3b1654381a55d82fab6faff3f0cc374067c` |
+| `gpo-0.md` | `dc2ba4b6290f9a8b25ff3147f6388e79914745bf6d4f31003f4eb09b69c77625` |
 | `gpo-10.md` | `6d9212078507d3ffa0b6d143d4fd1f5382cf102c3528b449bbaf0ab304f7b9df` |
 | `gpo-11.md` | `a6b2aa0559e8d8634461fac353c52efea492a92d6300be0728be07c0f97071bb` |
 | `gpo-13.md` | `840759d12eeefa55c822c2c7f071de4c150e4d2e315395f1c71090258e454ad1` |

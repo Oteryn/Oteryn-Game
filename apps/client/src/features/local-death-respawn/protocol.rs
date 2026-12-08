@@ -96,12 +96,14 @@ pub(crate) struct DeathState {
     report_finished: bool,
     report_retried: bool,
     pub(super) report_failure: Option<ReplyFailure>,
+    pub(super) report_unavailable: bool,
     retained_report_queried: bool,
     outcome_selected: bool,
     pub(super) losses: Option<Arc<(DeathOutcome, ItemSummary)>>,
     occurrence_selected: bool,
     occurrence_query: Option<([u8; 16], OccurrenceQuery)>,
     pub(super) occurrence_failure: Option<ReplyFailure>,
+    pub(super) occurrence_unavailable: bool,
     report: Option<(DeathType, u64)>,
     occurrence: Option<DeathOccurrence>,
     pending: bool,
@@ -118,6 +120,7 @@ impl DeathState {
         self.occurrence = None;
         self.occurrence_query = None;
         self.occurrence_failure = None;
+        self.occurrence_unavailable = false;
     }
 
     fn accept_protection(&mut self, protection: DeathProtection) {
@@ -230,6 +233,7 @@ impl Mailbox {
                 self.death.report_finished = false;
                 self.death.report_retried = false;
                 self.death.report_failure = None;
+                self.death.report_unavailable = false;
                 self.death_reset_commands = true;
                 self.cancel_death_gameplay_requests();
                 self.daily_reward.pending = false;
@@ -292,7 +296,7 @@ impl PlayView {
             self.cursor_spell = None;
             self.in_flight = false;
             self.scene.clear_target()?;
-            self.target_walk_feedback = None;
+            self.movement = Default::default();
             self.combat_line = None;
         }
         if blocked {
@@ -318,12 +322,14 @@ impl Outbox {
         mailbox.death.report_selected = report;
         mailbox.death.report_retried = false;
         mailbox.death.report_failure = None;
+        mailbox.death.report_unavailable = false;
         mailbox.death.outcome_selected = report && outcome;
         mailbox.death.losses = None;
         mailbox.death.retained_report_queried = false;
         mailbox.death.occurrence_selected = occurrence;
         mailbox.death.occurrence_query = None;
         mailbox.death.occurrence_failure = None;
+        mailbox.death.occurrence_unavailable = false;
         mailbox.death.report = None;
         mailbox.death.occurrence = None;
     }
@@ -338,6 +344,7 @@ impl Outbox {
         let decoded = ReplyFailure::decode(result, |payload| {
             oteryn_client_ui::death_outcome::decode(payload, mailbox.death.outcome_selected)
         });
+        mailbox.death.report_unavailable = false;
         let (reply, outcome) = match decoded {
             Ok(decoded) => decoded,
             Err(failure) => {
@@ -348,6 +355,7 @@ impl Outbox {
         };
         mailbox.death.report_failure = None;
         let Some(report) = reply.0 else {
+            mailbox.death.report_unavailable = true;
             return;
         };
         let occurrence = report.protection.occurrence;
@@ -384,6 +392,7 @@ impl Outbox {
         death.occurrence_query = Some((id, OccurrenceQuery::Finished));
         match ReplyFailure::decode(result, DeathOccurrenceReply::decode) {
             Ok(DeathOccurrenceReply(reply)) => {
+                death.occurrence_unavailable = reply.is_none();
                 death.occurrence = reply.filter(|value| value.occurrence == id);
             }
             Err(failure) => death.occurrence_failure = Some(failure),

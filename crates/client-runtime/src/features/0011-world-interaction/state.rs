@@ -140,6 +140,25 @@ fn placement(
     Some(placement)
 }
 
+pub(super) fn carried_item<S: SessionStream>(
+    session: &Session<S>,
+    handle: oteryn_session::ItemHandle,
+) -> Option<oteryn_session::ItemEntry> {
+    session
+        .inventory()
+        .into_iter()
+        .flat_map(|inventory| inventory.entries.iter())
+        .chain(
+            session
+                .container_views()
+                .into_iter()
+                .flat_map(|containers| &containers.views)
+                .flat_map(|view| &view.entries),
+        )
+        .find(|item| item.handle == handle)
+        .copied()
+}
+
 fn inventory_or_container_has<S: SessionStream>(
     session: &Session<S>,
     handle: oteryn_session::ItemHandle,

@@ -11,7 +11,12 @@ pub struct Pushed {
     pub activity_scope: Option<oteryn_session::activity_scope::ActivityScopeSnapshot>,
     pub served_channel: Option<Option<oteryn_client_runtime::channel_list::ServedChannel>>,
     pub world_weather: Option<oteryn_session::world_weather::WorldWeather>,
-    pub personal_map_marks: Option<oteryn_client_ui::personal_map_marks::PersonalMapMarks>,
+    pub personal_map_marks: Option<
+        Result<
+            oteryn_client_ui::personal_map_marks::PersonalMapMarks,
+            oteryn_session::CommandStatus,
+        >,
+    >,
     pub world_clock: Option<oteryn_session::world_clock::WorldClock>,
     pub achievements: Vec<oteryn_client_ui::achievement_notices::AchievementEarned>,
     pub sounds: Vec<crate::play::SoundCue>,

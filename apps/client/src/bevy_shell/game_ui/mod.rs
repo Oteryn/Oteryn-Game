@@ -49,6 +49,8 @@ mod proficiency;
 mod projection;
 pub(super) use projection::project;
 mod quick_loot;
+#[cfg(test)]
+mod refusal_tests;
 mod reward_wall;
 pub(super) mod rule_violation;
 pub(super) mod satellite_map;

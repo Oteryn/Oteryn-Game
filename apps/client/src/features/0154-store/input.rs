@@ -540,6 +540,10 @@ impl crate::play::Outbox {
         self.store_initialize(true, false);
         lock(&self.0).discovery.history.selected = true;
     }
+    pub(crate) fn bevy_store_specialize(&self, tokens: bool, hireling_selection: bool) {
+        self.store_initialize(true, hireling_selection);
+        self.store_tokens_initialize(tokens);
+    }
     pub(crate) fn bevy_store_cancel_activity(&self) {
         lock(&self.0).cancel_activity_requests();
     }

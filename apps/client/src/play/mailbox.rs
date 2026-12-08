@@ -71,6 +71,7 @@ pub(super) struct Mailbox {
     pub(super) window_notices:
         std::collections::VecDeque<super::feature_local_text_messages::view::WindowNotice>,
     pub(super) shared_frontend: bool,
+    pub(super) subarea: super::subarea::State,
     pub(super) command_latency: Option<(std::time::Instant, std::time::Duration)>,
     /// The admitted session's byte counters; `None` before admission.
     pub(super) traffic: Option<std::sync::Arc<crate::traffic::Traffic>>,
@@ -94,6 +95,7 @@ pub(super) struct Mailbox {
     pub(super) scope_reset_modal: bool,
     pub(super) scope_pending: bool,
     pub(super) scope_initialize: bool,
+    pub(super) deferred_support: std::collections::VecDeque<crate::combat_input::PlayCommand>,
     pub(super) command_receiver: std::sync::Weak<Mutex<UnboundedReceiver<PlayCommand>>>,
     pub(super) diagonal_selected: bool,
     pub(super) target_move_selected: bool,
@@ -315,6 +317,7 @@ impl Mailbox {
         let mut destination = Self {
             connection: std::mem::take(&mut self.connection),
             player_typing_shutdown: self.player_typing_shutdown,
+            deferred_support: std::mem::take(&mut self.deferred_support),
             server_modal: std::mem::take(&mut self.server_modal),
             party_notice_refresh: std::mem::take(&mut self.party_notice_refresh),
             cyclopedia_requests: std::mem::take(&mut self.cyclopedia_requests),

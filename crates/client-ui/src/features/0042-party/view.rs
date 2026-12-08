@@ -20,6 +20,10 @@ pub fn panel_text_at(panel: &PartyPanel, elapsed_ms: u64) -> String {
         text.push_str(feedback);
         text.push('\n');
     }
+    if let Some(feedback) = &panel.refresh_feedback {
+        text.push_str(feedback);
+        text.push('\n');
+    }
     if let Some(state) = &panel.state {
         text.push_str(if state.shared_xp_enabled {
             tr!("Shared experience: enabled\n")

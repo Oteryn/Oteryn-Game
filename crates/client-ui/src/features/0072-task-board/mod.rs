@@ -127,16 +127,17 @@ pub fn request(panel: &mut TaskBoardPanel, intent: Intent) -> Option<TaskBoardCo
 
 pub fn apply_result(panel: &mut TaskBoardPanel, response: &TaskBoardResponse) {
     panel.pending = false;
-    panel.weekly = None;
-    panel.status = if response.reply.refused {
-        TaskBoardStatus::Refused {
-            command_id: None,
-            code: None,
-        }
-    } else {
-        TaskBoardStatus::LegacyConfirmed
+    panel.status = TaskBoardStatus::Refused {
+        command_id: None,
+        code: None,
     };
-    panel.state = Some(response.reply.clone());
+    if let Some(reply) = &response.reply {
+        panel.weekly = None;
+        if !reply.refused {
+            panel.status = TaskBoardStatus::LegacyConfirmed;
+        }
+        panel.state = Some(reply.clone());
+    }
 }
 
 #[must_use]
@@ -241,7 +242,7 @@ mod tests {
             &mut panel,
             &TaskBoardResponse {
                 status: CommandStatus::Accepted,
-                reply: reply(true),
+                reply: Some(reply(true)),
             },
         );
         let text = panel_text(&panel);

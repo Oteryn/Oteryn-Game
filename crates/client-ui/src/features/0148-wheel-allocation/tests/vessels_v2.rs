@@ -45,7 +45,9 @@ fn synced(in_temple: bool, premium: bool) -> Result<WheelPanel, Error> {
         status: CommandStatus::Accepted,
         payload: wire(wheel::encode_wheel_reply(&wheel))?,
         wheel: Some(wire(wheel::encode_wheel_reply(&wheel))?),
-        atelier: Some(wire(v2::encode_reply(&v2_reply(4, in_temple, premium)))?),
+        atelier: Some(Ok(wire(v2::encode_reply(&v2_reply(
+            4, in_temple, premium,
+        )))?)),
         gift_activation: None,
         resources: None,
     };
@@ -161,7 +163,7 @@ fn reshape_intent_encodes_6214_and_applies_the_live_result() -> Result<(), Error
             status: CommandStatus::Accepted,
             payload: wire(v2::encode_reply(&live))?,
             wheel: Some(wire(wheel::encode_wheel_reply(&wheel))?),
-            atelier: Some(wire(v2::encode_reply(&live))?),
+            atelier: Some(Ok(wire(v2::encode_reply(&live))?)),
             gift_activation: None,
             resources: None,
         }
@@ -258,7 +260,7 @@ fn reshape_choice_recovers_from_live_query_and_keeps_original_modifier() -> Resu
         status: CommandStatus::Accepted,
         payload: wire(wheel::encode_wheel_reply(&wheel))?,
         wheel: Some(wire(wheel::encode_wheel_reply(&wheel))?),
-        atelier: Some(wire(v2::encode_choice_reply(&live, Some(&offer)))?),
+        atelier: Some(Ok(wire(v2::encode_choice_reply(&live, Some(&offer)))?)),
         gift_activation: None,
         resources: None,
     };
@@ -277,7 +279,7 @@ fn reshape_choice_recovers_from_live_query_and_keeps_original_modifier() -> Resu
     );
     response.kind = command.kind;
     response.payload = vec![0];
-    response.atelier = Some(wire(v2::encode_choice_reply(&live, None))?);
+    response.atelier = Some(Ok(wire(v2::encode_choice_reply(&live, None))?));
     assert!(apply_result(&mut panel, &response));
     assert_eq!(panel.reshape_offer, None);
     assert_eq!(
@@ -331,7 +333,7 @@ fn atelier_reshape_offer_is_actionable_without_a_wheel_reply() -> Result<(), Err
             status: CommandStatus::Rejected,
             payload: Vec::new(),
             wheel,
-            atelier: Some(wire(v2::encode_choice_reply(&live, Some(&offer)))?),
+            atelier: Some(Ok(wire(v2::encode_choice_reply(&live, Some(&offer)))?)),
             gift_activation: None,
             resources: None,
         };
@@ -472,7 +474,7 @@ fn reshape_choice_reply_requires_its_negotiated_capability() -> Result<(), Error
             status: CommandStatus::Accepted,
             payload: if paid { bytes.clone() } else { wheel.clone() },
             wheel: Some(wheel),
-            atelier: (!paid).then_some(bytes),
+            atelier: (!paid).then_some(Ok(bytes)),
             gift_activation: None,
             resources: None,
         };

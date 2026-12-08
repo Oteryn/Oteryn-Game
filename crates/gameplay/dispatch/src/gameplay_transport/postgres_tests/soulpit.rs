@@ -235,6 +235,31 @@ fn scenario() -> TestResult {
         ).fetch_one(&harness.pool).await?;
         assert!(envelope_size <= 9216 && matching_hash);
         let output_id = first.2[0]["item"].as_str().ok_or("output UUID")?.to_owned();
+        let output_custody: (i64, i16, i64) = sqlx::query_as(
+            "SELECT i.quantity,i.lifecycle,count(e.*) \
+             FROM game_item_instances i \
+             LEFT JOIN game_item_container_entries e USING(item_instance_id) \
+             WHERE i.item_instance_id=$1::uuid GROUP BY i.quantity,i.lifecycle",
+        )
+        .bind(&output_id)
+        .fetch_one(&harness.pool)
+        .await?;
+        assert_eq!(output_custody, (1, 1, 1), "the sole output is live in exactly one carried slot");
+        let input_custody: Vec<(i16, i64)> = sqlx::query_as(
+            "SELECT i.lifecycle,count(e.*) FROM game_item_instances i \
+             LEFT JOIN game_item_container_entries e USING(item_instance_id) \
+             WHERE i.item_instance_id IN (encode($1,'hex')::uuid,encode($2,'hex')::uuid) \
+             GROUP BY i.item_instance_id,i.lifecycle ORDER BY i.item_instance_id",
+        )
+        .bind(id(71).as_slice())
+        .bind(id(72).as_slice())
+        .fetch_all(&harness.pool)
+        .await?;
+        assert_eq!(
+            input_custody,
+            [(1, 1), (1, 1)],
+            "both partially consumed inputs remain in exactly one carried slot"
+        );
 
         // Rebuild the composed owner; receipt admission precedes current carried handle lookup.
         drop(owner);

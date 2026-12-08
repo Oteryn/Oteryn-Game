@@ -2,6 +2,7 @@
 //! Runtime ceilings follow the accepted DFR registry; codec bounds remain explicit.
 mod activity_loss;
 mod house_lifecycle;
+mod offline_terminal;
 mod retired_holder_release;
 mod terminal_release;
 mod training_lineage;
@@ -14,6 +15,7 @@ use crate::foundation::*;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use oteryn_protocol_oteryn::premium_refusal::PremiumTriggerKind;
+pub use offline_terminal::OfflineSessionRelease;
 pub(super) use retired_holder_release::release_retired_holder_sessions;
 use serde::{Deserialize, Serialize};
 

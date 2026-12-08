@@ -4,15 +4,20 @@ use oteryn_session::CommandStatus;
 
 #[test]
 fn gap_0148_gift_of_life_status_reaches_native_wheel() -> TestResult {
-    gift_status_from_button(false)
+    gift_status_from_button(false, false)
 }
 
 #[test]
 fn gap_0594_gift_activation_reaches_native_wheel() -> TestResult {
-    gift_status_from_button(true)
+    gift_status_from_button(true, false)
 }
 
-fn gift_status_from_button(activation: bool) -> TestResult {
+#[test]
+fn refused_gift_activation_is_visible_with_confirmed_status() -> TestResult {
+    gift_status_from_button(true, true)
+}
+
+fn gift_status_from_button(activation: bool, rejected: bool) -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || -> Result<(), peer::Error> {
@@ -51,15 +56,12 @@ fn gift_status_from_button(activation: bool) -> TestResult {
                             let reply = wheel::GiftActivationReply(Some([7; 16]))
                                 .encode()
                                 .ok_or("activation encoding")?;
-                            peer::exchange(
-                                &mut server,
-                                1,
-                                6355,
-                                &[],
-                                CommandStatus::Accepted,
-                                &reply,
-                            )
-                            .await?;
+                            let (status, payload) = if rejected {
+                                (CommandStatus::Rejected, [].as_slice())
+                            } else {
+                                (CommandStatus::Accepted, reply.as_slice())
+                            };
+                            peer::exchange(&mut server, 1, 6355, &[], status, payload).await?;
                         }
                         let mut extra = [0];
                         assert_eq!(
@@ -83,12 +85,105 @@ fn gift_status_from_button(activation: bool) -> TestResult {
             assert_eq!(
                 text.iter(app.world())
                     .any(|label| label.0 == "Gift of Life has activated."),
-                activation
+                activation && !rejected
+            );
+            assert_eq!(
+                text.iter(app.world())
+                    .any(|label| { label.0 == "Gift of Life activation record unavailable." }),
+                rejected
             );
             Ok(())
         })?
         .join()
         .map_err(|_| "Wheel status test failed")?
+        .map_err(|error| error.to_string().into())
+}
+
+#[test]
+fn refused_atelier_refresh_is_visible_when_wheel_also_refuses() -> TestResult {
+    refused_atelier_refresh(false)
+}
+
+#[test]
+fn atelier_eligibility_refusal_is_visible_when_wheel_also_refuses() -> TestResult {
+    refused_atelier_refresh(true)
+}
+
+fn refused_atelier_refresh(typed: bool) -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || -> Result<(), peer::Error> {
+            let (mut app, mut commands, outbox) =
+                fixture(model()).map_err(|error| error.to_string())?;
+            let button = control(&mut app, Kind::Refresh).map_err(|error| error.to_string())?;
+            app.world_mut().trigger(Activate { entity: button });
+            let PlayCommand::Wheel(command) = commands.try_recv()? else {
+                return Err("expected a Wheel refresh".into());
+            };
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(async {
+                    let caps = [4, 6, 148];
+                    let (client, mut server) = tokio::io::duplex(4096);
+                    let server = tokio::spawn(async move {
+                        peer::admit_peer(&mut server, &caps).await?;
+                        for sequence in 0..2 {
+                            peer::exchange(
+                                &mut server,
+                                sequence,
+                                wheel::COMMAND_TYPE_WHEEL_ALLOCATION,
+                                &[8, 0],
+                                CommandStatus::Rejected,
+                                &[],
+                            )
+                            .await?;
+                        }
+                        let (status, reply) = if typed {
+                            let payload = atelier::encode_reply(&atelier::AtelierReply {
+                                refused: true,
+                                revision: 0,
+                                gems: Vec::new(),
+                                grades: Vec::new(),
+                                quality_quotes: Vec::new(),
+                                grade_quotes: Vec::new(),
+                            })
+                            .map_err(|error| format!("{error:?}"))?;
+                            (CommandStatus::Accepted, payload)
+                        } else {
+                            (CommandStatus::Rejected, Vec::new())
+                        };
+                        peer::exchange(
+                            &mut server,
+                            2,
+                            atelier::COMMAND_TYPE_ATELIER_QUERY,
+                            &[],
+                            status,
+                            &reply,
+                        )
+                        .await
+                    });
+                    let mut session = peer::admit(client, &caps).await?;
+                    outbox.bevy_wheel_result(&Stepper::wheel(&mut session, &command).await?);
+                    server.await??;
+                    Ok::<_, peer::Error>(())
+                })?;
+            app.update();
+            let mut text = app.world_mut().query::<&Text>();
+            for expected in [
+                "The server refused the request",
+                if typed {
+                    "Atelier is unavailable for this character. Check level, promotion and Premium."
+                } else {
+                    "The server refused the Atelier refresh"
+                },
+            ] {
+                assert!(text.iter(app.world()).any(|label| label.0 == expected));
+            }
+            Ok(())
+        })?
+        .join()
+        .map_err(|_| "Wheel refresh test failed")?
         .map_err(|error| error.to_string().into())
 }
 

@@ -12,7 +12,7 @@ pub fn panel_text(panel: &Panel) -> String {
         ));
         for (index, item) in catalogue.entries.iter().enumerate() {
             text.push_str(&format!(
-                "{}. {} — {}\r\n",
+                "{}. {} — {}",
                 index + 1,
                 item.name,
                 match item.action {
@@ -20,6 +20,10 @@ pub fn panel_text(panel: &Panel) -> String {
                     Action::Unwrap => tr!("Place"),
                 }
             ));
+            if panel.clicked.is_some() && panel.handles.get(index) == Some(&panel.clicked) {
+                text.push_str(tr!(" (clicked item)"));
+            }
+            text.push_str("\r\n");
         }
         if catalogue.entries.is_empty() {
             text.push_str(tr!("No furniture to wrap or place\r\n"));

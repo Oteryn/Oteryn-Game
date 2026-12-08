@@ -88,6 +88,7 @@ pub(super) async fn recover(
         partial,
         "an empty registry does not prove the actual Instance owner lost"
     );
+    assert_offline_release_preserves_activity_source(h, source).await?;
 
     // The existing control writer revokes only this real Instance. From this
     // point every recovery action below is the production origin lifecycle;

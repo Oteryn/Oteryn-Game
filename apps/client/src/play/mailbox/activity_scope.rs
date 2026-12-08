@@ -144,6 +144,7 @@ impl Mailbox {
         self.market.hand_positions.clear();
         self.market.funds_pending = false;
         self.market.funds = None;
+        self.market.funds_feedback = None;
         self.chat_private.pending = Default::default();
         self.boss_rewards.pending = Default::default();
         self.discovery.loot.pending = Default::default();

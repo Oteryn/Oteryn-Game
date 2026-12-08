@@ -1,5 +1,8 @@
 //! Private ADM-01 endpoint. Database-backed handlers commit their receipts and
 //! append-only ledger in the same transaction as the authoritative change.
+#[cfg(test)]
+pub(crate) mod conformance_socket;
+
 use super::{
     config::AdminConfig,
     secure_file::{effective_uid, open_read_directory},
@@ -392,8 +395,24 @@ async fn prepare<'a>(
                     preview.digest = digest;
                 }
             } else if let Some(preview) = preview {
-                check_expiry(admission.connection(), &request.expires_at).await?;
-                tx.rollback().await.map_err(read_error)?;
+                // The legacy kick projection only took locks. Commit its delivery
+                // evidence before any socket reply can be lost.
+                let retained: Option<sqlx::types::Json<Preview>> = sqlx::query_scalar(
+                    "SELECT public.game_admin_retain_kick_preview($1,$2,$3,$4,$5)",
+                )
+                .bind(&input.envelope.agent_id)
+                .bind(&request_json)
+                .bind(&input.binding)
+                .bind(result.fenced_session_generation.as_str())
+                .bind(sqlx::types::Json(preview))
+                .fetch_one(admission.connection())
+                .await
+                .map_err(write_error)?;
+                let Some(sqlx::types::Json(preview)) = retained else {
+                    check_expiry(admission.connection(), &request.expires_at).await?;
+                    return Err(refused(E::AdmIdempotencyConflict));
+                };
+                tx.commit().await.map_err(|_| Reply::IssuedUnknown)?;
                 return Ok(Prepared::Replied(Reply::KickPreview { result, preview }));
             }
             if !request.dry_run {
@@ -870,6 +889,23 @@ mod tests {
     }
 
     #[test]
+    fn rollback_preview_evidence_precedes_kick_reply() -> Result<(), WireError> {
+        let source = include_str!("admin_socket.rs");
+        let branch = source
+            .split_once("} else if let Some(preview) = preview {")
+            .ok_or("missing legacy kick preview branch")?
+            .1
+            .split_once("return Ok(Prepared::Replied(Reply::KickPreview")
+            .ok_or("missing kick preview reply")?
+            .0;
+        assert!(
+            branch.contains("game_admin_retain_kick_preview"),
+            "kick preview returns after releasing the transaction without retaining its projection"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn postgres_kick_relogin_and_preview() -> crate::bestiary_postgres_harness::TestResult {
         use crate::bestiary_postgres_harness::{Harness, configured_admin, runtime};
         let Some(admin) = configured_admin() else {
@@ -972,8 +1008,19 @@ mod tests {
         {
             let mut preview = request.clone();
             preview.dry_run = true;
+            let input = input(preview)?;
+            sqlx::query(
+                "INSERT INTO admin_result_delivery(agent_id,owner_epoch,request_id,request,binding)
+                         VALUES ($1,1,$2::uuid,$3,$4)",
+            )
+            .bind(&input.envelope.agent_id)
+            .bind(&input.envelope.request.request_id)
+            .bind(sqlx::types::Json(&input.envelope.request))
+            .bind(&input.binding)
+            .execute(&mut *connection)
+            .await?;
             let Prepared::Replied(Reply::KickPreview { preview, .. }) =
-                prepare(&mut connection, &scope, input(preview)?)
+                prepare(&mut connection, &scope, input)
                     .await
                     .map_err(|e| format!("{e:?}"))?
             else {

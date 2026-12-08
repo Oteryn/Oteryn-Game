@@ -5,7 +5,9 @@ use super::{Outbox, mailbox::lock};
 use oteryn_session::refusal_detail::RefusalDetail;
 impl Outbox {
     pub(super) fn action_feedback(&self, line: Option<&'static str>) {
-        lock(&self.0).action_feedback = Some(line);
+        let mut mailbox = lock(&self.0);
+        mailbox.movement_feedback = None;
+        mailbox.action_feedback = Some(line);
     }
 }
 #[cfg(test)]

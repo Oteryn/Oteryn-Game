@@ -499,7 +499,7 @@ fn bestiary_charms_unlock_assign_remove_and_reset_through_the_progression_owner(
         )?,
     );
     app.update();
-    assert!(labels(&mut app).contains("Completed: Unlock(Unlocked)"));
+    assert!(labels(&mut app).contains("Charm unlocked."));
     assert!(labels(&mut app).contains("> Dodge (Major) — stage 1/3, next cost 200"));
     click(&mut app, Kind::Select(9))?;
     let detail = command(&mut receiver).map_err(|error| format!("detail: {error}"))?;
@@ -547,6 +547,33 @@ fn bestiary_charms_unlock_assign_remove_and_reset_through_the_progression_owner(
     );
     app.update();
     assert!(labels(&mut app).contains("Assign Dodge to Frog?"));
+    let link = &app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link;
+    assert!(link.refresh_capture_bestiary());
+    let capture = command(&mut receiver)?;
+    assert_eq!((capture.capability, capture.kind), (67, 84));
+    assert_eq!(
+        progression::decode_charm_progression_request(&capture.payload)
+            .map_err(|error| format!("{error:?}"))?,
+        Action::Query,
+    );
+    outbox.bevy_bestiary_result(
+        &capture,
+        &GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: oteryn_session::CommandStatus::Rejected,
+            payload: Vec::new(),
+        },
+    );
+    app.update();
+    assert!(labels(&mut app).contains("The server refused the Bestiary capture refresh."));
+    assert!(labels(&mut app).contains("Assign Dodge to Frog?"));
     click(&mut app, Kind::Confirm(Intent::Assign))?;
     let assign = command(&mut receiver).map_err(|error| format!("assign: {error}"))?;
     assert_eq!(
@@ -567,7 +594,7 @@ fn bestiary_charms_unlock_assign_remove_and_reset_through_the_progression_owner(
         )?,
     );
     app.update();
-    assert!(labels(&mut app).contains("Completed: Assign(Assigned)"));
+    assert!(labels(&mut app).contains("Charm assigned."));
     assert!(labels(&mut app).contains("stage 1/3, next cost 200, Frog"));
     click(&mut app, Kind::CharmAction(Intent::Remove))?;
     assert!(
@@ -605,7 +632,7 @@ fn bestiary_charms_unlock_assign_remove_and_reset_through_the_progression_owner(
         )?,
     );
     app.update();
-    assert!(labels(&mut app).contains("Completed: Remove(Removed); fee: 3000 gold"));
+    assert!(labels(&mut app).contains("Charm assignment removed. Paid 3000 gold."));
     assert!(!labels(&mut app).contains("for 3000 gold?"));
     // No charm is assigned, but unlocked stages remain to be refunded.
     assert!(enabled(&mut app, Kind::CharmAction(Intent::ResetAll))?);
@@ -639,7 +666,7 @@ fn bestiary_charms_unlock_assign_remove_and_reset_through_the_progression_owner(
         )?,
     );
     app.update();
-    assert!(labels(&mut app).contains("Completed: ResetAll(Removed); fee: 100000 gold"));
+    assert!(labels(&mut app).contains("All charm assignments reset. Paid 100000 gold."));
     assert!(
         labels(&mut app)
             .contains("Gut (Minor) — stage 1/3, next cost 50, unassigned, not yet active")

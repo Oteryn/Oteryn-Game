@@ -81,27 +81,26 @@ pub struct WheelResponse {
     pub payload: Vec<u8>,
     /// Current queries issued after the operation, including after receipt replay.
     pub wheel: Option<Vec<u8>>,
-    pub atelier: Option<Vec<u8>>,
+    pub atelier: Option<Result<Vec<u8>, CommandStatus>>,
     /// Separately negotiated live balances; never part of a mutation receipt.
     pub resources: Option<Result<Vec<u8>, CommandStatus>>,
-    pub gift_activation: Option<wheel::GiftActivationReply>,
+    /// Present when the negotiated activation query was sent.
+    pub gift_activation: Option<Result<Vec<u8>, CommandStatus>>,
 }
 
-fn accepted_payload(result: GatedCommandResult) -> Option<Vec<u8>> {
-    matches!(
-        result.status,
-        CommandStatus::Accepted | CommandStatus::DuplicateReplay
-    )
-    .then_some(result.payload)
+fn query_payload(result: GatedCommandResult) -> Result<Vec<u8>, CommandStatus> {
+    match result.status {
+        CommandStatus::Accepted | CommandStatus::DuplicateReplay => Ok(result.payload),
+        status => Err(status),
+    }
 }
 
-fn refresh_result<T>(
+fn refresh_result(
     result: Result<GatedCommandResult, SessionError>,
     preserve_receipt: bool,
-    project: impl FnOnce(GatedCommandResult) -> T,
-) -> Result<Option<T>, SessionError> {
+) -> Result<Option<Result<Vec<u8>, CommandStatus>>, SessionError> {
     match result {
-        Ok(result) => Ok(Some(project(result))),
+        Ok(result) => Ok(Some(query_payload(result))),
         Err(error @ (SessionError::ActivityScopeChanged | SessionError::ScopeChanged)) => {
             Err(error)
         }
@@ -144,7 +143,7 @@ pub async fn send<S: SessionStream>(
             == wheel_presentation::COMMAND_TYPE_WHEEL_GIFT_OF_LIFE_STATUS
             && session.is_selected(CAPABILITY_GAMEPLAY_OCCURRENCES_V1)
         {
-            session.wheel_gift_activation().await?
+            Some(query_payload(session.wheel_gift_activation().await?))
         } else {
             None
         };
@@ -165,7 +164,7 @@ pub async fn send<S: SessionStream>(
             &[8, 0],
         )
         .await;
-    let wheel = refresh_result(wheel, request.mutation, accepted_payload)?.flatten();
+    let wheel = refresh_result(wheel, request.mutation)?.and_then(Result::ok);
     // With 483 the live Atelier view is the v2 reply; its commands are gated on 483.
     let atelier = if session.is_selected(atelier::v2::CAPABILITY_GEM_ATELIER_V2) {
         session
@@ -184,7 +183,7 @@ pub async fn send<S: SessionStream>(
             )
             .await
     };
-    let atelier = refresh_result(atelier, request.mutation, accepted_payload)?.flatten();
+    let atelier = refresh_result(atelier, request.mutation)?;
     let resources = if session.is_selected(atelier::resources::CAPABILITY_ATELIER_RESOURCES_V1) {
         let result = session
             .gated_command(
@@ -193,10 +192,7 @@ pub async fn send<S: SessionStream>(
                 &atelier::resources::encode_query(),
             )
             .await;
-        refresh_result(result, request.mutation, |result| match result.status {
-            CommandStatus::Accepted | CommandStatus::DuplicateReplay => Ok(result.payload),
-            status => Err(status),
-        })?
+        refresh_result(result, request.mutation)?
     } else {
         None
     };

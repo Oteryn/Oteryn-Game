@@ -38,6 +38,7 @@ fn house_handoff_charges_worn_imbuements_without_a_timed_item_postgres() -> Test
         .spawn(|| scenario(true).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "House imbuement transfer thread panicked")??;
+    eprintln!("HOUSE_TRANSFER_IMBUEMENT POSTGRES_CASE_COMPLETED");
     Ok(())
 }
 
@@ -561,18 +562,55 @@ async fn case(h: &Harness, check_imbuements: bool) -> TestResult {
                     crate::foundation::ScopeOwnershipGeneration::new(2).map_err(debug)?
             }
         }
-        let (_, status, payload) = drive(&fresh, stale, false)
-            .await
-            .map_err(|error| format!("House stale fence field {field}: {error}"))?;
-        assert_eq!(status, CommandStatus::Rejected);
+        if field == 0 {
+            let (end, output) = drive_frames(&fresh, stale, false)
+                .await
+                .map_err(|error| format!("House stale connection generation: {error}"))?;
+            let ConnectionEnd::AdmittedThenControlLost(ended) = end else {
+                return Err(format!("House stale connection generation: {end:?}").into());
+            };
+            assert_eq!(ended.game_session_id, source.game_session_id);
+            assert_eq!(
+                ended.continuity.next_command_id, source.continuity.next_command_id,
+                "a stale connection generation must not consume a command ordinal"
+            );
+            let mut frames = output.as_slice();
+            while !frames.is_empty() {
+                let frame = crate::gameplay_transport::tcp_tls::read_frame(&mut frames).await?;
+                let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+                assert_ne!(
+                    envelope.message_type(),
+                    MessageType::CommandResult,
+                    "control loss must not write a transfer reply"
+                );
+            }
+            assert!(
+                fresh
+                    .session_commands()
+                    .is_some_and(|commands| commands.resumable(&ended)),
+                "control loss must not leave a command ordinal reserved"
+            );
+        } else {
+            let (_, status, payload) = drive(&fresh, stale, false)
+                .await
+                .map_err(|error| format!("House stale fence field {field}: {error}"))?;
+            assert_eq!(status, CommandStatus::Rejected);
+            assert_eq!(
+                wire::decode_house_transfer_refusal(&payload),
+                Some(wire::HouseTransferRefusal::Unavailable)
+            );
+        }
+        let writes: (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM game_house_transfer_receipts),
+                    (SELECT count(*) FROM game_house_scope_handoffs)",
+        )
+        .fetch_one(&h.pool)
+        .await?;
         assert_eq!(
-            wire::decode_house_transfer_refusal(&payload),
-            Some(wire::HouseTransferRefusal::Unavailable)
+            writes,
+            (0, 0),
+            "House stale fence field {field} wrote transfer state"
         );
-        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_house_transfer_receipts")
-            .fetch_one(&h.pool)
-            .await?;
-        assert_eq!(count, 0);
     }
     // Use a new command directory for the valid source after the refused commands.
     drop(owner);
@@ -833,11 +871,11 @@ async fn case(h: &Harness, check_imbuements: bool) -> TestResult {
     assert_eq!(consumed, 2);
     Ok(())
 }
-async fn drive(
+async fn drive_frames(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     exit: bool,
-) -> TestResult<(AdmittedSession, CommandStatus, Vec<u8>)> {
+) -> TestResult<(ConnectionEnd, Vec<u8>)> {
     let mut body = vec![8, if exit { 2 } else { 1 }, 18, HOUSE.len() as u8];
     body.extend_from_slice(HOUSE.as_bytes());
     let frame = encode_client_command(
@@ -857,12 +895,21 @@ async fn drive(
     client.shutdown().await?;
     let end = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
     drop(server);
+    let mut output = Vec::new();
+    client.read_to_end(&mut output).await?;
+    Ok((end, output))
+}
+
+async fn drive(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    exit: bool,
+) -> TestResult<(AdmittedSession, CommandStatus, Vec<u8>)> {
+    let (end, output) = drive_frames(owner, admitted, exit).await?;
     let next = match end {
         ConnectionEnd::AdmittedThenDisconnected(s) | ConnectionEnd::AdmittedThenClosed(s, _) => s,
         _ => return Err(format!("transfer end: {end:?}").into()),
     };
-    let mut output = Vec::new();
-    client.read_to_end(&mut output).await?;
     let mut at = 0;
     let mut result = None;
     let mut destination_snapshot = false;
@@ -1594,8 +1641,20 @@ enum SavedHouseJoinCase {
     ReadWaiting,
     ResumeBusy,
     RecoveryHolderBusy,
+    TempleRelocation,
     Tracker,
     WideSelectionRestore,
+}
+
+const BUNDLE_REQUIRED_CAPABILITIES: &[u32] = &[
+    oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1,
+    oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
+    oteryn_protocol_oteryn::capability_tables::CAPABILITY_WORLD_SPATIAL_FIELDS,
+];
+
+#[test]
+fn offline_temple_relocation_admits_saved_house_character_at_channel_temple() -> TestResult {
+    run_saved_house_join_case("offline_house_temple", SavedHouseJoinCase::TempleRelocation)
 }
 
 #[test]
@@ -1681,8 +1740,15 @@ fn run_saved_house_join_case(tag: &'static str, case: SavedHouseJoinCase) -> Tes
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    let stack = if case == SavedHouseJoinCase::WideSelectionRestore { 256 << 20 } else { 64 << 20 };
-    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(tag, stack, move || {
+    let stack_size = if matches!(
+        case,
+        SavedHouseJoinCase::TempleRelocation | SavedHouseJoinCase::WideSelectionRestore
+    ) {
+        256 << 20
+    } else {
+        64 << 20
+    };
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(tag, stack_size, move || {
         crate::bestiary_postgres_harness::runtime()?.block_on(async {
             let h = Harness::create_with_admission_seed(admin, tag, true, false).await?;
             let result = saved_house_join_handoff(&h, case).await;
@@ -1690,6 +1756,275 @@ fn run_saved_house_join_case(tag: &'static str, case: SavedHouseJoinCase) -> Tes
             result
         })
     })
+}
+
+async fn relocate_saved_house(
+    h: &Harness,
+    deps: &Dependencies,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    seal: &crate::character_recovery_fence::SealedCharacterRecoveryFence<'_>,
+    supported_capabilities: &[u32],
+) -> TestResult {
+    use crate::durability::admission_authority_guards::{
+        AdmissionGuardStore, GuardPublicationDisposition,
+    };
+    use crate::durability::runtime_scope_assignment::{
+        AssignmentCommand, AssignmentOutcome, AssignmentRequest, ControlActor, OperationKey,
+        RuntimeScopeAssignmentWriter,
+    };
+    use crate::foundation::admission_authority_publication::{
+        AdmissionAuthorityGuardKeyV1, AdmissionAuthorityGuardStateV1,
+        AdmissionAuthorityPublicationV1, AdmissionPublicationPreconditionV1,
+    };
+
+    let temple = owner.runtime.lock().await.respawn_position();
+    let world = crate::gameplay_transport::canonical_uuid(owner.world_id.as_bytes());
+    let channel = crate::gameplay_transport::canonical_uuid(owner.channel_id.as_bytes());
+    let character = crate::gameplay_transport::canonical_uuid(&id(41));
+    let operation = crate::gameplay_transport::canonical_uuid(&id(94));
+    let deployment = format!("test:{}", crate::gameplay_transport::canonical_uuid(&id(96)));
+    let label: String = sqlx::query_scalar(
+        "SELECT format('ALTER DATABASE %I SET oteryn.offline_deployment = %L', current_database(), $1::text)",
+    )
+    .bind(&deployment)
+    .fetch_one(&h.pool)
+    .await?;
+    sqlx::query(sqlx::AssertSqlSafe(label)).execute(&h.pool).await?;
+    let recovery = seal.record().recovery_event_id;
+    let bundle = [6_u8; 32];
+    let public_temple = serde_json::json!({"1": [temple.x, temple.y, temple.floor]});
+    sqlx::query(
+        "INSERT INTO game_content_activation_temples
+         SELECT world_id,$2::text::uuid,1,map_revision_digest,coordinate_frame_digest,$3,1,$4
+         FROM game_character_last_positions WHERE character_id=$1::text::uuid",
+    )
+    .bind(&character)
+    .bind(&channel)
+    .bind(bundle.as_slice())
+    .bind(public_temple)
+    .execute(&h.pool)
+    .await?;
+    let read_saved = || async {
+        sqlx::query_as::<_, (serde_json::Value, String, Option<String>)>(
+            "SELECT to_jsonb(p)-ARRAY['tile_x','tile_y','tile_floor','write_sequence',
+                        'house_key','origin_channel_id','origin_tile_x','origin_tile_y','origin_tile_floor'],
+                    write_sequence::text,house_key
+             FROM game_character_last_positions p WHERE character_id=$1::text::uuid",
+        )
+        .bind(&character)
+        .fetch_one(&h.pool)
+        .await
+    };
+    let (before, sequence, house) = read_saved().await?;
+    assert_eq!(
+        house.as_deref(),
+        Some(HOUSE),
+        "terminal release saved a House position"
+    );
+    let revision: String = sqlx::query_scalar(
+        "SELECT character_revision::text FROM game_character_roots WHERE character_id=$1::text::uuid",
+    )
+    .bind(&character)
+    .fetch_one(&h.pool)
+    .await?;
+    h.root
+        .revoke_node_registration(h.node.fact())
+        .await
+        .map_err(debug)?;
+    let placed: (i32, i32, i16) = sqlx::query_as(
+        "SELECT x,y,floor FROM game_character_last_positions p,
+         LATERAL game_admin_offline_relocate(
+           $1::text::uuid,$2::text::uuid,$3::text::uuid,$4::text::numeric,
+           p.character_lease_generation,$5::text::numeric,$6,encode($7,'hex')::uuid,1,
+           convert_to(jsonb_build_object(
+             'version',1,'operation_id',$8::text,'world_id',$1::text,
+             'operator',session_user,'reason','offline temple regression','deployment',$9::text,
+             'action',jsonb_build_object('action','relocate','request',jsonb_build_object(
+               'channel',$2::text,'character',$3::text,'character_revision',$4::text,
+               'lease_generation',p.character_lease_generation,'write_sequence',$5::text,
+               'bundle_digest',encode($6,'hex'),'recovery_event',encode($7,'hex'),
+               'node_config','fixture.toml')))::text,'UTF8'))
+         WHERE p.character_id=$3::text::uuid",
+    )
+    .bind(&world)
+    .bind(&channel)
+    .bind(&character)
+    .bind(revision)
+    .bind(&sequence)
+    .bind(bundle.as_slice())
+    .bind(recovery.as_slice())
+    .bind(operation)
+    .bind(deployment)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(placed, (temple.x, temple.y, temple.floor));
+    let (after, relocated_sequence, house) = read_saved().await?;
+    assert_eq!(
+        before, after,
+        "relocation preserves the saved position provenance, vitals and rest"
+    );
+    assert_eq!(
+        relocated_sequence.parse::<u64>()?,
+        sequence.parse::<u64>()? + 1
+    );
+    // The last-position constraint requires the four origin fields to be null
+    // whenever house_key is null.
+    let cleared_house_scope = house.is_none();
+
+    let node = crate::bestiary_postgres_harness::register(&h.root, 2).await?;
+    h.root.claim_native_admission_source_custody(&node).await?;
+    let scope = crate::bestiary_postgres_harness::scope()?;
+    sqlx::query(
+        "INSERT INTO game_control_scope_grants
+         VALUES(session_user,$1::text::uuid,$2::text::uuid,2)",
+    )
+    .bind(&world)
+    .bind(&channel)
+    .execute(&h.pool)
+    .await?;
+    let predecessor = h
+        .root
+        .read_runtime_scope_predecessor(scope)
+        .await
+        .map_err(debug)?
+        .ok_or("Channel assignment before restart")?;
+    let writer = RuntimeScopeAssignmentWriter::open(h.root.clone(), "sequencer-writer")
+        .await
+        .map_err(debug)?;
+    let outcome = writer
+        .submit(&AssignmentRequest {
+            operation_key: OperationKey::from_bytes([95; 32]),
+            actor: ControlActor::new("oteryn_test_admin").map_err(debug)?,
+            command: AssignmentCommand::Replace {
+                scope,
+                predecessor,
+                target: node.fact(),
+            },
+        })
+        .await
+        .map_err(debug)?;
+    let AssignmentOutcome::Committed(receipt) = outcome else {
+        return Err(format!("could not restart the Channel: {outcome:?}").into());
+    };
+    let generation = receipt.assignment.ownership_generation;
+    let key = AdmissionAuthorityGuardKeyV1::Runtime(scope);
+    let previous = AdmissionGuardStore::from_root(h.root.clone())
+        .load(std::slice::from_ref(&key))
+        .await?
+        .pop()
+        .flatten()
+        .ok_or("fenced Runtime readiness")?;
+    let now = sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+        .fetch_one(&h.pool)
+        .await?;
+    let mut publisher = super::fresh_fixture::fresh::Source::new(now)?;
+    publisher.rows.retain(|row| row.key == key);
+    let row = publisher
+        .rows
+        .first_mut()
+        .ok_or("fixture Runtime readiness")?;
+    let AdmissionAuthorityGuardStateV1::Runtime {
+        ownership_generation,
+        ..
+    } = &mut row.state
+    else {
+        return Err("fixture Runtime readiness shape".into());
+    };
+    *ownership_generation = generation;
+    row.precondition = AdmissionPublicationPreconditionV1::CompareAndSet {
+        expected_publication_revision: previous.publication_revision,
+    };
+    row.publication_revision = previous.publication_revision + 1;
+    row.source.source_revision = previous.source.source_revision + 1;
+    row.source.decision_identity = format!("offline-house-temple-ready-{generation}");
+    let publication = AdmissionAuthorityPublicationV1::prepare(&publisher, now).map_err(debug)?;
+    assert_eq!(
+        h.root
+            .publish_runtime_readiness(&node, &publication)
+            .await
+            .map_err(debug)?,
+        GuardPublicationDisposition::Applied
+    );
+    {
+        let mut runtime = owner.runtime.lock().await;
+        *runtime = ChannelRuntimeV1::from_committed_assignment(
+            owner.world_id,
+            owner.channel_id,
+            node.fact().node_id(),
+            node.fact().registration_revision(),
+            generation,
+            receipt.assignment.source_revision,
+            &receipt.assignment.decision_identity,
+            2,
+            runtime.content_pin().clone(),
+        )
+        .map_err(debug)?;
+    }
+    let scope_generation =
+        crate::foundation::ScopeOwnershipGeneration::new(generation).map_err(debug)?;
+    let door_content =
+        crate::world_runtime::ReferenceContentGeneration::from_content(deps.room.door())
+            .map_err(debug)?;
+    let door_fence = crate::world_runtime::ScopeContentGenerationFence::for_test(
+        scope,
+        scope_generation,
+        door_content,
+    );
+    *deps.door.lock().await = crate::world_runtime::bind_native_entry_door(
+        deps.room.door(),
+        &door_fence,
+        scope,
+        scope_generation,
+    )
+    .map_err(debug)?;
+    let mut restarted = deps.owner_from(&h.root, &node, owner.character);
+    restarted.movement_cells = owner.movement_cells.clone();
+    restarted.active_generation = owner.active_generation;
+    restarted.evidence = owner.evidence;
+    restarted.required_capabilities =
+        crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(
+            BUNDLE_REQUIRED_CAPABILITIES, scope, generation, "policy-1", restarted.offered_capabilities(),
+        ).map_err(debug)?;
+    let mut supported = restarted.required_capabilities.effective().to_vec();
+    supported.extend_from_slice(supported_capabilities);
+    supported.sort_unstable();
+    supported.dedup();
+    let token = RecoverySource::fresh_token_for_generation(93, id(40), id(41), generation)?;
+    let frame = oteryn_protocol_oteryn::encode_client_bootstrap(
+        &oteryn_protocol_oteryn::ClientBootstrapValue {
+            schema_revision: 1,
+            character_id: crate::foundation::CharacterId::decode(&id(41)).map_err(debug)?,
+            admission_material: token.as_bytes(),
+            client_build_id: "offline-house-temple",
+            supported_capabilities: &supported,
+        },
+    )
+    .map_err(debug)?;
+    let (mut server, _client) = tokio::io::duplex(1 << 20);
+    let admitted = crate::gameplay_transport::connection::admit_frame(
+        &mut server,
+        &frame,
+        &restarted,
+        &crate::gameplay_transport::SecureIdentifiers,
+    )
+    .await
+    .map_err(debug)?;
+    assert_eq!(admitted.first_entry, FirstEntryOutcome::Positioned);
+    let actor = admitted.runtime_actor.ok_or("relocated actor")?;
+    assert_eq!(actor.runtime_scope(), scope);
+    let position = owner
+        .runtime
+        .lock()
+        .await
+        .read_actor_position(actor)
+        .map_err(debug)?;
+    assert_eq!(position.position(), temple);
+    assert!(
+        cleared_house_scope,
+        "relocation retained saved House metadata"
+    );
+    eprintln!("OFFLINE_HOUSE_TEMPLE POSTGRES_CASE_COMPLETED");
+    Ok(())
 }
 
 async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> TestResult {
@@ -1751,21 +2086,11 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
             .ok_or("House transfer selection")?;
     }
     if case == SavedHouseJoinCase::Tracker {
-        use oteryn_protocol_oteryn::{
-            cyclopedia_tracker::CAPABILITY_CYCLOPEDIA_TRACKER_V1,
-            world_interaction::CAPABILITY_WORLD_INTERACTION_V1,
-            world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
-            capability_tables::CAPABILITY_WORLD_SPATIAL_FIELDS,
-        };
-        const REQUIRED: &[u32] = &[
-            CAPABILITY_WORLD_INTERACTION_V1,
-            CAPABILITY_WORLD_MAP_VIEW_V1,
-            CAPABILITY_WORLD_SPATIAL_FIELDS,
-        ];
+        use oteryn_protocol_oteryn::cyclopedia_tracker::CAPABILITY_CYCLOPEDIA_TRACKER_V1;
         owner.active_generation = content.active();
         owner.required_capabilities =
             crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(
-                REQUIRED,
+                BUNDLE_REQUIRED_CAPABILITIES,
                 crate::foundation::RuntimeScopeRefV1::channel(source.world_id, source.channel_id),
                 source.item_fence.ok_or("source fence")?.scope_ownership_generation.get(),
                 "policy-1",
@@ -1889,6 +2214,16 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
         .await?,
         GraceExpiryResult::Released,
     );
+    if case == SavedHouseJoinCase::TempleRelocation {
+        return Box::pin(relocate_saved_house(
+            h,
+            &deps,
+            &owner,
+            &seal,
+            inside.continuity.selected_capabilities.as_slice(),
+        ))
+        .await;
+    }
     let token = RecoverySource::fresh_token(93)?;
     let source_session = GameSessionId::decode(&id(93)).map_err(debug)?;
     struct Candidate(GameSessionId);

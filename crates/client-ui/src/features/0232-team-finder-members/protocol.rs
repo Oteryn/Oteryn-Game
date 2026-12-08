@@ -72,6 +72,13 @@ pub fn apply_result(panel: &mut Panel, response: &ServerMechanicResponse) -> boo
         return false;
     };
     panel.feedback = match response.status {
+        CommandStatus::Rejected if kind == 444 => {
+            if panel.applicants {
+                tr!("The server refused to show team applicants")
+            } else {
+                tr!("The server refused to show team listings")
+            }
+        }
         CommandStatus::Rejected => tr!("The server refused the request"),
         CommandStatus::DuplicateOutcomeExpired => {
             "The Team Finder outcome expired. Refresh to continue."

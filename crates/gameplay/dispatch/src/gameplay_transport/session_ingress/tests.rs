@@ -211,6 +211,35 @@ fn ambiguous_crystal_use_retains_command_and_wire_for_recovery()
 }
 
 #[test]
+fn standalone_writers_bind_wire_and_receipt_owner_atomically()
+-> Result<(), Box<dyn std::error::Error>> {
+    let receipts = [
+        UseReceipt::QuickLoot { command_type: 1 },
+        UseReceipt::TaskBoard,
+        UseReceipt::Imbuement { binding: [9; 32] },
+    ];
+    for (index, receipt) in receipts.into_iter().enumerate() {
+        let owner = SessionCommands::default();
+        let admitted = session()?;
+        let session = admitted.game_session_id;
+        let mut stream = SessionCommandStream::open(Some(&owner), &admitted).ok_or("open")?;
+        assert!(matches!(
+            stream.begin(1, 1, 0, false),
+            Ok(CommandAction::Execute)
+        ));
+        let command = crate::foundation::CommandRef::new(session, CommandId::new(1)?);
+        let wire = [3, u8::try_from(index)?];
+        assert_eq!(owner.bind_use_receipt(command, &wire, receipt), Some(()));
+        drop(stream);
+        assert!(matches!(
+            owner.pending_use_receipt(session, admitted.item_fence),
+            Some(Some((retained, payload, _))) if retained == command && payload == wire
+        ));
+    }
+    Ok(())
+}
+
+#[test]
 fn settled_crystal_use_can_finish_or_resume_before_ingress_records_it()
 -> Result<(), Box<dyn std::error::Error>> {
     use oteryn_protocol_oteryn::world_object::UseDisposition;

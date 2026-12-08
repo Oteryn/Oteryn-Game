@@ -71,7 +71,11 @@ impl PlayView {
 
     pub(crate) fn compact_hud_status(&self, vitals: Option<&oteryn_session::ActorVitals>) -> String {
         let mut status = oteryn_client_ui::spell_action_bar::vitals_text(vitals);
-        for feedback in [self.target_walk_feedback(), self.world_context_feedback.as_deref()]
+        for feedback in [
+            self.target_walk_feedback(),
+            self.world_context_feedback.as_deref(),
+            self.movement.action,
+        ]
             .into_iter()
             .flatten()
             .filter(|text| !text.is_empty())

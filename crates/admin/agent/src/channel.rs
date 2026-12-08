@@ -3,7 +3,7 @@ use crate::{
     policy::Policy,
     store::{
         DATABASE_REPLY_BUDGET, DeliverySave, FinishError, IdempotencyStore, NonceStore,
-        StoredEffect,
+        PostgresStore, StoredEffect,
     },
     verifier::{self, Evidence},
 };
@@ -50,10 +50,19 @@ impl AttemptPublication {
 
 #[derive(PartialEq, Eq)]
 enum DeliveryEvidence {
-    None,
+    BeforeNonce,
     BadSignature,
-    SignerUntrusted,
+    NonceAdmitted,
+    Replay,
     LegacyJournal,
+    EffectJournal,
+}
+
+#[derive(serde::Deserialize)]
+struct RollbackKickPreview {
+    effective_revision: String,
+    preview: Preview,
+    completed_at: String,
 }
 
 pub trait Transport {
@@ -428,11 +437,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         let now = self.clock.now();
         let op = verifier::authenticate(r, &self.policy, &self.operations(), now).inspect_err(
             |code| {
-                *delivery_evidence = match code {
-                    E::AdmBadSignature => DeliveryEvidence::BadSignature,
-                    E::AdmSignerUntrusted => DeliveryEvidence::SignerUntrusted,
-                    _ => DeliveryEvidence::None,
-                };
+                if *code == E::AdmBadSignature {
+                    *delivery_evidence = DeliveryEvidence::BadSignature;
+                }
             },
         )?;
         self.require_operation_version(op, r.operation_version)?;
@@ -441,6 +448,11 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             !tokio::time::timeout(DATABASE_REPLY_BUDGET, self.store.claim_nonce(&r.nonce, now))
                 .await
                 .map_err(|_| E::AdmTargetUnavailable)??;
+        *delivery_evidence = if nonce_seen {
+            DeliveryEvidence::Replay
+        } else {
+            DeliveryEvidence::NonceAdmitted
+        };
         let preview_digest = if !nonce_seen && verifier::r4_approval_required(r) {
             tokio::time::timeout(DATABASE_REPLY_BUDGET, self.store.trusted_effect_preview(r))
                 .await
@@ -522,8 +534,12 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
 
         let expires = crate::policy::timestamp(&r.expires_at).ok_or(E::AdmExpired)?;
         let deadline = tokio::time::Instant::now() + self.clock.until(expires);
-        if r.kind == Kind::Command && self.journal(r, &replay_digest, deadline).await? {
-            *delivery_evidence = DeliveryEvidence::LegacyJournal;
+        if r.kind == Kind::Command {
+            *delivery_evidence = if self.journal(r, &replay_digest, deadline).await? {
+                DeliveryEvidence::LegacyJournal
+            } else {
+                DeliveryEvidence::EffectJournal
+            };
         }
         let retained = tokio::time::timeout_at(
             deadline,
@@ -776,7 +792,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     ) -> Result<(Response, bool), E> {
         self.check_environment_trust()?;
         self.result_schema_revision()?;
-        let mut evidence = DeliveryEvidence::None;
+        let mut evidence = DeliveryEvidence::BeforeNonce;
         match self.process_inner(request, &mut evidence).await {
             Ok(response) => Ok((response, evidence == DeliveryEvidence::LegacyJournal)),
             // Leave delivery unresolved unless durable evidence establishes the outcome.
@@ -791,16 +807,21 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 | FinishError::NotIssued(E::AdmAgentSuperseded),
             ) => Err(E::AdmAgentSuperseded),
             Err(failure @ (FinishError::Rejected(error) | FinishError::NotIssued(error))) => {
+                let completed_at = self.clock_time()?;
                 let has_delivery_id = verifier::is_canonical_v7(&request.request_id);
-                // Platform claims each exact channel envelope once. These authentication
-                // refusals happen before nonce claim or execution.
-                let authentication_refused = (evidence == DeliveryEvidence::BadSignature
-                    || (fresh_channel_delivery && evidence == DeliveryEvidence::SignerUntrusted))
-                    && verifier::is_canonical_v7(&request.admin_operation_id);
+                // The poll's claim supplies freshness even before nonce admission.
+                // An observed replay still needs its original outcome.
+                let fresh_refusal = fresh_channel_delivery
+                    && !matches!(
+                        evidence,
+                        DeliveryEvidence::Replay | DeliveryEvidence::EffectJournal
+                    );
                 let not_issued = matches!(failure, FinishError::NotIssued(_)).then_some(error);
                 let fresh_not_issued =
                     evidence == DeliveryEvidence::LegacyJournal && not_issued.is_some();
-                let mut publish_without_writer = authentication_refused || fresh_not_issued;
+                let mut publish_without_writer = fresh_not_issued
+                    || ((fresh_refusal || evidence == DeliveryEvidence::BadSignature)
+                        && verifier::is_canonical_v7(&request.admin_operation_id));
                 if has_delivery_id && request.kind == Kind::Command {
                     match self.reconcile_local_effect(request, not_issued).await {
                         Ok(StoredEffect::Legacy(Some(binding))) => {
@@ -817,12 +838,13 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                                 Err(E::AdmTargetUnavailable) if fresh_not_issued => {}
                                 Err(error) => return Err(error),
                             }
-                            // A replay or expiry says nothing about the earlier
-                            // delivery. Leave its journal available for recovery.
-                            if matches!(
-                                failure,
-                                FinishError::Rejected(E::AdmReplay | E::AdmExpired)
-                            ) {
+                            // An already journaled envelope needs its original outcome
+                            // unless this invocation admitted its nonce and refused it.
+                            if !matches!(
+                                evidence,
+                                DeliveryEvidence::NonceAdmitted | DeliveryEvidence::LegacyJournal
+                            ) || matches!(failure, FinishError::Rejected(E::AdmExpired))
+                            {
                                 return Err(E::AdmTargetUnavailable);
                             }
                             publish_without_writer = true;
@@ -838,7 +860,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                         }
                     }
                 }
-                let mut response = self.response(request, Err(error))?;
+                let mut response = self.response_at(request, Err(error), completed_at)?;
                 // A failure is audited without retaining an idempotent result.
                 // If the DB itself is unavailable, report no ledger id rather than
                 // claiming an audit row that could not be persisted.
@@ -847,8 +869,12 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                     || !matches!(
                         tokio::time::timeout(
                             DATABASE_REPLY_BUDGET,
-                            self.store
-                                .audit(request, &params_digest, &response, self.clock.now()),
+                            self.store.audit(
+                                request,
+                                &params_digest,
+                                &response,
+                                completed_at.unix_timestamp()
+                            ),
                         )
                         .await,
                         Ok(Ok(()))
@@ -895,9 +921,18 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 Err(E::AdmTargetUnavailable) => continue,
                 Err(error) => return Err(error),
             };
-            if request.operation == incident::OP.name() {
+            if request.kind == Kind::Query
+                && response
+                    .error
+                    .as_ref()
+                    .is_some_and(|error| error.code == E::AdmReplay)
+            {
+                // Reconciliation owns recovery of the original query result.
+                continue;
+            }
+            if request.operation == incident::OP.name() && response.status == Status::Succeeded {
                 let body = serde_json::to_value(response).map_err(|_| E::AdmInternal)?;
-                self.incident_publish(&request, body).await?;
+                self.incident_publish_page(&request, body).await?;
                 continue;
             }
             if let Ok(body) = self.wire(&request, response).await
@@ -1096,6 +1131,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                     }
                 }
                 Err(E::AdmTargetUnavailable) if bound_fallback => (body, false, false),
+                Err(E::AdmBusy) if bound_fallback => return Some(body),
                 Ok(
                     DeliverySave::Absent
                     | DeliverySave::Occupied
@@ -1280,7 +1316,11 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             if pending.owner_epoch != epoch {
                 continue;
             }
-            if pending.request.operation == incident::OP.name() {
+            if pending.request.operation == incident::OP.name()
+                && !pending.body.as_ref().is_some_and(|body| {
+                    matches!(body["status"].as_str(), Some("rejected" | "expired"))
+                })
+            {
                 self.incident_reconcile(pending).await?;
                 continue;
             }
@@ -1398,6 +1438,61 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         let Some(op) = Operation::parse(&request.operation) else {
             return Ok(None);
         };
+        let kick_v2 = op == Operation::PlayerKick && request.operation_version == 2;
+        if request.kind == Kind::Command
+            && request.dry_run
+            && (kick_v2 || op.is_sanction_write())
+            // The store exposes its PostgreSQL writer pool for incident evidence.
+            && let Some(pool) = self.store.incident_pool()
+            && let Some(projection) = PostgresStore::rollback_preview(
+                pool,
+                &self.config.agent_id,
+                self.config.owner_epoch,
+                request,
+                binding,
+            )
+            .await?
+        {
+            if kick_v2 {
+                let evidence: RollbackKickPreview =
+                    serde_json::from_value(projection).map_err(|_| E::AdmInternal)?;
+                let mut response = self.response(request, Ok(None))?;
+                response.game_ledger_id = None;
+                response.completed_at = Some(evidence.completed_at);
+                response.finish_preview(evidence.effective_revision, evidence.preview)?;
+                response.signature =
+                    sign(&response, &self.signing_key).map_err(|_| E::AdmInternal)?;
+                return Ok(Some(response));
+            }
+            if !delivery_ids_match(request, &projection)
+                || projection["agent_id"] != self.config.agent_id
+            {
+                return Err(E::AdmInternal);
+            }
+            return serde_json::from_value(projection)
+                .map(Some)
+                .map_err(|_| E::AdmInternal);
+        }
+        if op == Operation::CharacterSessionDisconnect && request.dry_run {
+            let Some(evidence) = self
+                .store
+                .disconnect_preview(
+                    &self.config.agent_id,
+                    self.config.owner_epoch,
+                    request,
+                    binding,
+                )
+                .await?
+            else {
+                return Ok(None);
+            };
+            let mut response = self.response(request, Ok(None))?;
+            response.game_ledger_id = None;
+            response.completed_at = Some(evidence.completed_at);
+            response.dry_run_preview = Some(evidence.preview);
+            response.signature = sign(&response, &self.signing_key).map_err(|_| E::AdmInternal)?;
+            return Ok(Some(response));
+        }
         if ACTIVE_NODE_OPERATIONS.contains(&op) {
             let Some(receipt) = self.store.node_receipt(request, binding).await? else {
                 return Ok(None);
@@ -1439,18 +1534,23 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         let clock = self.clock.clone();
         let heartbeat = async move {
             let mut interval = tokio::time::interval(Duration::from_secs(10));
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
                 interval.tick().await;
                 let time = OffsetDateTime::from_unix_timestamp(clock.now())
                     .map_err(|_| E::AdmInternal)?
                     .format(&Rfc3339)
                     .map_err(|_| E::AdmInternal)?;
-                transport
+                match transport
                     .post(
                         "heartbeat",
                         json!({"agent_id":agent_id,"owner_epoch":owner_epoch,"clock":time}),
                     )
-                    .await?;
+                    .await
+                {
+                    Ok(_) | Err(E::AdmTargetUnavailable | E::AdmBusy) => {}
+                    Err(error) => return Err(error),
+                }
             }
         };
         let mut reconciler = self.clone();
@@ -1491,8 +1591,13 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             loop {
                 self.check_environment_trust()?;
                 let body = json!({"agent_id":self.config.agent_id,"owner_epoch":self.config.owner_epoch,"wait_seconds":25,"limit":32});
-                let batch = self.transport.post("channel", body).await?;
-                self.deliver_batch(batch, Some(&retry_tx)).await?;
+                match self.transport.post("channel", body).await {
+                    Ok(batch) => self.deliver_batch(batch, Some(&retry_tx)).await?,
+                    Err(E::AdmTargetUnavailable | E::AdmBusy) => {
+                        tokio::time::sleep(Duration::from_secs(1)).await;
+                    }
+                    Err(error) => return Err(error),
+                }
             }
         };
         tokio::select! {

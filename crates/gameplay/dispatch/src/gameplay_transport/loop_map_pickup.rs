@@ -31,9 +31,13 @@ pub(super) async fn move_map_item(
     command: UseCommand,
     request: LoopMove,
     permit: &SpellLanePermit,
-    source: Option<(SourceItemOrigin, &std::sync::atomic::AtomicBool)>,
+    source: Option<(
+        SourceItemOrigin,
+        &std::sync::atomic::AtomicBool,
+        super::super::session_ingress::MapPickupReply,
+    )>,
 ) -> LoopMoveResult {
-    let source_origin = source.map(|(origin, _)| origin);
+    let source_origin = source.map(|(origin, _, _)| origin);
     // Doorway relocations use a synthetic command. Their receipts belong to movement.
     let tracks_command = !matches!(source_origin, Some(SourceItemOrigin::Door { .. }));
     let door_origin = source_origin.map(SourceItemOrigin::tile);
@@ -121,7 +125,12 @@ pub(super) async fn move_map_item(
         // The MINT or atomic map drop can commit before the writer sees a receipt.
         admission.mark_item_mutation(
             mint.command,
-            super::super::session_ingress::ItemMutationReceipt::MapPickup(mint.clone()),
+            super::super::session_ingress::ItemMutationReceipt::MapPickup {
+                mint: mint.clone(),
+                reply: source
+                    .map(|(_, _, reply)| reply)
+                    .unwrap_or(super::super::session_ingress::MapPickupReply::ItemMove),
+            },
         );
     }
     // Redispatch classifies the durable MINT before any fallible preflight or Ground read.
@@ -281,7 +290,7 @@ pub(super) async fn move_map_item(
             entry,
             hops: teleport_hops.as_deref(),
             script: source_origin,
-            control_lost: source.map(|(_, lost)| lost),
+            control_lost: source.map(|(_, lost, _)| lost),
             corpse_source: None,
             bundle: base.digest(),
             frame: placement_context,
@@ -314,21 +323,42 @@ pub(super) async fn move_map_item(
             )),
             destination,
         };
-        let result = admission
-            .root
-            .commit_map_item_loop_drop(
-                permit,
-                admission.character,
-                admission.holder,
-                &fence,
-                &NativeItemWeights(native).for_pickup(admission, fence.game_session_id),
-                &mut candidate,
-                pickup,
-                request.slot,
-                &hops,
-                &|| proof.current(admission),
-            )
-            .await;
+        let weights = NativeItemWeights(native).for_pickup(admission, fence.game_session_id);
+        let current = || proof.current(admission);
+        let commit = admission.root.commit_map_item_loop_drop(
+            permit,
+            admission.character,
+            admission.holder,
+            &fence,
+            &weights,
+            &mut candidate,
+            pickup,
+            request.slot,
+            &hops,
+            &current,
+        );
+        #[cfg(not(test))]
+        let result = commit.await;
+        #[cfg(test)]
+        let result = if MAP_MINT_ROLLBACK.try_with(|()| ()).is_ok() {
+            crate::durability::item_loop_move::with_map_item_loop_drop_commit_transport_loss(commit)
+                .await
+        } else {
+            commit.await
+        };
+        #[cfg(test)]
+        let result = if (result.is_ok()
+            || matches!(&result, Err(MapItemLoopDropError::CommitUncertain(_))))
+            && let Ok(Some(barrier)) = MAP_MINT_ACK_LOST.try_with(std::cell::RefCell::take)
+        {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+            Err(MapItemLoopDropError::CommitUncertain(
+                crate::durability::DurabilityError::CommitOutcomeUnknown,
+            ))
+        } else {
+            result
+        };
         let result = match result {
             Err(MapItemLoopDropError::CommitUncertain(_)) => {
                 if tracks_command {
@@ -386,11 +416,7 @@ pub(super) async fn move_map_item(
         let result = commit.await;
         #[cfg(test)]
         let result = if MAP_MINT_ROLLBACK.try_with(|()| ()).is_ok() {
-            crate::durability::with_commit_transport_loss(
-                Arc::new(std::sync::atomic::AtomicBool::new(true)),
-                commit,
-            )
-            .await
+            crate::durability::map_item_mint::with_map_item_mint_commit_transport_loss(commit).await
         } else {
             commit.await
         };

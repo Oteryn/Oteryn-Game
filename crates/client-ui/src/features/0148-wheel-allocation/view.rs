@@ -209,9 +209,12 @@ pub fn panel_text(panel: &WheelPanel) -> String {
     if panel.retry.is_some() {
         lines.push(tr!("A previous change needs confirmation. Retry checks the same change without another payment.").into());
     }
-    if let Some(feedback) = panel.feedback {
-        lines.push(feedback.to_owned());
-    }
+    lines.extend(
+        [panel.feedback, panel.atelier_feedback]
+            .into_iter()
+            .flatten()
+            .map(str::to_owned),
+    );
     let committed: u32 = panel
         .confirmed_wheel
         .as_ref()
