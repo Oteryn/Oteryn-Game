@@ -356,3 +356,10 @@ impl Outbox {
         );
     }
 }
+
+#[cfg(bevy_shell)]
+impl crate::play::Outbox {
+    pub(crate) fn bevy_container_opened(&self, intent: oteryn_session::container_tree::ContainerViewIntent) {
+        self.container_view_result(Some(intent), Some(oteryn_session::container_tree::ContainerViewOutcome::Opened));
+    }
+}

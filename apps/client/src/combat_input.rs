@@ -13,6 +13,21 @@ pub struct BarFallback {
     pub(crate) cursor: Option<(Target, Selection)>,
 }
 
+/// An NPC shop intent paired with the mailbox request that authorized it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingNpcCommand<T> {
+    pub(crate) request_id: u64,
+    pub(crate) intent: T,
+}
+
+impl<T> std::ops::Deref for PendingNpcCommand<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        &self.intent
+    }
+}
+
 /// What the shell asks of the session task.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlayCommand {
@@ -65,8 +80,8 @@ pub enum PlayCommand {
         serial: u64,
     },
     NpcTalk(oteryn_session::npc_service::NpcTalkIntent),
-    NpcTrade(oteryn_session::npc_service::NpcTradeIntent),
-    NpcShop(oteryn_client_runtime::npc_shop::NpcShopCommand),
+    NpcTrade(PendingNpcCommand<oteryn_session::npc_service::NpcTradeIntent>),
+    NpcShop(PendingNpcCommand<oteryn_client_runtime::npc_shop::NpcShopCommand>),
     PlayerTyping(oteryn_client_runtime::player_typing::PlayerTypingCommand),
     DailyReward(oteryn_client_runtime::daily_reward::DailyRewardCommand),
     BossRewards(oteryn_client_runtime::boss_rewards::BossRewardsCommand),

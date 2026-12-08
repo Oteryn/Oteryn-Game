@@ -5,14 +5,13 @@ impl PlayLink {
         let mut mailbox = lock(&self.mailbox);
         let command = oteryn_client_ui::browse_field::command(payload);
         if let Some(command) =
-            oteryn_client_ui::browse_field::request(&mut mailbox.browse_field, command)
+            super::protocol::request(&mut mailbox.browse_field, command)
             && self
                 .commands
                 .send(PlayCommand::ServerMechanic(command))
                 .is_err()
         {
-            mailbox.browse_field.pending = false;
-            mailbox.browse_field.feedback = Some(tr!("The session has ended").into());
+            super::protocol::send_failed(&mut mailbox.browse_field);
         }
     }
     pub fn browse_field_input(
@@ -43,21 +42,9 @@ pub(in crate::play) fn enqueue_move(
     destination: oteryn_session::ItemMoveDestination,
 ) {
     let mut m = lock(mailbox);
-    if !m.browse_field.selected || m.browse_field.pending {
+    if !super::protocol::begin_move(&mut m.browse_field, source, destination) {
         return;
     }
-    m.browse_field.pending = true;
-    m.browse_field.feedback = None;
-    let mut matching_views = m.browse_field.views.views.iter().filter(|view| {
-        view.browse.is_some_and(|page| {
-            view.entries.iter().any(|entry| entry.handle == source)
-                || destination == oteryn_session::ItemMoveDestination::Ground(page.position)
-        })
-    });
-    m.browse_field.feedback_target = matching_views
-        .next()
-        .filter(|_| matching_views.next().is_none())
-        .map(|view| oteryn_client_ui::browse_field::FeedbackTarget::View(view.view_id));
     if commands
         .send(PlayCommand::BrowseFieldMove(
             oteryn_session::ItemMoveIntent {
@@ -67,8 +54,7 @@ pub(in crate::play) fn enqueue_move(
         ))
         .is_err()
     {
-        m.browse_field.pending = false;
-        m.browse_field.feedback = Some(tr!("The session has ended").into());
+        super::protocol::send_failed(&mut m.browse_field);
     }
 }
 
