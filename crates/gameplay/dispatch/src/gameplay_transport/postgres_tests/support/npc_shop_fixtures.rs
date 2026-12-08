@@ -855,6 +855,16 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
         )
         .ok_or("npc shop selection")?;
         if matches!(case, ShopScenario::ReceiptQuery) {
+            let lease = crate::foundation::CharacterLease::new(
+                crate::foundation::CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,
+                fence.character_lease_generation,
+            ).map_err(debug)?;
+            owner.runtime.lock().await.bind_attacker_lease(deps.actor, session, lease)
+                .map_err(debug)?;
+            assert!(owner.command_controller_current(admitted).await);
+            assert!(crate::gameplay_transport::battle_instinct_status::actor_is_current(
+                &*owner.runtime.lock().await, admitted,
+            ));
             let mut supported = admitted.continuity.selected_capabilities.as_slice().to_vec();
             supported.push(oteryn_protocol_oteryn::npc_shop::CAPABILITY_NPC_SHOP_RECEIPT_V1);
             admitted.continuity.selected_capabilities = SelectedCapabilities::select(
