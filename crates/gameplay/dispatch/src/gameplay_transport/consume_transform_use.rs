@@ -230,6 +230,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         }
         let outcome = |disposition| {
+            self.complete_consumable(command, disposition);
             Some(Some(UseOutcome {
                 disposition,
                 ..UseOutcome::rejected()
@@ -270,7 +271,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return None;
             }
             Ok(None) => {}
-            Err(_) => return Some(None),
+            Err(_) => {
+                self.mark_use_receipt(command, None);
+                super::command_write::record_read_failed();
+                return outcome(UseDisposition::Rejected);
+            }
         }
         {
             let runtime = self.runtime.lock().await;
@@ -304,8 +309,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(Some(result)) => {
                 #[cfg(test)]
                 if result.fresh && CONSUME_TRANSFORM_LOST_ACK.try_with(|()| ()).is_ok() {
+                    super::command_write::record_unresolved();
                     return Some(None);
                 }
+                // Publish before demonic-blood presentation can await actor locks.
+                let terminal = outcome(result.disposition);
                 if result.fresh
                     && result.recipe.as_deref() == Some("oteryn:potion.demonic-blood.v1")
                 {
@@ -324,9 +332,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         );
                     }
                 }
-                outcome(result.disposition)
+                terminal
             }
-            _ => Some(None),
+            Ok(None) => outcome(UseDisposition::Rejected),
+            Err(error) => {
+                if super::command_write::record_use_error(&error) {
+                    Some(None)
+                } else {
+                    outcome(UseDisposition::Rejected)
+                }
+            }
         }
     }
 }

@@ -14,6 +14,8 @@ pub(super) enum TerminalOwner {
     Temple,
     Essence,
     HouseEssence,
+    Lottery,
+    DemonicBlood,
 }
 
 #[derive(Clone, Copy)]
@@ -235,8 +237,16 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         Case::Rust | Case::Terminal(TerminalOwner::Transform, _) => "oteryn:item.tibia.i9016",
         Case::Terminal(TerminalOwner::Imbuement, _) => "oteryn:item.tibia.i53769",
         Case::Terminal(TerminalOwner::Temple, _) => "oteryn:item.tibia.i25718",
+        Case::Terminal(TerminalOwner::Lottery, _) => "oteryn:item.tibia.i5957",
+        Case::Terminal(TerminalOwner::DemonicBlood, _) => "oteryn:item.tibia.i6558",
     };
-    let entries = if matches!(case, Case::Terminal(TerminalOwner::Temple, _)) {
+    let entries = if matches!(
+        case,
+        Case::Terminal(
+            TerminalOwner::Temple | TerminalOwner::Lottery | TerminalOwner::DemonicBlood,
+            _
+        )
+    ) {
         vec![(key, 1)]
     } else if matches!(case, Case::Terminal(TerminalOwner::Imbuement, _)) {
         vec![(key, 2), ("oteryn:item.tibia.i3264", 1)]
@@ -755,6 +765,16 @@ pub(super) async fn terminal(
             Some("oteryn:item.tibia.i8894"),
             if refused { D::Rejected } else { D::Committed },
         ),
+        TerminalOwner::Lottery => (
+            "oteryn:item.tibia.i5957",
+            None,
+            if refused { D::Rejected } else { D::Committed },
+        ),
+        TerminalOwner::DemonicBlood => (
+            "oteryn:item.tibia.i6558",
+            None,
+            if refused { D::Rejected } else { D::Committed },
+        ),
         TerminalOwner::Temple => (
             "oteryn:item.tibia.i25718",
             None,
@@ -798,7 +818,7 @@ pub(super) async fn terminal(
             TerminalOwner::Imbuement => {
                 "CREATE TRIGGER receipt_all_refuse BEFORE INSERT ON game_item_imbuement_item_records FOR EACH ROW EXECUTE FUNCTION receipt_all_refuse_write()"
             }
-            TerminalOwner::Transform => {
+            TerminalOwner::Transform | TerminalOwner::Lottery | TerminalOwner::DemonicBlood => {
                 "CREATE TRIGGER receipt_all_refuse BEFORE INSERT ON game_item_consume_transform_records FOR EACH ROW EXECUTE FUNCTION receipt_all_refuse_write()"
             }
             _ => {
@@ -826,6 +846,17 @@ pub(super) async fn terminal(
         ExchangeMode::Terminal(expected),
     )
     .await?;
+    if matches!(kind, TerminalOwner::Lottery | TerminalOwner::DemonicBlood) {
+        let records: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM game_item_consume_transform_records")
+                .fetch_one(&h.pool)
+                .await?;
+        assert_eq!(
+            records,
+            i64::from(!refused),
+            "only the committed command writes a transform receipt"
+        );
+    }
     assert!(
         owner
             .states

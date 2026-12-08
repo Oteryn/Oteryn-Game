@@ -124,6 +124,14 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
             .use_consume_transform(actor, command, intent, source, target)
             .await
     }
+    async fn use_item_completion(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        item: ItemKey,
+    ) -> Option<UseOutcome> {
+        self.0.use_item_completion(actor, command, item).await
+    }
     async fn item_use_pending(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
         self.0.item_use_pending(actor, session).await
     }
