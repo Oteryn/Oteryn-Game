@@ -510,6 +510,7 @@ async fn character(operator: &Operator, mut arguments: Arguments) -> Outcome {
     match arguments.words.get(1).map(String::as_str) {
         Some("admin") => {
             use oteryn_admin_contracts::{NodeAdminReply, NodeAdminRequest};
+            use oteryn_game_server::node::OfflineCharacterAdminReply::{NoEffect, Node};
 
             let name = arguments.take("request")?;
             let receipt_name = arguments.take("receipt")?;
@@ -554,23 +555,33 @@ async fn character(operator: &Operator, mut arguments: Arguments) -> Outcome {
                 &seal,
             )
             .await;
-            match reply {
-                NodeAdminReply::Completed { receipt } => {
-                    let encoded = serde_json::to_vec(&receipt)
-                        .map_err(|_| Failure::Ambiguous("admin receipt encoding".into()))?;
-                    match operator.read_state_optional(&receipt_name)? {
-                        Some(existing) if existing == encoded => Ok(()),
-                        Some(_) => Err(Failure::Input(
-                            "receipt file contains a different response".into(),
-                        )),
-                        None => operator.create_state(&receipt_name, None, &encoded),
-                    }
+            let (encoded, refusal) = match reply {
+                Node(NodeAdminReply::Completed { receipt }) => (serde_json::to_vec(&receipt), None),
+                NoEffect(receipt) => (serde_json::to_vec(&receipt), Some(receipt.reason)),
+                Node(NodeAdminReply::NotIssued { code }) => {
+                    return Err(Failure::Rejected(format!("{code:?}")));
                 }
-                NodeAdminReply::NotIssued { code } => Err(Failure::Rejected(format!("{code:?}"))),
-                _ => Err(Failure::Ambiguous(
-                    "re-run with the original registered delivery".into(),
-                )),
+                _ => {
+                    return Err(Failure::Ambiguous(
+                        "re-run with the original registered delivery".into(),
+                    ));
+                }
+            };
+            let encoded =
+                encoded.map_err(|_| Failure::Ambiguous("admin receipt encoding".into()))?;
+            match operator.read_state_optional(&receipt_name)? {
+                Some(existing) if existing == encoded => {}
+                Some(_) => {
+                    return Err(Failure::Input(
+                        "receipt file contains a different response".into(),
+                    ));
+                }
+                None => operator.create_state(&receipt_name, None, &encoded)?,
             }
+            if let Some(code) = refusal {
+                return Err(Failure::Rejected(format!("{code:?}")));
+            }
+            Ok(())
         }
         Some("fresh-store") => {
             let name = arguments.take("request")?;
