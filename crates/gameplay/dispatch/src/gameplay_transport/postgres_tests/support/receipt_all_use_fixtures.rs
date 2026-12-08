@@ -35,13 +35,22 @@ pub(super) enum Case {
 }
 
 pub(super) fn select_capabilities(
-    targeted: bool,
+    case: Case,
 ) -> Option<crate::gameplay_transport::capabilities::SelectedCapabilities> {
     use crate::gameplay_transport::capabilities::{
         BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
     };
-    // World interaction (11) is removed unless its map-view dependency (18) survives.
-    let supported: &[u32] = if targeted {
+    // World interaction gates both targeted intents and Temple's NotPossible reply.
+    // It is removed unless its map-view dependency (18) survives.
+    let interaction = matches!(
+        case,
+        Case::Rust
+            | Case::Terminal(
+                TerminalOwner::Imbuement | TerminalOwner::Transform | TerminalOwner::Temple,
+                _,
+            )
+    );
+    let supported: &[u32] = if interaction {
         &[4, 6, 11, 12, 14, 15, 18, 86]
     } else {
         &[4, 6, 12, 14, 15, 86]
@@ -132,17 +141,16 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         super::death_ml_loss_composed_fixtures::production_generation_with_pin(world, "content-1")?;
     let generation = controller.active().ok_or("active generation")?;
     let native = generation.native_gameplay().ok_or("native gameplay")?;
-    let targeted = matches!(
-        case,
-        Case::Rust | Case::Terminal(TerminalOwner::Imbuement | TerminalOwner::Transform, _)
-    );
-    let room = if targeted {
+    let selected = select_capabilities(case).ok_or("USE selection")?;
+    let with_map =
+        selected.contains(oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1);
+    let room = if with_map {
         targeted_room(native, pin.qualified_room(), world)?
     } else {
         pin.qualified_room().clone()
     };
     let frame = room.frame_binding().digest();
-    let channel_pin = if targeted {
+    let channel_pin = if with_map {
         let start = room.entry_start();
         crate::foundation::ChannelContentPin::from_activation(
             world,
@@ -163,7 +171,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     )?;
     let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(generation);
-    if targeted {
+    if with_map {
         owner.movement_cells = room.movement_cells().into();
         owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&room));
     }
@@ -179,8 +187,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             .0;
     admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
     admitted.first_entry = FirstEntryOutcome::Positioned;
-    admitted.continuity.selected_capabilities =
-        select_capabilities(targeted).ok_or("USE selection")?;
+    admitted.continuity.selected_capabilities = selected;
     {
         let mut runtime = deps.runtime.lock().await;
         if matches!(case, Case::Terminal(TerminalOwner::Temple, _)) {
@@ -756,6 +763,13 @@ pub(super) async fn terminal(
             if refused { D::Rejected } else { D::Committed },
         ),
     };
+    assert!(
+        !expected.needs_world_interaction()
+            || admitted.continuity.selected_capabilities.contains(
+                oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1,
+            ),
+        "the fixture must negotiate its expected definitive USE disposition"
+    );
     if matches!(kind, TerminalOwner::Temple) {
         let lifetime = crate::durability::item_use::temple_scroll::TEMPLE_SCROLL_LIFETIME_MS;
         let mut tx = h.pool.begin().await?;
