@@ -94,7 +94,7 @@ pub(super) async fn emit_message<S: AsyncWrite + Unpin>(
     emit_notification(stream, admitted, sequence, &message.clone().into()).await
 }
 
-pub(super) async fn emit_notification<S: AsyncWrite + Unpin>(
+pub(in crate::gameplay_transport) async fn emit_notification<S: AsyncWrite + Unpin>(
     stream: &mut S,
     admitted: &mut AdmittedSession,
     sequence: &mut u64,
@@ -150,7 +150,3 @@ pub(super) async fn emit_delta<S: AsyncWrite + Unpin>(
     admitted.continuity.server_message_revision = next_revision;
     Some(())
 }
-
-#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
-#[path = "zones_nologout_raid_tests.rs"]
-mod tests;

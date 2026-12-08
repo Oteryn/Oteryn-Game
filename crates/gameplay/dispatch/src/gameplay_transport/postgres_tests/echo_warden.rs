@@ -26,6 +26,8 @@ use tokio::sync::Mutex;
 
 mod echo_warden_current;
 mod echo_warden_expiry;
+#[path = "../zones_nologout_raid_tests.rs"]
+mod server_message_framing;
 
 const CREATURE: &str = "oteryn:creature.rat";
 const RECORD_AT_MS: u64 = 400_000;

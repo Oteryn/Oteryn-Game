@@ -1,6 +1,12 @@
-use super::*;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
-use crate::gameplay_transport::connection::SessionContinuity;
+use crate::gameplay_transport::connection::{
+    AdmittedSession, FirstEntryOutcome, SessionContinuity, emit_test_server_notification,
+};
+use oteryn_protocol_oteryn::zones_nologout::{
+    CAPABILITY_BOSS_DEFEATED_V1, CAPABILITY_LEADER_MONSTER_KILLED_V1,
+    CAPABILITY_SERVER_MESSAGE_CATEGORY_V1, CAPABILITY_ZONES_NOLOGOUT_V1, ServerMessage,
+    ServerMessageCategory, ServerNotification, decode_server_notification,
+};
 use oteryn_protocol_oteryn::{decode_state_delta, decode_wire_envelope};
 use tokio::io::AsyncReadExt;
 
@@ -109,9 +115,14 @@ fn server_message_framing_requires_the_domain_and_boss_event_capabilities()
                         message: message.clone(),
                         category: ServerMessageCategory::Raid,
                     };
-                    emit_notification(&mut server, &mut admitted, &mut sequence, &notice)
-                        .await
-                        .ok_or("message")?;
+                    emit_test_server_notification(
+                        &mut server,
+                        &mut admitted,
+                        &mut sequence,
+                        &notice,
+                    )
+                    .await
+                    .ok_or("message")?;
                     drop(server);
                     let mut bytes = Vec::new();
                     client.read_to_end(&mut bytes).await?;
