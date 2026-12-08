@@ -55,6 +55,13 @@ use crate::quest::{QuestRefusal, QuestTrackChange};
 use serde::{Deserialize, Serialize};
 
 pub const QUEST: &str = "oteryn:quest.authored.shards_of_a_broken_moon_quest";
+pub const MAGNOLIA_ROPE: &str = "oteryn:quest-callback/authored-shards/magnolia-rope";
+pub const MAGNOLIA_SHAFT: Position = Position {
+    x: 33929,
+    y: 32745,
+    floor: -9,
+};
+pub const MAGNOLIA_SHAFT_APPEARANCE: u16 = 12935;
 pub const STORY: &str = "oteryn:quest-progress/authored/shards-of-a-broken-moon/story";
 pub const DAY: &str = "oteryn:quest-progress/authored/shards-of-a-broken-moon/crystal-day";
 pub const INPUT: &str = "oteryn:quest-progress/authored/shards-of-a-broken-moon/crystal-input";
@@ -62,6 +69,21 @@ pub const ENTERED: &str =
     "oteryn:quest-progress/authored/shards-of-a-broken-moon/laboratory-entered";
 pub const TRACKS: [&str; 4] = [STORY, DAY, INPUT, ENTERED];
 const SOURCE: &str = "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/asura_sanctuary_1530.otbm";
+
+pub fn is_magnolia_escape_shaft(callback: &Callback, at: Position, appearance: u16) -> bool {
+    callback.key == MAGNOLIA_ROPE
+        && callback.quest == QUEST
+        && callback.trigger == Trigger::Use
+        && callback.requires_world_admission
+        && at == MAGNOLIA_SHAFT
+        && appearance == MAGNOLIA_SHAFT_APPEARANCE
+        && callback.selector.position == Some(at)
+        && callback.selector.appearance == Some(appearance)
+        && callback
+            .item_on_target
+            .as_ref()
+            .is_some_and(|rope| rope.selected_instance && rope.reusable)
+}
 
 /// The four fixed runes share the selected blessed flask World caller.
 pub fn is_seal_rune(callback: &Callback, presence: &ItemPresence) -> bool {

@@ -101,8 +101,8 @@ impl QuestWorldContext {
         self.with_selected_station_tool(source, intent, None)
     }
 
-    /// A Channel-projected sparkle has a World placement and a live Item handle.
-    pub fn with_selected_timira_tool(
+    /// A Channel-projected quest target has a World placement and a live Item handle.
+    pub fn with_selected_projected_tool(
         self,
         source: [u8; 16],
         intent: Vec<u8>,

@@ -1,6 +1,7 @@
 quest_key_suffix	status	test	scope
 alawar_s_vault_quest	Journey	alawars_vault_journey::alawars_vault_full_journey	Chosen Folda approach, locks and vault rewards.
 an_interest_in_botany_quest	Journey	an_interest_in_botany_journey::an_interest_in_botany_full_journey	Native sampling and the final report.
+authored.20_years_a_cook_quest	Journey	cook_journey::the_draccoon_recovers_ratha_and_awards_the_herald_outfit_after_fryclops	The seven authored tasks, Bullwreck's controller, Fryclops, the Herald outfit and the return portal.
 authored.a_pirate_s_death_to_me	Journey	pirate_torch_journey::pirate_torch_voyage_gates_boarding_clears_the_deck_and_awards_one_crew_bag	Torch mark, Spectral Scum capture, boarding and lower-deck clearance, one crew reward and native journal.
 authored.annual_autumn_vintage	Journey	annual_vintage_journey::annual_vintage_uses_hunted_berries_and_gruffy_awards_one_daily_batch	Emilie’s assignment, hunted winterberries, cellar entry, mould and vat, Gruffy’s daily reward and native journal.
 authored.asura_palace_quest	Journey	engenc_asura_dispatch::asura_palace_runs_from_entry_to_treasure_and_presents_completion	Native entry, three Hydra deaths, Flaming Orchid and the treasure claim with native journal completion.
@@ -12,7 +13,7 @@ authored.drift_watch	Journey	drift_watch_journey::drift_watch_native_journey_and
 authored.elvenbane_quest	Journey	elvenbane_treasure::elvenbane_source_treasure_exit_and_journal_via_wire	Source exploration, defenders, four claims, exit and journal.
 authored.kingdom_of_kormarak_quest	Slice	questpc8_kormarak::questpc8_kormarak_native_guardian_body_and_four_outputs	Native cache guardian and four outputs.
 authored.magic_sword_quest	Slice	questpc8_magic_sword::questpc8_magic_sword_two_and_four_native_demons_both_caches_once	Native demon quotas and both caches.
-authored.make_believe_quest	Slice	questpc7_wayland::questpc7_wayland_callbacks_require_premium_and_level_without_make_believe	Wayland eligibility. The final report and access binding remain held.
+authored.make_believe_quest	Slice	phosphorus_fight_journey::phosphorus_rivals_and_rematches_open_waylands_fate_forge	Native rivals, rematches and the Fate Forge. Separate cases cover the briefing, voyage, admission trials and selected difficulty.
 authored.mastermind_potion_quest	Slice	questpc8_mastermind::questpc8_mastermind_two_native_caches_premium_and_exact_201_gold	Premium, payment and both native caches.
 authored.mystery_of_the_valley_quest	Slice	questpc8_mystery_geometry::questpc8_mystery_native_landmark_geometry_and_lai_receipts	Lai and native landmarks. Component assembly has a separate case.
 authored.radiant_expedition	Journey	radiant_expedition::radiant_expedition_talk_round_trip_gates_departure_without_achievement_credit	Founder briefing, level-gated departure and free return after a level reduction. The journey constructs its NPC table from committed placement shards.
@@ -30,7 +31,7 @@ cults_of_tibia_quest	Slice	engenc2_cults::engenc2_cults_callback_native_phases_a
 deeper_fibula_quest	Journey	questpc6_fibula_completion::questpc6_fibula_complete_native_path_level_claims_replay_and_paid_repurchase	Native portal, source key, caches, kills and completion.
 draconia_quest	Slice	classic_quest_native::classic_quest_native_draconia_bags_complete_in_either_order	Final pyramid bags. Separate cases cover keys, doors, levers and escape.
 dragon_tower_quest	Slice	classic_quest_native::classic_quest_native_dragon_tower_backpacks_complete_in_either_order	Final supply boxes. Shadowthorn approach and tower ascent are outside the case.
-fanfare_quest	Slice	m35_claim_sets::m35_fanfare_access_key_does_not_complete_but_final_chest_does	Key and final chest in separate characters. The crypt route remains unproven.
+fanfare_quest	Journey	fanfare_journey::fanfare_runs_from_the_carlin_key_through_the_crypt_to_the_reward	One character takes the Carlin key, walks through the cemetery into the crypt and claims the native chest.
 feaster_of_souls_quest	Slice	questpc7_feaster::questpc7_feaster_native_sampling_prefix	Native sampling prefix only.
 ferumbras_ascension_quest	Journey	questpc7_ferumbras::questpc7_ferumbras_full_native_seals_and_reward_bundle	Selected seal route and atomic reward bundle.
 flower_month	Slice	srvwld_dryad_garden::srvwld_dryad_garden_enter_teleports_and_publishes_destination_splash	Dryad Garden event passage. A separate case exercises the return.
@@ -97,4 +98,5 @@ vampire_hunter_quest	Slice	source_quest_parity::vampire_hunter_storkus_requires_
 vampire_shield_quest	Journey	vampire_shield_journey::vampire_shield_from_hero_cave_through_all_three_rewards	Two Hero deaths, an expertise door and all three source rewards. Transfers between guardian floors use fixture relocation.
 waterfall_quest	Slice	waterfall_journey::waterfall_pool_and_pirate_cave_use_pinned_tiles	Pinned descent to the splash, then a separate cave segment through the complete pirate chest and exit. The pinned cliff and cave-entry triggers are blocked.
 winterlight_solstice	Slice	questpc8_winterlight::questpc8_winterlight_native_disguise_four_fires_queen_and_base_outfit	Native disguise, fires, Queen and the base outfit.
+within_the_tides_quest	Slice	shards_research_journey::timiras_party_shares_fifteen_pours_ten_charges_both_chests_and_one_boss	One live Timira victory and two separate Lily rewards. The entry, coastal cure, mountain and wedding have separate cases.
 wrath_of_the_emperor_quest	Slice	questpc8_wrath_hunt::questpc8_wrath_imperial_hunt_native_exact_quotas_and_replay	Imperial hunt slice. Separate tests prove the opening and crystals.

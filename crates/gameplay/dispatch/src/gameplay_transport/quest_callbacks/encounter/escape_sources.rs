@@ -1,6 +1,7 @@
 //! Dynamic objects exposed when the eastern Citadel chamber collapses.
 use crate::gameplay_transport::quest_callbacks::tile;
 use crate::map::boot::BundleMap;
+use oteryn_gameplay_quests::quest::shards_laboratory;
 use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Position, Trigger};
 
 struct Source {
@@ -28,13 +29,9 @@ const SOURCES: [Source; 3] = [
         appearance: 6966,
     },
     Source {
-        key: "oteryn:quest-callback/authored-shards/magnolia-rope",
-        position: Position {
-            x: 33929,
-            y: 32745,
-            floor: -9,
-        },
-        appearance: 12935,
+        key: shards_laboratory::MAGNOLIA_ROPE,
+        position: shards_laboratory::MAGNOLIA_SHAFT,
+        appearance: shards_laboratory::MAGNOLIA_SHAFT_APPEARANCE,
     },
 ];
 

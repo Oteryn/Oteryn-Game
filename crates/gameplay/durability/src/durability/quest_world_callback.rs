@@ -566,14 +566,20 @@ pub(super) async fn consume(
     if exact != context.selected_tool.is_some()
         || context.selected_tool.as_ref().is_some_and(|tool| {
             let wrong_station = tool.projected_source.is_some_and(|key| {
+                use oteryn_gameplay_quests::quest::shards_laboratory;
                 use oteryn_gameplay_quests::quest::world_callbacks::{Position, timira_water};
                 oteryn_gameplay_items::event_planting::world_change_item_source(key).is_none_or(
                     |(appearance, x, y, z)| {
-                        z != 10
-                            || !timira_water::matches_source(
-                                callback,
-                                Position { x, y, floor: -10 },
-                                appearance,
+                        let at = Position {
+                            x,
+                            y,
+                            floor: -(z as i8),
+                        };
+                        let sparkle =
+                            z == 10 && timira_water::matches_source(callback, at, appearance);
+                        !sparkle
+                            && !shards_laboratory::is_magnolia_escape_shaft(
+                                callback, at, appearance,
                             )
                     },
                 )
