@@ -1360,15 +1360,28 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
                 original_command_id: std::num::NonZeroU64::new(3).ok_or("look ordinal")?, ..key
             });
             let replies = super::server_modal_bed::receipt_exchange(
-                &owner, admitted, COMMAND_TYPE_NPC_SHOP, &[&request, &look, &request[..24]],
-            ).await?;
-            assert_eq!(replies, [
-                (CommandStatus::Accepted, wire::ReceiptReply::Sold {
-                    units: sold.sold_units, gold: sold.total_gold_units,
-                }.encode()),
-                (CommandStatus::Accepted, vec![0]),
-                (CommandStatus::Rejected, Vec::new()),
-            ]);
+                &owner,
+                admitted,
+                COMMAND_TYPE_NPC_SHOP,
+                &[&look, &request[..24], &request],
+                Some(&h),
+            )
+            .await?;
+            assert_eq!(
+                replies,
+                [
+                    (CommandStatus::Accepted, vec![0]),
+                    (CommandStatus::Rejected, Vec::new()),
+                    (
+                        CommandStatus::Accepted,
+                        wire::ReceiptReply::Sold {
+                            units: sold.sold_units,
+                            gold: sold.total_gold_units,
+                        }
+                        .encode()
+                    ),
+                ]
+            );
             assert_eq!(footprint(&h).await?, after);
             eprintln!("PG_MARKER npc-shop receipt recovered sold units and payment without a shop");
             drop(owner);
@@ -1509,8 +1522,13 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
             receipt.extend(6_u64.to_be_bytes());
             assert_eq!(
                 super::server_modal_bed::receipt_exchange(
-                    &owner, admitted, COMMAND_TYPE_NPC_SHOP, &[&receipt],
-                ).await?,
+                    &owner,
+                    admitted,
+                    COMMAND_TYPE_NPC_SHOP,
+                    &[&receipt],
+                    None,
+                )
+                .await?,
                 [(CommandStatus::Rejected, vec![8, 6])],
                 "without 745, the original NPC_SHOP rejected payload is byte-for-byte unchanged"
             );

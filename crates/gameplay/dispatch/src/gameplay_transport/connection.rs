@@ -38,6 +38,20 @@ pub(super) async fn test_analyser_route(
 }
 
 #[cfg(test)]
+pub(super) async fn test_npc_shop_route(
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+) -> Option<(crate::foundation::CommandStatus, Vec<u8>)> {
+    let actor = admitted.runtime_actor?;
+    match routing::npc_shop::route(owner, actor, admitted, command, &mut None).await? {
+        routing::Dispatch::NpcShop(status, payload, _, _)
+        | routing::Dispatch::Reply(status, payload) => Some((status, payload)),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
 pub(super) async fn test_use_frame(
     owner: &super::ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,

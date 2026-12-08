@@ -159,7 +159,7 @@ impl DurabilityRoot {
     }
 
     /// Reauthorize retained receipt delivery under the same durable custody as a fresh lookup.
-    pub async fn authorize_weapon_proficiency_receipt(
+    pub async fn authorize_command_receipt(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         node: &NodeIncarnationProof,

@@ -18,9 +18,10 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     command: ClientCommandView<'_>,
     item_view: &mut Option<SessionItemView>,
 ) -> Option<Dispatch> {
-    if command.payload.first() == Some(&wire::SHOP_RECEIPT_QUERY_TAG)
-        && admitted.continuity.selected_capabilities.contains(wire::CAPABILITY_NPC_SHOP_RECEIPT_V1)
-    {
+    if transport::npc_shop::receipt_query_selected(
+        admitted.continuity.selected_capabilities,
+        command.payload,
+    ) {
         let reply = match wire::decode_receipt_query(command.payload) {
             Some(key) => authority.npc_shop_receipt(*admitted, key).await,
             None => None,
