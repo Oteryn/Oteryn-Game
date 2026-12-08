@@ -3,13 +3,25 @@ use super::b1t_house_destroy_fixtures::Case;
 use super::fixture::{Harness, debug, id};
 use crate::foundation::{CommandId, CommandRef, MessageType, decode_wire_envelope};
 use crate::gameplay_transport::ComposedFreshAdmission;
-use crate::gameplay_transport::connection::{AdmittedSession, ConnectionEnd, FreshAdmissionAuthority, IDLE_LIVENESS, serve_admitted};
+use crate::gameplay_transport::connection::{
+    AdmittedSession, ConnectionEnd, FreshAdmissionAuthority, IDLE_LIVENESS, UseCommand,
+    serve_admitted,
+};
+use crate::gameplay_transport::item_view::{ItemKey, SessionItemView};
 use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
 use oteryn_protocol_oteryn::world_object::{COMMAND_TYPE_USE_INTENT, MapUseTarget, UseDisposition, UseIntent, UseTarget, decode_use_result, encode_item_use_intent};
 use oteryn_protocol_oteryn::{ClientCommandValue, CommandStatus, decode_command_result, decode_snapshot_chunk, encode_client_command, item_view, world_map};
+use std::future::{Future, poll_fn};
+use std::task::Poll;
 use tokio::io::AsyncWriteExt;
 
-pub(super) async fn exchange(h: &Harness, owner: &ComposedFreshAdmission<'_, '_, '_>, admitted: AdmittedSession, case: Case) -> TestResult {
+pub(super) async fn exchange(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    case: Case,
+    target_instance: [u8; 16],
+) -> TestResult {
     let command_id = admitted.continuity.next_command_id;
     let last_sequence = admitted.continuity.server_sequence;
     let active = owner.active_generation.ok_or("active House generation")?;
@@ -17,8 +29,19 @@ pub(super) async fn exchange(h: &Harness, owner: &ComposedFreshAdmission<'_, '_,
     let weapon = index.definition_ref("Item", "oteryn:item.tibia.i3280", "definition-r1").ok_or("destroy weapon definition")?;
     let target_key = match case { Case::ResidentLostAck(2296) => "oteryn:item.tibia.i2296", Case::ResidentLostAck(4995) => "oteryn:item.tibia.i4995", _ => "oteryn:item.tibia.i2295" };
     let target = index.definition_ref("Item", target_key, "definition-r1").ok_or("destroy target definition")?;
+    let lost_ack = matches!(case, Case::ResidentLostAck(_));
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
-    let serving = async { let end = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await; drop(server); end };
+    let serving = async {
+        let result = observe_destroy_writer(
+            owner,
+            admitted,
+            lost_ack,
+            serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
+        )
+        .await;
+        drop(server);
+        result
+    };
     let driving = async {
         let mut weapon_handle = None; let mut target_handle = None;
         loop {
@@ -40,40 +63,202 @@ pub(super) async fn exchange(h: &Harness, owner: &ComposedFreshAdmission<'_, '_,
         // A Channel-scoped view intentionally cannot project House interior furniture. Reusing a
         // real current handle drives the unchanged Channel validator/fall-through rejection while
         // the durable assertions prove the House item was not admitted for mutation.
-        let map_target = target_handle.unwrap_or(weapon_handle);
+        let map_target = if matches!(
+            case,
+            Case::Resident | Case::ResidentLostAck(_) | Case::Guest
+        ) {
+            target_handle.ok_or("snapshot House furniture handle")?
+        } else {
+            assert!(
+                target_handle.is_none(),
+                "Channel snapshot projected House furniture"
+            );
+            weapon_handle
+        };
         let intent = UseIntent { target: UseTarget::Item(weapon_handle), use_with: None, use_with_map_item: Some(MapUseTarget::Item(map_target)), use_with_position: None };
         let payload = encode_item_use_intent(&intent).map_err(debug)?;
         let command = encode_client_command(admitted.continuity.connection_generation, &ClientCommandValue { command_id, command_type: COMMAND_TYPE_USE_INTENT, payload: &payload }).map_err(debug)?;
         write_frame(&mut client, &command).await?;
-        if matches!(case, Case::ResidentLostAck(_)) { drop(client); Ok::<_, Box<dyn std::error::Error>>((payload, None)) } else {
-            loop {
-                let frame = read_frame(&mut client).await?; let envelope = decode_wire_envelope(&frame).map_err(debug)?;
-                if envelope.message_type() != MessageType::CommandResult { continue; }
-                let result = decode_command_result(envelope.payload()).map_err(debug)?;
-                if result.command_id == command_id { client.shutdown().await?; return Ok((payload, Some((result.status, decode_use_result(result.payload).map_err(debug)?)))); }
+        loop {
+            let frame = match read_frame(&mut client).await {
+                Ok(frame) => frame,
+                Err(error) if lost_ack && error.kind() == std::io::ErrorKind::UnexpectedEof => {
+                    return Ok::<_, Box<dyn std::error::Error>>((payload, None));
+                }
+                Err(error) => return Err(error.into()),
+            };
+            let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+            if envelope.message_type() != MessageType::CommandResult {
+                continue;
+            }
+            let result = decode_command_result(envelope.payload()).map_err(debug)?;
+            if result.command_id == command_id {
+                client.shutdown().await?;
+                return Ok((
+                    payload,
+                    Some((
+                        result.status,
+                        decode_use_result(result.payload).map_err(debug)?,
+                    )),
+                ));
             }
         }
     };
-    let (end, driven) = tokio::time::timeout(std::time::Duration::from_secs(30), super::fixture::join_two(serving, driving)).await?;
+    let ((end, stalled), driven) = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        super::fixture::join_two(serving, driving),
+    )
+    .await?;
     let (payload, terminal) = driven?;
-    let ConnectionEnd::AdmittedThenDisconnected(lost) = end else { return Err(format!("House destroy connection ended with {end:?}").into()); };
-    let expected = if matches!(case, Case::Resident | Case::ResidentLostAck(_)) { UseDisposition::Committed } else { UseDisposition::Rejected };
-    if let Some((status, disposition)) = terminal {
+    let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
+        return Err(format!("House destroy connection ended with {end:?}").into());
+    };
+    eprintln!("B1T_PG_ASSERTIONS {case:?}");
+    let expected = if matches!(case, Case::Resident | Case::ResidentLostAck(_)) {
+        UseDisposition::Committed
+    } else {
+        UseDisposition::Rejected
+    };
+    if !lost_ack {
+        let (status, disposition) = terminal.ok_or("framed destroy result")?;
         assert_eq!(disposition, expected);
         assert_eq!(status, if expected == UseDisposition::Committed { CommandStatus::Accepted } else { CommandStatus::Rejected });
     } else {
         use crate::gameplay_transport::connection::ControlLossResult;
         let reference = CommandRef::new(lost.game_session_id, CommandId::new(command_id).map_err(debug)?);
         assert!(owner.states.command_ingress.pending_reconciliation(reference), "the committed command must still await transport reconciliation before control loss");
+        assert!(
+            stalled,
+            "the writer must commit before its acknowledgement is withheld"
+        );
+        assert!(
+            terminal.is_none(),
+            "unknown COMMIT must close the original stream"
+        );
         h.root.await_ready().await?;
         assert_eq!(owner.lose_control(lost, std::time::Duration::ZERO, None).await, ControlLossResult::Recorded);
         let (_successor, replay) = super::item_mutation_receipt::resume_replay_command(owner, lost, reference, COMMAND_TYPE_USE_INTENT, &payload, last_sequence).await?;
         assert_eq!(decode_use_result(&replay).map_err(debug)?, UseDisposition::Committed);
     }
-    let durable: (i64, i64, i64) = sqlx::query_as("SELECT (SELECT count(*) FROM game_house_furniture_destroy_receipts), (SELECT count(*) FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid), (SELECT count(*) FROM game_item_house_interior_locations WHERE item_instance_id=encode($1,'hex')::uuid)").bind(id(72).as_slice()).fetch_one(&h.pool).await?;
-    if expected == UseDisposition::Committed { assert_eq!(durable, (1, 0, 0)); } else {
-        assert_eq!(durable, (0, 1, 1));
-        assert!(owner.states.command_ingress.pending_use_receipt(lost.game_session_id, lost.item_fence).is_none());
+    let durable = durable_state(h, target_instance).await?;
+    if expected == UseDisposition::Committed {
+        assert_eq!(durable, Some((1, 2, 0, 0)));
+    } else {
+        assert_eq!(durable, Some((0, 1, 1, 1)));
+        assert!(
+            owner
+                .states
+                .command_ingress
+                .pending_use_receipt(lost.game_session_id, lost.item_fence)
+                .is_some_and(|pending| pending.is_none())
+        );
+    }
+    if case == Case::Guest {
+        assert_guest_destroy_gate(owner, lost, target_instance).await?;
+        assert_eq!(durable_state(h, target_instance).await?, Some((0, 1, 1, 1)));
     }
     Ok(())
+}
+
+async fn observe_destroy_writer<F: Future>(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    lose_ack: bool,
+    operation: F,
+) -> (F::Output, bool) {
+    if !lose_ack {
+        return (operation.await, false);
+    }
+    let mut operation = std::pin::pin!(operation);
+    // Observe snapshot, receipt probing and ACL reads normally. Arm only after
+    // the real destroy owner has bound the command and begun its SQL pass.
+    let finished = poll_fn(|cx| match operation.as_mut().poll(cx) {
+        Poll::Ready(result) => Poll::Ready(Some(result)),
+        Poll::Pending
+            if owner
+                .states
+                .command_ingress
+                .targeted_item_use_pending(admitted.game_session_id) =>
+        {
+            Poll::Ready(None)
+        }
+        Poll::Pending => Poll::Pending,
+    })
+    .await;
+    if let Some(result) = finished {
+        (result, false)
+    } else {
+        crate::durability::with_stalled_commit_response(operation).await
+    }
+}
+
+fn owner_intent(
+    admitted: AdmittedSession,
+    target_instance: [u8; 16],
+) -> TestResult<(SessionItemView, UseIntent)> {
+    let source = ItemKey::Instance(id(71));
+    let target = ItemKey::Instance(target_instance);
+    let mut view = SessionItemView::resume(admitted.continuity.item_view).with_map_view();
+    let (source_handle, target_handle) = view
+        .map_view(&[source, target], |table| {
+            Ok((table.handle(&source), table.handle(&target)))
+        })
+        .map_err(debug)?;
+    let intent = UseIntent {
+        target: UseTarget::Item(source_handle.ok_or("fixture weapon handle")?),
+        use_with: None,
+        use_with_map_item: Some(MapUseTarget::Item(
+            target_handle.ok_or("fixture furniture handle")?,
+        )),
+        use_with_position: None,
+    };
+    Ok((view, intent))
+}
+
+async fn assert_guest_destroy_gate(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    target_instance: [u8; 16],
+) -> TestResult {
+    // The full framed exchange above checks rejection at ingress. Exercise the
+    // destroy owner separately so earlier USE handlers cannot mask its ACL gate.
+    let (view, intent) = owner_intent(admitted, target_instance)?;
+    let payload = encode_item_use_intent(&intent).map_err(debug)?;
+    let (_stream, reference) = super::item_mutation_receipt::reserve(owner, &admitted, &payload)?;
+    let result = crate::gameplay_transport::house_destroy::dispatch_map_use(
+        owner,
+        admitted.runtime_actor.ok_or("House guest actor")?,
+        UseCommand {
+            game_session_id: admitted.game_session_id,
+            command_id: reference.command_id().get(),
+            item_fence: admitted.item_fence,
+        },
+        intent,
+        Some(&view),
+    )
+    .await;
+    eprintln!("B1T_PG_DESTROY_OWNER_ASSERTIONS Guest");
+    assert_eq!(
+        result.map(|outcome| outcome.disposition),
+        Some(UseDisposition::Rejected)
+    );
+    assert!(
+        !owner
+            .states
+            .command_ingress
+            .targeted_item_use_pending(admitted.game_session_id),
+        "guest rejection must precede binding the durable destroy owner"
+    );
+    Ok(())
+}
+
+async fn durable_state(
+    h: &Harness,
+    target_instance: [u8; 16],
+) -> TestResult<Option<(i64, i16, i64, i64)>> {
+    Ok(sqlx::query_as(
+        "SELECT (SELECT count(*) FROM game_house_furniture_destroy_receipts), i.lifecycle, i.quantity,
+                (SELECT count(*) FROM game_item_house_interior_locations WHERE item_instance_id=i.item_instance_id)
+         FROM game_item_instances i WHERE i.item_instance_id=encode($1,'hex')::uuid",
+    ).bind(target_instance.as_slice()).fetch_optional(&h.pool).await?)
 }

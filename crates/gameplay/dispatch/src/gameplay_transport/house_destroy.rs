@@ -4,13 +4,14 @@ use super::connection::{FreshAdmissionAuthority, UseCommand, UseOutcome};
 use super::house_furnishing::{destroy_remains, destroy_roll_succeeds, is_destroy_weapon};
 use super::item_view::{ItemKey, SessionItemView};
 use crate::content::ReferenceItemField;
+use crate::durability::CheckoutOutcome;
 use crate::durability::house_furniture_destroy::{HouseDestroyCommand, HouseDestroyOutcome};
 use crate::durability::house_scope_handoff::HouseId;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::spell_item_transaction::begin_spell_owner_transaction;
 use crate::foundation::ExactActorRef;
 use oteryn_gameplay_entities::carrier::ChannelRuntimeV1;
-use oteryn_gameplay_housing::house_management::HouseManagementList;
 use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseDisposition, UseIntent, UseTarget};
 use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
@@ -231,6 +232,50 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             },
         })
     }
+    async fn can_attempt_house_destroy(
+        &self,
+        fence: CurrentCharacterItemFence,
+        house: &HouseId,
+    ) -> bool {
+        if house.runtime_scope().ok() != Some(fence.runtime_scope) {
+            return false;
+        }
+        let Some(active) = self.active_generation else {
+            return false;
+        };
+        let CheckoutOutcome::Acquired(pass) = self.root.checkout_semantic_pass().checkout_outcome()
+        else {
+            return false;
+        };
+        let world = *house.world_id().as_bytes();
+        let key = house.house_key().to_owned();
+        let content_digest = active.identity().server_artifact_digest();
+        // The ACL editor's item fence excludes named-House sessions. Use the same
+        // access owner as the destroy transaction, which rechecks under its write locks.
+        pass.run(move |holder, deadline| {
+            Box::pin(async move {
+                let mut tx = begin_spell_owner_transaction(holder, deadline).await?;
+                let allowed = sqlx::query_scalar(
+                    "SELECT count(*) = 1 AND coalesce(bool_and(a.role IN ('OWNER','SUBOWNER')
+                        AND a.content_fenced IS FALSE AND p.content_digest = $4), false)
+                     FROM game_house_access(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid) a
+                     JOIN game_house_properties p ON p.world_id=encode($1,'hex')::uuid
+                         AND p.house_key=$2 AND p.state IN (3,4)",
+                )
+                .bind(world.as_slice())
+                .bind(key)
+                .bind(fence.character_id.as_bytes().as_slice())
+                .bind(content_digest.as_slice())
+                .fetch_one(&mut *tx)
+                .await?;
+                tx.rollback().await?;
+                Ok(allowed)
+            })
+        })
+        .await
+        .unwrap_or(false)
+    }
+
     pub(in crate::gameplay_transport) async fn destroy_house_furniture_impl(
         &self,
         actor: ExactActorRef,
@@ -248,19 +293,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Some(UseOutcome::rejected());
             }
         }
-        if self
-            .root
-            .read_house_acl(
-                self.character,
-                self.holder,
-                fence,
-                input.house.clone(),
-                HouseManagementList::Guest,
-                self.active_generation?.native_gameplay()?.source_digest(),
-            )
-            .await
-            .is_err()
-        {
+        if !self.can_attempt_house_destroy(fence, &input.house).await {
             return Some(UseOutcome::rejected());
         }
         if !self.bind_use_receipt_owner(
