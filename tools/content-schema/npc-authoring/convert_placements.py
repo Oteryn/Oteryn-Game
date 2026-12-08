@@ -317,6 +317,27 @@ def apply_wiki_br_cells(candidates: dict, scope: dict) -> None:
     pages = defaultdict(list)
     for page in json.loads(WIKI_BR.read_text())["pages"]:
         pages[page["name"].casefold()].append(page)
+    # Explicit retail cells can also admit an already-published NPC whose
+    # canonical declaration came from a source outside the candidate packet.
+    missing = set(selections) - candidates.keys()
+    for path in sorted(NPCS.glob("npcs-*.json")) if missing else ():
+        for record in json.loads(path.read_text())["records"]:
+            declaration = record.get("declaration", record.get("definition"))
+            key = declaration["identity"]["key"]
+            if key not in missing:
+                continue
+            name = next(
+                (field["value"]["value"] for field in declaration.get("fields", [])
+                 if field["field_path"] == "oteryn:source.npc.display_name"),
+                None,
+            )
+            if not isinstance(name, str) or not name:
+                raise ValueError(f"{key}: published NPC has no source display name")
+            candidates[key] = {"identity": declaration["identity"], "name": name}
+            missing.remove(key)
+    if missing:
+        raise ValueError(f"Wiki BR cells reference unpublished NPCs: {sorted(missing)}")
+
     for key, position in selections.items():
         if key not in scope["npcs"] or key in scope.get("placement_overrides", {}):
             raise ValueError(

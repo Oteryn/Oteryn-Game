@@ -900,31 +900,7 @@
     "oteryn:npc.zoltan",
     "oteryn:npc.zora"
   ],
-  "position_conflicts": [
-    {
-      "npc": "oteryn:npc.doctor_marrow",
-      "evidence": [
-        {
-          "source": "crystal:summer-update:data-global/world/world-npc.xml",
-          "position": {
-            "x": 34010,
-            "y": 32641,
-            "z": 6
-          },
-          "evidence": "OTS_HYPOTHESIS_ONLY"
-        },
-        {
-          "source": "make-believe-reference",
-          "position": {
-            "x": 33992,
-            "y": 32662,
-            "z": 6
-          },
-          "evidence": "REFERENCE_PRISON_CELL"
-        }
-      ]
-    }
-  ],
+  "position_conflicts": [],
   "placement_cells": {
     "oteryn:npc.a_swan": [
       {
@@ -1036,6 +1012,7 @@
     "oteryn:npc.chuck_the_worker",
     "oteryn:npc.corym_butler",
     "oteryn:npc.corym_worker_5",
+    "oteryn:npc.doctor_marrow",
     "oteryn:npc.doubleday",
     "oteryn:npc.dream_butterfly",
     "oteryn:npc.eclesius",
@@ -10744,6 +10721,11 @@
     }
   },
   "wiki_br_cells": {
+    "oteryn:npc.doctor_marrow": {
+      "x": 34008,
+      "y": 32640,
+      "z": 6
+    },
     "oteryn:npc.lesser_messenger_of_heaven": {
       "x": 33193,
       "y": 31644,

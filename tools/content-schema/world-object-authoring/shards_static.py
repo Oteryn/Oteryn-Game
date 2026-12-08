@@ -12,11 +12,21 @@ SOURCE = {
     "evidence": "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
 }
 TIDE_MARKER = 53782
-PUBLISHED_CATALOGUE = "content/world/objects/objects-12782-12876.json"
-PUBLISHED_OBJECTS = {
-    53514: "Crystal Apparatus",
-    TIDE_MARKER: "tide marker",
-    54515: "Crystal Plinth",
+PUBLISHED_CATALOGUES = {
+    "content/world/objects/objects-00000-00499.json": {
+        1722: "Timira water sparkle",
+        1723: "Timira water sparkle",
+    },
+    "content/world/objects/objects-11500-11999.json": {
+        38644: "Dawnfire Blossoms",
+        38648: "Frost Flowers",
+        38850: "Midnight Flowers",
+    },
+    "content/world/objects/objects-12782-12876.json": {
+        53514: "Crystal Apparatus",
+        TIDE_MARKER: "tide marker",
+        54515: "Crystal Plinth",
+    },
 }
 
 SEAL_PLATE = 54637
@@ -68,21 +78,22 @@ def static_record(identifier, appearance, definition):
 
 
 def published_records(root, appearances, members):
-    catalogue = json.loads((root / PUBLISHED_CATALOGUE).read_bytes())
-    by_key = {row["identity"]["key"]: row for row in catalogue["records"]}
-    for identifier, role in PUBLISHED_OBJECTS.items():
-        definition = by_key[f"oteryn:world-object.tibia.i{identifier}"]
-        appearance = fixed_appearance(identifier, role, appearances, members)
-        if (
-            definition["identity"]["family"] != "WorldObject"
-            or definition["provenance"]["source_item_id"] != identifier
-            or definition["client_projection"]["value"]["appearance_id"] != identifier
-            or definition["movable"] != world_objects.known(False)
-            or definition["collision"]["blocks_movement"]
-            != world_objects.known(bool(appearance["flags"].get("flags.unpass")))
-        ):
-            raise ValueError(f"published Marapur {role} changed")
-        yield static_record(identifier, appearance, definition)
+    for path, objects in PUBLISHED_CATALOGUES.items():
+        catalogue = json.loads((root / path).read_bytes())
+        by_key = {row["identity"]["key"]: row for row in catalogue["records"]}
+        for identifier, role in objects.items():
+            definition = by_key[f"oteryn:world-object.tibia.i{identifier}"]
+            appearance = fixed_appearance(identifier, role, appearances, members)
+            if (
+                definition["identity"]["family"] != "WorldObject"
+                or definition["provenance"]["source_item_id"] != identifier
+                or definition["client_projection"]["value"]["appearance_id"] != identifier
+                or definition["movable"] != world_objects.known(False)
+                or definition["collision"]["blocks_movement"]
+                != world_objects.known(bool(appearance["flags"].get("flags.unpass")))
+            ):
+                raise ValueError(f"published Marapur {role} changed")
+            yield static_record(identifier, appearance, definition)
 
 
 def fixed_record(identifier, role, appearances, members, source):
