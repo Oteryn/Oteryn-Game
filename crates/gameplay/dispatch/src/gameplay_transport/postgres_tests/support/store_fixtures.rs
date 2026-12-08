@@ -534,6 +534,9 @@ pub(super) async fn fresh_store_session(
         let reserved = runtime.reserve_fresh_session(session).map_err(debug)?;
         let actor = runtime.commit_fresh_session(reserved).map_err(debug)?;
         runtime
+            .initialize_first_entry_position(actor)
+            .map_err(debug)?;
+        runtime
             .bind_attacker_lease(actor, session, current.current_character_lease())
             .map_err(debug)?;
         actor
