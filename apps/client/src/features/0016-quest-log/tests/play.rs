@@ -330,5 +330,32 @@ fn step_into_the_light_shows_the_completed_guardian_trial_in_the_native_quest_pa
     assert!(!line.completed);
     assert!(line.missions.iter().any(|mission| mission.done
         && mission.name == "Step into the Light" && mission.text.contains("Phosphorus")));
+    let completion = QuestLog {
+        map_marks: Vec::new(),
+        tracked: Vec::new(),
+        view: Some(QuestLogView::Line(QuestLine {
+            quest_index: 7,
+            completed: true,
+            missions: vec![QuestMission {
+                mission_index: 7,
+                name: "Return to Wayland".into(),
+                text: "Wayland opened the Fate Forge and the three boss shortcuts.".into(),
+                done: true,
+            }],
+        })),
+    };
+    let payload = encode_quest_log(&completion).map_err(|error| format!("{error:?}"))?;
+    outbox.push(vec![SessionEvent::QuestLog(AppliedDelta {
+        server_sequence: 3,
+        base_revision: 1,
+        new_revision: 2,
+        value: decode_quest_log(&payload).map_err(|error| format!("{error:?}"))?,
+    })]);
+    let panel = link.quest_panel();
+    let line = panel.journal_line().ok_or("visible Fate Forge journal")?;
+    assert!(line.completed);
+    assert!(line.missions.iter().any(|mission| mission.done
+        && mission.name == "Return to Wayland"
+        && mission.text.contains("Fate Forge")));
     Ok(())
 }
