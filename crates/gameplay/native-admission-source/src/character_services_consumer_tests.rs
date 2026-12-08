@@ -605,3 +605,47 @@ mod paid_world_receipts {
         })
     }
 }
+
+#[test]
+fn character_services_v2_failed_stop_keeps_receipt_retryable()
+-> Result<(), Box<dyn std::error::Error>> {
+    struct RefusingPeer;
+    impl CommandSource for RefusingPeer {
+        async fn exchange(&mut self, op: Operation, _: &str) -> Result<Vec<u8>, Failure> {
+            match op {
+                Operation::ReadCharacterCommandIntentV2 => Ok(include_bytes!(
+                    "../../../../docs/contracts/fixtures/character-services-v2/rename.json"
+                )
+                .to_vec()),
+                Operation::PublishCharacterCommandReceiptV2 => Err(Failure::Conflict),
+                _ => Err(Failure::InvalidResponse),
+            }
+        }
+    }
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            let mut consumer = Consumer::new(
+                Clock::default(),
+                RefusingPeer,
+                FixedDecider,
+                "oteryn:character-authority:primary".into(),
+                |_| {},
+            )
+            .with_services(true);
+            let entry = PendingEntry {
+                command: "RenameCharacter".into(),
+                key: Key {
+                    operation_id: "0192a000-0000-7000-8000-000000000003".into(),
+                    source_revision: 19,
+                },
+            };
+            let step = consumer.process(&entry).await;
+            assert!(
+                matches!(step, Step::Settled(Settle::Retry)),
+                "a receipt publication refusal was treated as stopped without a durable stop"
+            );
+        });
+    Ok(())
+}

@@ -112,13 +112,22 @@
     },
     {
       "case": "reopened with lost receipt and expired intent",
-      "given": "Authorized generation 4 reopen. Game lost the decision and the unchanged intent is expired.",
+      "given": "Platform lists the original intent after restore. Game has no retained receipt and trusted time equals the original expiry.",
       "request": "rename-read-request.json",
       "response": "rename-intent-response.json",
       "receipt": "rename-reopened-expired-receipt.json",
       "new_mutations": 0,
       "settlements": 0,
-      "new_cooldowns": 0
+      "new_cooldowns": 0,
+      "decision": "Definitive refusal in the current recovery generation. Reconcile any pre-restore effects separately."
+    },
+    {
+      "case": "name changed after confirmation",
+      "given": "Platform preserves the CharacterRevision bound to the confirmed name, and a later Game rename advances it before decision",
+      "request": "rename-read-request.json",
+      "response": "rename-intent-response.json",
+      "result_code": "CHAR_CMD_STALE_PRECONDITION",
+      "new_mutations": 0
     }
   ]
 }

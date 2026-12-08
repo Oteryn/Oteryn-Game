@@ -1810,15 +1810,15 @@ impl Decider for CommandDecider<'_, '_, '_> {
             })
     }
 
-    async fn stop_services_receipt(&mut self, operation: &str, receipt: &[u8]) {
-        if self
-            .root
+    async fn stop_services_receipt(
+        &mut self,
+        operation: &str,
+        receipt: &[u8],
+    ) -> Result<(), crate::native_admission_source::SourceError> {
+        self.root
             .stop_character_service_receipt(self.authority, self.proof, operation, receipt)
             .await
-            .is_err()
-        {
-            event("event=character_services state=pending reason=receipt_stop_dependency");
-        }
+            .map_err(|_| crate::native_admission_source::SourceError::Unavailable)
     }
 
     async fn decide_services(

@@ -251,7 +251,9 @@ profile before attempting a mutation. The shared 40-operation issuance backlog
 and 256 pending ceiling remain obligations of the one Platform issuer, not two
 separate version-specific issuance capacities. Game issues no operations and
 uses one serialized consumer/deciding writer; reading a key never authorizes it.
-Receipts refused with 404/409 remain durable and automatic publication stops.
+Receipts refused with 404/409 remain durable. Automatic publication stops
+only after the receipt stop commits. A stop write failure leaves the key
+retryable.
 
 ## Companion delivery and resync
 
@@ -380,10 +382,14 @@ progression writes cannot fail on service clock unavailability or a backward
 clock step. Initial migration and epoch changes queue bounded resync work;
 they do not synchronously walk all roots. JSONB is internal facts storage:
 the publisher reconstructs the specified member order through the production
-canonical codec before sending any bytes. A Bazaar-locked lifecycle has no
-matching lifecycle in this proposal; its scope remains unavailable rather
-than advertising ACTIVE. A later eligible root change queues replacement work;
-publication quarantine still requires an approved epoch/resync repair.
+canonical codec before sending any bytes. Capture represents Bazaar custody
+(root lifecycle 2) with an internal sentinel. The publisher emits the
+existing `REMOVED_FROM_ACCOUNT` shape for that private service subject, with
+null sex and deletion facts. It suppresses service eligibility while Bazaar
+holds the character and conveys no ownership transfer. Acknowledgement
+releases that revision's delivery hold on the watermark. A newer eligible
+snapshot can restore service eligibility. Previously quarantined delivery
+still requires an approved epoch/resync repair.
 
 
 ## Review repairs
