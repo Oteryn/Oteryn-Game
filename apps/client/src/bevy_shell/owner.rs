@@ -206,6 +206,7 @@ impl HostOwner {
             || self.login.visible
             || self.login.bulletin.visible
             || self.selection.pending().is_some()
+            || self.selection.topology_pending().is_some()
             || self.services.pending().is_some()
             || self.dialogs.active()
             || self
@@ -255,6 +256,7 @@ impl HostOwner {
         config.preference_path.clone_from(&self.preferences_path);
         config.session_options = Some(self.settings.preferences.miscellaneous);
         config.select_character = self.selector.clone();
+        config.select_topology = Some(self.selection.topology_selector());
         let explicit_character = !config.character_id.is_empty();
         self.services.configure(&mut config);
         self.selection.cancel();

@@ -1,5 +1,5 @@
 use super::*;
-use crate::character_selection::{CharacterRow, TrainingSelection};
+use crate::character_selection::{CharacterRow, TopologySelection, TrainingSelection};
 use oteryn_platform_client::native_login::{CharacterAvailability, OwnerCharacter};
 
 #[test]
@@ -41,6 +41,10 @@ fn training_batch_reentry_advances_only_after_confirmation_and_cancel_clears_the
                         channel_id: None,
                     })
                     .collect(),
+                TopologySelection {
+                    world_id: "world".into(),
+                    channel_id: "channel".into(),
+                },
             )
             .ok_or("batch")?;
         let mut entry = Reentry::new(ClientBootstrap::new()?.with_native_login(config));

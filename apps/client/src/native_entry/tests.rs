@@ -33,6 +33,8 @@ fn env_preselected_character_controls_reentry() -> TestResult {
                                 "OTERYN_PLATFORM_URL" => &fixture.platform_url,
                                 "OTERYN_GATEWAY_URL" => &fixture.gateway_url,
                                 "OTERYN_OAUTH_CLIENT_ID" => &fixture.oauth_client_id,
+                                "OTERYN_WORLD" => &fixture.world_ref,
+                                "OTERYN_CHANNEL" => &fixture.channel_ref,
                                 "OTERYN_CHARACTER_ID" => preselect,
                                 "OTERYN_DEV_ROOT" => root,
                                 _ => return None,
@@ -252,7 +254,6 @@ fn an_unreachable_first_address_falls_through_to_the_next() -> TestResult {
 fn configured_character_is_only_a_preselect() -> TestResult {
     let stack = Stack::start(vec![1105])?;
     let mut config = stack.config();
-    config.world_ref.clear();
     config.character_id.clear();
     assert_eq!(
         stack.entry(config)?,
@@ -396,6 +397,7 @@ fn login_form_drives_existing_browser_gateway_and_admission() -> TestResult {
                 // The fixture browser follows the real loopback OAuth callback, without launching a desktop browser.
                 submitted.open_browser = config.open_browser;
                 submitted.select_character = config.select_character;
+                submitted.channel_ref = config.channel_ref;
                 submitted.retry_unit = config.retry_unit;
                 let mut entry = crate::reentry::Reentry::new(crate::ClientBootstrap::new()?);
                 assert!(entry.configure(submitted.clone()));
@@ -457,6 +459,7 @@ fn confirmed_gateway_update_refusal_reaches_the_login_form() -> TestResult {
                 let mut submitted = form.submit()?;
                 submitted.open_browser = config.open_browser;
                 submitted.select_character = config.select_character;
+                submitted.channel_ref = config.channel_ref;
                 submitted.retry_unit = config.retry_unit;
                 submitted.preference_path = config.preference_path;
                 submitted.device_sessions = config.device_sessions;

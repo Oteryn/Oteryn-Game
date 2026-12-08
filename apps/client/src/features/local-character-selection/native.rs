@@ -37,7 +37,7 @@ mod tests {
 #[cfg(test)]
 mod training_tests {
     use super::training_selections;
-    use crate::character_selection::{CharacterRow, TrainingQueue};
+    use crate::character_selection::{CharacterRow, TopologySelection, TrainingQueue};
     use oteryn_platform_client::native_login::{CharacterAvailability, OwnerCharacter};
 
     #[test]
@@ -64,7 +64,14 @@ mod training_tests {
         let selections = training_selections(&rows, |index| index < 2);
         let queue = TrainingQueue::default();
         let first = queue
-            .start(&rows, selections.clone())
+            .start(
+                &rows,
+                selections.clone(),
+                TopologySelection {
+                    world_id: "world".into(),
+                    channel_id: "channel".into(),
+                },
+            )
             .ok_or("mixed selection rejected")?;
         assert_eq!(first.character_id, "character-0");
         assert_eq!(selections, [first]);

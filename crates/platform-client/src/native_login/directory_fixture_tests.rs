@@ -265,12 +265,17 @@ fn directory_vector_sets_keep_the_platform_pin_predicates() -> TestResult {
                 let headers = &case["response_headers"];
                 assert_eq!(headers["cache-control"], "no-store, private", "{set}");
                 assert_eq!(headers["pragma"], "no-cache", "{set}");
-                assert_eq!(headers["vary"], "authorization", "{set}");
+                assert!(
+                    headers["vary"]
+                        .as_str()
+                        .is_some_and(|vary| vary.eq_ignore_ascii_case("authorization")),
+                    "{set}"
+                );
                 assert_eq!(headers["content-type"], "application/json", "{set}");
             }
         }
     }
-    assert_eq!(manifest()?["cases"].as_array().ok_or("cases")?.len(), 4);
+    assert_eq!(manifest()?["cases"].as_array().ok_or("cases")?.len(), 7);
     assert_eq!(
         manifest_of(CHANNELS)?["cases"]
             .as_array()

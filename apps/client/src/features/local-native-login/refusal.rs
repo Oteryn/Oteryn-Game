@@ -26,6 +26,14 @@ pub fn error_text(error: GameplayEntryError) -> String {
         }
         GameplayEntryError::PreselectedCharacterUnavailable => return error.to_string(),
         GameplayEntryError::Maintenance { .. } => tr!("Sign-in was paused for maintenance."),
+        GameplayEntryError::DirectoryEmpty => tr!("No Worlds or Channels are available. Try signing in again later."),
+        GameplayEntryError::DirectoryDisabled => tr!("World and Channel selection is disabled on this Platform."),
+        GameplayEntryError::DirectoryUnavailable => tr!("The World and Channel registry is temporarily unavailable. Try signing in again later."),
+        GameplayEntryError::DirectoryInvalid => tr!("The Platform returned an invalid World and Channel directory."),
+        GameplayEntryError::DirectoryRequestFailed => tr!("The World and Channel directory could not be read. Try signing in again."),
+        GameplayEntryError::TopologySelectionRequired => tr!("Select a World and Channel to continue. For headless entry, set OTERYN_WORLD and OTERYN_CHANNEL."),
+        GameplayEntryError::TopologyUnavailable => tr!("The selected World or Channel is unavailable. Choose again when signing in."),
+        GameplayEntryError::CharacterWorldMismatch => tr!("This account has no available character in the selected World. Choose a different World when signing in."),
         GameplayEntryError::ChannelFull => tr!("This channel is full."),
         GameplayEntryError::PremiumRequired { .. } => return error.to_string(),
         GameplayEntryError::WorldUnavailable => {

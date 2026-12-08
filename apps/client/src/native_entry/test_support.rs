@@ -11,7 +11,6 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
 
-const WORLD_REF: &str = "w-alpha";
 const CHARACTER: &str = "01890a5d-ac96-774b-bcce-b302099a8058";
 const WORLD: &str = "01890a5d-ac96-774b-bcce-b302099a8059";
 pub(super) const CHANNEL: &str = "01890a5d-ac96-774b-bcce-b302099a805a";
@@ -262,7 +261,10 @@ impl Stack {
             platform_url: self.http_url.clone(),
             gateway_url: self.http_url.clone(),
             oauth_client_id: "oteryn-native".to_owned(),
-            world_ref: WORLD_REF.to_owned(),
+            world_ref: WORLD.to_owned(),
+            channel_ref: CHANNEL.to_owned(),
+            select_topology: None,
+            switch_world: None,
             // Batch training uses an unpinned roster across entries.
             character_id: if self.training_roster.load(Ordering::SeqCst) {
                 String::new()
@@ -550,8 +552,9 @@ pub(crate) async fn authorize_selection(
     client: &NativeLoginClient,
     config: &NativeLoginConfig,
 ) -> Result<(String, Option<String>), GameplayEntryError> {
-    let authorized = super::authorize::authorize(client, config, CancellationToken::new()).await?;
-    Ok((authorized.character_id, authorized.channel_id))
+    let authorized =
+        super::authorize::authorize(client, config, CancellationToken::new(), None).await?;
+    Ok((authorized.character_id, Some(authorized.pair.channel_id)))
 }
 
 pub(crate) async fn authorize_through_gateway(
@@ -560,10 +563,21 @@ pub(crate) async fn authorize_through_gateway(
     expire: bool,
 ) -> Result<(String, Option<String>), GameplayEntryError> {
     let cancel = CancellationToken::new();
-    let mut authorized = super::authorize::authorize(client, config, cancel.clone()).await?;
+    let mut authorized = super::authorize::authorize(client, config, cancel.clone(), None).await?;
     if expire {
         tokio::time::sleep_until(authorized.ticket.usable_until().into()).await;
     }
-    let (_, grant) = super::initial_gateway_login(client, &mut authorized, config, cancel).await?;
+    let (_, grant) =
+        match super::initial_gateway_login(client, &authorized, config, cancel.clone()).await? {
+            Some(login) => login,
+            None => {
+                authorized =
+                    super::authorize::authorize(client, config, cancel.clone(), Some(&authorized))
+                        .await?;
+                super::initial_gateway_login(client, &authorized, config, cancel)
+                    .await?
+                    .ok_or(GameplayEntryError::NativeProtocolUnavailable)?
+            }
+        };
     Ok((authorized.character_id, Some(grant.channel_id)))
 }
