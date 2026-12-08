@@ -145,7 +145,8 @@ fn scenario_case(
         within_tides && variant == super::super::timira_fixtures::ENDING_VARIANT;
     let timira_shore =
         within_tides && variant == super::super::timira_fixtures::SHORE_VARIANT;
-    let within_timira = timira_ending || timira_shore
+    let timira_waves = within_tides && variant == super::super::timira_fixtures::WAVES_VARIANT;
+    let within_timira = timira_ending || timira_shore || timira_waves
         || (within_tides && variant == super::super::timira_fixtures::VARIANT);
     let within_observatory = within_tides && variant == super::super::observatory_fixtures::VARIANT;
     let within_lovers = within_tides && variant == super::super::lovers_fixtures::VARIANT;
@@ -2964,6 +2965,11 @@ fn scenario_case(
         } else if timira_ending {
             owner.admit_premium(id(40), admitted.game_session_id);
             pin_scenario_future!(super::super::timira_fixtures::exercise_ending(
+                &mut owner, &mut admitted, &h,
+            )).await?;
+        } else if timira_waves {
+            owner.admit_premium(id(40), admitted.game_session_id);
+            pin_scenario_future!(super::super::timira_fixtures::exercise_waves(
                 &mut owner, &mut admitted, &h,
             )).await?;
         } else if within_timira {

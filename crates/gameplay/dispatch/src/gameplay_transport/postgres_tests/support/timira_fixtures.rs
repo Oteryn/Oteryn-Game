@@ -21,6 +21,7 @@ use std::time::Duration;
 pub(super) const VARIANT: &str = "timira";
 pub(super) const ENDING_VARIANT: &str = "timira-ending";
 pub(super) const SHORE_VARIANT: &str = "timira-shore";
+pub(super) const WAVES_VARIANT: &str = "timira-waves";
 
 const QUEST: &str = "oteryn:quest.within_the_tides_quest";
 const STORY: &str = "oteryn:quest-progress/authored/within-the-tides/story";
@@ -471,5 +472,71 @@ pub(super) async fn exercise_ordinary_water(
     .fetch_one(&h.pool)
     .await?;
     assert_eq!(pours, 0);
+    Ok(())
+}
+
+pub(super) async fn exercise_waves(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    use crate::foundation::ExactActorRef;
+
+    const ROGUE: &str = "oteryn:creature.rogue_naga";
+    const CORRUPT: &str = "oteryn:creature.corrupt_naga";
+    async fn census(
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        area: Position,
+        species: &str,
+    ) -> TestResult<Vec<ExactActorRef>> {
+        let runtime = owner.runtime.lock().await;
+        Ok(runtime
+            .positioned_melee_census()
+            .map_err(debug)?
+            .into_iter()
+            .filter(|(actor, at, _)| {
+                at.position().floor == -i16::from(area.floor)
+                    && runtime.matches_live_creature_identity(*actor, species.as_bytes())
+            })
+            .map(|(actor, _, _)| actor)
+            .collect())
+    }
+
+    prepare_trial(owner, admitted, h, &[]).await?;
+    travel(owner, admitted, LEVER_APPROACH).await?;
+    assert_eq!(
+        use_source(owner, admitted, LEVER).await?,
+        UseDisposition::Committed
+    );
+    let living = census(owner, WATER_ROOM, ROGUE).await?;
+    let corrupt = census(owner, WATER_ROOM, CORRUPT).await?;
+    assert_eq!(living.len(), 3);
+    assert_eq!(corrupt.len(), 3);
+    super::questpc7_native_deaths_fixtures::lethal_creature(
+        owner, admitted, living[0], 9290, ROGUE,
+    ).await?;
+    assert_eq!(census(owner, WATER_ROOM, ROGUE).await?.len(), 2);
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(Duration::from_secs(1))
+        .ok_or("Timira's wave clock")?;
+    owner.drain_quest_encounter_deadlines().await;
+    let after = census(owner, WATER_ROOM, ROGUE).await?;
+    assert_eq!(after.len(), 3);
+    assert!(!after.contains(&living[0]));
+    assert!(after.contains(&living[1]) && after.contains(&living[2]));
+    assert_eq!(census(owner, WATER_ROOM, CORRUPT).await?, corrupt);
+
+    // The full trial case exercises collecting and pouring each bucket. Set up
+    // its completed-water prerequisite here so this case isolates both waves.
+    seed_quest_prerequisites(h, owner, admitted, &[(timira_track("timira-water"), 5)], 250)
+        .await?;
+    travel(owner, admitted, FIRST_PASSAGE).await?;
+    do_step(owner, admitted, StepDirection::South, DARK_ROOM).await?;
+    owner.drain_quest_encounter_deadlines().await;
+    for species in [ROGUE, CORRUPT] {
+        assert!(census(owner, WATER_ROOM, species).await?.is_empty());
+        assert_eq!(census(owner, DARK_ROOM, species).await?.len(), 3);
+    }
     Ok(())
 }

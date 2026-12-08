@@ -17,6 +17,7 @@ pub(in crate::gameplay_transport) mod escape_sources;
 mod mimar;
 mod mimar_souls;
 mod moonsnow;
+mod timira_waves;
 
 const CRADLE_BATTLE_LEVER: &str = "oteryn:quest-callback/cradle-of-monsters-battle-lever";
 const PIRATE_LOWER_DECK: &str = "oteryn:quest-callback/authored-pirate-voyage/lower-deck";
@@ -122,6 +123,7 @@ struct EncounterVisit {
     native_claim: Option<Arc<KosheiVisitClaim>>,
     moonsnow: Option<moonsnow::Attempt>,
     mimar: Option<mimar::Attempt>,
+    timira_wave: Option<timira_waves::Wave>,
 }
 
 struct ReturningVisit {
@@ -151,6 +153,13 @@ impl EncounterVisits {
                     .iter()
                     .filter_map(|entry| entry.visit.mimar.as_ref()?.next_due_us()),
             )
+            .chain(self.returns.iter().filter_map(|entry| {
+                entry
+                    .visit
+                    .timira_wave
+                    .as_ref()
+                    .map(timira_waves::Wave::next_due)
+            }))
             .min()
     }
 
@@ -799,6 +808,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mimar_room = oteryn_gameplay_quests::quest::make_believe::mimar_encounter(callback);
         let maior_room = oteryn_gameplay_quests::quest::make_believe::maior_encounter(callback);
         let make_believe_party = mimar_room || maior_room;
+        let timira_wave = timira_waves::Wave::for_callback(&callback.key, self.owner_now().get());
         let retire_abandoned_visit = cradle
             || make_believe_party
             || callback.key == moonsnow::ENTRY
@@ -1349,6 +1359,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 native_claim,
                 moonsnow,
                 mimar,
+                timira_wave,
             };
             if let Some((deadline, timer)) = room_return {
                 // A hunter can enter again before the old return fires.
@@ -1392,12 +1403,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let now = self.owner_now().get();
         super::maior::tick(states, runtime, now);
         let scope = runtime.encounter_owner_scope();
+        visits.returns.expedite(now, |pending| {
+            pending.timer.scope == scope
+                && pending.visit.timira_wave.is_some()
+                && !pending.visit.participants.iter().any(|(actor, _)| {
+                    !states.is_dead(*actor)
+                        && runtime
+                            .read_actor_position(*actor)
+                            .is_ok_and(|at| pending.visit.contains_position(at.position()))
+                })
+        });
         if let Some((boss, until)) = super::timira::tick(states, runtime, now) {
             visits.returns.expedite(until, |pending| {
                 pending.timer.scope == scope && pending.visit.creatures.contains(&boss)
             });
         }
-        for entry in visits.returns.iter_mut() {
+        for entry in visits
+            .returns
+            .iter_mut()
+            .filter(|entry| entry.timer.scope == scope)
+        {
             if entry.visit.abandonment_scope == Some(scope)
                 && let Some(attempt) = &mut entry.visit.mimar
             {
@@ -1435,6 +1460,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.project_encounter_movements(runtime, states, map, vec![player], vec![after]);
             true
         });
+        for entry in visits
+            .returns
+            .iter_mut()
+            .filter(|entry| entry.timer.scope == scope)
+        {
+            if let Some(wave) = &mut entry.visit.timira_wave {
+                wave.tick(
+                    runtime,
+                    &entry.visit.room,
+                    &mut entry.visit.creatures,
+                    self.movement_cells(),
+                    map,
+                    now,
+                );
+            }
+        }
     }
 
     pub(super) async fn retire_departed_visit(
@@ -1566,6 +1607,7 @@ mod departure_tests {
             native_claim: None,
             moonsnow: None,
             mimar: None,
+            timira_wave: None,
         };
 
         assert!(runtime.contains_live_creature(defender));
