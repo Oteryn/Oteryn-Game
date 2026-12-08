@@ -340,7 +340,10 @@ mod refused_logout {
         ActorPosition, COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDirection, StepDisposition,
         WorldSpatialObservation, encode_step_intent,
     };
-    use oteryn_protocol_oteryn::{ClientCommandValue, encode_client_command_for_session};
+    use crate::gameplay_transport::connection::MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP;
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, encode_client_command, encode_client_command_for_session,
+    };
     use std::{
         cell::Cell,
         io,
@@ -359,11 +362,17 @@ mod refused_logout {
         Pending,
         OldSession,
         Second,
+        /// L2: an unbound logout after a same-socket House handoff.
+        Unbound,
+        /// L2: a full held window of stale-session logouts, then a retained retry.
+        StaleFlood,
     }
 
     struct Owner {
         destination: AdmittedSession,
         house: bool,
+        /// The Channel destination of a House exit, when the case leaves the House.
+        exit: Option<AdmittedSession>,
         commands: SessionCommands,
         logout_calls: Cell<usize>,
         moves: Cell<usize>,
@@ -408,11 +417,16 @@ mod refused_logout {
 
         async fn house_transfer(
             &self,
-            _: AdmittedSession,
+            admitted: AdmittedSession,
             _: u64,
             _: &[u8],
         ) -> crate::gameplay_transport::house_transfer::TransferResult {
             assert!(self.house);
+            if let Some(exit) = self.exit
+                && admitted.game_session_id == self.destination.game_session_id
+            {
+                return ReceiptOutcome::Committed((Some(exit), vec![1]));
+            }
             ReceiptOutcome::Committed((Some(self.destination), vec![1]))
         }
 
@@ -470,7 +484,10 @@ mod refused_logout {
         }
 
         async fn logout(&self, admitted: AdmittedSession) -> LogoutReply {
-            assert_eq!(admitted.game_session_id, self.destination.game_session_id);
+            assert_eq!(
+                admitted.game_session_id,
+                self.exit.unwrap_or(self.destination).game_session_id
+            );
             self.logout_calls.set(self.logout_calls.get() + 1);
             self.started.notify_one();
             self.release.notified().await;
@@ -494,7 +511,7 @@ mod refused_logout {
         }
     }
 
-    async fn scenario(house: bool, preheld: bool, extra: Extra) -> TestResult {
+    async fn scenario(house: bool, exit: bool, preheld: bool, extra: Extra) -> TestResult {
         use CommandStatus::{Accepted, DuplicateReplay, Rejected};
         let world_id = crate::foundation::WorldId::decode(&id(61)).map_err(debug)?;
         let channel_id = crate::foundation::ChannelId::decode(&id(62)).map_err(debug)?;
@@ -544,6 +561,15 @@ mod refused_logout {
                 ..source
             },
             house,
+            exit: if exit {
+                Some(AdmittedSession {
+                    game_session_id: GameSessionId::decode(&id(69)).map_err(debug)?,
+                    item_fence: None,
+                    ..source
+                })
+            } else {
+                None
+            },
             commands: SessionCommands::default(),
             logout_calls: Cell::new(0),
             moves: Cell::new(0),
@@ -555,6 +581,7 @@ mod refused_logout {
         let (reader, writer) = tokio::io::split(server);
         let mut server = tokio::io::join(LogoutRead(reader, &owner), writer);
         let step = encode_step_intent(StepDirection::East);
+        let current = owner.exit.map_or(game_session_id, |exit| exit.game_session_id);
         let destination_frame = |command_id, command_type, payload| {
             encode_client_command_for_session(
                 1,
@@ -563,7 +590,7 @@ mod refused_logout {
                     command_type,
                     payload,
                 },
-                game_session_id.as_bytes(),
+                current.as_bytes(),
             )
         };
         let step_frame = |id| destination_frame(id, COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, &step);
@@ -571,7 +598,7 @@ mod refused_logout {
         let owner = &owner;
         let peer = async move {
             let mut snapshots = 0;
-            while snapshots < if house { 2 } else { 3 } {
+            while snapshots < if house && !exit { 2 } else { 3 } {
                 let frame = read(&mut client).await?;
                 if decode_wire_envelope(&frame)?.message_type() == MessageType::SnapshotCommit {
                     snapshots += 1;
@@ -588,13 +615,38 @@ mod refused_logout {
                         assert_eq!(envelope.message_type(), MessageType::CommandResult);
                         assert_eq!(decode_command_result(envelope.payload())?.status, Accepted);
                     }
+                    if exit && snapshots == 2 {
+                        // Leave the House: command 1 of the House namespace, bound to it.
+                        crate::gameplay_transport::tcp_tls::write_frame(
+                            &mut client,
+                            &encode_client_command_for_session(
+                                1,
+                                &ClientCommandValue {
+                                    command_id: 1,
+                                    command_type: COMMAND_TYPE_HOUSE_TRANSFER,
+                                    payload: &[0x12, 1, b'h'],
+                                },
+                                game_session_id.as_bytes(),
+                            )?,
+                        )
+                        .await?;
+                        loop {
+                            let reply = read(&mut client).await?;
+                            let envelope = decode_wire_envelope(&reply)?;
+                            if envelope.message_type() == MessageType::CommandResult {
+                                assert_eq!(
+                                    decode_command_result(envelope.payload())?.status,
+                                    Accepted
+                                );
+                                break;
+                            }
+                        }
+                    }
                 }
             }
             let logout = if preheld { 3 } else { 2 };
-            let extra_frame = match extra {
-                Extra::Retained => step_frame(logout - 1)?,
-                Extra::Pending => logout_frame(logout)?,
-                Extra::OldSession => encode_client_command_for_session(
+            let stale_logout = || {
+                encode_client_command_for_session(
                     1,
                     &ClientCommandValue {
                         command_id: logout + 1,
@@ -602,8 +654,29 @@ mod refused_logout {
                         payload: &[],
                     },
                     source.game_session_id.as_bytes(),
-                )?,
-                Extra::Second => logout_frame(logout + 1)?,
+                )
+            };
+            let extra_frames = match extra {
+                Extra::Retained => vec![step_frame(logout - 1)?],
+                Extra::Pending => vec![logout_frame(logout)?],
+                Extra::OldSession => vec![stale_logout()?],
+                Extra::Second => vec![logout_frame(logout + 1)?],
+                Extra::Unbound => vec![encode_client_command(
+                    1,
+                    &ClientCommandValue {
+                        command_id: logout + 1,
+                        command_type: COMMAND_TYPE_LOGOUT_INTENT,
+                        payload: &[],
+                    },
+                )?],
+                Extra::StaleFlood => {
+                    let mut frames = Vec::new();
+                    for _ in 0..MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP {
+                        frames.push(stale_logout()?);
+                    }
+                    frames.push(step_frame(logout - 1)?);
+                    frames
+                }
             };
             crate::gameplay_transport::tcp_tls::write_frame(&mut client, &step_frame(1)?).await?;
             if preheld {
@@ -615,7 +688,9 @@ mod refused_logout {
             if !preheld {
                 owner.started.notified().await;
             }
-            crate::gameplay_transport::tcp_tls::write_frame(&mut client, &extra_frame).await?;
+            for frame in &extra_frames {
+                crate::gameplay_transport::tcp_tls::write_frame(&mut client, frame).await?;
+            }
             if !preheld && extra != Extra::Second {
                 crate::gameplay_transport::tcp_tls::write_frame(
                     &mut client,
@@ -628,7 +703,7 @@ mod refused_logout {
             if preheld {
                 expected.push((2, Accepted));
             }
-            if extra == Extra::Retained {
+            if matches!(extra, Extra::Retained | Extra::StaleFlood) {
                 expected.push((logout - 1, DuplicateReplay));
             }
             expected.push((logout, Rejected));
@@ -710,6 +785,10 @@ mod refused_logout {
     }
 
     fn run_case(house: bool, preheld: bool, extra: Extra) -> TestResult {
+        run_route(house, false, preheld, extra)
+    }
+
+    fn run_route(house: bool, exit: bool, preheld: bool, extra: Extra) -> TestResult {
         std::thread::Builder::new()
             .stack_size(64 << 20)
             .spawn(move || {
@@ -718,7 +797,7 @@ mod refused_logout {
                     .start_paused(true)
                     .build()
                     .map_err(|error| error.to_string())?
-                    .block_on(scenario(house, preheld, extra))
+                    .block_on(scenario(house, exit, preheld, extra))
                     .map_err(|error| error.to_string())
             })?
             .join()
@@ -784,5 +863,35 @@ mod refused_logout {
     #[test]
     fn channel_distinct_second() -> TestResult {
         run_case(false, false, Extra::Second)
+    }
+
+    #[test]
+    fn house_entry_unbound_logout_live() -> TestResult {
+        run_route(true, false, false, Extra::Unbound)
+    }
+
+    #[test]
+    fn house_entry_unbound_logout_preheld() -> TestResult {
+        run_route(true, false, true, Extra::Unbound)
+    }
+
+    #[test]
+    fn house_exit_unbound_logout_live() -> TestResult {
+        run_route(true, true, false, Extra::Unbound)
+    }
+
+    #[test]
+    fn house_exit_unbound_logout_preheld() -> TestResult {
+        run_route(true, true, true, Extra::Unbound)
+    }
+
+    #[test]
+    fn house_live_stale_logout_keeps_capacity() -> TestResult {
+        run_route(true, false, false, Extra::StaleFlood)
+    }
+
+    #[test]
+    fn house_preheld_stale_logout_keeps_capacity() -> TestResult {
+        run_route(true, false, true, Extra::StaleFlood)
     }
 }

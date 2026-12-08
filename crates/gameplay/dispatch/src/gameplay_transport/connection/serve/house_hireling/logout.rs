@@ -15,20 +15,16 @@ impl Queue {
         ingress: &mut route::WaitingCommands<'_>,
         held: HeldFrame,
     ) -> Result<bool, ServeEnd> {
-        if ingress
-            .consume_duplicate(stream, authority, &held.frame)
+        match ingress
+            .classify_logout_input(stream, authority, &held.frame)
             .await?
         {
-            return Ok(false);
+            route::LogoutInput::Drop | route::LogoutInput::Consumed => Ok(false),
+            route::LogoutInput::Hold { second } => {
+                self.held.push_back(held);
+                Ok(second)
+            }
         }
-        let second = route::second_logout(
-            &held.frame,
-            *ingress.admitted,
-            ingress.require_session_binding,
-            ingress.commands.next_command_id(),
-        );
-        self.held.push_back(held);
-        Ok(second)
     }
 
     pub(in crate::gameplay_transport::connection::serve) async fn logout<S, A>(

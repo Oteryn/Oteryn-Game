@@ -154,6 +154,17 @@ pub(super) fn second_logout(
             .is_some_and(|command| command.command_id >= next_command_id)
 }
 
+/// One decision for an input that arrives (or was held) while a logout runs.
+pub(super) enum LogoutInput {
+    /// Stale or unbound-required session bytes: no reply, no integrity charge,
+    /// no held slot.
+    Drop,
+    /// A pending or retained retry, consumed through the command stream.
+    Consumed,
+    /// Hold for after the logout result; `second` flags a distinct logout.
+    Hold { second: bool },
+}
+
 pub(super) struct WaitingCommands<'a> {
     pub(super) admitted: &'a mut AdmittedSession,
     pub(super) commands: &'a mut SessionCommandStream,
@@ -163,6 +174,34 @@ pub(super) struct WaitingCommands<'a> {
 }
 
 impl WaitingCommands<'_> {
+    /// L2: the single eligibility decision shared by the Channel and House
+    /// logout waiters, for live reads and the preheld scan alike.
+    pub(super) async fn classify_logout_input(
+        &mut self,
+        stream: &mut (impl AsyncWrite + Unpin),
+        authority: &impl FreshAdmissionAuthority,
+        frame: &[u8],
+    ) -> Result<LogoutInput, ServeEnd> {
+        // Malformed envelopes and wrong generations keep their protocol path.
+        if matches!(
+            command_session_matches(frame, *self.admitted, self.require_session_binding),
+            Ok(false)
+        ) {
+            return Ok(LogoutInput::Drop);
+        }
+        if self.consume_duplicate(stream, authority, frame).await? {
+            return Ok(LogoutInput::Consumed);
+        }
+        Ok(LogoutInput::Hold {
+            second: second_logout(
+                frame,
+                *self.admitted,
+                self.require_session_binding,
+                self.commands.next_command_id(),
+            ),
+        })
+    }
+
     /// Consume a retry while the ledger still holds its outcome or pending reservation.
     pub(super) async fn consume_duplicate(
         &mut self,
@@ -213,6 +252,26 @@ impl WaitingCommands<'_> {
     }
 }
 
+async fn classify_waiting_logout(
+    stream: &mut (impl AsyncWrite + Unpin),
+    authority: &impl FreshAdmissionAuthority,
+    session: &mut ServeState,
+    frame: &[u8],
+) -> Result<LogoutInput, ServeEnd> {
+    session.admitted.continuity.server_sequence = session.sequence;
+    let outcome = WaitingCommands {
+        admitted: &mut session.admitted,
+        commands: &mut session.commands,
+        integrity: &mut session.integrity,
+        require_session_binding: session.require_session_binding,
+        interval: session.policy.interval,
+    }
+    .classify_logout_input(stream, authority, frame)
+    .await;
+    session.sequence = session.admitted.continuity.server_sequence;
+    outcome
+}
+
 pub(super) async fn consume_waiting_duplicate(
     stream: &mut (impl AsyncWrite + Unpin),
     authority: &impl FreshAdmissionAuthority,
@@ -240,15 +299,10 @@ async fn hold_logout_input(
     input: (Vec<u8>, bool, tokio::time::Instant),
     outcome: &mut CommandOutcome,
 ) {
-    match consume_waiting_duplicate(stream, authority, session, &input.0).await {
-        Ok(true) => {}
-        Ok(false) => {
-            outcome.second_logout |= second_logout(
-                &input.0,
-                session.admitted,
-                session.require_session_binding,
-                session.commands.next_command_id(),
-            );
+    match classify_waiting_logout(stream, authority, session, &input.0).await {
+        Ok(LogoutInput::Drop | LogoutInput::Consumed) => {}
+        Ok(LogoutInput::Hold { second }) => {
+            outcome.second_logout |= second;
             session.held.push_back(input);
         }
         // As with EOF, keep polling the logout owner through its settlement.

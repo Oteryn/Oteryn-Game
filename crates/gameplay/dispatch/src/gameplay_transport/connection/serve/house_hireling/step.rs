@@ -265,6 +265,9 @@ pub(in crate::gameplay_transport::connection::serve) struct Queue {
     podium_successor: Option<u64>,
     due_input: Option<DueInput>,
     held: std::collections::VecDeque<HeldFrame>,
+    /// L2: the House session and its binding requirement. A frame of another
+    /// session never takes a held slot.
+    session: Option<(AdmittedSession, bool)>,
 }
 
 pub(in crate::gameplay_transport::connection::serve) struct HeldFrame {
@@ -341,6 +344,15 @@ impl Queue {
             frames,
             ..Self::default()
         }
+    }
+
+    pub(in crate::gameplay_transport::connection::serve) fn bound_to(
+        mut self,
+        admitted: AdmittedSession,
+        require_session_binding: bool,
+    ) -> Self {
+        self.session = Some((admitted, require_session_binding));
+        self
     }
 
     pub(in crate::gameplay_transport::connection::serve) fn set_podium_due(
@@ -685,6 +697,16 @@ impl Queue {
                         arrived_while_buffered: false,
                         received_at: tokio::time::Instant::now(),
                     };
+                    // Stale or unbound-required bytes are dropped before they
+                    // can occupy held capacity; ingress would drop them anyway.
+                    if self.session.is_some_and(|(admitted, required)| {
+                        matches!(
+                            command_session_matches(&held.frame, admitted, required),
+                            Ok(false)
+                        )
+                    }) {
+                        continue;
+                    }
                     if self.buffered.is_some() || self.podium_successor.is_some() {
                         let retry =
                             retry_before.is_some_and(|next| held.precedes(generation, next));

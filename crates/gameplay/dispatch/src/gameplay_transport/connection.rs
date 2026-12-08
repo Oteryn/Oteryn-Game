@@ -807,7 +807,7 @@ struct BufferedStep {
 
 /// SPEED-1: frames read while a step waits in the buffer are held, in order, until its result;
 /// at most the FND-02 outstanding-command window. Reading pauses while it is full.
-const MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP: usize = 64;
+pub(super) const MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP: usize = 64;
 
 /// The command identity of one `USE_INTENT` (C2): its FND-02 `CommandRef` parts and the
 /// admitted session's Character item fence. Never client input beyond the CommandId, which the
