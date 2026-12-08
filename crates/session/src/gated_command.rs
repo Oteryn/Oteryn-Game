@@ -7,6 +7,9 @@ pub mod world_context;
 #[path = "features/0064-target-move/protocol.rs"]
 mod target_move;
 
+#[path = "gated_result.rs"]
+mod gated_result;
+
 impl<S: SessionStream> Session<S> {
     /// Whether a subsequent command exchange may still use this session.
     pub fn is_usable(&self) -> bool {
@@ -97,6 +100,14 @@ impl<S: SessionStream> Session<S> {
             )
             .map_err(|_| SessionError::SessionUnusable);
             self.poison_on_error(detail)?;
+        }
+        if !gated_result::conforms(
+            command_type,
+            result.status,
+            &result.payload,
+            self.selected_capabilities(),
+        ) {
+            return self.poison_on_error(Err(SessionError::SessionUnusable));
         }
         if result.status == CommandStatus::Rejected
             && result.error_code != 0
