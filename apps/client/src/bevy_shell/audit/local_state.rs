@@ -281,3 +281,36 @@ impl From<&BarAction> for ActionIdentity {
 fn spell_id(name: &str, words: &str) -> String {
     oteryn_client_assets::text_sha256(format!("{name}\0{words}").as_bytes())
 }
+
+#[cfg(test)]
+#[test]
+fn gift_of_life_audit_keeps_only_passive_identity() -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_client_runtime::wheel_allocation::{CommandStatus, WheelResponse};
+    let expected = serde_json::json!({"kind":"Passive","ability":"GiftOfLife"});
+    let action: BarAction = serde_json::from_value(expected.clone())?;
+    let (link, mut commands, outbox) = crate::play::play_channel();
+    outbox.bevy_wheel_state(oteryn_client_ui::wheel_allocation::WheelPanel {
+        selected: true,
+        ..Default::default()
+    });
+    assert!(link.assign_bar_action(0, action));
+    assert!(link.spell_slot_tooltips()[0].contains("Unknown"));
+    let before = serde_json::to_value(ActionBar::read(&link, true))?;
+    assert_eq!(before["slots"]["0"], expected);
+    link.cast_spell_slot(NonZeroU32::MIN);
+    let crate::combat_input::PlayCommand::Wheel(request) = commands.try_recv()? else {
+        return Err("expected Wheel status query".into());
+    };
+    outbox.bevy_wheel_result(&WheelResponse {
+        kind: request.kind,
+        status: CommandStatus::Accepted,
+        payload: [&[2][..], &90_000_u64.to_le_bytes()].concat(),
+        wheel: None,
+        atelier: None,
+        resources: None,
+        gift_activation: None,
+    });
+    assert!(link.spell_slot_tooltips()[0].contains("Stage 2"));
+    assert_eq!(serde_json::to_value(ActionBar::read(&link, true))?, before);
+    Ok(())
+}
