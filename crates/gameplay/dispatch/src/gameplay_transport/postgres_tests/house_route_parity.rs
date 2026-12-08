@@ -311,7 +311,7 @@ async fn seed_guild(h: &Harness) -> TestResult {
         .await?;
     sqlx::query("INSERT INTO game_guilds(guild_id,world_id,name,state,formation_deadline,revision,created_at) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,2,9999999999999,1,1)")
         .bind(id(90).as_slice()).bind(id(42).as_slice()).bind(GUILD).execute(&mut *tx).await?;
-    sqlx::query("INSERT INTO game_guild_ranks(guild_id,level,name) VALUES(encode($1,'hex')::uuid,1,'Leader')")
+    sqlx::query("INSERT INTO game_guild_ranks(guild_id,level,name) VALUES(encode($1,'hex')::uuid,1,'Leader'),(encode($1,'hex')::uuid,2,'Vice Leader'),(encode($1,'hex')::uuid,3,'Member')")
         .bind(id(90).as_slice()).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO game_guild_members(character_id,guild_id,rank_level,joined_at) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,1)")
         .bind(id(41).as_slice()).bind(id(90).as_slice()).execute(&mut *tx).await?;
