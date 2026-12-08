@@ -1583,7 +1583,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 && let Some(attempt) = &mut entry.visit.mimar
             {
                 attempt.tick(runtime, now);
-                attempt.refresh_miners(runtime, &mut entry.visit.creatures, now);
+                attempt.refresh_miners(
+                    runtime,
+                    &mut entry.visit.creatures,
+                    self.movement_cells(),
+                    map,
+                    now,
+                );
                 attempt.tick_souls(
                     runtime,
                     &mut entry.visit.creatures,

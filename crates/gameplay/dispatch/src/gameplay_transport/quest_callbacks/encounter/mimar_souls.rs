@@ -95,7 +95,7 @@ impl Roster {
         }
         if let Some(released) = self.released.as_mut()
             && let Some(&at) = RELEASE_CELLS.get(*released)
-            && free(at, runtime, cells, map)
+            && arena_cell_free(at, runtime, cells, map)
             && let Ok(policy) = runtime.companion_policy(MOONSILVER_CUSTODIAN)
             && let Ok(actor) =
                 runtime.admit_encounter_actor(MOONSILVER_CUSTODIAN, policy.maximum_health, at)
@@ -122,7 +122,7 @@ fn distance(from: MovementLocalPosition, to: MovementLocalPosition) -> u32 {
     }
 }
 
-fn free(
+pub(super) fn arena_cell_free(
     at: MovementLocalPosition,
     runtime: &ChannelRuntimeV1,
     cells: &NativeEntryMovementCells,
@@ -157,7 +157,7 @@ fn toward(
             y: from.y + dy,
             ..from
         })
-        .filter(|&at| cost(at) < cost(from) && free(at, runtime, cells, map))
+        .filter(|&at| cost(at) < cost(from) && arena_cell_free(at, runtime, cells, map))
         .min_by_key(|&at| cost(at))
 }
 

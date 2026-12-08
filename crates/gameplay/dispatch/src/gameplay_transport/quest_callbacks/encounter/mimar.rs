@@ -12,13 +12,14 @@ use oteryn_protocol_oteryn::world_object::{UseIntent, UseTarget, encode_item_use
 
 const MINER: &str = "oteryn:creature.moonstone_miner";
 const MINER_WAVE_US: u64 = 12_000_000;
+// The Crystal arena has walkable side platforms around the i20660 central void.
 const MINER_CELLS: [(i32, i32); 6] = [
-    (33869, 32684),
-    (33870, 32684),
-    (33871, 32684),
-    (33869, 32688),
-    (33870, 32688),
-    (33871, 32688),
+    (33859, 32686),
+    (33861, 32686),
+    (33860, 32688),
+    (33882, 32685),
+    (33881, 32686),
+    (33883, 32687),
 ];
 const CRYSTAL: &str = "oteryn:item.tibia.i54267";
 
@@ -98,6 +99,8 @@ impl Attempt {
         &mut self,
         runtime: &mut ChannelRuntimeV1,
         creatures: &mut Vec<ExactActorRef>,
+        cells: &crate::content::NativeEntryMovementCells,
+        map: &BundleMap,
         now: u64,
     ) {
         if self.roster_clock > now {
@@ -120,7 +123,7 @@ impl Attempt {
                 break;
             }
             let at = MovementLocalPosition { x, y, floor: 14 };
-            if runtime.native_summon_cell_free(at)
+            if super::mimar_souls::arena_cell_free(at, runtime, cells, map)
                 && let Ok(actor) = runtime.admit_encounter_actor(MINER, health, at)
             {
                 if runtime.install_creature_policy(actor, MINER).is_ok() {

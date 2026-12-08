@@ -18,6 +18,7 @@ use oteryn_protocol_oteryn::world_spatial::{
     COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDirection, StepDisposition, decode_step_result,
     encode_step_intent,
 };
+use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use std::time::Duration;
 
 pub(super) const VARIANT: &str = "timira";
@@ -69,27 +70,16 @@ const EXIT_APPROACH: Position = pos(33816, 32709, -9);
 const EXIT_LANDING: Position = pos(33804, 32702, -7);
 const EJECTION: Position = pos(33810, 32699, -8);
 const NILAVARNA_APPROACH: Position = pos(33729, 32825, -6);
+pub(super) const SECTORS: [Position; 11] = [
+    ENTRY_APPROACH, LEVER_ROOM, WATER_ROOM, SHARDS, FIRST_PASSAGE, DARK_ROOM, DARK_CRYSTAL,
+    BOSS_ROOM, BOSS, EXIT_APPROACH, NILAVARNA_APPROACH,
+];
 
 pub(super) fn world(
     native: &crate::content::native_gameplay::NativeGameplayState,
     start: Position,
 ) -> TestResult<crate::map::boot::BundleWorld> {
-    super::qc_pinned_world::crop(
-        native,
-        start,
-        &[
-            LEVER_ROOM,
-            WATER_ROOM,
-            SHARDS,
-            FIRST_PASSAGE,
-            DARK_ROOM,
-            DARK_CRYSTAL,
-            BOSS_ROOM,
-            BOSS,
-            EXIT_APPROACH,
-            NILAVARNA_APPROACH,
-        ],
-    )
+    super::qc_pinned_world::crop(native, start, &SECTORS)
 }
 
 async fn use_source(
@@ -249,11 +239,31 @@ async fn journey(
     h: &Harness,
     chests: bool,
 ) -> TestResult {
-    use oteryn_gameplay_quests::quest::world_callbacks::timira_chest::Room;
     prepare_trial(owner, admitted, h, &[]).await?;
     let (bytes, _) = super::qc_pinned_world::artifact()?;
     let npcs = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?.npcs;
     let [nilavarna] = install_published(owner, admitted, ["oteryn:npc.nilavarna"], &npcs).await?;
+    run_trial(owner, admitted, h, nilavarna, chests).await
+}
+
+pub(super) async fn continue_after_reef_hunt(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    nilavarna: EntityRef,
+) -> TestResult {
+    travel(owner, admitted, ENTRY_APPROACH).await?;
+    run_trial(owner, admitted, h, nilavarna, true).await
+}
+
+async fn run_trial(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    nilavarna: EntityRef,
+    chests: bool,
+) -> TestResult {
+    use oteryn_gameplay_quests::quest::world_callbacks::timira_chest::Room;
     let track =
         |suffix: &str| {
             sqlx::query_scalar::<_, i64>(
@@ -705,7 +715,7 @@ pub(super) async fn exercise_party(
             .map_err(debug)?,
         crate::durability::starter_grant::StarterGrantOutcome::Minted(_)
     ));
-    super::nihaka_fixtures::carried_prerequisites(owner, &mut peer, PEER_LEVER, &[EMPTY_BUCKET])
+    super::nihaka_fixtures::carried_prerequisites(owner, &peer, PEER_LEVER, &[EMPTY_BUCKET])
         .await?;
     owner
         .refresh_quest_session(peer.game_session_id, true)

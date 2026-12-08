@@ -2578,6 +2578,38 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         position
     }
 
+    pub(super) fn is_mimar_floor_step(
+        &self,
+        origin: MovementLocalPosition,
+        direction: crate::movement::CardinalStep,
+    ) -> bool {
+        let (dx, dy) = direction.delta();
+        let target = || {
+            native(MovementLocalPosition {
+                x: origin.x.checked_add(dx)?,
+                y: origin.y.checked_add(dy)?,
+                floor: origin.floor,
+            })
+        };
+        let (Some(at), Some(map)) = (target(), self.bundle_map()) else {
+            return false;
+        };
+        let Some(key) = placement_key(at, 1) else {
+            return false;
+        };
+        unchanged_step_source(map, at, key)
+            && self.callback_content().iter().any(|callback| {
+                matches!(
+                    callback.key.as_str(),
+                    "oteryn:quest-callback/authored-make-believe/mimar-ascend"
+                        | "oteryn:quest-callback/authored-make-believe/mimar-descend-south"
+                        | "oteryn:quest-callback/authored-make-believe/mimar-descend-north"
+                ) && callback.trigger == Trigger::StepIn
+                    && callback.return_on_failure
+                    && matches(map, callback, key)
+            })
+    }
+
     pub(super) async fn step_blocked_quest_callback(
         &self,
         permit: &SpellLanePermit,

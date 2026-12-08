@@ -142,7 +142,8 @@ fn scenario_case(
     let within_tides = name == super::super::shards_research_fixtures::WITHIN_TIDES;
     let within_aster = within_tides && variant == super::super::shards_research_fixtures::ASTER_VARIANT;
     let within_marapur = within_tides && variant == super::super::shards_research_fixtures::MARAPUR_VARIANT;
-    let within_coastal = within_tides && variant == super::super::shards_research_fixtures::COASTAL_VARIANT;
+    let coastal_timira = within_tides && variant == super::super::shards_research_fixtures::COASTAL_TIMIRA_VARIANT;
+    let within_coastal = coastal_timira || (within_tides && variant == super::super::shards_research_fixtures::COASTAL_VARIANT);
     let within_secret = within_tides && variant == super::super::shards_research_fixtures::SECRET_VARIANT;
     let within_winter = within_tides && variant == super::super::shards_research_fixtures::WINTER_VARIANT;
     let timira_ending =
@@ -1620,6 +1621,12 @@ fn scenario_case(
             super::super::observatory_fixtures::world(
                 generation.native_gameplay().ok_or("native observatory source")?,
             )?
+        } else if within_coastal {
+            super::super::shards_research_fixtures::coastal_world(
+                generation.native_gameplay().ok_or("native Marapur coast source")?,
+                start,
+                coastal_timira,
+            )?
         } else if shards_research {
             super::super::shards_research_fixtures::world(
                 generation.native_gameplay().ok_or("Marapur research source")?,
@@ -2745,7 +2752,10 @@ fn scenario_case(
                 .map_err(|e| format!("callback starter items: {e:?}"))?;
         }
         owner.admit_progression_session(&mut admitted).await;
-        deps.initialize(&owner).await;
+        // Maior's two players initialize cast state from their own durable builds.
+        if !maior {
+            deps.initialize(&owner).await;
+        }
         if matches!(name, "token-exchanges" | "authored-wrath-opening")
             && matches!(variant, "train-save" | "published-save" | "pre-zlak-save")
         {
@@ -2983,7 +2993,7 @@ fn scenario_case(
         } else if within_coastal {
             owner.admit_premium(id(40), admitted.game_session_id);
             pin_scenario_future!(super::super::shards_research_fixtures::brew_the_beaver_cure(
-                &mut owner, &mut admitted, &h,
+                &mut owner, &mut admitted, &h, coastal_timira,
             )).await?;
         } else if within_secret {
             owner.admit_premium(id(40), admitted.game_session_id);

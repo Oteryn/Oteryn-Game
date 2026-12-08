@@ -98,11 +98,6 @@ pub(super) fn world(
     if start == MARAPUR_APPROACH {
         return super::qc_pinned_world::crop(native, start, &[MARAPUR_LANDING]);
     }
-    if start == COASTAL_APPROACH {
-        return super::qc_pinned_world::crop(
-            native, start, &[DHIRA, at(33637, 32732, -7), REFINER_APPROACH, REEF_APPROACH, REEF_LANDING],
-        );
-    }
     if start == SECRET_APPROACH {
         let sector_sites = [
             SECRET_CHAMBERS[0].landing,
@@ -1452,17 +1447,31 @@ pub(super) async fn assemble_the_asuri_talisman_and_enter_marapur(
 }
 
 pub(super) const COASTAL_VARIANT: &str = "coastal";
+pub(super) const COASTAL_TIMIRA_VARIANT: &str = "coastal-timira";
 pub(super) const COASTAL_APPROACH: Position = at(33729, 32823, -6);
 const REEF_APPROACH: Position = at(33743, 32779, -7);
 const REEF_LANDING: Position = at(33742, 32775, -8);
 const REEF_GEYSER: Position = at(33739, 32779, -8);
 const REEF_SURFACE: Position = at(33739, 32780, -7);
 
+pub(super) fn coastal_world(
+    native: &crate::content::native_gameplay::NativeGameplayState,
+    start: Position,
+    finish_timira: bool,
+) -> TestResult<crate::map::boot::BundleWorld> {
+    let mut sites = vec![DHIRA, at(33637, 32732, -7), REFINER_APPROACH, REEF_APPROACH, REEF_LANDING];
+    if finish_timira {
+        sites.extend(super::timira_fixtures::SECTORS);
+    }
+    super::qc_pinned_world::crop(native, start, &sites)
+}
+
 /// The actual plants and laboratory consume the player's selected ingredients in order.
 pub(super) async fn brew_the_beaver_cure(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     h: &Harness,
+    finish_timira: bool,
 ) -> TestResult {
     const QUEST: &str = "oteryn:quest.within_the_tides_quest";
     const ROOT: &str = "oteryn:quest-progress/authored/within-the-tides/";
@@ -1655,6 +1664,9 @@ pub(super) async fn brew_the_beaver_cure(
     )
     .await?;
     assert!(next.contains("sparkling water"), "{next}");
+    if finish_timira {
+        super::timira_fixtures::continue_after_reef_hunt(owner, admitted, h, nilavarna).await?;
+    }
     Ok(())
 }
 

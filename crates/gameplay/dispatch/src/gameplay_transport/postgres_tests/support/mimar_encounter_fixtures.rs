@@ -21,7 +21,10 @@ use oteryn_protocol_oteryn::world_object::{
     COMMAND_TYPE_USE_INTENT, UseDisposition, UseIntent, UseTarget, decode_use_result,
     encode_item_use_intent,
 };
-use oteryn_protocol_oteryn::world_spatial::StepDirection;
+use oteryn_protocol_oteryn::world_spatial::{
+    COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDirection, StepDisposition, decode_step_result,
+    encode_step_intent,
+};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
 pub(super) const NAME: &str = "authored-make-believe-mimar-cannons";
@@ -30,6 +33,7 @@ const LOBBY: Position = at(33805, 32685, -15);
 const SWITCH: Position = at(33810, 32690, -15);
 const STAND: Position = at(33810, 32689, -15);
 const LOWER_SOUTH: Position = at(33872, 32695, -15);
+const ASCENT: Position = at(33872, 32696, -15);
 const UPPER_SOUTH: Position = at(33871, 32695, -14);
 const UPPER_NORTH: Position = at(33871, 32680, -14);
 const LOWER_NORTH: Position = at(33871, 32683, -15);
@@ -103,6 +107,14 @@ async fn loot_crystal(
             .map_err(debug)?
             .position();
         let cells = owner.movement_cells();
+        let collision = |cell: crate::foundation::MovementLocalPosition| {
+            cells.index().lookup(cells.scope(), LogicalCell {
+                x: cell.x,
+                y: cell.y,
+                z: cell.floor.into(),
+            })
+        };
+        assert_eq!(collision(at), Ok(CollisionClass::Walkable));
         [(0, -1), (-1, 0), (1, 0), (0, 1)]
             .into_iter()
             .map(|(dx, dy)| crate::foundation::MovementLocalPosition {
@@ -112,17 +124,7 @@ async fn loot_crystal(
             })
             .find(|&cell| {
                 runtime.native_summon_cell_free(cell)
-                    && matches!(
-                        cells.index().lookup(
-                            cells.scope(),
-                            LogicalCell {
-                                x: cell.x,
-                                y: cell.y,
-                                z: i32::from(cell.floor),
-                            }
-                        ),
-                        Ok(CollisionClass::Walkable)
-                    )
+                    && matches!(collision(cell), Ok(CollisionClass::Walkable))
             })
             .ok_or("walkable Moonstone Miner approach")?
     };
@@ -262,13 +264,13 @@ pub(super) async fn exercise(
     let (boss, _) = creature(owner, MIMAR).await?;
     let attacker = admitted.runtime_actor.ok_or("native Mimar challenger")?;
     let session = admitted.game_session_id;
-    let protected = |runtime: &mut crate::foundation::ChannelRuntimeV1, command| -> TestResult {
+    let protected = |runtime: &mut crate::foundation::ChannelRuntimeV1, command, now| -> TestResult {
         let before = runtime
             .live_creature_health(boss)
             .ok_or("Mimar health before the shot")?;
         let damage = runtime
-            .borrow_exact_actor_commit_at(1)
-            .commit_swing_damage_for_bound_attacker(
+            .borrow_exact_actor_commit_at(now)
+            .commit_damage_for_bound_attacker(
                 boss,
                 attacker,
                 CommandRef::new(session, CommandId::new(command).map_err(debug)?),
@@ -287,11 +289,52 @@ pub(super) async fn exercise(
         assert_eq!(runtime.live_creature_health(boss), Some(before));
         Ok(())
     };
-    protected(&mut *owner.runtime.lock().await, 95_000)?;
+    let now = owner.owner_now().get() / 1_000;
+    protected(&mut *owner.runtime.lock().await, 95_000, now)?;
+    {
+        use crate::content::{CollisionClass, LogicalCell};
+
+        let map = owner.bundle_map().ok_or("Mimar arena map")?;
+        let tile = TilePos { x: ASCENT.x, y: ASCENT.y, floor: ASCENT.floor };
+        let key = crate::map::view::placement_key(tile, 1).ok_or("Mimar ascent placement")?;
+        let ascent = owner.callback_content().iter()
+            .find(|callback| callback.key.ends_with("/mimar-ascend"))
+            .ok_or("published Mimar ascent")?;
+        assert!(crate::gameplay_transport::quest_callbacks::matches(map, ascent, key));
+        let movement = owner.movement_cells();
+        assert_eq!(
+            movement.index().lookup(movement.scope(), LogicalCell {
+                x: i32::from(ASCENT.x), y: i32::from(ASCENT.y), z: -i32::from(ASCENT.floor),
+            }),
+            Ok(CollisionClass::Walkable),
+            "the native holy portal can be stepped onto",
+        );
+    }
     travel(owner, admitted, LOWER_SOUTH).await?;
-    step_to(owner, admitted, StepDirection::South, UPPER_SOUTH).await?;
-    travel(owner, admitted, UPPER_NORTH).await?;
-    step_to(owner, admitted, StepDirection::North, UPPER_NORTH).await?;
+    let wall_clock = 1_800_000_000;
+    let floor_timestamp = || {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT value FROM game_character_quest_tracks WHERE track_key=$1",
+        )
+        .bind("oteryn:quest-progress/make-believe/mimar-floor-at")
+        .fetch_one(&h.pool)
+    };
+    {
+        let _clock = h.root.scoped_test_quest_clock(wall_clock)?;
+        step_to(owner, admitted, StepDirection::South, UPPER_SOUTH).await?;
+        travel(owner, admitted, UPPER_NORTH).await?;
+        owner.clock_origin = owner.clock_origin.checked_sub(std::time::Duration::from_secs(2))
+            .ok_or("floor step pacing")?;
+        let command = admitted.continuity.next_command_id;
+        let denied = wire(owner, admitted, command, COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+            encode_step_intent(StepDirection::North)).await?;
+        assert_eq!(decode_step_result(&denied).map_err(debug)?, StepDisposition::Blocked);
+        assert_eq!(
+            owner.runtime.lock().await.read_actor_position(attacker).map_err(debug)?.position(),
+            local(UPPER_NORTH),
+        );
+        assert_eq!(floor_timestamp().await?, wall_clock);
+    }
     for occurrence in 0..20 {
         owner.clock_origin = owner
             .clock_origin
@@ -301,9 +344,14 @@ pub(super) async fn exercise(
         loot_crystal(owner, admitted, h, occurrence).await?;
     }
     travel(owner, admitted, UPPER_NORTH).await?;
-    step_to(owner, admitted, StepDirection::North, LOWER_NORTH).await?;
+    {
+        let _clock = h.root.scoped_test_quest_clock(wall_clock + 30)?;
+        step_to(owner, admitted, StepDirection::North, LOWER_NORTH).await?;
+    }
+    assert_eq!(floor_timestamp().await?, wall_clock + 30);
     fill_cannon(owner, admitted, LEFT_CANNON, at(33865, 32689, -15)).await?;
-    protected(&mut *owner.runtime.lock().await, 95_001)?;
+    let now = owner.owner_now().get() / 1_000;
+    protected(&mut *owner.runtime.lock().await, 95_001, now)?;
     fill_cannon(owner, admitted, RIGHT_CANNON, at(33877, 32689, -15)).await?;
     let unspent: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_instances WHERE definition_production_key=$1 AND lifecycle=1")
         .bind(CRYSTAL).fetch_one(&h.pool).await?;

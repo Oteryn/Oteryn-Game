@@ -1109,13 +1109,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if runtime.read_actor_position(actor) == Ok(at)
                 && let Some((outcome, _)) = moved.as_mut()
             {
-                if let Some((_, index, _)) = blocked_callback
-                    && self
-                        .callback_content()
-                        .get(index)
-                        .is_some_and(oteryn_gameplay_quests::quest::world_callbacks::marapur_dive)
-                    && origin.is_some_and(|start| start.position() == at.position())
-                {
+                let portal_refused = origin.is_some_and(|start| {
+                    start.position() == at.position()
+                        && (blocked_callback
+                            .and_then(|(_, index, _)| self.callback_content().get(index))
+                            .is_some_and(
+                                oteryn_gameplay_quests::quest::world_callbacks::marapur_dive,
+                            )
+                            || self.is_mimar_floor_step(start.position(), cardinal))
+                });
+                if portal_refused {
                     outcome.disposition = StepDisposition::Blocked;
                     outcome.moved_to = None;
                 } else {

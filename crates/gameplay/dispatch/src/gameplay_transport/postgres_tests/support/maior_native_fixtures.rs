@@ -144,19 +144,30 @@ async fn guardians(
         .map_err(debug)?;
         let guardian = runtime
             .admit_native_summon(&scope, scope.stamp(input), boss, &spec, local(GUARDIAN))
-            .map_err(debug)?;
+            .map_err(|error| format!("Maior guardian admission {command}: {error:?}"))?;
+        runtime
+            .install_creature_policy(guardian, MAIOR_GUARDIAN)
+            .map_err(|error| format!("Maior guardian policy {command}: {error:?}"))?;
         let lease = runtime
             .bound_attacker_lease(actor, admitted.game_session_id)
             .map_err(debug)?;
-        damage(
-            &mut runtime,
-            guardian,
-            admitted,
-            command,
-            MAIOR_GUARDIAN,
-            25_000,
-        )
-        .map_err(debug)?;
+        let health = i64::try_from(runtime.live_creature_health(guardian).ok_or("live guardian")?)?;
+        let outcome = runtime
+            .borrow_exact_actor_commit_at(now)
+            .commit_swing_damage_for_bound_attacker(
+                guardian,
+                actor,
+                CommandRef::new(admitted.game_session_id, CommandId::new(command).map_err(debug)?),
+                1,
+                OwnerDamageCommand {
+                    target: MAIOR_GUARDIAN.as_bytes(),
+                    occurrence: admitted.game_session_id.as_bytes(),
+                    binding: b"maior-domus-native-guardian",
+                    damage: health,
+                },
+            )
+            .map_err(|error| format!("Maior guardian defeat {command}: {error:?}"))?;
+        assert_eq!(outcome.health_after, 0, "one native guardian defeat");
         let states = owner.states.spell_states.lock().await;
         for _ in 0..2 {
             record_creature_kill(
@@ -187,21 +198,21 @@ fn damage(
     runtime: &mut crate::foundation::ChannelRuntimeV1,
     target: ExactActorRef,
     attacker: &AdmittedSession,
+    now: u64,
     command: u64,
-    key: &str,
     health: i64,
 ) -> Result<(), CarrierError> {
     let actor = attacker.runtime_actor.ok_or(CarrierError::PlanConflict)?;
     let command_id = CommandId::new(command).map_err(|_| CarrierError::PlanConflict)?;
     runtime
-        .borrow_exact_actor_commit_at(command)
-        .commit_swing_damage_for_bound_attacker(
+        .borrow_exact_actor_commit_at(now)
+        .commit_damage_for_bound_attacker(
             target,
             actor,
             CommandRef::new(attacker.game_session_id, command_id),
             1,
             OwnerDamageCommand {
-                target: key.as_bytes(),
+                target: MAIOR.as_bytes(),
                 occurrence: attacker.game_session_id.as_bytes(),
                 binding: b"maior-domus-native-journey",
                 damage: health,
@@ -232,8 +243,8 @@ async fn shielded(
             &mut *owner.runtime.lock().await,
             boss,
             leader,
+            owner.owner_now().get() / 1_000,
             command,
-            MAIOR,
             100
         ),
         Err(CarrierError::PlanConflict)
@@ -258,13 +269,12 @@ pub(super) async fn exercise(
         .as_ref()
         .and_then(|c| c.definition_hash(QUEST))
         .ok_or("Maior Domus quest pin")?;
-    seed_quest_prerequisites(h, owner, leader, &[(THALASSARA.into(), 8)], 129).await?;
-    seed_quest_prerequisites(h, owner, &peer, &[(THALASSARA.into(), 8)], 130).await?;
+    let prior = [(super::recifar_fixtures::STORY.into(), 3), (THALASSARA.into(), 8)];
+    seed_quest_prerequisites(h, owner, leader, &prior, 129).await?;
+    seed_quest_prerequisites(h, owner, &peer, &prior, 130).await?;
     for player in [&*leader, &peer] {
         let character = player.item_fence.ok_or("sanctum item fence")?.character_id;
         let actor = player.runtime_actor.ok_or("sanctum member")?;
-        owner.states.level_refresh.mark([character]);
-        owner.refresh_level_up_vitals(actor, player.game_session_id).await;
         super::qc_pinned_world::seed_unfinished_state_for(
             h,
             *character.as_bytes(),
@@ -356,21 +366,21 @@ pub(super) async fn exercise(
             &mut *owner.runtime.lock().await,
             boss,
             leader,
+            owner.owner_now().get() / 1_000,
             90_060 + u64::try_from(i)?,
-            MAIOR,
             1,
         )
-        .map_err(debug)?;
+        .map_err(|error| format!("Maior must be vulnerable on energy floor {i}: {error:?}"))?;
         tick(owner, 7).await?;
         damage(
             &mut *owner.runtime.lock().await,
             boss,
             leader,
+            owner.owner_now().get() / 1_000,
             90_064 + u64::try_from(i)?,
-            MAIOR,
             1,
         )
-        .map_err(debug)?;
+        .map_err(|error| format!("Maior energy floor {i} must still be active: {error:?}"))?;
         tick(owner, 1).await?;
         shielded(owner, leader, boss, 90_070 + u64::try_from(i)?).await;
     }

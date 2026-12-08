@@ -397,3 +397,21 @@ fn timiras_party_shares_fifteen_pours_ten_charges_both_chests_and_one_boss() -> 
         },
     )
 }
+
+#[test]
+fn curing_the_beavers_leads_to_timiras_two_chests_and_one_lily() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "within-the-tides-coast-to-timira",
+        256 << 20,
+        || {
+            let name = format!("{}#{}", shards_research_fixtures::WITHIN_TIDES,
+                shards_research_fixtures::COASTAL_TIMIRA_VARIANT);
+            quest_world_callbacks_fixtures::scenario(
+                &name, shards_research_fixtures::COASTAL_APPROACH, false,
+            )
+        },
+    )
+}
