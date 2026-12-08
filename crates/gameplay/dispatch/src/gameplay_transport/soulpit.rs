@@ -130,7 +130,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     crate::gameplay_transport::park_command(busy);
                     return Ok(None);
                 }
-                CheckoutOutcome::Failed(_) => return Err(()),
+                CheckoutOutcome::Failed(error) => {
+                    super::report_checkout_failure(&error);
+                    return Err(());
+                }
             }
         }
 
@@ -172,7 +175,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 super::park_command(busy);
                 return Ok(None);
             }
-            CheckoutOutcome::Failed(_) => return Ok(Some(outcome(UseDisposition::Rejected))),
+            CheckoutOutcome::Failed(error) => {
+                super::report_checkout_failure(&error);
+                return Ok(Some(outcome(UseDisposition::Rejected)));
+            }
         }
         // Historical receipts above remain readable after ownership changes. A new
         // command must reject a stale scope before the fenced inventory reader;
