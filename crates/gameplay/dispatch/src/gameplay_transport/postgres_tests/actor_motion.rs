@@ -593,6 +593,10 @@ async fn real_connection(
         },
     )
     .ok_or("motion capability selection")?;
+    let mount_runtime_turn = std::sync::Arc::new((
+        tokio::sync::Notify::new(),
+        tokio::sync::Notify::new(),
+    ));
     let (mut server, stream) = tokio::io::duplex(256 * 1024);
     let serving = async {
         let bytes = read_frame(&mut server).await?;
@@ -612,9 +616,15 @@ async fn real_connection(
         })
         .map_err(debug)?;
         write_frame(&mut server, &accepted).await?;
-        Ok::<_, Box<dyn std::error::Error>>(
-            serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await,
-        )
+        let serve = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
+        let end = if refusal {
+            appearance_change::MOUNT_RUNTIME_TURN
+                .scope(std::sync::Arc::clone(&mount_runtime_turn), serve)
+                .await
+        } else {
+            serve.await
+        };
+        Ok::<_, Box<dyn std::error::Error>>(end)
     };
     let driving = async {
         let mut session = client::Session::admit(
@@ -647,18 +657,38 @@ async fn real_connection(
                 (false, None),
                 (false, Some(RefusalDetail::NoPlayerControl)),
             ] {
-                if reason == Some(RefusalDetail::NoPlayerControl) {
-                    owner.runtime.lock().await.record_control_loss(
-                        dependencies.actor,
-                        admitted.game_session_id,
-                        oteryn_gameplay_entities::ControlLossMark {
-                            epoch: 1,
-                            grace_deadline: i64::MAX,
-                        },
-                    ).map_err(debug)?;
-                }
                 let command = ui::mount_command(true, riding).ok_or("UI mount")?;
-                let result = session.gated_command(command.capability, command.kind, &command.payload).await?;
+                let receive = async {
+                    Ok::<_, Box<dyn std::error::Error>>(
+                        session
+                            .gated_command(command.capability, command.kind, &command.payload)
+                            .await?,
+                    )
+                };
+                let continue_mount = async {
+                    let (reached, proceed) = &*mount_runtime_turn;
+                    reached.notified().await;
+                    // Lose control after the connection admitted this turn and before
+                    // the mount owner checks the runtime under its lock.
+                    if reason == Some(RefusalDetail::NoPlayerControl) {
+                        owner
+                            .runtime
+                            .lock()
+                            .await
+                            .record_control_loss(
+                                dependencies.actor,
+                                admitted.game_session_id,
+                                oteryn_gameplay_entities::ControlLossMark {
+                                    epoch: 1,
+                                    grace_deadline: i64::MAX,
+                                },
+                            )
+                            .map_err(debug)?;
+                    }
+                    proceed.notify_one();
+                    Ok::<_, Box<dyn std::error::Error>>(())
+                };
+                let (result, ()) = tokio::try_join!(receive, continue_mount)?;
                 assert_eq!(result.status, if reason.is_some() { CommandStatus::Rejected } else { CommandStatus::Accepted });
                 assert_eq!(split_command_refusal_detail(&result.payload), Ok((&[][..], reason)));
                 assert_eq!(owner.runtime.lock().await.actor_motion(dependencies.actor), motion);

@@ -33,6 +33,11 @@ pub(crate) struct PreparedChange {
 #[derive(Default)]
 pub struct AppearanceCommands(std::sync::Mutex<BTreeMap<GameSessionId, PreparedChange>>);
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static MOUNT_RUNTIME_TURN: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
+
 pub(crate) async fn dispatch_mount<A: super::connection::FreshAdmissionAuthority>(
     authority: &A,
     actor: ExactActorRef,
@@ -128,48 +133,53 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             Ok((0, 0))
         };
+        #[cfg(test)]
+        if let Ok(turn) = MOUNT_RUNTIME_TURN.try_with(std::sync::Arc::clone) {
+            let (reached, proceed) = &*turn;
+            reached.notify_one();
+            proceed.notified().await;
+        }
         let mut runtime = self.runtime.lock().await;
         if runtime.content_pin().server_artifact_digest() != content.source_digest() {
             return Err(RefusalDetail::Unavailable);
         }
         let control = match fence.runtime_scope {
-            RuntimeScopeRefV1::Channel { .. } => {
-                let facts = runtime.player_control_facts(actor, session)
-                    .map_err(|_| RefusalDetail::AuthorityChanged)?;
-                // Control loss fences writes but keeps the same bound player for grace.
-                let lease = if facts.control_loss.is_some() {
-                    runtime.present_player_lease(actor).ok()
-                        .filter(|(current, _)| *current == session)
-                        .map(|(_, lease)| lease)
-                } else {
-                    runtime.bound_attacker_lease(actor, session).ok()
-                };
-                if runtime.owner_fence().is_err()
-                    || fence.runtime_scope != runtime.binding().runtime_scope()
-                    || fence.scope_ownership_generation != runtime.binding().scope_generation()
-                    || !lease.is_some_and(|lease| {
-                        lease.generation() == fence.character_lease_generation
-                            && lease.character_id().as_bytes() == fence.character_id.as_bytes()
-                    })
-                {
-                    return Err(RefusalDetail::AuthorityChanged);
-                }
-                Ok(facts)
-            }
+            RuntimeScopeRefV1::Channel { .. } => runtime.player_control_facts(actor, session),
             RuntimeScopeRefV1::Instance { .. } => {
-                if !runtime.house_actor_state(actor, session).is_ok_and(|state| {
-                    state.scope == fence.runtime_scope
-                        && state.generation == fence.scope_ownership_generation
-                        && state.lease.character_id().as_bytes() == fence.character_id.as_bytes()
-                        && state.lease.generation() == fence.character_lease_generation
-                }) {
-                    return Err(RefusalDetail::AuthorityChanged);
-                }
                 runtime.house_player_control_facts(actor, session)
             }
-        }.map_err(|_| RefusalDetail::AuthorityChanged)?;
+        }
+        .map_err(|_| RefusalDetail::AuthorityChanged)?;
         if control.control_loss.is_some() {
-            return Err(RefusalDetail::NoPlayerControl);
+            // Control loss fences writes but keeps the same bound player for grace.
+            let lease_matches = |lease: crate::foundation::CharacterLease| {
+                lease.generation() == fence.character_lease_generation
+                    && lease.character_id().as_bytes() == fence.character_id.as_bytes()
+            };
+            let same_custody = match fence.runtime_scope {
+                RuntimeScopeRefV1::Channel { .. } => {
+                    fence.runtime_scope == runtime.binding().runtime_scope()
+                        && fence.scope_ownership_generation == runtime.binding().scope_generation()
+                        && runtime.present_player_lease(actor).is_ok_and(|(current, lease)| {
+                            current == session && lease_matches(lease)
+                        })
+                }
+                RuntimeScopeRefV1::Instance { .. } => {
+                    runtime.house_actor_state(actor, session).is_ok_and(|state| {
+                        state.scope == fence.runtime_scope
+                            && state.generation == fence.scope_ownership_generation
+                            && lease_matches(state.lease)
+                    })
+                }
+            };
+            return Err(if same_custody {
+                RefusalDetail::NoPlayerControl
+            } else {
+                RefusalDetail::AuthorityChanged
+            });
+        }
+        if !observation::current_runtime_for_read(&runtime, actor, session, &fence, &content) {
+            return Err(RefusalDetail::AuthorityChanged);
         }
         let (mount, bonus) = selected_mount?;
         match fence.runtime_scope {
