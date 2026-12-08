@@ -453,3 +453,97 @@ fn timira_water_bucket_uses_the_live_sparkle_handle() -> Result<(), Box<dyn std:
     assert!(view.inputs.is_empty());
     Ok(())
 }
+
+#[test]
+fn mimar_crystal_targets_the_current_native_cannon() -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_protocol_oteryn::world_spatial_entities::{
+        WorldSpatialEntitiesSnapshot, decode_world_spatial_entities_snapshot,
+        encode_world_spatial_entities_snapshot,
+    };
+    use std::num::NonZeroU64;
+
+    let cannon_at = ActorPosition {
+        x: 33864,
+        y: 32689,
+        floor: 15,
+    };
+    let player_at = ActorPosition {
+        x: 33865,
+        ..cannon_at
+    };
+    let own = [1; 16];
+    let (link, mut commands, outbox) = play_channel();
+    outbox.targeting_initialize(true);
+    let handle = NonZeroU64::MIN;
+    let mut crystal = carried(handle.get())?;
+    crystal.appearance_id = 54267;
+    outbox.inventory_initialize(
+        Some(oteryn_session::CharacterInventory {
+            main_backpack: Some(carried(5)?),
+            entries: vec![crystal],
+            equipment: Vec::new(),
+        }),
+        false,
+    );
+    let mut view = PlayView::new(
+        TileCoord::new(player_at.x, player_at.y),
+        player_at.floor,
+        &[],
+    )?;
+    view.set_own_identity(own);
+    let body = |entity, position, kind, health_percent| oteryn_session::WorldSpatialEntity {
+        motion: None,
+        display_name: None,
+        entity,
+        position,
+        kind,
+        detail: oteryn_session::EntityDetail::Actor {
+            direction: oteryn_session::StepDirection::South,
+            appearance_ref: 1,
+            health_percent,
+        },
+    };
+    let mut active = oteryn_session::EntityRef {
+        identity: [8; 16],
+        generation: 1,
+    };
+    for generation in [1, 2] {
+        active.generation = generation;
+        let snapshot = WorldSpatialEntitiesSnapshot {
+            content_generation: [0; 32],
+            actor_position: player_at,
+            own_identity: own,
+            entities: vec![
+                body(
+                    oteryn_session::EntityRef {
+                        identity: own,
+                        generation: 1,
+                    },
+                    player_at,
+                    oteryn_session::EntityKind::Player,
+                    100,
+                ),
+                body(active, cannon_at, oteryn_session::EntityKind::Creature, 50),
+            ],
+        };
+        let bytes = encode_world_spatial_entities_snapshot(&snapshot)
+            .map_err(|error| format!("{error:?}"))?;
+        let decoded =
+            decode_world_spatial_entities_snapshot(&bytes).map_err(|error| format!("{error:?}"))?;
+        outbox.entities(decoded.entities);
+        let Some(PlayEvent::Pushed(pushed)) = link.poll() else {
+            return Err("missing native cannon update".into());
+        };
+        view.apply_pushed(&pushed)?;
+    }
+    assert!(link.inventory_select(handle));
+    assert!(link.inventory_use_with());
+    view.primary_click(TileCoord::new(cannon_at.x, cannon_at.y), &link)?;
+    assert!(
+        matches!(commands.try_recv()?, crate::combat_input::PlayCommand::WorldContext(command)
+        if command.action == Action::UseOn(handle) && command.target == Target::Creature(active))
+    );
+    assert!(commands.try_recv().is_err());
+    assert!(view.inputs.is_empty());
+    Ok(())
+}
