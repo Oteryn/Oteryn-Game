@@ -605,6 +605,72 @@
         "production requires separate explicit authority"
       ],
       "notes": "Accepted with notes for testing, pre-production and staging (owner 2026-11-28); production needs a separate owner decision. Activation needs a Game per-command gate first: the shared v2 switch currently dispatches every v2 command, including sex change and World transfer. ChangeCharacterSex remains unsupported and flag-off. World transfer (Oteryn/Oteryn-Platform#320) is a follow-up only and outside this slice. No canonical Game commit is recorded before merge."
+    },
+    {
+      "coordination_id": "GAME-CHAR-DELETION-V1",
+      "contract_name": "oteryn-game-character-deletion-v1",
+      "status": "PENDING_CANONICAL_MERGE",
+      "pending_pull_request": 3874,
+      "canonical_repository": "Oteryn/Oteryn-Game",
+      "canonical_contract_path": "docs/contracts/OTERYN_GAME_CHARACTER_DELETION_V1.md",
+      "contract_status": "DRAFT_PENDING_CANONICAL_MERGE",
+      "governing_issues": [
+        "Oteryn/Oteryn-Platform#317"
+      ],
+      "accepted_for_fnd02": false,
+      "production_enabled": false,
+      "producers": [
+        {
+          "repository": "Oteryn/Oteryn-Game",
+          "owner": "Character Authority",
+          "status": "PRODUCER_CANDIDATE"
+        }
+      ],
+      "consumers": [
+        {
+          "repository": "Oteryn/Oteryn-Platform",
+          "status": "INACTIVE_COMPATIBILITY_PENDING"
+        }
+      ],
+      "rollout_order": [
+        "lock the merged Game contract revision and digest",
+        "qualify offline and session-generation fences for schedule, cancel and automatic finalization",
+        "qualify the existing Platform v2 exchange before coordinated activation",
+        "production requires separate explicit authority"
+      ]
+    },
+    {
+      "coordination_id": "GAME-CHAR-RENAME-V1",
+      "contract_name": "oteryn-game-character-rename-v1",
+      "status": "PENDING_CANONICAL_MERGE",
+      "pending_pull_request": 3874,
+      "canonical_repository": "Oteryn/Oteryn-Game",
+      "canonical_contract_path": "docs/contracts/OTERYN_GAME_CHARACTER_RENAME_V1.md",
+      "contract_status": "DRAFT_PENDING_CANONICAL_MERGE",
+      "governing_issues": [
+        "Oteryn/Oteryn-Platform#319"
+      ],
+      "accepted_for_fnd02": false,
+      "production_enabled": false,
+      "producers": [
+        {
+          "repository": "Oteryn/Oteryn-Game",
+          "owner": "Character Authority",
+          "status": "PRODUCER_CANDIDATE"
+        }
+      ],
+      "consumers": [
+        {
+          "repository": "Oteryn/Oteryn-Platform",
+          "status": "INACTIVE_COMPATIBILITY_PENDING"
+        }
+      ],
+      "rollout_order": [
+        "lock the merged Game contract revision and digest",
+        "qualify reuse of the ADM5 paid reservation, Platform cooldown and single settlement",
+        "qualify the existing Platform v2 exchange before coordinated activation",
+        "production requires separate explicit authority"
+      ]
     }
   ]
 }
