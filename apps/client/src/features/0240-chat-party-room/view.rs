@@ -8,7 +8,7 @@ impl PlayLink {
 
 /// The party chat room for the shared frontend.
 pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail::view::form::Form {
-    use oteryn_client_ui::chat_party_room::{panel_text, request};
+    use oteryn_client_ui::chat_party_room::panel_text;
     crate::play::feature_0115_mail::view::form::Form {
         title: tr!("Party Chat"),
         labels: &["Message"],
@@ -25,14 +25,7 @@ pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail:
         set_open: |mailbox, value| mailbox.chat_party_room.open = value,
         submit: |mailbox, commands, _, values| {
             mailbox.chat_party_room.text = values.into_iter().next().unwrap_or_default();
-            if let Some(intent) = request(&mut mailbox.chat_party_room)
-                && commands
-                    .send(crate::combat_input::PlayCommand::ChatPublic(intent))
-                    .is_err()
-            {
-                mailbox.chat_party_room.pending = false;
-                mailbox.chat_party_room.feedback = Some(tr!("The session has ended").into());
-            }
+            super::input::send(mailbox, commands);
         },
     }
 }

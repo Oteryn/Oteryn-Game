@@ -434,10 +434,31 @@ fn button(
     panel: &Panel,
 ) {
     let enabled = kind == Kind::Close || panel.selected && panel.pending.is_none();
+    use crate::bevy_shell::gameplay_dialogs::PremiumLootControl;
+    let requires_premium = matches!(
+        &kind,
+        Kind::Request(Action::Destination {
+            category: Some(_),
+            ..
+        })
+    );
+    if matches!(
+        &kind,
+        Kind::Request(Action::Managed(
+            DestinationEdit::Clear(DestinationKind::Obtain, _)
+                | DestinationEdit::Clear(DestinationKind::Loot, Some(_))
+        ))
+    ) {
+        // The managed row also contains its container picker.
+        commands.entity(parent).insert(PremiumLootControl);
+    }
     let mut entity = commands.spawn((
         source::button(skins.buttons.clone(), width),
         Control { key, kind },
     ));
+    if requires_premium {
+        entity.insert(PremiumLootControl);
+    }
     if !enabled {
         entity.insert(InteractionDisabled);
     }

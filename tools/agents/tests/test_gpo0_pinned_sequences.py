@@ -50,13 +50,17 @@ def record_bare_terminal(body, work, request, db_now):
     # portal-rs/crates/admin/src/control/store.rs:1138-1166
     if work["recorded"] is not None and _jcs(body) == _jcs(work["recorded"]):
         return RECORDED
-    # This sequence starts Delivered and submits only Rejected or Succeeded.
+    # The sequence submits Rejected or Succeeded after a confirmed delivery audit.
     # portal-rs/crates/admin/src/control/store.rs:51-66,1168-1188,1553-1584
     instant = recovery._rfc3339_instant
     expires = instant(request["expires_at"])
     completed = body["completed_at"]
     reconciles = completed is not None and instant(request["issued_at"]) <= instant(completed) < expires
-    if work["status"] != "delivered" or (expires <= instant(db_now) and not reconciles):
+    if work["status"] == "expired":
+        permitted = work["recorded"] is None and reconciles
+    else:
+        permitted = work["status"] == "delivered" and (instant(db_now) < expires or reconciles)
+    if not permitted:
         # portal-rs/crates/admin/src/control/http.rs:159-161,168-172
         return result_error(409, "ADM_PRECONDITION_FAILED")
     # portal-rs/crates/admin/src/control/store.rs:1189-1208
@@ -106,7 +110,7 @@ class Gpo0PinnedSequencesTests(unittest.TestCase):
             self.assertTrue(phase2)
             self.assertEqual((request["operation"], request["operation_version"], request["dry_run"]),
                              ("world.state.set", 1, False))
-            return None, request, binding["db_now"], phase2
+            return request, binding["db_now"], phase2
 
         body, _ = receive_post(
             "results", _jcs(case["body"]), bare_result_policies=policies, result_authority=authority,
@@ -203,6 +207,27 @@ class Gpo0PinnedSequencesTests(unittest.TestCase):
                 self.assertEqual(self.post_bare_terminal(case, epochs, fresh), RECORDED)
                 self.assertEqual(fresh, {"status": "rejected", "recorded": case["body"]})
 
+    def test_bare_706_late_first_receipt_reconciles_expire_due(self):
+        request = self.issuance["request"]
+        epochs = {(request["request_id"], "agent-a"): (10,)}
+        records = deepcopy(self.qualification.authority_records)
+        binding = records["policies.json"]["bare_result_binding"]
+        binding["receiver_now"] = binding["db_now"] = request["expires_at"]
+        case = self.vector["posts"]["matching_success"]
+        work = {"status": "expired", "recorded": None}
+        with patch.object(self.qualification, "authority_records", records):
+            self.assertEqual(self.post_bare_terminal(case, epochs, work), RECORDED)
+            self.assertEqual(work, {"status": "succeeded", "recorded": case["body"]})
+            self.assertEqual(self.post_bare_terminal(case, epochs, work), RECORDED)
+            expiry = deepcopy(case["body"])
+            expiry.update(status="expired", completed_at=request["expires_at"], result=None, effective_revision=None)
+            expiry["signature"] = _sign_fixture(expiry, "22")
+            original_expiry = deepcopy(expiry)
+            recorded_expiry = {"status": "expired", "recorded": expiry}
+            self.assertEqual(self.post_bare_terminal(case, epochs, recorded_expiry),
+                             result_error(409, "ADM_PRECONDITION_FAILED"))
+            self.assertEqual(recorded_expiry, {"status": "expired", "recorded": original_expiry})
+
     def test_bare_706_records_rejection_before_both_successes(self):
         agent = self.issuance["original_agent_id"]
         epoch = self.issuance["original_owner_epoch"]
@@ -246,6 +271,19 @@ class Gpo0PinnedSequencesTests(unittest.TestCase):
                 for reply, expected in ((fixture, "close_delivery"), (negotiated, "retain")):
                     self.assertEqual(game_result_error_action(reply), expected)
                 self.assertEqual(work, {"status": "delivered", "recorded": None})
+
+    def test_readme_documents_bare_retry_ack_and_closed_binding(self):
+        readme = recovery.CONTRACT.with_name("README.md").read_text(encoding="utf-8")
+        prose = " ".join(readme.split())
+        self.assertTrue(
+            'A successful bare `/results` response closes delivery only when its body is '
+            '`{"status":"recorded"}`.' in prose,
+            "README.md lacks the exact bare result acknowledgement requirement",
+        )
+        self.assertTrue("sets `retry_at` to `infinity`" in prose,
+                        "README.md lacks the retained closed delivery binding")
+        self.assertTrue("Other `/results` 409 responses leave the pending retry open" in prose,
+                        "README.md lacks retry guidance for other bare conflicts")
 
     def test_readme_documents_bare_missing_audit_retry_closure(self):
         vector, case, frame = self.qualification.post_context("matching_success")

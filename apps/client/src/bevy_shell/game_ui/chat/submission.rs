@@ -13,6 +13,13 @@ pub(super) struct Pending {
     dialog: ChannelDialog,
     focus_message: bool,
 }
+pub(super) struct Awaiting {
+    entity: Entity,
+    generation: u64,
+    send: crate::play::feature_0007_chat::input::ChatSubmission,
+    submitted: String,
+}
+
 fn editing(text: &EditableText) -> bool {
     text.pending_paste.is_some()
         || text
@@ -31,7 +38,7 @@ pub(super) fn request(
     let Some(play) = &owner.play else {
         return false;
     };
-    if state.pending.is_some() {
+    if state.pending.is_some() || (field == Field::Message && state.awaiting.is_some()) {
         return false;
     }
     let panel = play.link.chat_panel();
@@ -49,35 +56,37 @@ pub(super) fn request(
         state.pending = Some(pending);
         false
     } else {
-        perform(owner, &pending, text)
+        perform(owner, state, &pending, text)
     }
 }
-fn perform(owner: &HostOwner, pending: &Pending, text: &mut EditableText) -> bool {
+fn perform(
+    owner: &HostOwner,
+    state: &mut ChatState,
+    pending: &Pending,
+    text: &EditableText,
+) -> bool {
     let Some(play) = &owner.play else {
         return false;
     };
     match pending.field {
         Field::Message => {
-            if commands::submit(
+            let submitted = text.value().to_string();
+            let Some(send) = commands::submit(
                 &play.link,
                 pending.generation,
                 owner.generation(),
                 pending.mode,
-                &text.value().to_string(),
-            ) {
-                let retained = play.link.chat_panel().text;
-                set_text(
-                    text,
-                    if retained.starts_with('*') {
-                        &retained
-                    } else {
-                        ""
-                    },
-                );
-                true
-            } else {
-                false
-            }
+                &submitted,
+            ) else {
+                return false;
+            };
+            state.awaiting = Some(Awaiting {
+                entity: pending.entity,
+                generation: pending.generation,
+                send,
+                submitted,
+            });
+            true
         }
         Field::Recipient => {
             play.link
@@ -111,17 +120,17 @@ pub(super) fn finish(
     {
         return;
     }
-    let Ok((_, field, mut text)) = fields.get_mut(pending.entity) else {
+    let Ok((_, field, text)) = fields.get(pending.entity) else {
         return;
     };
     if *field != pending.field {
         return;
     }
-    if editing(&text) {
+    if editing(text) {
         state.pending = Some(pending);
         return;
     }
-    if perform(&owner, &pending, &mut text) && pending.focus_message {
+    if perform(&owner, &mut state, &pending, text) && pending.focus_message {
         for (entity, field, _) in &mut fields {
             if *field == Field::Message {
                 focus.set(entity, FocusCause::Navigated);
@@ -131,43 +140,36 @@ pub(super) fn finish(
     }
 }
 
-fn capture_history(mut state: ResMut<ChatState>, fields: Query<(&Field, &EditableText)>) {
-    if state.pending.is_none() {
-        return;
-    }
-    if let Some((_, value)) = &mut state.history_pending {
-        for (field, text) in &fields {
-            if *field == Field::Message && text.pending_paste.is_none() {
-                *value = Some(text.value().to_string());
-            }
-        }
-    }
-}
-fn finish_history(
+pub(super) fn finish_history(
     owner: NonSend<HostOwner>,
     mut state: ResMut<ChatState>,
-    fields: Query<(&Field, &EditableText)>,
+    mut fields: Query<(&Field, &mut EditableText)>,
 ) {
-    if state.pending.is_some() {
+    let Some(awaiting) = state.awaiting.take() else {
+        return;
+    };
+    let Some(play) = &owner.play else {
+        return;
+    };
+    let panel = play.link.chat_panel();
+    if awaiting.generation != owner.generation() || awaiting.send.scope != panel.scope {
         return;
     }
-    if let Some((generation, Some(value))) = state.history_pending.take()
-        && generation == owner.generation()
-        && state.generation == Some(generation)
-        && !value.is_empty()
-        && fields
-            .iter()
-            .any(|(field, text)| *field == Field::Message && text.value() == "")
-    {
-        state.history.sent(value);
+    let Some(accepted) = awaiting.send.completion.accepted() else {
+        state.awaiting = Some(awaiting);
+        return;
+    };
+    if !accepted {
+        return;
     }
+    if let Ok((Field::Message, mut text)) = fields.get_mut(awaiting.entity)
+        && !editing(&text)
+        && text.value() == awaiting.submitted.as_str()
+    {
+        set_text(&mut text, &awaiting.send.retained);
+    }
+    state.history.sent(awaiting.submitted);
 }
 pub(super) fn install_history(app: &mut App) {
-    app.add_systems(
-        PostUpdate,
-        capture_history
-            .after(bevy::text::EditableTextSystems)
-            .before(submission::finish),
-    );
     app.add_systems(PostUpdate, finish_history.after(submission::finish));
 }

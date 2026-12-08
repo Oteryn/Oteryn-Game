@@ -146,8 +146,12 @@ pub struct NativeLoginConfig {
     pub platform_url: String,
     pub gateway_url: String,
     pub oauth_client_id: String,
-    /// Legacy optional world hint; owner character membership selects the world.
+    /// Headless World ID or a hint for the interactive World and Channel picker.
     pub world_ref: String,
+    /// The explicit Channel ID for a headless entry.
+    pub channel_ref: String,
+    pub select_topology: Option<crate::character_selection::TopologySelector>,
+    pub(crate) switch_world: Option<String>,
     /// Optional canonical lowercase UUIDv7 preselection.
     pub character_id: String,
     /// The only trust root the game endpoint's certificate may chain to (PEM or DER).
@@ -185,7 +189,7 @@ impl Debug for NativeLoginConfig {
 
 impl NativeLoginConfig {
     /// Reads `OTERYN_PLATFORM_URL`, `OTERYN_GATEWAY_URL`, `OTERYN_OAUTH_CLIENT_ID`,
-    /// `OTERYN_WORLD`, `OTERYN_CHARACTER_ID` and `OTERYN_DEV_ROOT`. The root is required
+    /// `OTERYN_WORLD`, `OTERYN_CHANNEL`, `OTERYN_CHARACTER_ID` and `OTERYN_DEV_ROOT`. The root is required
     /// for gameplay TLS after a grant. Native login is off
     /// (`Ok(None)`) while `OTERYN_PLATFORM_URL` is unset.
     pub fn from_env(
@@ -236,6 +240,9 @@ impl NativeLoginConfig {
             gateway_url,
             oauth_client_id,
             world_ref: lookup("OTERYN_WORLD").unwrap_or_default(),
+            channel_ref: lookup("OTERYN_CHANNEL").unwrap_or_default(),
+            select_topology: None,
+            switch_world: None,
             character_id: lookup("OTERYN_CHARACTER_ID").unwrap_or_default(),
             dev_root: PathBuf::from(lookup("OTERYN_DEV_ROOT").unwrap_or_default()),
             client_build: CLIENT_BUILD.to_owned(),

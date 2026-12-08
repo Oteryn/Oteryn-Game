@@ -389,6 +389,7 @@ pub struct GatedDelta {
 pub struct Session<S> {
     bulletin: Option<String>,
     admission_connection_trace: Option<[u8; 16]>,
+    admission_channel_id: Option<[u8; 16]>,
     stream: S,
     deadline: Duration,
     last_received: tokio::time::Instant,

@@ -1854,7 +1854,10 @@ async fn dispatch(
     connect: impl AsyncFn(&DatabaseConfig) -> Result<DurabilityRoot, Failure>,
 ) -> Outcome {
     if arguments.words.first().map(String::as_str) == Some("offline") {
-        return offline::dispatch(&config, invoking, arguments, connect).await;
+        return offline::dispatch(&config, invoking, arguments).await;
+    }
+    if arguments.words.first().map(String::as_str) == Some("offline-executor") {
+        return offline::worker::serve(&config, invoking, arguments).await;
     }
     if arguments.words.first().map(String::as_str) == Some("projection") {
         return projection(&config, arguments, connect).await;
@@ -1922,14 +1925,15 @@ fn main() -> ExitCode {
         }
     };
     drop(startup);
-    let command = raw
-        .iter()
-        .find_map(|word| match word.as_str() {
-            "assignment" | "authorization" | "character" | "content" | "offline" | "projection"
-            | "public-projection" | "registration" | "s2" => Some(word.as_str()),
-            _ => None,
-        })
-        .unwrap_or("unknown");
+    let command =
+        raw.iter()
+            .find_map(|word| match word.as_str() {
+                "assignment" | "authorization" | "character" | "content" | "offline"
+                | "offline-executor" | "projection" | "public-projection" | "registration"
+                | "s2" => Some(word.as_str()),
+                _ => None,
+            })
+            .unwrap_or("unknown");
     let mut span = oteryn_error_codes::Span::start(
         oteryn_error_codes::Level::Info,
         "ops",

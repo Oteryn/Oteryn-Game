@@ -110,7 +110,7 @@ oteryn-gameplay-housing = ["oteryn-gameplay-domain"]
 oteryn-gameplay-quests = []
 oteryn-gameplay-economy = ["oteryn-gameplay-domain"]
 oteryn-gameplay-items = ["oteryn-gameplay-content","oteryn-gameplay-domain"]
-oteryn-gameplay-progression = ["oteryn-gameplay-content","oteryn-gameplay-domain","oteryn-simulation-determinism"]
+oteryn-gameplay-progression = ["oteryn-error-codes","oteryn-gameplay-content","oteryn-gameplay-domain","oteryn-simulation-determinism"]
 oteryn-gameplay-characters = ["oteryn-gameplay-content","oteryn-gameplay-domain"]
 
 oteryn-gameplay-content-promotion = ["oteryn-gameplay-content"]

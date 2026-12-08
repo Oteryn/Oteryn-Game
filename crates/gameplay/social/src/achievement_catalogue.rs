@@ -212,7 +212,7 @@ impl AchievementCatalogue {
                 self.entries
                     .iter()
                     .filter(|(key, entry)| {
-                        !entry.secret && !entry.retired && !earned.contains(key.as_str())
+                        entry.is_public_active() && !earned.contains(key.as_str())
                     })
                     .map(|(key, entry)| AccountAchievementRow {
                         key: key.clone(),

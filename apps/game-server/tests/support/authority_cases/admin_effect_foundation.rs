@@ -152,6 +152,23 @@ async fn exercise(pool: &sqlx::PgPool) -> fixture::TestResult {
     tx.rollback().await?;
 
     install(pool, 2, json!([grant("requester"), grant("approver")])).await?;
+    for (skew, allowed) in [(25_i32, true), (35, false)] {
+        let mut skewed = request.clone();
+        skewed["issued_at"] = sqlx::query_scalar(
+            "SELECT to_jsonb(clock_timestamp() + make_interval(secs => $1::int))",
+        )
+        .bind(skew)
+        .fetch_one(pool)
+        .await?;
+        let mut tx = pool.begin().await?;
+        let result = authorize_effect(&mut tx, &skewed, &targets).await;
+        if allowed {
+            result.map_err(fixture::debug)?;
+        } else {
+            assert!(matches!(result, Err(AuthorityError::Expired)));
+        }
+        tx.rollback().await?;
+    }
     let mut tx = pool.begin().await?;
     let mut foreign = target.clone();
     foreign["world_id"] = json!("00000000-0000-0000-0000-000000000112");
