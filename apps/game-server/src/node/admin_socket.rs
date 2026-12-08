@@ -11,9 +11,9 @@ use crate::durability::{CheckoutOutcome, DurabilityError, DurabilityRoot};
 use crate::foundation::WorldId;
 use oteryn_admin_contracts::{
     Effect, EffectPreview, ErrorCode as E, KickParams, KickResult, NODE_ADMIN_MAX_FRAME,
-    NodeAdminReply as Reply, NodeAdminRequest, NodeCommand, NodeReceipt, NodeResult, Operation,
-    Preview, PreviewImpact, PreviewSession, Request, WorldStateParams, WorldStateResult, digest,
-    node_command_binding, parse_json, signed_bytes,
+    NoEffectReceipt, NodeAdminReply as Reply, NodeAdminRequest, NodeCommand, NodeReceipt,
+    NodeResult, Operation, Preview, PreviewImpact, PreviewSession, Request, WorldStateParams,
+    WorldStateResult, digest, node_command_binding, parse_json, signed_bytes,
 };
 use oteryn_foundation::CancellationToken;
 use oteryn_gameplay_durability::admin_effects::{
@@ -201,6 +201,13 @@ fn socket_operation(operation: &str) -> bool {
         .is_some_and(|op| oteryn_admin_contracts::ACTIVE_NODE_OPERATIONS.contains(&op))
 }
 
+/// The operator command can return a durable refusal receipt from the Game ledger.
+#[derive(Debug)]
+pub enum OfflineCharacterAdminReply {
+    Node(Reply),
+    NoEffect(NoEffectReceipt),
+}
+
 /// Execute an operator-held delivery after matching its exact Game-registered
 /// envelope. Reuse the node owner's custody, preview, receipt and replay fences.
 pub async fn execute_offline_character_admin(
@@ -208,34 +215,35 @@ pub async fn execute_offline_character_admin(
     envelope: NodeAdminRequest,
     scope: crate::foundation::RuntimeScopeRefV1,
     seal: &crate::character_recovery_fence::SealedCharacterRecoveryFence<'_>,
-) -> Reply {
+) -> OfflineCharacterAdminReply {
     use crate::durability::runtime_scope_assignment::AssignmentState;
     use crate::foundation::RuntimeScopeRefV1;
+    use OfflineCharacterAdminReply::{NoEffect, Node};
 
     let Some(op) = Operation::parse(&envelope.request.operation) else {
-        return refused(E::AdmUnknownOperation);
+        return Node(refused(E::AdmUnknownOperation));
     };
     if !oteryn_admin_contracts::OFFLINE_CHARACTER_OPERATIONS.contains(&op) {
-        return refused(E::AdmUnknownOperation);
+        return Node(refused(E::AdmUnknownOperation));
     }
     let RuntimeScopeRefV1::Channel {
         world_id,
         channel_id,
     } = scope
     else {
-        return refused(E::AdmInvalidParams);
+        return Node(refused(E::AdmInvalidParams));
     };
     if root.await_ready().await.is_err() {
-        return refused(E::AdmBusy);
+        return Node(refused(E::AdmBusy));
     }
     let Ok(Some(assignment)) = root.read_runtime_scope_assignment(scope).await else {
-        return refused(E::AdmTargetUnavailable);
+        return Node(refused(E::AdmTargetUnavailable));
     };
     let Some(registration) = assignment
         .holder
         .filter(|_| assignment.state == AssignmentState::Assigned)
     else {
-        return refused(E::AdmTargetUnavailable);
+        return Node(refused(E::AdmTargetUnavailable));
     };
     let config = adm_g10::Config {
         stats_set: true,
@@ -247,11 +255,11 @@ pub async fn execute_offline_character_admin(
         let Ok((controller, _)) =
             super::serve::activate_content(root, world_id, channel_id, 0).await
         else {
-            return refused(E::AdmTargetUnavailable);
+            return Node(refused(E::AdmTargetUnavailable));
         };
         content = controller;
         let Ok(reconciled) = root.open_character_authority(seal).await else {
-            return refused(E::AdmTargetUnavailable);
+            return Node(refused(E::AdmTargetUnavailable));
         };
         authority = reconciled;
         adm_g10::Owner::capture(
@@ -272,7 +280,7 @@ pub async fn execute_offline_character_admin(
         value_changes,
     };
     if root.await_ready().await.is_err() {
-        return refused(E::AdmBusy);
+        return Node(refused(E::AdmBusy));
     }
     timeout(
         COMMAND_TIMEOUT,
@@ -288,24 +296,27 @@ pub async fn execute_offline_character_admin(
                     serde_json::to_value(code),
                 )
             {
-                // The shared ledger owns the terminal close policy and independently
-                // matches the delivery and its current owner epoch before closing.
-                let _ = sqlx::query_scalar::<_, Option<Value>>(
-                    "SELECT game_admin_reconcile_local_effect($1,$2,a.owner_epoch,$3)
-                 FROM admin_effect_attempts a
-                 WHERE a.request_id=($1->>'request_id')::uuid AND a.agent_id=$2 AND a.envelope=$1",
+                // The ledger matches the exact delivery and current owner epoch.
+                // A sealed delivery returns its original receipt on replay.
+                let receipt = sqlx::query_scalar::<_, Option<sqlx::types::Json<NoEffectReceipt>>>(
+                    "SELECT game_admin_reconcile_local_effect($1,$2,a.owner_epoch,$3)->'receipt'
+                     FROM admin_effect_attempts a
+                     WHERE a.request_id=($1->>'request_id')::uuid AND a.agent_id=$2 AND a.envelope=$1",
                 )
                 .bind(&request)
                 .bind(&envelope.agent_id)
                 .bind(reason.as_str())
                 .fetch_optional(&mut *holder)
                 .await;
+                if let Ok(Some(Some(sqlx::types::Json(receipt)))) = receipt {
+                    return NoEffect(receipt);
+                }
             }
-            reply
+            Node(reply)
         }),
     )
     .await
-    .unwrap_or(Reply::IssuedUnknown)
+    .unwrap_or(Node(Reply::IssuedUnknown))
 }
 
 async fn read_request(stream: &mut UnixStream) -> io::Result<NodeAdminRequest> {
