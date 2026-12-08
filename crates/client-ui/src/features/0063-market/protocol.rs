@@ -115,7 +115,8 @@ pub fn apply_result(panel: &mut MarketPanel, response: &MarketResponse) -> bool 
         panel.feedback = Some(refusal(reply.code));
         return false;
     }
-    if reply.action != pending.0.action {
+    let request = pending.0;
+    if reply.action != request.action {
         panel.feedback = Some(tr!("The market response did not match the request"));
         return false;
     }
@@ -129,8 +130,27 @@ pub fn apply_result(panel: &mut MarketPanel, response: &MarketResponse) -> bool 
         4 => MarketView::History,
         _ => panel.view,
     };
-    if reply.action == 1 {
-        panel.definition = 0;
+    match request.action {
+        1 => {
+            panel.definition = 0;
+            panel.details.set_depot_item(0);
+        }
+        2 if request.definition == panel.definition => {
+            panel.details.set_depot_item(request.definition);
+        }
+        6 => panel
+            .details
+            .record_sale(request.definition, request.amount),
+        8 => {
+            if let Some(order) = panel
+                .rows
+                .iter()
+                .find(|row| row.offer == request.offer && row.side == 1)
+            {
+                panel.details.record_sale(order.definition, request.amount);
+            }
+        }
+        _ => {}
     }
     if matches!(reply.action, 1..=4) {
         panel.rows.clone_from(&reply.rows);

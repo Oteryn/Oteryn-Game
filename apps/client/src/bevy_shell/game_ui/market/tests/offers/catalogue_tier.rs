@@ -374,3 +374,141 @@ fn market_refused_filter_disables_unconfirmed_buy_order() -> TestResult {
     );
     Ok(())
 }
+
+fn buy_order_book(units: u64) -> Result<Fixture, Box<dyn std::error::Error>> {
+    let mut catalogue = catalogue();
+    let wire::Reply::Catalogue { items, .. } = &mut catalogue else {
+        return Err("catalogue".into());
+    };
+    items[0].depot_units = units;
+    let (mut app, mut commands, outbox, root) = setup_with_catalogue(&catalogue)?;
+    let item = button(&mut app, root, Kind::Item(0))?;
+    app.world_mut().trigger(Activate { entity: item });
+    let book = feature(&mut commands)?;
+    outbox.bevy_market_reply(
+        &book,
+        &result(&wire::Reply::Book {
+            definition: 42,
+            page: 0,
+            rows: vec![market::MarketRow { side: 1, ..row() }],
+            statistics: wire::Statistics {
+                definition: 42,
+                as_of_us: 2592000000000,
+                ..default()
+            },
+            has_next: false,
+        })?,
+    );
+    app.update();
+    Ok((app, commands, outbox, root))
+}
+
+fn assert_zero_stock_blocks_sale(app: &mut App, commands: &mut CommandsReceiver) -> TestResult {
+    click(app, "market.offer.select.0")?;
+    click(app, "market.offer.accept")?;
+    match commands.try_recv() {
+        Err(tokio::sync::mpsc::error::TryRecvError::Empty) => {}
+        Ok(PlayCommand::Market(sale)) => {
+            return Err(format!("zero-stock order sent market action {}", sale.0.action).into());
+        }
+        _ => return Err("expected an empty command queue".into()),
+    }
+    for name in ["market.offer.select.0", "market.offer.accept"] {
+        let entity = find(app, name)?;
+        assert!(
+            app.world()
+                .get::<bevy::ui::InteractionDisabled>(entity)
+                .is_some(),
+            "{name}"
+        );
+    }
+    assert!(
+        app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|text| text.0.ends_with("In depot: 0"))
+    );
+    Ok(())
+}
+
+#[test]
+fn market_search_without_open_item_keeps_known_zero() -> TestResult {
+    let (mut app, mut commands, outbox, _) = buy_order_book(0)?;
+    let search = app
+        .world_mut()
+        .query_filtered::<Entity, With<Search>>()
+        .single(app.world())?;
+    app.world_mut()
+        .entity_mut(search)
+        .insert(EditableText::new("Other blade"));
+    click(&mut app, "market.filter.apply")?;
+    let query = feature(&mut commands)?;
+    assert!(matches!(
+        wire::decode_query(&query.payload).map_err(|err| format!("{err:?}"))?,
+        MarketQuery::Catalogue { filter, page: 0 } if filter.search == "Other blade"
+    ));
+    let mut catalogue = catalogue();
+    let wire::Reply::Catalogue { items, .. } = &mut catalogue else {
+        return Err("catalogue".into());
+    };
+    items[0].definition = 43;
+    items[0].name = "Other blade".into();
+    outbox.bevy_market_reply(&query, &result(&catalogue)?);
+    app.update();
+    assert_zero_stock_blocks_sale(&mut app, &mut commands)
+}
+
+#[test]
+fn market_complete_empty_depot_catalogue_sets_known_zero() -> TestResult {
+    let (mut app, mut commands, outbox, _) = buy_order_book(1)?;
+    let depot = find(&mut app, "market.filter.depot")?;
+    app.world_mut().trigger(bevy::ui_widgets::ValueChange {
+        source: depot,
+        value: true,
+        is_final: true,
+    });
+    click(&mut app, "market.filter.apply")?;
+    let query = feature(&mut commands)?;
+    assert!(matches!(
+        wire::decode_query(&query.payload).map_err(|err| format!("{err:?}"))?,
+        MarketQuery::Catalogue { filter, page: 0 } if filter.depot_only
+    ));
+    outbox.bevy_market_reply(
+        &query,
+        &result(&wire::Reply::Catalogue {
+            items: vec![],
+            categories: vec![],
+            page: 0,
+            has_next: false,
+        })?,
+    );
+    app.update();
+    assert_zero_stock_blocks_sale(&mut app, &mut commands)
+}
+
+#[test]
+fn market_confirmed_sale_keeps_zero_through_book_refresh() -> TestResult {
+    let (mut app, mut commands, outbox, _) = buy_order_book(1)?;
+    edit(&mut app, "market.filter.minimum", "10")?;
+    click(&mut app, "market.filter.apply")?;
+    let filter = feature(&mut commands)?;
+    outbox.bevy_market_reply(&filter, &result(&wire::Reply::Refused { code: 15 })?);
+    app.update();
+
+    click(&mut app, "market.offer.select.0")?;
+    click(&mut app, "market.offer.accept")?;
+    let sale = command(&mut commands)?;
+    assert_eq!((sale.action, sale.offer, sale.amount), (8, row().offer, 1));
+    outbox
+        .bevy_execute_market_trade(&oteryn_client_ui::market::MarketCommand(sale))
+        .map_err(|error| error.to_string())?;
+    app.update();
+    let state = app.world().resource::<State>();
+    let rows = &state.seen.as_ref().ok_or("rendered market")?.rows;
+    assert_eq!(
+        (rows[0].side, rows[0].offer[0]),
+        (1, 1),
+        "expected the refreshed buy order"
+    );
+    assert_zero_stock_blocks_sale(&mut app, &mut commands)
+}

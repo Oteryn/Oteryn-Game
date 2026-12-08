@@ -296,3 +296,15 @@ fn market_browse_shows_specific_refusal() -> Result<(), Error> {
     );
     Ok(())
 }
+
+#[cfg(bevy_shell)]
+impl crate::play::Outbox {
+    pub(crate) fn bevy_execute_market_trade(
+        &self,
+        command: &oteryn_client_runtime::market::MarketCommand,
+    ) -> Result<(), Error> {
+        let runtime = oteryn_client_runtime::ClientRuntime::new()?;
+        runtime.block_on(self.market_execute(&mut Peer, command))??;
+        Ok(())
+    }
+}
