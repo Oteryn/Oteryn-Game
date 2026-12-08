@@ -56,21 +56,26 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
 
     let initial = command(&mut client, 0, 0).await?;
-    if initial.status != CommandStatus::Accepted || initial.reply.refused {
-        return Err(
-            format!("step=hunting-task-query observed={initial:?} need=accepted-board").into(),
-        );
+    let board = initial
+        .reply
+        .ok_or("step=hunting-task-query need=board-reply")?;
+    if initial.status != CommandStatus::Accepted || board.refused {
+        return Err(format!(
+            "step=hunting-task-query status={:?} observed={board:?} need=accepted-board",
+            initial.status
+        )
+        .into());
     }
-    let retired = initial.reply.tasks.is_empty();
+    let retired = board.tasks.is_empty();
     let expected = if retired {
         // Legacy task IDs are one-based even when the retired list is empty.
         for (action, name) in [(1, "select"), (2, "claim")] {
             let reply = command(&mut client, action, 1).await?;
-            check_refusal(name, &initial.reply, &reply)?;
+            check_refusal(name, &board, &reply)?;
         }
-        initial.reply
+        board
     } else {
-        complete_task(&mut client, clients, &initial.reply).await?
+        complete_task(&mut client, clients, &board).await?
     };
 
     let session = client.join_snapshot().game_session_id;
@@ -79,10 +84,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut fresh = connect_character(clients, 0xc4, 1).await?;
     let persisted = command(&mut fresh, 0, 0).await?;
     logout(&mut fresh).await?;
+    let board = persisted
+        .reply
+        .as_ref()
+        .ok_or("step=hunting-task-durability need=board-reply")?;
     if fresh.join_snapshot().game_session_id == session
         || persisted.status != CommandStatus::Accepted
-        || persisted.reply.refused
-        || !same_durable_view(&expected, &persisted.reply)
+        || board.refused
+        || !same_durable_view(&expected, board)
     {
         return Err(format!(
             "step=hunting-task-durability observed={persisted:?} expected={expected:?}"
@@ -101,9 +110,13 @@ fn check_refusal(
     expected: &wire::TaskBoardReply,
     reply: &task_board::TaskBoardResponse,
 ) -> TestResult {
+    let board = reply
+        .reply
+        .as_ref()
+        .ok_or_else(|| format!("step=hunting-task-{name} need=board-reply"))?;
     if reply.status != CommandStatus::Accepted
-        || !reply.reply.refused
-        || !same_durable_view(expected, &reply.reply)
+        || !board.refused
+        || !same_durable_view(expected, board)
     {
         return Err(
             format!("step=hunting-task-{name} need=inert-refusal observed={reply:?}").into(),
@@ -132,9 +145,13 @@ async fn complete_task(
         selected: slot,
         ..initial.clone()
     };
+    let board = selected
+        .reply
+        .as_ref()
+        .ok_or("step=hunting-task-select need=board-reply")?;
     if selected.status != CommandStatus::Accepted
-        || selected.reply.refused
-        || !same_durable_view(&expected_selection, &selected.reply)
+        || board.refused
+        || !same_durable_view(&expected_selection, board)
     {
         return Err(format!(
             "step=hunting-task-select observed={selected:?} expected={expected_selection:?}"
@@ -174,9 +191,13 @@ async fn complete_task(
             kills,
             ..expected_selection.clone()
         };
+        let board = updated
+            .reply
+            .as_ref()
+            .ok_or("step=hunting-task-credit need=board-reply")?;
         if updated.status != CommandStatus::Accepted
-            || updated.reply.refused
-            || !same_durable_view(&expected, &updated.reply)
+            || board.refused
+            || !same_durable_view(&expected, board)
         {
             return Err(format!(
                 "step=hunting-task-credit race={} expected-kills={kills} observed={updated:?}",
@@ -190,14 +211,15 @@ async fn complete_task(
         ..expected_selection
     };
     let claimed = command(client, 2, slot).await?;
-    if claimed.status != CommandStatus::Accepted
-        || !claim_applied(&before_claim, &claimed.reply, index)
-    {
-        return Err(format!("step=hunting-task-claim expected=cleared-selection-and-task-points observed={claimed:?}").into());
+    let board = claimed
+        .reply
+        .ok_or("step=hunting-task-claim need=board-reply")?;
+    if claimed.status != CommandStatus::Accepted || !claim_applied(&before_claim, &board, index) {
+        return Err(format!("step=hunting-task-claim expected=cleared-selection-and-task-points status={:?} observed={board:?}", claimed.status).into());
     }
     let duplicate = command(client, 2, slot).await?;
-    check_refusal("duplicate-claim", &claimed.reply, &duplicate)?;
-    Ok(claimed.reply)
+    check_refusal("duplicate-claim", &board, &duplicate)?;
+    Ok(board)
 }
 
 async fn logout(client: &mut DevClientSession) -> TestResult {
