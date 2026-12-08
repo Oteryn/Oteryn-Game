@@ -187,8 +187,12 @@ pub(super) fn initialize<T: Stepper>(
     outbox.guild_initialize(session.guild_selected());
     let party_selected = session.party_selected();
     let party_chat_selected = session.feature_selected(oteryn_session::CAPABILITY_CHAT_V1);
+    let party_icons_selected = session
+        .feature_selected(oteryn_client_runtime::party::party::CAPABILITY_PARTY_REVOKE_V1)
+        && session.feature_selected(oteryn_client_runtime::party_skull::CAPABILITY_PARTY_SKULL_V1);
     outbox.initialize_exchange_panels(&[ExchangeSlot::Party], |staged| {
         staged.party_initialize(party_selected, party_chat_selected);
+        mailbox::lock(&staged.0).party_icon_enrichment = party_icons_selected;
     });
     outbox.hireling_initialize(session.hireling_selected());
     outbox.hireling_management_initialize(session.feature_selected(250));

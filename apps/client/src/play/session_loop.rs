@@ -512,13 +512,6 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 }
                 Err(error) => error,
             },
-            Ok(PlayCommand::Party(request)) => match outbox.party_run(&mut session, &request).await {
-                Ok(()) => {
-                    publish(&mut session, &outbox, &mut held);
-                    continue;
-                }
-                Err(error) => error,
-            },
             Ok(PlayCommand::Hireling(request)) => match session.hireling(&outbox.wire_hireling(request)).await {
                 Ok(response) => {
                     outbox.hireling_result(&response);
@@ -617,7 +610,14 @@ pub(super) async fn registered_exchange(
 ) -> Result<ExchangeReply, oteryn_session::SessionError> {
     let progress = &exchange.progress;
     match &exchange.command {
-        ExchangeCommand::Feature(command) => {
+        ExchangeCommand::Feature(command) | ExchangeCommand::FeatureRequiring { command, .. } => {
+            if let ExchangeCommand::FeatureRequiring { requires, .. } = &exchange.command
+                && !session.feature_selected(*requires)
+            {
+                return Err(oteryn_session::SessionError::CapabilityNotSelected {
+                    capability: *requires,
+                });
+            }
             let reply = session
                 .feature_exchange(command, exchange.stamp, progress)
                 .await?;

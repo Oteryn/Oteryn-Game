@@ -59,7 +59,7 @@ fn publish(
 #[test]
 fn canonical_party_shortcut_reaches_query_and_preserves_modal_input_fence() -> Result {
     use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
-    let (mut owner, mut commands, _) = host()?;
+    let (mut owner, mut commands, outbox) = host()?;
     let key = NormalizedInputEvent::Key {
         code: KeyCode::new(10)?,
         state: ButtonState::Pressed,
@@ -73,7 +73,7 @@ fn canonical_party_shortcut_reaches_query_and_preserves_modal_input_fence() -> R
     assert!(commands.try_recv().is_err());
     owner.cancel();
     owner.route_input(&[key], false);
-    let PlayCommand::Party(command) = commands.try_recv()? else {
+    let Some(command) = outbox.fixture_party_command(commands.try_recv()?) else {
         return Err("party query missing".into());
     };
     assert_eq!(command.kind, party::COMMAND_TYPE_PARTY_QUERY);
@@ -85,7 +85,7 @@ fn canonical_party_shortcut_reaches_query_and_preserves_modal_input_fence() -> R
 fn real_server_members_are_presented_in_nonmodal_party_dock() -> Result {
     let (owner, mut commands, outbox) = host()?;
     owner.play.as_ref().ok_or("play")?.link.open_party();
-    assert!(matches!(commands.try_recv()?, PlayCommand::Party(_)));
+    assert!(outbox.fixture_party_command(commands.try_recv()?).is_some());
     publish(&outbox, &state(), party::PartyDisposition::Ok)?;
     let mut app = App::new();
     app.add_plugins((
@@ -196,9 +196,10 @@ fn click(app: &mut App, kind: impl Fn(Kind) -> bool) -> Result {
     Ok(())
 }
 fn command(
+    outbox: &crate::play::Outbox,
     commands: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
 ) -> std::result::Result<oteryn_client_runtime::party::PartyCommand, Box<dyn std::error::Error>> {
-    let PlayCommand::Party(command) = commands.try_recv()? else {
+    let Some(command) = outbox.fixture_party_command(commands.try_recv()?) else {
         return Err("party command".into());
     };
     Ok(command)
@@ -292,7 +293,7 @@ fn rune_crosshair_uses_party_member_entity(keyboard: bool) -> Result {
             PlayView::new(TileCoord::new(100, 100), position.floor, &[])?.with_entities(players)?;
     }
     click(&mut app, |kind| matches!(kind, Kind::Refresh))?;
-    command(&mut commands)?;
+    command(&outbox, &mut commands)?;
     publish(&outbox, &party, party::PartyDisposition::Ok)?;
     app.update();
     let row = app
@@ -465,7 +466,7 @@ fn actual_member_and_invitation_controls_send_exact_handles_without_optimistic_m
                     | (Kind::Shared, Kind::Shared)
             )
         })?;
-        let sent = command(&mut commands)?;
+        let sent = command(&outbox, &mut commands)?;
         if matches!(action, Kind::Shared) {
             assert_eq!(sent.shared_setting(), Some(true));
         } else {
@@ -516,7 +517,7 @@ fn closing_pending_party_preserves_data_and_late_response_stays_closed() -> Resu
     let (mut app, mut commands, outbox) = app()?;
     click(&mut app, |kind| matches!(kind, Kind::Refresh))?;
     assert_eq!(
-        command(&mut commands)?.kind,
+        command(&outbox, &mut commands)?.kind,
         party::COMMAND_TYPE_PARTY_QUERY
     );
     click(&mut app, |kind| matches!(kind, Kind::Close))?;
@@ -559,7 +560,7 @@ fn stale_revision_selection_pending_capability_and_top_modal_never_dispatch() ->
         .ok_or("play")?
         .link
         .party_request(oteryn_client_ui::party::Intent::Refresh);
-    let _ = command(&mut commands)?;
+    let _ = command(&outbox, &mut commands)?;
     publish(&outbox, &changed, party::PartyDisposition::Ok)?;
     click(&mut app, |kind| matches!(kind, Kind::Kick))?;
     assert!(commands.try_recv().is_err());
@@ -629,7 +630,7 @@ fn party_combat_rows_show_wire_vitals_summons_and_reachable_filters() -> Result 
     result.members[0].list = vec![row(1, "Zed", false, 30), row(3, "Summon", true, 30)];
     result.members[1].list = vec![row(2, "Amy", false, 31)];
     click(&mut app, |kind| matches!(kind, Kind::Refresh))?;
-    let _ = command(&mut commands)?;
+    let _ = command(&outbox, &mut commands)?;
     publish(&outbox, &result, party::PartyDisposition::Ok)?;
     app.update();
     let count = |app: &mut App, tag: &str| {
@@ -735,7 +736,7 @@ fn shared_xp_reentry_uses_one_authoritative_snapshot_after_member_leaves_range()
         .ok_or("play")?
         .link
         .party_request(oteryn_client_ui::party::Intent::ToggleSharedExperience);
-    assert!(matches!(commands.try_recv()?, PlayCommand::Party(_)));
+    assert!(outbox.fixture_party_command(commands.try_recv()?).is_some());
     let mut reentered = state();
     reentered.shared_xp_enabled = true;
     reentered.members.pop();

@@ -454,13 +454,13 @@ fn inspect_player_context_rejects_changed_generation() -> Result {
 
 #[test]
 fn party_context_without_look_opens_query_from_actual_choice() -> Result {
-    let (mut app, mut commands, _) = app()?;
+    let (mut app, mut commands, events) = app()?;
     app.world_mut()
         .non_send_mut::<HostOwner>()
         .request_world_context(TileCoord::new(101, 100));
     app.update();
     choose(&mut app, "Party")?;
-    let PlayCommand::Party(command) = commands.try_recv()? else {
+    let Some(command) = events.fixture_party_command(commands.try_recv()?) else {
         return Err("query".into());
     };
     assert_eq!(
@@ -535,7 +535,7 @@ fn combined_party_choice_closes_own_modal_before_exact_invite_and_rejects_stale_
         .request_world_context(TileCoord::new(101, 100));
     app.update();
     choose(&mut app, "Invite to Party")?;
-    let PlayCommand::Party(command) = commands.try_recv()? else {
+    let Some(command) = events.fixture_party_command(commands.try_recv()?) else {
         return Err("invite".into());
     };
     assert_eq!(

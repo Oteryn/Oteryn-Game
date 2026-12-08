@@ -355,6 +355,10 @@ pub(in crate::play) trait ExchangeProjection: std::fmt::Debug + Send {
 )]
 pub(in crate::play) enum ExchangeCommand {
     Feature(FeatureCommand),
+    FeatureRequiring {
+        command: FeatureCommand,
+        requires: u32,
+    },
     AccountAchievements {
         page: u32,
         completion: Option<oteryn_session::account_achievements::AchievementCompletion>,

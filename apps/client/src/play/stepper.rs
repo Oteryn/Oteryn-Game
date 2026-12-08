@@ -1,8 +1,6 @@
 //! Session seam and feature defaults used by the production driver and synthetic scenarios.
 use crate::combat_input::{CombatCommand, CombatReport};
-use oteryn_client_runtime::{
-    imbue::ImbueResponse, party::PartyResponse, prey::PreyResponse, stash::StashResponse,
-};
+use oteryn_client_runtime::{imbue::ImbueResponse, prey::PreyResponse, stash::StashResponse};
 use oteryn_session::{
     LogoutResult, SessionError, SessionEvent, StepDirection, StepOutcome, WorldSpatialEntity,
 };
@@ -251,13 +249,6 @@ super::feature_0014_container_tree::protocol::session_trait! {
     }
     fn party_selected(&self) -> bool {
         false
-    }
-    fn party(
-        &mut self,
-        _request: &oteryn_client_runtime::party::PartyCommand,
-    ) -> impl Future<Output = Result<PartyResponse, SessionError>> + Send
-    {
-        async { Err(SessionError::CapabilityNotSelected { capability: 42 }) }
     }
     fn hireling_selected(&self) -> bool {
         false

@@ -670,7 +670,6 @@ fn review_scope_preserves_admission_identity() -> Result<(), Box<dyn std::error:
 
 #[test]
 fn party_notice_refresh_survives_activity_scope_handoff() -> Result<(), String> {
-    use crate::combat_input::PlayCommand;
     use oteryn_client_runtime::party::{PartyCommand, party};
 
     for during_handoff in [false, true] {
@@ -702,10 +701,11 @@ fn party_notice_refresh_survives_activity_scope_handoff() -> Result<(), String> 
         view.tick(&link).map_err(|error| format!("{error:?}"))?;
         assert!(commands.try_recv().is_err());
         outbox.party_initialize(true, false);
+        outbox.scope_initialized();
         view.tick(&link).map_err(|error| format!("{error:?}"))?;
         assert_eq!(
-            commands.try_recv().map_err(|error| error.to_string())?,
-            PlayCommand::Party(PartyCommand::query())
+            outbox.fixture_party_command(commands.try_recv().map_err(|error| error.to_string())?),
+            Some(PartyCommand::query())
         );
     }
     Ok(())

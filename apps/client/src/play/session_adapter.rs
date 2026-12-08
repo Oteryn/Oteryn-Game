@@ -322,12 +322,6 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
     fn party_selected(&self) -> bool {
         self.is_selected(oteryn_client_runtime::party::party::CAPABILITY_PARTY_V1)
     }
-    async fn party(
-        &mut self,
-        request: &oteryn_client_runtime::party::PartyCommand,
-    ) -> Result<oteryn_client_runtime::party::PartyResponse, SessionError> {
-        oteryn_client_runtime::party::send(self, request).await
-    }
     fn hireling_selected(&self) -> bool {
         self.is_selected(oteryn_client_runtime::hireling::hireling::CAPABILITY_HIRELING_V1)
     }

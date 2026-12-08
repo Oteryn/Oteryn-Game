@@ -68,7 +68,6 @@ pub enum PlayCommand {
     PlayerTrade(oteryn_client_runtime::player_trade::PlayerTradeCommand),
     Vip(oteryn_client_runtime::vip::VipCommand),
     Guild(oteryn_client_runtime::guild::GuildCommand),
-    Party(oteryn_client_runtime::party::PartyCommand),
     Hireling(oteryn_client_runtime::hireling::HirelingCommand),
     Market(oteryn_client_runtime::market::MarketCommand),
     /// Dismiss the oldest retained line at the local Session owner, without a wire command.

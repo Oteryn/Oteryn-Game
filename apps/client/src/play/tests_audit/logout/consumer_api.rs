@@ -193,3 +193,6 @@ mod proficiency;
 mod stash;
 #[path = "consumer_api/terminal.rs"]
 mod terminal;
+
+#[path = "consumer_api/party.rs"]
+mod registered_party;

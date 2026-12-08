@@ -142,9 +142,7 @@ fn exiva_follow_up_stops_at_logout() -> Result<(), WireError> {
 fn party_mutation_refresh_stops_at_logout() -> Result<(), WireError> {
     wire_test(async {
         let (link, mut peer) = fixture(&[42]).await?;
-        let leave = oteryn_client_runtime::party::PartyCommand::intent(party::PartyIntent::Leave)
-            .map_err(|_| "party leave")?;
-        link.commands.send(PlayCommand::Party(leave))?;
+        link.party_request(oteryn_client_ui::party::Intent::Leave);
         let (id, _) = peer.request(party::COMMAND_TYPE_PARTY_INTENT).await?;
         let reply =
             party::encode_party_result(&party::PartyResult::refused(party::PartyDisposition::Ok))
@@ -175,11 +173,27 @@ fn party_leader_skull_query_stops_at_logout() -> Result<(), WireError> {
             ..party::PartyResult::refused(party::PartyDisposition::Ok)
         })
         .map_err(|_| "party leader reply")?;
-        interrupt(&link, &mut peer, id, &reply).await?;
+        link.request_logout();
+        peer.reply(id, CommandStatus::Accepted, &reply).await?;
+        let (logout, _) = peer.request(23).await?;
         assert!(
             link.party_panel().state.is_none(),
             "late party reply applied"
         );
+        let refusal_payload = wire::logout::encode_logout_result(LogoutResult::InFight {
+            retry_after_ms: 3000,
+        })
+        .map_err(|_| "logout refusal")?;
+        peer.reply(logout, CommandStatus::Rejected, &refusal_payload)
+            .await?;
+        refusal(&link).await;
+        assert!(
+            link.party_panel().state.is_some(),
+            "held roster did not apply after refusal"
+        );
+        let (icons, payload) = peer.request(155).await?;
+        assert!(payload.is_empty());
+        peer.reply(icons, CommandStatus::Rejected, &[]).await?;
         Ok(())
     })
 }

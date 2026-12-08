@@ -281,3 +281,54 @@ impl PlayLink {
         Outbox(self.mailbox.clone()).fixture_step_command(marker)
     }
 }
+
+#[cfg(test)]
+impl Outbox {
+    pub(crate) fn fixture_party_command(
+        &self,
+        marker: PlayCommand,
+    ) -> Option<oteryn_client_runtime::party::PartyCommand> {
+        use oteryn_client_runtime::party::{PartyCommand, party};
+        let PlayCommand::RegisteredExchange { epoch, serial } = marker else {
+            return None;
+        };
+        let mailbox = lock(&self.0);
+        let entry = mailbox
+            .exchanges
+            .entries
+            .get(&ExchangeId { epoch, serial })?;
+        if entry.request.projection.slot() != Some(ExchangeSlot::Party) {
+            return None;
+        }
+        match &entry.request.command {
+            ExchangeCommand::Feature(command)
+            | ExchangeCommand::FeatureRequiring { command, .. }
+                if command.capability == party::CAPABILITY_PARTY_V1 =>
+            {
+                Some(PartyCommand {
+                    kind: command.kind,
+                    payload: command.payload.clone(),
+                })
+            }
+            ExchangeCommand::Chat(intent) => Some(PartyCommand {
+                kind: oteryn_session::COMMAND_TYPE_CHAT_INTENT,
+                payload: oteryn_session::encode_chat_intent(intent).ok()?,
+            }),
+            _ => None,
+        }
+    }
+
+    pub(in crate::play) fn fixture_hold_party_reply(
+        &self,
+        reply: ExchangeReply,
+    ) -> Option<ExchangeId> {
+        let mut mailbox = lock(&self.0);
+        let (&id, entry) = mailbox.exchanges.entries.iter_mut().find(|(_, entry)| {
+            entry.request.projection.slot() == Some(ExchangeSlot::Party)
+                && !matches!(entry.request.command, ExchangeCommand::FeatureRequiring { ref command, .. }
+                    if command.capability == oteryn_client_runtime::party_skull::CAPABILITY_PARTY_SKULL_V1)
+        })?;
+        entry.held = Some(reply);
+        Some(id)
+    }
+}

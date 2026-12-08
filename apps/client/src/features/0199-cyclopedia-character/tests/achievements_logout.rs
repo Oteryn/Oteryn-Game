@@ -106,7 +106,7 @@ async fn check_async(row: Row, continuation: bool) -> Result<(), Error> {
     if matches!(row, Row::A0) {
         link.request_logout();
         let reply = character_exchange(gate, &attempt.command, &attempt.progress, async {
-            panic!("unsent query reached the peer");
+            Err(oteryn_session::SessionError::SessionUnusable)
         })
         .await;
         assert!(matches!(
