@@ -934,5 +934,9 @@
  "{} | Grade {} | {} points | Earned: {}\n{}": "{} | Grad {} | {} poäng | Uppnått: {}\n{}",
  "{} | Grade {} | {} points | Earned: {} (server Unix ms)\n{}": "{} | Grad {} | {} poäng | Uppnått: {} (serverns Unix-tid i ms)\n{}",
  "{} — Grade {} — {} points{}\n  {}\n": "{} — Grad {} — {} poäng{}\n  {}\n",
- "{}: {}": "{}: {}"
+ "{}: {}": "{}: {}",
+ "Compendium": "Kompendium",
+ "Tier effects": "Nivåeffekter",
+ "Outfit preview unavailable": "Förhandsvisning av klädseln är inte tillgänglig",
+ "{name}: {}s": "{name}: {}s"
 }
