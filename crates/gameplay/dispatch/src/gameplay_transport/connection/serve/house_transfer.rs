@@ -917,7 +917,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                             command,
                             crate::durability::with_pass_issuance_deadline(
                                 deadline,
-                                Box::pin(queue.logout(stream, authority, admitted, original)),
+                                Box::pin(queue.logout(stream, authority, original, route::WaitingCommands { admitted: &mut admitted, commands: &mut commands, integrity, require_session_binding, interval: policy.interval })),
                             ),
                         )
                         .await;
