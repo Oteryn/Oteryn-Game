@@ -89,6 +89,74 @@ fn native_slot_activation_reaches_existing_cast_owner_without_local_prediction()
 }
 
 #[test]
+fn native_slot_displays_empty_spell_rejection() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| native_empty_spell_rejection().map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "native spell rejection thread failed")?
+        .map_err(Into::into)
+}
+
+fn native_empty_spell_rejection() -> TestResult {
+    use crate::play::feature_local_spell_action_bar::view::spell_wire_test::open_spell_peer_with_reply;
+    use oteryn_session::{CommandStatus, SpellCastIntent, SpellTarget};
+    use std::time::Duration;
+
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let (mut app, _) = fixture()?;
+    let slot = slot(&mut app, 0)?;
+    let (link, commands, outbox) = play_channel();
+    assert!(link.spell_bar_bind(&["71".into(), "".into(), "".into(), "".into()]));
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .play
+        .as_mut()
+        .ok_or("active play")?
+        .link = link;
+    runtime.block_on(async {
+        let (session, peer) = open_spell_peer_with_reply(
+            false,
+            SpellCastIntent {
+                spell: 71.try_into()?,
+                target: SpellTarget::None,
+                aim_at_target: false,
+            },
+            None,
+            (CommandStatus::Rejected, Vec::new()),
+        )
+        .await
+        .map_err(|error| error.to_string())?;
+        let task = tokio::spawn(crate::play::run_session(session, commands, outbox));
+        app.world_mut().trigger(Activate { entity: slot });
+        // Keep the transport open after the correlated refusal so only the spell can end play.
+        let _peer = tokio::time::timeout(Duration::from_secs(3), peer)
+            .await??
+            .map_err(|error| error.to_string())?;
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                {
+                    let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+                    let play = owner.play.as_mut().ok_or("active play")?;
+                    play.view
+                        .tick(&play.link)
+                        .map_err(|error| format!("native tick ended: {error:?}"))?;
+                    if play.view.combat_status() == "spells 1-4 Spells unavailable" {
+                        break Ok::<(), Box<dyn std::error::Error>>(());
+                    }
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await??;
+        task.abort();
+        Ok(())
+    })
+}
+
+#[test]
 fn stale_modal_disabled_and_empty_slots_never_dispatch_casts() -> TestResult {
     let (mut app, mut commands) = fixture()?;
     let first = slot(&mut app, 0)?;

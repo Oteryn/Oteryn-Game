@@ -310,6 +310,10 @@ impl crate::play::Outbox {
         mailbox.store.confirmed_purchase = None;
     }
 
+    pub(crate) fn bevy_boss_difficulty_result(&self, result: &oteryn_session::GatedCommandResult) {
+        self.boss_difficulty_result(result);
+    }
+
     /// The private-channel list the server reports: own channel `own`, an invitation to `invited`.
     pub(crate) fn bevy_private_channels_listed(&self, own: u16, invited: u16) {
         let mut mailbox = lock(&self.0);

@@ -76,7 +76,7 @@ async fn join(peer: &mut DuplexStream) -> Result<(), Error> {
 }
 
 #[test]
-fn vocation_background_poll_failure_opens_no_card() -> Result<(), Error> {
+fn vocation_background_refusal_is_visible_until_the_offer_retry_replies() -> Result<(), Error> {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(|| {
@@ -132,13 +132,10 @@ async fn background_poll(app: &mut App) -> Result<(), Error> {
     wait_for_result(app).await?;
 
     app.update();
-    let card_open = app.world().resource::<State>().panel.is_some();
+    assert!(app.world().resource::<State>().panel.is_some());
     app.update();
-    assert_eq!(
-        (card_open, link(app)?.tutorial_vocation_panel().pending),
-        (false, false),
-        "a background refusal must neither open the card nor queue another poll"
-    );
+    assert!(!link(app)?.tutorial_vocation_panel().pending);
+    assert!(offer_refusal_is_visible(app));
     // The next vocation hint should still trigger a query. An idle reply to
     // that query should settle it even while the hint remains visible.
     let hint = wire::tutorial_notices::encode_tutorial_notice(
@@ -162,6 +159,9 @@ async fn background_poll(app: &mut App) -> Result<(), Error> {
         tokio::task::yield_now().await;
     }
     app.update();
+    assert!(link(app)?.tutorial_vocation_panel().pending);
+    app.update();
+    assert!(offer_refusal_is_visible(app));
     answer_poll(&mut peer, 3, wire::CommandStatus::Accepted, &[0, 0]).await?;
     wait_for_result(app).await?;
     app.update();
@@ -176,6 +176,13 @@ async fn background_poll(app: &mut App) -> Result<(), Error> {
     drop(peer);
     runner.await?;
     Ok(())
+}
+
+fn offer_refusal_is_visible(app: &mut App) -> bool {
+    app.world_mut()
+        .query::<&Text>()
+        .iter(app.world())
+        .any(|text| text.0 == "The server refused the vocation offer request.")
 }
 
 async fn answer_poll(

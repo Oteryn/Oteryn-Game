@@ -159,7 +159,7 @@ fn e2e_s11_ranking_page_replays_into_the_highscores_panel() -> Result<(), BoxErr
     assert_eq!(panel.reply, kept);
     assert_eq!(
         panel.feedback.as_deref(),
-        Some("Server refused highscores: Rejected. Refresh to retry with the current snapshot.")
+        Some("The server refused the highscores query.")
     );
     request(&mut panel, Action::Refresh).ok_or("s11 third query not produced")?;
     apply_result(

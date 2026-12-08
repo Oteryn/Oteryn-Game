@@ -89,9 +89,21 @@ impl PlayView {
             .death
             .protection_refused
             .then(|| tr!("The server refused the death protection query."));
-        [report_feedback, occurrence_feedback, protection_feedback]
-            .into_iter()
-            .flatten()
+        [
+            report_feedback.or_else(|| {
+                self.death
+                    .report_unavailable
+                    .then(|| tr!("No death report is available."))
+            }),
+            occurrence_feedback.or_else(|| {
+                self.death
+                    .occurrence_unavailable
+                    .then(|| tr!("No death occurrence is available."))
+            }),
+            protection_feedback,
+        ]
+        .into_iter()
+        .flatten()
     }
 }
 

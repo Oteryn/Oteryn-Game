@@ -108,7 +108,7 @@ pub(in crate::bevy_shell::game_ui::hud) fn project(
     mut labels: Query<&mut Text>,
 ) {
     let Some(play) = &owner.play else { return };
-    let (_, follow, _) = play.link.actor_live_state();
+    let follow = play.link.actor_live_state().follow_target();
     let (_, status) = play.link.player_status_panel();
     for (row, mut node) in &mut rows {
         let status = status

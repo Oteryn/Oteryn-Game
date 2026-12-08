@@ -49,18 +49,21 @@ pub fn request(panel: &mut BossRewardsPanel, intent: Intent) -> Option<BossRewar
         return None;
     }
     panel.pending = true;
-    panel.partial_collection = None;
+    panel.collection_receipt = None;
     panel.feedback = None;
     Some(command)
 }
 
 pub fn apply_result(panel: &mut BossRewardsPanel, response: &BossRewardsResponse) -> bool {
     panel.pending = false;
-    if !matches!(
-        response.status,
-        CommandStatus::Accepted | CommandStatus::DuplicateReplay
-    ) {
-        panel.feedback = Some(tr!("The server refused the boss reward action"));
+    panel.feedback = match response.status {
+        CommandStatus::Accepted | CommandStatus::DuplicateReplay => None,
+        CommandStatus::Rejected => Some(tr!("The server refused the boss reward action")),
+        CommandStatus::DuplicateOutcomeExpired => Some(tr!(
+            "The boss reward outcome expired. Browse again to check what remains."
+        )),
+    };
+    if panel.feedback.is_some() {
         return false;
     }
     let Some(reply) = &response.reply else {
@@ -71,23 +74,23 @@ pub fn apply_result(panel: &mut BossRewardsPanel, response: &BossRewardsResponse
         BossRewardsReply::Browse(value) => {
             panel.death = value.death;
             panel.browse = Some(value.clone());
+            panel.item_names.clone_from(&response.item_names);
             value.status
         }
         BossRewardsReply::Collect(value)
         | BossRewardsReply::CollectWithPage {
             collection: value, ..
         } => {
-            if value.status == boss_rewards::BossRewardStatus::Ok
-                && value.moved > 0
-                && value.remaining > 0
-            {
-                panel.partial_collection = Some(*value);
+            if value.status == boss_rewards::BossRewardStatus::Ok {
+                panel.collection_receipt = Some(*value);
             }
             if let BossRewardsReply::CollectWithPage { page, .. } = reply {
                 panel.death = page.death;
                 panel.browse = Some(page.clone());
+                panel.item_names.clone_from(&response.item_names);
             } else if value.moved > 0 || value.remaining == 0 {
                 panel.browse = None;
+                panel.item_names.clear();
             }
             value.status
         }

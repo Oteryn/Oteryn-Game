@@ -75,7 +75,14 @@ pub(in crate::play) fn edit(
     if panel.pending || value.len() > 7996 || value.contains('\0') {
         return;
     }
-    if let Some(slot) = panel.fields.get_mut(field) {
+    let slot = if field < panel.fields.len() {
+        panel.fields.get_mut(field)
+    } else if panel.full {
+        panel.appearance.get_mut(field - panel.fields.len())
+    } else {
+        None
+    };
+    if let Some(slot) = slot {
         if *slot == value {
             return;
         }

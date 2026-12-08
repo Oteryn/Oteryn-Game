@@ -68,7 +68,7 @@ fn tutorial_vocation_replays_real_dispatch_offer_and_submission()
 }
 
 #[test]
-fn vocation_background_poll_failure_opens_no_card() {
+fn vocation_background_poll_failure_has_feedback() {
     let mut panel = VocationPanel {
         selected: true,
         ..Default::default()
@@ -87,7 +87,10 @@ fn vocation_background_poll_failure_opens_no_card() {
     assert!(!panel.pending);
     assert!(panel.observation.is_none());
     assert!(choices(&panel).is_empty());
-    assert_eq!(panel.feedback, None);
+    assert_eq!(
+        panel.feedback,
+        Some("The server refused the vocation offer request.")
+    );
 }
 
 #[test]
@@ -111,6 +114,6 @@ fn refused_vocation_poll_allows_one_background_retry() {
     assert!(choices(&panel).is_empty());
     assert_eq!(
         panel.feedback,
-        Some("The vocation offer could not be refreshed.")
+        Some("The server refused the vocation offer request.")
     );
 }

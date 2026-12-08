@@ -46,6 +46,27 @@ impl Gallery {
         self.sources.get(index).copied().map(owned::ownership_label)
     }
 
+    pub fn display_name(entry: &Entry) -> String {
+        let slug = entry
+            .key
+            .rsplit([':', '/', '.'])
+            .next()
+            .unwrap_or(&entry.key);
+        let words: Vec<_> = slug
+            .split(|ch: char| ch == '_' || ch == '-' || ch.is_whitespace())
+            .filter_map(|word| {
+                let mut chars = word.chars();
+                let first = chars.next()?;
+                Some(format!("{}{}", first.to_uppercase(), chars.as_str()))
+            })
+            .collect();
+        if words.is_empty() {
+            format!("Appearance {}", entry.look_type)
+        } else {
+            words.join(" ")
+        }
+    }
+
     pub fn rows(&self) -> Vec<&Entry> {
         let search = self.search.trim().to_lowercase();
         self.page.as_ref().map_or_else(Vec::new, |page| {
@@ -53,7 +74,8 @@ impl Gallery {
                 .iter()
                 .filter(|entry| {
                     self.filter.is_none_or(|kind| kind == entry.kind)
-                        && entry.key.to_lowercase().contains(&search)
+                        && (entry.key.to_lowercase().contains(&search)
+                            || Self::display_name(entry).to_lowercase().contains(&search))
                 })
                 .collect()
         })

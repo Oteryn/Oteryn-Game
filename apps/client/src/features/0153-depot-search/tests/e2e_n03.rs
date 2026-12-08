@@ -373,7 +373,7 @@ fn depot_search_malformed_payload_and_refusal_keep_the_last_reply() -> Result<()
     assert_eq!(panel.reply.as_ref(), Some(&retrieved));
     for (command_id, payload, status, feedback) in [
         (3, vec![0xff, 0xff], CommandStatus::Accepted, "The server returned invalid depot results"),
-        (4, Vec::new(), CommandStatus::Rejected, "Server refused depot search: Rejected"),
+        (4, Vec::new(), CommandStatus::Rejected, "The server refused the depot search."),
     ] {
         activate(&link, &Inputs::default(), 5);
         assert_eq!(sent(&mut receiver)?, Request::Open { after: 0 });

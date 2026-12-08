@@ -1,7 +1,10 @@
 //! Carried/ground container adapter. Depot browsing is not covered.
 use crate::play::{Outbox, PlayLink, mailbox::lock};
-use oteryn_client_runtime::container_tree::{ContainerViewOutcome, ContainerViews};
+use oteryn_client_runtime::container_tree::{
+    ContainerViewIntent, ContainerViewOutcome, ContainerViews,
+};
 use oteryn_client_runtime::raw_feature::FeatureCommand;
+use oteryn_client_ui::browse_field::FeedbackTarget;
 use oteryn_session::container_tree::{
     CAPABILITY_CONTAINER_PAGES_V1, COMMAND_TYPE_CONTAINER_VIEW_SEEK, ContainerSeek,
     decode_container_seek_result,
@@ -60,11 +63,31 @@ impl Outbox {
         }
         Ok(())
     }
+    #[cfg(test)]
     pub(in crate::play) fn container_result(&self, outcome: Option<ContainerViewOutcome>) {
-        oteryn_client_ui::container_tree::protocol::apply_result(
-            &mut lock(&self.0).containers,
-            outcome,
-        );
+        self.container_view_result(None, outcome);
+    }
+
+    pub(in crate::play) fn container_view_result(
+        &self,
+        intent: Option<ContainerViewIntent>,
+        outcome: Option<ContainerViewOutcome>,
+    ) {
+        let mut mailbox = lock(&self.0);
+        if let (Some(ContainerViewIntent::Close { view_id }), Some(ContainerViewOutcome::Closed)) =
+            (intent, outcome)
+            && mailbox.browse_field.feedback_target == Some(FeedbackTarget::View(view_id))
+            && mailbox
+                .browse_field
+                .views
+                .views
+                .iter()
+                .any(|view| view.view_id == view_id && view.browse.is_some())
+        {
+            mailbox.browse_field.feedback = None;
+            mailbox.browse_field.feedback_target = None;
+        }
+        oteryn_client_ui::container_tree::protocol::apply_result(&mut mailbox.containers, outcome);
     }
     pub(in crate::play) fn container_end(&self) {
         lock(&self.0).containers.end();
@@ -113,7 +136,7 @@ macro_rules! dispatch {
             Ok(crate::combat_input::PlayCommand::ContainerView(intent)) => {
                 match $session.container_view(intent).await {
                     Ok(outcome) => {
-                        $outbox.container_result(outcome);
+                        $outbox.container_view_result(Some(intent), outcome);
                         $publish(&mut $session, &$outbox, &mut $held);
                         continue;
                     }

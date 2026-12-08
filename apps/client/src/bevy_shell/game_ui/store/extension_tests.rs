@@ -340,3 +340,122 @@ fn store_legacy_open_keeps_catalogue_bytes() -> ResultTest {
     assert!(commands.try_recv().is_err());
     Ok(())
 }
+
+#[test]
+fn native_store_new_purchase_clears_prior_completion() -> ResultTest {
+    prior_completion_clears(false, 185, "The server refused the purchase.")
+}
+
+#[test]
+fn native_store_hireling_selection_clears_prior_completion() -> ResultTest {
+    prior_completion_clears(true, 6196, "The server refused the Hireling selection.")
+}
+
+fn prior_completion_clears(hireling: bool, next_kind: u32, refusal: &'static str) -> ResultTest {
+    scenario(move || {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(async {
+                use oteryn_client_runtime::server_modal as modal;
+                let caps: &[u32] = if hireling {
+                    &[154, modal::CAPABILITY_SERVER_MODAL_V1]
+                } else {
+                    &[154]
+                };
+                let (mut app, mut peer) = fixture(caps).await?;
+                if hireling {
+                    let query = receive(
+                        &mut peer,
+                        modal::COMMAND_TYPE_SERVER_MODAL_QUERY,
+                        modal::QUERY_WITH_TERMINAL_REPLY,
+                    )
+                    .await?;
+                    respond(&mut peer, query, &modal::Reply::None.encode()?).await?;
+                }
+                link(&app)?.store_set_open(true);
+                let browse_id = receive(&mut peer, browse::COMMAND_TYPE, FEATURED_QUERY).await?;
+                let mut catalogue = page(250);
+                if hireling {
+                    let mut product = catalogue.products[0].clone();
+                    product.offer.offer_key = "store:hireling:25438".into();
+                    product.offer.title = "Rename Hireling".into();
+                    catalogue.products.push(product);
+                }
+                respond(
+                    &mut peer,
+                    browse_id,
+                    &catalogue.encode().map_err(|e| format!("{e:?}"))?,
+                )
+                .await?;
+                until(|| link(&app).is_ok_and(|play| !play.store_panel().pending)).await?;
+                app.update();
+
+                click(&mut app, Kind::Buy)?;
+                click(&mut app, Kind::Confirm)?;
+                let (first, request) = receive_purchase(&mut peer, 185).await?;
+                let id = Some(request.purchase_request_id);
+                let receipt = wire::encode_purchase_result(&wire::StorePurchaseResult {
+                    code: wire::StorePurchaseCode::Accepted,
+                    order_id: id,
+                    operation_id: id,
+                })
+                .map_err(|e| format!("{e:?}"))?;
+                respond(&mut peer, first, &receipt).await?;
+                until(|| link(&app).is_ok_and(|play| !play.store_panel().pending)).await?;
+                app.update();
+                assert!(text(&mut app).contains("Purchase completed."));
+
+                if hireling {
+                    click(&mut app, Kind::Product(1))?;
+                    for (field, mut value) in app
+                        .world_mut()
+                        .query::<(&Field, &mut EditableText)>()
+                        .iter_mut(app.world_mut())
+                    {
+                        if field.0 == 0 {
+                            *value = EditableText::new("Morgan");
+                        }
+                    }
+                }
+                click(&mut app, Kind::Buy)?;
+                click(&mut app, Kind::Confirm)?;
+                let (second, next) = receive_purchase(&mut peer, next_kind).await?;
+                assert_ne!(request.purchase_request_id, next.purchase_request_id);
+                let pending_completion = text(&mut app).contains("Purchase completed.");
+                write_frame(
+                    &mut peer,
+                    &protocol::encode_command_result(
+                        1,
+                        second,
+                        second,
+                        CommandStatus::Rejected,
+                        &[],
+                    )?,
+                )
+                .await?;
+                until(|| link(&app).is_ok_and(|play| !play.store_panel().pending)).await?;
+                app.update();
+                let status = text(&mut app);
+                assert!(status.contains(refusal));
+                assert!(
+                    !pending_completion && !status.contains("Purchase completed."),
+                    "previous completion carried into command {next_kind}"
+                );
+                Ok(())
+            })
+    })
+}
+
+async fn receive_purchase(
+    peer: &mut DuplexStream,
+    kind: u32,
+) -> Result<(u64, wire::StorePurchaseRequest), Box<dyn std::error::Error>> {
+    let frame = tokio::time::timeout(DEADLINE, read_frame(peer)).await??;
+    let envelope = protocol::decode_wire_envelope(&frame)?;
+    let command = envelope.client_command(1)?;
+    assert_eq!(command.command_type, kind);
+    let (request, _) = wire::decode_purchase_request_with_hireling(command.payload)
+        .map_err(|e| format!("{e:?}"))?;
+    Ok((command.command_id, request))
+}

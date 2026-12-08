@@ -90,6 +90,7 @@ pub(in crate::play) fn apply(
             } else {
                 None
             };
+            panel.speed_unavailable = panel.speed_bonus.is_none();
         }
         return;
     }

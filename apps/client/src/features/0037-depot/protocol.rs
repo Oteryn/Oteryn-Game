@@ -2,12 +2,13 @@ use crate::play::{Outbox, Stepper, mailbox::lock};
 use oteryn_client_runtime::depot::{DepotIntent, DepotReply};
 use oteryn_client_runtime::raw_feature::FeatureCommand;
 use oteryn_session::{
-    CAPABILITY_CROSS_TOWN_DEPOT_V1, CAPABILITY_DEPOT_V1, COMMAND_TYPE_DEPOT_INTENT,
-    CommandStatus, SessionError, decode_depot_request,
+    CAPABILITY_CROSS_TOWN_DEPOT_V1, CAPABILITY_DEPOT_V1, COMMAND_TYPE_DEPOT_INTENT, CommandStatus,
+    DepotOutcome, SessionError,
     container_tree::{
         CAPABILITY_INBOX_CONTAINER_V1, COMMAND_TYPE_INBOX_CONTAINER_OPEN, ContainerViewOutcome,
         decode_container_view_result,
     },
+    decode_depot_request,
 };
 
 pub(in crate::play) fn is_depot_request(command: &FeatureCommand) -> bool {
@@ -23,7 +24,14 @@ impl Outbox {
         lock(&self.0).depot.selected = selected;
     }
     pub(in crate::play) fn depot_result(&self, reply: Option<DepotReply>) {
-        oteryn_client_ui::depot::apply_result(&mut lock(&self.0).depot, reply);
+        let mut mailbox = lock(&self.0);
+        if reply
+            .as_ref()
+            .is_some_and(|reply| reply.outcome == DepotOutcome::Moved)
+        {
+            mailbox.market.details.invalidate_depot_count();
+        }
+        oteryn_client_ui::depot::apply_result(&mut mailbox.depot, reply);
     }
     pub(in crate::play) fn depot_publish(&self, session: &impl Stepper) {
         {

@@ -113,6 +113,10 @@ pub fn apply_result(panel: &mut PreyPanel, response: &PreyResponse) -> bool {
             Some(tr!("The server returned an invalid Prey reply.")),
             |reply| status_text(reply.status),
         )
+    } else if response.status == CommandStatus::DuplicateOutcomeExpired {
+        Some(tr!(
+            "The server no longer has the result of this Prey action. Refresh to check its outcome."
+        ))
     } else {
         Some(tr!(
             "The server refused this action; refresh the list before trying again."
@@ -135,7 +139,8 @@ pub fn apply_result(panel: &mut PreyPanel, response: &PreyResponse) -> bool {
         panel.offered_slot = Some(*slot);
         panel.offered_today.clone_from(&reply.offered_today);
         panel.offered_next.clone_from(&reply.offered_next);
-    } else if !matches!(response.request, prey::Request::Query) {
+    } else {
+        // Slot refreshes carry no reset epoch that could validate the previous offer page.
         panel.offered_slot = None;
         panel.offered_today.clear();
         panel.offered_next.clear();
@@ -156,7 +161,7 @@ pub fn apply_result(panel: &mut PreyPanel, response: &PreyResponse) -> bool {
         panel.confirmed = Some(current);
         applied
     } else {
-        if accepted
+        if (accepted || response.status == CommandStatus::DuplicateOutcomeExpired)
             && !matches!(
                 response.request,
                 prey::Request::Query | prey::Request::OfferedToday { .. }
@@ -166,7 +171,7 @@ pub fn apply_result(panel: &mut PreyPanel, response: &PreyResponse) -> bool {
             // Require a current query before enabling another action against that state.
             panel.confirmed = None;
             panel.candidate = [None; 3];
-            panel.feedback = Some(tr!(
+            panel.feedback.get_or_insert(tr!(
                 "Current Prey state is unavailable. Refresh before sending another action."
             ));
         }

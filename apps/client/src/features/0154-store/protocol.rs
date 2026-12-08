@@ -91,6 +91,7 @@ impl Outbox {
         use oteryn_client_runtime::cui3::store::{COMMAND_TYPE_STORE_INBOX_CLAIM, StoreClaimCode};
         let mut mailbox = lock(&self.0);
         let action = mailbox.store.pending_action;
+        let coin_history = mailbox.store.coin_history.pending;
         let inbox_claim = action == COMMAND_TYPE_STORE_INBOX_CLAIM
             && mailbox.store.inbox_query_pending.is_none();
         let mut retired_claim;
@@ -124,14 +125,22 @@ impl Outbox {
         } else if matches!(action, 185 | 6188)
             && let Some(purchase) = &panel.purchase
         {
-            format!("Purchase: {:?}", purchase.code)
-        } else if inbox_claim && let Some(claim) = &panel.claim
-        {
-            format!("Inbox claim: {:?}", claim.result)
+            oteryn_client_ui::store::purchase_notice(purchase.code).into()
+        } else if inbox_claim && let Some(claim) = &panel.claim {
+            match claim.result {
+                StoreClaimCode::Committed => "Item claimed from the Store Inbox.",
+                StoreClaimCode::Revoked => "This delivery was revoked and removed from the Store Inbox.",
+                StoreClaimCode::NotClaimable => "This delivery is no longer claimable. Refresh the Store Inbox for its current status.",
+                StoreClaimCode::Rejected => "The server refused the claim. Refresh the Store Inbox before trying again.",
+            }.into()
         } else if action == 183 {
             "Store catalogue updated.".into()
         } else if action == 184 {
-            "Store purchase history updated.".into()
+            if coin_history {
+                "Coin history updated.".into()
+            } else {
+                "Store purchase history updated.".into()
+            }
         } else {
             return;
         };

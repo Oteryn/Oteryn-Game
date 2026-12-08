@@ -19,17 +19,20 @@ pub fn missing_own_rank_text(panel: &HighscoresPanel) -> Option<&'static str> {
 }
 
 /// Queue one fresh page for a token that expired on a V2 Loyalty request.
-pub fn snapshot_expired(panel: &mut HighscoresPanel) {
+pub fn snapshot_expired(panel: &mut HighscoresPanel) -> bool {
     if !panel.pending || !is_active(panel) {
-        return;
+        return false;
     }
     let Some(query) = panel.query.as_mut().filter(|query| query.snapshot_id != 0) else {
-        return;
+        return false;
     };
     query.page = 1;
     query.snapshot_id = 0;
     panel.reply = None;
     panel.refresh_expired_snapshot = true;
+    panel.feedback =
+        Some(tr!("The highscores snapshot expired. The list restarts at page 1.").into());
+    true
 }
 
 #[cfg(test)]

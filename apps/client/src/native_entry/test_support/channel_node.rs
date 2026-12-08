@@ -70,12 +70,16 @@ fn join_frames(session: [u8; 16], channel: [u8; 16]) -> Option<Vec<Vec<u8>>> {
 
 /// One admitted connection: join, then answer commands until the client leaves or a switch is
 /// accepted.
-pub(crate) async fn serve<S>(stream: &mut S, node: &Node, admission: usize) -> Option<()>
+pub(crate) async fn serve<S>(
+    stream: &mut S,
+    node: &Node,
+    admission: usize,
+    frame: &[u8],
+) -> Option<()>
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
 {
-    let frame = oteryn_session::read_frame(stream).await.ok()?;
-    let envelope = decode_wire_envelope(&frame).ok()?;
+    let envelope = decode_wire_envelope(frame).ok()?;
     let offered = envelope.client_bootstrap().ok()?.supported_capabilities;
     for capability in [
         7,

@@ -45,6 +45,7 @@ impl Outbox {
         mailbox.arena.end();
         mailbox.discovery.end();
         mailbox.properties.end();
+        mailbox.subarea = Default::default();
         mailbox.task_board = Default::default();
         mailbox.premium_game = Default::default();
         mailbox.end_wheel_visuals();
@@ -259,6 +260,7 @@ impl Drop for PlayLink {
             launcher.end();
         }
         mailbox.properties.end();
+        mailbox.subarea = Default::default();
         mailbox.task_board = Default::default();
         mailbox.premium_game = Default::default();
         mailbox.end_wheel_visuals();

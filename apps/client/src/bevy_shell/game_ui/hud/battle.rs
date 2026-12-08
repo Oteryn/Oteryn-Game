@@ -39,6 +39,7 @@ pub(super) enum Filter {
     Party,
     Guild,
     Summons,
+    Vocation(u8),
 }
 /// The size of a filter button and of the creature icon.
 const FILTER: f32 = 20.;
@@ -211,8 +212,9 @@ pub(super) fn project(
     let generation = owner.generation();
     let panel = play.link.battle_panel();
     let (player_status, _) = play.link.player_status_panel();
-    let (actor_status, follow, _) = play.link.actor_live_state();
-    let live_status = (player_status, actor_status);
+    let actor = play.link.actor_live_state();
+    let follow = actor.follow_target();
+    let live_status = (player_status, actor.selected);
     let pvp = play.link.pvp_expert_panel();
     let active = play.link.active_battle_list();
     let groups: Vec<_> = (0..owner.settings.preferences.battle_lists.len())
@@ -283,9 +285,12 @@ pub(super) fn project(
         (line, "") | ("", line) => Cow::Borrowed(line),
         (combat, expert) => Cow::Owned(format!("{combat}\n{expert}")),
     };
-    if let Some(details) = panel.metadata.error
-        && lists.iter().any(BattleListPreferences::needs_metadata)
-    {
+    let icon_query_error = play.link.party_icon_query_error();
+    let metadata_error = panel
+        .metadata
+        .error
+        .filter(|_| lists.iter().any(BattleListPreferences::needs_metadata));
+    for details in [icon_query_error, metadata_error].into_iter().flatten() {
         feedback_text = if feedback_text.is_empty() {
             Cow::Borrowed(details)
         } else {
@@ -325,6 +330,14 @@ pub(super) fn project(
         })
         .id();
     commands.entity(regions.battle).add_child(filters);
+    let vocation_filter = |family, key, abbreviation, label| {
+        (
+            Command::BattleFilter(Filter::Vocation(family)),
+            key,
+            current.is_some_and(|list| list.hidden_vocations.contains(&family)),
+            Some((abbreviation, label)),
+        )
+    };
     for (command, key, on, caption) in [
         (
             Command::BattleFilter(Filter::Players),
@@ -371,6 +384,11 @@ pub(super) fn project(
             current.is_some_and(|list| list.hide_summons),
             Some((tr!("Summon filter abbreviation"), tr!("Hide summons"))),
         ),
+        vocation_filter(1, "battle-filter-sorcerer", "S", "Hide sorcerers"),
+        vocation_filter(2, "battle-filter-druid", "D", "Hide druids"),
+        vocation_filter(3, "battle-filter-paladin", "P", "Hide paladins"),
+        vocation_filter(4, "battle-filter-knight", "K", "Hide knights"),
+        vocation_filter(5, "battle-filter-monk", "M", "Hide monks"),
         (Command::BattleMenu, "battle-sort", menu.0, None),
     ] {
         if matches!(command, Command::BattleFilter(_))
@@ -598,7 +616,7 @@ mod tests;
 
 #[cfg(test)]
 #[path = "battle/live_state_tests.rs"]
-mod live_state_tests;
+pub(in crate::bevy_shell::game_ui) mod live_state_tests;
 
 #[cfg(test)]
 #[path = "../../../features/0087-pvp-expert/tests/bevy_feedback.rs"]
