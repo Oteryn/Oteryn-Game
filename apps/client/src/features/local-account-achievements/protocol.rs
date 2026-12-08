@@ -290,6 +290,7 @@ pub(crate) mod test_support {
         CommandStatus, ExchangeProgress, LogoutGate, Session, SessionError, read_frame,
         test_support::wire, write_frame,
     };
+    use std::time::Duration;
     use tokio::io::DuplexStream;
 
     pub(crate) type Error = Box<dyn std::error::Error + Send + Sync>;
@@ -333,7 +334,8 @@ pub(crate) mod test_support {
         let (received, command) = tokio::join!(
             session.account_achievements_exchange(page, completion, progress),
             async {
-                let frame = read_frame(&mut peer).await?;
+                let frame =
+                    tokio::time::timeout(Duration::from_secs(5), read_frame(&mut peer)).await??;
                 let command = wire::decode_wire_envelope(&frame)?.client_command(1)?;
                 if let Some(completion) = completion {
                     assert_eq!(command.command_type, 6387);
@@ -376,30 +378,24 @@ pub(crate) mod test_support {
         let (mut session, mut peer) = admit(gate, caps)
             .await
             .map_err(|_| SessionError::SessionUnusable)?;
-        let (received, command) = tokio::join!(
-            session.feature_exchange(command, None, progress),
-            async move {
-                let frame = read_frame(&mut peer)
-                    .await
+        // The transport supplies first-write progress. Keep the synthetic Stepper's
+        // reply so its replay cases reach the reducer with their original status and payload.
+        let command_id = tokio::select! {
+            result = session.feature_exchange(command, None, progress) => return result,
+            frame = tokio::time::timeout(Duration::from_secs(5), read_frame(&mut peer)) => {
+                let frame = frame
+                    .map_err(|_| SessionError::SessionUnusable)?
                     .map_err(|_| SessionError::SessionUnusable)?;
                 let sent = wire::decode_wire_envelope(&frame)?.client_command(1)?;
                 assert_eq!(sent.command_type, command.kind);
                 assert_eq!(sent.payload, command.payload);
-                let reply = reply.await?;
-                let frame = wire::encode_command_result(
-                    1,
-                    41,
-                    sent.command_id,
-                    reply.status,
-                    &reply.payload,
-                )?;
-                write_frame(&mut peer, &frame)
-                    .await
-                    .map_err(|_| SessionError::SessionUnusable)
+                assert_eq!(progress.command_id(), Some(sent.command_id));
+                sent.command_id
             }
-        );
-        command?;
-        received
+        };
+        let mut reply = reply.await?;
+        reply.command_id = command_id;
+        Ok(reply)
     }
 
     pub(crate) struct TestAccountRead(WireExchange<ExchangeCommand>);

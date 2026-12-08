@@ -72,7 +72,11 @@ fn check(row: Row, continuation: bool) -> Result<(), Error> {
             tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()?
-                .block_on(check_async(row, continuation))
+                .block_on(async {
+                    tokio::time::timeout(Duration::from_secs(10), check_async(row, continuation))
+                        .await
+                        .map_err(|_| "account logout exchange timed out")?
+                })
         })?
         .join()
         .map_err(|_| "account logout exchange panicked")?
