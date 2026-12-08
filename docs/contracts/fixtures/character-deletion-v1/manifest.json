@@ -1,0 +1,129 @@
+{
+  "files": {
+    "cancel-intent-response.json": {
+      "bytes": 605,
+      "sha256": "801ffc9bef8c8e27e416680f0dec858cb61bc36f501e5ed6f20177172fda0eb9"
+    },
+    "cancel-read-request.json": {
+      "bytes": 268,
+      "sha256": "f92ba96d0c0b2165a5230e484feaa330f619f7e8f9972d912905d39f9c8404c9"
+    },
+    "cancel-receipt.json": {
+      "bytes": 583,
+      "sha256": "8f1240e7dee9d0c07e3fd32ba223588d6b6dd489112d2b4d987ba9c4efb9ffe2"
+    },
+    "finalized-state.json": {
+      "bytes": 574,
+      "sha256": "e9d88a7c531a7785f60b28abb675e9000ee4c2bd175e809eaeff1b1386065538"
+    },
+    "post-finalization-cancel-intent-response.json": {
+      "bytes": 606,
+      "sha256": "8d9569e5586d3aa649566d0128c53bf846faded9a06d4f970edfde279c3465cf"
+    },
+    "post-finalization-cancel-read-request.json": {
+      "bytes": 268,
+      "sha256": "6fd7f0f63bba2153a73b733c4387c13fab6a968031772ce75a5871986f39fb0f"
+    },
+    "post-finalization-cancel-receipt.json": {
+      "bytes": 336,
+      "sha256": "68bb53525020a6735d3f2d8b9ff8b056c29324bfbb4eb429417d57f1e0038618"
+    },
+    "receipt-ack-response.json": {
+      "bytes": 42,
+      "sha256": "bf28af47bae2d8e806729dad9681dea7f02dcbd063c75625e07432c95ebee116"
+    },
+    "restored-state.json": {
+      "bytes": 523,
+      "sha256": "e872ac3f3652505864fdd9d202e5e29a85fa768000576f1512b8bebe6baa2fe0"
+    },
+    "schedule-changed-intent-response.json": {
+      "bytes": 537,
+      "sha256": "81020cee17ec2e51782d0c5be14329a2fdc241c7efa354d28a464fd06bf783d5"
+    },
+    "schedule-in-session-receipt.json": {
+      "bytes": 336,
+      "sha256": "a8de75a1ede4917e9e236a86868311e77296dfc2f6cd9831af1c6fd6ce88ceea"
+    },
+    "schedule-intent-response.json": {
+      "bytes": 537,
+      "sha256": "390b16c84d0bbd6f91995da84456ee57ea2b98241424cb7c54792dee4d746f22"
+    },
+    "schedule-read-request.json": {
+      "bytes": 270,
+      "sha256": "2c46630eb6302f9cff680741dc8cfd41c22872f38a43c48e964298d1f746f5f7"
+    },
+    "schedule-receipt.json": {
+      "bytes": 668,
+      "sha256": "47d2991b63cd00894a2e6ad4e0a701d0c343415e4aeae69e49d21b9c66ebe2ed"
+    },
+    "scheduled-state.json": {
+      "bytes": 582,
+      "sha256": "8f342303759d1e9736ca8ebee914c346b07b45c029d4f0b50a8cac5c156df8f7"
+    }
+  },
+  "cases": [
+    {
+      "case": "schedule",
+      "given": "Current owner, ACTIVE at revision 8, fenced offline",
+      "request": "schedule-read-request.json",
+      "response": "schedule-intent-response.json",
+      "receipt": "schedule-receipt.json",
+      "ack": "receipt-ack-response.json",
+      "snapshot": "scheduled-state.json"
+    },
+    {
+      "case": "exact retry",
+      "given": "Schedule receipt already committed and publishable, even after intent expiry",
+      "request": "schedule-read-request.json",
+      "response": "schedule-intent-response.json",
+      "receipt": "schedule-receipt.json",
+      "new_mutations": 0
+    },
+    {
+      "case": "changed binding",
+      "given": "Same operation with a changed expected revision after schedule committed",
+      "request": "schedule-read-request.json",
+      "response": "schedule-changed-intent-response.json",
+      "decision": "operation conflict",
+      "receipt": null,
+      "new_mutations": 0
+    },
+    {
+      "case": "online schedule",
+      "given": "Alternative first decision with a current session before scheduling",
+      "response": "schedule-intent-response.json",
+      "receipt": "schedule-in-session-receipt.json",
+      "new_mutations": 0
+    },
+    {
+      "case": "cancel and restore",
+      "given": "Scheduled, fenced offline, matching revision and deletion operation, before deadline",
+      "request": "cancel-read-request.json",
+      "response": "cancel-intent-response.json",
+      "receipt": "cancel-receipt.json",
+      "snapshot": "restored-state.json"
+    },
+    {
+      "case": "finalize",
+      "given": "Scheduled, deadline reached, same deletion generation, current offline and session-generation proof",
+      "request": null,
+      "receipt": null,
+      "snapshot": "finalized-state.json"
+    },
+    {
+      "case": "stale finalizer fence",
+      "given": "Candidate was offline at lease generation 7, current generation is 8 when deciding",
+      "receipt": null,
+      "snapshot": null,
+      "new_mutations": 0
+    },
+    {
+      "case": "cancel after finalize",
+      "given": "Finalization won; fresh authorized cancel referring to the finalized schedule",
+      "request": "post-finalization-cancel-read-request.json",
+      "response": "post-finalization-cancel-intent-response.json",
+      "receipt": "post-finalization-cancel-receipt.json",
+      "new_mutations": 0
+    }
+  ]
+}
