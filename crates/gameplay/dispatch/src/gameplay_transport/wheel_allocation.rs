@@ -15,6 +15,7 @@ pub enum WheelAllocationReply {
 /// else ends the request without one.
 pub(super) enum FencedWheelChange {
     Done { refused: bool },
+    RecordedRefusal(Vec<u8>),
     Rejected,
     Unavailable,
 }
@@ -89,11 +90,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await;
         match change {
-            Ok(super::atelier::GemBuildOutcome::Wheel(outcome)) => FencedWheelChange::Done {
-                refused: matches!(
-                    *outcome,
-                    crate::durability::character_wheel::WheelCommitOutcome::Refused(_)
-                ),
+            Ok(super::atelier::GemBuildOutcome::Wheel(outcome)) => match *outcome {
+                crate::durability::character_wheel::WheelCommitOutcome::Refused(_) => {
+                    FencedWheelChange::Done { refused: true }
+                }
+                crate::durability::character_wheel::WheelCommitOutcome::RecordedVesselRefusal { reply, .. } => {
+                    reply.map_or(FencedWheelChange::Rejected, FencedWheelChange::RecordedRefusal)
+                }
+                _ => FencedWheelChange::Done { refused: false },
             },
             Err(
                 crate::durability::character_progression::CharacterProgressionError::InvalidInput
@@ -161,7 +165,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 FencedWheelChange::Done { refused } => refused,
                 FencedWheelChange::Rejected => return WheelAllocationReply::Rejected,
-                FencedWheelChange::Unavailable => {
+                FencedWheelChange::Unavailable | FencedWheelChange::RecordedRefusal(_) => {
                     return WheelAllocationReply::Unavailable;
                 }
             }
