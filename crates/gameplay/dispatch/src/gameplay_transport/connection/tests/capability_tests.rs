@@ -319,7 +319,7 @@ fn command_refusal_detail_egress_keeps_legacy_payload_bytes() -> Result<(), Box<
     use oteryn_protocol_oteryn::refusal_detail::{
         CAPABILITY_COMMAND_REFUSAL_DETAIL_V1, CAPABILITY_REFUSAL_DETAIL_V1, RefusalDetail,
     };
-    use oteryn_protocol_oteryn::world_object::CAPABILITY_ITEM_USE_V1;
+    use oteryn_protocol_oteryn::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES;
 
     run_connection_test(|| async {
         let authority = UseAuthority {
@@ -333,16 +333,13 @@ fn command_refusal_detail_egress_keeps_legacy_payload_bytes() -> Result<(), Box<
             },
         };
         let supported = [
-            4,
-            6,
-            11,
-            CAPABILITY_ITEM_USE_V1,
+            CAPABILITY_WORLD_SPATIAL_ENTITIES,
             CAPABILITY_REFUSAL_DETAIL_V1,
             CAPABILITY_COMMAND_REFUSAL_DETAIL_V1,
         ];
         let cases = [
-            (&supported[..4], &[0x08, 0x06][..]),
-            (&supported[..5], &[0x08, 0x06, 0x78, 0x01][..]),
+            (&supported[..1], &[0x08, 0x06][..]),
+            (&supported[..2], &[0x08, 0x06, 0x78, 0x01][..]),
             (&supported[..], &[0x08, 0x06, 0x78, 0x0a][..]),
         ];
         for (supported, expected) in cases {
@@ -357,7 +354,7 @@ fn command_refusal_detail_egress_keeps_legacy_payload_bytes() -> Result<(), Box<
                 b"oteryn:cell/entry-door",
                 0,
             );
-            let (_, frames) = drive_session(&authority, admitted, &[command]).await?;
+            let (end, frames) = drive_session(&authority, admitted, &[command]).await?;
             let mut replies = 0;
             for frame in frames {
                 let envelope = decode_wire_envelope(&frame)?;
@@ -368,7 +365,7 @@ fn command_refusal_detail_egress_keeps_legacy_payload_bytes() -> Result<(), Box<
                     replies += 1;
                 }
             }
-            assert_eq!(replies, 1);
+            assert_eq!(replies, 1, "selection {supported:?}: {end:?}");
         }
         assert_eq!(authority.uses.borrow().len(), cases.len());
         Ok(())
