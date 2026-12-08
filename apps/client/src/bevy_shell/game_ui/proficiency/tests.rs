@@ -18,6 +18,8 @@ use oteryn_session::CommandStatus;
 mod options_forget;
 #[path = "rank_max_tests.rs"]
 mod rank_max;
+#[path = "recovery_controls_tests.rs"]
+mod recovery_controls;
 
 type Result = std::result::Result<(), Box<dyn std::error::Error>>;
 type Fixture = (

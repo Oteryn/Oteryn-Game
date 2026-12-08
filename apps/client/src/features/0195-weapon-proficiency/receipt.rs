@@ -78,6 +78,18 @@ impl Retained {
             .and_then(VecDeque::front)
             .filter(|record| record.generation.0 == device_generation(self))
     }
+
+    #[cfg(bevy_shell)]
+    fn acknowledge(&mut self, character: Character, observed: &RecoveryPresentation) {
+        if self.presentation(&character) == Some(observed)
+            && let Entry::Occupied(mut entry) = self.presentations.entry(character)
+        {
+            entry.get_mut().pop_front();
+            if entry.get().is_empty() {
+                entry.remove();
+            }
+        }
+    }
 }
 
 fn unknown_outcome() -> &'static str {
@@ -204,26 +216,20 @@ impl crate::play::PlayLink {
         let Some(character) = character(&lock(&self.mailbox)) else {
             return;
         };
-        let mut retained = pending();
-        if retained.presentation(&character) == Some(observed)
-            && let Entry::Occupied(mut entry) = retained.presentations.entry(character)
-        {
-            entry.get_mut().pop_front();
-            if entry.get().is_empty() {
-                entry.remove();
-            }
-        }
+        pending().acknowledge(character, observed);
     }
 
     pub(crate) fn close_weapon_proficiency(
         &self,
         expected: &oteryn_client_ui::weapon_proficiency::WeaponProficiencyPanel,
+        observed: Option<&RecoveryPresentation>,
     ) {
         let mut retained = pending();
         if self.weapon_proficiency_action_bound(expected, super::super::view::ProficiencyAction::Close)
+            && let Some(observed) = observed
             && let Some(character) = character(&lock(&self.mailbox))
         {
-            retained.presentations.remove(&character);
+            retained.acknowledge(character, observed);
         }
     }
 }

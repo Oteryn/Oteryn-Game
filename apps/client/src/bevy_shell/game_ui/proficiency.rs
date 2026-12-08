@@ -155,7 +155,7 @@ fn project(
     }
     state.snapshot = panel;
 }
-fn perform(owner: &HostOwner, state: &mut State, control: Control) {
+fn perform(owner: &mut HostOwner, state: &mut State, control: Control) {
     if owner.phase != Phase::Playing || owner.modal_active() || state.key != control.key {
         return;
     }
@@ -164,26 +164,26 @@ fn perform(owner: &HostOwner, state: &mut State, control: Control) {
         && (matches!(control.kind, Kind::Close) || !play.view.gameplay_input_blocked(&play.link))
     {
         let expected = expected.clone();
-        draft::perform(&play.link, state, &expected, control.kind);
+        draft::perform(owner, state, &expected, control.kind);
     }
 }
 fn activate(
     event: On<Activate>,
     controls: Query<&Control, Without<InteractionDisabled>>,
-    owner: NonSend<HostOwner>,
+    mut owner: NonSendMut<HostOwner>,
     mut state: ResMut<State>,
     guard: ModalGuard,
 ) {
     if guard.allows(event.entity)
         && let Ok(control) = controls.get(event.entity)
     {
-        perform(&owner, &mut state, *control);
+        perform(&mut owner, &mut state, *control);
     }
 }
 fn keyboard(
     mut events: MessageReader<bevy::input::keyboard::KeyboardInput>,
     overlays: Query<Entity, With<Overlay>>,
-    owner: NonSend<HostOwner>,
+    mut owner: NonSendMut<HostOwner>,
     mut state: ResMut<State>,
     guard: ModalGuard,
 ) {
@@ -197,7 +197,7 @@ fn keyboard(
                 key: state.key,
                 kind: Kind::Close,
             };
-            perform(&owner, &mut state, control);
+            perform(&mut owner, &mut state, control);
         }
     }
 }

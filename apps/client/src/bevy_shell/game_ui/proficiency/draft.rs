@@ -37,11 +37,15 @@ pub(super) fn projection(panel: &WeaponProficiencyPanel, draft: &Draft) -> Weapo
     result
 }
 pub(super) fn perform(
-    link: &crate::play::PlayLink,
+    owner: &mut HostOwner,
     state: &mut State,
     panel: &WeaponProficiencyPanel,
     kind: Kind,
 ) {
+    let Some(play) = &owner.play else {
+        return;
+    };
+    let link = &play.link;
     let acknowledge_notice = matches!(kind, Kind::AcknowledgeNotice);
     let d = &mut state.draft;
     if d.applying && !acknowledge_notice {
@@ -74,7 +78,11 @@ pub(super) fn perform(
         }
         Kind::LogoutToReconnect => {
             if panel.recovery_guidance.is_some() {
-                link.request_logout();
+                if owner.settings.preferences.miscellaneous.confirm_logout {
+                    owner.request_logout_confirmation();
+                } else {
+                    link.request_logout();
+                }
             }
         }
         Kind::Filter(change) => state.filters.change(change),
@@ -133,7 +141,7 @@ pub(super) fn perform(
             if panel.pending {
                 d.feedback = tr!("Waiting for the server").into();
             } else {
-                send_next(link, d, panel);
+                send_next(link, d, panel, state.recovery_notice.as_ref());
             }
         }
         Kind::Reset | Kind::CancelClose => {
@@ -146,7 +154,7 @@ pub(super) fn perform(
         Kind::Close if !d.choices.is_empty() => d.ask_close = true,
         Kind::DiscardClose | Kind::Close => {
             *d = Draft::default();
-            link.close_weapon_proficiency(panel);
+            link.close_weapon_proficiency(panel, state.recovery_notice.as_ref());
         }
         Kind::Slot(_) | Kind::Offer(_) | Kind::Modify(_) | Kind::Shape(_)
             if !d.choices.is_empty() =>
@@ -178,7 +186,12 @@ pub(super) fn perform(
         }
     }
 }
-fn send_next(link: &crate::play::PlayLink, d: &mut Draft, panel: &WeaponProficiencyPanel) {
+fn send_next(
+    link: &crate::play::PlayLink,
+    d: &mut Draft,
+    panel: &WeaponProficiencyPanel,
+    observed: Option<&RecoveryPresentation>,
+) {
     if let Some((&level, &perk)) = d.choices.first_key_value() {
         if link.weapon_proficiency_action_bound(panel, ModelAction::Perk(level, perk)) {
             d.waiting = Some((level, perk));
@@ -194,7 +207,7 @@ fn send_next(link: &crate::play::PlayLink, d: &mut Draft, panel: &WeaponProficie
         d.base = None;
         d.feedback = "Draft confirmed by the server.".into();
         if std::mem::take(&mut d.close) {
-            link.close_weapon_proficiency(panel);
+            link.close_weapon_proficiency(panel, observed);
         }
     }
 }
@@ -273,7 +286,7 @@ pub(super) fn advance(
         }
         d.choices.remove(&level);
     }
-    send_next(&play.link, d, panel);
+    send_next(&play.link, d, panel, state.recovery_notice.as_ref());
 }
 pub(super) fn render(
     commands: &mut Commands,

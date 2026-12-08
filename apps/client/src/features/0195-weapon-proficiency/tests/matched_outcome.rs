@@ -171,6 +171,26 @@ fn check_matched_outcome_after_reset(
 #[cfg(bevy_shell)]
 #[test]
 fn proficiency_dismiss_advances_each_ordered_pair_of_recovered_outcomes() -> TestResult {
+    check_recovered_outcome_pair(false)
+}
+
+#[cfg(bevy_shell)]
+#[test]
+fn proficiency_close_keeps_the_next_recovered_outcome() -> TestResult {
+    check_recovered_outcome_pair(true)
+}
+
+#[cfg(bevy_shell)]
+impl crate::play::Outbox {
+    pub(crate) fn test_proficiency_set_recovery_guidance(&self) {
+        crate::play::mailbox::lock(&self.0)
+            .weapon_proficiency
+            .recovery_guidance = Some("Log out and reconnect to check the outcome.");
+    }
+}
+
+#[cfg(bevy_shell)]
+fn check_recovered_outcome_pair(close: bool) -> TestResult {
     use crate::play::feature_0195_weapon_proficiency::protocol::receipt;
     use oteryn_client_runtime::weapon_proficiency::{SelectPerkReply, SelectPerkResult};
 
@@ -210,7 +230,10 @@ fn proficiency_dismiss_advances_each_ordered_pair_of_recovered_outcomes() -> Tes
             .block_on(async {
                 for first in 0..4 {
                     for second in 0..4 {
-                        let character = format!("queued-receipts-{first}-{second}");
+                        if close && (first, second) != (0, 1) {
+                            continue;
+                        }
+                        let character = format!("queued-receipts-{close}-{first}-{second}");
                         let admit =
                             || crate::play::PlayLink::admitted_play_channel(WORLD_A, &character);
                         let mut session = 1;
@@ -270,7 +293,15 @@ fn proficiency_dismiss_advances_each_ordered_pair_of_recovered_outcomes() -> Tes
                             expected.push((key, outcome(kind).1));
                             session += 1;
                         }
-                        let (link, _, outbox) = admit();
+                        let (link, _commands, outbox) = admit();
+                        if close {
+                            outbox.weapon_proficiency_initialize(true);
+                            link.test_proficiency_close_recovery_head(
+                                expected[0].1,
+                                expected[1].1,
+                            )?;
+                            continue;
+                        }
                         crate::play::mailbox::lock(&outbox.0)
                             .weapon_proficiency
                             .open = true;

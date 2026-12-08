@@ -389,6 +389,8 @@ struct Skin {
     unchecked: Handle<Image>,
 }
 
+const DIALOG_LAYER: i32 = 160;
+
 pub(super) fn install(app: &mut App) {
     app.add_systems(Startup, setup)
         .add_systems(Update, (escape.after(super::input::route), project).chain())
@@ -417,7 +419,7 @@ fn setup(
     commands.spawn((
         Overlay,
         super::game_ui::GameModal,
-        GlobalZIndex(160),
+        GlobalZIndex(DIALOG_LAYER),
         Node {
             width: percent(100.),
             height: percent(100.),
