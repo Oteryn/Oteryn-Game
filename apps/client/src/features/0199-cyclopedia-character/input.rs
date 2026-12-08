@@ -151,6 +151,13 @@ impl QueuedRequest {
 }
 
 impl RequestContext {
+    pub(super) fn is_current(&self, mailbox: &Mailbox) -> bool {
+        self.target == mailbox.cyclopedia_character.target
+            && self
+                .opening
+                .is_none_or(|opening| opening.is_current(mailbox))
+    }
+
     pub(super) fn uses_window_queue(&self) -> bool {
         self.opening.is_some_and(|opening| match opening.window {
             Window::Character | Window::Inbox => true,
@@ -351,7 +358,12 @@ fn enqueue_request(
         return false;
     }
     mailbox.cyclopedia_commands = Some(commands.downgrade());
-    if entry.context.uses_window_queue()
+    let achievement = matches!(
+        entry.context.kind,
+        Kind::FilteredAchievements | Kind::LegacyAchievements
+    );
+    if (entry.context.uses_window_queue()
+        && (!achievement || !mailbox.cyclopedia_requests.is_empty()))
         || mailbox.cyclopedia_active.is_some()
         || mailbox.scope_pending
         || mailbox.scope_initialize
@@ -439,6 +451,18 @@ fn dispatch(
     {
         return false;
     }
+    if matches!(
+        entry.context.kind,
+        Kind::FilteredAchievements | Kind::LegacyAchievements
+    ) {
+        use crate::play::mailbox::logout::ExchangeKind;
+        return mailbox
+            .register_exchange(
+                commands,
+                super::protocol::character_achievement_exchange(entry, ExchangeKind::Read),
+            )
+            .is_some();
+    }
     if entry.prepared.reads_blessing_holdings()
         && commands
             .send(PlayCommand::Feature(
@@ -498,7 +522,7 @@ pub(in crate::play) fn drain_cyclopedia_intents(mailbox: &mut Mailbox) {
     }
 }
 
-fn reply_follow_up(mailbox: &Mailbox) -> Option<Intent> {
+pub(super) fn reply_follow_up(mailbox: &Mailbox) -> Option<Intent> {
     let panel = &mailbox.cyclopedia_character;
     let tab = panel.tab;
     if !panel.open {

@@ -7,7 +7,7 @@ use oteryn_client_ui::localization::{Language, with_language};
 #[test]
 fn account_achievements_form_renders_in_german() -> TestResult {
     with_language(Language::De, || {
-        let (mut app, mut commands, outbox) = capable()?;
+        let (mut app, _commands, outbox) = capable()?;
         open_key(
             &mut app,
             crate::play::PlayLink::achievements_input,
@@ -40,7 +40,6 @@ fn account_achievements_form_renders_in_german() -> TestResult {
             if load {
                 click(&mut app, Some(0))?;
             }
-            assert_eq!(commands.try_recv()?, PlayCommand::AccountAchievements(0));
             outbox.bevy_achievements_result(&page);
             app.update();
             if !app
