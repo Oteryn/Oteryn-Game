@@ -3,6 +3,7 @@
 use super::*;
 use crate::foundation::{CommandRef, ExactActorRef};
 use oteryn_gameplay_combat_rules::attack::AttackState;
+use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
 use oteryn_simulation_determinism::SemanticTimeMicros;
 
 #[derive(Debug)]
@@ -145,14 +146,20 @@ pub async fn hunt_settings_in_transaction(
     authority: &SpellItemAuthority,
     party: &PartySnapshot,
     change: Option<HuntChange>,
-) -> Result<HuntSettings> {
-    check_transaction(tx, authority).await?;
+) -> std::result::Result<HuntSettings, RefusalDetail> {
+    let unavailable = |_| RefusalDetail::Unavailable;
+    check_transaction(tx, authority)
+        .await
+        .map_err(|error| match error {
+            SpellItemError::Rejected(_) => RefusalDetail::AuthorityChanged,
+            _ => RefusalDetail::Unavailable,
+        })?;
     let character = authority.character_id_bytes();
     let world = *authority.runtime_scope().world_id().as_bytes();
     if party.character != character || party.world != world {
-        return Err(reject("party hunt authority"));
+        return Err(RefusalDetail::AuthorityChanged);
     }
-    let id = party.party_id.ok_or(reject("party hunt membership"))?;
+    let id = party.party_id.ok_or(RefusalDetail::NotInParty)?;
     if let Some(change) = change {
         // The SQL predicate independently proves current leadership. The caller obtained its
         // snapshot in this transaction under the World party owner lock.
@@ -171,18 +178,31 @@ pub async fn hunt_settings_in_transaction(
             ),
         };
         let updated = sqlx::query(sql)
-            .bind(id.as_slice()).bind(world.as_slice()).bind(character.as_slice()).bind(prices)
-            .execute(&mut **tx).await?;
+            .bind(id.as_slice())
+            .bind(world.as_slice())
+            .bind(character.as_slice())
+            .bind(prices)
+            .execute(&mut **tx)
+            .await
+            .map_err(unavailable)?;
         if updated.rows_affected() != 1 {
-            return Err(reject("party hunt leadership"));
+            return Err(RefusalDetail::NotPartyLeader);
         }
     }
     let row = sqlx::query("SELECT hunt_interval, coalesce(greatest(0,floor(extract(epoch FROM clock_timestamp()-hunt_started_at))),0)::bigint AS elapsed, CASE WHEN hunt_uses_leader_prices THEN CASE WHEN hunt_price_owner=leader_character_id THEN hunt_leader_prices ELSE '[]'::jsonb END END AS prices FROM game_parties WHERE party_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid")
-        .bind(id.as_slice()).bind(world.as_slice()).fetch_one(&mut **tx).await?;
+        .bind(id.as_slice()).bind(world.as_slice()).fetch_one(&mut **tx).await.map_err(unavailable)?;
     Ok(HuntSettings {
-        interval: u64::try_from(row.try_get::<i64,_>("hunt_interval")?).map_err(|_| reject("party hunt interval"))?,
-        elapsed_seconds: u64::try_from(row.try_get::<i64,_>("elapsed")?).map_err(|_| reject("party hunt elapsed"))?,
-        leader_prices: row.try_get::<Option<sqlx::types::Json<Vec<HuntPrice>>>,_>("prices")?.map(|prices| prices.0),
+        interval: u64::try_from(
+            row.try_get::<i64, _>("hunt_interval")
+                .map_err(unavailable)?,
+        )
+        .map_err(|_| RefusalDetail::Unavailable)?,
+        elapsed_seconds: u64::try_from(row.try_get::<i64, _>("elapsed").map_err(unavailable)?)
+            .map_err(|_| RefusalDetail::Unavailable)?,
+        leader_prices: row
+            .try_get::<Option<sqlx::types::Json<Vec<HuntPrice>>>, _>("prices")
+            .map_err(|_| RefusalDetail::ValuationUnavailable)?
+            .map(|prices| prices.0),
     })
 }
 
@@ -218,9 +238,14 @@ pub async fn hunt_market_prices_in_transaction(
     )
     .bind(authority.runtime_scope().world_id().as_bytes().as_slice())
     .bind(keys).bind(revisions).fetch_all(&mut **tx).await?;
-    rows.into_iter().map(|row| Ok((
-        row.try_get("key")?,
-        row.try_get("revision")?,
-        u64::try_from(row.try_get::<i64,_>("price")?).map_err(|_| reject("party hunt market price"))?,
-    ))).collect()
+    rows.into_iter()
+        .map(|row| {
+            Ok((
+                row.try_get("key")?,
+                row.try_get("revision")?,
+                u64::try_from(row.try_get::<i64, _>("price")?)
+                    .map_err(|_| reject("party hunt market price"))?,
+            ))
+        })
+        .collect()
 }

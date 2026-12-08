@@ -3,6 +3,7 @@ use crate::gameplay_transport::{
     capabilities::{OfferedCapability, SelectedCapabilities},
     connection::{AdmissionRefusal, FirstEntryOutcome, FreshAdmissionAttempt, SessionContinuity},
 };
+use oteryn_protocol_oteryn::refusal_detail::RefusalDetail as Reason;
 use std::cell::Cell;
 struct Authority(Cell<usize>);
 impl FreshAdmissionAuthority for Authority {
@@ -12,19 +13,31 @@ impl FreshAdmissionAuthority for Authority {
     ) -> Result<AdmittedSession, AdmissionRefusal> {
         Err(AdmissionRefusal::Unavailable)
     }
-    async fn analyser_npc_prices_query(&self, _: AdmittedSession, ids: &[u32]) -> Option<Vec<u8>> {
+    async fn analyser_npc_prices_query(
+        &self,
+        _: AdmittedSession,
+        ids: &[u32],
+    ) -> Result<Vec<u8>, Reason> {
         self.0.set(self.0.get() + 1);
-        if matches!(ids, [3] | [4]) {
-            return None;
+        match ids {
+            [3] => return Err(Reason::UnknownItem),
+            [4] => return Err(Reason::CatalogueUnavailable),
+            _ => {}
         }
         assert_eq!(ids, &[1, 2]);
         oteryn_protocol_oteryn::analyser_catalogue::encode_npc_prices(&[(1, Some(15)), (2, None)])
-            .ok()
+            .map_err(|_| Reason::CatalogueUnavailable)
     }
-    async fn analyser_catalogue_query(&self, _: AdmittedSession, ids: &[u32]) -> Option<Vec<u8>> {
+    async fn analyser_catalogue_query(
+        &self,
+        _: AdmittedSession,
+        ids: &[u32],
+    ) -> Result<Vec<u8>, Reason> {
         self.0.set(self.0.get() + 1);
-        if matches!(ids, [3] | [4]) {
-            return None;
+        match ids {
+            [3] => return Err(Reason::UnknownItem),
+            [4] => return Err(Reason::CatalogueUnavailable),
+            _ => {}
         }
         oteryn_protocol_oteryn::analyser_catalogue::encode_reply(
             &ids.iter()
@@ -35,7 +48,7 @@ impl FreshAdmissionAuthority for Authority {
                 })
                 .collect::<Vec<_>>(),
         )
-        .ok()
+        .map_err(|_| Reason::CatalogueUnavailable)
     }
 }
 #[test]
@@ -168,15 +181,14 @@ fn catalogue_and_npc_price_routes_distinguish_invalid_request_and_unavailable()
 -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     use crate::foundation::CommandStatus;
     use crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES;
-    use oteryn_protocol_oteryn::refusal_detail::{
-        RefusalDetail as Reason, split_command_refusal_detail,
-    };
+    use oteryn_protocol_oteryn::refusal_detail::split_command_refusal_detail;
     use oteryn_protocol_oteryn::{ClientCommandView, analyser_catalogue as wire};
 
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(|| {
             tokio::runtime::Builder::new_current_thread()
+                .enable_all()
                 .build()?
                 .block_on(async {
                     let (runtime, actor, session) =
@@ -254,14 +266,24 @@ fn catalogue_and_npc_price_routes_distinguish_invalid_request_and_unavailable()
                                     wire::encode_npc_prices(&[(1, Some(15)), (2, None)])?
                                 );
                             } else {
-                                assert_eq!(wire::decode_reply(&success)?.len(), 2);
+                                let expected_rows = [1, 2].map(|item_type| wire::ItemInfo {
+                                    item_type,
+                                    name: "Item".into(),
+                                    coin_worth: 0,
+                                });
+                                assert_eq!(success, wire::encode_reply(&expected_rows)?);
                             }
-                            let calls = authority.0.get();
-                            assert_refusal_replay(&authority, admitted, kind, &unknown).await?;
-                            assert_eq!(authority.0.get(), calls + 1);
                         }
                     }
                     assert_eq!(details, expected, "catalogue route refusal details");
+                    for kind in [
+                        wire::COMMAND_TYPE_ANALYSER_ITEM_QUERY,
+                        COMMAND_TYPE_ANALYSER_NPC_PRICES,
+                    ] {
+                        let calls = authority.0.get();
+                        assert_refusal_replay(&authority, admitted, kind, &unknown).await?;
+                        assert_eq!(authority.0.get(), calls + 1);
+                    }
                     Ok(())
                 })
         })?
