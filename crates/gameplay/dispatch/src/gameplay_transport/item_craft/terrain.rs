@@ -104,6 +104,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             target: None,
             intent,
         };
+        // Every Secret Agent route converges here. Install the consume/transform
+        // recovery owner before the durable writer can reach COMMIT, so a lost
+        // acknowledgement is replayed from the jam receipt rather than delegated
+        // to the route-specific owner (or left without an owner). No writer has
+        // run yet, so a failed binding is a definitive refusal.
+        if !self.bind_use_receipt_owner(
+            command,
+            Some(
+                crate::gameplay_transport::session_ingress::UseReceipt::ConsumeTransform(
+                    request.intent.clone(),
+                ),
+            ),
+        ) {
+            return Ok(outcome(UseDisposition::Rejected));
+        }
         let content = NativeItemWeights(native).for_admission(self);
         #[cfg(test)]
         if let Ok(barrier) = AGENT_JAM_BARRIER.try_with(std::sync::Arc::clone) {

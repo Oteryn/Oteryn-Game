@@ -147,6 +147,7 @@ pub(super) fn render(
     }
     for message in [
         panel.feedback.unwrap_or(""),
+        panel.atelier_feedback.unwrap_or(""),
         &panel.diagram.feedback,
         &panel.preset_feedback,
     ] {
@@ -174,7 +175,9 @@ pub(super) fn render(
             };
             label(commands, skins, content, status);
         }
-        if let Some(activation) = panel.gift_activation {
+        if let Some(message) = panel.gift_activation_feedback {
+            label(commands, skins, content, message);
+        } else if let Some(activation) = panel.gift_activation {
             label(
                 commands,
                 skins,

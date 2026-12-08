@@ -9,6 +9,9 @@ pub enum Intent {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Panel {
     pub selected: bool,
+    pub handles_selected: bool,
+    pub handles: Vec<Option<oteryn_client_runtime::inventory::ItemHandle>>,
+    pub clicked: Option<oteryn_client_runtime::inventory::ItemHandle>,
     pub open: bool,
     pub pending: bool,
     pub pending_payload: Vec<u8>,

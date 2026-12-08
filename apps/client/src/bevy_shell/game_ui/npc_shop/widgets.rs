@@ -11,6 +11,7 @@ pub(super) struct Widgets {
     pub rows: Entity,
     pub status: Entity,
     pub price: Entity,
+    pub amount: amount::Widgets,
     pub balance: Entity,
     pub trade_caption: Entity,
     pub trade: Entity,
@@ -234,6 +235,7 @@ pub(super) fn build(
     field(commands, skin, trade, Field::Search, "", 80);
     label(commands, skin, trade, "Amount");
     field(commands, skin, trade, Field::Amount, "1", 10);
+    let amount = amount::build(commands, skin, trade);
     label(commands, skin, trade, "Price");
     let price = label(commands, skin, trade, "");
     label(commands, skin, trade, "Gold");
@@ -277,6 +279,7 @@ pub(super) fn build(
         rows,
         status,
         price,
+        amount,
         balance,
         trade_caption,
         trade,

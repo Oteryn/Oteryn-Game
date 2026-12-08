@@ -1,6 +1,9 @@
-use super::BrowseFieldPanel;
+use super::{BrowseFieldPanel, FeedbackTarget};
 use oteryn_client_runtime::cui3::{
     browse_field::{self, BrowseFieldIntent},
+    container_tree::{
+        CAPABILITY_CONTAINER_TREE_V1, ContainerViewIntent, decode_container_view_intent,
+    },
     item_view::WorldTilePosition,
 };
 use oteryn_client_runtime::server_mechanic::{
@@ -46,6 +49,19 @@ pub fn request(
     }
     p.pending = true;
     p.feedback = None;
+    p.feedback_target = if c.capability == browse_field::CAPABILITY_BROWSE_FIELD_V1 {
+        match browse_field::decode_browse_field_intent(&c.payload) {
+            Ok(BrowseFieldIntent::Open { position }) => Some(FeedbackTarget::Opening(position)),
+            Ok(BrowseFieldIntent::Seek { view_id, .. }) => Some(FeedbackTarget::View(view_id)),
+            Err(_) => None,
+        }
+    } else if c.capability == CAPABILITY_CONTAINER_TREE_V1
+        && let Ok(ContainerViewIntent::Up { view_id }) = decode_container_view_intent(&c.payload)
+    {
+        Some(FeedbackTarget::View(view_id))
+    } else {
+        None
+    };
     Some(c)
 }
 pub fn apply_result(p: &mut BrowseFieldPanel, r: &ServerMechanicResponse) {
@@ -53,11 +69,29 @@ pub fn apply_result(p: &mut BrowseFieldPanel, r: &ServerMechanicResponse) {
     if matches!(
         r.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
-    ) {
+    ) && !(r.status == CommandStatus::DuplicateReplay && r.payload.is_empty())
+    {
         p.response.clone_from(&r.payload);
-        p.feedback = Some(tr!("Field contents updated by the server").into())
+        p.feedback = Some(
+            match oteryn_client_runtime::cui3::container_tree::decode_container_view_result(
+                &r.payload,
+            ) {
+                Ok(outcome) => crate::localization::tr(
+                    oteryn_client_runtime::container_tree::feedback(Some(outcome)),
+                ),
+                Err(_) => tr!("The server returned an invalid field result"),
+            }
+            .into(),
+        );
     } else {
-        p.feedback = Some(lfmt!("Server refused field action: {:?}", r.status))
+        p.feedback = Some(
+            if r.status == CommandStatus::DuplicateOutcomeExpired {
+                tr!("The field action result expired. Reopen the field.")
+            } else {
+                tr!("The server refused the field action.")
+            }
+            .into(),
+        );
     }
 }
 #[cfg(test)]

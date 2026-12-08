@@ -48,7 +48,7 @@ pub(super) fn command(op: Operation, target: Value, mut params: Value) -> Result
     let mut r = request()?;
     refresh_delivery(&mut r);
     r.admin_operation_id = uuid::Uuid::now_v7().to_string();
-    if op != Operation::SanctionNotationAdd {
+    if op.is_sanction_write() && op != Operation::SanctionNotationAdd {
         params["operation_id"] = json!(r.admin_operation_id);
     }
     r.kind = Kind::Command;
@@ -63,7 +63,7 @@ pub(super) fn command(op: Operation, target: Value, mut params: Value) -> Result
     Ok(r)
 }
 
-fn refresh_delivery(r: &mut Request) {
+pub(super) fn refresh_delivery(r: &mut Request) {
     let id = uuid::Uuid::now_v7();
     r.request_id = id.to_string();
     r.nonce = URL_SAFE_NO_PAD.encode(id.as_bytes());
@@ -395,7 +395,7 @@ fn postgres_node_delivery_journal_survives_agent_replacement() -> Result<(), Wir
             agent.store, agent.clock, agent.signing_key,
         );
         restarted.reconcile().await.map_err(code)?;
-        let pending: i64 = sqlx::query_scalar("SELECT count(*) FROM admin_result_delivery WHERE request_id=$1::uuid")
+        let pending: i64 = sqlx::query_scalar("SELECT count(*) FROM admin_result_delivery WHERE request_id=$1::uuid AND retry_at <> 'infinity'")
             .bind(&node.request_id).fetch_one(pool).await?;
         assert_eq!(pending, 0);
         Ok(())
@@ -409,7 +409,7 @@ fn postgres_replacement_retires_old_epoch_and_expired_bodyless_deliveries() -> R
         let old = request()?;
         let agent_id = agent.config.agent_id.clone();
         agent.store.journal(&agent_id, 1, &old, "old epoch").await.map_err(code)?;
-        agent.store.save_delivery(&agent_id, 1, &old.request_id, &json!({"request_id":old.request_id}))
+        agent.store.save_delivery(&agent_id, 1, &old, &json!({"request_id":old.request_id}))
             .await.map_err(code)?;
 
         agent.config.owner_epoch = 2;
@@ -438,4 +438,558 @@ fn postgres_replacement_retires_old_epoch_and_expired_bodyless_deliveries() -> R
         assert!(!calls.iter().any(|(endpoint, _)| endpoint == "results"));
         Ok(())
     })
+}
+
+#[test]
+fn postgres_legacy_prejournal_refusal_reaches_platform_without_an_attempt() -> Result<(), WireError> {
+    run_optional(async |pool| {
+        let mut agent = setup(pool).await?;
+        let mut r = timed_ban(pool, &mut agent.clock, &mut agent.policy).await?;
+        r.signature.clear();
+        agent.deliver(json!([&r])).await.map_err(code)?;
+        let posts = agent.transport.take_results().map_err(code)?;
+        assert_eq!(posts.len(), 1);
+        assert_eq!(posts[0]["error"]["code"], "ADM_BAD_SIGNATURE");
+        verify_signature(
+            &posts[0],
+            posts[0]["signature"].as_str().ok_or("missing refusal signature")?,
+            &agent.signing_key.verifying_key(),
+        )?;
+        let counts: (i64, i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM admin_effect_commands),
+                    (SELECT count(*) FROM admin_effect_attempts),
+                    (SELECT count(*) FROM admin_result_delivery)",
+        )
+        .fetch_one(pool)
+        .await?;
+        assert_eq!(counts, (0, 0, 0));
+        Ok(())
+    })
+}
+
+#[test]
+fn postgres_legacy_malformed_delivery_id_posts_the_verifier_refusal() -> Result<(), WireError> {
+    run_optional(async |pool| {
+        let mut agent = setup(pool).await?;
+        let mut request = timed_ban(pool, &mut agent.clock, &mut agent.policy).await?;
+        request.request_id = "invalid-delivery-id".into();
+        resign(&mut request)?;
+
+        agent.deliver(json!([&request])).await.map_err(code)?;
+
+        let posts = agent.transport.take_results().map_err(code)?;
+        assert_eq!(posts.len(), 1);
+        assert_eq!(posts[0]["request_id"], request.request_id);
+        assert_eq!(posts[0]["error"]["code"], "ADM_INVALID_PARAMS");
+        assert!(posts[0]["game_ledger_id"].is_null());
+        verify_signature(
+            &posts[0],
+            posts[0]["signature"].as_str().ok_or("missing refusal signature")?,
+            &agent.signing_key.verifying_key(),
+        )?;
+        let counts: (i64, i64, i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM admin_effect_commands),
+                    (SELECT count(*) FROM admin_effect_attempts),
+                    (SELECT count(*) FROM admin_result_delivery),
+                    (SELECT count(*) FROM admin_command_ledger WHERE admin_operation_id=$1::uuid)",
+        )
+        .bind(&request.admin_operation_id)
+        .fetch_one(pool)
+        .await?;
+        assert_eq!(counts, (0, 0, 0, 0));
+        Ok(())
+    })
+}
+
+#[test]
+fn postgres_live_redelivery_posts_the_bodyless_legacy_receipt() -> Result<(), WireError> {
+    run_optional(async |pool| {
+        let mut agent = setup(pool).await?;
+        let request = timed_ban(pool, &mut agent.clock, &mut agent.policy).await?;
+        let response = agent.process(&request).await.map_err(code)?;
+        assert_eq!(response.status, Status::Succeeded, "{:?}", response.error);
+        let body_missing: bool = sqlx::query_scalar(
+            "SELECT body IS NULL FROM admin_result_delivery WHERE agent_id=$1 AND request_id=$2::uuid",
+        )
+        .bind(&agent.config.agent_id)
+        .bind(&request.request_id)
+        .fetch_one(pool)
+        .await?;
+        assert!(body_missing);
+
+        agent.deliver(json!([&request])).await.map_err(code)?;
+
+        assert_eq!(agent.transport.take_results().map_err(code)?, [serde_json::to_value(response)?]);
+        assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM admin_result_delivery WHERE retry_at <> 'infinity'").fetch_one(pool).await?, 0);
+        Ok(())
+    })
+}
+
+async fn timed_ban(pool: &sqlx::PgPool, clock: &mut crate::tests::channel::FixedClock, policy: &mut crate::policy::Policy) -> Result<Request, WireError> {
+    use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+    let now: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+        .fetch_one(pool).await?;
+    clock.0 = now;
+    for signer in &mut policy.signers {
+        signer.not_before = OffsetDateTime::from_unix_timestamp(now - 3600)?.format(&Rfc3339)?;
+        signer.not_after = OffsetDateTime::from_unix_timestamp(now + 3600)?.format(&Rfc3339)?;
+    }
+    let mut r = command(
+        Operation::SanctionBanCharacter,
+        json!({"world_id":WORLD,"character_id":CHARACTER}),
+        json!({
+            "sanction_stream_id":uuid::Uuid::now_v7().to_string(),
+            "decision_revision":1,
+            "effective_at_ms":now * 1000,
+        }),
+    )?;
+    r.issued_at = OffsetDateTime::from_unix_timestamp(now - 1)?.format(&Rfc3339)?;
+    r.expires_at = OffsetDateTime::from_unix_timestamp(now + 120)?.format(&Rfc3339)?;
+    r.actor.step_up_at = Some(r.issued_at.clone());
+    resign(&mut r)?;
+    Ok(r)
+}
+
+#[test]
+fn postgres_worker_suppresses_occupied_delivery_results() -> Result<(), WireError> {
+    run_optional(delivery_collisions)
+}
+
+async fn delivery_collisions(pool: &sqlx::PgPool) -> Result<(), WireError> {
+    use crate::{config::EnvironmentTrust, policy::Environment};
+    use ed25519_dalek::SigningKey;
+    use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+
+    let mut agent = setup(pool).await?;
+    let ban = timed_ban(pool, &mut agent.clock, &mut agent.policy).await?;
+    let now = agent.clock.0;
+    let mut query = request()?;
+    query.issued_at.clone_from(&ban.issued_at);
+
+    agent.signing_key = SigningKey::from_bytes(&[8; 32]);
+    agent.policy.environment = Some(Environment::Staging);
+    agent.config.environment_trust = Some(EnvironmentTrust {
+        environment: Environment::Staging,
+        public_key: agent.signing_key.verifying_key(),
+        not_before: now - 60,
+        not_after: now + 60,
+    });
+
+    let mut competing_posts = Vec::new();
+    for mut original in [ban, query] {
+        refresh_delivery(&mut original);
+        original.admin_operation_id.clone_from(&original.request_id);
+        original.expires_at = OffsetDateTime::from_unix_timestamp(now + 59)?.format(&Rfc3339)?;
+        if original.kind == Kind::Command {
+            original.params["operation_id"] = json!(original.admin_operation_id);
+        }
+        resign(&mut original)?;
+        agent.transport.reject_first_result = true;
+        agent.deliver(json!([&original])).await.map_err(code)?;
+        let posts = agent.transport.take_results().map_err(code)?;
+        let [first] = posts.as_slice() else {
+            return Err("expected one original POST".into());
+        };
+        assert_eq!(first["status"], "succeeded", "{first}");
+        verify_signature(
+            first,
+            first["signature"].as_str().ok_or("missing signature")?,
+            &agent.signing_key.verifying_key(),
+        )?;
+        let journal = || async {
+            sqlx::query_scalar::<_, Value>(
+                "SELECT to_jsonb(d) FROM admin_result_delivery d WHERE request_id=$1::uuid",
+            )
+            .bind(&original.request_id)
+            .fetch_optional(pool)
+            .await
+        };
+        let saved = journal().await?.ok_or("missing pending delivery")?;
+        assert_eq!(saved["body"], *first);
+        let original_evidence = evidence(pool, &original).await?;
+        assert_eq!(original_evidence.2, 1);
+        assert_eq!(original_evidence.3, 1);
+
+        let changed_envelope = |incoming| -> Result<Request, WireError> {
+            let mut changed = original.clone();
+            refresh_delivery(&mut changed);
+            changed.request_id.clone_from(&original.request_id);
+            changed.kind = incoming;
+            if original.kind == Kind::Query && incoming == Kind::Query {
+                changed.actor.permission = "game.ops.other".into();
+            }
+            resign(&mut changed)?;
+            Ok(changed)
+        };
+        agent.transport.reject_first_result = false;
+        let mut refusals = Vec::new();
+        for incoming in [Kind::Command, Kind::Query] {
+            let changed = changed_envelope(incoming)?;
+            agent.deliver(json!([&changed])).await.map_err(code)?;
+            for post in agent.transport.take_results().map_err(code)? {
+                competing_posts.push((original.kind, incoming, post["error"]["code"].clone()));
+            }
+            assert_eq!(journal().await?.as_ref(), Some(&saved));
+            assert_eq!(evidence(pool, &original).await?, original_evidence);
+
+            // Prepare a refusal while the original still owns the slot.
+            let changed = changed_envelope(incoming)?;
+            let response = agent.process(&changed).await.map_err(code)?;
+            assert_eq!(response.status, Status::Rejected);
+            refusals.push((changed, serde_json::to_value(response)?));
+        }
+
+        sqlx::query(
+            "UPDATE admin_result_delivery SET retry_at=clock_timestamp() WHERE request_id=$1::uuid",
+        )
+        .bind(&original.request_id)
+        .execute(pool)
+        .await?;
+        agent.reconcile().await.map_err(code)?;
+        assert_eq!(
+            agent.transport.take_results().map_err(code)?.as_slice(),
+            std::slice::from_ref(first)
+        );
+
+        // The acknowledgment lands between processing a refusal and publishing it.
+        let closed = journal().await?;
+        for (changed, body) in refusals {
+            assert!(agent.publish(&changed, body, false).await.is_none());
+            for post in agent.transport.take_results().map_err(code)? {
+                competing_posts.push((original.kind, changed.kind, post["error"]["code"].clone()));
+            }
+        }
+        assert_eq!(journal().await?, closed);
+        assert_eq!(evidence(pool, &original).await?, original_evidence);
+    }
+    if !competing_posts.is_empty() {
+        return Err(format!("competing POSTs: {competing_posts:?}").into());
+    }
+    let closed: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM admin_result_delivery WHERE retry_at = 'infinity'",
+    )
+    .fetch_one(pool)
+    .await?;
+    assert_eq!(closed, 2);
+    agent.reconcile().await.map_err(code)?;
+    assert!(agent.transport.take_results().map_err(code)?.is_empty());
+    eprintln!("ADMIN_PG_EXECUTED: all four delivery kind pairs before and after acknowledgment");
+    Ok(())
+}
+
+#[test]
+fn postgres_preview_survives_a_failed_journal_body_write() -> Result<(), WireError> {
+    run_optional(preview_body_write_failure)
+}
+
+async fn preview_body_write_failure(pool: &sqlx::PgPool) -> Result<(), WireError> {
+    let mut agent = setup(pool).await?;
+    let mut preview = timed_ban(pool, &mut agent.clock, &mut agent.policy).await?;
+    preview.dry_run = true;
+    preview.admin_operation_id.clone_from(&preview.request_id);
+    resign(&mut preview)?;
+    pool.execute(
+        "CREATE SEQUENCE test_preview_save;
+         GRANT USAGE ON test_preview_save TO oteryn_game_admin_agent;
+         CREATE FUNCTION test_preview_save() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN
+             IF nextval('test_preview_save') = 1 THEN
+                 RAISE EXCEPTION 'test journal body write failed';
+             END IF;
+             RETURN NEW;
+         END $$;
+         CREATE TRIGGER test_preview_save BEFORE UPDATE OF body ON admin_result_delivery
+         FOR EACH ROW EXECUTE FUNCTION test_preview_save()",
+    )
+    .await?;
+
+    agent.transport.reject_first_result = true;
+    agent.deliver(json!([&preview])).await.map_err(code)?;
+    let posts = agent.transport.take_results().map_err(code)?;
+    let [first] = posts.as_slice() else {
+        return Err("the completed preview did not reach the transport".into());
+    };
+    assert_eq!(first["status"], "succeeded");
+    assert!(first["dry_run_preview"].is_object());
+    assert_eq!(evidence(pool, &preview).await?, (0, 0, 0, 0));
+
+    agent.transport.reject_first_result = false;
+    sqlx::query("UPDATE admin_result_delivery SET retry_at=clock_timestamp()")
+        .execute(pool)
+        .await?;
+    agent.reconcile().await.map_err(code)?;
+    assert_eq!(
+        agent.transport.take_results().map_err(code)?.as_slice(),
+        std::slice::from_ref(first)
+    );
+    eprintln!("ADMIN_PG_EXECUTED: failed preview save, unacknowledged POST and exact recovery");
+    Ok(())
+}
+
+#[test]
+fn postgres_rollback_kick_preview_recovers_after_lost_reply() -> Result<(), WireError> {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    run_optional(rollback_kick_preview_lost_reply)
+}
+
+async fn rollback_kick_preview_lost_reply(pool: &sqlx::PgPool) -> Result<(), WireError> {
+    use crate::config::NodeAdminConfig;
+    use std::time::Duration;
+    use tokio::{
+        io::AsyncReadExt,
+        net::{UnixListener, UnixStream},
+    };
+
+    let mut agent = setup(pool).await?;
+    let template = timed_ban(pool, &mut agent.clock, &mut agent.policy).await?;
+    let dir = tempfile::tempdir()?;
+    let socket_path = dir.path().join("admin.sock");
+    let listener = UnixListener::bind(&socket_path)?;
+    let (peer, _) = UnixStream::pair()?;
+    let node = uuid::Uuid::now_v7().to_string();
+    agent.config.nodes = vec![node.clone()];
+    agent.config.node_admin = Some(NodeAdminConfig {
+        socket_path,
+        world_id: WORLD.into(),
+        node_id: node.clone(),
+        node_uid: peer.peer_cred()?.uid(),
+    });
+    let op = Operation::PlayerKick;
+    agent.policy.operations.insert(
+        op.name().into(),
+        OperationPolicy {
+            min_risk_class: op.minimum(),
+            allowed_permissions: [op.permission().into()].into(),
+            worlds: [WORLD.into()].into(),
+        },
+    );
+
+    let session_id = session(pool, CHARACTER, WORLD).await?;
+    let mut request = command(
+        op,
+        json!({"world_id":WORLD,"node_id":node,"character_id":CHARACTER}),
+        json!({"expected_game_session_id":session_id,"expected_session_generation":"1"}),
+    )?;
+    request.operation_version = 2;
+    request.dry_run = true;
+    request.admin_operation_id.clone_from(&request.request_id);
+    request.issued_at = template.issued_at;
+    request.expires_at = template.expires_at;
+    request.actor.step_up_at = Some(request.issued_at.clone());
+    resign(&mut request)?;
+    let effects = vec![Effect {
+        aggregate: "session_fence".into(),
+        id: session_id.clone(),
+        before_revision: Some("1".into()),
+        after_revision: None,
+    }];
+    let preview = Preview {
+        digest: digest(&effects)?,
+        effects,
+    };
+    let agent_id = agent.config.agent_id.clone();
+    let serve = async {
+        let (mut socket, _) = listener.accept().await?;
+        let length = socket.read_u32().await? as usize;
+        assert!(length <= NODE_ADMIN_MAX_FRAME);
+        let mut bytes = vec![0; length];
+        socket.read_exact(&mut bytes).await?;
+        let sent: NodeAdminRequest = serde_json::from_slice(&bytes)?;
+        assert_eq!(sent.agent_id, agent_id);
+        assert_eq!(
+            serde_json::to_value(&sent.request)?,
+            serde_json::to_value(&request)?
+        );
+        let mut tx = pool.begin().await?;
+        tx.execute("SET LOCAL ROLE oteryn_game_runtime").await?;
+        let retained: Value =
+            sqlx::query_scalar("SELECT public.game_admin_retain_kick_preview($1,$2,$3,$4,$5)")
+                .bind(&sent.agent_id)
+                .bind(serde_json::to_value(&sent.request)?)
+                .bind(node_command_binding(&sent.request)?)
+                .bind("1")
+                .bind(serde_json::to_value(&preview)?)
+                .fetch_one(&mut *tx)
+                .await?;
+        assert_eq!(retained, serde_json::to_value(&preview)?);
+        tx.commit().await?;
+        // Closing the socket here loses the node reply after the projection commits.
+        Ok::<_, WireError>(())
+    };
+    let (reply, delivered) = tokio::time::timeout(Duration::from_secs(6), async {
+        tokio::join!(serve, agent.deliver(json!([&request])))
+    })
+    .await?;
+    reply?;
+    delivered.map_err(code)?;
+    assert!(agent.transport.take_results().map_err(code)?.is_empty());
+
+    let (body, projection): (Option<Value>, Value) = sqlx::query_as(
+        "SELECT body,rollback_preview FROM admin_result_delivery WHERE request_id=$1::uuid",
+    )
+    .bind(&request.request_id)
+    .fetch_one(pool)
+    .await?;
+    assert!(body.is_none());
+    agent.reconcile().await.map_err(code)?;
+    let posts = agent.transport.take_results().map_err(code)?;
+    let [post] = posts.as_slice() else {
+        return Err(format!("expected one recovered kick POST, got {}", posts.len()).into());
+    };
+    crate::tests::assert_platform_preview(post, "1");
+    assert_eq!(post["request_id"], request.request_id);
+    assert_eq!(post["admin_operation_id"], request.admin_operation_id);
+    assert_eq!(post["completed_at"], projection["completed_at"]);
+    assert_eq!(post["dry_run_preview"], serde_json::to_value(preview)?);
+    verify_signature(
+        post,
+        post["signature"].as_str().ok_or("missing signature")?,
+        &agent.signing_key.verifying_key(),
+    )?;
+    assert!(!fenced(pool, &session_id).await?);
+    let acknowledged: bool = sqlx::query_scalar(
+        "SELECT retry_at='infinity' FROM admin_result_delivery WHERE request_id=$1::uuid",
+    )
+    .bind(&request.request_id)
+    .fetch_one(pool)
+    .await?;
+    assert!(acknowledged);
+    agent.reconcile().await.map_err(code)?;
+    assert!(agent.transport.take_results().map_err(code)?.is_empty());
+    eprintln!("ADMIN_PG_EXECUTED: lost kick v2 socket reply, one recovered POST");
+    Ok(())
+}
+
+#[test]
+fn postgres_rollback_sanction_previews_recover_after_agent_restart() -> Result<(), WireError> {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    run_optional(rollback_sanction_preview_restart)
+}
+
+async fn rollback_sanction_preview_restart(pool: &sqlx::PgPool) -> Result<(), WireError> {
+    use Operation::{SanctionBanAccount, SanctionBanCharacter, SanctionRevoke};
+
+    let mut agent = setup(pool).await?;
+    let template = timed_ban(pool, &mut agent.clock, &mut agent.policy).await?;
+    let live_session = session(pool, CHARACTER, WORLD).await?;
+    pool.execute(
+        "CREATE FUNCTION test_block_preview_body() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN
+             IF (NEW.request->>'dry_run')::boolean THEN
+                 RAISE EXCEPTION 'preview body writer unavailable';
+             END IF;
+             RETURN NEW;
+         END $$;
+         CREATE TRIGGER test_block_preview_body BEFORE UPDATE OF body ON admin_result_delivery
+         FOR EACH ROW EXECUTE FUNCTION test_block_preview_body()",
+    )
+    .await?;
+
+    for (apply, profile, target) in [
+        (
+            SanctionBanCharacter,
+            "ban_character",
+            json!({"world_id":WORLD,"character_id":CHARACTER}),
+        ),
+        (
+            SanctionBanAccount,
+            "ban_account",
+            json!({"account_ref":ACCOUNT}),
+        ),
+    ] {
+        let stream = uuid::Uuid::now_v7().to_string();
+        for (operation, params, revision) in [
+            (
+                apply,
+                json!({"sanction_stream_id":stream,"decision_revision":1,
+                            "effective_at_ms":template.params["effective_at_ms"]}),
+                "0",
+            ),
+            (
+                SanctionRevoke,
+                json!({"sanction_stream_id":stream,"decision_revision":2,
+                                     "prior_decision_revision":1,"profile":profile}),
+                "1",
+            ),
+        ] {
+            let mut execute = command(operation, target.clone(), params)?;
+            execute.issued_at.clone_from(&template.issued_at);
+            execute.expires_at.clone_from(&template.expires_at);
+            execute.actor.step_up_at = Some(execute.issued_at.clone());
+            resign(&mut execute)?;
+            let mut preview = execute.clone();
+            refresh_delivery(&mut preview);
+            preview.admin_operation_id.clone_from(&preview.request_id);
+            preview.dry_run = true;
+            resign(&mut preview)?;
+
+            let before: Option<Value> = sqlx::query_scalar("SELECT to_jsonb(s) FROM game_platform_enforcement_streams s WHERE sanction_stream_id=$1::uuid")
+                .bind(&stream).fetch_optional(pool).await?;
+            let was_fenced = fenced(pool, &live_session).await?;
+            agent.transport.reject_first_result = true;
+            agent.deliver(json!([&preview])).await.map_err(code)?;
+            let posts = agent.transport.take_results().map_err(code)?;
+            let [first] = posts.as_slice() else {
+                return Err("the unacknowledged preview never reached Platform".into());
+            };
+            crate::tests::assert_platform_preview(first, revision);
+            let (body, projection): (Option<Value>, Value) = sqlx::query_as(
+                "SELECT body,rollback_preview FROM admin_result_delivery WHERE request_id=$1::uuid",
+            )
+            .bind(&preview.request_id)
+            .fetch_one(pool)
+            .await?;
+            assert!(body.is_none());
+            assert_eq!(projection, *first);
+
+            let mut restarted = agent.clone();
+            restarted.transport = crate::tests::channel::agent()?.transport;
+            drop(agent);
+            agent = restarted;
+            agent.clock.0 += 1;
+            pool.execute(
+                "ALTER TABLE admin_result_delivery DISABLE TRIGGER test_block_preview_body",
+            )
+            .await?;
+            sqlx::query("UPDATE admin_result_delivery SET retry_at=clock_timestamp() WHERE request_id=$1::uuid")
+                .bind(&preview.request_id).execute(pool).await?;
+            agent.reconcile().await.map_err(code)?;
+            assert_eq!(
+                agent.transport.take_results().map_err(code)?.as_slice(),
+                std::slice::from_ref(first),
+                "restart recovery for {profile} {operation:?}"
+            );
+            eprintln!("ADMIN_PG_EXECUTED: recovered {profile} {operation:?} after restart");
+            pool.execute(
+                "ALTER TABLE admin_result_delivery ENABLE TRIGGER test_block_preview_body",
+            )
+            .await?;
+
+            for request in [&preview, &execute] {
+                assert_eq!(evidence(pool, request).await?, (0, 0, 0, 0));
+                assert!(!sqlx::query_scalar::<_, bool>(
+                    "SELECT EXISTS(SELECT FROM admin_command_claims WHERE operation_id=$1::uuid OR request_id=$2::uuid)"
+                ).bind(&request.admin_operation_id).bind(&request.request_id).fetch_one(pool).await?);
+            }
+            let after: Option<Value> = sqlx::query_scalar("SELECT to_jsonb(s) FROM game_platform_enforcement_streams s WHERE sanction_stream_id=$1::uuid")
+                .bind(&stream).fetch_optional(pool).await?;
+            assert_eq!(after, before);
+            assert_eq!(fenced(pool, &live_session).await?, was_fenced);
+            execute.params["preview_digest"] = first["dry_run_preview"]["digest"].clone();
+            resign(&mut execute)?;
+            // Acknowledge the fixture execution before the next preview recovery.
+            agent.deliver(json!([&execute])).await.map_err(code)?;
+            let posts = agent.transport.take_results().map_err(code)?;
+            let [executed] = posts.as_slice() else {
+                return Err("expected one acknowledged execution result".into());
+            };
+            assert_eq!(executed["status"], "succeeded");
+            assert_eq!(executed["request_id"], execute.request_id);
+        }
+    }
+    Ok(())
 }

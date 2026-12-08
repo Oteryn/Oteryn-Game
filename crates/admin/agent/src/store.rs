@@ -1,6 +1,6 @@
 use oteryn_admin_contracts::{
-    EffectLedgerEvidence, ErrorCode as E, Request, Response, SignedEffectLedger, Target, digest,
-    signed_bytes,
+    EffectLedgerEvidence, EffectLedgerReceipt, ErrorCode as E, Preview, Request, Response,
+    SignedEffectLedger, Status, Target, digest, signed_bytes,
 };
 use oteryn_gameplay_durability::admin_effects::{
     Attempt, AttemptError, AuthorityError, EffectLedgerRead, authority_deadline_elapsed,
@@ -46,6 +46,8 @@ pub enum FinishError {
     CharacterDisconnectPending,
     /// Finalization stopped before submitting COMMIT.
     Rejected(E),
+    /// This delivery was journaled, and its executor proved it did not issue an effect.
+    NotIssued(E),
     /// COMMIT was attempted by the store and the durable outcome needs confirmation.
     CommitUnknown,
     /// The node could have issued the command and has no confirmed reply.
@@ -61,9 +63,29 @@ impl From<E> for FinishError {
 }
 
 pub enum StoredEffect {
-    Legacy,
+    /// A journaled legacy delivery carries the binding for its exact envelope.
+    Legacy(Option<String>),
+    NoAttempt,
     Unknown,
     Evidence(Box<EffectLedgerEvidence>),
+}
+
+/// A committed disconnect projection carries no effect receipt or ledger ID.
+pub struct DisconnectPreviewEvidence {
+    pub preview: Preview,
+    pub completed_at: String,
+}
+
+pub enum DeliverySave {
+    /// The exact envelope owns the slot and this is its retained body.
+    Exact(serde_json::Value),
+    Absent,
+    /// The slot belongs to another envelope or owner epoch.
+    Occupied,
+    /// The exact delivery has already been closed.
+    Closed,
+    /// The exact envelope has an attempt that cannot publish yet.
+    Pending,
 }
 
 pub trait IdempotencyStore {
@@ -74,7 +96,7 @@ pub trait IdempotencyStore {
         _owner_epoch: u64,
         _close: Option<E>,
     ) -> impl Future<Output = Result<StoredEffect, E>> + Send {
-        std::future::ready(Ok(StoredEffect::Legacy))
+        std::future::ready(Ok(StoredEffect::Legacy(None)))
     }
 
     /// A store without transactional alert ownership cannot acknowledge an alert.
@@ -103,13 +125,14 @@ pub trait IdempotencyStore {
         None
     }
 
+    /// Returns true when the exact command envelope was journaled at authority revision zero.
     fn journal(
         &mut self,
         agent: &str,
-        epoch: i64,
+        owner_epoch: u64,
         request: &Request,
         binding: &str,
-    ) -> impl Future<Output = Result<(), E>> + Send;
+    ) -> impl Future<Output = Result<bool, E>> + Send;
     fn due(
         &mut self,
         agent: &str,
@@ -125,25 +148,48 @@ pub trait IdempotencyStore {
         std::future::ready(Ok(true))
     }
 
+    /// Returns the durable body when the exact delivery row was updated.
     fn save_delivery(
         &mut self,
         agent: &str,
-        epoch: i64,
-        request_id: &str,
+        owner_epoch: u64,
+        request: &Request,
         body: &serde_json::Value,
-    ) -> impl Future<Output = Result<serde_json::Value, E>> + Send;
+    ) -> impl Future<Output = Result<DeliverySave, E>> + Send;
+    /// Recheck the exact, open journal binding after a failed save.
+    fn bound_delivery_body(
+        &self,
+        _agent: &str,
+        _owner_epoch: u64,
+        _request: &Request,
+        _body: &serde_json::Value,
+    ) -> impl Future<Output = Result<Option<serde_json::Value>, E>> + Send {
+        std::future::ready(Ok(None))
+    }
+
     /// Close an acknowledged delivery or retire a definitively refused delivery.
     fn close_delivery(
         &mut self,
         agent: &str,
-        epoch: i64,
-        request_id: &str,
+        owner_epoch: u64,
+        request: &Request,
     ) -> impl Future<Output = Result<(), E>> + Send;
     fn node_receipt(
         &mut self,
         request: &Request,
         binding: &str,
     ) -> impl Future<Output = Result<Option<oteryn_admin_contracts::NodeReceipt>, E>> + Send;
+
+    /// Recover a projection for the exact journaled disconnect delivery.
+    fn disconnect_preview(
+        &self,
+        _agent: &str,
+        _owner_epoch: u64,
+        _request: &Request,
+        _binding: &str,
+    ) -> impl Future<Output = Result<Option<DisconnectPreviewEvidence>, E>> + Send {
+        std::future::ready(Ok(None))
+    }
 
     /// Audit refusals that happen outside a command transaction.
     fn audit(
@@ -204,28 +250,16 @@ impl IdempotencyStore for PostgresStore {
         request: &Request,
         agent: &str,
         owner_epoch: u64,
-        close: Option<E>,
+        not_issued: Option<E>,
     ) -> Result<StoredEffect, E> {
-        let reason = close
-            .map(serde_json::to_value)
-            .transpose()
-            .map_err(|_| E::AdmInternal)?;
-        let proof: Option<serde_json::Value> =
-            sqlx::query_scalar("SELECT game_admin_reconcile_local_effect($1,$2,$3,$4)")
-                .bind(sqlx::types::Json(request))
-                .bind(agent)
-                .bind(i64::try_from(owner_epoch).map_err(|_| E::AdmInvalidParams)?)
-                .bind(reason.as_ref().and_then(serde_json::Value::as_str))
-                .fetch_one(&self.pool)
-                .await
-                .map_err(ack_error)?;
-        match proof {
-            None => Ok(StoredEffect::Unknown),
-            Some(proof) if proof["legacy"] == true => Ok(StoredEffect::Legacy),
-            Some(proof) => serde_json::from_value(proof)
-                .map(StoredEffect::Evidence)
-                .map_err(|_| E::AdmInternal),
+        let mut tx = self.pool.begin().await.map_err(ack_error)?;
+        let outcome = resolve_attempt(&mut tx, request, agent, owner_epoch, not_issued).await?;
+        if matches!(&outcome, StoredEffect::Evidence(proof)
+            if matches!(proof.receipt, Some(EffectLedgerReceipt::NoEffect(_))))
+        {
+            tx.commit().await.map_err(ack_error)?;
         }
+        Ok(outcome)
     }
 
     async fn finish_ack(&mut self, commit: CommandCommit<'_>) -> Result<Response, FinishError> {
@@ -240,7 +274,7 @@ impl IdempotencyStore for PostgresStore {
         let result =
             finish_prepared(commit.deadline, self.prepare_g18_migrations(route, &commit)).await;
         match result {
-            Err(FinishError::Rejected(E::AdmTargetUnavailable)) => Err(FinishError::ReadFailed),
+            Err(FinishError::NotIssued(E::AdmTargetUnavailable)) => Err(FinishError::ReadFailed),
             result => result,
         }
     }
@@ -259,11 +293,11 @@ impl IdempotencyStore for PostgresStore {
     async fn journal(
         &mut self,
         agent: &str,
-        epoch: i64,
+        owner_epoch: u64,
         request: &Request,
         binding: &str,
-    ) -> Result<(), E> {
-        Self::journal(self, agent, epoch, request, binding).await
+    ) -> Result<bool, E> {
+        Self::journal(self, agent, owner_epoch, request, binding).await
     }
 
     async fn can_publish_attempt(
@@ -288,15 +322,42 @@ impl IdempotencyStore for PostgresStore {
     async fn save_delivery(
         &mut self,
         agent: &str,
-        epoch: i64,
-        request_id: &str,
+        owner_epoch: u64,
+        request: &Request,
         body: &serde_json::Value,
-    ) -> Result<serde_json::Value, E> {
-        Self::save_delivery(self, agent, epoch, request_id, body).await
+    ) -> Result<DeliverySave, E> {
+        Self::save_delivery(self, agent, owner_epoch, request, body).await
     }
 
-    async fn close_delivery(&mut self, agent: &str, epoch: i64, request_id: &str) -> Result<(), E> {
-        Self::close_delivery(self, agent, epoch, request_id).await
+    async fn close_delivery(
+        &mut self,
+        agent: &str,
+        owner_epoch: u64,
+        request: &Request,
+    ) -> Result<(), E> {
+        Self::close_delivery(self, agent, owner_epoch, request).await
+    }
+
+    async fn bound_delivery_body(
+        &self,
+        agent: &str,
+        owner_epoch: u64,
+        request: &Request,
+        body: &serde_json::Value,
+    ) -> Result<Option<serde_json::Value>, E> {
+        sqlx::query_scalar(
+            "SELECT COALESCE(body,$4) FROM admin_result_delivery
+             WHERE agent_id=$1 AND request_id=$2::uuid AND request=$3 AND owner_epoch=$5
+               AND retry_at <> 'infinity'",
+        )
+        .bind(agent)
+        .bind(&request.request_id)
+        .bind(sqlx::types::Json(request))
+        .bind(body)
+        .bind(i64::try_from(owner_epoch).map_err(|_| E::AdmInvalidParams)?)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(ack_error)
     }
 
     async fn node_receipt(
@@ -305,6 +366,16 @@ impl IdempotencyStore for PostgresStore {
         binding: &str,
     ) -> Result<Option<oteryn_admin_contracts::NodeReceipt>, E> {
         Self::node_receipt(self, request, binding).await
+    }
+
+    async fn disconnect_preview(
+        &self,
+        agent: &str,
+        owner_epoch: u64,
+        request: &Request,
+        binding: &str,
+    ) -> Result<Option<DisconnectPreviewEvidence>, E> {
+        Self::disconnect_preview(self, agent, owner_epoch, request, binding).await
     }
 
     async fn audit(
@@ -421,15 +492,74 @@ impl IdempotencyStore for PostgresStore {
     }
 }
 
+async fn resolve_attempt(
+    connection: &mut PgConnection,
+    request: &Request,
+    agent: &str,
+    owner_epoch: u64,
+    not_issued: Option<E>,
+) -> Result<StoredEffect, E> {
+    let reason = not_issued
+        .map(serde_json::to_value)
+        .transpose()
+        .map_err(|_| E::AdmInternal)?;
+    let proof: Option<serde_json::Value> =
+        sqlx::query_scalar("SELECT game_admin_resolve_local_effect($1,$2,$3,$4)")
+            .bind(sqlx::types::Json(request))
+            .bind(agent)
+            .bind(i64::try_from(owner_epoch).map_err(|_| E::AdmInvalidParams)?)
+            .bind(reason.as_ref().and_then(serde_json::Value::as_str))
+            .fetch_one(&mut *connection)
+            .await
+            .map_err(ack_error)?;
+    let Some(proof) = proof else {
+        return Ok(StoredEffect::Unknown);
+    };
+    if proof["legacy"] == true {
+        return Ok(StoredEffect::Legacy(
+            proof["binding"].as_str().map(str::to_owned),
+        ));
+    }
+    if proof["no_attempt"] == true {
+        return Ok(StoredEffect::NoAttempt);
+    }
+    let proof: Box<EffectLedgerEvidence> =
+        serde_json::from_value(proof).map_err(|_| E::AdmInternal)?;
+    if let Some(EffectLedgerReceipt::NoEffect(receipt)) = &proof.receipt {
+        let closed = crate::policy::timestamp(&receipt.closed_at).ok_or(E::AdmInternal)?;
+        insert_ledger(
+            connection,
+            request,
+            &request.target,
+            &digest(&request.params).map_err(|_| E::AdmInternal)?,
+            LedgerOutcome {
+                id: &receipt.ledger_id,
+                status: if receipt.reason == E::AdmExpired {
+                    Status::Expired
+                } else {
+                    Status::Rejected
+                },
+                error: Some(receipt.reason),
+                agent,
+                now: closed,
+            },
+            &[],
+        )
+        .await?;
+    }
+    Ok(StoredEffect::Evidence(proof))
+}
+
 async fn finish_prepared(
     deadline: Instant,
     preparation: impl Future<Output = Result<(Option<Transaction<'static, Postgres>>, Response), E>>,
 ) -> Result<Response, FinishError> {
     let (tx, response) = tokio::time::timeout_at(deadline, preparation)
         .await
-        .map_err(|_| E::AdmExpired)??;
+        .map_err(|_| FinishError::NotIssued(E::AdmExpired))?
+        .map_err(FinishError::NotIssued)?;
     if let Some(tx) = tx {
-        crate::read::check_deadline(deadline)?;
+        crate::read::check_deadline(deadline).map_err(FinishError::NotIssued)?;
         commit_retained_result(tx.commit()).await?;
     }
     Ok(response)
@@ -441,7 +571,9 @@ pub(crate) async fn commit_retained_result(
     // A disconnected or timed-out COMMIT can already be durable.
     match tokio::time::timeout(DATABASE_REPLY_BUDGET, reply).await {
         Ok(Ok(())) => Ok(()),
-        Ok(Err(error)) if authority_deadline_elapsed(&error) => Err(E::AdmExpired.into()),
+        Ok(Err(error)) if authority_deadline_elapsed(&error) => {
+            Err(FinishError::NotIssued(E::AdmExpired))
+        }
         _ => Err(FinishError::CommitUnknown),
     }
 }
@@ -678,22 +810,59 @@ async fn append_ledger(
     now: i64,
     effects: &[LedgerEffect<'_>],
 ) -> Result<(), E> {
-    let ledger_id = response.game_ledger_id.as_deref().ok_or(E::AdmInternal)?;
+    let inserted = insert_ledger(
+        tx,
+        r,
+        target,
+        digest,
+        LedgerOutcome {
+            id: response.game_ledger_id.as_deref().ok_or(E::AdmInternal)?,
+            status: response.status,
+            error: response.error.as_ref().map(|error| error.code),
+            agent: &response.agent_id,
+            now,
+        },
+        effects,
+    )
+    .await?;
+    if inserted == 0 {
+        return Err(E::AdmInternal);
+    }
+    Ok(())
+}
+
+struct LedgerOutcome<'a> {
+    id: &'a str,
+    status: Status,
+    error: Option<E>,
+    agent: &'a str,
+    now: i64,
+}
+
+async fn insert_ledger(
+    tx: &mut PgConnection,
+    r: &Request,
+    target: &Target,
+    digest: &str,
+    outcome: LedgerOutcome<'_>,
+    effects: &[LedgerEffect<'_>],
+) -> Result<u64, E> {
     let target = serde_json::to_value(target).map_err(|_| E::AdmInternal)?;
     let risk = serde_json::to_value(r.risk_class).map_err(|_| E::AdmInternal)?;
-    let status = serde_json::to_value(response.status).map_err(|_| E::AdmInternal)?;
-    let error = response
+    let status = serde_json::to_value(outcome.status).map_err(|_| E::AdmInternal)?;
+    let error = outcome
         .error
-        .as_ref()
-        .map(|e| serde_json::to_value(e.code))
+        .map(serde_json::to_value)
         .transpose()
         .map_err(|_| E::AdmInternal)?;
-    sqlx::query("INSERT INTO admin_command_ledger(ledger_id,request_id,admin_operation_id,operation,operation_version,params_digest,canonical_request,signer_key_id,admin_id,risk_class,target,status,error_code,effects,started_at,finished_at,agent_id) VALUES($1::uuid,$2::uuid,$3::uuid,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,to_timestamp($15::double precision),to_timestamp($15::double precision),$16)")
-        .bind(ledger_id).bind(&r.request_id).bind(&r.admin_operation_id).bind(&r.operation).bind(i32::try_from(r.operation_version).map_err(|_| E::AdmInternal)?)
+    // Reconciliation can inspect the same terminal receipt repeatedly. Its
+    // ledger id is already fixed by the attempt lock and must be inserted once.
+    let inserted = sqlx::query("INSERT INTO admin_command_ledger(ledger_id,request_id,admin_operation_id,operation,operation_version,params_digest,canonical_request,signer_key_id,admin_id,risk_class,target,status,error_code,effects,started_at,finished_at,agent_id) VALUES($1::uuid,$2::uuid,$3::uuid,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,to_timestamp($15::double precision),to_timestamp($15::double precision),$16) ON CONFLICT DO NOTHING")
+        .bind(outcome.id).bind(&r.request_id).bind(&r.admin_operation_id).bind(&r.operation).bind(i32::try_from(r.operation_version).map_err(|_| E::AdmInternal)?)
         .bind(digest).bind(signed_bytes(r).map_err(|_| E::AdmInternal)?).bind(&r.signer_key_id).bind(&r.actor.admin_id).bind(risk.as_str().ok_or(E::AdmInternal)?)
-        .bind(target).bind(status.as_str().ok_or(E::AdmInternal)?).bind(error.as_ref().and_then(|v| v.as_str())).bind(sqlx::types::Json(effects)).bind(now as f64).bind(&response.agent_id)
+        .bind(target).bind(status.as_str().ok_or(E::AdmInternal)?).bind(error.as_ref().and_then(|v| v.as_str())).bind(sqlx::types::Json(effects)).bind(outcome.now as f64).bind(outcome.agent)
         .execute(tx).await.map_err(|_| E::AdmInternal)?;
-    Ok(())
+    Ok(inserted.rows_affected())
 }
 
 fn ack_error(error: sqlx::Error) -> E {

@@ -7,7 +7,7 @@ mod state;
 mod view;
 pub use input::open_key;
 pub use loyalty_v2::missing_own_rank_text;
-pub use protocol::{apply_result, catalogue_continuation, request, world_choices};
+pub use protocol::{apply_result, catalogue_continuation, refuse_query, request, world_choices};
 pub use state::{Action, HighscoresPanel};
 pub use view::{panel_text, parse_world, world_text};
 // Capabilities 498 and 667 add category 13 (Loyalty). Category 15 (Taint) is reserved.

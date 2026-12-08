@@ -24,19 +24,20 @@ pub fn catalogue_cards(panel: &BossEncounterPanel) -> Vec<&Entry> {
 }
 
 pub(super) fn cooldown_key<'a>(panel: &'a BossEncounterPanel, creature: &str) -> Option<&'a str> {
-    let room = oteryn_client_runtime::boss_encounter::soul_war_room_key(creature);
-    let suffix = creature.strip_prefix("oteryn:creature.");
     panel
         .snapshot
         .as_ref()?
         .cooldowns
         .iter()
-        .find_map(|(key, _)| {
-            (key == creature
-                || room == Some(key.as_str())
-                || room.is_none() && suffix.is_some() && suffix == key.strip_prefix("oteryn:boss."))
-            .then_some(key.as_str())
-        })
+        .find_map(|(key, _)| matches_boss_key(creature, key).then_some(key.as_str()))
+}
+
+pub(super) fn matches_boss_key(creature: &str, key: &str) -> bool {
+    let room = oteryn_client_runtime::boss_encounter::soul_war_room_key(creature);
+    let suffix = creature.strip_prefix("oteryn:creature.");
+    key == creature
+        || room == Some(key)
+        || room.is_none() && suffix.is_some() && suffix == key.strip_prefix("oteryn:boss.")
 }
 
 pub(super) fn records(panel: &BossEncounterPanel) -> Vec<&str> {

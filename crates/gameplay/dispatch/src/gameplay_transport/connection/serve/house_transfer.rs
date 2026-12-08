@@ -9,6 +9,7 @@ use oteryn_protocol_oteryn::house_transfer::{
 };
 use oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT;
 use oteryn_protocol_oteryn::refusal_detail::CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1;
+use oteryn_protocol_oteryn::weapon_proficiency_receipt::COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT;
 use oteryn_protocol_oteryn::zones_nologout::{
     CAPABILITY_ZONES_NOLOGOUT_V1, SERVER_MESSAGES_EMPTY_SNAPSHOT, STATE_DOMAIN_SERVER_MESSAGES,
 };
@@ -249,8 +250,8 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
         &admitted,
     )
     .ok_or_else(|| Box::new(ServeEnd::Disconnected.finish(admitted)))?;
+    let mut podium = None::<PodiumWalk>;
     let run = async {
-        let mut podium = None::<PodiumWalk>;
         let (frames, mut liveness, mut cadence) = repaired_io.unwrap_or_else(|| {
             let mut cadence = tokio::time::interval_at(
                 tokio::time::Instant::now() + policy.interval,
@@ -267,15 +268,29 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
         service_cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut next_staff_refresh = tokio::time::Instant::now() + VISIBILITY_REFRESH;
         let mut deferred_timer = None;
+        let mut final_podium_reply = None;
         loop {
+            let settling_podium = final_podium_reply.is_some();
+            let finish_podium = || house_hireling::step::Event::PodiumWalk(ParkWake::Paced);
             let timer_was_deferred = deferred_timer.is_some();
-            let event = if let Some(timer) = deferred_timer.take() {
+            if settling_podium {
+                // A continuously ready input poll still shares the task budget.
+                tokio::task::consume_budget().await;
+            }
+            let event = if final_podium_reply
+                .as_ref()
+                .is_some_and(|(_, drain_until)| Instant::now() >= *drain_until)
+            {
+                Ok(finish_podium())
+            } else if let Some(timer) = deferred_timer.take() {
                 Ok(timer)
             } else {
-                let mut sequence = admitted.continuity.server_sequence;
-                zones_nologout_transport::drain(stream, authority, &mut admitted, &mut sequence)
-                    .await
-                    .ok_or(ServeEnd::Disconnected)?;
+                if !settling_podium {
+                    let mut sequence = admitted.continuity.server_sequence;
+                    zones_nologout_transport::drain(stream, authority, &mut admitted, &mut sequence)
+                        .await
+                        .ok_or(ServeEnd::Disconnected)?;
+                }
                 let mut input = std::pin::pin!(queue.next(
                     stream,
                     generation,
@@ -285,38 +300,44 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     podium.as_ref().and_then(|walk| walk.waiter.as_ref()),
                 ));
                 let mut notices = std::pin::pin!(authority.server_messages_changed(admitted));
-                match std::future::poll_fn(|cx| {
+                let poll_input = std::future::poll_fn(|cx| {
                     if let std::task::Poll::Ready(event) = input.as_mut().poll(cx) {
                         return std::task::Poll::Ready(Some(event));
                     }
+                    if settling_podium {
+                        return std::task::Poll::Ready(Some(Ok(finish_podium())));
+                    }
                     notices.as_mut().poll(cx).map(|()| None)
-                })
-                .await
-                {
+                });
+                let ready = if settling_podium {
+                    // Check socket readiness independently of Tokio's cooperative budget.
+                    tokio::task::unconstrained(poll_input).await
+                } else {
+                    poll_input.await
+                };
+                match ready {
                     Some(event) => event,
                     None => continue,
                 }
             };
+            let mut end_after_podium = None;
             let event = match event {
                 Ok(event) => event,
+                Err(end) if settling_podium => {
+                    end_after_podium = Some(end);
+                    finish_podium()
+                }
                 Err(end) => {
                     queue.cancel_buffered_guard(&mut commands, admitted);
-                    if let Some(walk) = podium.take() {
-                        // The pending query never reached its owner, so its reservation
-                        // can retain a cancellation even if the client socket is gone.
-                        if let Ok(refusal) = walk.refusal(&admitted) {
-                            let _ = walk
-                                .finish(stream, &mut admitted, &mut commands, refusal)
-                                .await;
-                        }
-                    }
                     return Err(end);
                 }
             };
             let mut priority_reply = None;
-            let event = if !timer_was_deferred
+            let mut successor_before_walk = false;
+            let podium_due = matches!(event, house_hireling::step::Event::PodiumWalk(_));
+            let event = if !settling_podium && !timer_was_deferred
                 && !matches!(event, house_hireling::step::Event::Input(_))
-                && let Some(input) = queue.ready_receipt(stream, generation).await
+                && let Some(input) = queue.ready_input(stream, generation, podium_due).await
             {
                 if matches!(
                     command_session_matches(&input.frame, admitted, require_session_binding),
@@ -324,11 +345,21 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 ) && let Ok(command) = decode_wire_envelope(&input.frame)
                     .and_then(|envelope| envelope.client_command(generation))
                     && command.command_id == commands.next_command_id()
+                    && matches!(
+                        super::command::selected_for_controller(authority, admitted, command).await,
+                        Ok(true)
+                    )
                 {
-                    priority_reply = Some(super::command::probe_receipt(authority, &admitted, command).await)
-                        .filter(|probe| !matches!(probe.outcome, Ok(ReceiptOutcome::NotIssued)));
+                    successor_before_walk = podium_due
+                        && podium.as_ref().is_some_and(|walk| {
+                            walk.command_id.checked_add(1) == Some(command.command_id)
+                        });
+                    if crate::durability::command_replay::ReceiptKey::covers(command.command_type) {
+                        priority_reply = Some(super::command::probe_receipt(authority, &admitted, command).await)
+                            .filter(|probe| successor_before_walk || !matches!(probe.outcome, Ok(ReceiptOutcome::NotIssued)));
+                    }
                 }
-                if priority_reply.is_some() {
+                if priority_reply.is_some() || successor_before_walk {
                     // Periodic ticks were already consumed by the queue. A walk stays
                     // scheduled there until it runs or a successor command cancels it.
                     if matches!(
@@ -337,7 +368,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     ) {
                         deferred_timer = Some(event);
                     }
-                    house_hireling::step::Event::Input(input)
+                    house_hireling::step::Event::Input(input.dispatch())
                 } else {
                     queue.return_input(input);
                     event
@@ -345,10 +376,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             } else {
                 event
             };
-            if matches!(
-                event,
-                house_hireling::step::Event::Probe | house_hireling::step::Event::PodiumWalk(_)
-            ) {
+            if matches!(event, house_hireling::step::Event::Probe)
+                || (!settling_podium && matches!(event, house_hireling::step::Event::PodiumWalk(_)))
+            {
                 refresh_staff_if_due(authority, admitted, &mut next_staff_refresh).await?;
             }
             let inbound::Input {
@@ -390,35 +420,44 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     continue;
                 }
                 house_hireling::step::Event::PodiumWalk(wake) => {
-                    queue.set_podium_due(None);
-                    let mut walk = podium.take().ok_or(ServeEnd::Disconnected)?;
-                    if wake == ParkWake::Expired {
-                        let refusal = walk.refusal(&admitted)?;
-                        walk.finish(stream, &mut admitted, &mut commands, refusal)
-                            .await?;
-                        continue;
-                    }
-                    match walk
-                        .advance(stream, authority, &mut services, &mut admitted)
-                        .await?
-                    {
+                    let walk = podium.as_mut().ok_or(ServeEnd::Disconnected)?;
+                    let turn = if let Some((dispatch, _)) = final_podium_reply.take() {
+                        PodiumTurn::Finish(dispatch)
+                    } else if wake == ParkWake::Expired {
+                        PodiumTurn::Finish(walk.refusal(&admitted)?)
+                    } else {
+                        walk.advance(stream, authority, &mut services, &mut admitted).await?
+                    };
+                    match turn {
                         PodiumTurn::Wait(due) => {
                             if let Some(deadline) = walk.busy_deadline {
                                 queue.set_podium_park(due, deadline);
                             } else {
                                 queue.set_podium_due(Some(due));
                             }
-                            podium = Some(walk);
                         }
                         PodiumTurn::Park { earliest, deadline } => {
                             queue.set_podium_park(earliest, deadline);
-                            podium = Some(walk);
+                        }
+                        PodiumTurn::ReadComplete(dispatch) => {
+                            // Classify ready retries while this query is pending and its
+                            // predecessor's result is still retained. Keep the successor held
+                            // and give the entire drain one command window.
+                            let drain_until = Instant::now() + crate::gameplay_transport::COMMAND_HOLDER_WINDOW;
+                            queue.set_podium_due(Some(drain_until));
+                            final_podium_reply = Some((dispatch, drain_until));
                         }
                         PodiumTurn::Finish(dispatch) => {
                             integrity.observe(&dispatch);
                             walk.finish(stream, &mut admitted, &mut commands, dispatch)
                                 .await?;
+                            podium = None;
+                            queue.set_podium_due(None);
+                            if let Some(end) = end_after_podium {
+                                return Err(end);
+                            }
                         }
+                        PodiumTurn::TargetUnavailable => return Err(ServeEnd::Disconnected),
                     }
                     continue;
                 }
@@ -450,36 +489,53 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             let command = envelope
                 .client_command(generation)
                 .map_err(ServeEnd::Closed)?;
-            // Ingress permits one outstanding command. As with Channel item
-            // walks, a new action (including a manual STEP) first cancels the
-            // reserved automatic action. Retransmissions stay attached to it.
-            if let Some(walk) = podium.take() {
-                if walk.command_id.checked_add(1) == Some(command.command_id) {
-                    queue.set_podium_due(None);
-                    let refusal = walk.refusal(&admitted)?;
-                    walk.finish(stream, &mut admitted, &mut commands, refusal)
-                        .await?;
-                } else {
-                    podium = Some(walk);
-                }
+            if let Some(successor) = podium.as_ref().and_then(|walk| walk.command_id.checked_add(1))
+                && ((settling_podium && command.command_id >= successor)
+                    || (command.command_id == successor && !admitted.continuity.selected_capabilities.command_selected(command.command_type)))
+            {
+                // Keep the successor in wire order until the walk settles its reservation.
+                queue.hold_for_podium(frame, arrived_while_buffered, received_at, successor);
+                continue;
             }
+            let admission = admission.map(|admission| *admission).or_else(|| {
+                queue.admit_due_step_retry(authority, command.command_id, |cutoff| {
+                    integrity.reserve_if_delayed_past(cutoff)
+                })
+            });
             let mut admission = super::command::admit_frame(
-                authority, integrity, admission.map(|admission| *admission), priority_reply.as_ref(),
+                authority, integrity, admission, priority_reply.as_ref(),
             ).await;
             admission.holder_turned |= park == Some(ParkWake::Turn);
             let mut limited = admission.limited;
+            let command_selected =
+                super::command::selected_for_controller(authority, admitted, command).await?;
+            // A selected successor cancels a reserved automatic action before dispatch.
+            // Retransmissions stay attached to the original reservation.
+            if command_selected
+                && let Some(walk) = podium.as_ref()
+                && walk.command_id.checked_add(1) == Some(command.command_id)
+            {
+                let refusal = walk.refusal(&admitted)?;
+                walk.finish(stream, &mut admitted, &mut commands, refusal)
+                    .await?;
+                podium = None;
+                queue.set_podium_due(None);
+            }
             let new_command = command.command_id == commands.next_command_id();
             let retry_receipt = park == Some(ParkWake::Turn) && admission.receipt_pending;
             let recovering = buffered_original && write.has_issued_write();
             let recovery_deadline = admission.recovery_turn(park);
-            let replayed = if recovering {
+            let replayed = if !command_selected {
+                None
+            } else if recovering {
                 if let Some(deadline) = recovery_deadline {
                     Some(super::stash_recovery::probe_issued(authority, &admitted, command, deadline).await)
                 } else {
                     None
                 }
-            } else if priority_reply.is_some() {
+            } else if priority_reply.is_some() || successor_before_walk {
                 priority_reply.map(|probe| probe.outcome)
+                    .filter(|receipt| !matches!(receipt, Ok(ReceiptOutcome::NotIssued)))
             } else if (new_command || retry_receipt) && park != Some(ParkWake::Expired) {
                 let receipt = routing::receipt::replay(authority, &admitted, command, admission.receipt_deadline)
                     .await;
@@ -490,9 +546,8 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             if park.is_none() && matches!(replayed, Some(Ok(ReceiptOutcome::ReceiptReadFailed(_)))) {
                 return Err(ServeEnd::Disconnected);
             }
-            if new_command && replayed.is_none() {
-                refresh_staff_if_due(authority, admitted, &mut next_staff_refresh).await?;
-            }
+            let refreshed = new_command && command_selected && replayed.is_none()
+                && refresh_staff_if_due(authority, admitted, &mut next_staff_refresh).await?;
             match commands
                 .begin_command(
                     command,
@@ -505,7 +560,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 crate::gameplay_transport::session_ingress::CommandAction::Pending => continue,
                 crate::gameplay_transport::session_ingress::CommandAction::Replay(frame, binding) => {
                     Box::pin(super::outbound::replay(
-                        stream, authority, &mut admitted, command.command_id, frame, &binding,
+                        stream, authority, &mut admitted, command, frame, &binding,
                     )).await?;
                     continue;
                 }
@@ -535,16 +590,28 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 None => None,
             };
             admission.receipt_pending = false;
+            if !command_selected {
+                super::command::refuse_unselected(stream, &mut admitted, &mut commands, command)
+                    .await?;
+                continue;
+            }
             #[cfg(test)]
             let replayed =
                 super::wake_exit_matrix::probe(authority, &admitted, command).or(replayed);
             let expired = park == Some(ParkWake::Expired);
             limited |= expired;
+            // A successful staff refresh rebases the fresh attempt's execution window.
+            // If it has to buffer or park, the original retry cutoff still applies.
             let retry_until = deadline;
+            let dispatched_at = if refreshed && park.is_none() {
+                Instant::now()
+            } else {
+                dispatched_at
+            };
             let deadline = if retry_receipt {
                 admission.receipt_deadline
             } else if matches!(park, Some(ParkWake::Turn | ParkWake::Expired)) {
-                admission.execution_deadline.unwrap_or(retry_until)
+                admission.execution_deadline.unwrap_or(retry_until).min(retry_until)
             } else {
                 dispatched_at
                     + if command.command_type == COMMAND_TYPE_LOGOUT_INTENT {
@@ -558,20 +625,19 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             if !new_command {
                 refresh_staff_if_due(authority, admitted, &mut next_staff_refresh).await?;
             }
-            let command_selected = selected.command_selected(command.command_type);
-            let issued_item = recovery_deadline.is_some() && super::command::item_receipt(command.command_type);
+            let issued_item = command_selected && recovery_deadline.is_some() && super::command::item_receipt(command.command_type);
             let permit_deadline = recovery_deadline.unwrap_or(deadline);
             let podium_query = command_selected && command.command_type == COMMAND_QUERY;
             let podium_read = podium_query || (command_selected &&
                 command.command_type == oteryn_protocol_oteryn::house_podium::COMMAND_PROJECTION);
             let is_item_move = command.command_type == COMMAND_TYPE_ITEM_MOVE_INTENT;
             let negotiated_house_move = is_item_move
-                && selected.command_selected(command.command_type)
                 && selected.contains(CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1);
             let is_forge = crate::gameplay_transport::item_forge::is_command(command.command_type);
+            let is_proficiency_receipt = command.command_type == COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT;
             let packed_trade = routing::npc_trade::packed_command(&selected, command);
             use super::command::GuardOutcome;
-            let (mut permit, mut guard) = if ((limited || recovering) && !issued_item) || receipt_result || !command_selected {
+            let (mut permit, mut guard) = if ((limited || recovering) && !issued_item) || receipt_result {
                 (None, GuardOutcome::Ready)
             } else {
                 match crate::gameplay_transport::within_operation(
@@ -583,7 +649,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     Ok(permit) if Instant::now() < permit_deadline => (permit, GuardOutcome::Ready),
                     Ok(_) | Err(_) if packed_trade || podium_read => (None, GuardOutcome::Deadline),
                     Ok(_) => (None, GuardOutcome::Ready),
-                    Err(_) if negotiated_house_move || is_forge || park.is_some() => {
+                    Err(_) if negotiated_house_move || is_forge || is_proficiency_receipt || park.is_some() => {
                         (None, GuardOutcome::Ready)
                     }
                     Err(_) => return Err(ServeEnd::Disconnected),
@@ -686,7 +752,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         continue;
                     }
                     Ok(_) => GuardOutcome::Deadline,
-                    Err(_) if negotiated_house_move || podium_read || park.is_some() => GuardOutcome::Deadline,
+                    Err(_) if negotiated_house_move || is_proficiency_receipt || podium_read || park.is_some() => GuardOutcome::Deadline,
                     Err(_) => return Err(ServeEnd::Disconnected),
                 }
             }
@@ -698,12 +764,12 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 drop(permit.take());
             }
             if (guard_deferred || expired) && replayed.is_none() && podium_read && write.is_not_issued() {
-                if podium_query && decode_item(command.payload).is_none() {
-                    return Err(close(stream, admitted, FoundationProtocolError::MalformedEnvelope).await);
-                }
                 commands.cancel_undispatched(
                     command.command_id, generation, admitted.continuity.server_sequence, true, &[],
                 ).ok_or(ServeEnd::Disconnected)?;
+                if podium_query && decode_item(command.payload).is_none() {
+                    return Err(close(stream, admitted, FoundationProtocolError::MalformedEnvelope).await);
+                }
                 return Err(ServeEnd::Disconnected);
             }
             if replay.is_none() && permit.is_some() && !crate::gameplay_transport::within_operation(
@@ -868,7 +934,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                             command,
                             crate::durability::with_pass_issuance_deadline(
                                 deadline,
-                                Box::pin(queue.logout(stream, authority, admitted, original)),
+                                Box::pin(queue.logout(stream, authority, original, route::WaitingCommands { admitted: &mut admitted, commands: &mut commands, integrity, require_session_binding, interval: policy.interval })),
                             ),
                         )
                         .await;
@@ -932,6 +998,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 } else if podium_query {
                     let Some(item) = decode_item(command.payload) else {
                         drop(permit.take());
+                        commands.cancel_undispatched(
+                            command.command_id, generation, admitted.continuity.server_sequence, true, &[],
+                        ).ok_or(ServeEnd::Disconnected)?;
                         return Err(close(
                             stream,
                             admitted,
@@ -1220,6 +1289,19 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
         }
     }
     .await;
+    if run.is_err()
+        && let Some(walk) = podium
+    {
+        // The query is read-only. Settle its reservation even when the socket
+        // cannot carry a result, using the last sequence issued on this stream.
+        let _ = commands.cancel_undispatched(
+            walk.command_id,
+            generation,
+            admitted.continuity.server_sequence,
+            true,
+            &[],
+        );
+    }
     run.map_err(|end| Box::new(end.finish(admitted)))
 }
 
@@ -1227,14 +1309,15 @@ async fn refresh_staff_if_due(
     authority: &impl FreshAdmissionAuthority,
     admitted: AdmittedSession,
     next: &mut tokio::time::Instant,
-) -> Result<(), ServeEnd> {
-    if tokio::time::Instant::now() >= *next {
-        if !authority.staff_refresh(admitted).await {
-            return Err(ServeEnd::Disconnected);
-        }
-        *next = tokio::time::Instant::now() + VISIBILITY_REFRESH;
+) -> Result<bool, ServeEnd> {
+    if Instant::now() < *next {
+        return Ok(false);
     }
-    Ok(())
+    if !authority.staff_refresh(admitted).await {
+        return Err(ServeEnd::Disconnected);
+    }
+    *next = Instant::now() + VISIBILITY_REFRESH;
+    Ok(true)
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
@@ -1263,6 +1346,8 @@ enum PodiumTurn {
         deadline: Instant,
     },
     Finish(Dispatch),
+    ReadComplete(Dispatch),
+    TargetUnavailable,
 }
 
 async fn with_issued_command<F: std::future::Future>(
@@ -1280,14 +1365,18 @@ async fn with_issued_command<F: std::future::Future>(
 }
 
 impl PodiumWalk {
+    fn command(&self) -> oteryn_protocol_oteryn::ClientCommandView<'_> {
+        oteryn_protocol_oteryn::ClientCommandView {
+            command_id: self.command_id,
+            command_type: COMMAND_QUERY,
+            payload: &self.item,
+        }
+    }
+
     fn refusal(&self, admitted: &AdmittedSession) -> Result<Dispatch, ServeEnd> {
         super::wake_exit::resolve(
             admitted,
-            oteryn_protocol_oteryn::ClientCommandView {
-                command_id: self.command_id,
-                command_type: COMMAND_QUERY,
-                payload: &self.item,
-            },
+            self.command(),
             crate::gameplay_transport::WriteState::not_issued(),
             false,
             None,
@@ -1301,6 +1390,10 @@ impl PodiumWalk {
         services: &mut house_hireling::State,
         admitted: &mut AdmittedSession,
     ) -> Result<PodiumTurn, ServeEnd> {
+        // The original podium query already passed capability selection at ingress.
+        if !Box::pin(authority.command_controller_current(*admitted)).await {
+            return Err(ServeEnd::ControlLost("command_controller_stale"));
+        }
         let now = Instant::now();
         let budget = crate::durability::ROOT_RECOVERY_WINDOW;
         let deadline = self.busy_deadline.unwrap_or(now + budget);
@@ -1326,11 +1419,7 @@ impl PodiumWalk {
             return Ok(PodiumTurn::Finish(self.refusal(admitted)?));
         }
         let Some(&direction) = self.steps.front() else {
-            let command = oteryn_protocol_oteryn::ClientCommandView {
-                command_id: self.command_id,
-                command_type: COMMAND_QUERY,
-                payload: &self.item,
-            };
+            let command = self.command();
             let dispatch = match crate::gameplay_transport::within_operation(
                 limit,
                 authority.house_podium_approach(*admitted, self.item),
@@ -1351,12 +1440,12 @@ impl PodiumWalk {
                     }
                 }
                 Ok(Approach::Walk(_) | Approach::NoPath) => self.refusal(admitted)?,
-                Ok(Approach::Unavailable) => return Err(ServeEnd::Disconnected),
+                Ok(Approach::Unavailable) => return Ok(PodiumTurn::TargetUnavailable),
                 Err(_deadline) => Dispatch::Interrupted(WriteState::ReceiptReadFailed(
                     ReceiptReadFailure::Deadline,
                 )),
             };
-            return Ok(PodiumTurn::Finish(super::wake_exit::finish(
+            return Ok(PodiumTurn::ReadComplete(super::wake_exit::finish(
                 admitted,
                 command,
                 dispatch,
@@ -1428,7 +1517,7 @@ impl PodiumWalk {
     }
 
     async fn finish(
-        self,
+        &self,
         stream: &mut (impl AsyncWrite + Unpin),
         admitted: &mut AdmittedSession,
         commands: &mut crate::gameplay_transport::session_ingress::SessionCommandStream,

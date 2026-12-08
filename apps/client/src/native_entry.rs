@@ -24,6 +24,7 @@ mod queue_progress_tests;
 pub(crate) mod test_support;
 #[cfg(test)]
 mod tests;
+mod world_info;
 
 use crate::GameplayEntryError;
 pub use admitted::AdmittedSession;
@@ -92,13 +93,14 @@ pub(crate) async fn enter(
 ) -> Result<AdmittedSession, GameplayEntryError> {
     let mut config = config.clone();
     config.open_browser = config.scoped_browser(cancellation.clone());
-    enter_observed(&config, cancellation, None).await
+    enter_observed(&config, cancellation, None, None).await
 }
 
 pub(crate) async fn enter_observed(
     config: &NativeLoginConfig,
     cancellation: CancellationToken,
     progress: Option<tokio::sync::watch::Sender<Option<AdmissionWait>>>,
+    world_info: Option<tokio::sync::watch::Sender<Option<String>>>,
 ) -> Result<AdmittedSession, GameplayEntryError> {
     let platform = PlatformClientConfig::new(&config.platform_url)
         .map_err(|_error| GameplayEntryError::InvalidConfiguration)?;
@@ -140,6 +142,23 @@ pub(crate) async fn enter_observed(
     // Gameplay TLS applies only after the Gateway has issued a grant.
     let root = load_root_certificate(&config.dev_root)
         .map_err(|_error| GameplayEntryError::InvalidConfiguration)?;
+
+    if let Some(world_info) = world_info
+        && config.channel_switch.is_none()
+    {
+        let (world, endpoint, probe_root) =
+            (grant.world_id.clone(), grant.endpoint.clone(), root.clone());
+        let cancelled = cancellation.clone();
+        tokio::spawn(async move {
+            tokio::select! {
+                () = cancelled.cancelled() => {}
+                () = world_info.closed() => {}
+                result = world_info::probe(&world, &endpoint, &probe_root) => {
+                    world_info.send_replace(Some(result));
+                }
+            }
+        });
+    }
 
     let mut attempt = NativeAttempt {
         queue: None,
@@ -241,7 +260,8 @@ impl AdmissionAttempt for NativeAttempt<'_> {
         );
         #[cfg(not(bevy_shell))]
         capabilities.retain(|id| {
-            *id != oteryn_session::world_context::world_object::CAPABILITY_MULTI_OFFLINE_TRAINING_V1
+            *id != oteryn_session::CAPABILITY_SUBAREA_V1
+                && *id != oteryn_session::world_context::world_object::CAPABILITY_MULTI_OFFLINE_TRAINING_V1
         });
         #[cfg(not(bevy_shell))]
         capabilities.retain(|id| {

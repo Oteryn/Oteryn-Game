@@ -98,12 +98,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             actor_spell::COMMAND_TYPE_MANA_SHIELD_REMAINING,
             loop_training::COMMAND_TYPE_OFFLINE_TRAINING_SKILLS,
             target_move::COMMAND_TYPE_FOLLOW_STATE,
+            weapon_proficiency_receipt::COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT,
         };
         if matches!(
             kind,
             COMMAND_TYPE_OFFLINE_TRAINING_SKILLS
                 | COMMAND_TYPE_FOLLOW_STATE
                 | COMMAND_TYPE_MANA_SHIELD_REMAINING
+                | COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT
         ) {
             return true;
         }

@@ -269,7 +269,7 @@ fn stash_price_inspection_reopens_page_after_map_marks_refresh() -> Result<(), E
                                 && pushed
                                     .personal_map_marks
                                     .as_ref()
-                                    .is_some_and(|marks| !marks.0.is_empty())
+                                    .is_some_and(|result| matches!(result, Ok(marks) if !marks.0.is_empty()))
                             {
                                 break;
                             }

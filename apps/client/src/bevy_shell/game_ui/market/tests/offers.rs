@@ -570,6 +570,7 @@ fn market_anonymous_checkbox_is_retained_in_buy_and_sell_requests() -> TestResul
 #[test]
 fn market_catalogue_controls_submit_all_supported_filters() -> TestResult {
     let (mut app, mut commands, _, _) = setup()?;
+    assert!(find(&mut app, "market.filter.tier").is_err());
     for (name, value) in [
         ("vocation", "2"),
         ("minimum", "10"),
@@ -597,6 +598,7 @@ fn market_catalogue_controls_submit_all_supported_filters() -> TestResult {
     assert_eq!(filter.minimum_level, Some(10));
     assert_eq!(filter.maximum_level, Some(100));
     assert_eq!(filter.forge_class, Some(3));
+    assert_eq!(filter.forge_tier, None);
     assert!(filter.depot_only);
     Ok(())
 }
@@ -874,6 +876,53 @@ fn funds_button_requests_and_displays_bank_and_carried_gold() -> TestResult {
 }
 
 #[test]
+fn funds_button_displays_refused_expired_and_invalid_replies() -> TestResult {
+    use oteryn_client_runtime::npc_shop::resources;
+    let (mut app, mut commands, outbox, _) = setup()?;
+    outbox.bevy_market_resources_selected();
+    for (index, (status, message)) in [
+        (
+            CommandStatus::Rejected,
+            "The server refused the balance request.",
+        ),
+        (
+            CommandStatus::DuplicateOutcomeExpired,
+            "The balance result expired. Check funds again.",
+        ),
+        (
+            CommandStatus::Accepted,
+            "The server returned an invalid balance result.",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        click(&mut app, "market.funds")?;
+        let request = feature(&mut commands)?;
+        assert_eq!(
+            request.kind,
+            resources::COMMAND_TYPE_ATELIER_RESOURCES_QUERY
+        );
+        let command_id = index as u64 + 1;
+        outbox.market_funds_result(&GatedCommandResult {
+            command_id,
+            server_sequence: command_id,
+            status,
+            payload: Vec::new(),
+        });
+        app.update();
+        assert!(
+            app.world_mut()
+                .query::<&Text>()
+                .iter(app.world())
+                .any(|text| text.0 == message),
+            "{status:?}: {message}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn hand_buttons_filter_catalogue_rows_by_inspected_body_position() -> TestResult {
     use oteryn_client_ui::inspection::{self, InspectedItem, Reply};
     let (mut app, mut commands, outbox, _) = setup()?;
@@ -927,6 +976,7 @@ fn hand_buttons_filter_catalogue_rows_by_inspected_body_position() -> TestResult
     assert!(visible(&mut app));
     Ok(())
 }
+mod catalogue_tier;
 mod character_filter;
 mod price_warning;
 mod settlement;

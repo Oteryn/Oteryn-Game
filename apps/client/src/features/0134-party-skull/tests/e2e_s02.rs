@@ -310,7 +310,7 @@ fn replay_party_shields_and_skulls(replay: &Replay) -> Result<(), Error> {
         &result(CommandStatus::Rejected, &replay.invited),
         &[],
     );
-    assert_eq!(shown.feedback, "The server refused the request");
+    assert_eq!(shown.feedback, "The server refused the party icon request.");
     assert_eq!((shown.icons.clone(), shown.summary.clone()), before);
     shown.pending = true;
     apply(

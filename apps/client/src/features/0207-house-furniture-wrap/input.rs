@@ -3,6 +3,7 @@ use crate::play::{
     PlayLink,
     mailbox::{Mailbox, lock},
 };
+use oteryn_client_runtime::world_interaction::Target;
 use oteryn_client_ui::house_furniture_wrap::Intent;
 use oteryn_input_actions::NormalizedInputEvent;
 use tokio::sync::mpsc::UnboundedSender;
@@ -45,8 +46,32 @@ impl PlayLink {
         submit(&mut lock(&self.mailbox), &self.commands, intent);
     }
     pub fn house_furniture_open(&self) {
-        lock(&self.mailbox).properties.house_furniture_wrap.open = true;
-        self.house_furniture_request(Intent::Refresh);
+        self.open_house_furniture(None);
+    }
+    pub(crate) fn open_house_furniture(&self, target: Option<&Target>) {
+        let mut mailbox = lock(&self.mailbox);
+        let panel = &mut mailbox.properties.house_furniture_wrap;
+        panel.open = true;
+        if panel.pending {
+            return;
+        }
+        if panel.handles_selected {
+            panel.clicked = None;
+            panel.reviewed_payload = None;
+            panel.catalogue = None;
+            panel.handles.clear();
+            panel.choice.clear();
+        }
+        if panel.handles_selected
+            && let Some(target) = target
+        {
+            let Target::Item(handle) = target else {
+                panel.feedback = tr!("This item has no current item handle. Click it again").into();
+                return;
+            };
+            panel.clicked = Some(*handle);
+        }
+        submit(&mut mailbox, &self.commands, Intent::Refresh);
     }
     pub fn house_furniture_input(&self, events: &[NormalizedInputEvent]) -> bool {
         if !oteryn_client_ui::house_furniture_wrap::open_key(events) {

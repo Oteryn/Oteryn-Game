@@ -1,5 +1,7 @@
 use super::*;
 
+const PROFICIENCY_RECEIPT_SELECTION: &[u32] = &[4, 6, 86, 195, 448, 736];
+
 pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     super::super::reset();
     let recovering_move = matches!(
@@ -35,7 +37,8 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         | Case::ResidentMail
         | Case::ResidentMount
         | Case::ResidentAppearanceRevoked
-        | Case::ResidentQuest => (
+        | Case::ResidentQuest
+        | Case::ResidentProficiencyReceipt => (
             "oteryn:item.tibia.i3505".into(),
             "oteryn:item.tibia.i3505".into(),
         ),
@@ -221,6 +224,14 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     let (required, offers): (&[u32], &'static [OfferedCapability]) =
         if placed || matches!(case, Case::BedKit(_)) {
             (&[11, 18], MAP_OFFERS)
+        } else if case == Case::ResidentProficiencyReceipt {
+            let offers = crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES
+                .iter()
+                .copied()
+                .filter(|offer| PROFICIENCY_RECEIPT_SELECTION.contains(&offer.id))
+                .collect::<Vec<_>>()
+                .leak();
+            (&[], offers)
         } else {
             (&[], INVENTORY_OFFERS)
         };
@@ -428,6 +439,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         Case::ResidentEquip(_) | Case::ResidentTimedEquip(_) => &[4, 6, 12, 15, 86],
         Case::ResidentMount | Case::ResidentAppearanceRevoked => &[6, 13, 25, 49, 86, 502],
         Case::ResidentQuest => &[6, 49, 86, 500],
+        Case::ResidentProficiencyReceipt => PROFICIENCY_RECEIPT_SELECTION,
         Case::Carried | Case::Foreign | Case::Lantern { .. } => &[4, 6, 15, 49, 86],
     };
     let offered = crate::gameplay_transport::appearance_change::offer::offered(
@@ -440,7 +452,10 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     let offered = crate::gameplay_transport::server_info::offered(&offered, true);
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(&offered, capabilities).ok_or("House USE offers")?;
-    if matches!(case, Case::ContainerAccess(..) | Case::ContainerMove(..)) {
+    if matches!(
+        case,
+        Case::ContainerAccess(..) | Case::ContainerMove(..) | Case::ResidentProficiencyReceipt
+    ) {
         assert_eq!(
             admitted.continuity.selected_capabilities.as_slice(),
             capabilities
@@ -501,6 +516,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
             | Case::ResidentMount
             | Case::ResidentAppearanceRevoked
             | Case::ResidentQuest
+            | Case::ResidentProficiencyReceipt
             | Case::Decoration(_, _)
             | Case::Lantern { .. }
             | Case::NativeNoop(_)
@@ -569,6 +585,9 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         admitted.continuity.next_command_id, 1,
         "the actual House handoff creates a new session"
     );
+    if case == Case::ResidentProficiencyReceipt {
+        return super::super::weapon_proficiency_receipt_fixtures::named_house(&owner, admitted).await;
+    }
     if case == Case::ResidentMount {
         let floor = POSITION[2];
         let y = POSITION[1];
@@ -774,9 +793,12 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         };
         let lights = before_key == "oteryn:item.tibia.i23734";
         if lights {
-            use crate::gameplay_transport::house_item_use::LANTERN_COMMITTED;
-            LANTERN_COMMITTED.scope(std::sync::Arc::new(tokio::sync::Notify::new()), async {
-                let committed = LANTERN_COMMITTED.with(|signal| signal.clone().notified_owned());
+            use crate::gameplay_transport::house_item_use::{
+                LANTERN_WRITER_FAULT, LanternWriterFault,
+            };
+            let signal = std::sync::Arc::new(tokio::sync::Notify::new());
+            let committed = signal.clone().notified_owned();
+            LANTERN_WRITER_FAULT.scope(LanternWriterFault::PauseAfterCommit(signal), async {
                 tokio::select! {
                     _ = committed => {},
                     result = use_lantern() => panic!("USE ended before its commit signal: {result:?}"),
@@ -1145,7 +1167,9 @@ async fn lantern_lost_ack(
     lantern: std::num::NonZeroU32,
 ) -> TestResult {
     use crate::foundation::{CommandId, CommandRef};
-    use crate::gameplay_transport::house_item_use::LANTERN_LOST_ACK;
+    use crate::gameplay_transport::house_item_use::{
+        LANTERN_WRITER_FAULT, LanternWriterFault,
+    };
     use crate::gameplay_transport::session_ingress::UseReceipt;
     use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
     use oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT;
@@ -1164,7 +1188,12 @@ async fn lantern_lost_ack(
     }).map_err(debug)?;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = async move {
-        LANTERN_LOST_ACK.scope((), serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS)).await
+        LANTERN_WRITER_FAULT
+            .scope(
+                LanternWriterFault::LostAcknowledgement,
+                serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
+            )
+            .await
     };
     let reading = async {
         loop {

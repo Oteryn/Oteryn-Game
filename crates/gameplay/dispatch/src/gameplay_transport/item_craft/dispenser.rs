@@ -11,12 +11,21 @@ use oteryn_gameplay_items::item_ref_admission::generation_ground_item_facts;
 
 #[cfg(test)]
 tokio::task_local! {
+    pub(in crate::gameplay_transport) static DISPENSER_LOST_ACK: ();
     pub(in crate::gameplay_transport) static DISPENSER_COLLISION_BARRIER:
         std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
     pub(in crate::gameplay_transport) static DISPENSER_ACK_BARRIER: std::sync::Arc<tokio::sync::Notify>;
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    #[cfg(test)]
+    pub(in crate::gameplay_transport) async fn with_dispenser_lost_ack<F: std::future::Future>(
+        &self,
+        future: F,
+    ) -> F::Output {
+        DISPENSER_LOST_ACK.scope((), future).await
+    }
+
     pub(in crate::gameplay_transport) async fn use_dispenser(
         &self,
         actor: ExactActorRef,
@@ -31,7 +40,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(native) = self.active_generation.and_then(|g| g.native_gameplay()) else {
             return Ok(None);
         };
-        let permit = self.optional_spell_lane_permit().await.ok_or(())?;
+        let outcome = |disposition| {
+            Some(UseOutcome {
+                disposition,
+                ..UseOutcome::rejected()
+            })
+        };
+        let permit = match self.spell_lane_permit().await {
+            Ok(permit) => permit,
+            Err(crate::durability::DurabilityError::HolderBusy(busy)) => {
+                crate::gameplay_transport::park_command(busy);
+                return Ok(None);
+            }
+            Err(_) => return Ok(outcome(UseDisposition::Rejected)),
+        };
         let weights = NativeItemWeights(native).for_admission(self);
         let mut request = ConsumeTransformRequest {
             command: CommandRef::new(
@@ -43,12 +65,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             intent: oteryn_protocol_oteryn::world_object::encode_item_use_intent(intent)
                 .map_err(|_| ())?,
         };
-        let outcome = |disposition| {
-            Some(UseOutcome {
-                disposition,
-                ..UseOutcome::rejected()
-            })
-        };
         if matches!(
             fence.runtime_scope,
             crate::foundation::RuntimeScopeRefV1::Instance { .. }
@@ -59,15 +75,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if pinned_index(&runtime, self.active_generation).is_none() {
                     return Ok(outcome(UseDisposition::StaleState));
                 }
-                HouseActionContext::from_native_owner(
+                let Ok(context) = HouseActionContext::from_native_owner(
                     &runtime,
                     actor,
                     command.game_session_id,
                     fence,
-                )
-                .map_err(|_| ())?
+                ) else {
+                    return Ok(outcome(UseDisposition::Rejected));
+                };
+                context
             };
-            if let Some(receipt) = self
+            let receipt = match self
                 .root
                 .consume_dispenser_in_house(
                     &permit,
@@ -80,12 +98,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     true,
                 )
                 .await
-                .map_err(|_| ())?
             {
+                Ok(receipt) => receipt,
+                Err(_) => return Ok(outcome(UseDisposition::Rejected)),
+            };
+            if let Some(receipt) = receipt {
                 return Ok(
                     if receipt.recipe.as_deref() == Some("oteryn:dispenser.fill") {
                         outcome(receipt.disposition)
                     } else {
+                        self.mark_use_receipt(command, None);
                         None
                     },
                 );
@@ -111,6 +133,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             request.source = flask;
             request.target = Some(dispenser);
+            let owns_receipt = self.bind_use_receipt_owner(
+                command,
+                Some(super::super::session_ingress::UseReceipt::Dispenser(
+                    request.intent.clone(),
+                )),
+            );
             let Some(receipt) = self
                 .root
                 .consume_dispenser_in_house(
@@ -126,23 +154,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .map_err(|_| ())?
             else {
+                if owns_receipt {
+                    self.mark_use_receipt(command, None);
+                }
                 return Ok(None);
             };
             if receipt.disposition == UseDisposition::NothingToUse {
+                if owns_receipt {
+                    self.mark_use_receipt(command, None);
+                }
                 return Ok(None);
             }
-            if receipt.fresh && receipt.disposition == UseDisposition::Committed {
-                self.states.loop_ground.invalidate();
-                if let Some(charges) = receipt.effects["dispenser"]["after"].as_u64() {
-                    self.states.chat.push_quest_feedback(
-                        command.game_session_id,
-                        &format!("Remaining {charges} charges."),
-                    );
-                }
-            }
-            return Ok(outcome(receipt.disposition));
+            return self
+                .finish_dispenser(command.game_session_id, Some(receipt))
+                .await;
         }
-        if let Some(receipt) = self
+        let receipt = match self
             .root
             .consume_transform_detailed(
                 &permit,
@@ -155,12 +182,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 true,
             )
             .await
-            .map_err(|_| ())?
         {
+            Ok(receipt) => receipt,
+            Err(_) => return Ok(outcome(UseDisposition::Rejected)),
+        };
+        if let Some(receipt) = receipt {
             return if receipt.recipe.as_deref() == Some("oteryn:dispenser.fill") {
                 self.finish_dispenser(command.game_session_id, Some(receipt))
                     .await
             } else {
+                self.mark_use_receipt(command, None);
                 Ok(None)
             };
         }
@@ -179,11 +210,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 (None, Some(mint))
             }
         };
-        let inventory = self
+        let inventory = match self
             .root
             .read_item_use_inventory(self.character, self.holder, fence)
             .await
-            .map_err(|_| ())?;
+        {
+            Ok(inventory) => inventory,
+            Err(_) => return Ok(outcome(UseDisposition::Rejected)),
+        };
         let mut entries = inventory
             .backpack
             .iter()
@@ -227,6 +261,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
             request.source = flask;
+            let owns_receipt = self.bind_use_receipt_owner(
+                command,
+                Some(super::super::session_ingress::UseReceipt::Dispenser(
+                    request.intent.clone(),
+                )),
+            );
             let _ground_change =
                 super::super::loop_move::GroundChange(Some(&self.states.loop_ground));
             let receipt = match self
@@ -252,6 +292,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 Err(_) => return Ok(outcome(UseDisposition::Rejected)),
             };
+            if receipt.is_none() && owns_receipt {
+                self.mark_use_receipt(command, None);
+            }
             return self
                 .finish_dispenser(command.game_session_id, receipt)
                 .await;
@@ -263,13 +306,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             target_definition = target.definition.clone();
             ground_source = None;
         } else {
-            let Some(target) = self
+            let target = match self
                 .root
                 .read_ground_action_source(self.character, fence, dispenser)
                 .await
-                .map_err(|_| ())?
-            else {
-                return Ok(None);
+            {
+                Ok(Some(target)) => target,
+                Ok(None) => return Ok(None),
+                Err(_) => return Ok(outcome(UseDisposition::Rejected)),
             };
             target_definition = target.definition().clone();
             ground_source = Some(target);
@@ -300,22 +344,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let Some(room) = self.rooms().gate_ground_item_action() else {
                     return Ok(outcome(UseDisposition::NotPossible));
                 };
-                Some(
-                    crate::durability::consume_transform::GroundActionContext::from_native_owner(
-                        room,
-                        &runtime,
-                        actor,
-                        command.game_session_id,
-                        target,
-                    )
-                    .map_err(|_| ())?,
-                )
+                match crate::durability::consume_transform::GroundActionContext::from_native_owner(
+                    room,
+                    &runtime,
+                    actor,
+                    command.game_session_id,
+                    target,
+                ) {
+                    Ok(context) => Some(context),
+                    Err("ground action source is not adjacent in current scope") => {
+                        return Ok(outcome(UseDisposition::TooFar));
+                    }
+                    Err(_) => return Ok(outcome(UseDisposition::Rejected)),
+                }
             } else {
                 None
             }
         };
         request.source = flask;
         request.target = Some(dispenser);
+        let owns_receipt = self.bind_use_receipt_owner(
+            command,
+            Some(super::super::session_ingress::UseReceipt::Dispenser(
+                request.intent.clone(),
+            )),
+        );
         let _ground_change = super::super::loop_move::GroundChange(
             ground_context.as_ref().map(|_| &self.states.loop_ground),
         );
@@ -346,6 +399,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
                 .await
         };
+        if receipt.as_ref().is_ok_and(Option::is_none) && owns_receipt {
+            self.mark_use_receipt(command, None);
+        }
         self.finish_dispenser(command.game_session_id, receipt.map_err(|_| ())?)
             .await
     }
@@ -359,6 +415,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(None);
         };
         if receipt.disposition == UseDisposition::Committed {
+            #[cfg(test)]
+            if receipt.fresh && DISPENSER_LOST_ACK.try_with(|()| ()).is_ok() {
+                return Err(());
+            }
             let dispenser = &receipt.effects["dispenser"];
             let remaining = dispenser["after"].as_u64();
             #[cfg(test)]

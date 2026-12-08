@@ -105,6 +105,11 @@ async fn authorize_retained_command(
     binding: &crate::gameplay_transport::session_ingress::RetainedCommand,
     frame: &[u8],
 ) -> Result<bool, ServeEnd> {
+    if binding.command_type
+        == oteryn_protocol_oteryn::weapon_proficiency_receipt::COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT
+    {
+        return Ok(authority.authorize_weapon_proficiency_replay(admitted).await);
+    }
     if binding.target.is_none() {
         return Ok(true);
     }
@@ -124,19 +129,41 @@ pub(super) async fn replay(
     stream: &mut (impl AsyncWrite + Unpin),
     authority: &impl FreshAdmissionAuthority,
     admitted: &mut AdmittedSession,
-    command_id: u64,
+    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
     frame: Vec<u8>,
     binding: &crate::gameplay_transport::session_ingress::RetainedCommand,
 ) -> Result<(), ServeEnd> {
     admitted.continuity.server_sequence += 1; // Ingress checked the successor.
-    let frame = if authorize_retained_command(authority, *admitted, binding, &frame).await? {
+    let selected = admitted.continuity.selected_capabilities;
+    let retry_selected = selected.command_selected(command.command_type);
+    use oteryn_protocol_oteryn::house_transfer::{
+        COMMAND_TYPE_HOUSE_TRANSFER, HouseTransferRefusal,
+    };
+    let house_transfer_capability_refusal = !retry_selected
+        && command.command_type == COMMAND_TYPE_HOUSE_TRANSFER
+        && binding.command_type == COMMAND_TYPE_HOUSE_TRANSFER
+        && decode_wire_envelope(&frame)
+            .and_then(|envelope| oteryn_protocol_oteryn::decode_command_result(envelope.payload()))
+            .is_ok_and(|reply| reply.payload == HouseTransferRefusal::CapabilityRequired.encode());
+    let frame = if house_transfer_capability_refusal
+        || (retry_selected
+            && selected.command_selected(binding.command_type)
+            && authorize_retained_command(authority, *admitted, binding, &frame).await?)
+    {
         frame
     } else {
         use oteryn_protocol_oteryn::character_info::{
             CAPABILITY_CHARACTER_INFO_REFUSAL_V1, COMMAND_TYPE_CHARACTER_INFO, CharacterInfoRefusal,
         };
-        let selected = admitted.continuity.selected_capabilities;
-        let payload = if binding.command_type == COMMAND_TYPE_CHARACTER_INFO
+        use oteryn_protocol_oteryn::forge_world_open::{COMMAND_TYPE_FORGE_WORLD_OPEN, Status};
+        let payload = if binding.command_type == COMMAND_TYPE_FORGE_WORLD_OPEN
+            && command.command_type == COMMAND_TYPE_FORGE_WORLD_OPEN
+            && !crate::gameplay_transport::forge_world_open::selected(&selected)
+        {
+            Status::Unavailable.encode().to_vec()
+        } else if !retry_selected {
+            Vec::new()
+        } else if binding.command_type == COMMAND_TYPE_CHARACTER_INFO
             && admitted
                 .continuity
                 .selected_capabilities
@@ -149,7 +176,7 @@ pub(super) async fn replay(
         oteryn_protocol_oteryn::encode_command_result(
             admitted.continuity.connection_generation,
             admitted.continuity.server_sequence,
-            command_id,
+            command.command_id,
             CommandStatus::DuplicateReplay,
             &payload,
         )

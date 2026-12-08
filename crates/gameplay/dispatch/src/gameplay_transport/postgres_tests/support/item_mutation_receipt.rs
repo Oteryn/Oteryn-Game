@@ -92,6 +92,28 @@ pub(super) async fn resume_replay_command(
     wire: &[u8],
     last_applied_server_sequence: u64,
 ) -> TestResult<(AdmittedSession, Vec<u8>)> {
+    let (resumed, replay, _) = resume_replay_command_with_snapshot(
+        owner,
+        lost,
+        reference,
+        command_type,
+        wire,
+        last_applied_server_sequence,
+    )
+    .await?;
+    Ok((resumed, replay))
+}
+
+/// Resume through the production connection and retain the snapshot chunks which the
+/// replacement client actually received before replaying the command.
+pub(super) async fn resume_replay_command_with_snapshot(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    lost: AdmittedSession,
+    reference: CommandRef,
+    command_type: u32,
+    wire: &[u8],
+    last_applied_server_sequence: u64,
+) -> TestResult<(AdmittedSession, Vec<u8>, Vec<Vec<u8>>)> {
     use crate::foundation::{AuthenticatedTransportRefV1, GameSessionId};
     use crate::gameplay_transport::{
         connection::{
@@ -162,8 +184,14 @@ pub(super) async fn resume_replay_command(
     );
 
     super::maintain_ready(owner.root).await?;
-    let token = super::house_transfer_fixtures::RecoverySource::token(71)?;
-    let new_transport = Replacement(AuthenticatedTransportRefV1::decode(&[71; 16]).map_err(debug)?);
+    let nonce = u8::try_from(lost.continuity.connection_generation)
+        .ok()
+        .and_then(|generation| generation.checked_add(80))
+        .ok_or("replacement transport nonce")?;
+    let token = super::house_transfer_fixtures::RecoverySource::token(nonce)?;
+    let new_transport = Replacement(
+        AuthenticatedTransportRefV1::decode(&[nonce; 16]).map_err(debug)?,
+    );
     let resume = encode_resume(token.as_bytes())?;
     let original_id = reference.command_id().get();
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
@@ -199,9 +227,13 @@ pub(super) async fn resume_replay_command(
                 .message_type(),
             MessageType::ServerResumeAccepted
         );
+        let mut snapshot_chunks = Vec::new();
         let generation = loop {
             let frame = read_frame(&mut client).await?;
             let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+            if envelope.message_type() == MessageType::SnapshotChunk {
+                snapshot_chunks.push(envelope.payload().to_vec());
+            }
             if envelope.message_type() == MessageType::SnapshotCommit {
                 break envelope.connection_generation();
             }
@@ -229,10 +261,11 @@ pub(super) async fn resume_replay_command(
             }
         };
         client.shutdown().await?;
-        Ok::<_, Box<dyn std::error::Error>>(reply)
+        Ok::<_, Box<dyn std::error::Error>>((reply, snapshot_chunks))
     };
     tokio::time::timeout(std::time::Duration::from_secs(30), async {
         tokio::try_join!(serving, driving)
     })
     .await?
+    .map(|(resumed, (reply, snapshot_chunks))| (resumed, reply, snapshot_chunks))
 }

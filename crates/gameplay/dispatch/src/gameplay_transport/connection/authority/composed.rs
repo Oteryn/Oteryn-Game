@@ -7,6 +7,56 @@ use crate::gameplay_transport::item_view::ItemKey;
 use crate::gameplay_transport::*;
 
 impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
+    async fn command_controller_current(&self, admitted: AdmittedSession) -> bool {
+        if !super::command_binding_matches(admitted) {
+            return false;
+        }
+        let Some(actor) = admitted.runtime_actor else {
+            return false;
+        };
+        let session = admitted.game_session_id;
+        let runtime = self.runtime.lock().await;
+        let binding = runtime.binding();
+        if binding.runtime_scope() != actor.runtime_scope()
+            || binding
+                .channel_id()
+                .is_some_and(|id| id != admitted.channel_id)
+            || runtime.owner_fence().is_err()
+        {
+            return false;
+        }
+        let current = match admitted.item_fence {
+            Some(fence) if fence.runtime_scope != binding.runtime_scope() => {
+                runtime
+                    .house_actor_state(actor, session)
+                    .is_ok_and(|state| {
+                        state.scope == fence.runtime_scope
+                            && state.generation == fence.scope_ownership_generation
+                            && state.lease.character_id().as_bytes()
+                                == fence.character_id.as_bytes()
+                            && state.lease.generation() == fence.character_lease_generation
+                    })
+                    && runtime
+                        .house_player_control_facts(actor, session)
+                        .is_ok_and(|facts| facts.control_loss.is_none())
+            }
+            _ => runtime
+                .player_control_facts(actor, session)
+                .is_ok_and(|facts| facts.control_loss.is_none()),
+        };
+        current
+            && self
+                .states
+                .spell_states
+                .lock()
+                .await
+                .current_cooldown_transport(
+                    actor,
+                    session,
+                    admitted.continuity.connection_generation,
+                )
+    }
+
     async fn replay_or_fence(
         &self,
         admitted: AdmittedSession,
@@ -1713,7 +1763,14 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             {
                 Ok(Some(outcome)) => return Some(outcome),
                 Ok(None) => {}
-                Err(_) => return None,
+                Err(item_craft::rope::RopeUseError::Preflight) => {
+                    return Some(UseOutcome::rejected());
+                }
+                Err(item_craft::rope::RopeUseError::HolderBusy(busy)) => {
+                    crate::gameplay_transport::park_command(busy);
+                    return None;
+                }
+                Err(item_craft::rope::RopeUseError::OutcomeUnknown) => return None,
             }
         }
         if let Some(outcome) = self
@@ -1962,7 +2019,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         intent: oteryn_protocol_oteryn::world_object::UseIntent,
         source: Option<item_view::ItemKey>,
         target: Option<item_view::ItemKey>,
-    ) -> Option<UseOutcome> {
+    ) -> Result<Option<UseOutcome>, ()> {
         self.use_consume_transform(actor, command, intent, source, target)
             .await
     }

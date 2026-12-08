@@ -101,6 +101,64 @@ fn current(app: &App) -> Result<Panel, Error> {
         .item_forge_panel())
 }
 #[test]
+fn forge_submit_shows_typed_and_envelope_refusals() -> Result<(), Error> {
+    use oteryn_client_runtime::{
+        cui3::item_forge::RefusalReason, server_mechanic::ServerMechanicResponse,
+    };
+    use oteryn_session::CommandStatus;
+
+    for (status, detail, message) in [
+        (
+            CommandStatus::Rejected,
+            Some(RefusalReason::InsufficientDust),
+            "You do not have enough Forge dust.",
+        ),
+        (
+            CommandStatus::DuplicateReplay,
+            Some(RefusalReason::WrongTier),
+            "The selected item has the wrong tier.",
+        ),
+        (
+            CommandStatus::Rejected,
+            Some(RefusalReason::Busy),
+            "The Forge is busy. Retry the same attempt.",
+        ),
+        (
+            CommandStatus::Rejected,
+            None,
+            "The server refused the Forge action.",
+        ),
+        (
+            CommandStatus::DuplicateOutcomeExpired,
+            None,
+            "The Forge action result expired. Check Forge history before retrying.",
+        ),
+    ] {
+        let mut p = panel()?;
+        p.open = true;
+        let (mut app, mut commands, outbox) = fixture(p)?;
+        click(&mut app, Kind::Submit)?;
+        assert!(matches!(
+            commands.try_recv()?,
+            PlayCommand::ServerMechanic(command) if command.command_type == 181
+                && Request::decode(&command.payload).is_some_and(|r| r.operation == Operation::Fusion)
+        ));
+        outbox.bevy_forge_test_result(&ServerMechanicResponse {
+            command_id: 1,
+            server_sequence: 1,
+            status,
+            payload: detail.map_or_else(Vec::new, |reason| reason.encode().to_vec()),
+        });
+        app.update();
+        assert!(
+            has_text(&mut app, message),
+            "{status:?} {detail:?}: {message}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn forge_tabs() -> Result<(), Error> {
     let mut p = panel()?;
     p.open = true;

@@ -17,13 +17,11 @@ impl PlayLink {
         let mut candidate = panel.clone();
         candidate.hidden_stages = 0;
         candidate.hidden_rarities = 0;
-        let known = panel
-            .boss_names
-            .get(key)
+        let known = oteryn_client_ui::boss_encounter::catalogue_boss_name(panel, key)
             .filter(|name| name.len() <= 48)
-            .cloned()
             .unwrap_or_default();
-        browse(&mut candidate, &known, BossCategory::All, false);
+        browse(&mut candidate, known, BossCategory::All, false);
+        candidate.fields[0].clear();
         enqueue_panel(&mut candidate, &self.commands, Intent::Catalogue);
         if !candidate.pending {
             panel.feedback = candidate.feedback;
@@ -74,6 +72,29 @@ impl PlayLink {
             request_pity(difficulty, &self.commands, key);
         }
     }
+    #[cfg(bevy_shell)]
+    pub(crate) fn bosstiary_difficulty_open(&self) {
+        let mut guard = lock(&self.mailbox);
+        let mailbox = &mut *guard;
+        let difficulty = &mut mailbox.boss_difficulty;
+        if !difficulty.selected {
+            return;
+        }
+        let boss_key = boss_room_key(&mailbox.boss_encounter.fields[0]);
+        if difficulty.boss_key != boss_key {
+            if difficulty.pending {
+                return;
+            }
+            *difficulty = oteryn_client_ui::boss_difficulty::BossDifficultyPanel {
+                selected: difficulty.selected,
+                pity_selected: difficulty.pity_selected,
+                boss_key,
+                ..Default::default()
+            };
+        }
+        difficulty.open = true;
+    }
+
     #[cfg(bevy_shell)]
     pub(crate) fn bosstiary_select_boss(&self, previous: bool) {
         let mut guard = lock(&self.mailbox);
@@ -294,6 +315,12 @@ pub(in crate::play) fn browse(
     true
 }
 
+// Catalogue rows identify the creature; Open expects the boss room key.
+fn boss_room_key(key: &str) -> String {
+    key.strip_prefix("oteryn:creature.")
+        .map_or_else(|| key.to_owned(), |name| format!("oteryn:boss.{name}"))
+}
+
 fn request_pity(
     difficulty: &mut oteryn_client_ui::boss_difficulty::BossDifficultyPanel,
     commands: &UnboundedSender<PlayCommand>,
@@ -308,10 +335,7 @@ fn request_pity(
         && (difficulty.context.is_none() || difficulty.browsing)
         && boss_maximum(key).is_some()
     {
-        // Catalogue rows identify the creature; Open expects the boss room key.
-        difficulty.boss_key = key
-            .strip_prefix("oteryn:creature.")
-            .map_or_else(|| key.to_owned(), |name| format!("oteryn:boss.{name}"));
+        difficulty.boss_key = boss_room_key(key);
         send_difficulty(difficulty, commands, Open);
         difficulty.browsing = true;
     }

@@ -25,11 +25,14 @@ impl Refresh {
         self.newer_notice = false;
     }
 
-    /// Accounts for a query after a result or a confirmed send interrupted by a handoff.
-    pub fn finish_query(&mut self, accepted: bool, retry_from: Instant) {
+    /// Accounts for a result or a confirmed send interrupted by a handoff.
+    /// Returns whether the automatic retry budget expired on a refusal.
+    pub fn finish_query(&mut self, accepted: bool, retry_from: Instant) -> bool {
+        let mut exhausted = false;
         if self.automatic_pending {
             if !self.newer_notice {
                 self.attempts_left -= 1;
+                exhausted = self.attempts_left == 0 && !accepted;
             }
             self.retry_at = Some(retry_from + RETRY_DELAY);
         }
@@ -40,6 +43,7 @@ impl Refresh {
             }
         }
         self.cancel_query();
+        exhausted
     }
 }
 

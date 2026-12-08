@@ -115,7 +115,7 @@ fn response(frames: &Frames) -> WheelResponse {
         status: CommandStatus::Accepted,
         payload: frames.receipt.clone(),
         wheel: Some(frames.wheel.clone()),
-        atelier: Some(frames.atelier.clone()),
+        atelier: Some(Ok(frames.atelier.clone())),
         gift_activation: None,
         resources: frames.resources.clone().map(Ok),
     }

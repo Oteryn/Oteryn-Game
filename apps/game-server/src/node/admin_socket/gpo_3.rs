@@ -367,8 +367,8 @@ async fn retained_preview(
     request: &Request,
     binding: &str,
 ) -> Result<Option<Preview>, Reply> {
-    let issued: Vec<(String, String, bool, sqlx::types::Json<Preview>)> = sqlx::query_as(
-        "SELECT operation_id::text, binding, expires_at > clock_timestamp(), preview
+    let issued: Vec<(String, String, String, bool, sqlx::types::Json<Preview>)> = sqlx::query_as(
+        "SELECT operation_id::text, request_id::text, binding, expires_at > clock_timestamp(), preview
            FROM game_admin_disconnect_previews
           WHERE operation_id = $1::text::uuid OR request_id = $2::text::uuid LIMIT 2",
     )
@@ -379,8 +379,11 @@ async fn retained_preview(
     .map_err(read_error)?;
     match issued.as_slice() {
         [] => Ok(None),
-        [(operation, prior, fresh, preview)]
-            if request.dry_run && operation == &request.admin_operation_id && prior == binding =>
+        [(operation, delivery, prior, fresh, preview)]
+            if request.dry_run
+                && operation == &request.admin_operation_id
+                && delivery == &request.request_id
+                && prior == binding =>
         {
             if !fresh {
                 return Err(refused(E::AdmPreviewStale));
@@ -405,12 +408,18 @@ async fn record_preview(
             .map_err(|_| refused(E::AdmInternal))?,
         effects,
     };
+    // Keep the projection through the delivery journal's 24-hour grace,
+    // including the request's allowed clock lead beyond the five-minute TTL.
     sqlx::query(
         "DELETE FROM game_admin_disconnect_previews WHERE operation_id IN (
-            SELECT operation_id FROM game_admin_disconnect_previews WHERE expires_at <= clock_timestamp()
+            SELECT operation_id FROM game_admin_disconnect_previews
+            WHERE expires_at <= clock_timestamp() - interval '24 hours 1 minute'
             ORDER BY expires_at LIMIT 32
         )",
-    ).execute(&mut *tx).await.map_err(write_error)?;
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(write_error)?;
     sqlx::query(
         "INSERT INTO game_admin_disconnect_previews
             (operation_id, request_id, binding, token, snapshot_digest, preview)

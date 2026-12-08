@@ -2,8 +2,9 @@
 
 ## Commit-time authority
 
-ACCEPTED for test, pre-production and staging. A deployment starts at revision
-zero. New mutation owners use the strict API with an authenticated ADM command
+Accepted for test, pre-production and staging. Migration 3636 installs the
+revision-zero foundation. Migration 3688 enables installing a Game authority
+snapshot through the control role. A deployment starts at revision zero. New mutation owners use the strict API with an authenticated ADM command
 and the exact targets they resolved under their domain locks. Each target
 contains the signed selectors, with additional resolved scope fields where
 applicable. World and Channel are separate fields. Legacy ADM-01 executors
@@ -195,8 +196,7 @@ ready: result-schema-revision
 The [mutation fixtures] pin the World State preview and approval evidence,
 ledger outcomes, and deferred plan. Fixture set SHA-256 is
 `623ac2a40e5cab1cd7af456bf7bcadbc3148d66e03a6566ad141eaa56fdb81ea` (`LC_ALL=C sha256sum *.json | sha256sum`).
-Migration 3636 is the foundation migration for this branch. Use the migration
-from the final candidate when qualifying a fresh database.
+Use the full migration chain when qualifying a fresh database.
 
 [mutation fixtures]: ../../fixtures/adm-gpo-0-mutations/
 [revision 2 schema]: revisions/2/result.schema.json

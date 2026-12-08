@@ -1,11 +1,10 @@
--- Game control provisions the authority snapshot. Runtime and the outbound agent
--- can check it only while holding the same fence that serializes replacements.
+-- Reserve the authority schema while keeping ADM4 as the only live path.
+-- A later migration must explicitly enable revisions above zero.
 CREATE TABLE admin_effect_authority (
     singleton boolean PRIMARY KEY CHECK (singleton),
-    revision bigint NOT NULL CHECK (revision >= 0),
-    environment text CHECK (environment IN ('test', 'pre-production', 'staging')),
-    grants jsonb NOT NULL CHECK (jsonb_typeof(grants) = 'array'),
-    CHECK ((revision = 0) = (environment IS NULL))
+    revision bigint NOT NULL CHECK (revision = 0),
+    environment text CHECK (environment IS NULL),
+    grants jsonb NOT NULL CHECK (grants = '[]'::jsonb)
 );
 INSERT INTO admin_effect_authority VALUES (true, 0, NULL, '[]');
 
@@ -23,24 +22,6 @@ CREATE TABLE admin_effect_authorization_audit (
     checked_xact xid8 NOT NULL DEFAULT pg_current_xact_id(),
     expires_at timestamptz NOT NULL
 );
-
-CREATE FUNCTION game_admin_replace_effect_authority(
-    p_environment text, p_revision bigint, p_grants jsonb
-) RETURNS boolean
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
-BEGIN
-    IF p_environment IS NULL OR p_revision IS NULL OR p_revision <= 0
-        OR jsonb_typeof(p_grants) IS DISTINCT FROM 'array'
-        OR jsonb_array_length(p_grants) > 4096 OR octet_length(p_grants::text) > 2097152 THEN
-        RETURN false;
-    END IF;
-    UPDATE public.admin_effect_authority
-    SET environment = p_environment, revision = p_revision, grants = p_grants
-    WHERE singleton AND revision < p_revision
-      AND (environment IS NULL OR environment = p_environment);
-    RETURN FOUND;
-END;
-$$;
 
 CREATE FUNCTION game_admin_authorize_effect(
     p_request jsonb, p_targets jsonb, p_required boolean
@@ -127,9 +108,8 @@ AFTER INSERT ON admin_effect_authorization_audit DEFERRABLE INITIALLY DEFERRED
 FOR EACH ROW EXECUTE FUNCTION game_admin_effect_deadline();
 
 REVOKE ALL ON admin_effect_authority, admin_effect_authorization_audit FROM PUBLIC;
-REVOKE ALL ON FUNCTION game_admin_replace_effect_authority(text, bigint, jsonb),
-    game_admin_authorize_effect(jsonb, jsonb, boolean), game_admin_effect_deadline() FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION game_admin_replace_effect_authority(text, bigint, jsonb) TO oteryn_game_control;
+REVOKE ALL ON FUNCTION game_admin_authorize_effect(jsonb, jsonb, boolean),
+    game_admin_effect_deadline() FROM PUBLIC;
 GRANT SELECT ON admin_effect_authority, admin_effect_authorization_audit TO oteryn_game_control;
 GRANT EXECUTE ON FUNCTION game_admin_authorize_effect(jsonb, jsonb, boolean)
     TO oteryn_game_admin_agent, oteryn_game_runtime;
@@ -190,6 +170,9 @@ CREATE UNIQUE INDEX admin_effect_attempts_open ON admin_effect_attempts(operatio
 CREATE FUNCTION game_admin_set_effect_owner(p_route text, p_agent text, p_epoch bigint)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
+    IF NOT EXISTS (SELECT FROM public.admin_effect_authority WHERE singleton AND revision > 0) THEN
+        RETURN false;
+    END IF;
     INSERT INTO public.admin_effect_owners AS owner(route, agent_id, owner_epoch)
     VALUES (p_route, p_agent, p_epoch)
     ON CONFLICT (route) DO UPDATE SET agent_id = excluded.agent_id, owner_epoch = excluded.owner_epoch
