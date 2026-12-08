@@ -40,6 +40,9 @@ pub(super) fn reset_modal<T: Stepper>(
     outbox: &Outbox,
     modal: &mut crate::play::feature_0450_server_modal::protocol::Driver,
 ) {
+    if outbox.owns_exchange_slot(super::ExchangeSlot::Modal) {
+        return;
+    }
     // Dropping the source driver closes its answer channel, including native dialogs.
     modal.reset_scope(session.feature_selected(450));
     *modal = std::mem::replace(

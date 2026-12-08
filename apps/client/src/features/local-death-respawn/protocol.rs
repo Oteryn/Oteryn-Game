@@ -2,7 +2,7 @@
 use crate::combat_input::PlayCommand;
 use crate::play::{
     Outbox, PlayLink, PlayView,
-    mailbox::{Mailbox, lock},
+    mailbox::{Mailbox, lock, logout::ExchangeSlot},
 };
 use oteryn_client_ui::{cyclopedia_character::ItemSummary, death_protection::DeathProtection};
 use oteryn_renderer::BatchError;
@@ -204,8 +204,10 @@ impl Mailbox {
         self.battle.pending = false;
         self.battle.pending_command = None;
         self.reset_live_status();
-        self.item_movement.pending = false;
-        self.containers.bulk = Default::default();
+        if !self.owns_exchange_slot(ExchangeSlot::ItemMove) {
+            self.item_movement.pending = false;
+            self.containers.bulk = Default::default();
+        }
         self.browse_field.pending = false;
         self.world_context.pending = false;
         self.world_context.clear_targeting();

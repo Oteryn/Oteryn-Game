@@ -74,7 +74,6 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
     if outbox.session_cancelled() {
         return;
     }
-    outbox.begin_exchange_admission();
     if let Err(error) = super::session_initialize::initialize_admission(&session, &outbox) {
         outbox.end(public_class(&error));
         return;
@@ -449,7 +448,9 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                         && oteryn_session::GatedCommandResult::is_proficiency_mutation(command.kind)
                         && command.capability == 195 {
                         let mut mailbox = super::mailbox::lock(&outbox.0);
-                        mailbox.weapon_proficiency.invalidate_observation();
+                        if !mailbox.owns_exchange_slot(ExchangeSlot::Proficiency) {
+                            mailbox.weapon_proficiency.invalidate_observation();
+                        }
                     }
                     error
                 }
@@ -790,10 +791,16 @@ async fn registered_exchange(
 ) -> Result<ExchangeReply, oteryn_session::SessionError> {
     let progress = &exchange.progress;
     match &exchange.command {
-        ExchangeCommand::Feature(command) => session
-            .feature_exchange(command, exchange.stamp, progress)
-            .await
-            .map(ExchangeReply::Feature),
+        ExchangeCommand::Feature(command) => {
+            let reply = session
+                .feature_exchange(command, exchange.stamp, progress)
+                .await?;
+            Ok(
+                exchange.decode_feature_reply(command, reply, &|capability| {
+                    session.feature_selected(capability)
+                }),
+            )
+        }
         ExchangeCommand::AccountAchievements { page, completion } => session
             .account_achievements_exchange(*page, *completion, progress)
             .await

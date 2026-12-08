@@ -39,10 +39,10 @@ impl Outbox {
     pub(in crate::play) fn end(&self, class: PublicClass) {
         self.market_details_end();
         self.performance_reset();
+        lock(&self.0).terminate_exchanges();
         self.inventory_end();
         self.container_end();
         let mut mailbox = lock(&self.0);
-        mailbox.terminate_exchanges();
         mailbox.end_custom_hotkeys();
         if let Some(launcher) = &mailbox.connection.coin_shop {
             launcher.end();
@@ -284,9 +284,9 @@ impl Drop for PlayLink {
         if !self.owns_session {
             return;
         }
+        lock(&self.mailbox).terminate_exchanges();
         self.channel_switch_close();
         let mut mailbox = lock(&self.mailbox);
-        mailbox.terminate_exchanges();
         mailbox.end_custom_hotkeys();
         if let Some(launcher) = &mailbox.connection.coin_shop {
             launcher.end();

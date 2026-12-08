@@ -18,7 +18,7 @@ impl Mailbox {
             self.channel_probe_refreshed = None;
         }
         if self.logout_pending() {
-            self.discard_cyclopedia_requests();
+            self.discard_cyclopedia_requests(owned);
         }
         #[cfg(any(bevy_shell, test))]
         {
@@ -29,8 +29,10 @@ impl Mailbox {
         self.cancel_queued_requests(owned);
     }
 
-    fn discard_cyclopedia_requests(&mut self) {
-        self.cyclopedia_active = None;
+    fn discard_cyclopedia_requests(&mut self, owned: &BTreeSet<ExchangeSlot>) {
+        if !owned.contains(&ExchangeSlot::CharacterAchievements) {
+            self.cyclopedia_active = None;
+        }
         self.cyclopedia_requests.clear();
         self.store_inbox_query_queued = false;
     }
@@ -50,8 +52,10 @@ impl Mailbox {
         if !owned.contains(&ExchangeSlot::Spellbook) {
             self.spellbook_details.pending = None;
         }
-        self.server_info.pending.clear();
-        self.quest_info_revision = None;
+        if !owned.contains(&ExchangeSlot::ServerInfo) {
+            self.server_info.pending.clear();
+            self.quest_info_revision = None;
+        }
         self.quest.titles.clear();
         self.spell_catalog.info.clear();
         self.spellbook_details.info.clear();
@@ -76,19 +80,22 @@ impl Mailbox {
         if std::mem::take(&mut self.daily_reward.details_pending) {
             self.daily_reward.details_attempted = false;
         }
-        self.daily_reward.returner.pending = false;
-        self.daily_reward.returner_pending = None;
+        if !owned.contains(&ExchangeSlot::Returner) {
+            self.daily_reward.returner.pending = false;
+            self.daily_reward.returner_pending = None;
+        }
         #[cfg(bevy_shell)]
         {
             self.managed_move.active = None;
             self.item_rotate.pending = false;
         }
-        self.containers.pending = Default::default();
+        if !owned.contains(&ExchangeSlot::ItemMove) {
+            self.containers.pending = Default::default();
+        }
         self.depot.pending = Default::default();
-        self.cyclopedia_character.pending = Default::default();
         if logout {
-            self.discard_cyclopedia_requests();
-        } else {
+            self.discard_cyclopedia_requests(owned);
+        } else if !owned.contains(&ExchangeSlot::CharacterAchievements) {
             crate::play::feature_0199_cyclopedia_character::input::retire_scope(self);
         }
         self.cyclopedia_character.inbox_items.cancel_request();
@@ -97,10 +104,11 @@ impl Mailbox {
         self.cyclopedia_character.protection.awaiting = false;
         self.cyclopedia_character.profile_pending = false;
         if !owned.contains(&ExchangeSlot::CharacterAchievements) {
+            self.cyclopedia_character.pending = false;
             self.cyclopedia_character.achievement_pending = false;
             self.cyclopedia_character.achievements.pending = None;
+            self.cyclopedia_character.requested_tab = None;
         }
-        self.cyclopedia_character.requested_tab = None;
         self.cyclopedia_character.auxiliary_pending = false;
         self.cyclopedia_character.misc_resources_due = false;
         self.cyclopedia_character.own_statistics.cancel_pending();
@@ -303,8 +311,6 @@ impl Mailbox {
         self.world_context.pending = false;
         self.world_context.clear_targeting();
         self.world_context.rune_targeting = false;
-        self.item_movement = Default::default();
-        self.inventory.apply(None);
         self.dialogue.target = None;
         self.dialogue.open = false;
         self.npc_shop.live.conversation = None;
@@ -315,7 +321,6 @@ impl Mailbox {
         self.player_trade.partner = None;
         self.player_trade.state = None;
         self.player_trade.items = Default::default();
-        self.containers.apply(None);
         self.appearance_state.clear();
         self.target_walk.pending = false;
         self.target_walk.response = None;
@@ -336,6 +341,11 @@ impl Mailbox {
         });
         let newly_retired =
             crate::play::activity_scope::retire_source_requests(self, Some(receipt.session));
+        if !self.owns_exchange_slot(ExchangeSlot::ItemMove) {
+            self.item_movement = Default::default();
+        }
+        self.inventory.apply(None);
+        self.containers.apply(None);
         if self.exchange_destination_waiting(Some(receipt.session)) {
             self.pushed.scope_session = Some(receipt.session);
         }

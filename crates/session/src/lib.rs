@@ -58,6 +58,7 @@ mod depot;
 #[path = "features/0037-depot/protocol.rs"]
 mod depot_containers;
 mod domain_dispatch;
+pub use domain_dispatch::decode_stash_reply_with_stack_maximum;
 mod entities;
 mod error;
 pub use error::AdmissionError;

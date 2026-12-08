@@ -1,6 +1,9 @@
 //! Session mailbox projection; the driver remains the sole reducer and transport owner.
 use super::{Answer, Driver, Entry, Panel, Submission};
-use crate::play::{Outbox, PlayLink, mailbox::lock};
+use crate::play::{
+    Outbox, PlayLink,
+    mailbox::{lock, logout::ExchangeSlot},
+};
 use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::{mpsc, oneshot};
 
@@ -47,6 +50,9 @@ impl Driver {
             return;
         };
         let mut mailbox = lock(shared);
+        if mailbox.owns_exchange_slot(ExchangeSlot::Modal) {
+            return;
+        }
         let state = &mut mailbox.server_modal;
         if state.panel.active != self.panel.active
             || state.panel.active_input != self.panel.active_input
@@ -87,7 +93,10 @@ impl Driver {
 impl Drop for Driver {
     fn drop(&mut self) {
         if let Some(shared) = &self.shared {
-            lock(shared).server_modal.clear();
+            let mut mailbox = lock(shared);
+            if !mailbox.owns_exchange_slot(ExchangeSlot::Modal) {
+                mailbox.server_modal.clear();
+            }
         }
     }
 }

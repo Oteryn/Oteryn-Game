@@ -5,6 +5,8 @@ use oteryn_session::LogoutResult;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+mod initialize;
+
 use oteryn_client_runtime::raw_feature::{FeatureCommand, GatedCommandResult};
 use oteryn_session::{ExchangeProgress, LogoutGate, LogoutGateOwner, SessionError};
 
@@ -104,6 +106,8 @@ pub(in crate::play) enum ExchangeSlot {
     Modal,
     Party,
     Proficiency,
+    Returner,
+    ServerInfo,
     Spellbook,
     Stash,
     Training,
@@ -128,6 +132,22 @@ pub(in crate::play) enum ExchangeReply {
         command_id: u64,
         response: oteryn_session::account_achievements::Response,
     },
+    Stash {
+        command_id: u64,
+        response: oteryn_client_runtime::stash::StashResponse,
+    },
+    #[allow(
+        dead_code,
+        reason = "consumer reply decoders can supply their own typed data"
+    )]
+    Decoded {
+        command_id: u64,
+        response: Box<dyn std::any::Any + Send>,
+    },
+    DecodeFailed {
+        command_id: u64,
+        error: SessionError,
+    },
 }
 
 impl ExchangeReply {
@@ -137,7 +157,10 @@ impl ExchangeReply {
             Self::Step { outcome, .. } => outcome.command_id,
             Self::CommandRefused { command_id, .. }
             | Self::ItemMove { command_id, .. }
-            | Self::AccountAchievements { command_id, .. } => *command_id,
+            | Self::AccountAchievements { command_id, .. }
+            | Self::Stash { command_id, .. }
+            | Self::Decoded { command_id, .. }
+            | Self::DecodeFailed { command_id, .. } => *command_id,
         }
     }
 }
@@ -158,6 +181,51 @@ pub(in crate::play) enum ExchangeReduction {
     ReadContinuations(Vec<ExchangeRequest<ExchangeCommand>>),
 }
 
+/// Decodes one correlated feature result with the connection's capability predicate.
+pub(in crate::play) type ExchangeReplyDecoder = fn(
+    &FeatureCommand,
+    GatedCommandResult,
+    &dyn Fn(u32) -> bool,
+) -> Result<ExchangeReply, SessionError>;
+
+fn decode_stash_exchange(
+    command: &FeatureCommand,
+    result: GatedCommandResult,
+    selected: &dyn Fn(u32) -> bool,
+) -> Result<ExchangeReply, SessionError> {
+    use oteryn_client_runtime::stash::{StashResponse, stash};
+    use oteryn_session::{CommandStatus, FoundationProtocolError};
+    if (command.capability, command.kind)
+        != (stash::CAPABILITY_STASH_V1, stash::COMMAND_TYPE_STASH_INTENT)
+    {
+        return Ok(ExchangeReply::Feature(result));
+    }
+    let reply = if result.status == CommandStatus::Rejected && result.payload.is_empty() {
+        let (intent, _) = stash::decode_stash_query(&command.payload)
+            .map_err(|_| SessionError::Protocol(FoundationProtocolError::MalformedFrame))?;
+        stash::StashReply {
+            outcome: stash::StashOutcome::Rejected,
+            page: intent.page,
+            has_more: false,
+            rows: Vec::new(),
+            stowed_quantity: 0,
+            transaction: None,
+        }
+    } else {
+        oteryn_session::decode_stash_reply_with_stack_maximum(
+            &result.payload,
+            selected(stash::CAPABILITY_STASH_STACK_MAXIMUM_V1),
+        )?
+    };
+    Ok(ExchangeReply::Stash {
+        command_id: result.command_id,
+        response: StashResponse {
+            status: result.status,
+            reply,
+        },
+    })
+}
+
 /// Owns the pending slot, intent revision, exact cursor and any durable identity.
 /// Hooks run synchronously under the mailbox lock. The typed decoder and reducer can
 /// settle durable evidence even when the presentation which started the work is stale.
@@ -165,6 +233,15 @@ pub(in crate::play) trait ExchangeProjection: std::fmt::Debug + Send {
     fn slot(&self) -> Option<ExchangeSlot> {
         None
     }
+    /// The registry copies this function into the wire attempt. The worker runs it
+    /// outside the mailbox lock and returns decode failures through the held-reply path.
+    fn reply_decoder(&self) -> Option<ExchangeReplyDecoder> {
+        match self.slot() {
+            Some(ExchangeSlot::Stash) => Some(decode_stash_exchange),
+            _ => None,
+        }
+    }
+
     fn reserve(&mut self, mailbox: &mut Mailbox, id: ExchangeId) -> bool;
     fn current(&self, mailbox: &Mailbox, id: ExchangeId) -> bool;
     fn revoke_action(&mut self, mailbox: &mut Mailbox, id: ExchangeId);
@@ -196,6 +273,9 @@ pub(in crate::play) trait ExchangeProjection: std::fmt::Debug + Send {
             ExchangeReply::AccountAchievements { response, .. } => ExchangeReduction::Applied,
             ExchangeReply::ItemMove { response, .. } => ExchangeReduction::Applied,
             ExchangeReply::Step { detail, .. } => ExchangeReduction::Applied,
+            ExchangeReply::Stash { response, .. } => ExchangeReduction::Applied,
+            ExchangeReply::Decoded { response, .. } => ExchangeReduction::Applied,
+            ExchangeReply::DecodeFailed { error, .. } => ExchangeReduction::Applied,
         }
     }
     /// Move the reservation of a transferred attempt when a bound handoff replaces the mailbox.
@@ -206,7 +286,13 @@ pub(in crate::play) trait ExchangeProjection: std::fmt::Debug + Send {
         _id: ExchangeId,
     ) {
     }
-    fn resolved(&mut self, mailbox: &mut Mailbox, id: ExchangeId, outcome: ExchangeOutcome);
+    fn resolved(
+        &mut self,
+        mailbox: &mut Mailbox,
+        id: ExchangeId,
+        outcome: ExchangeOutcome,
+        sent: bool,
+    );
 }
 
 #[derive(Clone, Debug)]
@@ -299,6 +385,35 @@ pub(in crate::play) struct WireExchange<C = FeatureCommand> {
     pub command: C,
     pub stamp: Option<SubmissionStamp>,
     pub progress: ExchangeProgress,
+    decoder: Option<ExchangeReplyDecoder>,
+}
+
+impl WireExchange<ExchangeCommand> {
+    pub(in crate::play) fn decode_feature_reply(
+        &self,
+        command: &FeatureCommand,
+        reply: GatedCommandResult,
+        selected: &dyn Fn(u32) -> bool,
+    ) -> ExchangeReply {
+        let command_id = reply.command_id;
+        let Some(decoder) = self
+            .decoder
+            .filter(|_| self.progress.command_id() == Some(command_id))
+        else {
+            return ExchangeReply::Feature(reply);
+        };
+        match decoder(command, reply, selected) {
+            Ok(decoded) if decoded.command_id() == command_id => decoded,
+            Ok(decoded) => ExchangeReply::DecodeFailed {
+                command_id,
+                error: SessionError::CommandIdMismatch {
+                    expected: command_id,
+                    actual: decoded.command_id(),
+                },
+            },
+            Err(error) => ExchangeReply::DecodeFailed { command_id, error },
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -339,6 +454,7 @@ pub(super) struct ExchangeRegistry {
     handoff_committed: bool,
     gift_registered: bool,
     terminal_end: bool,
+    registration_closed: bool,
     #[cfg(bevy_shell)]
     logout_generation: u64,
     #[cfg(bevy_shell)]
@@ -449,7 +565,12 @@ impl ExchangeRegistry {
             | ExchangeReduction::Continue(_)
             | ExchangeReduction::ReadContinuations(_) => ExchangeOutcome::Applied,
         };
-        entry.request.projection.resolved(mailbox, id, outcome);
+        entry.request.projection.resolved(
+            mailbox,
+            id,
+            outcome,
+            entry.progress.command_id().is_some(),
+        );
         if outcome == ExchangeOutcome::Terminal(TerminalDisposition::Ended) {
             mailbox.exchanges.gate.finish_logout_fence();
             #[cfg(bevy_shell)]
@@ -492,10 +613,12 @@ impl ExchangeRegistry {
 
     fn release(mailbox: &mut Mailbox, id: ExchangeId, mut entry: Exchange, reason: Release) {
         mailbox.exchanges.gate.revoke_exchanges([&entry.progress]);
-        entry
-            .request
-            .projection
-            .resolved(mailbox, id, ExchangeOutcome::Released(reason));
+        entry.request.projection.resolved(
+            mailbox,
+            id,
+            ExchangeOutcome::Released(reason),
+            entry.progress.command_id().is_some(),
+        );
     }
 
     fn rearm(mailbox: &mut Mailbox, id: ExchangeId, mut entry: Exchange, transfer: bool) {
@@ -508,7 +631,12 @@ impl ExchangeRegistry {
         } else {
             ExchangeOutcome::Rearmed(new_id)
         };
-        entry.request.projection.resolved(mailbox, id, outcome);
+        entry.request.projection.resolved(
+            mailbox,
+            id,
+            outcome,
+            entry.progress.command_id().is_some(),
+        );
         let continuations = if transfer {
             Continuations::None
         } else if matches!(entry.continuations, Continuations::None) {
@@ -602,15 +730,9 @@ impl ExchangeRegistry {
         crate::play::activity_scope::discard_commands(mailbox);
         let owned = mailbox.exchanges.owned_slots();
         mailbox.cancel_queued_requests(&owned);
-        // A registered item move can still settle a held receipt under the fence.
-        if !owned.contains(&ExchangeSlot::ItemMove) {
-            mailbox.cancel_world_gameplay_requests();
-        }
+        mailbox.cancel_world_gameplay_requests();
         mailbox.use_with_pending = false;
         Self::retire(mailbox, Retirement::Refusal);
-        if owned.contains(&ExchangeSlot::ItemMove) {
-            mailbox.cancel_world_gameplay_requests();
-        }
         if !mailbox.exchanges.terminal_end {
             mailbox.exchanges.gate.reopen_logout_fence();
         }
@@ -643,6 +765,7 @@ impl ExchangeRegistry {
                 mailbox,
                 id,
                 ExchangeOutcome::Released(Release::QueueClosed),
+                false,
             );
             return None;
         }
@@ -652,7 +775,8 @@ impl ExchangeRegistry {
     }
 
     fn can_register(mailbox: &Mailbox, kind: ExchangeKind) -> bool {
-        !mailbox.exchanges.terminal_end
+        !mailbox.exchanges.registration_closed
+            && !mailbox.exchanges.terminal_end
             && mailbox.ended.is_none()
             && (!(mailbox.logout_pending() || mailbox.scope_pending || mailbox.scope_initialize)
                 || matches!(kind, ExchangeKind::Support | ExchangeKind::AdmissionRead))
@@ -660,6 +784,7 @@ impl ExchangeRegistry {
 
     fn accepted(mailbox: &mut Mailbox, keep_training_batch: bool) {
         mailbox.exchanges.gate.finish_logout_fence();
+        mailbox.exchanges.registration_closed = true;
         Self::retire(mailbox, Retirement::Acceptance);
         #[cfg(bevy_shell)]
         if !keep_training_batch {
@@ -688,6 +813,13 @@ impl Mailbox {
 
     pub(in crate::play) fn present_exchange_destination(&mut self, session: Option<[u8; 16]>) {
         ExchangeRegistry::present_destination(self, session);
+    }
+
+    pub(in crate::play) fn owns_exchange_slot(&self, slot: ExchangeSlot) -> bool {
+        self.exchanges
+            .entries
+            .values()
+            .any(|entry| entry.request.projection.slot() == Some(slot))
     }
 
     #[cfg(test)]
@@ -747,7 +879,7 @@ impl Mailbox {
     }
 
     pub(super) fn terminate_exchanges(&mut self) {
-        ExchangeRegistry::retire(self, Retirement::Transport);
+        ExchangeRegistry::terminate(self);
     }
 }
 
@@ -767,7 +899,13 @@ impl ExchangeRegistry {
         destination.exchanges.entries = entries;
     }
 
+    fn terminate(mailbox: &mut Mailbox) {
+        mailbox.exchanges.registration_closed = true;
+        Self::retire(mailbox, Retirement::Transport);
+    }
+
     fn begin_admission(mailbox: &mut Mailbox) {
+        mailbox.exchanges.registration_closed = false;
         mailbox.exchanges.handoff_committed = false;
         mailbox.exchanges.gift_registered = false;
     }
@@ -861,6 +999,7 @@ impl ExchangeRegistry {
                 command: entry.request.command.clone(),
                 stamp: entry.request.stamp,
                 progress: entry.progress.clone(),
+                decoder: entry.request.projection.reply_decoder(),
             });
         }
     }
@@ -962,11 +1101,7 @@ impl Outbox {
     }
 
     pub(in crate::play) fn owns_exchange_slot(&self, slot: ExchangeSlot) -> bool {
-        lock(&self.0)
-            .exchanges
-            .entries
-            .values()
-            .any(|entry| entry.request.projection.slot() == Some(slot))
+        lock(&self.0).owns_exchange_slot(slot)
     }
 
     pub(in crate::play) fn next_registered_exchange(
@@ -986,6 +1121,7 @@ impl Outbox {
             command,
             stamp: wire.stamp,
             progress: wire.progress,
+            decoder: wire.decoder,
         })
     }
 
@@ -1064,11 +1200,14 @@ impl Outbox {
     fn finish_logout(&self, requested: bool) {
         self.market_details_end();
         self.performance_reset();
+        {
+            let mut mailbox = lock(&self.0);
+            ExchangeRegistry::accepted(&mut mailbox, requested);
+            crate::play::activity_scope::discard_commands(&mut mailbox);
+        }
         self.inventory_end();
         self.container_end();
         let mut mailbox = lock(&self.0);
-        ExchangeRegistry::accepted(&mut mailbox, requested);
-        crate::play::activity_scope::discard_commands(&mut mailbox);
         mailbox.end_custom_hotkeys();
         if let Some(launcher) = &mailbox.connection.coin_shop {
             launcher.end();

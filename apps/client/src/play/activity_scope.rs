@@ -170,24 +170,6 @@ fn reset_scope<T: Stepper>(
     let shared_frontend = mailbox.shared_frontend;
     let traffic = mailbox.traffic.take();
     let character = std::mem::take(&mut mailbox.party.own_character_name);
-    let mut world_field = std::mem::take(&mut mailbox.properties.house.fields[0]);
-    if let Some(scope) = &scope {
-        let world = match scope.scope {
-            ActivityScope::Channel { world, channel } => {
-                mailbox.connection.channel_current = Some(channel);
-                world
-            }
-            ActivityScope::Instance { world, .. } => world,
-        };
-        world_field.clear();
-        for (index, byte) in world.iter().enumerate() {
-            if [4, 6, 8, 10].contains(&index) {
-                world_field.push('-');
-            }
-            use std::fmt::Write;
-            let _ = write!(world_field, "{byte:02x}");
-        }
-    }
     let chat_mode = match mailbox.chat.console.mode {
         oteryn_client_ui::chat::ComposerMode::Temporary => {
             oteryn_client_ui::chat::ComposerMode::Off
@@ -199,14 +181,37 @@ fn reset_scope<T: Stepper>(
     let hud_resource = mailbox.hud_resource.for_destination();
     let own_vocation_id = mailbox.cyclopedia_character.own_vocation_id;
     retire_source_requests(mailbox, binding);
+    use super::mailbox::logout::ExchangeSlot;
+    let mut world_field = (!mailbox.owns_exchange_slot(ExchangeSlot::House))
+        .then(|| std::mem::take(&mut mailbox.properties.house.fields[0]));
+    if let Some(scope) = &scope {
+        let world = match scope.scope {
+            ActivityScope::Channel { world, channel } => {
+                mailbox.connection.channel_current = Some(channel);
+                world
+            }
+            ActivityScope::Instance { world, .. } => world,
+        };
+        if let Some(field) = &mut world_field {
+            field.clear();
+            for (index, byte) in world.iter().enumerate() {
+                if [4, 6, 8, 10].contains(&index) {
+                    field.push('-');
+                }
+                use std::fmt::Write;
+                let _ = write!(field, "{byte:02x}");
+            }
+        }
+    }
     // The registered terminal reducer runs during retirement and can settle the receipt here.
-    let house_transfer = scope.is_none().then(|| {
-        (
-            std::mem::take(&mut mailbox.properties.house_transfer.summary),
-            std::mem::take(&mut mailbox.properties.house_transfer.feedback),
-            std::mem::take(&mut mailbox.properties.house_transfer.fields[0]),
-        )
-    });
+    let house_transfer =
+        (scope.is_none() && !mailbox.owns_exchange_slot(ExchangeSlot::HouseTransfer)).then(|| {
+            (
+                std::mem::take(&mut mailbox.properties.house_transfer.summary),
+                std::mem::take(&mut mailbox.properties.house_transfer.feedback),
+                std::mem::take(&mut mailbox.properties.house_transfer.fields[0]),
+            )
+        });
     let own_statistics = mailbox.cyclopedia_character.own_statistics;
     mailbox.reset_scope_state();
     mailbox.hud_resource = hud_resource;
@@ -220,7 +225,9 @@ fn reset_scope<T: Stepper>(
     mailbox.shared_frontend = shared_frontend;
     mailbox.traffic = traffic;
     mailbox.party.own_character_name = character;
-    mailbox.properties.house.fields[0] = world_field;
+    if let Some(field) = world_field {
+        mailbox.properties.house.fields[0] = field;
+    }
     if let Some((summary, feedback, key)) = house_transfer {
         mailbox.properties.house_transfer.summary = summary;
         mailbox.properties.house_transfer.feedback = feedback;

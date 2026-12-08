@@ -77,6 +77,7 @@ struct Projection {
     latch: bool,
     confirmed: u8,
     outcomes: Vec<ExchangeOutcome>,
+    sent: Vec<bool>,
 }
 
 #[derive(Debug)]
@@ -125,7 +126,13 @@ impl ExchangeProjection for Owner {
         })
     }
 
-    fn resolved(&mut self, _mailbox: &mut Mailbox, id: ExchangeId, outcome: ExchangeOutcome) {
+    fn resolved(
+        &mut self,
+        _mailbox: &mut Mailbox,
+        id: ExchangeId,
+        outcome: ExchangeOutcome,
+        sent: bool,
+    ) {
         let mut projection = projection_lock(&self.projection);
         assert_eq!(projection.pending, Some(id));
         projection.pending = match outcome {
@@ -134,6 +141,7 @@ impl ExchangeProjection for Owner {
         };
         projection.latch = projection.pending.is_some();
         projection.outcomes.push(outcome);
+        projection.sent.push(sent);
     }
 }
 

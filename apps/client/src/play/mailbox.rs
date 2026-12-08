@@ -316,13 +316,23 @@ pub(super) type SharedMailbox = Arc<Mutex<Mailbox>>;
 
 impl Mailbox {
     pub(super) fn reset_scope_state(&mut self) {
-        self.server_modal.clear();
+        if !self.owns_exchange_slot(logout::ExchangeSlot::Modal) {
+            self.server_modal.clear();
+        }
         let mut destination = Self {
             connection: std::mem::take(&mut self.connection),
             player_typing_shutdown: self.player_typing_shutdown,
             deferred_support: std::mem::take(&mut self.deferred_support),
-            server_modal: std::mem::take(&mut self.server_modal),
-            party_notice_refresh: std::mem::take(&mut self.party_notice_refresh),
+            server_modal: if self.owns_exchange_slot(logout::ExchangeSlot::Modal) {
+                Default::default()
+            } else {
+                std::mem::take(&mut self.server_modal)
+            },
+            party_notice_refresh: if self.owns_exchange_slot(logout::ExchangeSlot::Party) {
+                Default::default()
+            } else {
+                std::mem::take(&mut self.party_notice_refresh)
+            },
             cyclopedia_requests: std::mem::take(&mut self.cyclopedia_requests),
             cyclopedia_request_id: self.cyclopedia_request_id,
             cyclopedia_openings: std::mem::take(&mut self.cyclopedia_openings),
