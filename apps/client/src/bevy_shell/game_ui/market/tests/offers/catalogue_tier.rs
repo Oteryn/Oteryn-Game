@@ -1,5 +1,8 @@
 use super::*;
 
+mod sale_actionability;
+use sale_actionability::resolve_omitted_stock;
+
 #[test]
 fn market_catalogue_applies_exact_tier_independently_of_class() -> TestResult {
     let (mut app, mut commands, outbox, _) = setup()?;
@@ -293,6 +296,8 @@ fn sell_without_catalogue_entry(shortcut: bool) -> TestResult {
     assert_eq!(link.market_panel().details.items[0].definition, 43);
     app.update();
 
+    resolve_omitted_stock(&mut app, &mut commands, &outbox, 3)?;
+    assert_eq!(live_market(&app)?.1.details.items[0].definition, 43);
     click(&mut app, "market.offer.select.0")?;
     edit(&mut app, "market.offer.quantity", "3")?;
     let accept = find(&mut app, "market.offer.accept")?;
@@ -300,7 +305,7 @@ fn sell_without_catalogue_entry(shortcut: bool) -> TestResult {
         app.world()
             .get::<bevy::ui::InteractionDisabled>(accept)
             .is_none(),
-        "a buy order must remain actionable without a catalogue stock count"
+        "a buy order must become actionable once its off-page depot stock is known"
     );
     click(&mut app, "market.offer.accept")?;
     let request = command(&mut commands)?;
@@ -772,44 +777,6 @@ fn market_depot_count_r58f_complete_nonempty_depot_page_sets_zero() -> TestResul
 }
 
 #[test]
-fn market_depot_count_r58e_depot_and_name_search_allows_sale() -> TestResult {
-    use oteryn_client_ui::market::details::DepotCount;
-    let (mut app, mut commands, outbox, _) = setup_with_catalogue(&other_blade_catalogue())?;
-    let query = MarketQuery::Book {
-        definition: 42,
-        page: 0,
-    };
-    assert!(live_market(&app)?.0.market_query(query));
-    let book = feature(&mut commands)?;
-    buy_order_reply(&outbox, &book)?;
-    app.update();
-    assert_depot_count(&app, DepotCount::Unknown)?;
-
-    edit_search(&mut app, "Other blade")?;
-    apply_depot_filter(&mut app)?;
-    let query = feature(&mut commands)?;
-    assert!(
-        matches!(wire::decode_query(&query.payload).map_err(|err| format!("{err:?}"))?,
-        MarketQuery::Catalogue { filter, page: 0 } if filter.depot_only && filter.search == "Other blade")
-    );
-    outbox.bevy_market_reply(
-        &query,
-        &result(&wire::Reply::Catalogue {
-            items: vec![],
-            categories: vec![],
-            page: 0,
-            has_next: false,
-        })?,
-    );
-    app.update();
-    assert_depot_count(&app, DepotCount::Unknown)?;
-    assert_market_text(&mut app, "In depot: Unknown");
-    assert_buy_order_sale(&mut app, &mut commands, 10)?;
-    reply(&outbox, 8, vec![]);
-    assert_depot_count(&app, DepotCount::Unknown)
-}
-
-#[test]
 fn market_depot_count_r58e_confirmed_depot_moves_invalidate_open_book() -> TestResult {
     use oteryn_client_ui::market::details::DepotCount;
     for withdraw in [false, true] {
@@ -821,46 +788,6 @@ fn market_depot_count_r58e_confirmed_depot_moves_invalidate_open_book() -> TestR
         assert_market_text(&mut app, "In depot: Unknown");
     }
     Ok(())
-}
-
-#[test]
-fn market_depot_count_r58e_search_close_deposit_task_board_reopen_allows_sale() -> TestResult {
-    use oteryn_client_ui::market::details::DepotCount;
-    let (mut app, mut commands, outbox, root) = buy_order_book(0)?;
-    edit_search(&mut app, "Other blade")?;
-    click(&mut app, "market.filter.apply")?;
-    let search = feature(&mut commands)?;
-    outbox.bevy_market_reply(&search, &result(&other_blade_catalogue())?);
-    app.update();
-    assert_depot_count(&app, DepotCount::Known(0))?;
-    close_market(&mut app, root)?;
-    depot_move(&app, &mut commands, &outbox, false)?;
-
-    crate::bevy_shell::game_ui::task_board::click_delivery_market_fixture(&mut app, &outbox)?;
-    let book = feature(&mut commands)?;
-    assert_eq!(
-        wire::decode_query(&book.payload).map_err(|err| format!("{err:?}"))?,
-        MarketQuery::Book {
-            definition: 42,
-            page: 0
-        }
-    );
-    buy_order_reply(&outbox, &book)?;
-    app.update();
-    let panel = live_market(&app)?.1;
-    assert!(panel.open);
-    assert_eq!(panel.details.items[0].definition, 43);
-    assert_depot_count(&app, DepotCount::Unknown)?;
-    let query = feature(&mut commands)?;
-    assert!(matches!(
-        wire::decode_query(&query.payload).map_err(|err| format!("{err:?}"))?,
-        MarketQuery::Catalogue { filter, page: 0 } if filter.search == "Other blade"
-    ));
-    outbox.bevy_market_reply(&query, &result(&other_blade_catalogue())?);
-    app.update();
-    assert_depot_count(&app, DepotCount::Unknown)?;
-    assert_market_text(&mut app, "In depot: Unknown");
-    assert_buy_order_sale(&mut app, &mut commands, 1)
 }
 
 #[test]

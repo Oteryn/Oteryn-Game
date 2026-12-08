@@ -19,6 +19,15 @@ pub fn request(panel: &mut MarketPanel, intent: Intent) -> Option<MarketCommand>
         panel.feedback = Some(tr!("Waiting for the server"));
         return None;
     }
+    if panel.details.pending.is_some()
+        && matches!(
+            intent,
+            Intent::CreateOffer | Intent::AcceptOffer | Intent::CancelOffer
+        )
+    {
+        panel.feedback = Some(tr!("Waiting for the server"));
+        return None;
+    }
     let old_page = panel.page;
     match intent {
         Intent::Browse | Intent::Wares | Intent::OwnOffers | Intent::History => panel.page = 0,
@@ -49,19 +58,28 @@ fn prepare(panel: &MarketPanel, intent: Intent) -> Result<MarketCommand, &'stati
         return Err(tr!("Waiting for the server"));
     }
     let zero = [0; 16];
+    let unavailable = tr!("Market refused: insufficient items");
     let (action, definition, offer, amount, price, anonymous) = match intent {
         Intent::Browse => (2, panel.definition, zero, 0, 0, false),
         Intent::Wares => (1, 0, zero, 0, 0, false),
         Intent::OwnOffers => (3, 0, zero, 0, 0, false),
         Intent::History => (4, 0, zero, 0, 0, false),
-        Intent::CreateOffer => (
-            if panel.sell { 6 } else { 5 },
-            panel.definition,
-            zero,
-            panel.amount,
-            panel.price,
-            panel.anonymous,
-        ),
+        Intent::CreateOffer => {
+            if panel.sell
+                && (panel.view != MarketView::Browse
+                    || panel.sale_limit(panel.definition, panel.amount) < panel.amount)
+            {
+                return Err(unavailable);
+            }
+            (
+                if panel.sell { 6 } else { 5 },
+                panel.definition,
+                zero,
+                panel.amount,
+                panel.price,
+                panel.anonymous,
+            )
+        }
         Intent::CancelOffer => (
             7,
             0,
@@ -72,16 +90,24 @@ fn prepare(panel: &MarketPanel, intent: Intent) -> Result<MarketCommand, &'stati
             0,
             false,
         ),
-        Intent::AcceptOffer => (
-            8,
-            0,
-            panel
-                .selected_offer
-                .ok_or(tr!("Select an offer to accept"))?,
-            panel.amount,
-            0,
-            false,
-        ),
+        Intent::AcceptOffer => {
+            let row = panel
+                .rows
+                .iter()
+                .find(|row| {
+                    Some(row.offer) == panel.selected_offer
+                        && row.state == 1
+                        && matches!(row.side, 1 | 2)
+                })
+                .ok_or(tr!("Select an offer to accept"))?;
+            if panel.view != MarketView::Browse || panel.amount > row.amount {
+                return Err(tr!("Select an offer to accept"));
+            }
+            if row.side == 1 && panel.sale_limit(row.definition, panel.amount) < panel.amount {
+                return Err(unavailable);
+            }
+            (8, 0, row.offer, panel.amount, 0, false)
+        }
         Intent::Refresh | Intent::NextPage | Intent::PreviousPage => match panel.view {
             MarketView::Browse if panel.definition == 0 => (1, 0, zero, 0, 0, false),
             MarketView::Browse => (2, panel.definition, zero, 0, 0, false),
@@ -110,12 +136,25 @@ pub fn apply_result(panel: &mut MarketPanel, response: &MarketResponse) -> bool 
         panel.feedback = Some(tr!("The server refused the market request"));
         return false;
     };
+    let request = pending.0;
+    let sale = panel.sale_definition(request);
+    if reply.action != request.action && reply.action != 0 && sale.is_some() {
+        panel.pending = Some(pending);
+        panel.feedback = Some(tr!("The market response did not match the request"));
+        return false;
+    }
     let settlement_pending = reply.code == 15 && matches!(reply.action, 3 | 4);
     if reply.code != 1 && !settlement_pending {
+        if request.action == 8 && sale.is_some() && reply.code == 6 {
+            panel.rows.retain(|row| row.offer != request.offer);
+            panel.selected_offer = None;
+        }
+        if reply.code == 3 && sale.is_some() {
+            panel.details.invalidate_depot_count();
+        }
         panel.feedback = Some(refusal(reply.code));
         return false;
     }
-    let request = pending.0;
     if reply.action != request.action {
         panel.feedback = Some(tr!("The market response did not match the request"));
         return false;
@@ -130,6 +169,9 @@ pub fn apply_result(panel: &mut MarketPanel, response: &MarketResponse) -> bool 
         4 => MarketView::History,
         _ => panel.view,
     };
+    if let Some(definition) = sale {
+        panel.details.record_sale(definition, request.amount);
+    }
     match request.action {
         1 => {
             panel.definition = 0;
@@ -138,16 +180,13 @@ pub fn apply_result(panel: &mut MarketPanel, response: &MarketResponse) -> bool 
         2 if request.definition == panel.definition => {
             panel.details.refresh_book(request.definition);
         }
-        6 => panel
-            .details
-            .record_sale(request.definition, request.amount),
-        8 => {
-            if let Some(order) = panel
-                .rows
-                .iter()
-                .find(|row| row.offer == request.offer && row.side == 1)
-            {
-                panel.details.record_sale(order.definition, request.amount);
+        8 if sale.is_some() => {
+            if let Some(index) = panel.rows.iter().position(|row| row.offer == request.offer) {
+                let row = &mut panel.rows[index];
+                row.amount = row.amount.saturating_sub(request.amount);
+                if row.amount == 0 {
+                    panel.rows.remove(index);
+                }
             }
         }
         _ => {}

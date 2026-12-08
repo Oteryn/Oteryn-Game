@@ -40,6 +40,19 @@ impl PlayLink {
     }
 
     #[cfg(bevy_shell)]
+    pub(crate) fn market_refresh_stock(&self, bootstrap: bool) -> bool {
+        let mut mailbox = lock(&self.mailbox);
+        if mailbox.market_shutdown || mailbox.market_shortcut.is_busy() || self.commands.is_closed() {
+            return false;
+        }
+        let Some(command) = details::request_stock_refresh(&mut mailbox.market, bootstrap) else {
+            return false;
+        };
+        send(&mut mailbox, &self.commands, command);
+        true
+    }
+
+    #[cfg(bevy_shell)]
     pub(crate) fn market_open_catalogue_book(&self, definition: u32) -> bool {
         let mut mailbox = lock(&self.mailbox);
         if mailbox.market_shutdown || mailbox.market_shortcut.is_busy() || self.commands.is_closed()
@@ -123,7 +136,7 @@ fn send(
     command: oteryn_client_runtime::raw_feature::FeatureCommand,
 ) -> bool {
     if commands.send(PlayCommand::Feature(command)).is_err() {
-        mailbox.market.details.pending = None;
+        details::cancel_request(&mut mailbox.market);
         mailbox.market.details.feedback = Some("The session has ended");
         return false;
     }

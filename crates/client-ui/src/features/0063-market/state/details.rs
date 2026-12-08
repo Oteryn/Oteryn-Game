@@ -4,25 +4,26 @@ use oteryn_client_runtime::market::market_details::STATISTICS_RATE_LIMITED;
 pub use oteryn_client_runtime::market::market_details::{Filter, Query, Reply, Statistics, Ware};
 use oteryn_client_runtime::raw_feature::FeatureCommand;
 
-/// Stock knowledge for the current Market book. Select, Accept and the depot label
-/// read this count for the order's item.
+/// The Market panel owns the loaded offer rows, the pending command and the
+/// matching book's depot count. Every sale uses [super::MarketPanel::sale_limit].
 ///
 /// | Event | Precondition | Next state |
 /// | --- | --- | --- |
-/// | Reselect, refresh or page the same book during one Market open (I1) | `Known(n)`, including a sale debit | Keep `Known(n)` |
-/// | Open a book or enter a different definition | Fresh catalogue evidence for that item | `Known(units)` or `Known(0)` from that evidence |
-/// | Open, reopen or reselect with no fresh stock projection (I2) | Count is `Unknown` | Request the catalogue. Keep Select and Accept disabled while it is pending |
-/// | Catalogue reply | Fresh, matching request contains the open book item | `Known(units)` from its row |
-/// | Catalogue reply (I3) | Fresh, exact Depot-only filter with no other predicate, page 0, no next page, open item omitted | `Known(0)`, regardless of other wares on the page |
-/// | Resolved catalogue omits the open item without proving zero (I2) | Count is still `Unknown` and the stock projection is fresh | Allow the order-quantity fallback for the off-page item |
-/// | Other reply, refusal or omission without stock evidence | No applicable stock evidence | Keep the count. A refusal supplies no fallback evidence |
-/// | Confirmed depot move or Market close (I1) | Any count | `Unknown`, with cached and in-flight stock evidence invalidated |
-/// | Confirmed sale | Same item and `Known(n)` | `Known(n.saturating_sub(amount))`, with cached and in-flight stock evidence invalidated |
-/// | Confirmed sale | Count is `Unknown` or belongs to a different item | Keep the count and invalidate cached and in-flight stock evidence |
-/// | Return to Wares or reset the session/activity scope | The book is removed | Clear the book's count |
+/// | 1. Reselect, refresh or page the same book | Existing count for the item | Preserve it, including a confirmed sale debit. Replace the offer rows on a correlated book reply. |
+/// | 2. Open a different book or activate a fresh catalogue row | Fresh catalogue stock evidence for that item | Seed the count from the matching row or complete Depot-only evidence. Otherwise start at `Unknown`. |
+/// | 3. Open or reopen from toolbar or Task Board | Market selected and open, details slot free, no trade or shortcut awaiting completion | Bootstrap can refresh the displayed catalogue. An unknown Browse book with a sale entry point reads stock if its lookup can advance. Sales require a resolved positive count. |
+/// | 4. Fresh catalogue reply includes the retained item | Any tab, including My Offers after Apply | Replace the retained count with the row's units, including zero. |
+/// | 5. Complete exact Depot-only page omits the item | Page zero and no next page | Set `Known(0)`. |
+/// | 6. Search, combined filter or incomplete page omits the item | No applicable stock evidence | Preserve the count. An unknown Browse book can scan Depot-only pages without changing the displayed filter or page. |
+/// | 7. Stock lookup reply or refusal | Correlated and survived invalidation | Use matching units, continue on the next page, or establish zero at the end of the scan. A refusal stops automatic lookup until fresh evidence or invalidation. |
+/// | 8. Close or confirm a depot move, including restock | Any stock state | Invalidate the count and catalogue evidence, including in-flight stock. Retain any pending sale across close and reopen. |
+/// | 9. Submit or confirm a sale | A sale holds the market command slot through confirmation, including while closed | Confirmation debits known stock, invalidates catalogue evidence and reduces or removes the filled row before requesting the refreshed book. |
+/// | 10. Refuse a sale | Any view, including while closed | Release the slot. Remove an unavailable order or invalidate stock on insufficient items. Other refusals preserve the remaining evidence. |
+/// | 11. Return to Wares or reset the session/activity scope | Wares clears the book definition. Scope reset replaces Details and can retain the panel definition and rows. | Clear book stock ownership. |
 ///
-/// A stock reply is fresh when it matches the pending query and page, was requested
-/// during this Market open, and survived any intervening stock invalidation.
+/// Fresh stock evidence must match the pending query and survive any intervening
+/// invalidation. Pending reads, pending commands, unknown stock and known zero
+/// all yield a zero sale limit.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DepotCount {
     Known(u32),
@@ -43,12 +44,10 @@ pub struct Details {
     pub pending: Option<Query>,
     pub feedback: Option<&'static str>,
     pending_book_source: BookSource,
-    // A move or close invalidates both the cached page and stock from an in-flight query.
-    pending_catalogue_stock: bool,
+    pending_catalogue_stock: CatalogueRead,
     catalogue_stock_current: bool,
     shortcut_book: Option<u32>,
-    // The form definition can change independently of the loaded book.
-    book_depot: (u32, DepotCount),
+    book_stock: BookStock,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -58,42 +57,34 @@ enum BookSource {
     Shortcut,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct BookStock {
+    definition: u32,
+    count: DepotCount,
+    lookup_page: Option<u32>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum CatalogueRead {
+    #[default]
+    None,
+    Visible,
+    Lookup {
+        current: bool,
+    },
+}
+
 impl Details {
     pub fn depot_count(&self, definition: u32) -> DepotCount {
-        if self.book_depot.0 == definition {
-            self.book_depot.1
+        if self.book_stock.definition == definition {
+            self.book_stock.count
         } else {
             DepotCount::Unknown
         }
     }
 
-    pub fn catalogue_stock_current(&self) -> bool {
-        self.catalogue_stock_current
-    }
-
-    pub fn book_stock_unknown(&self, definition: u32) -> bool {
-        definition != 0 && self.book_depot == (definition, DepotCount::Unknown)
-    }
-
-    pub fn depot_sale_limit(&self, definition: u32, maximum: u32) -> u32 {
-        if self.pending.is_some() {
-            return 0;
-        }
-        match self.depot_count(definition) {
-            DepotCount::Known(units) => units.min(maximum),
-            DepotCount::Unknown
-                if self.book_depot.0 == definition
-                    && self.catalogue_stock_current
-                    && !self.items.iter().any(|ware| ware.definition == definition) =>
-            {
-                maximum
-            }
-            DepotCount::Unknown => 0,
-        }
-    }
-
     pub(super) fn refresh_book(&mut self, definition: u32) {
-        if matches!(self.depot_count(definition), DepotCount::Known(_)) {
+        if self.book_stock.definition == definition {
             return;
         }
         let count = if definition != 0 && self.catalogue_stock_current {
@@ -107,42 +98,83 @@ impl Details {
         } else {
             DepotCount::Unknown
         };
-        self.book_depot = (definition, count);
+        self.book_stock = BookStock {
+            definition,
+            count,
+            lookup_page: (count == DepotCount::Unknown).then_some(0),
+        };
     }
 
     pub fn invalidate_depot_count(&mut self) {
-        self.book_depot.1 = DepotCount::Unknown;
+        self.book_stock.count = DepotCount::Unknown;
+        self.book_stock.lookup_page = Some(0);
         self.invalidate_catalogue_stock();
     }
 
     fn invalidate_catalogue_stock(&mut self) {
         self.catalogue_stock_current = false;
-        self.pending_catalogue_stock = false;
+        self.pending_catalogue_stock = match self.pending_catalogue_stock {
+            CatalogueRead::Lookup { .. } => CatalogueRead::Lookup { current: false },
+            _ => CatalogueRead::None,
+        };
     }
 
     pub(super) fn record_sale(&mut self, definition: u32, amount: u32) {
         self.invalidate_catalogue_stock();
         if let DepotCount::Known(units) = self.depot_count(definition) {
-            self.book_depot.1 = DepotCount::Known(units.saturating_sub(amount));
+            self.book_stock.count = DepotCount::Known(units.saturating_sub(amount));
         }
     }
 
-    fn update_catalogue_stock(
+    fn finish_catalogue_read(
         &mut self,
-        definition: u32,
+        read: CatalogueRead,
         filter: &Filter,
         items: &[Ware],
         page: u32,
         has_next: bool,
     ) {
-        self.catalogue_stock_current = std::mem::take(&mut self.pending_catalogue_stock);
-        if !self.catalogue_stock_current || definition == 0 {
+        let definition = self.book_stock.definition;
+        if matches!(read, CatalogueRead::Lookup { current: false }) {
+            return;
+        }
+        if read == CatalogueRead::Visible {
+            self.catalogue_stock_current = true;
+        }
+        if definition == 0 || read == CatalogueRead::None {
             return;
         }
         let count = catalogue_depot_count(filter, items, definition, page, has_next);
-        if matches!(count, DepotCount::Known(_)) {
-            self.book_depot.1 = count;
+        match (count, read) {
+            (DepotCount::Known(_), _) => self.book_stock.count = count,
+            (DepotCount::Unknown, CatalogueRead::Lookup { .. }) if !has_next => {
+                self.book_stock.count = DepotCount::Known(0);
+            }
+            _ => {}
         }
+        self.book_stock.lookup_page = match self.book_stock.count {
+            DepotCount::Known(_) => None,
+            DepotCount::Unknown if matches!(read, CatalogueRead::Lookup { .. }) => {
+                page.checked_add(1)
+            }
+            DepotCount::Unknown => Some(0),
+        };
+    }
+
+    fn refuse_catalogue_read(&mut self, read: CatalogueRead) {
+        if matches!(
+            read,
+            CatalogueRead::Visible | CatalogueRead::Lookup { current: true }
+        ) {
+            self.book_stock.lookup_page = None;
+        }
+    }
+}
+
+fn depot_filter() -> Filter {
+    Filter {
+        depot_only: true,
+        ..Filter::default()
     }
 }
 
@@ -156,11 +188,7 @@ fn catalogue_depot_count(
     if let Some(ware) = items.iter().find(|ware| ware.definition == definition) {
         return DepotCount::Known(u32::try_from(ware.depot_units).unwrap_or(u32::MAX));
     }
-    let depot_only = Filter {
-        depot_only: true,
-        ..Filter::default()
-    };
-    if *filter == depot_only && page == 0 && !has_next {
+    if *filter == depot_filter() && page == 0 && !has_next {
         DepotCount::Known(0)
     } else {
         DepotCount::Unknown
@@ -168,9 +196,17 @@ fn catalogue_depot_count(
 }
 
 pub fn shortcut_book(panel: &super::MarketPanel) -> Option<u32> {
-    panel.details.shortcut_book.filter(|&definition| {
-        panel.view == super::MarketView::Browse && panel.definition == definition
-    })
+    let definition = panel.definition;
+    (panel.view == super::MarketView::Browse
+        && definition != 0
+        && (panel.details.shortcut_book == Some(definition)
+            || (panel.details.book_stock.definition == definition
+                && !panel
+                    .details
+                    .items
+                    .iter()
+                    .any(|ware| ware.definition == definition))))
+    .then_some(definition)
 }
 
 /// A Task Board shortcut owns the reply slot until its correlated reply drains.
@@ -276,7 +312,7 @@ fn encode(query: &Query) -> Option<FeatureCommand> {
 }
 
 pub fn request(panel: &mut super::MarketPanel, mut query: Query) -> Option<FeatureCommand> {
-    if !panel.selected || panel.details.pending.is_some() {
+    if !panel.selected || panel.details.pending.is_some() || panel.sale_pending() {
         return None;
     }
     if !panel.details.presentation_selected
@@ -311,11 +347,63 @@ pub fn request(panel: &mut super::MarketPanel, mut query: Query) -> Option<Featu
             }
         }
     }
-    panel.details.pending_catalogue_stock = panel.open && matches!(query, Query::Catalogue { .. });
+    if panel.open && matches!(query, Query::Catalogue { .. }) {
+        panel.details.pending_catalogue_stock = CatalogueRead::Visible;
+    }
     panel.details.pending = Some(query);
     panel.details.pending_book_source = BookSource::Refresh;
     panel.details.feedback = None;
     Some(command)
+}
+
+/// Select the next read under the same panel lock used to start and settle sales.
+pub fn request_stock_refresh(
+    panel: &mut super::MarketPanel,
+    bootstrap: bool,
+) -> Option<FeatureCommand> {
+    if !panel.selected || !panel.open || panel.trade_pending() || panel.details.pending.is_some() {
+        return None;
+    }
+    let details = &panel.details;
+    let book = &details.book_stock;
+    let lookup = (panel.view == super::MarketView::Browse
+        && panel.definition != 0
+        && book.definition == panel.definition
+        && book.count == DepotCount::Unknown
+        && (panel
+            .rows
+            .iter()
+            .any(|row| row.side == 1 && row.state == 1 && row.definition == book.definition)
+            || details
+                .items
+                .iter()
+                .any(|ware| ware.definition == book.definition)))
+    .then_some(book.lookup_page)
+    .flatten();
+    if !details.catalogue_stock_current && (bootstrap || lookup.is_some()) {
+        return request(
+            panel,
+            Query::Catalogue {
+                filter: details.filter.clone(),
+                page: details.page,
+            },
+        );
+    }
+    let page = lookup?;
+    let query = Query::Catalogue {
+        filter: depot_filter(),
+        page,
+    };
+    let command = encode(&query)?;
+    panel.details.pending = Some(query);
+    panel.details.pending_catalogue_stock = CatalogueRead::Lookup { current: true };
+    Some(command)
+}
+
+pub fn cancel_request(panel: &mut super::MarketPanel) {
+    panel.details.pending = None;
+    let read = std::mem::take(&mut panel.details.pending_catalogue_stock);
+    panel.details.refuse_catalogue_read(read);
 }
 
 pub fn request_catalogue_book(
@@ -409,9 +497,11 @@ pub fn apply(
     }
     panel.details.pending = None;
     let book_source = std::mem::take(&mut panel.details.pending_book_source);
+    let read = std::mem::take(&mut panel.details.pending_catalogue_stock);
     let reply = match decode_reply(status, bytes) {
         Ok(reply) => reply,
         Err(feedback) => {
+            panel.details.refuse_catalogue_read(read);
             panel.details.feedback = Some(feedback);
             return false;
         }
@@ -437,20 +527,15 @@ pub fn apply(
                 has_next,
             },
         ) if page == expected => {
-            let definition = if panel.view == super::MarketView::Browse
-                && panel.details.book_depot.0 == panel.definition
-            {
-                panel.definition
-            } else {
-                0
-            };
             panel
                 .details
-                .update_catalogue_stock(definition, &filter, &items, page, has_next);
-            panel.details.items = items;
-            panel.details.categories = categories;
-            panel.details.page = page;
-            panel.details.has_next = has_next;
+                .finish_catalogue_read(read, &filter, &items, page, has_next);
+            if !matches!(read, CatalogueRead::Lookup { .. }) {
+                panel.details.items = items;
+                panel.details.categories = categories;
+                panel.details.page = page;
+                panel.details.has_next = has_next;
+            }
         }
         (Query::Statistics { definition }, Reply::Statistics(statistics))
             if definition == statistics.definition =>
@@ -458,6 +543,7 @@ pub fn apply(
             panel.details.statistics = Some(statistics);
         }
         (query, Reply::Refused { code }) => {
+            panel.details.refuse_catalogue_read(read);
             panel.details.feedback = Some(match (query, code) {
                 (Query::Catalogue { filter, .. }, 9) if filter.forge_tier.is_some() => {
                     "Tier-filtered catalogue unavailable. Close any active trade and try again."
@@ -471,6 +557,7 @@ pub fn apply(
             return false;
         }
         _ => {
+            panel.details.refuse_catalogue_read(read);
             panel.details.feedback = Some("Market query refused or mismatched");
             return false;
         }

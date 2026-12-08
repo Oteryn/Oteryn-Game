@@ -2,7 +2,7 @@ use crate::play::{Stepper, play_channel, run_session};
 use oteryn_client_runtime::market::market_details as wire;
 use oteryn_client_ui::market::details::{Filter, Query, Reply, Statistics, Ware};
 type Error = Box<dyn std::error::Error + Send + Sync>;
-struct Peer;
+pub(super) struct Peer;
 impl Stepper for Peer {
     fn market_selected(&self) -> bool {
         true
@@ -239,6 +239,16 @@ fn successful_trade_refreshes_the_book_projection() -> Result<(), Error> {
             runtime.block_on(async {
                 let (link, mut incoming, outbox) = play_channel();
                 outbox.market_initialize(true);
+                link.market_set_open(true);
+                let mut peer = Peer;
+                assert!(link.market_query(Query::Catalogue {
+                    filter: Filter::default(),
+                    page: 0,
+                }));
+                let crate::combat_input::PlayCommand::Feature(stock) = incoming.try_recv()? else {
+                    return Err("stock query".into());
+                };
+                outbox.market_details_result(&stock, &peer.feature(&stock).await?);
                 assert!(link.market_query(Query::Book {
                     definition: 42,
                     page: 3
@@ -246,7 +256,6 @@ fn successful_trade_refreshes_the_book_projection() -> Result<(), Error> {
                 let crate::combat_input::PlayCommand::Feature(query) = incoming.try_recv()? else {
                     return Err("book query".into());
                 };
-                let mut peer = Peer;
                 outbox.market_details_result(&query, &peer.feature(&query).await?);
                 assert!(link.market_details("42", "1", "100", true, false));
                 link.market_select_offer(0);

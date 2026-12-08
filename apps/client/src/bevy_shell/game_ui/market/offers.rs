@@ -69,23 +69,21 @@ pub(super) fn current(owner: &HostOwner, state: &State, key: Key) -> Option<Mark
         && !play.view.gameplay_input_blocked(&play.link)
         && panel.open
         && panel.selected
+        && !play.link.market_shortcut_busy()
         && panel.pending.is_none()
         && panel.details.pending.is_none()
         && state.seen.as_ref() == Some(&panel))
     .then_some(panel)
 }
-fn selectable(panel: &MarketPanel, row: &MarketRow) -> bool {
-    row.state == 1 && (panel.view != MarketView::Browse || row.side != 1 || limit(panel, row) > 0)
-}
 fn selected<'a>(state: &State, panel: &'a MarketPanel) -> Option<&'a MarketRow> {
     panel.rows.get(state.offer?).filter(|row| {
-        selectable(panel, row) && row.amount > 0 && row.price > 0 && matches!(row.side, 1 | 2)
+        panel.offer_selectable(row) && row.amount > 0 && row.price > 0 && matches!(row.side, 1 | 2)
     })
 }
 fn limit(panel: &MarketPanel, row: &MarketRow) -> u32 {
     let maximum = row.amount.min(64_000);
     if row.side == 1 {
-        panel.details.depot_sale_limit(row.definition, maximum)
+        panel.sale_limit(row.definition, maximum)
     } else {
         maximum
     }
@@ -121,8 +119,20 @@ fn create(
         anonymous,
         page: 0,
     };
+    if request.action == 6 && panel.sale_limit(request.definition, request.amount) < request.amount
+    {
+        return None;
+    }
     market::encode_request(request).ok()?;
     Some(request)
+}
+fn side_enabled(state: &State, panel: &MarketPanel, sell: bool) -> bool {
+    panel.view == MarketView::Browse
+        && (!sell
+            || state
+                .selected
+                .as_ref()
+                .is_some_and(|ware| panel.sale_limit(ware.definition, 1) > 0))
 }
 fn required(operation: Operation) -> &'static [Field] {
     match operation {
@@ -150,27 +160,29 @@ fn activate(
     let Ok(control) = controls.get(event.entity) else {
         return;
     };
-    if !guard.allows(event.entity) || current(&owner, &state, control.key).is_none() {
+    let Some(panel) = current(&owner, &state, control.key).filter(|_| guard.allows(event.entity))
+    else {
         return;
-    }
+    };
     pending.0 = None;
     match control.operation {
         Operation::Select(index) => {
-            let Some(panel) = current(&owner, &state, control.key) else {
-                return;
-            };
             if state.offer != Some(index)
                 && panel.view != MarketView::History
                 && panel
                     .rows
                     .get(index)
-                    .is_some_and(|row| selectable(&panel, row))
+                    .is_some_and(|row| panel.offer_selectable(row))
             {
                 state.offer = Some(index);
                 state.dirty = true;
             }
         }
-        Operation::Sell(sell) => state.sell = Some(sell),
+        Operation::Sell(sell) => {
+            if side_enabled(&state, &panel, sell) {
+                state.sell = Some(sell);
+            }
+        }
         operation => {
             let mut editors = Vec::new();
             for needed in required(operation) {
@@ -219,7 +231,7 @@ fn finish(
     let Some(play) = &owner.play else {
         return;
     };
-    let intent = match control.operation {
+    match control.operation {
         Operation::Create => {
             let [quantity, price] = values.as_slice() else {
                 return;
@@ -233,50 +245,23 @@ fn finish(
             ) else {
                 return;
             };
-            if !play.link.market_details(
-                &request.definition.to_string(),
-                quantity,
-                price,
-                request.action == 6,
-                request.anonymous,
-            ) {
-                return;
-            }
-            Intent::CreateOffer
+            play.link.market_create_bound(&panel, request);
         }
-        Operation::Accept | Operation::Cancel => {
+        Operation::Accept => {
             let Some(row) = selected(&state, &panel) else {
                 return;
             };
-            let intent = if matches!(control.operation, Operation::Cancel) {
-                if panel.view != MarketView::Own {
-                    return;
-                }
-                Intent::CancelOffer
-            } else {
-                if panel.view != MarketView::Browse || row.definition != panel.definition {
-                    return;
-                }
-                let [quantity] = values.as_slice() else {
-                    return;
-                };
-                let Some(amount) = amount(&panel, row, quantity) else {
-                    return;
-                };
-                if row.side == 2 {
-                    play.link.market_buy_bound(&panel, row, amount);
-                    return;
-                }
-                if !play.link.market_details(
-                    &row.definition.to_string(),
-                    &amount.to_string(),
-                    "1",
-                    panel.sell,
-                    panel.anonymous,
-                ) {
-                    return;
-                }
-                Intent::AcceptOffer
+            let [quantity] = values.as_slice() else {
+                return;
+            };
+            if let Some(amount) = amount(&panel, row, quantity) {
+                play.link.market_accept_bound(&panel, row, amount);
+            }
+        }
+        Operation::Cancel => {
+            let Some(row) = selected(&state, &panel).filter(|_| panel.view == MarketView::Own)
+            else {
+                return;
             };
             let Some(index) = oteryn_client_ui::market::visible_rows(&panel)
                 .iter()
@@ -285,15 +270,14 @@ fn finish(
                 return;
             };
             play.link.market_select_offer(index);
-            if play.link.market_panel().selected_offer != Some(row.offer) {
-                return;
+            if play.link.market_panel().selected_offer == Some(row.offer) {
+                play.link.market_request(Intent::CancelOffer);
             }
-            intent
         }
-        Operation::Select(_) | Operation::Sell(_) => return,
-    };
-    play.link.market_request(intent);
+        Operation::Select(_) | Operation::Sell(_) => {}
+    }
 }
+
 fn validate(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
@@ -398,9 +382,9 @@ fn validate(
                             && panel
                                 .rows
                                 .get(index)
-                                .is_some_and(|row| selectable(panel, row))
+                                .is_some_and(|row| panel.offer_selectable(row))
                     }
-                    Operation::Sell(_) => panel.view == MarketView::Browse,
+                    Operation::Sell(sell) => side_enabled(&state, panel, sell),
                 }
         });
         if enabled && disabled {

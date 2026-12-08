@@ -143,21 +143,12 @@ fn project(
     if !same_session {
         state.bootstrap_catalogue = true;
     }
-    if panel.selected
+    if !panel.trade_pending()
         && panel.details.pending.is_none()
         && let Some(play) = &owner.play
         && !play.link.market_shortcut_busy()
     {
-        if !panel.details.catalogue_stock_current()
-            && (state.bootstrap_catalogue
-                || (panel.view == MarketView::Browse
-                    && panel.details.book_stock_unknown(panel.definition)
-                    && panel.details.feedback.is_none()))
-        {
-            play.link.market_query(MarketQuery::Catalogue {
-                filter: panel.details.filter.clone(),
-                page: panel.details.page,
-            });
+        if play.link.market_refresh_stock(state.bootstrap_catalogue) {
             panel = play.link.market_panel();
         }
         state.bootstrap_catalogue = false;

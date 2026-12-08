@@ -5,7 +5,6 @@ use crate::play::{
 };
 use oteryn_client_ui::market::{Intent, request};
 impl PlayLink {
-    /// Confirms one currently displayed sell offer under the mailbox's single owner lock.
     #[cfg(bevy_shell)]
     pub(crate) fn market_buy_bound(
         &self,
@@ -13,36 +12,72 @@ impl PlayLink {
         offer: &oteryn_client_runtime::market::market::MarketRow,
         amount: u32,
     ) -> bool {
-        let mut mailbox = lock(&self.mailbox);
-        if mailbox.market_shutdown
-            || mailbox.depot_shutdown
-            || mailbox.server_modal.is_active()
-            || mailbox.world_input_blocked()
-            || self.commands.is_closed()
-            || mailbox.market != *expected
-            || !expected.open
-            || !expected.selected
-            || expected.view != oteryn_client_ui::market::MarketView::Browse
-            || expected.pending.is_some()
-            || expected.details.pending.is_some()
-            || offer.definition != expected.definition
-            || offer.side != 2
+        offer.side == 2 && self.market_accept_bound(expected, offer, amount)
+    }
+
+    /// Accepts an offer from the same panel snapshot used to display the control.
+    #[cfg(bevy_shell)]
+    pub(crate) fn market_accept_bound(
+        &self,
+        expected: &oteryn_client_ui::market::MarketPanel,
+        offer: &oteryn_client_runtime::market::market::MarketRow,
+        amount: u32,
+    ) -> bool {
+        if offer.definition != expected.definition
             || offer.state != 1
             || offer.price == 0
             || !expected.rows.contains(offer)
             || !(1..=64_000).contains(&amount)
             || amount > offer.amount
-            || offer
-                .price
-                .checked_mul(u64::from(amount))
+            || offer.price.checked_mul(u64::from(amount))
                 .is_none_or(|total| total > 999_999_999_999)
         {
             return false;
         }
+        self.market_submit_bound(expected, Intent::AcceptOffer, |panel| {
+            panel.amount = amount;
+            panel.selected_offer = Some(offer.offer);
+        })
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn market_create_bound(
+        &self,
+        expected: &oteryn_client_ui::market::MarketPanel,
+        draft: oteryn_client_runtime::market::market::MarketRequest,
+    ) -> bool {
+        self.market_submit_bound(expected, Intent::CreateOffer, |panel| {
+            panel.definition = draft.definition;
+            panel.amount = draft.amount;
+            panel.price = draft.price;
+            panel.sell = draft.action == 6;
+            panel.anonymous = draft.anonymous;
+        })
+    }
+
+    #[cfg(bevy_shell)]
+    fn market_submit_bound(
+        &self,
+        expected: &oteryn_client_ui::market::MarketPanel,
+        intent: Intent,
+        edit: impl FnOnce(&mut oteryn_client_ui::market::MarketPanel),
+    ) -> bool {
+        let mut mailbox = lock(&self.mailbox);
+        if mailbox.market_shutdown
+            || mailbox.depot_shutdown
+            || mailbox.server_modal.is_active()
+            || mailbox.world_input_blocked()
+            || mailbox.market_shortcut.is_busy()
+            || self.commands.is_closed()
+            || mailbox.market != *expected
+            || !expected.open
+            || expected.view != oteryn_client_ui::market::MarketView::Browse
+        {
+            return false;
+        }
         let mut prepared = mailbox.market.clone();
-        prepared.amount = amount;
-        prepared.selected_offer = Some(offer.offer);
-        let Some(command) = request(&mut prepared, Intent::AcceptOffer) else {
+        edit(&mut prepared);
+        let Some(command) = request(&mut prepared, intent) else {
             return false;
         };
         if self.commands.send(PlayCommand::Market(command)).is_err() {
@@ -86,6 +121,7 @@ impl PlayLink {
         m.market.selected_offer = oteryn_client_ui::market::visible_rows(&m.market)
             .get(index)
             .and_then(|index| m.market.rows.get(*index))
+            .filter(|row| m.market.offer_selectable(row) || row.side == 0)
             .map(|r| r.offer);
     }
 
@@ -116,13 +152,7 @@ impl PlayLink {
     }
 
     pub fn market_request(&self, intent: Intent) {
-        let mut mailbox = lock(&self.mailbox);
-        if let Some(command) = request(&mut mailbox.market, intent)
-            && self.commands.send(PlayCommand::Market(command)).is_err()
-        {
-            mailbox.market.pending = None;
-            mailbox.market.feedback = Some(tr!("The session has ended"));
-        }
+        enqueue(&mut lock(&self.mailbox), &self.commands, intent);
     }
     pub fn market_stashback(&self) -> bool {
         stashback(&self.mailbox, &self.commands)
@@ -156,6 +186,11 @@ pub(in crate::play) fn enqueue(
     commands: &tokio::sync::mpsc::UnboundedSender<PlayCommand>,
     intent: Intent,
 ) {
+    if mailbox.market_shortcut.is_busy()
+        && matches!(intent, Intent::CreateOffer | Intent::AcceptOffer | Intent::CancelOffer)
+    {
+        return;
+    }
     if let Some(command) = request(&mut mailbox.market, intent)
         && commands.send(PlayCommand::Market(command)).is_err()
     {
