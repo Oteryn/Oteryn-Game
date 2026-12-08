@@ -182,6 +182,18 @@ fn the_advertised_set_carries_chat_and_stays_closed() {
             741,
             742,
             743,
+            // Command refusal detail adds 744.
+            744,
+            // NPC shop receipt lookup adds 745.
+            745,
+            // Bed sleep receipt lookup adds 746.
+            746,
+            // Guild bank entry sources add 749.
+            749,
+            // Independent guild war stakes add 750.
+            750,
+            // Exact depot search locations add 751.
+            751,
         ]
     );
 }

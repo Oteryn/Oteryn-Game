@@ -819,7 +819,6 @@ fn scenario(ending: u8, reject_ordinary_release: bool) -> TestResult {
             .await?,
             (CommandStatus::DuplicateReplay, detail),
         );
-        leader.continuity.selected_capabilities = legacy;
         assert_eq!(access(&h, target).await?, None);
         assert_eq!(
             [stale_reason, busy_reason, acl_reason],

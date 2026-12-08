@@ -9,7 +9,7 @@
   "command_types": [],
   "state_domains": [],
   "offered": false,
-  "offer_gate": "Bundle Worlds with the parent capability. Extends its existing command with a read-only receipt query.",
+  "offer_gate": "BUNDLE_WORLD_OFFERED_CAPABILITIES with the parent capability. Extends its existing command with a read-only receipt query.",
   "extends_capability_commands": [
     736
   ]
