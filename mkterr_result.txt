@@ -1,0 +1,49 @@
+Market cancel successor admission diagnostic
+Base commit 86884379b9e85ef5178aaa0fded9f3eb13991454
+Filtered case e2e_mkt_cancel_and_expiry_return_escrow_once
+The unsharded compiler was killed by the environment memory limit before test execution. The recorded run used OTERYN_DISPATCH_PG_UNITS=separate and OTERYN_DISPATCH_PG_SHARD=3/4 with the same Cargo command and one test thread.
+
+select version();
+PostgreSQL 18.6 (Debian 18.6-1.pgdg13+2) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+
+MKTERR lines in log order
+MKTERR resume.rs:537
+MKTERR resume.rs:540
+MKTERR session_ingress.rs:705 commands are outstanding
+MKTERR resume.rs:759
+
+30 log lines before the first ResumeUnavailable
+oteryn_gameplay_dispatch-16b03ad557ad49e7 ts=1796748793361 level=info module=durability event=db_tx_end outcome=ok ms=0 operation=begin attempts=1
+oteryn ts=1796748793363 level=info module=runtime event=task_end detail="name=durability-holder-return outcome=ok ms=0"
+oteryn_gameplay_dispatch-16b03ad557ad49e7 ts=1796748793363 level=info module=durability event=db_tx_end outcome=ok ms=0 operation=begin attempts=1
+oteryn ts=1796748793368 level=info module=runtime event=task_end detail="name=durability-holder-return outcome=ok ms=0"
+oteryn_gameplay_dispatch-16b03ad557ad49e7 ts=1796748793368 level=info module=durability event=db_tx_end outcome=ok ms=0 operation=begin attempts=1
+oteryn ts=1796748793370 level=info module=runtime event=task_end detail="name=durability-holder-return outcome=ok ms=0"
+oteryn_gameplay_dispatch-16b03ad557ad49e7 ts=1796748793370 level=info module=durability event=db_tx_end outcome=ok ms=0 operation=begin attempts=1
+oteryn ts=1796748793372 level=info module=runtime event=task_end detail="name=durability-holder-return outcome=ok ms=0"
+oteryn_gameplay_dispatch-16b03ad557ad49e7 ts=1796748793433 level=info module=durability event=db_tx_end outcome=ok ms=0 operation=begin attempts=1
+oteryn ts=1796748793435 level=info module=runtime event=task_end detail="name=durability-holder-return outcome=ok ms=0"
+oteryn_gameplay_dispatch-16b03ad557ad49e7 ts=1796748793436 level=info module=durability event=db_tx_end outcome=ok ms=0 operation=begin attempts=1
+oteryn ts=1796748793437 level=info module=runtime event=task_end detail="name=durability-holder-return outcome=ok ms=0"
+oteryn_gameplay_dispatch-16b03ad557ad49e7 ts=1796748793438 level=info module=durability event=db_tx_end outcome=ok ms=0 operation=begin attempts=1
+oteryn ts=1796748793440 level=info module=runtime event=task_end detail="name=durability-holder-return outcome=ok ms=0"
+oteryn_gameplay_dispatch-16b03ad557ad49e7 ts=1796748793440 level=info module=durability event=db_tx_end outcome=ok ms=0 operation=begin attempts=1
+oteryn ts=1796748793442 level=info module=runtime event=task_end detail="name=durability-holder-return outcome=ok ms=0"
+oteryn_gameplay_dispatch-16b03ad557ad49e7 ts=1796748793443 level=info module=durability event=db_tx_end outcome=ok ms=0 operation=begin attempts=1
+oteryn ts=1796748793445 level=info module=runtime event=task_end detail="name=durability-holder-return outcome=ok ms=0"
+oteryn_gameplay_dispatch-16b03ad557ad49e7 ts=1796748793445 level=info module=durability event=db_tx_end outcome=ok ms=0 operation=begin attempts=1
+oteryn ts=1796748793448 level=info module=runtime event=task_end detail="name=durability-holder-return outcome=ok ms=0"
+oteryn_gameplay_dispatch-16b03ad557ad49e7 ts=1796748793448 level=info module=durability event=db_tx_end outcome=ok ms=0 operation=begin attempts=1
+oteryn ts=1796748793452 level=info module=runtime event=task_end detail="name=durability-holder-return outcome=ok ms=0"
+oteryn_gameplay_dispatch-16b03ad557ad49e7 ts=1796748793453 level=info module=durability event=db_tx_end outcome=ok ms=0 operation=begin attempts=1
+oteryn ts=1796748793467 level=info module=runtime event=task_end detail="name=durability-holder-return outcome=ok ms=0"
+oteryn_gameplay_dispatch-16b03ad557ad49e7 ts=1796748793468 level=info module=durability event=db_tx_end outcome=ok ms=0 operation=begin attempts=1
+oteryn ts=1796748793473 level=info module=runtime event=task_end detail="name=durability-holder-return outcome=ok ms=0"
+MKTERR session_ingress.rs:705 commands are outstanding
+MKTERR resume.rs:759
+oteryn-game-server ts=1796748793473 level=warn module=admission event=admission_refused kind=rejected
+Market action 7 signed successor reached verified recovery=true
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2053 filtered out; finished in 25.29s
+
+The signed action 7 successor passes credential verification and fails the zero-outstanding-command check at session_ingress.rs:705. The cancel COMMIT and its Market receipt were durable, but the lost reply left ordinal 5 pending in the command stream. Market leaves that command pending after an unproven reply (market.rs:315 and connection/routing/market.rs:41), and the pre-admission recovery path runs pending use receipt recovery (resume.rs:739–753) and command continuity recovery for discarded steps and proven native replies (session_ingress.rs:667–675). The Market receipt stays in SQL while ordinal 5 stays outstanding at the guard. The failed guard returns Rejected at resume.rs:759, which the connection reports as ResumeUnavailable at connection.rs:1146. The markers at resume.rs:537 and resume.rs:540 are from the preceding intentional invalid-credential attempt.
