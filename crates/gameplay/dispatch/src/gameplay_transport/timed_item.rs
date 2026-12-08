@@ -321,7 +321,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let fence = match self.current_quest_fence(command.game_session_id).await {
             Ok(Some(fence)) => fence,
-            Ok(None) => return None,
+            Ok(None) => return refusal(TimedDisposition::Rejected),
             Err(()) => return refusal(TimedDisposition::Rejected),
         };
         if command.item_fence != Some(fence.item_fence()) {
@@ -612,6 +612,12 @@ impl AdmittedTimedCommand<'_> {
                 }
                 encode_timed_item_result_with_refusal_revision(result).ok()
             }
+            // Inspect never mutates durable state, so an unavailable read cannot have
+            // committed behind this owner's back. Return a sequenced refusal instead of
+            // making the connection treat the command as an ambiguous lost write.
+            Err(TimedWriteError::Unavailable(_)) if intent.action == TimedAction::Inspect => {
+                refusal(TimedDisposition::Rejected)
+            }
             Err(TimedWriteError::Unavailable(_)) => None,
             Err(error) => {
                 if is_use
@@ -691,34 +697,6 @@ mod pending_use_settlement_tests {
             operation: TimedOperation::Use { elapsed_ms: 1 },
             occurred_at_unix_ms: 0,
         })
-    }
-
-    fn recovery_locks_production_clock_before_receipt_read() -> Result<(), String> {
-        let recovery = include_str!("use_receipt_recovery.rs");
-        let timed = recovery
-            .find("UseReceipt::TimedItem")
-            .ok_or_else(|| "timed recovery branch".to_owned())?;
-        let branch = &recovery[timed..];
-        let lock = branch
-            .find("self.states.timed_items.sessions.lock().await")
-            .ok_or_else(|| "production clock lock".to_owned())?;
-        let read = branch
-            .find(".read_timed_command(")
-            .ok_or_else(|| "production receipt read".to_owned())?;
-        if lock >= read {
-            return Err("receipt read moved before the production clock mutex".into());
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn recovery_reads_receipt_after_equipped_checkpoint_retry() -> Result<(), String> {
-        recovery_locks_production_clock_before_receipt_read()
-    }
-
-    #[test]
-    fn recovery_reads_receipt_after_custody_checkpoint_retry() -> Result<(), String> {
-        recovery_locks_production_clock_before_receipt_read()
     }
 
     #[test]

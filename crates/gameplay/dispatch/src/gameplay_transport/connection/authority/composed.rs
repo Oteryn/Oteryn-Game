@@ -1716,10 +1716,11 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
                 Err(item_craft::rope::RopeUseError::Preflight) => {
                     return Some(UseOutcome::rejected());
                 }
-                Err(
-                    item_craft::rope::RopeUseError::HolderBusy(_)
-                    | item_craft::rope::RopeUseError::OutcomeUnknown,
-                ) => return None,
+                Err(item_craft::rope::RopeUseError::HolderBusy(busy)) => {
+                    crate::gameplay_transport::park_command(busy);
+                    return None;
+                }
+                Err(item_craft::rope::RopeUseError::OutcomeUnknown) => return None,
             }
         }
         if let Some(outcome) = self

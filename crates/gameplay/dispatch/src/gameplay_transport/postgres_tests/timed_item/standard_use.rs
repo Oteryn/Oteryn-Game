@@ -18,7 +18,7 @@ pub(super) async fn exercise(
     admitted.continuity.selected_capabilities =
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(
             crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
-            &[4, 6, 12, 15, CAPABILITY_TIMED_ITEM_V1],
+            &[4, CAPABILITY_TIMED_ITEM_V1],
         )
         .ok_or("use selection")?;
     let command = admitted.continuity.next_command_id;

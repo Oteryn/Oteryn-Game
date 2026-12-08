@@ -946,7 +946,7 @@ async fn post_commit_followup_busy_cannot_replace_a_known_result() {
 }
 
 #[test]
-fn declining_probes_preserve_the_selected_production_writer()
+fn n8_declining_probes_preserve_the_selected_production_writer()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::foundation::{ChannelId, CommandId, CommandRef, GameSessionId, WorldId};
     use crate::gameplay_transport::connection::{

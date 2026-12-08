@@ -33,13 +33,16 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             }
             transport::imbuement::ImbuementReply::Rejected => Dispatch::Unregistered,
             transport::imbuement::ImbuementReply::Unavailable => {
-                if authority
-                    .item_use_pending(
-                        admitted.runtime_actor?,
-                        admitted.game_session_id,
-                    )
-                    .await
-                {
+                let reference = crate::foundation::CommandRef::new(
+                    admitted.game_session_id,
+                    ordinal,
+                );
+                let retained = authority
+                    .session_commands()?
+                    .pending_use_receipt(admitted.game_session_id, admitted.item_fence)
+                    .flatten()
+                    .is_some_and(|(pending, _, _)| pending == reference);
+                if retained {
                     let pending = PendingCommand::from_wire(admitted.game_session_id, command)?;
                     Dispatch::Interrupted(WriteState::IssuedUnknown(pending))
                 } else {

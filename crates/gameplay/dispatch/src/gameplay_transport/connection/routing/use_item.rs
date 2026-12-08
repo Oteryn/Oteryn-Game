@@ -545,7 +545,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 }
                 // A targeted imbuement owns the retained USE wire before COMMIT. If its
                 // acknowledgement is lost, no later map-use owner may terminalize it.
-                if authority.item_use_pending(actor, admitted.game_session_id).await {
+                if ledger.is_some_and(|ledger| {
+                    ledger.targeted_item_use_pending(admitted.game_session_id)
+                }) || authority.item_use_pending(actor, admitted.game_session_id).await {
                     return Err(issued_unknown);
                 }
                 if let (
@@ -595,7 +597,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 }
                 // House destroy binds before its durable write, so a missing result with a
                 // retained owner is an ambiguous COMMIT rather than a tool fall-through.
-                if authority.item_use_pending(actor, admitted.game_session_id).await {
+                if ledger.is_some_and(|ledger| {
+                    ledger.targeted_item_use_pending(admitted.game_session_id)
+                }) || authority.item_use_pending(actor, admitted.game_session_id).await {
                     return Err(issued_unknown);
                 }
                 match transport::mining::dispatch_map_use(authority, actor, UseCommand {

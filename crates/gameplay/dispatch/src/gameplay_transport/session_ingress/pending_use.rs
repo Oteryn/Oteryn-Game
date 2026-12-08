@@ -70,6 +70,15 @@ pub(in crate::gameplay_transport) enum UseReceipt {
     },
 }
 
+impl UseReceipt {
+    fn owns_targeted_item_use(&self) -> bool {
+        matches!(
+            self,
+            Self::HouseDestroy(_) | Self::Imbuement { .. } | Self::ImbuementItem { .. }
+        )
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(in crate::gameplay_transport) enum RotationReply {
     WorldUse,
@@ -281,7 +290,12 @@ impl SessionCommands {
             }
             // The transport remembers the wire before dispatch. The selected mechanic
             // subsequently installs (and may refine) the durable recovery owner.
-            if receipt.is_some() {
+            if receipt.is_some()
+                && !original
+                    .receipt
+                    .as_ref()
+                    .is_some_and(UseReceipt::owns_targeted_item_use)
+            {
                 original.receipt = receipt;
             }
             return Some(());
@@ -312,7 +326,13 @@ impl SessionCommands {
             && let Some(pending) = state.pending_use.as_mut()
             && pending.command == command
         {
-            pending.receipt = receipt;
+            if !pending
+                .receipt
+                .as_ref()
+                .is_some_and(UseReceipt::owns_targeted_item_use)
+            {
+                pending.receipt = receipt;
+            }
         }
     }
 
@@ -360,6 +380,25 @@ impl SessionCommands {
             entry.lock().map_or(true, |state| {
                 state.pending_use.as_ref().is_some_and(|pending| {
                     matches!(pending.receipt, Some(UseReceipt::CrystalPackage))
+                })
+            })
+        })
+    }
+
+    pub(in crate::gameplay_transport) fn targeted_item_use_pending(
+        &self,
+        session: GameSessionId,
+    ) -> bool {
+        let Ok(commands) = self.0.lock() else {
+            return true;
+        };
+        commands.get(&session).is_some_and(|entry| {
+            entry.lock().map_or(true, |state| {
+                state.pending_use.as_ref().is_some_and(|pending| {
+                    pending
+                        .receipt
+                        .as_ref()
+                        .is_some_and(UseReceipt::owns_targeted_item_use)
                 })
             })
         })

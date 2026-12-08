@@ -237,7 +237,7 @@ async fn live_item_handle(
 }
 
 #[test]
-fn timed_item_postgres_wire_charges_replay_repair_and_owner_expiry() -> TestResult {
+fn n3_timed_item_wire_uses_minimal_capability_and_fresh_repair_handle_postgres() -> TestResult {
     let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else { return Ok(()) };
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
@@ -446,14 +446,25 @@ fn scenario_with_lost_ack(lost_ack: bool) -> TestResult {
                     .await,
                 ControlLossResult::Recorded
             );
-            let (resumed, replay) = super::item_mutation_receipt::resume_replay_command(
-                &owner,
-                lost,
-                reference,
-                COMMAND_TYPE_TIMED_ITEM_INTENT,
-                &payload,
-                last_sequence,
-            ).await?;
+            let ((), replayed) = tokio::time::timeout(
+                std::time::Duration::from_secs(10),
+                async {
+                    tokio::join!(
+                        owner.tick_timed_items(),
+                        super::item_mutation_receipt::resume_replay_command(
+                            &owner,
+                            lost,
+                            reference,
+                            COMMAND_TYPE_TIMED_ITEM_INTENT,
+                            &payload,
+                            last_sequence,
+                        )
+                    )
+                },
+            )
+            .await
+            .map_err(|_| "custody checkpoint/authenticated recovery interleaving timed out")?;
+            let (resumed, replay) = replayed?;
             assert_eq!(resumed.continuity.next_command_id, 2);
             assert!(!ingress.pending_reconciliation(reference));
             assert_eq!(result_value(&replay)?.disposition, TimedDisposition::Ok);
@@ -614,7 +625,7 @@ fn scenario_with_lost_ack(lost_ack: bool) -> TestResult {
 }
 
 #[test]
-fn timed_item_lost_ack_recovers_on_real_resume() -> super::TestResult {
+fn n3_custody_checkpoint_orders_with_authenticated_recovery_postgres() -> super::TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }

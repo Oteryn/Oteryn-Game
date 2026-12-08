@@ -48,7 +48,25 @@ pub(super) fn details_scenario() -> TestResult {
 }
 
 pub(super) fn lost_ack_scenario() -> TestResult {
-    scenario(true, None, false, false, true)
+    lost_ack_variant(ImbuementAction::Apply { slot: 1, imbuement: 0 })
+}
+
+pub(super) fn clear_lost_ack_scenario() -> TestResult {
+    lost_ack_variant(ImbuementAction::Clear { slot: 0 })
+}
+
+pub(super) fn inscribe_lost_ack_scenario() -> TestResult {
+    scenario_with_lost_ack_action(
+        true,
+        None,
+        false,
+        true,
+        Some(ImbuementAction::Apply { slot: 0, imbuement: 0 }),
+    )
+}
+
+fn lost_ack_variant(action: ImbuementAction) -> TestResult {
+    scenario_with_lost_ack_action(true, None, false, false, Some(action))
 }
 
 pub(super) fn scenario(
@@ -57,6 +75,16 @@ pub(super) fn scenario(
     details: bool,
     catalogue: bool,
     lost_ack: bool,
+) -> TestResult {
+    scenario_with_lost_ack_action(shrine, elapsed, details, catalogue, lost_ack.then_some(ImbuementAction::Apply { slot: 1, imbuement: 0 }))
+}
+
+fn scenario_with_lost_ack_action(
+    shrine: bool,
+    elapsed: Option<elapsed::Case>,
+    details: bool,
+    catalogue: bool,
+    lost_ack: Option<ImbuementAction>,
 ) -> TestResult {
     run(async move |admin| {
         let name = if details {
@@ -79,7 +107,7 @@ pub(super) fn scenario(
             .open_character_authority(&seal)
             .await
             .map_err(debug)?;
-        let recovery = if lost_ack {
+        let recovery = if lost_ack.is_some() {
             Some(super::house_transfer_fixtures::RecoverySource::start(&harness).await?)
         } else {
             None
@@ -230,7 +258,7 @@ pub(super) fn scenario(
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&harness.pool).await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
-        if catalogue {
+        if catalogue && lost_ack.is_none() {
             super::item_look_fixtures::seed_main_backpack(
                 &harness,
                 &[
@@ -238,6 +266,12 @@ pub(super) fn scenario(
                     ("oteryn:item.tibia.i3079", 1),
                     ("oteryn:item.tibia.i51442", 1),
                 ],
+            )
+            .await?;
+        } else if catalogue {
+            super::item_look_fixtures::seed_main_backpack(
+                &harness,
+                &[("oteryn:item.tibia.i51442", 1), (CHARM, 25), (CRYSTAL, 3)],
             )
             .await?;
         } else if details {
@@ -278,14 +312,19 @@ pub(super) fn scenario(
         admitted.continuity.selected_capabilities =
             SelectedCapabilities::select(owner.offered_capabilities(), &capabilities)
                 .ok_or("imbuement capability selectable")?;
-        if catalogue {
+        if let Some(action) = lost_ack {
+            let target = if catalogue {
+                reference("oteryn:item.tibia.i51442").ok_or("blank scroll")?
+            } else {
+                sword_ref
+            };
+            imbuement_lost_ack(&harness, &owner, target, admitted, action, catalogue).await?;
+        } else if catalogue {
             catalogue::exercise(&harness, &owner, admitted, index).await?;
         } else if details {
             super::imbuement_details_fixtures::exercise(&harness, &owner, admitted).await?;
         } else if let Some(case) = elapsed {
             elapsed::exercise(&harness, &mut owner, sword_ref, admitted, deps.actor, case).await?;
-        } else if lost_ack {
-            imbuement_lost_ack(&harness, &owner, sword_ref, admitted).await?;
         } else if shrine {
             at_the_shrine(&harness, &owner, sword_ref, etcher_ref, admitted).await?;
         } else {
@@ -374,6 +413,8 @@ async fn imbuement_lost_ack(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     sword_ref: NonZeroU32,
     admitted: AdmittedSession,
+    action: ImbuementAction,
+    inscribe: bool,
 ) -> TestResult {
     use crate::foundation::{CommandId, CommandRef};
     use crate::gameplay_transport::session_ingress::UseReceipt;
@@ -408,10 +449,7 @@ async fn imbuement_lost_ack(
         }
         let payload = encode_imbuement_request(&ImbuementRequest {
             item: sword.ok_or("carried sword")?,
-            action: ImbuementAction::Apply {
-                slot: 1,
-                imbuement: 0,
-            },
+            action,
         })
         .map_err(debug)?;
         send(&mut client, 1, COMMAND_TYPE_IMBUEMENT, &payload).await?;
@@ -470,9 +508,23 @@ async fn imbuement_lost_ack(
     assert_eq!(resumed.continuity.next_command_id, 2);
     assert!(!ingress.pending_reconciliation(reference));
     assert_eq!(decode_imbuement_reply(&replay).map_err(debug)?.result, ImbuementResult::Ok);
-    assert_eq!(snapshot(harness).await?.0, [(0, 1, 1_000), (1, 1, 72_000_000)]);
-    assert_eq!(charms(harness).await?, 5);
-    assert_eq!(coin_value(harness).await?, 22_500);
+    match action {
+        ImbuementAction::Apply { .. } => {
+            if inscribe {
+                assert_eq!(snapshot(harness).await?.0, [(0, 1, 1_000)]);
+            } else {
+                assert_eq!(snapshot(harness).await?.0, [(0, 1, 1_000), (1, 1, 72_000_000)]);
+            }
+            assert_eq!(charms(harness).await?, 5);
+            assert_eq!(coin_value(harness).await?, 22_500);
+        }
+        ImbuementAction::Clear { .. } => {
+            assert_eq!(snapshot(harness).await?.0, []);
+            assert_eq!(charms(harness).await?, 25);
+            assert_eq!(coin_value(harness).await?, 15_000);
+        }
+        ImbuementAction::Query => return Err("lost-ack query cannot commit".into()),
+    }
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_fee_burns")
             .fetch_one(&harness.pool)

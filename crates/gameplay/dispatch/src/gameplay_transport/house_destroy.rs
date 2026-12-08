@@ -237,11 +237,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ) {
             return Some(UseOutcome::rejected());
         }
-        let result = self
+        let result = match self
             .root
             .destroy_house_furniture(self.holder, fence, input)
             .await
-            .ok()?;
+        {
+            Ok(result) => result,
+            Err(error) => {
+                super::operator_event(&format!(
+                    "house furniture destroy acknowledgement unavailable: {error:?}"
+                ));
+                return None;
+            }
+        };
         Some(UseOutcome {
             disposition: match result {
                 HouseDestroyOutcome::Committed | HouseDestroyOutcome::FailedRoll => {

@@ -334,14 +334,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return TaskBoardReply::Unavailable;
         }
         drop(permit);
-        super::without_command_parking(async {
+        let quest_entry_committed = super::without_command_parking(async {
             self.refresh_quest_session(admitted.game_session_id, false)
                 .await;
             if programme_acceptance
                 && result.refusal.is_none()
                 && let Some(actor) = admitted.runtime_actor
             {
-                quest_entries::after_acceptance(
+                return quest_entries::after_acceptance(
                     self,
                     actor,
                     super::connection::UseCommand {
@@ -352,7 +352,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
                 .await;
             }
-        }).await;
+            true
+        })
+        .await;
+        if !quest_entry_committed {
+            return TaskBoardReply::Unavailable;
+        }
         // Encode the immutable receipt view, not a new read that could change the replay response.
         let encoded = if legacy {
             projection::legacy(&result).and_then(|reply| wire::encode_task_board_reply(&reply).ok())

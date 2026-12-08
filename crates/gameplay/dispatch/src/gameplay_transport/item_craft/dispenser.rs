@@ -133,7 +133,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             request.source = flask;
             request.target = Some(dispenser);
-            self.mark_use_receipt(
+            let owns_receipt = self.bind_use_receipt_owner(
                 command,
                 Some(super::super::session_ingress::UseReceipt::Dispenser(
                     request.intent.clone(),
@@ -154,11 +154,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .map_err(|_| ())?
             else {
-                self.mark_use_receipt(command, None);
+                if owns_receipt {
+                    self.mark_use_receipt(command, None);
+                }
                 return Ok(None);
             };
             if receipt.disposition == UseDisposition::NothingToUse {
-                self.mark_use_receipt(command, None);
+                if owns_receipt {
+                    self.mark_use_receipt(command, None);
+                }
                 return Ok(None);
             }
             return self
@@ -257,7 +261,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
             request.source = flask;
-            self.mark_use_receipt(
+            let owns_receipt = self.bind_use_receipt_owner(
                 command,
                 Some(super::super::session_ingress::UseReceipt::Dispenser(
                     request.intent.clone(),
@@ -288,7 +292,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 Err(_) => return Ok(outcome(UseDisposition::Rejected)),
             };
-            if receipt.is_none() {
+            if receipt.is_none() && owns_receipt {
                 self.mark_use_receipt(command, None);
             }
             return self
@@ -359,7 +363,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         request.source = flask;
         request.target = Some(dispenser);
-        self.mark_use_receipt(
+        let owns_receipt = self.bind_use_receipt_owner(
             command,
             Some(super::super::session_ingress::UseReceipt::Dispenser(
                 request.intent.clone(),
@@ -395,7 +399,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
                 .await
         };
-        if receipt.as_ref().is_ok_and(Option::is_none) {
+        if receipt.as_ref().is_ok_and(Option::is_none) && owns_receipt {
             self.mark_use_receipt(command, None);
         }
         self.finish_dispenser(command.game_session_id, receipt.map_err(|_| ())?)

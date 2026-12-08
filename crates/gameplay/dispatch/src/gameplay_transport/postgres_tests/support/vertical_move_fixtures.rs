@@ -824,14 +824,24 @@ async fn run(
                     ));
                 }
                 owner.root.await_ready().await?;
+                if action == RopeUse::PullAuthoredMintRollback {
+                    let mut runtime = deps.runtime.lock().await;
+                    position_fixture_actor(
+                        &mut runtime,
+                        room.movement_cells(),
+                        actor,
+                        session,
+                        at(11, 10, 8),
+                    )?;
+                }
                 assert_eq!(
                     owner
                         .lose_control_for_cause(lost, std::time::Duration::ZERO, None)
                         .await,
                     crate::gameplay_transport::connection::ControlLossResult::Recorded
                 );
-                let (resumed, replay) =
-                    super::item_mutation_receipt::resume_replay_command(
+                let (resumed, replay, snapshot_chunks) =
+                    super::item_mutation_receipt::resume_replay_command_with_snapshot(
                         &owner,
                         lost,
                         reference,
@@ -893,36 +903,39 @@ async fn run(
                         },
                         "the authored source is empty and only a committed drop has destination custody"
                     );
-                    if action == RopeUse::PullAuthoredMintRollback {
-                        use crate::gameplay_transport::world_map::{
-                            MapUpdate, SessionMapView,
-                        };
+                    {
                         use oteryn_protocol_oteryn::world_map::{
-                            MapOrigin, decode_world_map_snapshot,
+                            MapOrigin, STATE_DOMAIN_WORLD_MAP_VIEW, decode_world_map_snapshot,
                         };
 
-                        let mut map_view = SessionMapView::starting_after(
-                            resumed.continuity.world_map_revision,
-                        );
-                        let mut item_view = SessionItemView::resume(
-                            resumed.continuity.item_view,
-                        );
-                        let actor = resumed.runtime_actor.ok_or("resumed rope actor")?;
-                        let update = owner
-                            .observe_world_map(actor, &mut map_view, &mut item_view)
-                            .await
-                            .ok_or("resumed rope map projection")?
+                        let mut framed = snapshot_chunks
+                            .iter()
+                            .map(|chunk| {
+                                oteryn_protocol_oteryn::decode_snapshot_chunk_framing(chunk)
+                                    .map(|(index, body)| (index, body.to_vec()))
+                                    .map_err(debug)
+                            })
+                            .collect::<Result<Vec<_>, _>>()?;
+                        framed.sort_by_key(|(index, _)| *index);
+                        let body = framed.into_iter().flat_map(|(_, body)| body).collect::<Vec<_>>();
+                        let domains = oteryn_protocol_oteryn::decode_snapshot_body(&body)
                             .map_err(debug)?;
-                        let Some(MapUpdate::Snapshot(snapshot)) = update else {
-                            return Err("expected rebuilt rope map snapshot".into());
+                        let map = domains
+                            .iter()
+                            .find(|domain| domain.domain_id == STATE_DOMAIN_WORLD_MAP_VIEW)
+                            .ok_or("replacement rope world-map snapshot")?;
+                        let map = decode_world_map_snapshot(map.payload).map_err(debug)?;
+                        let expected_position = if expected == UseDisposition::Committed {
+                            (11, 11, 7)
+                        } else {
+                            (11, 10, 8)
                         };
-                        let map = decode_world_map_snapshot(&snapshot.payload).map_err(debug)?;
                         let tile = map
                             .tiles
                             .iter()
                             .find(|tile| {
                                 (tile.position.x, tile.position.y, tile.position.floor)
-                                    == (11, 10, 7)
+                                    == expected_position
                             })
                             .ok_or("authored rope coin origin")?;
                         assert_eq!(
@@ -930,11 +943,15 @@ async fn run(
                                 .iter()
                                 .filter(|item| {
                                     item.appearance_id == 3031
-                                        && matches!(item.origin, MapOrigin::Handle(_))
+                                        && if expected == UseDisposition::Committed {
+                                            matches!(item.origin, MapOrigin::Handle(_))
+                                        } else {
+                                            matches!(item.origin, MapOrigin::BaseOrdinal { .. })
+                                        }
                                 })
                                 .count(),
                             1,
-                            "the rolled-back authored coin is visible and movable at its origin"
+                            "the replacement snapshot shows the authored coin at its durable position"
                         );
                     }
                 }

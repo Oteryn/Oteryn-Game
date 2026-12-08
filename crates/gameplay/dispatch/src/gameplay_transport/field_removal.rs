@@ -120,7 +120,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             super::CheckoutOutcome::Failed(error) => {
                 crate::gameplay_transport::report_checkout_failure(&error);
-                return Some(None);
+                return Some(Some(super::connection::UseOutcome::rejected()));
             }
         };
         let inventory = match self
@@ -138,7 +138,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 crate::gameplay_transport::operator_event(&format!(
                     "event=holder_checkout_failed error={error:?}"
                 ));
-                return None;
+                return Some(Some(super::connection::UseOutcome::rejected()));
             }
         };
         let tool = if let Some(definition) = hotkey {
@@ -225,7 +225,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             super::CheckoutOutcome::Failed(error) => {
                 super::report_checkout_failure(&error);
-                return Some(None);
+                return Some(Some(super::connection::UseOutcome::rejected()));
             }
         };
         let mut context = (
@@ -384,12 +384,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let (owner, window) = context;
             let mut tx = storage::begin_spell_owner_transaction(holder, deadline).await?;
             let pending = window.attempt();
-            // The Channel lock serializes against the original unknown COMMIT.
-            let read = storage::read_standing_player_tile_in_transaction(&mut tx, window.permit(), owner.root, owner.character, owner.holder, &pending.fence, pending.content, &pending.target).await
-                .map_err(|_|crate::durability::DurabilityError::Unavailable)?;
             let done: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_field_removals WHERE item_instance_id=encode($1,'hex')::uuid AND game_session_id=encode($2,'hex')::uuid AND tool_item_instance_id IS NOT DISTINCT FROM CASE WHEN $3::bytea IS NULL THEN NULL ELSE encode($3,'hex')::uuid END AND command_id IS NOT DISTINCT FROM $4::text::numeric AND intent_binding IS NOT DISTINCT FROM $5)")
                 .bind(pending.item.as_slice()).bind(pending.fence.game_session_id.as_bytes().as_slice()).bind(pending.tool.as_ref().map(|id|id.as_slice())).bind(pending.command.map(|id|id.to_string())).bind(pending.binding.as_ref().map(|value|value.as_slice())).fetch_one(&mut *tx).await?;
             if !done {
+                // Only an uncommitted attempt needs the old generation's map snapshot. A
+                // committed receipt is sufficient durable proof after a successor generation
+                // has replaced that snapshot.
+                let read = storage::read_standing_player_tile_in_transaction(&mut tx, window.permit(), owner.root, owner.character, owner.holder, &pending.fence, pending.content, &pending.target).await
+                    .map_err(|_|crate::durability::DurabilityError::Unavailable)?;
                 crate::durability::field_removal::remove_field_in_transaction(&mut tx, owner.root, &read, pending.item, pending.tool, pending.command, pending.binding).await
                     .map_err(|_|crate::durability::DurabilityError::Unavailable)?;
             }

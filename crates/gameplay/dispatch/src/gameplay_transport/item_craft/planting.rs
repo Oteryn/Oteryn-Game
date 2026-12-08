@@ -158,7 +158,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         request.source = pot;
         request.target = Some(seed);
-        self.mark_use_receipt(
+        let owns_receipt = self.bind_use_receipt_owner(
             command,
             Some(super::super::session_ingress::UseReceipt::Planting(
                 request.intent.clone(),
@@ -178,7 +178,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await
             .map_err(|_| ())?;
-        if result.is_none() {
+        if result.is_none() && owns_receipt {
             self.mark_use_receipt(command, None);
         }
         Ok(result.and_then(|result| outcome(result.disposition)))

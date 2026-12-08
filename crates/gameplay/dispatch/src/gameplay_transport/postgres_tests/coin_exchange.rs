@@ -828,7 +828,7 @@ async fn report_coin_use_failure(
 }
 
 #[test]
-fn coin_converter_postgres_charges_burn_toggle_and_tick() -> TestResult {
+fn n5_coin_converter_postgres_charges_burn_toggle_and_tick() -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
@@ -1008,6 +1008,14 @@ fn converter_scenario() -> TestResult {
         assert!(!owner.states.timed_items.magic_converters.lock().await.contains_key(&session));
         // Targeted USE with a surviving carried coin owns the same toggle receipt in both directions.
         seed_converter_bag(&h, &[(188, platinum, 1, None)]).await?;
+        sqlx::query("INSERT INTO game_item_container_entries(character_id,parent_item_instance_id,item_instance_id,world_id,placement_ordinal,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,2,encode($5,'hex')::uuid)")
+            .bind(id(41).as_slice())
+            .bind(id(186).as_slice())
+            .bind(id(180).as_slice())
+            .bind(id(42).as_slice())
+            .bind(id(246).as_slice())
+            .execute(&h.pool)
+            .await?;
         let targeted_on = owner.use_gold_converter(deps.actor, command(7), ItemKey::Instance(id(180)), ItemKey::Instance(id(188))).await.ok_or("targeted switch on")?.map_err(|_| "unknown targeted switch-on outcome")?;
         assert_eq!(targeted_on.disposition, UseDisposition::Committed);
         assert_eq!(converter_row(&h, 180).await?.0, "oteryn:item.tibia.i28526");
@@ -1092,7 +1100,7 @@ fn converter_unknown_scenario() -> TestResult {
 }
 
 #[test]
-fn magic_converter_plain_and_targeted_toggles_use_live_wire_handles() -> TestResult {
+fn n5_magic_converter_plain_and_targeted_toggles_use_live_wire_handles() -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
@@ -1113,7 +1121,7 @@ fn magic_converter_wire_scenario() -> TestResult {
     run(async |admin| {
         reset();
         let h = Harness::create_with_admission_seed(admin, "magic_converter_wire", true, false).await?;
-        let _recovery_source =
+        let recovery_source =
             super::house_transfer_fixtures::RecoverySource::start(&h).await?;
         prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
@@ -1135,13 +1143,17 @@ fn magic_converter_wire_scenario() -> TestResult {
         let channel_pin = ChannelContentPin::from_activation(world, pin.activation_sequence(), pin.identity().server_artifact_digest(), pin.identity().client_artifact_digest(), pin.frame_binding().digest(), pin.qualified_room().map_revision_digest(), (2, 0, 7));
         let deps = Dependencies::with_content(channel_pin, crate::content::qualify_native_entry_room(world).map_err(debug)?, crate::spell::cast::v1_spell_book().map_err(debug)?)?;
         let mut owner = deps.owner(&h, &authority);
+        owner.evidence = &recovery_source.evidence;
         owner.active_generation = Some(active);
+        // Seed before initialization so the retained item-view state used by the real
+        // wire route publishes both handles. Seeding afterward leaves the wire view
+        // stale even though direct owner calls can still read PostgreSQL custody.
+        seed_converter_bag(&h, &[(180, "oteryn:item.tibia.i28525", 1, None), (184, "oteryn:item.tibia.i3035", 99, None)]).await?;
         deps.initialize(&owner).await;
         deps.runtime.lock().await.initialize_first_entry_position(deps.actor).map_err(debug)?;
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1) ON CONFLICT DO NOTHING").bind(id(41).as_slice()).execute(&h.pool).await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&h.pool).await?;
-        seed_converter_bag(&h, &[(180, "oteryn:item.tibia.i28525", 1, None), (184, "oteryn:item.tibia.i3035", 99, None)]).await?;
         let dummy = std::num::NonZeroU64::MIN;
         let plain = encode_item_use_intent(&UseIntent { target: UseTarget::Item(dummy), use_with: None, use_with_map_item: None, use_with_position: None }).map_err(debug)?;
         let targeted = encode_item_use_intent(&UseIntent { target: UseTarget::Item(dummy), use_with: None, use_with_map_item: Some(MapUseTarget::Item(dummy)), use_with_position: None }).map_err(debug)?;
