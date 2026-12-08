@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[3]
 CAPTURE = "imports/crystalserver/spawn-reconciliation/slice-2.json"
 CRYSTAL_DELTA_CAPTURE = "imports/crystalserver/spawn-delta-201189f8.json"
 RECIFAR_CAPTURE = "tools/content-schema/world-authoring/recifar_quest_grounds.json"
+MIMAR_CAPTURE = "tools/content-schema/world-authoring/mimar_entrance_grounds.json"
 COMPILER_CELLS = "tools/world-bundle-compiler/scoped-spawn-ground.json"
 INDEX = "content/world/placements/index.json"
 SHARD = "content/world/terrain/terrain-08794-08845.json"
@@ -41,14 +42,14 @@ def captured_grounds(root=ROOT):
         ):
             raise ValueError("Crystal delta ground differs from its spawn capture")
         grounds[cell] = 50815
-    recifar = root / RECIFAR_CAPTURE
-    if recifar.is_file():
-        # The authentic glass is only a border. The donor ground below it must
-        # survive compilation before movement can reach the quest portal.
-        route = ground_cells(recifar.read_bytes())
-        if grounds.keys() & route.keys():
-            raise ValueError("Recifar ground duplicates a captured spawn ground")
-        grounds.update(route)
+    for capture in (RECIFAR_CAPTURE, MIMAR_CAPTURE):
+        path = root / capture
+        if path.is_file():
+            # The quest portal and its approach need the exact donor ground.
+            route = ground_cells(path.read_bytes())
+            if grounds.keys() & route.keys():
+                raise ValueError(f"{capture} duplicates a captured ground")
+            grounds.update(route)
     scope_path = root / NPC_SCOPE
     if scope_path.is_file():
         overrides = json.loads(scope_path.read_bytes()).get("placement_overrides", {})

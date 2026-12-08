@@ -283,6 +283,7 @@ COOK_NOTE = " Additionally eleven 20 Years a Cook WorldObject records."
 QUEST_OBJECT_SHARD = "content/world/objects/objects-13126-13141.json"
 QUEST_GROUND_SHARD = "content/world/terrain/terrain-08887-08887.json"
 QUEST_GROUND_NOTE = " Additionally the Marapur seal plate is qualified as Terrain."
+THALASSARA_GROUND_NOTE = " Additionally the Thalassara trial floor is qualified as Terrain."
 OLD_QUEST_OBJECT_NOTE = " Additionally eight Marapur quest WorldObjects and one Venore storehouse web."
 QUEST_OBJECT_NOTE = " Additionally twelve Marapur quest WorldObjects, one Venore storehouse web and one Recifar gong."
 PRE_TIDES_QUEST_OBJECT_NOTE = QUEST_OBJECT_NOTE
@@ -390,9 +391,14 @@ def compose_terrain_notes(notes):
     notes = notes.replace(soulpit_static.NOTE, "").replace(
         TRAVERSAL_NOTES["Terrain"], ""
     )
+    quest_notes = ""
+    for note in (QUEST_GROUND_NOTE, THALASSARA_GROUND_NOTE):
+        if note in notes:
+            notes = notes.replace(note, "")
+            quest_notes += note
     if classic_quest_ground.NOTE in notes:
         notes = notes.replace(classic_quest_ground.NOTE, "") + classic_quest_ground.NOTE
-    return notes + NOTE + soulpit_static.NOTE + TRAVERSAL_NOTES["Terrain"]
+    return notes + NOTE + soulpit_static.NOTE + TRAVERSAL_NOTES["Terrain"] + quest_notes
 
 
 def preserved_restore_item_pointer(root=ROOT):
@@ -673,9 +679,22 @@ def outputs(root=ROOT):
     official = official_appearances(root)
     quest_objects = list(shards_static.records(*official))
     plate = shards_static.seal_plate(*official)
-    files[QUEST_GROUND_SHARD] = traversal_shard("Terrain", [plate["catalogue_record"]])
-    registry.append(plate)
-    terrain_keys.add(plate["identity"]["key"])
+    thalassara = shards_static.fixed_ground(
+        53910,
+        "the Thalassara trial floor",
+        100,
+        *official,
+        shards_static.SOURCE | {
+            "profile": "OTERYN_MAKE_BELIEVE_THALASSARA_APPEARANCES/v1",
+            "evidence": "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Step_into_the_Light",
+        },
+    )
+    quest_grounds = [plate, thalassara]
+    files[QUEST_GROUND_SHARD] = traversal_shard(
+        "Terrain", [row["catalogue_record"] for row in quest_grounds]
+    )
+    registry.extend(quest_grounds)
+    terrain_keys.update(row["identity"]["key"] for row in quest_grounds)
     web = shards_static.fixed_record(
         WAREHOUSE_WEB, "Venore storehouse web", *official,
         shards_static.SOURCE | {
@@ -782,6 +801,7 @@ def outputs(root=ROOT):
         row["provenance"]["source_item_id"]: row["identity"]["key"]
         for row in traversal["Terrain"]
     }
+    ground_keys[thalassara["source_item_id"]] = thalassara["identity"]["key"]
     citadel_world_objects = {
         row["source_item_id"]: row["identity"]["key"]
         for row in existing_quest_objects
@@ -806,7 +826,11 @@ def outputs(root=ROOT):
         name = f"content/world/{directory}/index.json"
         marker = json.loads((root / name).read_bytes())
         if family == "Terrain":
-            marker["notes"] = compose_terrain_notes(marker["notes"].replace(QUEST_GROUND_NOTE, "")) + QUEST_GROUND_NOTE
+            notes = marker["notes"]
+            for note in (QUEST_GROUND_NOTE, THALASSARA_GROUND_NOTE):
+                if note not in notes:
+                    notes += note
+            marker["notes"] = compose_terrain_notes(notes)
         else:
             note = TRAVERSAL_NOTES[family]
             marker["notes"] = (

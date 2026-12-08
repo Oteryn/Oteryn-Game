@@ -156,7 +156,7 @@ mod tests {
     fn m25_static_cohort_requires_exact_source_packet_without_item_aliases() -> Result<(), String> {
         let bytes = include_bytes!("../../../../../content/world/source-static-definitions.json");
         let facts = parse_records(bytes).ok_or("qualified complete static source packet")?;
-        assert_eq!(facts.len(), 295);
+        assert_eq!(facts.len(), 296);
         let cohort: Vec<_> = facts
             .values()
             .filter(|fact| pin::M25_SOURCE_IDS.contains(&fact.source_id))
@@ -195,10 +195,21 @@ mod tests {
                 1 => rows[index]["identity"]["family"] = "Item".into(),
                 _ => rows[index] = rows[(index + 1) % rows.len()].clone(),
             }
-            assert_eq!(rows.len(), 295);
+            assert_eq!(rows.len(), 296);
             let altered = serde_json::to_vec(&altered).map_err(|e| e.to_string())?;
             assert!(parse_records(&altered).is_none());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn thalassara_trial_floor_retains_its_native_walkable_ground_speed() -> Result<(), &'static str>
+    {
+        let floor = qualified_static_surface("oteryn:terrain.tibia.i53910")
+            .ok_or("published Thalassara trial floor")?;
+        assert_eq!(floor.source_id, 53910);
+        assert_eq!(floor.ground, Some((true, 100)));
+        assert!(!floor.block_solid);
         Ok(())
     }
 

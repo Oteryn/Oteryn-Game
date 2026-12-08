@@ -120,24 +120,28 @@ def records(appearances, members):
 
 
 
-def seal_plate(appearances, members):
-    flags = appearances[SEAL_PLATE]["flags"]
+def fixed_ground(identifier, role, speed, appearances, members, source):
+    flags = appearances[identifier]["flags"]
     if (
-        SEAL_PLATE not in members
+        identifier not in members
         or not flags.get("flags.bank")
         or not flags.get("flags.unmove")
         or flags.get("flags.unpass")
         or flags.get("flags.take")
-        or flags.get("bank.waypoints") != 150
+        or flags.get("bank.waypoints") != speed
     ):
-        raise ValueError("the Citadel seal plate must be walkable fixed ground")
+        raise ValueError(f"{role} must be walkable fixed ground at speed {speed}")
     definition = world_objects.build_terrain(
-        SEAL_PLATE, f"oteryn:item.tibia.i{SEAL_PLATE}", "ground",
-        {"attrs": {}}, appearances[SEAL_PLATE], SOURCE,
+        identifier, f"oteryn:item.tibia.i{identifier}", "ground",
+        {"attrs": {}}, appearances[identifier], deepcopy(source),
     )
     del definition["provenance"]["item_pointer"]
     definition["blocks_projectile"] = world_objects.known(bool(flags.get("flags.unsight")))
     definition["provenance"]["fields"]["blocks_projectile"] = ["appearance:flags.unsight"]
-    record = static_record(SEAL_PLATE, appearances[SEAL_PLATE], definition)
-    record["policy"].update(ground=True, ground_speed=flags["bank.waypoints"])
+    record = static_record(identifier, appearances[identifier], definition)
+    record["policy"].update(ground=True, ground_speed=speed)
     return record
+
+
+def seal_plate(appearances, members):
+    return fixed_ground(SEAL_PLATE, "the Citadel seal plate", 150, appearances, members, SOURCE)
