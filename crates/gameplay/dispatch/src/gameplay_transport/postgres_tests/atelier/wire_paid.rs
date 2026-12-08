@@ -284,37 +284,73 @@ fn wheel_atelier_wire_share_fresh_exhaustion_but_keep_replay_and_queries_open() 
 
 #[test]
 fn atelier_paid_refusal_replays_after_top_up() -> TestResult {
-    check_paid_refusal(Case::InsufficientGold, false)
+    check_paid_refusal(Case::InsufficientGold, RefusalProbe::TopUp)
 }
 
 #[test]
 fn atelier_paid_refusal_rejects_different_binding() -> TestResult {
-    check_paid_refusal(Case::InsufficientGold, true)
+    check_paid_refusal(Case::InsufficientGold, RefusalProbe::Mismatch)
 }
 
 #[test]
 fn atelier_reveal_refusal_replays_after_top_up() -> TestResult {
-    check_paid_refusal(Case::Reveal, false)
+    check_paid_refusal(Case::Reveal, RefusalProbe::TopUp)
 }
 
 #[test]
 fn atelier_reshape_refusal_replays_after_top_up() -> TestResult {
-    check_paid_refusal(Case::Reshape, false)
+    check_paid_refusal(Case::Reshape, RefusalProbe::TopUp)
 }
 
 #[test]
 fn atelier_reshape_offer_refusal_replays_after_top_up() -> TestResult {
-    check_paid_refusal(Case::ReshapeChoice, false)
+    check_paid_refusal(Case::ReshapeChoice, RefusalProbe::TopUp)
 }
 
-fn check_paid_refusal(case: Case, change_binding: bool) -> TestResult {
+#[test]
+fn atelier_reveal_refusal_replays_after_lock() -> TestResult {
+    check_paid_refusal(Case::Reveal, RefusalProbe::Lock)
+}
+
+#[test]
+fn atelier_grade_refusal_replays_after_lock() -> TestResult {
+    check_paid_refusal(Case::InsufficientGold, RefusalProbe::Lock)
+}
+
+#[test]
+fn atelier_reshape_refusal_replays_after_premium_restore() -> TestResult {
+    check_paid_refusal(Case::Reshape, RefusalProbe::Premium)
+}
+
+#[test]
+fn atelier_reshape_offer_refusal_replays_after_premium_restore() -> TestResult {
+    check_paid_refusal(Case::ReshapeChoice, RefusalProbe::Premium)
+}
+
+#[test]
+fn atelier_paid_mismatches_keep_wheel_query_available() -> TestResult {
+    for case in [Case::Reveal, Case::Reshape, Case::ReshapeChoice] {
+        check_paid_refusal(case, RefusalProbe::Mismatch)?;
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RefusalProbe {
+    TopUp,
+    Mismatch,
+    Lock,
+    Premium,
+}
+
+fn check_paid_refusal(case: Case, probe: RefusalProbe) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
-            scenario_with_retry(case, None, Some(change_binding))
+            scenario_with_retry(case, None, Some(probe))
                 .map_err(|error| error.to_string())
         })?
         .join()
@@ -616,7 +652,7 @@ fn scenario_with_cut(case: Case, interrupt_commit: Option<bool>) -> TestResult {
 fn scenario_with_retry(
     case: Case,
     interrupt_commit: Option<bool>,
-    change_binding: Option<bool>,
+    probe: Option<RefusalProbe>,
 ) -> TestResult {
     run(async move |admin| {
         let h =
@@ -801,8 +837,12 @@ fn scenario_with_retry(
         assert_eq!(before.quality_quotes.len(), 3);
         assert_eq!(before.grade_quotes.len(), 6);
         if matches!(case, Case::Reshape | Case::ReshapeChoice) {
-            if change_binding.is_some() {
-                custody::remove_gold(&h).await?;
+            if let Some(probe) = probe {
+                if probe == RefusalProbe::Premium {
+                    owner.premium_coordinator = Some(&free);
+                } else {
+                    custody::remove_gold(&h).await?;
+                }
                 let request = wire::v2::ReshapeRequest {
                     occurrence: id(242),
                     expected_revision: before.revision,
@@ -815,13 +855,27 @@ fn scenario_with_retry(
                 advance_ex_action(&mut owner)?;
                 let refused = send_atelier(&owner, &mut admitted, kind, &payload).await?;
                 let reply = wire::v2::decode_reply(&refused).map_err(debug)?;
-                assert!(reply.refused && reply.premium && reply.in_temple);
+                assert!(reply.refused && reply.in_temple);
+                assert_eq!(reply.premium, probe != RefusalProbe::Premium);
                 assert_eq!(scope_footprint(&h).await?, dry);
-                restore_gold(&h).await?;
+                if probe == RefusalProbe::Premium {
+                    owner.premium_coordinator = Some(&gate);
+                } else {
+                    restore_gold(&h).await?;
+                }
                 let funded = scope_footprint(&h).await?;
                 advance_ex_action(&mut owner)?;
-                assert_eq!(send_atelier(&owner, &mut admitted, kind, &payload).await?, refused,
-                    "a bank top-up must not turn a refused reshape into a paid action");
+                if probe == RefusalProbe::Mismatch {
+                    let changed = wire::v2::encode_reshape(&wire::v2::ReshapeRequest {
+                        expected_revision: request.expected_revision + 1, ..request.clone()
+                    }).map_err(debug)?;
+                    assert_eq!(send_atelier_status(&owner, &mut admitted, kind, &changed).await?,
+                        (oteryn_protocol_oteryn::CommandStatus::Rejected, Vec::new()));
+                    query_wheel(&owner, &mut admitted).await?;
+                } else {
+                    assert_eq!(send_atelier(&owner, &mut admitted, kind, &payload).await?, refused,
+                        "the refused reshape must replay identical bytes after eligibility changes");
+                }
                 assert_eq!(scope_footprint(&h).await?, funded);
                 advance_ex_action(&mut owner)?;
                 let fresh = wire::v2::encode_reshape(&wire::v2::ReshapeRequest {
@@ -874,10 +928,10 @@ fn scenario_with_retry(
         if matches!(case, Case::ThirtyFragments) {
             before = query(&owner, &mut admitted).await?;
         }
-        if matches!(case, Case::Reveal) && change_binding.is_some() {
+        if matches!(case, Case::Reveal) && probe.is_some() {
             custody::remove_gold(&h).await?;
         }
-        let scope_before = if case.custody() || case.refuses() || change_binding.is_some() {
+        let scope_before = if case.custody() || case.refuses() || probe.is_some() {
             Some(scope_footprint(&h).await?)
         } else {
             None
@@ -1013,7 +1067,7 @@ fn scenario_with_retry(
             mutation.await?
         };
         let reply = wire::decode_reply(&reply_bytes).map_err(debug)?;
-        if case.refuses() || change_binding.is_some() {
+        if case.refuses() || probe.is_some() {
             assert!(reply.refused, "{case:?}");
             assert_eq!(
                 scope_footprint(&h).await?,
@@ -1024,13 +1078,29 @@ fn scenario_with_retry(
             let fee: Option<i64> = sqlx::query_scalar("SELECT fee_gold_units FROM game_item_fee_burns WHERE cause_occurrence_id=encode($1,'hex')::uuid")
                 .bind(request.occurrence.as_slice()).fetch_optional(&h.pool).await?;
             assert_eq!(fee, None);
-            if let Some(change_binding) = change_binding {
+            if probe == Some(RefusalProbe::Lock) {
+                let gem = reply.gems.iter().find(|gem| !gem.locked).ok_or("unlocked gem")?;
+                let lock = wire::encode_set_lock(&wire::SetLockRequest {
+                    occurrence: id(182), expected_revision: reply.revision, gem: gem.id, locked: true,
+                }).map_err(debug)?;
+                advance_ex_action(&mut owner)?;
+                let locked = send_atelier(&owner, &mut admitted, wire::COMMAND_TYPE_ATELIER_SET_LOCK, &lock).await?;
+                let locked = wire::decode_reply(&locked).map_err(debug)?;
+                assert!(!locked.refused);
+                assert_eq!(locked.revision, reply.revision + 1);
+                assert!(locked.gems.iter().any(|view| view.id == gem.id && view.locked));
+                let footprint = scope_footprint(&h).await?;
+                advance_ex_action(&mut owner)?;
+                assert_eq!(send_atelier(&owner, &mut admitted, wire::COMMAND_TYPE_ATELIER_MUTATE, &payload).await?,
+                    reply_bytes, "the intervening lock must not change the refused reply");
+                assert_eq!(scope_footprint(&h).await?, footprint);
+            } else if let Some(probe) = probe {
                 assert_eq!(bank_before, 0);
                 restore_gold(&h).await?;
                 let funded = scope_footprint(&h).await?;
                 assert!(footprint(&h).await?.2 > bank_before);
                 advance_ex_action(&mut owner)?;
-                if change_binding {
+                if probe == RefusalProbe::Mismatch {
                     let changed = wire::encode_mutate(&wire::MutateRequest {
                         expected_revision: request.expected_revision + 1,
                         ..request.clone()
@@ -1040,6 +1110,7 @@ fn scenario_with_retry(
                         (oteryn_protocol_oteryn::CommandStatus::Rejected, Vec::new()),
                         "a recorded refusal binds the original intent"
                     );
+                    query_wheel(&owner, &mut admitted).await?;
                 } else {
                     assert_eq!(
                         send_atelier(&owner, &mut admitted, wire::COMMAND_TYPE_ATELIER_MUTATE, &payload).await?,

@@ -114,6 +114,7 @@ pub(super) async fn refusal_replay<'a>(
     gate: &'a SpellPremiumCoordinator,
     free: &'a SpellPremiumCoordinator,
     socketed: [u8; 16],
+    mismatch: bool,
 ) -> TestResult {
     select_v2(admitted)?;
     let character = admitted.item_fence.ok_or("item fence")?.character_id;
@@ -123,23 +124,30 @@ pub(super) async fn refusal_replay<'a>(
 
     owner.premium_coordinator = Some(free);
     next_fresh_wheel_action(owner)?;
-    let refused = send_v2(owner, admitted, kind, &request).await?;
+    let first = send_kind(owner, admitted, kind, &request).await?;
+    assert_eq!(first.0, CommandStatus::Accepted);
+    let refused = atelier::decode_reply(&first.1).map_err(debug)?;
     assert!(refused.refused && !refused.premium);
     assert_eq!(refused.vessels[1].gem, Some(socketed));
     assert_eq!(character_revision(h, character.as_bytes()).await?, revision);
 
     owner.premium_coordinator = Some(gate);
     next_fresh_wheel_action(owner)?;
-    let replay = send_v2(owner, admitted, kind, &request).await?;
-    assert!(replay.premium);
-    assert!(replay.refused, "restoring Premium must not apply a refused occurrence");
-    assert_eq!(replay.wheel_revision, refused.wheel_revision);
-    assert_eq!(replay.vessels, refused.vessels);
+    if mismatch {
+        assert_eq!(
+            send_kind(owner, admitted, kind, &replace(183, 1, 1, Some(socketed))?).await?,
+            (CommandStatus::Rejected, Vec::new()),
+        );
+        assert_eq!(
+            send(owner, admitted, &[8, 0]).await?.0,
+            CommandStatus::Accepted,
+            "the conflicting occurrence must leave the Wheel query available"
+        );
+    } else {
+        assert_eq!(send_kind(owner, admitted, kind, &request).await?, first,
+            "restoring Premium must not change the refused reply");
+    }
     assert_eq!(character_revision(h, character.as_bytes()).await?, revision);
-    assert_eq!(
-        send_kind(owner, admitted, kind, &replace(183, 1, 1, Some(socketed))?).await?,
-        (CommandStatus::Rejected, Vec::new()),
-    );
 
     next_fresh_wheel_action(owner)?;
     let fresh = send_v2(owner, admitted, kind, &replace(184, 1, 1, None)?).await?;
