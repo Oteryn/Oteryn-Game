@@ -1236,7 +1236,8 @@ mod tests {
                 &harness.root,
                 &mut connection,
                 &scope,
-                input(request.clone())?
+                input(request.clone())?,
+                None,
             )
             .await,
             Err(Reply::NotIssued {
@@ -1288,7 +1289,7 @@ mod tests {
             .execute(&mut *connection)
             .await?;
             let Prepared::Replied(Reply::KickPreview { preview, .. }) =
-                prepare(&harness.root, &mut connection, &scope, input)
+                prepare(&harness.root, &mut connection, &scope, input, None)
                     .await
                     .map_err(|e| format!("{e:?}"))?
             else {
@@ -1299,10 +1300,15 @@ mod tests {
                 .bind(CURRENT).fetch_one(&mut *connection).await?);
         }
 
-        let Prepared::Commit(tx, _) =
-            prepare(&harness.root, &mut connection, &scope, input(request)?)
-                .await
-                .map_err(|e| format!("{e:?}"))?
+        let Prepared::Commit(tx, _) = prepare(
+            &harness.root,
+            &mut connection,
+            &scope,
+            input(request)?,
+            None,
+        )
+        .await
+        .map_err(|e| format!("{e:?}"))?
         else {
             return Err("expected a durable kick".into());
         };
