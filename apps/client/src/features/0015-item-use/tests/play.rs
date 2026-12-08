@@ -430,7 +430,7 @@ fn timira_water_bucket_uses_the_live_sparkle_handle() -> Result<(), Box<dyn std:
     snapshot.header.origin = ActorPosition { x: start.x, y: start.y, floor: position.floor };
     snapshot.header.first_visible_floor = first_visible_floor_start(position.floor);
     snapshot.tiles[0].position = position;
-    let mut sparkle = snapshot.tiles[0].items[0].clone();
+    let mut sparkle = snapshot.tiles[0].items[0];
     sparkle.appearance_id = 1723;
     sparkle.definition = MapDefinition::Terrain(NonZeroU32::MIN);
     let sparkle_handle = NonZeroU64::new(19).ok_or("sparkling water handle")?;
