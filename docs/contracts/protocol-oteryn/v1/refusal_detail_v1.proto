@@ -12,6 +12,8 @@ package oteryn.protocol.v1;
 // append the same field to a refusal, including an otherwise empty result. A client that
 // selects only the legacy capabilities continues to receive the legacy payload. The
 // command result's decoder checks whether the disposition permits a refusal detail.
+// The client checks a detail against the negotiated carrier on Rejected results only and ends
+// the session on a mismatch; a DuplicateReplay repeats the original result bytes unchanged.
 enum RefusalDetailV1 {
   REFUSAL_DETAIL_UNSPECIFIED = 0; // never sent
   NOT_POSSIBLE = 1; // RETURNVALUE_NOTPOSSIBLE "Sorry, not possible."
