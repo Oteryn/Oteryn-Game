@@ -244,6 +244,9 @@ pub async fn execute_offline_character_admin(
         Ok(Err(reply)) => return reply,
         Err(_) => return Reply::ReadFailed,
     }
+    if root.await_ready().await.is_err() {
+        return refused(E::AdmBusy);
+    }
     let Ok(Some(assignment)) = root.read_runtime_scope_assignment(scope).await else {
         return refused(E::AdmTargetUnavailable);
     };
@@ -344,6 +347,9 @@ async fn offline_receipt(
     .await
     .map_err(read_error)?;
     let Some((binding, value)) = retained else {
+        // Assignment resolution needs a ready holder immediately after this lookup.
+        tx.rollback().await.map_err(read_error)?;
+        holder.return_to_pool().await;
         return Ok(None);
     };
     let request_json = serde_json::to_value(request).map_err(|_| refused(E::AdmInvalidParams))?;
