@@ -2503,3 +2503,444 @@ fn parked_command_exit_covers_the_shared_guard_registry() -> Result<(), Box<dyn 
     }
     Ok(())
 }
+
+use oteryn_protocol_oteryn::{house_podium as podium_wire, house_rotation as rotation_wire};
+
+#[derive(Default)]
+struct HouseBoundaryOwner {
+    commands: crate::gameplay_transport::session_ingress::SessionCommands,
+    slow_refresh: bool,
+    refresh_started: tokio::sync::Notify,
+    release_refresh: tokio::sync::Notify,
+    expire_guard: bool,
+    guards: Cell<usize>,
+    walk: bool,
+    approaches: Cell<usize>,
+    moves: Cell<usize>,
+    final_read: tokio::sync::Notify,
+    release_read: tokio::sync::Notify,
+    reads: Cell<usize>,
+    rotations: Cell<usize>,
+}
+
+impl FreshAdmissionAuthority for HouseBoundaryOwner {
+    async fn admit(
+        &self,
+        _: FreshAdmissionAttempt<'_>,
+    ) -> Result<AdmittedSession, AdmissionRefusal> {
+        Err(AdmissionRefusal::Rejected)
+    }
+
+    fn session_commands(
+        &self,
+    ) -> Option<&crate::gameplay_transport::session_ingress::SessionCommands> {
+        Some(&self.commands)
+    }
+
+    async fn house_scope_ack(&self, _: AdmittedSession) -> Result<Option<(u64, Vec<u8>)>, ()> {
+        Ok(Some((1, vec![1])))
+    }
+
+    async fn staff_refresh(&self, _: AdmittedSession) -> bool {
+        if self.slow_refresh && self.moves.get() == 2 {
+            self.refresh_started.notify_one();
+            self.release_refresh.notified().await;
+        }
+        true
+    }
+
+    async fn activity_transfer_input(
+        &self,
+        _: AdmittedSession,
+    ) -> Result<(), crate::durability::DurabilityError> {
+        let guards = self.guards.get() + 1;
+        self.guards.set(guards);
+        if self.expire_guard && guards == 1 {
+            std::future::pending().await
+        } else {
+            Ok(())
+        }
+    }
+
+    async fn paced_step(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+        _: StepDirection,
+    ) -> (StepOutcome, Option<Duration>) {
+        let moves = self.moves.get() + 1;
+        self.moves.set(moves);
+        if self.slow_refresh && moves == 2 {
+            tokio::time::sleep(VISIBILITY_REFRESH).await;
+        }
+        (
+            StepOutcome {
+                disposition: StepDisposition::Moved,
+                moved_to: Some(WorldSpatialObservation {
+                    content_generation: [1; 32],
+                    actor_position: oteryn_protocol_oteryn::world_spatial::ActorPosition {
+                        x: 100 + moves as i32,
+                        y: 100,
+                        floor: 7,
+                    },
+                }),
+            },
+            Some(Duration::from_millis(50)),
+        )
+    }
+
+    async fn house_podium_approach(&self, _: AdmittedSession, _: [u8; 16]) -> Approach {
+        let count = self.approaches.get() + 1;
+        self.approaches.set(count);
+        if self.walk && count == 1 {
+            Approach::Walk(vec![StepDirection::East])
+        } else {
+            Approach::Ready
+        }
+    }
+
+    async fn house_podium(
+        &self,
+        _: AdmittedSession,
+        request: crate::gameplay_transport::house_podium::Request,
+        _: crate::durability::command_replay::ReceiptKey<'_>,
+    ) -> Option<Vec<u8>> {
+        self.reads.set(self.reads.get() + 1);
+        if self.walk
+            && matches!(
+                request,
+                crate::gameplay_transport::house_podium::Request::Query(_)
+            )
+        {
+            self.final_read.notify_one();
+            self.release_read.notified().await;
+        }
+        podium_wire::Projection::encode(None)
+    }
+
+    async fn house_rotation(
+        &self,
+        _: AdmittedSession,
+        _: u64,
+        _: rotation_wire::Request,
+    ) -> Option<rotation_wire::Reply> {
+        self.rotations.set(self.rotations.get() + 1);
+        Some(rotation_wire::Reply::Applied(
+            rotation_wire::UseDisposition::Committed,
+        ))
+    }
+}
+
+async fn boundary_serve(
+    mut stream: tokio::io::DuplexStream,
+    admitted: AdmittedSession,
+    owner: &HouseBoundaryOwner,
+) -> Result<AdmittedSession, Box<ConnectionEnd>> {
+    serve(
+        &mut stream,
+        admitted,
+        owner,
+        owner,
+        &mut None,
+        Join {
+            policy: IDLE_LIVENESS,
+            integrity: &mut integrity::Integrity::default(),
+            require_session_binding: true,
+            deadline: None,
+            repaired_io: None,
+        },
+    )
+    .await
+}
+
+async fn boundary_send(
+    stream: &mut tokio::io::DuplexStream,
+    admitted: AdmittedSession,
+    command_id: u64,
+    command_type: u32,
+    payload: &[u8],
+) -> Result<(), String> {
+    let frame = oteryn_protocol_oteryn::encode_client_command_for_session(
+        admitted.continuity.connection_generation,
+        &oteryn_protocol_oteryn::ClientCommandValue {
+            command_id,
+            command_type,
+            payload,
+        },
+        admitted.game_session_id.as_bytes(),
+    )
+    .map_err(|e| format!("{e:?}"))?;
+    write_frame(stream, &frame).await.map_err(|e| e.to_string())
+}
+
+async fn boundary_message(
+    stream: &mut tokio::io::DuplexStream,
+    kind: MessageType,
+) -> Result<Vec<u8>, String> {
+    loop {
+        let frame = read_frame(stream)
+            .await
+            .map_err(|e| format!("waiting for {kind:?}: {e}"))?;
+        if decode_wire_envelope(&frame)
+            .map_err(|e| format!("{e:?}"))?
+            .message_type()
+            == kind
+        {
+            return Ok(frame);
+        }
+    }
+}
+
+async fn boundary_result(
+    stream: &mut tokio::io::DuplexStream,
+) -> Result<(u64, CommandStatus, Vec<u8>), String> {
+    let frame = boundary_message(stream, MessageType::CommandResult).await?;
+    let envelope = decode_wire_envelope(&frame).map_err(|e| format!("{e:?}"))?;
+    let reply = oteryn_protocol_oteryn::decode_command_result(envelope.payload())
+        .map_err(|e| format!("{e:?}"))?;
+    Ok((reply.command_id, reply.status, reply.payload.to_vec()))
+}
+
+#[test]
+fn house_boundary_held_projection_after_refresh() -> Result<(), String> {
+    house_boundary_held_after_refresh(false)
+}
+
+#[test]
+fn house_boundary_held_rotation_after_refresh() -> Result<(), String> {
+    house_boundary_held_after_refresh(true)
+}
+
+fn house_boundary_held_after_refresh(rotate: bool) -> Result<(), String> {
+    run_command_test(move || async move {
+        tokio::time::pause();
+        let (admitted, _) = command_fixture(&[
+            podium_wire::CAPABILITY_HOUSE_PODIUM_V1,
+            rotation_wire::CAPABILITY_HOUSE_FURNITURE_ROTATION_V1,
+        ])?;
+        let owner = HouseBoundaryOwner {
+            slow_refresh: true,
+            ..Default::default()
+        };
+        owner.commands.admit(admitted.game_session_id);
+        let (server, client) = tokio::io::duplex(1 << 16);
+        let driving = async {
+            let mut client = client;
+            boundary_message(&mut client, MessageType::SnapshotCommit).await?;
+            let step =
+                oteryn_protocol_oteryn::world_spatial::encode_step_intent(StepDirection::East);
+            for id in [1, 2] {
+                boundary_send(
+                    &mut client,
+                    admitted,
+                    id,
+                    COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+                    &step,
+                )
+                .await?;
+            }
+            let (kind, payload, expected) = if rotate {
+                let request = rotation_wire::Request::Rotate(rotation_wire::Target::Base(
+                    oteryn_protocol_oteryn::world_object::WorldObjectTarget {
+                        placement: [&[1; 32][..], &1_u64.to_be_bytes()].concat(),
+                        expected_revision: 0,
+                    },
+                ))
+                .encode()
+                .ok_or("rotation request")?;
+                let reply = rotation_wire::Reply::Applied(rotation_wire::UseDisposition::Committed)
+                    .encode()
+                    .ok_or("rotation reply")?;
+                (rotation_wire::COMMAND, request, reply)
+            } else {
+                (podium_wire::COMMAND_PROJECTION, vec![7; 16], vec![0])
+            };
+            boundary_send(&mut client, admitted, 3, kind, &payload).await?;
+            for id in [1, 2] {
+                let (ordinal, status, _) = boundary_result(&mut client).await?;
+                assert_eq!((ordinal, status), (id, CommandStatus::Accepted));
+            }
+            owner.refresh_started.notified().await;
+            tokio::time::advance(
+                crate::gameplay_transport::COMMAND_HOLDER_WINDOW + Duration::from_millis(100),
+            )
+            .await;
+            owner.release_refresh.notify_one();
+            let actual = boundary_result(&mut client).await;
+            assert_eq!(
+                (owner.reads.get(), owner.rotations.get()),
+                (usize::from(!rotate), usize::from(rotate)),
+                "{actual:?}"
+            );
+            assert_eq!(actual?, (3, CommandStatus::Accepted, expected));
+            Ok::<_, String>(())
+        };
+        let (_, result) = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(boundary_serve(server, admitted, &owner), driving)
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        result
+    })
+}
+
+#[test]
+fn house_boundary_final_podium_retained_retry() -> Result<(), String> {
+    house_boundary_final_podium_retry(1)
+}
+
+#[test]
+fn house_boundary_final_podium_pending_retry() -> Result<(), String> {
+    house_boundary_final_podium_retry(2)
+}
+
+fn house_boundary_final_podium_retry(retry: u64) -> Result<(), String> {
+    run_command_test(move || async move {
+        tokio::time::pause();
+        let (admitted, _) = command_fixture(&[podium_wire::CAPABILITY_HOUSE_PODIUM_V1])?;
+        let owner = HouseBoundaryOwner {
+            walk: true,
+            ..Default::default()
+        };
+        owner.commands.admit(admitted.game_session_id);
+        let (server, mut client) = tokio::io::duplex(1 << 16);
+        let driving = async {
+            boundary_message(&mut client, MessageType::SnapshotCommit).await?;
+            let item = [7; 16];
+            boundary_send(
+                &mut client,
+                admitted,
+                1,
+                podium_wire::COMMAND_PROJECTION,
+                &item,
+            )
+            .await?;
+            assert_eq!(
+                boundary_result(&mut client).await?,
+                (1, CommandStatus::Accepted, vec![0])
+            );
+            boundary_send(&mut client, admitted, 2, podium_wire::COMMAND_QUERY, &item).await?;
+            boundary_send(&mut client, admitted, 3, rotation_wire::COMMAND, &[]).await?;
+            owner.final_read.notified().await;
+            let kind = if retry == 1 {
+                podium_wire::COMMAND_PROJECTION
+            } else {
+                podium_wire::COMMAND_QUERY
+            };
+            boundary_send(&mut client, admitted, retry, kind, &item).await?;
+            owner.release_read.notify_one();
+            if retry == 1 {
+                assert_eq!(
+                    boundary_result(&mut client).await?,
+                    (1, CommandStatus::DuplicateReplay, vec![0])
+                );
+            }
+            assert_eq!(
+                boundary_result(&mut client).await?,
+                (2, CommandStatus::Accepted, vec![0])
+            );
+            assert_eq!(
+                boundary_result(&mut client).await?,
+                (3, CommandStatus::Rejected, Vec::new())
+            );
+            boundary_send(
+                &mut client,
+                admitted,
+                4,
+                podium_wire::COMMAND_PROJECTION,
+                &item,
+            )
+            .await?;
+            assert_eq!(
+                boundary_result(&mut client).await?,
+                (4, CommandStatus::Accepted, vec![0])
+            );
+            assert_eq!(owner.reads.get(), 3);
+            drop(client);
+            Ok::<_, String>(())
+        };
+        let (_, result) = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(boundary_serve(server, admitted, &owner), driving)
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        result
+    })
+}
+
+#[test]
+fn house_boundary_malformed_podium_ready_guard_resumes() -> Result<(), String> {
+    house_boundary_malformed_podium(false)
+}
+
+#[test]
+fn house_boundary_malformed_podium_expired_guard_resumes() -> Result<(), String> {
+    house_boundary_malformed_podium(true)
+}
+
+fn house_boundary_malformed_podium(expire_guard: bool) -> Result<(), String> {
+    run_command_test(move || async move {
+        tokio::time::pause();
+        let (admitted, _) = command_fixture(&[podium_wire::CAPABILITY_HOUSE_PODIUM_V1])?;
+        let owner = HouseBoundaryOwner {
+            expire_guard,
+            ..Default::default()
+        };
+        owner.commands.admit(admitted.game_session_id);
+        let (server, mut client) = tokio::io::duplex(1 << 16);
+        let driving = async {
+            boundary_message(&mut client, MessageType::SnapshotCommit).await?;
+            boundary_send(&mut client, admitted, 1, podium_wire::COMMAND_QUERY, &[7]).await?;
+            while read_frame(&mut client).await.is_ok() {}
+            Ok::<_, String>(())
+        };
+        let (end, sent) = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(boundary_serve(server, admitted, &owner), driving)
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        sent?;
+        let ConnectionEnd::AdmittedThenClosed(mut lost, FoundationProtocolError::MalformedEnvelope) =
+            *end.err().ok_or("malformed query left the House open")?
+        else {
+            return Err("expected malformed-envelope closure".into());
+        };
+        assert_eq!(owner.guards.get(), 1);
+        assert_eq!(owner.approaches.get(), 0);
+        assert_eq!(lost.game_session_id, admitted.game_session_id);
+        owner
+            .commands
+            .recover_trade_continuity(&mut lost)
+            .ok_or("recover command continuity")?;
+        assert!(
+            owner.commands.resumable(&lost),
+            "malformed query stranded its reservation"
+        );
+        lost.continuity.connection_generation += 1;
+        let (server, mut client) = tokio::io::duplex(1 << 16);
+        let driving = async {
+            boundary_message(&mut client, MessageType::SnapshotCommit).await?;
+            let id = lost.continuity.next_command_id;
+            boundary_send(
+                &mut client,
+                lost,
+                id,
+                podium_wire::COMMAND_PROJECTION,
+                &[7; 16],
+            )
+            .await?;
+            assert_eq!(
+                boundary_result(&mut client).await?,
+                (id, CommandStatus::Accepted, vec![0])
+            );
+            drop(client);
+            Ok::<_, String>(())
+        };
+        let (_, result) = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(boundary_serve(server, lost, &owner), driving)
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        result
+    })
+}

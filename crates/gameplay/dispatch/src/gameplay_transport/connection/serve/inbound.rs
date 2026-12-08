@@ -139,11 +139,11 @@ where
                 None => return Ok(None),
             },
             Next::Held(frame, behind_step, received_at) => {
-                // Queue time counts for immediate SQL backoff, while a holder
-                // park gets its own cutoff once the frame becomes dispatchable.
+                // SQL backoff and holder waits start when the command becomes dispatchable.
+                let dispatched_at = tokio::time::Instant::now();
                 let timing = (
-                    received_at,
-                    tokio::time::Instant::now() + crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+                    dispatched_at,
+                    dispatched_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
                 );
                 (
                     frame,

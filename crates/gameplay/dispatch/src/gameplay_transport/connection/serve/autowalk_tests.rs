@@ -157,10 +157,28 @@ mod step_clock {
         position: MovementPositionSnapshot,
         busy: Cell<bool>,
         steps: Cell<usize>,
+        action_calls: Cell<usize>,
+        step_timeout: Cell<bool>,
         clock: RefCell<ChannelAttackStates>,
     }
 
+    impl Owner {
+        fn record_action(&self) {
+            self.action_calls.set(self.action_calls.get() + 1);
+        }
+    }
+
     impl FreshAdmissionAuthority for Owner {
+        async fn enter_input(
+            &self,
+            _: GameSessionId,
+        ) -> Option<crate::gameplay_transport::input_gate::InputPermit<'_>> {
+            if self.steps.get() == 1 && self.step_timeout.replace(false) {
+                tokio::time::sleep(PACE * 2).await;
+            }
+            Some(crate::gameplay_transport::input_gate::InputPermit::ungated())
+        }
+
         async fn admit(
             &self,
             _: FreshAdmissionAttempt<'_>,
@@ -252,6 +270,7 @@ mod step_clock {
             _: UseCommand,
             _: LoopMove,
         ) -> LoopMoveResult {
+            self.record_action();
             LoopMoveResult::TooFar
         }
 
@@ -261,6 +280,7 @@ mod step_clock {
             _: Option<CurrentCharacterItemFence>,
             _: ItemKey,
         ) -> Option<ContainerObservation> {
+            self.record_action();
             Some(ContainerObservation::TooFar)
         }
 
@@ -271,7 +291,21 @@ mod step_clock {
             _: crate::gameplay_transport::item_rotate::Target,
             _: &[u8],
         ) -> Option<UseDisposition> {
+            self.record_action();
             Some(UseDisposition::TooFar)
+        }
+
+        async fn use_event_world_object(
+            &self,
+            _: ExactActorRef,
+            _: UseCommand,
+            _: world_object::WorldObjectTarget,
+        ) -> Result<Option<UseOutcome>, ()> {
+            self.record_action();
+            Ok(Some(UseOutcome {
+                disposition: UseDisposition::TooFar,
+                ..UseOutcome::rejected()
+            }))
         }
 
         async fn item_walk_route(
@@ -302,6 +336,15 @@ mod step_clock {
         ) {
             self.steps.set(self.steps.get() + 1);
             (moved(), Some(PACE), Some(expected))
+        }
+
+        async fn item_walk_valid(
+            &self,
+            _: ExactActorRef,
+            _: GameSessionId,
+            expected: MovementPositionSnapshot,
+        ) -> bool {
+            expected == self.position
         }
 
         async fn begin_actor_step(
@@ -379,7 +422,7 @@ mod step_clock {
         }
     }
 
-    async fn expired_autowalk(command_type: u32) -> TestResult {
+    async fn woken_autowalk(command_type: u32, step_timeout: bool) -> TestResult {
         tokio::time::pause();
         let id = |tag| {
             let mut bytes = [tag; 16];
@@ -417,6 +460,8 @@ mod step_clock {
             position,
             busy: Cell::new(true),
             steps: Cell::new(0),
+            action_calls: Cell::new(0),
+            step_timeout: Cell::new(step_timeout),
             clock: RefCell::default(),
         };
         let mut admitted = AdmittedSession {
@@ -471,7 +516,13 @@ mod step_clock {
                 })
                 .map_err(|error| format!("{error:?}"))?
             }
-            COMMAND_TYPE_USE_INTENT => world_object::encode_use_item_intent(handle),
+            COMMAND_TYPE_USE_INTENT => {
+                world_object::encode_use_intent(&world_object::WorldObjectTarget {
+                    placement: vec![1; oteryn_protocol_oteryn::world_map::MAP_TARGET_BYTES],
+                    expected_revision: 1,
+                })
+                .map_err(debug)?
+            }
             item_rotate::COMMAND_TYPE_ITEM_ROTATE => {
                 item_rotate::encode(&UseTarget::WorldObject(world_object::WorldObjectTarget {
                     placement: vec![1; oteryn_protocol_oteryn::world_map::MAP_TARGET_BYTES],
@@ -510,6 +561,8 @@ mod step_clock {
             .admission
             .execution_deadline
             .ok_or("retained cutoff")?;
+        assert_eq!(owner.action_calls.get(), 0);
+        assert_eq!(owner.steps.get(), 0);
         // The fixture returns busy once. Use the normal retry timer to wake the park.
         let wake = parked.wait(None).await;
         assert_eq!(wake, ParkWake::Turn);
@@ -517,10 +570,15 @@ mod step_clock {
         assert!(tokio::time::Instant::now() >= cutoff);
         assert_eq!(
             owner.steps.get(),
-            1,
-            "the second paced step must miss the cutoff"
+            if step_timeout { 1 } else { 2 },
+            "pacing must allow a second step, unless its input acquisition times out"
         );
+        assert_eq!(owner.action_calls.get(), if step_timeout { 1 } else { 2 });
         assert_eq!(command_result(&mut client).await?.0, 1);
+        if !step_timeout {
+            assert!(session.buffered.is_none());
+            return Ok(());
+        }
 
         let frame = encode_client_command(
             1,
@@ -550,22 +608,43 @@ mod step_clock {
 
     #[test]
     fn expired_autowalk_item_move_releases_step_clock() -> TestResult {
-        run_connection_test(|| expired_autowalk(item_view::COMMAND_TYPE_ITEM_MOVE_INTENT))
+        run_connection_test(|| woken_autowalk(item_view::COMMAND_TYPE_ITEM_MOVE_INTENT, true))
     }
 
     #[test]
     fn expired_autowalk_use_releases_step_clock() -> TestResult {
-        run_connection_test(|| expired_autowalk(COMMAND_TYPE_USE_INTENT))
+        run_connection_test(|| woken_autowalk(COMMAND_TYPE_USE_INTENT, true))
     }
 
     #[test]
     fn expired_autowalk_item_rotate_releases_step_clock() -> TestResult {
-        run_connection_test(|| expired_autowalk(item_rotate::COMMAND_TYPE_ITEM_ROTATE))
+        run_connection_test(|| woken_autowalk(item_rotate::COMMAND_TYPE_ITEM_ROTATE, true))
     }
 
     #[test]
     fn expired_autowalk_browse_field_releases_step_clock() -> TestResult {
-        run_connection_test(|| expired_autowalk(browse_field::COMMAND_TYPE_BROWSE_FIELD_INTENT))
+        run_connection_test(|| woken_autowalk(browse_field::COMMAND_TYPE_BROWSE_FIELD_INTENT, true))
+    }
+    #[test]
+    fn woken_autowalk_item_move_reaches_arrival_after_cutoff() -> TestResult {
+        run_connection_test(|| woken_autowalk(item_view::COMMAND_TYPE_ITEM_MOVE_INTENT, false))
+    }
+
+    #[test]
+    fn woken_autowalk_use_reaches_arrival_after_cutoff() -> TestResult {
+        run_connection_test(|| woken_autowalk(COMMAND_TYPE_USE_INTENT, false))
+    }
+
+    #[test]
+    fn woken_autowalk_item_rotate_reaches_arrival_after_cutoff() -> TestResult {
+        run_connection_test(|| woken_autowalk(item_rotate::COMMAND_TYPE_ITEM_ROTATE, false))
+    }
+
+    #[test]
+    fn woken_autowalk_browse_field_reaches_arrival_after_cutoff() -> TestResult {
+        run_connection_test(|| {
+            woken_autowalk(browse_field::COMMAND_TYPE_BROWSE_FIELD_INTENT, false)
+        })
     }
 }
 
@@ -804,69 +883,97 @@ fn command_frame(generation: u64, id: u64, kind: u32, payload: &[u8]) -> WireRes
 
 #[test]
 fn autowalk_due_scan_dispatches_successor_after_ack_and_pending_retries() -> TestResult {
-    super::super::poll::tests::run(|| async {
-        use super::super::poll::tests::{SlowSerene, admitted, observation};
-        let authority = SlowSerene::default();
-        let (mut server, mut client) = tokio::io::duplex(1 << 20);
-        let mut admitted = admitted()?;
-        let actor = admitted.runtime_actor.ok_or("actor")?;
-        let mut session = setup::prepare(
-            &mut server,
-            &mut admitted,
-            &authority,
-            IDLE_LIVENESS,
-            actor,
-            observation(),
-            integrity::Integrity::default(),
-        )
-        .await
-        .map_err(|_| "prepare")?;
-        let ledger = SessionCommands::default();
-        session.commands = SessionCommandStream::open(Some(&ledger), &admitted).ok_or("ledger")?;
-        assert!(matches!(
-            session.commands.begin(1, 1, 0, false),
-            Ok(crate::gameplay_transport::session_ingress::CommandAction::Execute)
-        ));
-        session.cadence.reset();
-        session.serene = None;
-        let retry = command_frame(1, 1, COMMAND_TYPE_USE_INTENT, &[])?;
+    run_due_scan(1, true, false)
+}
+
+#[test]
+fn autowalk_due_scan_checks_successor_after_sixty_four_retries() -> TestResult {
+    run_due_scan(MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP, false, false)
+}
+
+#[test]
+fn autowalk_due_scan_yields_with_retries_still_readable() -> TestResult {
+    run_due_scan(MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP * 4, false, true)
+}
+
+fn run_due_scan(retry_count: usize, with_ack: bool, walk_has_priority: bool) -> TestResult {
+    run_connection_test(move || async move {
+        due_scan(retry_count, with_ack, walk_has_priority)
+            .await
+            .map_err(|error| error.to_string().into())
+    })
+}
+
+async fn due_scan(retry_count: usize, with_ack: bool, walk_has_priority: bool) -> WireResult {
+    tokio::time::pause();
+    use super::super::poll::tests::{SlowSerene, admitted, observation};
+    let authority = SlowSerene::default();
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let mut admitted = admitted()?;
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let mut session = setup::prepare(
+        &mut server,
+        &mut admitted,
+        &authority,
+        IDLE_LIVENESS,
+        actor,
+        observation(),
+        integrity::Integrity::default(),
+    )
+    .await
+    .map_err(|_| "prepare")?;
+    let ledger = SessionCommands::default();
+    session.commands = SessionCommandStream::open(Some(&ledger), &admitted).ok_or("ledger")?;
+    assert!(matches!(
+        session.commands.begin(1, 1, 0, false),
+        Ok(crate::gameplay_transport::session_ingress::CommandAction::Execute)
+    ));
+    session.cadence.reset();
+    session.serene = None;
+    let retry = command_frame(1, 1, COMMAND_TYPE_USE_INTENT, &[])?;
+    let step = command_frame(
+        1,
+        2,
+        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+        &oteryn_protocol_oteryn::world_spatial::encode_step_intent(StepDirection::East),
+    )?;
+    write_frame(&mut client, &retry).await?;
+    if with_ack {
         let probe = session.liveness.tick().map_err(|_| "probe")?;
         let ack = oteryn_protocol_oteryn::encode_liveness_ack(1, probe, 0)?;
-        let step = command_frame(
-            1,
-            2,
-            COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
-            &oteryn_protocol_oteryn::world_spatial::encode_step_intent(StepDirection::East),
-        )?;
-        for frame in [&retry, &ack, &retry, &step] {
-            write_frame(&mut client, frame).await?;
-        }
-        assert!(
-            !wait_until(
-                &mut server,
-                &authority,
-                &mut session,
-                1,
-                tokio::time::Instant::now() - Duration::from_millis(10),
-                &mut WalkLookahead::default(),
-            )
-            .await
-            .map_err(|_| "wait for successor")?,
-            "ACK and retransmission must not hide the ready step"
-        );
-        let result =
-            encode_command_result(1, session.sequence + 1, 1, CommandStatus::Rejected, &[])?;
-        session
-            .commands
-            .terminalize(1, &result)
-            .ok_or("complete original")?;
-        session.sequence += 1;
-        dispatch_next(&mut server, &authority, &mut session).await?;
-        let result = read_result(&mut FrameReader::default(), &mut client).await?;
-        assert_eq!((result.0, result.1), (2, CommandStatus::Rejected));
-        Ok(())
-    })
-    .map_err(|error| error.to_string().into())
+        write_frame(&mut client, &ack).await?;
+    }
+    for _ in 0..retry_count {
+        write_frame(&mut client, &retry).await?;
+    }
+    write_frame(&mut client, &step).await?;
+    let mut lookahead = WalkLookahead::default();
+    let turn_due = wait_until(
+        &mut server,
+        &authority,
+        &mut session,
+        1,
+        tokio::time::Instant::now() - Duration::from_millis(10),
+        &mut lookahead,
+    )
+    .await
+    .map_err(|_| "wait for successor")?;
+    assert_eq!(turn_due, walk_has_priority, "unexpected due walk turn");
+    assert_eq!(session.held.len(), usize::from(!walk_has_priority));
+    if walk_has_priority {
+        assert_eq!(session.frames.next(&mut server).await?, retry);
+        return Ok(());
+    }
+    let result = encode_command_result(1, session.sequence + 1, 1, CommandStatus::Rejected, &[])?;
+    session
+        .commands
+        .terminalize(1, &result)
+        .ok_or("complete original")?;
+    session.sequence += 1;
+    dispatch_next(&mut server, &authority, &mut session).await?;
+    let result = read_result(&mut FrameReader::default(), &mut client).await?;
+    assert_eq!((result.0, result.1), (2, CommandStatus::Rejected));
+    Ok(())
 }
 
 const FIELD: WorldTilePosition = WorldTilePosition {

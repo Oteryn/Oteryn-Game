@@ -1,7 +1,7 @@
 //! Execute command routing after ingress, input and capability gates.
 
 use super::*;
-use crate::gameplay_transport::session_ingress::CommandAction;
+use crate::gameplay_transport::session_ingress::{CommandAction, SessionCommandStream};
 
 #[must_use]
 pub(super) enum StepAction {
@@ -128,62 +128,109 @@ pub(super) async fn step<A: FreshAdmissionAuthority>(
     )
 }
 
-/// Consume a retry while the ledger still holds its outcome or pending reservation.
-pub(super) async fn consume_waiting_duplicate(
-    stream: &mut (impl AsyncWrite + Unpin),
-    authority: &impl FreshAdmissionAuthority,
-    session: &mut ServeState,
+fn waiting_command(
     frame: &[u8],
-) -> Result<bool, ServeEnd> {
-    let Ok(command) = decode_wire_envelope(frame)
-        .and_then(|envelope| envelope.client_command(session.generation))
-    else {
-        return Ok(false);
-    };
-    if command.command_id >= session.commands.next_command_id()
-        || !matches!(
-            command_session_matches(frame, session.admitted, session.require_session_binding),
-            Ok(true)
-        )
-    {
-        return Ok(false);
-    }
-    let interval = session.policy.interval;
-    tokio::time::timeout(
-        interval,
-        super::command::selected_for_controller(authority, session.admitted, command),
+    admitted: AdmittedSession,
+    require_session_binding: bool,
+) -> Option<oteryn_protocol_oteryn::ClientCommandView<'_>> {
+    let command = decode_wire_envelope(frame)
+        .and_then(|envelope| envelope.client_command(admitted.continuity.connection_generation))
+        .ok()?;
+    matches!(
+        command_session_matches(frame, admitted, require_session_binding),
+        Ok(true)
     )
-    .await
-    .map_err(|_| ServeEnd::Disconnected)??;
-    let replay =
-        match session
+    .then_some(command)
+}
+
+pub(super) fn second_logout(
+    frame: &[u8],
+    admitted: AdmittedSession,
+    require_session_binding: bool,
+    next_command_id: u64,
+) -> bool {
+    is_logout_command(frame, admitted.continuity.connection_generation)
+        && waiting_command(frame, admitted, require_session_binding)
+            .is_some_and(|command| command.command_id >= next_command_id)
+}
+
+pub(super) struct WaitingCommands<'a> {
+    pub(super) admitted: &'a mut AdmittedSession,
+    pub(super) commands: &'a mut SessionCommandStream,
+    pub(super) integrity: &'a mut integrity::Integrity,
+    pub(super) require_session_binding: bool,
+    pub(super) interval: std::time::Duration,
+}
+
+impl WaitingCommands<'_> {
+    /// Consume a retry while the ledger still holds its outcome or pending reservation.
+    pub(super) async fn consume_duplicate(
+        &mut self,
+        stream: &mut (impl AsyncWrite + Unpin),
+        authority: &impl FreshAdmissionAuthority,
+        frame: &[u8],
+    ) -> Result<bool, ServeEnd> {
+        let Some(command) = waiting_command(frame, *self.admitted, self.require_session_binding)
+        else {
+            return Ok(false);
+        };
+        if command.command_id >= self.commands.next_command_id() {
+            return Ok(false);
+        }
+        tokio::time::timeout(
+            self.interval,
+            super::command::selected_for_controller(authority, *self.admitted, command),
+        )
+        .await
+        .map_err(|_| ServeEnd::Disconnected)??;
+        let sequence = self.admitted.continuity.server_sequence;
+        let replay = match self
             .commands
-            .begin_command(command, &session.admitted, session.sequence, false)
+            .begin_command(command, self.admitted, sequence, false)
         {
             Ok(CommandAction::Pending) => None,
             Ok(CommandAction::Replay(reply, binding)) => Some((reply, binding)),
             // Preserve the ordinary protocol-error path for expired or invalid input.
             Ok(CommandAction::Execute) | Err(_) => return Ok(false),
         };
-    session.integrity.admit().await;
-    if let Some((reply, binding)) = replay {
-        session.admitted.continuity.server_sequence = session.sequence;
-        let result = tokio::time::timeout(
-            interval,
-            Box::pin(outbound::replay(
-                stream,
-                authority,
-                &mut session.admitted,
-                command,
-                reply,
-                &binding,
-            )),
-        )
-        .await;
-        session.sequence = session.admitted.continuity.server_sequence;
-        result.map_err(|_| ServeEnd::Disconnected)??;
+        self.integrity.admit().await;
+        if let Some((reply, binding)) = replay {
+            tokio::time::timeout(
+                self.interval,
+                Box::pin(outbound::replay(
+                    stream,
+                    authority,
+                    self.admitted,
+                    command,
+                    reply,
+                    &binding,
+                )),
+            )
+            .await
+            .map_err(|_| ServeEnd::Disconnected)??;
+        }
+        Ok(true)
     }
-    Ok(true)
+}
+
+pub(super) async fn consume_waiting_duplicate(
+    stream: &mut (impl AsyncWrite + Unpin),
+    authority: &impl FreshAdmissionAuthority,
+    session: &mut ServeState,
+    frame: &[u8],
+) -> Result<bool, ServeEnd> {
+    session.admitted.continuity.server_sequence = session.sequence;
+    let outcome = WaitingCommands {
+        admitted: &mut session.admitted,
+        commands: &mut session.commands,
+        integrity: &mut session.integrity,
+        require_session_binding: session.require_session_binding,
+        interval: session.policy.interval,
+    }
+    .consume_duplicate(stream, authority, frame)
+    .await;
+    session.sequence = session.admitted.continuity.server_sequence;
+    outcome
 }
 
 async fn hold_logout_input(
@@ -196,7 +243,12 @@ async fn hold_logout_input(
     match consume_waiting_duplicate(stream, authority, session, &input.0).await {
         Ok(true) => {}
         Ok(false) => {
-            outcome.second_logout |= is_logout_command(&input.0, session.generation);
+            outcome.second_logout |= second_logout(
+                &input.0,
+                session.admitted,
+                session.require_session_binding,
+                session.commands.next_command_id(),
+            );
             session.held.push_back(input);
         }
         // As with EOF, keep polling the logout owner through its settlement.

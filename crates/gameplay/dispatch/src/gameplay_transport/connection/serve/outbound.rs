@@ -136,9 +136,19 @@ pub(super) async fn replay(
     admitted.continuity.server_sequence += 1; // Ingress checked the successor.
     let selected = admitted.continuity.selected_capabilities;
     let retry_selected = selected.command_selected(command.command_type);
-    let frame = if retry_selected
-        && selected.command_selected(binding.command_type)
-        && authorize_retained_command(authority, *admitted, binding, &frame).await?
+    use oteryn_protocol_oteryn::house_transfer::{
+        COMMAND_TYPE_HOUSE_TRANSFER, HouseTransferRefusal,
+    };
+    let house_transfer_capability_refusal = !retry_selected
+        && command.command_type == COMMAND_TYPE_HOUSE_TRANSFER
+        && binding.command_type == COMMAND_TYPE_HOUSE_TRANSFER
+        && decode_wire_envelope(&frame)
+            .and_then(|envelope| oteryn_protocol_oteryn::decode_command_result(envelope.payload()))
+            .is_ok_and(|reply| reply.payload == HouseTransferRefusal::CapabilityRequired.encode());
+    let frame = if house_transfer_capability_refusal
+        || (retry_selected
+            && selected.command_selected(binding.command_type)
+            && authorize_retained_command(authority, *admitted, binding, &frame).await?)
     {
         frame
     } else {

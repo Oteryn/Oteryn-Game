@@ -268,15 +268,22 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
         service_cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut next_staff_refresh = tokio::time::Instant::now() + VISIBILITY_REFRESH;
         let mut deferred_timer = None;
+        let mut final_podium_reply = None;
         loop {
+            let settling_podium = final_podium_reply.is_some();
+            let finish_podium = || house_hireling::step::Event::PodiumWalk(ParkWake::Paced);
             let timer_was_deferred = deferred_timer.is_some();
-            let event = if let Some(timer) = deferred_timer.take() {
+            let event = if matches!(final_podium_reply, Some((_, 0))) {
+                Ok(finish_podium())
+            } else if let Some(timer) = deferred_timer.take() {
                 Ok(timer)
             } else {
-                let mut sequence = admitted.continuity.server_sequence;
-                zones_nologout_transport::drain(stream, authority, &mut admitted, &mut sequence)
-                    .await
-                    .ok_or(ServeEnd::Disconnected)?;
+                if !settling_podium {
+                    let mut sequence = admitted.continuity.server_sequence;
+                    zones_nologout_transport::drain(stream, authority, &mut admitted, &mut sequence)
+                        .await
+                        .ok_or(ServeEnd::Disconnected)?;
+                }
                 let mut input = std::pin::pin!(queue.next(
                     stream,
                     generation,
@@ -290,6 +297,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     if let std::task::Poll::Ready(event) = input.as_mut().poll(cx) {
                         return std::task::Poll::Ready(Some(event));
                     }
+                    if settling_podium {
+                        return std::task::Poll::Ready(Some(Ok(finish_podium())));
+                    }
                     notices.as_mut().poll(cx).map(|()| None)
                 })
                 .await
@@ -298,8 +308,13 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     None => continue,
                 }
             };
+            let mut end_after_podium = None;
             let event = match event {
                 Ok(event) => event,
+                Err(end) if settling_podium => {
+                    end_after_podium = Some(end);
+                    finish_podium()
+                }
                 Err(end) => {
                     queue.cancel_buffered_guard(&mut commands, admitted);
                     return Err(end);
@@ -308,7 +323,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             let mut priority_reply = None;
             let mut successor_before_walk = false;
             let podium_due = matches!(event, house_hireling::step::Event::PodiumWalk(_));
-            let event = if !timer_was_deferred
+            let event = if !settling_podium && !timer_was_deferred
                 && !matches!(event, house_hireling::step::Event::Input(_))
                 && let Some(input) = queue.ready_input(stream, generation, podium_due).await
             {
@@ -349,10 +364,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             } else {
                 event
             };
-            if matches!(
-                event,
-                house_hireling::step::Event::Probe | house_hireling::step::Event::PodiumWalk(_)
-            ) {
+            if matches!(event, house_hireling::step::Event::Probe)
+                || (!settling_podium && matches!(event, house_hireling::step::Event::PodiumWalk(_)))
+            {
                 refresh_staff_if_due(authority, admitted, &mut next_staff_refresh).await?;
             }
             let inbound::Input {
@@ -395,7 +409,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 }
                 house_hireling::step::Event::PodiumWalk(wake) => {
                     let walk = podium.as_mut().ok_or(ServeEnd::Disconnected)?;
-                    let turn = if wake == ParkWake::Expired {
+                    let turn = if let Some((dispatch, _)) = final_podium_reply.take() {
+                        PodiumTurn::Finish(dispatch)
+                    } else if wake == ParkWake::Expired {
                         PodiumTurn::Finish(walk.refusal(&admitted)?)
                     } else {
                         walk.advance(stream, authority, &mut services, &mut admitted).await?
@@ -411,12 +427,21 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         PodiumTurn::Park { earliest, deadline } => {
                             queue.set_podium_park(earliest, deadline);
                         }
+                        PodiumTurn::ReadComplete(dispatch) => {
+                            // Classify ready retries while this query is pending and its
+                            // predecessor's result is still retained. Keep the successor held.
+                            queue.set_podium_due(Some(Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW));
+                            final_podium_reply = Some((dispatch, MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP));
+                        }
                         PodiumTurn::Finish(dispatch) => {
                             integrity.observe(&dispatch);
                             walk.finish(stream, &mut admitted, &mut commands, dispatch)
                                 .await?;
                             podium = None;
                             queue.set_podium_due(None);
+                            if let Some(end) = end_after_podium {
+                                return Err(end);
+                            }
                         }
                         PodiumTurn::TargetUnavailable => return Err(ServeEnd::Disconnected),
                     }
@@ -424,6 +449,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 }
                 house_hireling::step::Event::Input(input) => input,
             };
+            if let Some((_, remaining)) = final_podium_reply.as_mut() {
+                *remaining -= 1;
+            }
             let envelope = decode_wire_envelope(&frame).map_err(ServeEnd::Closed)?;
             if envelope.connection_generation() != generation {
                 return Err(ServeEnd::Closed(
@@ -450,17 +478,12 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             let command = envelope
                 .client_command(generation)
                 .map_err(ServeEnd::Closed)?;
-            if podium
-                .as_ref()
-                .is_some_and(|walk| walk.command_id.checked_add(1) == Some(command.command_id))
-                && !admitted
-                    .continuity
-                    .selected_capabilities
-                    .command_selected(command.command_type)
+            if let Some(successor) = podium.as_ref().and_then(|walk| walk.command_id.checked_add(1))
+                && ((settling_podium && command.command_id >= successor)
+                    || (command.command_id == successor && !admitted.continuity.selected_capabilities.command_selected(command.command_type)))
             {
                 // Keep the successor in wire order until the walk settles its reservation.
-                let command_id = command.command_id;
-                queue.hold_for_podium(frame, arrived_while_buffered, received_at, command_id);
+                queue.hold_for_podium(frame, arrived_while_buffered, received_at, successor);
                 continue;
             }
             let mut admission = super::command::admit_frame(
@@ -507,9 +530,8 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             if park.is_none() && matches!(replayed, Some(Ok(ReceiptOutcome::ReceiptReadFailed(_)))) {
                 return Err(ServeEnd::Disconnected);
             }
-            if new_command && command_selected && replayed.is_none() {
-                refresh_staff_if_due(authority, admitted, &mut next_staff_refresh).await?;
-            }
+            let refreshed = new_command && command_selected && replayed.is_none()
+                && refresh_staff_if_due(authority, admitted, &mut next_staff_refresh).await?;
             match commands
                 .begin_command(
                     command,
@@ -562,7 +584,13 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 super::wake_exit_matrix::probe(authority, &admitted, command).or(replayed);
             let expired = park == Some(ParkWake::Expired);
             limited |= expired;
-            let retry_until = deadline;
+            // A fresh command gets its input budget after a successful staff refresh.
+            let (dispatched_at, retry_until) = if refreshed && park.is_none() {
+                let now = Instant::now();
+                (now, now + crate::gameplay_transport::COMMAND_HOLDER_WINDOW)
+            } else {
+                (dispatched_at, deadline)
+            };
             let deadline = if retry_receipt {
                 admission.receipt_deadline
             } else if matches!(park, Some(ParkWake::Turn | ParkWake::Expired)) {
@@ -719,12 +747,12 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 drop(permit.take());
             }
             if (guard_deferred || expired) && replayed.is_none() && podium_read && write.is_not_issued() {
-                if podium_query && decode_item(command.payload).is_none() {
-                    return Err(close(stream, admitted, FoundationProtocolError::MalformedEnvelope).await);
-                }
                 commands.cancel_undispatched(
                     command.command_id, generation, admitted.continuity.server_sequence, true, &[],
                 ).ok_or(ServeEnd::Disconnected)?;
+                if podium_query && decode_item(command.payload).is_none() {
+                    return Err(close(stream, admitted, FoundationProtocolError::MalformedEnvelope).await);
+                }
                 return Err(ServeEnd::Disconnected);
             }
             if replay.is_none() && permit.is_some() && !crate::gameplay_transport::within_operation(
@@ -953,6 +981,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 } else if podium_query {
                     let Some(item) = decode_item(command.payload) else {
                         drop(permit.take());
+                        commands.cancel_undispatched(
+                            command.command_id, generation, admitted.continuity.server_sequence, true, &[],
+                        ).ok_or(ServeEnd::Disconnected)?;
                         return Err(close(
                             stream,
                             admitted,
@@ -1261,14 +1292,15 @@ async fn refresh_staff_if_due(
     authority: &impl FreshAdmissionAuthority,
     admitted: AdmittedSession,
     next: &mut tokio::time::Instant,
-) -> Result<(), ServeEnd> {
-    if tokio::time::Instant::now() >= *next {
-        if !authority.staff_refresh(admitted).await {
-            return Err(ServeEnd::Disconnected);
-        }
-        *next = tokio::time::Instant::now() + VISIBILITY_REFRESH;
+) -> Result<bool, ServeEnd> {
+    if Instant::now() < *next {
+        return Ok(false);
     }
-    Ok(())
+    if !authority.staff_refresh(admitted).await {
+        return Err(ServeEnd::Disconnected);
+    }
+    *next = Instant::now() + VISIBILITY_REFRESH;
+    Ok(true)
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
@@ -1297,6 +1329,7 @@ enum PodiumTurn {
         deadline: Instant,
     },
     Finish(Dispatch),
+    ReadComplete(Dispatch),
     TargetUnavailable,
 }
 
@@ -1395,7 +1428,7 @@ impl PodiumWalk {
                     ReceiptReadFailure::Deadline,
                 )),
             };
-            return Ok(PodiumTurn::Finish(super::wake_exit::finish(
+            return Ok(PodiumTurn::ReadComplete(super::wake_exit::finish(
                 admitted,
                 command,
                 dispatch,

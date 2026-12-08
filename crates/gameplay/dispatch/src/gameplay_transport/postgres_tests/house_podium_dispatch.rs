@@ -1,7 +1,8 @@
 //! W18: house-podium commands through framed ingress, composed dispatch, and PostgreSQL.
 use super::fixture::{Harness, debug, id, run};
 use super::house_transfer_fixtures::{
-    RecoverySource, create_other_house_owner, prepare_owned_session, assert_on_house_entry_threshold,
+    RecoverySource, assert_on_house_entry_threshold, create_other_house_owner,
+    prepare_owned_session,
 };
 use super::{Dependencies, TestResult};
 use crate::content::native_gameplay::test_support::cosmetics_fixture::{
@@ -70,7 +71,10 @@ fn house_podium_dispatch_query_set_projection_roundtrip_postgres() -> TestResult
 
 #[test]
 fn house_podium_set_replays_before_live_actor_validation_postgres() -> TestResult {
-    postgres_case("house_podium_replay_without_actor", Case::ReplayWithoutActor)
+    postgres_case(
+        "house_podium_replay_without_actor",
+        Case::ReplayWithoutActor,
+    )
 }
 
 #[test]
@@ -116,7 +120,8 @@ fn house_podium_dispatch_walks_before_querying_distant_podium() -> TestResult {
 }
 
 #[test]
-fn house_podium_projection_read_failure_after_walk_rejects_and_allows_resume_postgres() -> TestResult {
+fn house_podium_projection_read_failure_after_walk_rejects_and_allows_resume_postgres() -> TestResult
+{
     postgres_case("house_podium_walk_read_failure", Case::WalkReadFailed)
 }
 
@@ -136,7 +141,10 @@ fn house_podium_walk_finishes_before_unselected_successor_and_allows_resume() ->
 
 #[test]
 fn house_podium_final_target_unavailable_retains_refusal_for_resume() -> TestResult {
-    postgres_case("house_podium_walk_target_unavailable", Case::WalkTargetUnavailable)
+    postgres_case(
+        "house_podium_walk_target_unavailable",
+        Case::WalkTargetUnavailable,
+    )
 }
 
 #[test]
@@ -260,9 +268,11 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     let store_outfit = matches!(case, Case::StoreOutfit);
     let mount_key = "oteryn:content.mount.proposed";
     if full_renown {
-        packet = serde_json::from_str(&serde_json::to_string(&packet)?
-            .replace("oteryn:outfit.proposed", "oteryn:content.outfit.proposed")
-            .replace("oteryn:mount.proposed", mount_key))?;
+        packet = serde_json::from_str(
+            &serde_json::to_string(&packet)?
+                .replace("oteryn:outfit.proposed", "oteryn:content.outfit.proposed")
+                .replace("oteryn:mount.proposed", mount_key),
+        )?;
         let mappings = serde_json::json!([
             {"grant_key":"podium-mount", "target":{"kind":"Mount","mount_key":mount_key},
              "compatible_provenance":["content-1"]}
@@ -285,8 +295,11 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         .ok_or("cosmetics outfit key")?
         .to_owned();
     let bytes = serde_json::to_vec(&packet)?;
-    let (controller, native_pin) =
-        activated_with_optional_cosmetics(base.admitted.world_id, None, (!store_outfit).then_some(bytes.as_slice()));
+    let (controller, native_pin) = activated_with_optional_cosmetics(
+        base.admitted.world_id,
+        None,
+        (!store_outfit).then_some(bytes.as_slice()),
+    );
     let room = if walks || reconnects_after_set {
         native_pin.qualified_room().clone()
     } else {
@@ -337,8 +350,14 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
             id: 150,
             requires: &[49],
         },
-        crate::gameplay_transport::capabilities::OfferedCapability { id: 489, requires: &[150] },
-        crate::gameplay_transport::capabilities::OfferedCapability { id: 631, requires: &[489] },
+        crate::gameplay_transport::capabilities::OfferedCapability {
+            id: 489,
+            requires: &[150],
+        },
+        crate::gameplay_transport::capabilities::OfferedCapability {
+            id: 631,
+            requires: &[489],
+        },
     ];
     owner.required_capabilities = crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(
         &[], crate::foundation::RuntimeScopeRefV1::channel(deps.admitted.world_id, deps.admitted.channel_id), 1, "policy-1", OFFERS,
@@ -533,19 +552,29 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     } else {
         &item[..]
     };
-    if matches!(case, Case::Walk | Case::WalkReadFailed | Case::WalkUnselected | Case::WalkTargetUnavailable) {
+    if matches!(
+        case,
+        Case::Walk | Case::WalkReadFailed | Case::WalkUnselected | Case::WalkTargetUnavailable
+    ) {
         let approach = super::house_transfer_fixtures::with_contended_house_collision(
-            h, &owner, HOUSE, owner.plan_house_podium_approach(admitted, id(71)),
-        ).await?;
-        assert!(matches!(approach, crate::gameplay_transport::house_podium::Approach::Walk(steps) if !steps.is_empty()));
+            h,
+            &owner,
+            HOUSE,
+            owner.plan_house_podium_approach(admitted, id(71)),
+        )
+        .await?;
+        assert!(
+            matches!(approach, crate::gameplay_transport::house_podium::Approach::Walk(steps) if !steps.is_empty())
+        );
     }
     let command = admitted.continuity.next_command_id;
     let finish = match case {
         Case::WalkTargetUnavailable => FinishConversation::UnselectedBeforeTargetUnavailable,
         Case::CancelWalk => FinishConversation::ManualStep,
         Case::WalkUnselected => FinishConversation::UnselectedDuringWalk,
-        Case::Unavailable | Case::GuardBusy(_) | Case::GuardBusyResume | Case::WalkReadFailed =>
-            FinishConversation::Successor,
+        Case::Unavailable | Case::GuardBusy(_) | Case::GuardBusyResume | Case::WalkReadFailed => {
+            FinishConversation::Successor
+        }
         _ => FinishConversation::Result,
     };
     let result = conversation(
@@ -558,7 +587,14 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         },
         payload,
         finish,
-        matches!(case, Case::GuardBusy(_) | Case::GuardBusyResume | Case::WalkUnselected | Case::WalkTargetUnavailable).then_some(h),
+        matches!(
+            case,
+            Case::GuardBusy(_)
+                | Case::GuardBusyResume
+                | Case::WalkUnselected
+                | Case::WalkTargetUnavailable
+        )
+        .then_some(h),
     )
     .await?;
     match case {
@@ -636,7 +672,10 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
             }
             if matches!(
                 case,
-                Case::GuardBusyResume | Case::WalkReadFailed | Case::WalkUnselected | Case::WalkTargetUnavailable
+                Case::GuardBusyResume
+                    | Case::WalkReadFailed
+                    | Case::WalkUnselected
+                    | Case::WalkTargetUnavailable
             ) {
                 let session = admitted.game_session_id;
                 let generation = admitted.continuity.connection_generation;
@@ -669,12 +708,12 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
                 } else if matches!(case, Case::WalkReadFailed) {
                     assert_eq!(resumed.continuity.next_command_id, command + 2);
                 } else {
-                assert_eq!(resumed.continuity.next_command_id, command + 1);
-                assert_eq!(
-                    exchange(&owner, &mut resumed, command, wire::COMMAND_QUERY, payload)
-                        .await?,
-                    Some((CommandStatus::DuplicateReplay, Vec::new()))
-                );
+                    assert_eq!(resumed.continuity.next_command_id, command + 1);
+                    assert_eq!(
+                        exchange(&owner, &mut resumed, command, wire::COMMAND_QUERY, payload)
+                            .await?,
+                        Some((CommandStatus::DuplicateReplay, Vec::new()))
+                    );
                 }
             }
             return Ok(());
@@ -721,27 +760,37 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         return Ok(());
     }
     let threshold = if boss {
-        let rewards = active.native_gameplay().ok_or("native podium")?.reward_table();
-        let category = &rewards.boss(BOSS).ok_or("Ferumbras Bosstiary entry")?.category;
-        let [_, expertise, _] = crate::domain::bosstiary::kill_thresholds(category)
-            .ok_or("expertise threshold")?;
+        let rewards = active
+            .native_gameplay()
+            .ok_or("native podium")?
+            .reward_table();
+        let category = &rewards
+            .boss(BOSS)
+            .ok_or("Ferumbras Bosstiary entry")?
+            .category;
+        let [_, expertise, _] =
+            crate::domain::bosstiary::kill_thresholds(category).ok_or("expertise threshold")?;
         i64::try_from(expertise)?
     } else {
-        i64::from(crate::gameplay_transport::charm_progression::bestiary_race_completion_threshold(RAT)
-            .ok_or("Rat completion threshold")?)
+        i64::from(
+            crate::gameplay_transport::charm_progression::bestiary_race_completion_threshold(RAT)
+                .ok_or("Rat completion threshold")?,
+        )
     };
     if matches!(case, Case::Roundtrip { .. }) {
         seed_kills(h, display_key, threshold - 1, boss).await?;
         let command = admitted.continuity.next_command_id;
         let (status, payload) = exchange(&owner, &mut admitted, command, wire::COMMAND_SET, &set)
-            .await?.ok_or("locked display result")?;
+            .await?
+            .ok_or("locked display result")?;
         assert_eq!(status, CommandStatus::Accepted);
         assert_eq!(
             wire::SetResult::decode(&payload),
             Some(wire::SetResult::Refused(wire::SetRefusal::NotOwned))
         );
         let displays: i64 = sqlx::query_scalar("SELECT count(*) FROM game_house_podium_displays")
-            .fetch_one(&h.pool).await?;
+            .fetch_one(&h.pool)
+            .await?;
         assert_eq!(displays, 0);
     }
     seed_kills(h, display_key, threshold, boss).await?;
@@ -768,7 +817,10 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
             Ok(CommandAction::Execute)
         ));
         let receipt = ReceiptKey {
-            command: CommandRef::new(admitted.game_session_id, CommandId::new(command).map_err(debug)?),
+            command: CommandRef::new(
+                admitted.game_session_id,
+                CommandId::new(command).map_err(debug)?,
+            ),
             command_type: wire::COMMAND_SET,
             payload: &set,
         };
@@ -777,7 +829,9 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
                 .map(Request::Set)
                 .ok_or("original SET payload")
         };
-        let original = owner.house_podium(admitted, request()?, receipt).await
+        let original = owner
+            .house_podium(admitted, request()?, receipt)
+            .await
             .ok_or("original podium SET")?;
         assert_eq!(
             wire::SetResult::decode(&original),
@@ -904,8 +958,13 @@ async fn resume_lost_podium_set(
         .scope(
             Arc::clone(&reached),
             Box::pin(conversation(
-                owner, &mut admitted, command, wire::COMMAND_SET, set,
-                FinishConversation::Result, None,
+                owner,
+                &mut admitted,
+                command,
+                wire::COMMAND_SET,
+                set,
+                FinishConversation::Result,
+                None,
             )),
         )
         .await?;
@@ -939,7 +998,12 @@ async fn resume_lost_podium_set(
         !read_failed.load(Ordering::Acquire),
         "the receipt must reach its read boundary"
     );
-    assert!(owner.states.command_ingress.pending_reconciliation(reference));
+    assert!(
+        owner
+            .states
+            .command_ingress
+            .pending_reconciliation(reference)
+    );
     let (successor, reply) = super::item_mutation_receipt::resume_replay_command(
         owner,
         admitted,
@@ -954,7 +1018,12 @@ async fn resume_lost_podium_set(
         wire::SetResult::decode(&reply),
         Some(wire::SetResult::Accepted { revision: 1 })
     );
-    assert!(!owner.states.command_ingress.pending_reconciliation(reference));
+    assert!(
+        !owner
+            .states
+            .command_ingress
+            .pending_reconciliation(reference)
+    );
     Ok(())
 }
 
@@ -980,11 +1049,17 @@ async fn renown_roundtrip(
         key: outfit_key.into(),
     };
     let command = admitted.continuity.next_command_id;
-    let locked = set.encode_full(flags, &appearance).ok_or("full podium SET")?;
+    let locked = set
+        .encode_full(flags, &appearance)
+        .ok_or("full podium SET")?;
     let (status, reply) = exchange(owner, &mut admitted, command, wire::COMMAND_SET, &locked)
-        .await?.ok_or("unowned mount refusal")?;
+        .await?
+        .ok_or("unowned mount refusal")?;
     assert_eq!(status, CommandStatus::Accepted);
-    assert_eq!(wire::SetResult::decode(&reply), Some(wire::SetResult::Refused(wire::SetRefusal::NotOwned)));
+    assert_eq!(
+        wire::SetResult::decode(&reply),
+        Some(wire::SetResult::Refused(wire::SetRefusal::NotOwned))
+    );
 
     sqlx::query("INSERT INTO game_account_appearance_unlock_receipts VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'podium-mount','content-1',encode($3,'hex')::uuid,'quest',$1)")
         .bind(id(70).as_slice()).bind(id(40).as_slice()).bind(id(41).as_slice()).execute(&h.pool).await?;
@@ -1005,24 +1080,43 @@ async fn renown_roundtrip(
             set.key = mount_key.into();
         }
         let command = admitted.continuity.next_command_id;
-        let payload = set.encode_full(flags, &appearance).ok_or("full podium SET")?;
+        let payload = set
+            .encode_full(flags, &appearance)
+            .ok_or("full podium SET")?;
         let (status, reply) = exchange(owner, &mut admitted, command, wire::COMMAND_SET, &payload)
-            .await?.ok_or("full podium SET result")?;
+            .await?
+            .ok_or("full podium SET result")?;
         let revision = set.expected_revision + 1;
         assert_eq!(status, CommandStatus::Accepted);
-        assert_eq!(wire::SetResult::decode(&reply), Some(wire::SetResult::Accepted { revision }));
+        assert_eq!(
+            wire::SetResult::decode(&reply),
+            Some(wire::SetResult::Accepted { revision })
+        );
         let projection = wire::Projection {
-            podium_kind: 1, display_kind: set.display_kind, direction: set.direction,
-            revision, key: set.key.clone(),
+            podium_kind: 1,
+            display_kind: set.display_kind,
+            direction: set.direction,
+            revision,
+            key: set.key.clone(),
         };
-        for command_type in [wire::COMMAND_QUERY, wire::COMMAND_PROJECTION, wire::COMMAND_PROJECTION] {
+        for command_type in [
+            wire::COMMAND_QUERY,
+            wire::COMMAND_PROJECTION,
+            wire::COMMAND_PROJECTION,
+        ] {
             let command = admitted.continuity.next_command_id;
             let (status, reply) = exchange(owner, &mut admitted, command, command_type, &set.item)
-                .await?.ok_or("full podium projection")?;
+                .await?
+                .ok_or("full podium projection")?;
             assert_eq!(status, CommandStatus::Accepted);
-            assert_eq!(wire::FullProjection::decode(&reply), Some(Some(wire::FullProjection {
-                display: projection.clone(), flags, renown: Some(appearance.clone()),
-            })));
+            assert_eq!(
+                wire::FullProjection::decode(&reply),
+                Some(Some(wire::FullProjection {
+                    display: projection.clone(),
+                    flags,
+                    renown: Some(appearance.clone()),
+                }))
+            );
         }
         set.expected_revision = revision;
         if mounted {
@@ -1031,26 +1125,46 @@ async fn renown_roundtrip(
             assert_ne!(legacy_session.game_session_id, admitted.game_session_id);
             let command = legacy_session.continuity.next_command_id;
             let legacy = set.encode().ok_or("legacy podium SET")?;
-            let (status, reply) = exchange(owner, &mut legacy_session, command, wire::COMMAND_SET, &legacy)
-                .await?.ok_or("legacy podium SET result")?;
+            let (status, reply) = exchange(
+                owner,
+                &mut legacy_session,
+                command,
+                wire::COMMAND_SET,
+                &legacy,
+            )
+            .await?
+            .ok_or("legacy podium SET result")?;
             set.expected_revision += 1;
             assert_eq!(status, CommandStatus::Accepted);
-            assert_eq!(wire::SetResult::decode(&reply), Some(wire::SetResult::Accepted {
-                revision: set.expected_revision,
-            }));
-            let command = admitted.continuity.next_command_id;
-            let (status, reply) = exchange(owner, &mut admitted, command, wire::COMMAND_PROJECTION, &set.item)
-                .await?.ok_or("legacy edit full projection")?;
-            assert_eq!(status, CommandStatus::Accepted);
-            assert_eq!(wire::FullProjection::decode(&reply), Some(Some(wire::FullProjection {
-                display: wire::Projection {
-                    direction: set.direction,
+            assert_eq!(
+                wire::SetResult::decode(&reply),
+                Some(wire::SetResult::Accepted {
                     revision: set.expected_revision,
-                    ..projection
-                },
-                flags,
-                renown: Some(appearance.clone()),
-            })));
+                })
+            );
+            let command = admitted.continuity.next_command_id;
+            let (status, reply) = exchange(
+                owner,
+                &mut admitted,
+                command,
+                wire::COMMAND_PROJECTION,
+                &set.item,
+            )
+            .await?
+            .ok_or("legacy edit full projection")?;
+            assert_eq!(status, CommandStatus::Accepted);
+            assert_eq!(
+                wire::FullProjection::decode(&reply),
+                Some(Some(wire::FullProjection {
+                    display: wire::Projection {
+                        direction: set.direction,
+                        revision: set.expected_revision,
+                        ..projection
+                    },
+                    flags,
+                    renown: Some(appearance.clone()),
+                }))
+            );
         }
     }
     Ok(())
@@ -1073,7 +1187,9 @@ async fn admit_legacy_podium_editor(
     let account = id(120);
     let character = create_other_house_owner(h, owner.character, owner.evidence).await?;
     let mut tx = h.pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role = replica").execute(&mut *tx).await?;
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *tx)
+        .await?;
     sqlx::query("INSERT INTO game_house_acl_entries VALUES(encode($1,'hex')::uuid,$2,'subowner',encode($3,'hex')::uuid)")
         .bind(owner.world_id.as_bytes().as_slice()).bind(HOUSE).bind(character.as_slice()).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO game_account_appearance_unlock_receipts VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'podium-mount','content-1',encode($3,'hex')::uuid,'quest',$1)")
@@ -1096,9 +1212,11 @@ async fn admit_legacy_podium_editor(
     let fresh = admit_frame(&mut server, &frame, owner, &FreshIds(90))
         .await
         .map_err(|error| format!("fresh podium editor admission: {error:?}"))?;
-    assert_eq!(fresh.continuity.selected_capabilities.as_slice(), supported_capabilities);
-    let mut inside =
-        enter_podium_house(owner, fresh, fresh.continuity.next_command_id).await?;
+    assert_eq!(
+        fresh.continuity.selected_capabilities.as_slice(),
+        supported_capabilities
+    );
+    let mut inside = enter_podium_house(owner, fresh, fresh.continuity.next_command_id).await?;
     inside.continuity.next_command_id = 1;
     Ok(inside)
 }
@@ -1110,8 +1228,10 @@ async fn enter_podium_house(
 ) -> TestResult<AdmittedSession> {
     let mut body = vec![8, 1, 18, HOUSE.len() as u8];
     body.extend(HOUSE.as_bytes());
-    let (next, reply) = owner.transfer_house(admitted, command, &body)
-        .await.ok_or("house transfer outcome")?;
+    let (next, reply) = owner
+        .transfer_house(admitted, command, &body)
+        .await
+        .ok_or("house transfer outcome")?;
     next.ok_or_else(|| format!("podium editor house transfer refused: {reply:?}").into())
 }
 
@@ -1132,12 +1252,18 @@ async fn store_outfit_roundtrip(
     let bytes = set.encode().ok_or("Store podium SET")?;
     let command = admitted.continuity.next_command_id;
     let (status, reply) = exchange(owner, &mut admitted, command, wire::COMMAND_SET, &bytes)
-        .await?.ok_or("unowned outfit refusal")?;
+        .await?
+        .ok_or("unowned outfit refusal")?;
     assert_eq!(status, CommandStatus::Accepted);
-    assert_eq!(wire::SetResult::decode(&reply), Some(wire::SetResult::Refused(wire::SetRefusal::NotOwned)));
+    assert_eq!(
+        wire::SetResult::decode(&reply),
+        Some(wire::SetResult::Refused(wire::SetRefusal::NotOwned))
+    );
 
     let mut tx = h.pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role = replica").execute(&mut *tx).await?;
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *tx)
+        .await?;
     sqlx::query("INSERT INTO store_purchase_requests
         (purchase_request_id,account_id,character_id,binding_digest,state,answer)
         VALUES (encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,decode(repeat('00',32),'hex'),2,decode('01','hex'))")
@@ -1153,20 +1279,34 @@ async fn store_outfit_roundtrip(
 
     let command = admitted.continuity.next_command_id;
     let (status, reply) = exchange(owner, &mut admitted, command, wire::COMMAND_SET, &bytes)
-        .await?.ok_or("owned Store outfit SET result")?;
+        .await?
+        .ok_or("owned Store outfit SET result")?;
     assert_eq!(status, CommandStatus::Accepted);
-    assert_eq!(wire::SetResult::decode(&reply), Some(wire::SetResult::Accepted { revision: 1 }));
+    assert_eq!(
+        wire::SetResult::decode(&reply),
+        Some(wire::SetResult::Accepted { revision: 1 })
+    );
     let command = admitted.continuity.next_command_id;
-    let (status, reply) = exchange(owner, &mut admitted, command, wire::COMMAND_PROJECTION, &set.item)
-        .await?.ok_or("Store outfit projection")?;
+    let (status, reply) = exchange(
+        owner,
+        &mut admitted,
+        command,
+        wire::COMMAND_PROJECTION,
+        &set.item,
+    )
+    .await?
+    .ok_or("Store outfit projection")?;
     assert_eq!(status, CommandStatus::Accepted);
-    assert_eq!(wire::Projection::decode(&reply), Some(Some(wire::Projection {
-        podium_kind: 1,
-        display_kind: set.display_kind,
-        direction: set.direction,
-        revision: 1,
-        key: set.key,
-    })));
+    assert_eq!(
+        wire::Projection::decode(&reply),
+        Some(Some(wire::Projection {
+            podium_kind: 1,
+            display_kind: set.display_kind,
+            direction: set.direction,
+            revision: 1,
+            key: set.key,
+        }))
+    );
     Ok(())
 }
 
@@ -1246,7 +1386,8 @@ async fn conversation(
 ) -> TestResult<Conversation> {
     let walking_successors = matches!(
         finish,
-        FinishConversation::UnselectedDuringWalk | FinishConversation::UnselectedBeforeTargetUnavailable
+        FinishConversation::UnselectedDuringWalk
+            | FinishConversation::UnselectedBeforeTargetUnavailable
     );
     let walk_fixture = fixture.filter(|_| walking_successors);
     let guard_fixture = fixture.filter(|_| !walking_successors);
@@ -1386,7 +1527,9 @@ async fn conversation(
                 MessageType::CommandResult => {
                     let result = decode_command_result(envelope.payload()).map_err(debug)?;
                     replies.push((result.command_id, result.status, result.payload.to_vec()));
-                    if result.command_id == command_id + 2 && let Some(sent) = projection_sent_at {
+                    if result.command_id == command_id + 2
+                        && let Some(sent) = projection_sent_at
+                    {
                         assert!(sent.elapsed() > crate::gameplay_transport::COMMAND_HOLDER_WINDOW);
                     }
                     match finish {
@@ -1496,6 +1639,17 @@ mod queue_regressions {
         SlowProbe,
         DueRotation,
         StepSendFailure,
+        WaitRetry { holder: bool },
+        DuePrefix(DuePrefix),
+        RetryFlood,
+    }
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum DuePrefix {
+        Ack,
+        Pending,
+        Retained,
+        ReadError,
     }
 
     struct Owner {
@@ -1504,6 +1658,7 @@ mod queue_regressions {
         approach_started: Cell<bool>,
         moves: Cell<usize>,
         busy_once: Cell<bool>,
+        final_reads: Cell<usize>,
         projections: Cell<usize>,
         rotation_reads: Cell<usize>,
         rotations: Cell<usize>,
@@ -1534,7 +1689,11 @@ mod queue_regressions {
             _: GameSessionId,
             _: StepDirection,
         ) -> (StepOutcome, Option<Duration>) {
-            if self.case == QueueCase::Holder && !self.busy_once.replace(true) {
+            if matches!(
+                self.case,
+                QueueCase::Holder | QueueCase::WaitRetry { holder: true }
+            ) && !self.busy_once.replace(true)
+            {
                 park_command(HolderBusy::for_test());
                 return (StepOutcome::rejected(), None);
             }
@@ -1566,10 +1725,15 @@ mod queue_regressions {
             _: &std::sync::Arc<()>,
             due: Option<Instant>,
         ) {
-            if self.case == QueueCase::DueRotation {
-                // The final read is scheduled 400 ms after the last step's pacing deadline.
-                self.readable_at
-                    .set(due.map(|due| due + Duration::from_millis(400)));
+            if matches!(self.case, QueueCase::DueRotation | QueueCase::DuePrefix(_)) {
+                // A final read adds 400 ms to the pacing turn.
+                self.readable_at.set(due.map(|due| {
+                    if self.case == QueueCase::DuePrefix(DuePrefix::ReadError) {
+                        due
+                    } else {
+                        due + Duration::from_millis(400)
+                    }
+                }));
             }
         }
 
@@ -1582,8 +1746,15 @@ mod queue_regressions {
 
         async fn house_podium_approach(&self, _: AdmittedSession, _: [u8; 16]) -> Approach {
             if self.approach_started.replace(true) {
+                self.final_reads.set(self.final_reads.get() + 1);
                 Approach::Ready
-            } else if self.case == QueueCase::DueRotation {
+            } else if matches!(
+                self.case,
+                QueueCase::DueRotation
+                    | QueueCase::DuePrefix(
+                        DuePrefix::Ack | DuePrefix::Pending | DuePrefix::Retained
+                    )
+            ) {
                 Approach::Walk(vec![StepDirection::East])
             } else {
                 Approach::Walk(vec![StepDirection::East; 2])
@@ -1644,6 +1815,7 @@ mod queue_regressions {
         reader: ReadHalf<DuplexStream>,
         owner: &'a Owner,
         skipped_due_poll: bool,
+        repeat: io::Cursor<Vec<u8>>,
     }
 
     impl AsyncRead for RotationRead<'_> {
@@ -1653,7 +1825,10 @@ mod queue_regressions {
             buf: &mut ReadBuf<'_>,
         ) -> Poll<io::Result<()>> {
             let gated = self.owner.case == QueueCase::SlowProbe
-                || (self.owner.case == QueueCase::DueRotation && self.owner.approach_started.get());
+                || (matches!(
+                    self.owner.case,
+                    QueueCase::DueRotation | QueueCase::DuePrefix(_)
+                ) && self.owner.approach_started.get());
             if gated {
                 if self
                     .owner
@@ -1663,13 +1838,27 @@ mod queue_regressions {
                 {
                     return Poll::Pending;
                 }
-                if self.owner.case == QueueCase::DueRotation && !self.skipped_due_poll {
+                if self.owner.case != QueueCase::SlowProbe && !self.skipped_due_poll {
                     // Complete the buffered frame on the due turn's lookahead.
                     self.skipped_due_poll = true;
                     return Poll::Pending;
                 }
             }
-            Pin::new(&mut self.reader).poll_read(cx, buf)
+            if gated && self.owner.case == QueueCase::DuePrefix(DuePrefix::ReadError) {
+                return Poll::Ready(Err(io::ErrorKind::ConnectionReset.into()));
+            }
+            let read = Pin::new(&mut self.reader).poll_read(cx, buf);
+            if read.is_pending()
+                && self.owner.case == QueueCase::RetryFlood
+                && self.owner.final_reads.get() == 0
+                && self.owner.approach_started.get()
+            {
+                if self.repeat.position() == self.repeat.get_ref().len() as u64 {
+                    self.repeat.set_position(0);
+                }
+                return Pin::new(&mut self.repeat).poll_read(cx, buf);
+            }
+            read
         }
     }
 
@@ -1716,11 +1905,26 @@ mod queue_regressions {
     ) -> TestResult<AdmittedSession> {
         let (server, mut client) = tokio::io::duplex(65536);
         let (reader, writer) = tokio::io::split(server);
+        let mut repeat = Vec::new();
+        if owner.case == QueueCase::RetryFlood {
+            let retry = encode_client_command(
+                admitted.continuity.connection_generation,
+                &ClientCommandValue {
+                    command_id: 1,
+                    command_type: wire::COMMAND_QUERY,
+                    payload: &id(71),
+                },
+            )
+            .map_err(debug)?;
+            repeat.extend_from_slice(&(retry.len() as u32).to_be_bytes());
+            repeat.extend_from_slice(&retry);
+        }
         let mut server = tokio::io::join(
             RotationRead {
                 reader,
                 owner,
                 skipped_due_poll: false,
+                repeat: io::Cursor::new(repeat),
             },
             writer,
         );
@@ -1739,7 +1943,23 @@ mod queue_regressions {
                     .readable_at
                     .set(Some(Instant::now() + IDLE_LIVENESS.interval));
             }
+            if owner.case == QueueCase::DuePrefix(DuePrefix::Ack) {
+                loop {
+                    let frame = read_frame(&mut client).await?;
+                    if decode_wire_envelope(&frame).map_err(debug)?.message_type()
+                        == MessageType::LivenessProbe
+                    {
+                        break;
+                    }
+                }
+            }
             for &(command_id, command_type, payload) in commands {
+                if command_id == 0 {
+                    let ack = oteryn_protocol_oteryn::encode_liveness_ack(generation, 1, 0)
+                        .map_err(debug)?;
+                    write_frame(&mut client, &ack).await?;
+                    continue;
+                }
                 let frame = encode_client_command(
                     generation,
                     &ClientCommandValue {
@@ -1772,6 +1992,10 @@ mod queue_regressions {
                     }
                 }
             }
+            if owner.case == QueueCase::DuePrefix(DuePrefix::ReadError) {
+                // Wait for the server to observe the injected read error.
+                while read_frame(&mut client).await.is_ok() {}
+            }
             drop(client);
             owner.peer_dropped.notify_one();
             Ok::<_, Box<dyn std::error::Error>>(())
@@ -1803,6 +2027,7 @@ mod queue_regressions {
             approach_started: Cell::new(false),
             moves: Cell::new(0),
             busy_once: Cell::new(false),
+            final_reads: Cell::new(0),
             projections: Cell::new(0),
             rotation_reads: Cell::new(0),
             rotations: Cell::new(0),
@@ -1876,6 +2101,73 @@ mod queue_regressions {
                 expected.push((successor, Accepted));
                 framed(&owner, admitted, &commands, &expected).await?;
                 assert_eq!(owner.rotations.get(), 1);
+            }
+            QueueCase::WaitRetry { holder } => {
+                let (prior_type, prior_payload, prior_status) = if holder {
+                    (UNSELECTED, &[][..], Rejected)
+                } else {
+                    (STEP, step.as_slice(), Accepted)
+                };
+                framed(
+                    &owner,
+                    admitted,
+                    &[
+                        (1, prior_type, prior_payload),
+                        (2, STEP, &step),
+                        (1, prior_type, prior_payload),
+                        (3, wire::COMMAND_PROJECTION, &item),
+                    ],
+                    &[
+                        (1, prior_status),
+                        (1, DuplicateReplay),
+                        (2, Accepted),
+                        (3, Accepted),
+                    ],
+                )
+                .await?;
+                assert_eq!(owner.moves.get(), if holder { 1 } else { 2 });
+                assert_eq!(owner.projections.get(), 1);
+            }
+            QueueCase::DuePrefix(prefix) => {
+                let query = if prefix == DuePrefix::Retained {
+                    commands.push((1, UNSELECTED, &[]));
+                    expected.push((1, Rejected));
+                    2
+                } else {
+                    1
+                };
+                commands.push((query, wire::COMMAND_QUERY, &item));
+                match prefix {
+                    DuePrefix::Ack => commands.push((0, 0, &[])),
+                    DuePrefix::Pending => commands.push((query, wire::COMMAND_QUERY, &item)),
+                    DuePrefix::Retained => {
+                        commands.push((1, UNSELECTED, &[]));
+                        expected.push((1, DuplicateReplay));
+                    }
+                    DuePrefix::ReadError => {}
+                }
+                if prefix != DuePrefix::ReadError {
+                    commands.push((query + 1, rotation::COMMAND, &rotation));
+                    expected.extend([(query, Rejected), (query + 1, Accepted)]);
+                }
+                framed(&owner, admitted, &commands, &expected).await?;
+                assert_eq!(owner.moves.get(), 1);
+                assert_eq!(owner.final_reads.get(), 0);
+                assert_eq!(
+                    owner.rotations.get(),
+                    usize::from(prefix != DuePrefix::ReadError)
+                );
+            }
+            QueueCase::RetryFlood => {
+                framed(
+                    &owner,
+                    admitted,
+                    &[(1, wire::COMMAND_QUERY, &item), (2, UNSELECTED, &[])],
+                    &[(1, Accepted), (2, Rejected)],
+                )
+                .await?;
+                assert_eq!(owner.moves.get(), 2);
+                assert_eq!(owner.final_reads.get(), 1);
             }
             QueueCase::StepSendFailure => {
                 let query = [(1, wire::COMMAND_QUERY, item.as_slice())];
@@ -1953,6 +2245,41 @@ mod queue_regressions {
     #[test]
     fn fresh_rotation_at_final_podium_turn_cancels_query() -> TestResult {
         run_case(QueueCase::DueRotation)
+    }
+
+    #[test]
+    fn house_queue_paced_step_replays_retained_retry_before_completion() -> TestResult {
+        run_case(QueueCase::WaitRetry { holder: false })
+    }
+
+    #[test]
+    fn house_queue_holder_wait_replays_retained_retry_before_completion() -> TestResult {
+        run_case(QueueCase::WaitRetry { holder: true })
+    }
+
+    #[test]
+    fn house_queue_due_turn_checks_for_successor_after_ack() -> TestResult {
+        run_case(QueueCase::DuePrefix(DuePrefix::Ack))
+    }
+
+    #[test]
+    fn house_queue_due_turn_checks_for_successor_after_pending_retry() -> TestResult {
+        run_case(QueueCase::DuePrefix(DuePrefix::Pending))
+    }
+
+    #[test]
+    fn house_queue_due_turn_checks_for_successor_after_retained_retry() -> TestResult {
+        run_case(QueueCase::DuePrefix(DuePrefix::Retained))
+    }
+
+    #[test]
+    fn house_queue_due_turn_stops_on_read_error() -> TestResult {
+        run_case(QueueCase::DuePrefix(DuePrefix::ReadError))
+    }
+
+    #[test]
+    fn house_queue_unselected_successor_and_pending_retry_flood_allow_progress() -> TestResult {
+        run_case(QueueCase::RetryFlood)
     }
 
     #[test]

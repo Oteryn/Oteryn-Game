@@ -3,6 +3,9 @@ use super::*;
 #[path = "logout.rs"]
 mod logout;
 
+// Give a readable prefix a turn to reach its successor while bounding a retry flood.
+const PODIUM_INPUT_GRACE: std::time::Duration = std::time::Duration::from_millis(50);
+
 pub(in crate::gameplay_transport::connection::serve) enum Event {
     Input(inbound::Input),
     Probe,
@@ -260,6 +263,7 @@ pub(in crate::gameplay_transport::connection::serve) struct Queue {
     buffered: Option<BufferedStep>,
     podium: Option<PodiumDue>,
     podium_successor: Option<u64>,
+    podium_ready_at: Option<tokio::time::Instant>,
     held: std::collections::VecDeque<HeldFrame>,
 }
 
@@ -269,11 +273,16 @@ pub(in crate::gameplay_transport::connection::serve) struct HeldFrame {
     received_at: tokio::time::Instant,
 }
 
+fn command_id(frame: &[u8], generation: u64) -> Option<u64> {
+    decode_wire_envelope(frame)
+        .and_then(|envelope| envelope.client_command(generation))
+        .ok()
+        .map(|command| command.command_id)
+}
+
 impl HeldFrame {
-    fn precedes(&self, generation: u64, command_id: u64) -> bool {
-        decode_wire_envelope(&self.frame)
-            .and_then(|envelope| envelope.client_command(generation))
-            .is_ok_and(|command| command.command_id < command_id)
+    fn precedes(&self, generation: u64, next: u64) -> bool {
+        command_id(&self.frame, generation).is_some_and(|id| id < next)
     }
 
     pub(in crate::gameplay_transport::connection::serve) fn dispatch(self) -> inbound::Input {
@@ -315,6 +324,7 @@ impl Queue {
         &mut self,
         due: Option<tokio::time::Instant>,
     ) {
+        self.podium_ready_at = None;
         self.podium = due.map(PodiumDue::Paced);
         if due.is_none() {
             self.podium_successor = None;
@@ -326,6 +336,7 @@ impl Queue {
         earliest: tokio::time::Instant,
         deadline: tokio::time::Instant,
     ) {
+        self.podium_ready_at = None;
         self.podium = Some(PodiumDue::Holder { earliest, deadline });
     }
 
@@ -356,33 +367,18 @@ impl Queue {
         generation: u64,
         podium_due: bool,
     ) -> Option<HeldFrame> {
-        if self.buffered.is_some() || self.podium_successor.is_some() {
+        // Due podium turns already arbitrate readable input in `next`.
+        if podium_due || self.buffered.is_some() || self.podium_successor.is_some() {
             return None;
         }
         if let Some(held) = self.held.front() {
-            if !podium_due && !super::super::poll::is_receipt_input(&held.frame, generation) {
+            if !super::super::poll::is_receipt_input(&held.frame, generation) {
                 return None;
             }
             return self.held.pop_front();
         }
-        let frame = if podium_due {
-            let read = {
-                let mut read = std::pin::pin!(self.frames.next(stream));
-                std::future::poll_fn(|cx| std::task::Poll::Ready(read.as_mut().poll(cx))).await
-            };
-            let std::task::Poll::Ready(frame) = read else {
-                return None;
-            };
-            match frame {
-                Ok(frame) => frame,
-                Err(error) => {
-                    self.frames.put_back(Err(error));
-                    return None;
-                }
-            }
-        } else {
-            super::super::poll::ready_receipt_input(stream, &mut self.frames, generation).await?
-        };
+        let frame =
+            super::super::poll::ready_receipt_input(stream, &mut self.frames, generation).await?;
         Some(HeldFrame {
             frame,
             arrived_while_buffered: false,
@@ -464,15 +460,18 @@ impl Queue {
                     }
                 })
             });
-            let held_ready = if self.buffered.is_some() {
-                None
-            } else if let Some(successor) = self.podium_successor {
-                // Let ingress classify retries while their reservation or result still exists.
+            let retry_before = self
+                .buffered
+                .as_ref()
+                .and_then(|step| command_id(&step.frame, generation)?.checked_add(1))
+                .or(self.podium_successor);
+            let held_ready = if let Some(next) = retry_before {
+                // Keep the original reservation or retained outcome available to ingress.
                 self.held
                     .iter()
-                    .position(|held| held.precedes(generation, successor))
+                    .position(|held| held.precedes(generation, next))
             } else {
-                (!self.held.is_empty()).then_some(0)
+                (self.buffered.is_none() && !self.held.is_empty()).then_some(0)
             };
             let reading = self.held.len() < MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP;
             let ready = {
@@ -484,22 +483,40 @@ impl Queue {
                     if services.poll_tick(cx).is_ready() {
                         return std::task::Poll::Ready(Ready::Services);
                     }
+                    if let Some(index) = held_ready {
+                        return std::task::Poll::Ready(Ready::Held(index));
+                    }
                     if let Some(due) = due.as_mut()
                         && let std::task::Poll::Ready(wake) = due.as_mut().poll(cx)
                     {
                         return std::task::Poll::Ready(Ready::Due(wake));
                     }
-                    if let Some(index) = held_ready {
-                        return std::task::Poll::Ready(Ready::Held(index));
+                    let walk = podium.as_mut().and_then(|due| match due.as_mut().poll(cx) {
+                        std::task::Poll::Ready(wake) => Some(wake),
+                        std::task::Poll::Pending => None,
+                    });
+                    if let Some(wake) = walk {
+                        let now = tokio::time::Instant::now();
+                        let ready_at = *self.podium_ready_at.get_or_insert(now);
+                        if self.podium_successor.is_some() || now - ready_at >= PODIUM_INPUT_GRACE {
+                            return std::task::Poll::Ready(Ready::PodiumWalk(wake));
+                        }
                     }
-                    if reading && let std::task::Poll::Ready(frame) = read.as_mut().poll(cx) {
-                        return std::task::Poll::Ready(Ready::Frame(
-                            frame.map_err(|_| ServeEnd::Disconnected),
-                        ));
+                    if reading {
+                        let frame = read.as_mut().poll(cx);
+                        // A due turn can make input readable just after the first socket poll.
+                        let frame = if frame.is_pending() && walk.is_some() {
+                            read.as_mut().poll(cx)
+                        } else {
+                            frame
+                        };
+                        if let std::task::Poll::Ready(frame) = frame {
+                            return std::task::Poll::Ready(Ready::Frame(
+                                frame.map_err(|_| ServeEnd::Disconnected),
+                            ));
+                        }
                     }
-                    if let Some(due) = podium.as_mut()
-                        && let std::task::Poll::Ready(wake) = due.as_mut().poll(cx)
-                    {
+                    if let Some(wake) = walk {
                         return std::task::Poll::Ready(Ready::PodiumWalk(wake));
                     }
                     std::task::Poll::Pending
@@ -544,9 +561,8 @@ impl Queue {
                         received_at: tokio::time::Instant::now(),
                     };
                     if self.buffered.is_some() || self.podium_successor.is_some() {
-                        let retry = self
-                            .podium_successor
-                            .is_some_and(|successor| held.precedes(generation, successor));
+                        let retry =
+                            retry_before.is_some_and(|next| held.precedes(generation, next));
                         let ack = matches!(decode_wire_envelope(&held.frame),
                             Ok(envelope) if envelope.connection_generation() == generation
                                 && envelope.message_type() == MessageType::LivenessAck);

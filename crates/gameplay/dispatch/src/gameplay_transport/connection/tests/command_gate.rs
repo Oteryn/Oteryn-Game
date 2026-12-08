@@ -29,6 +29,7 @@ struct GateAuthority {
     inputs: Cell<usize>,
     guards: Cell<usize>,
     lookups: Cell<usize>,
+    transfers: Cell<usize>,
     block: Cell<Option<Blocked>>,
 }
 
@@ -94,6 +95,18 @@ impl FreshAdmissionAuthority for GateAuthority {
     async fn training_activity(&self, _: AdmittedSession, _: u32) -> bool {
         self.training.set(self.training.get() + 1);
         true
+    }
+
+    async fn house_transfer(
+        &self,
+        _: AdmittedSession,
+        _: u64,
+        _: &[u8],
+    ) -> crate::gameplay_transport::house_transfer::TransferResult {
+        self.transfers.set(self.transfers.get() + 1);
+        crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
+            crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+        )
     }
 
     async fn weapon_proficiency_receipt_query(
@@ -319,6 +332,79 @@ fn command_gate_house_lookup_refuses_input_and_guard_timeouts_then_routes()
                 );
                 assert_eq!(authority.lookups.get(), 1);
             }
+            Ok(())
+        })
+    })
+}
+
+#[test]
+fn command_gate_channel_replays_typed_house_transfer_refusal() -> Result<(), Box<dyn Error>> {
+    replay_house_transfer_refusal(false)
+}
+
+#[test]
+fn command_gate_house_replays_typed_house_transfer_refusal() -> Result<(), Box<dyn Error>> {
+    replay_house_transfer_refusal(true)
+}
+
+fn replay_house_transfer_refusal(in_house: bool) -> Result<(), Box<dyn Error>> {
+    use oteryn_protocol_oteryn::house_transfer::{
+        COMMAND_TYPE_HOUSE_TRANSFER, HouseTransferRefusal, decode_house_transfer_refusal,
+    };
+
+    on_thread(move || {
+        run(async {
+            let authority = GateAuthority::default();
+            let mut admitted = positioned()?;
+            let scope = if in_house {
+                RuntimeScopeRefV1::instance(admitted.world_id, uuid_v7(0x66))
+                    .map_err(|error| format!("{error:?}"))?
+            } else {
+                RuntimeScopeRefV1::channel(admitted.world_id, admitted.channel_id)
+            };
+            admitted.item_fence = Some(fence(admitted, scope)?);
+            assert!(
+                !admitted
+                    .continuity
+                    .selected_capabilities
+                    .command_selected(COMMAND_TYPE_HOUSE_TRANSFER)
+            );
+            let mut payload = Vec::new();
+            scalar(&mut payload, 1, if in_house { 2 } else { 1 });
+            bytes(&mut payload, 2, b"oteryn:content.house.fixture");
+            let command = encode_client_command(
+                admitted.continuity.connection_generation,
+                &ClientCommandValue {
+                    command_id: 1,
+                    command_type: COMMAND_TYPE_HOUSE_TRANSFER,
+                    payload: &payload,
+                },
+            )?;
+            let (_, frames) =
+                drive_session(&authority, admitted, &[command.clone(), command]).await?;
+            assert_eq!(authority.transfers.get(), 0);
+            assert_eq!(
+                results(&frames)?
+                    .into_iter()
+                    .map(|(id, status, payload)| (
+                        id,
+                        status,
+                        decode_house_transfer_refusal(&payload)
+                    ))
+                    .collect::<Vec<_>>(),
+                [
+                    (
+                        1,
+                        CommandStatus::Rejected,
+                        Some(HouseTransferRefusal::CapabilityRequired)
+                    ),
+                    (
+                        1,
+                        CommandStatus::DuplicateReplay,
+                        Some(HouseTransferRefusal::CapabilityRequired),
+                    ),
+                ]
+            );
             Ok(())
         })
     })

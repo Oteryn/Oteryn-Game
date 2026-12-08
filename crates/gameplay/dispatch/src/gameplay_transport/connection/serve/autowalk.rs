@@ -140,14 +140,12 @@ where
         || matches!(&target, AutoWalkTarget::AdjacentCell(_));
     let command_id = command.command_id;
     let mut lookahead = WalkLookahead::default();
-    let deadline = || {
-        holder_deadline.unwrap_or_else(|| {
-            crate::gameplay_transport::operation_deadline(
-                crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
-            )
-        })
+    let fresh_deadline = || {
+        crate::gameplay_transport::operation_deadline(
+            crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+        )
     };
-    let route_by = deadline();
+    let route_by = holder_deadline.unwrap_or_else(fresh_deadline);
     let input = match crate::gameplay_transport::within_operation(
         route_by,
         authority.enter_input(session.admitted.game_session_id),
@@ -206,7 +204,10 @@ where
                 break;
             }
         }
-        let deadline = deadline();
+        // A woken command keeps its cutoff until pacing or movement starts a new turn.
+        let deadline = holder_deadline
+            .filter(|_| !paced_or_moved)
+            .unwrap_or_else(fresh_deadline);
         let step = async {
             // Finish the claimed step through record_actor_step even if its budget expired.
             if tokio::time::Instant::now() >= deadline {
@@ -351,7 +352,8 @@ where
     A: FreshAdmissionAuthority,
 {
     let mut deadline = WaitDeadline::new(due);
-    let mut ready_budget = MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP;
+    // Give the successor one read after a full batch of ready retries.
+    let mut ready_budget = MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP + 1;
     loop {
         let event = deadline
             .next(poll::next_with_held(
@@ -371,12 +373,14 @@ where
                     return Ok(true);
                 }
                 ready_budget -= 1;
-                let Some(event) = ready_input(
+                // The bounded scan polls each read once. A Tokio budget yield
+                // must not be mistaken for a gap in ready socket input.
+                let Some(event) = tokio::task::unconstrained(ready_input(
                     stream,
                     &mut session.frames,
                     &mut session.held,
                     session.buffered.is_none().then_some(lookahead.held_offset),
-                )
+                ))
                 .await
                 else {
                     return Ok(true);
