@@ -91,6 +91,144 @@ fn admin_placement_owner_channel_commits_consumes_permit_and_replays_exact_recei
 }
 
 #[test]
+fn admin_placement_requires_reconciled_local_seal() -> TestResult {
+    run_case("placement_unreconciled", async |h| {
+        let (draft, _) = setup(h, true).await?;
+        install_policy(h).await?;
+        install_grants(h, &draft, true).await?;
+        let command = approve(h, &draft, complete(deliver(h, &draft).await?)?).await?;
+        drop(h.recovery.begin_recovery(1, id(97), u64::try_from(super::now_secs()?)?)
+            .map_err(fixture::debug)?);
+        assert_refused(deliver(h, &command).await?, E::AdmTargetUnavailable);
+        assert_eq!(projection(h).await?, (uuid(WORLD), "1".into(), 0));
+        Ok(())
+    })
+}
+
+#[test]
+fn admin_placement_uses_numeric_recovery_generation() -> TestResult {
+    run_case("placement_generation", async |h| {
+        for _ in 1..10 {
+            admit_recovery(h).await?;
+        }
+        let (draft, _) = setup(h, true).await?;
+        install_policy(h).await?;
+        install_grants(h, &draft, true).await?;
+        let reply = deliver(h, &draft).await?;
+        assert!(matches!(&reply, NodeAdminReply::Completed { .. }), "{reply:?}");
+        assert_eq!(serde_json::to_value(complete(reply)?)?["result"]["result"]["recovery_generation"], "10");
+        Ok(())
+    })
+}
+
+#[test]
+fn admin_placement_world_refuses_pending_paid_character_service() -> TestResult {
+    run_case("placement_paid_service", async |h| {
+        let (draft, _) = setup(h, false).await?;
+        // Readiness in this fixture binds policy-1. Seed that revision for the
+        // two Worlds under the same control role as their existing policy.
+        sqlx::raw_sql(
+            "INSERT INTO game_control_field_policy_grants
+             SELECT session_user,world_id,'policy-1' FROM game_spell_field_world_policies
+             ON CONFLICT DO NOTHING;
+             INSERT INTO game_spell_field_world_policies
+                (world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity)
+             SELECT world_id,'policy-1',world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity
+             FROM game_spell_field_world_policies WHERE world_policy_revision='world-policy-1'
+             ON CONFLICT DO NOTHING;",
+        )
+        .execute(&h.pool)
+        .await?;
+        install_policy(h).await?;
+        install_grants(h, &draft, true).await?;
+        let preview = complete(deliver(h, &draft).await?)?;
+        let command = approve(h, &draft, preview).await?;
+        sqlx::query(
+            "WITH purchase AS (
+                INSERT INTO store_purchase_requests
+                    (purchase_request_id, account_id, character_id, binding_digest, state, checkout_world_id)
+                VALUES ($1::uuid,$2::uuid,$3::uuid,decode(repeat('ab',32),'hex'),1,$4::uuid)
+                RETURNING purchase_request_id,character_id,checkout_world_id
+             )
+             INSERT INTO game_store_character_service_reservations
+                 (purchase_request_id,character_id,world_id,old_sex,new_sex)
+             SELECT purchase_request_id,character_id,checkout_world_id,2,1 FROM purchase",
+        )
+        .bind(uuid(98))
+        .bind(uuid(ACCOUNT))
+        .bind(uuid(CHARACTER))
+        .bind(uuid(WORLD))
+        .execute(&h.pool)
+        .await?;
+        assert_refused(deliver(h, &command).await?, E::AdmPreconditionFailed);
+        assert_eq!(projection(h).await?, (uuid(WORLD), "1".into(), 0));
+        Ok(())
+    })
+}
+
+#[test]
+fn admin_placement_admits_through_native_rules_after_destination_revocation() -> TestResult {
+    run_case("placement_destination_revoked", async |h| {
+        let (draft, destination) = setup(h, true).await?;
+        install_policy(h).await?;
+        install_grants(h, &draft, true).await?;
+        let command = approve(h, &draft, complete(deliver(h, &draft).await?)?).await?;
+        complete(deliver(h, &command).await?)?;
+        revoke(h, destination).await?;
+        let fallback = consume_at_admission(h, CHANNEL, 2).await;
+        assert!(fallback.is_ok(), "{fallback:?}");
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_character_pending_channel_placements")
+                .fetch_one(&h.pool).await?,
+            0,
+        );
+        assert_eq!(projection(h).await?, (uuid(WORLD), "2".into(), 1));
+        Ok(())
+    })
+}
+
+#[test]
+fn admin_placement_replays_receipt_after_source_revocation() -> TestResult {
+    run_case("placement_source_revoked", async |h| {
+        let (draft, _) = setup(h, true).await?;
+        install_policy(h).await?;
+        install_grants(h, &draft, true).await?;
+        let command = approve(h, &draft, complete(deliver(h, &draft).await?)?).await?;
+        let receipt = complete(deliver(h, &command).await?)?;
+        revoke(h, scope(WORLD, CHANNEL)?).await?;
+        let reply = socket(h, command.clone()).await;
+        assert!(matches!(&reply, NodeAdminReply::Completed { .. }), "{reply:?}");
+        assert_eq!(serde_json::to_vec(&complete(reply)?)?, serde_json::to_vec(&receipt)?);
+        let mut altered = command;
+        altered.signature.push('x');
+        assert_refused(socket(h, altered).await, E::AdmIdempotencyConflict);
+        Ok(())
+    })
+}
+
+async fn revoke(h: &Harness, scope: RuntimeScopeRefV1) -> TestResult {
+    let RuntimeScopeRefV1::Channel { world_id, channel_id } = scope else {
+        return Err("expected a channel scope".into());
+    };
+    sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,$1::uuid,$2::uuid,3) ON CONFLICT DO NOTHING")
+        .bind(uuid_text(world_id.as_bytes()))
+        .bind(uuid_text(channel_id.as_bytes()))
+        .execute(&h.pool)
+        .await?;
+    let predecessor = h.root.read_runtime_scope_predecessor(scope).await
+        .map_err(fixture::debug)?.ok_or("missing source assignment")?;
+    assert!(matches!(
+        h.writer.submit(&AssignmentRequest {
+            operation_key: OperationKey::from_bytes([93; 32]),
+            actor: ControlActor::new("oteryn_test_admin").map_err(fixture::debug)?,
+            command: AssignmentCommand::Revoke { scope, predecessor },
+        }).await.map_err(fixture::debug)?,
+        AssignmentOutcome::Committed(_)
+    ));
+    Ok(())
+}
+
+#[test]
 fn admin_placement_case_bound_staff_world_commits_root_projection_and_replay() -> TestResult {
     run_case("placement_world", async |h| {
         let (draft, _) = setup(h, false).await?;
@@ -570,6 +708,7 @@ async fn deliver(h: &Harness, request: &Request) -> TestResult<NodeAdminReply> {
     Ok(socket(h, request.clone()).await)
 }
 
+#[track_caller]
 fn assert_refused(reply: NodeAdminReply, expected: E) {
     assert!(
         matches!(reply, NodeAdminReply::NotIssued { code } if code==expected),
@@ -606,7 +745,7 @@ async fn admit_recovery(h: &Harness) -> TestResult {
     drop(seal);
     let transition = h
         .recovery
-        .begin_recovery(predecessor, id(96), issued_at)
+        .begin_recovery(predecessor, id(96 + u8::try_from(predecessor)?), issued_at)
         .map_err(fixture::debug)?;
     h.root
         .reconcile_character_recovery(&transition)
