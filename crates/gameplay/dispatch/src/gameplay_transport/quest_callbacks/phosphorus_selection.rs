@@ -28,8 +28,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !super::matches(map, callback, key) {
             return None;
         }
-        let actor = admitted.runtime_actor?;
-        let id = CommandId::new(command_id).ok()?;
+        let (Some(actor), Ok(id)) = (admitted.runtime_actor, CommandId::new(command_id)) else {
+            return Some(false);
+        };
         let session = admitted.game_session_id;
         let command = CommandRef::new(session, id);
         let (scope, members) = {
@@ -43,9 +44,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .any(|seat| super::local(seat.from) == at.position())
                 })
             {
-                return None;
+                return Some(false);
             }
-            let candidates = runtime.positioned_melee_census().ok()?;
+            let Ok(candidates) = runtime.positioned_melee_census() else {
+                return Some(false);
+            };
             let members = encounter
                 .players
                 .iter()
@@ -60,7 +63,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let mut selected = Vec::with_capacity(members.len());
         for (actor, at, session) in members {
-            let entry = self.current_quest_fence(session).await.ok().flatten()?;
+            let Ok(Some(entry)) = self.current_quest_fence(session).await else {
+                return Some(false);
+            };
             if (entry.runtime_scope, entry.scope_ownership_generation) != scope {
                 return Some(false);
             }
@@ -74,18 +79,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 movement_revision: at.revision(),
             });
         }
+        let Ok(difficulty) = u8::try_from(difficulty) else {
+            return Some(false);
+        };
         let selection = PhosphorusSelection {
             context,
-            difficulty: u8::try_from(difficulty).ok()?,
+            difficulty,
             members: selected,
         };
         {
-            let mut pending = self
-                .states
-                .quest_callbacks
-                .phosphorus_selections
-                .lock()
-                .ok()?;
+            let Ok(mut pending) = self.states.quest_callbacks.phosphorus_selections.lock() else {
+                return Some(false);
+            };
             if pending
                 .get(&command)
                 .is_some_and(|retained| retained != &selection)

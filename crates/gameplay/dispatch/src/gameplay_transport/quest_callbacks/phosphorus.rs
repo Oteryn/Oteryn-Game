@@ -132,7 +132,7 @@ impl Trial {
             expires: now.saturating_add(1_200_000_000),
             difficulty,
             next_rift: now.saturating_add(8_000_000),
-            hazards: hazards::Hazards::new(now),
+            hazards: hazards::Hazards::new(now, difficulty.map_or(0, |(_, level)| level)),
             boss: first,
             phase: Phase::Pending(0),
             next_due: now,
@@ -276,6 +276,7 @@ impl Trial {
     fn tick_hazards(
         &mut self,
         runtime: &ChannelRuntimeV1,
+        states: &mut ChannelSpellStates,
         map: &BundleMap,
         cells: &NativeEntryMovementCells,
         now: u64,
@@ -370,16 +371,22 @@ impl Trial {
             // Native client presentation bindings: CONST_ME_ENERGYAREA.
             map.facts.emit_movement_effect(tile, 38);
         }
-        if self.level() >= 15 {
-            for (actor, session) in &self.participants {
-                if runtime.player_control_facts(*actor, *session).is_ok()
-                    && let Ok(at) = runtime.read_actor_position(*actor)
-                    && admits_arena(at.position())
+        if self.level() >= 15
+            && let Some(round) = self.rematches.iter().find(|round| {
+                !round.defeated
+                    && round
+                        .actor
+                        .is_some_and(|actor| runtime.contains_live_creature(actor))
+                    && round.battle.admits(player.0)
+            })
+        {
+            for &(actor, session) in &self.participants {
+                if runtime.player_control_facts(actor, session).is_ok()
+                    && let Ok(at) = runtime.read_actor_position(actor)
+                    && round.battle.admits(at.position())
                 {
                     self.hazards.publish_root_cloud(map, at.position(), now);
-                    if let Some(tile) = native(at.position()) {
-                        map.facts.emit_movement_effect(tile, 38);
-                    }
+                    hazards::apply_root(runtime, states, actor, session, now);
                 }
             }
         }
@@ -405,11 +412,12 @@ impl Trial {
     pub(super) fn tick(
         &mut self,
         runtime: &mut ChannelRuntimeV1,
+        states: &mut ChannelSpellStates,
         map: &BundleMap,
         cells: &NativeEntryMovementCells,
         now: u64,
     ) {
-        self.tick_hazards(runtime, map, cells, now);
+        self.tick_hazards(runtime, states, map, cells, now);
         self.publish_unlocked_passages(map);
         if self.next_due > now {
             return;
@@ -519,6 +527,9 @@ impl Trial {
         actor: ExactActorRef,
         now: u64,
     ) -> bool {
+        if now >= self.expires {
+            return false;
+        }
         if self.level() >= 10
             && self.creatures.contains(&actor)
             && runtime
@@ -807,7 +818,7 @@ pub(super) fn tick_owned(
         trial
             .hazards
             .apply_curse_if_needed(runtime, states, map, cells, &trial.participants, now);
-        trial.tick(runtime, map, cells, now);
+        trial.tick(runtime, states, map, cells, now);
         if let Ok(slot) = states.phosphorus_trial.get_mut() {
             *slot = Some(trial);
         }

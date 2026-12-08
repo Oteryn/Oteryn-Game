@@ -60,9 +60,8 @@ impl ChannelSpellStates {
         })
     }
 
-    /// Resolve Drome control before field/floor preflight. The common movement owner
-    /// repeats this pure decision with the same frozen time/position, so a prepared
-    /// destination cannot diverge after SQL and a command replay consumes no new RNG.
+    /// Check native walking restrictions and resolve Drome steering before field/floor preflight.
+    /// The movement owner repeats the decision using the same frozen time and position.
     pub(in crate::gameplay_transport) fn drome_step_direction(
         &self,
         runtime: &ChannelRuntimeV1,
@@ -71,18 +70,20 @@ impl ChannelSpellStates {
         now_us: u64,
         requested: CardinalStep,
     ) -> Result<CardinalStep, MovementError> {
+        // Crystal 201189f creature.cpp:286–291: ROOTED and FEARED refuse walking.
+        if self.get(runtime, actor, session).is_some()
+            && !self.native_condition_movement_allowed(
+                runtime,
+                actor,
+                session,
+                SemanticTimeMicros::from_micros(now_us),
+            )
+        {
+            return Err(MovementError::Blocked);
+        }
         let Some(state) = self.drome_step_state(runtime, actor, session) else {
             return Ok(requested);
         };
-        // Crystal 201189f creature.cpp:286-291: ROOTED/FEARED refuse walking.
-        if !self.native_condition_movement_allowed(
-            runtime,
-            actor,
-            session,
-            SemanticTimeMicros::from_micros(now_us),
-        ) {
-            return Err(MovementError::Blocked);
-        }
         if !drome_drunk(state, now_us) {
             return Ok(requested);
         }

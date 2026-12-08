@@ -18,13 +18,15 @@ const ROOT_CLOUD_EFFECT: u16 = 55;
 #[derive(Debug, Default)]
 pub(super) struct Hazards {
     next_curse: u64,
+    level: u8,
     root_clouds: Vec<(MovementLocalPosition, u64)>,
 }
 
 impl Hazards {
-    pub(super) fn new(now: u64) -> Self {
+    pub(super) fn new(now: u64, level: u8) -> Self {
         Self {
             next_curse: now.saturating_add(CURSE_PERIOD),
+            level,
             root_clouds: Vec::new(),
         }
     }
@@ -97,6 +99,7 @@ impl Hazards {
         let Some((actor, session)) = eligible.next() else {
             return;
         };
+        let damage_percent = 100 + u32::from(self.level) * 10;
         let Some(curse) = ConditionDefinition::new_damage_schedule(
             CURSE,
             1,
@@ -107,7 +110,7 @@ impl Hazards {
                     .into_iter()
                     .map(|amount| DamageSegment {
                         count: 1,
-                        amount,
+                        amount: amount.saturating_mul(damage_percent) / 100,
                         interval_ms: 2_000,
                     })
                     .collect(),

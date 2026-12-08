@@ -124,17 +124,24 @@ impl DurabilityRoot {
             if minted > now {
                 return Ok(false);
             }
-            if let Some(selection) = plan.phosphorus_difficulty
-                && (plan.boss_key != phosphorus_world::FINAL_CREATURE
-                    || !phosphorus_world::record_victory(
-                        tx, scope, generation, selection, plan.death, minted,
-                    )
-                    .await?)
-            {
-                return Ok(false);
-            }
             sqlx::query("INSERT INTO game_boss_death_settlements(world_id,death_id,boss_key,minted_at,scope_kind,scope_id,scope_generation,personal_rewards,intent) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,$4,$5,encode($6,'hex')::uuid,$7::text::numeric,$8,$9) ON CONFLICT(world_id,death_id) DO NOTHING")
                 .bind(scope.world_id().as_bytes().as_slice()).bind(plan.death.as_slice()).bind(&plan.boss_key).bind(minted).bind(kind).bind(id.as_slice()).bind(generation.get().to_string()).bind(plan.rewards.is_some()).bind(intent).execute(&mut **tx).await?;
+        }
+        if let Some(selection) = plan.phosphorus_difficulty {
+            if plan.boss_key != phosphorus_world::FINAL_CREATURE {
+                return Ok(false);
+            }
+            let minted = i64::try_from(plan.minted_at_unix_ms)
+                .map_err(|_| DurabilityError::InvalidStoredState)?;
+            match phosphorus_world::record_defeat(
+                tx, scope, generation, selection, plan.death, minted,
+            )
+            .await?
+            {
+                Some(phosphorus_world::Defeat::Victory) => {}
+                Some(phosphorus_world::Defeat::Expired) => return Ok(true),
+                None => return Ok(false),
+            }
         }
         match plan.rewards {
             Some(rewards) => {
@@ -278,7 +285,7 @@ impl DurabilityRoot {
                     "oteryn:item.tibia.i54651" => {
                         return difficulty.is_some_and(|level| level >= 15);
                     }
-                    "oteryn:item.tibia.i53225" => {
+                    phosphorus_world::AURIC_MOON_SIGIL => {
                         return difficulty.is_some_and(|level| level >= 25);
                     }
                     _ => {}

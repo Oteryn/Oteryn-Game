@@ -12,6 +12,7 @@ use super::QuestWorldPartyMember;
 
 pub const KEY: &str = "oteryn:boss.phosphorus";
 pub const FINAL_CREATURE: &str = "oteryn:creature.phosphorus_final";
+pub const AURIC_MOON_SIGIL: &str = "oteryn:item.tibia.i54480";
 const MAX_MEMBERS: usize = 5;
 const LEVER: &str = "oteryn:quest-callback/authored-make-believe/phosphorus-lever";
 
@@ -63,7 +64,12 @@ pub(in crate::durability) async fn admit(
             AND game_session_id=encode($3,'hex')::uuid AND connection_generation=$4::text::numeric
             AND character_lease_generation=$5::text::numeric AND scope_key=$6
             AND scope_ownership_generation=$7::text::numeric AND boss_key=$8
-            AND start_command_id=$9::text::numeric AND progress_details AND NOT closed FOR UPDATE",
+            AND start_command_id=$9::text::numeric AND progress_details AND NOT closed
+            AND EXISTS (SELECT 1 FROM game_boss_room_catalogue catalogue
+                        WHERE catalogue.boss_key=game_boss_difficulty_contexts.boss_key
+                          AND catalogue.content_revision=game_boss_difficulty_contexts.content_revision
+                          AND catalogue.enabled FOR SHARE)
+          FOR UPDATE",
     )
     .bind(input.context.as_slice())
     .bind(fence.character_id.as_bytes().as_slice())
@@ -99,7 +105,7 @@ pub(in crate::durability) async fn admit(
         "SELECT NOT EXISTS(
             SELECT 1 FROM game_phosphorus_world_attempts a
             JOIN game_phosphorus_world_attempt_participants p USING (difficulty_context_id)
-            WHERE p.character_id = ANY($1::uuid[]) AND a.opened_at > $2 - 244800000
+            WHERE p.character_id = ANY($1::uuid[]) AND a.opened_at > $2::bigint - 244800000
         )",
     )
     .bind(
@@ -150,30 +156,36 @@ pub(in crate::durability) async fn admit(
     Ok(true)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::durability) enum Defeat {
+    Victory,
+    Expired,
+}
+
 /// Attribute a lethal final-form occurrence to its own selected attempt and captured roster.
-pub(in crate::durability) async fn record_victory(
+pub(in crate::durability) async fn record_defeat(
     tx: &mut Transaction<'_, Postgres>,
     scope: RuntimeScopeRefV1,
     generation: ScopeOwnershipGeneration,
     selection: ([u8; 16], u8),
     death: [u8; 16],
     at: i64,
-) -> Result<bool, DurabilityError> {
+) -> Result<Option<Defeat>, DurabilityError> {
     let RuntimeScopeRefV1::Channel {
         world_id,
         channel_id,
     } = scope
     else {
-        return Ok(false);
+        return Ok(None);
     };
     let (context, difficulty) = selection;
     let row = sqlx::query(
-        "SELECT terminal_at, uuid_send(death_id) AS death_id
+        "SELECT deadline, uuid_send(death_id) AS death_id, victory
          FROM game_phosphorus_world_attempts
          WHERE difficulty_context_id=encode($1,'hex')::uuid
            AND world_id=encode($2,'hex')::uuid AND channel_id=encode($3,'hex')::uuid
            AND scope_generation=$4::text::numeric AND difficulty=$5
-           AND $6 BETWEEN opened_at AND deadline FOR UPDATE",
+           AND $6 >= opened_at FOR UPDATE",
     )
     .bind(context.as_slice())
     .bind(world_id.as_bytes().as_slice())
@@ -184,21 +196,35 @@ pub(in crate::durability) async fn record_victory(
     .fetch_optional(&mut **tx)
     .await?;
     let Some(row) = row else {
-        return Ok(false);
+        return Ok(None);
     };
-    if row.try_get::<Option<i64>, _>("terminal_at")?.is_some() {
-        let previous: Option<Vec<u8>> = row.try_get("death_id")?;
-        return Ok(previous.as_deref() == Some(death.as_slice()));
+    let previous: Option<Vec<u8>> = row.try_get("death_id")?;
+    if let Some(previous) = previous {
+        if previous.as_slice() != death {
+            return Ok(None);
+        }
+        return Ok(Some(if row.try_get::<bool, _>("victory")? {
+            Defeat::Victory
+        } else {
+            Defeat::Expired
+        }));
     }
+    let deadline: i64 = row.try_get("deadline")?;
+    let victory = at <= deadline;
     sqlx::query(
-        "UPDATE game_phosphorus_world_attempts SET terminal_at=$2,death_id=encode($3,'hex')::uuid
+        "UPDATE game_phosphorus_world_attempts
+         SET terminal_at=$2,death_id=encode($3,'hex')::uuid,victory=$4
          WHERE difficulty_context_id=encode($1,'hex')::uuid",
     )
     .bind(context.as_slice())
-    .bind(at)
+    .bind(at.min(deadline))
     .bind(death.as_slice())
+    .bind(victory)
     .execute(&mut **tx)
     .await?;
+    if !victory {
+        return Ok(Some(Defeat::Expired));
+    }
     sqlx::query(
         "INSERT INTO game_character_boss_difficulty_records(character_id,boss_key,highest_defeated)
          SELECT character_id,$2,$3 FROM game_phosphorus_world_attempt_participants
@@ -211,7 +237,7 @@ pub(in crate::durability) async fn record_victory(
     .bind(i16::from(difficulty))
     .execute(&mut **tx)
     .await?;
-    Ok(true)
+    Ok(Some(Defeat::Victory))
 }
 
 pub(in crate::durability) async fn defeated_difficulty(
@@ -230,7 +256,7 @@ pub(in crate::durability) async fn defeated_difficulty(
     Ok(sqlx::query_scalar(
         "SELECT difficulty FROM game_phosphorus_world_attempts
          WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid
-           AND scope_generation=$3::text::numeric AND death_id=encode($4,'hex')::uuid",
+           AND scope_generation=$3::text::numeric AND death_id=encode($4,'hex')::uuid AND victory",
     )
     .bind(world_id.as_bytes().as_slice())
     .bind(channel_id.as_bytes().as_slice())

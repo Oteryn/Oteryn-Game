@@ -357,7 +357,9 @@ fn plan_personal_death_with_slots(
             if roll_phosphorus_sigil(death, character, level) {
                 let definition = TypedDefinitionRef {
                     family: "Item".into(),
-                    production_key: "oteryn:item.tibia.i53225".into(),
+                    production_key:
+                        crate::durability::quest_world_callback::phosphorus_world::AURIC_MOON_SIGIL
+                            .into(),
                     revision_ref: "definition-r1".into(),
                 };
                 append_reward_stacks(&mut items, (definition, 1), None, &facts)?;

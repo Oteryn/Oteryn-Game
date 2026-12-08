@@ -291,6 +291,9 @@ impl PendingCallbacks {
         if let Ok(mut records) = self.records.lock() {
             records.remove(&session);
         }
+        if let Ok(mut selections) = self.phosphorus_selections.lock() {
+            selections.retain(|command, _| command.game_session_id() != session);
+        }
     }
 
     pub(super) fn complete_native_quest(

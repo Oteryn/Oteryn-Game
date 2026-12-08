@@ -177,14 +177,17 @@ pub(super) async fn exercise_selected(
     h: &Harness,
 ) -> TestResult {
     use oteryn_protocol_oteryn::boss_difficulty::{self as wire, Reply, Request};
-    use super::quest_world_callbacks_fixtures::wire as serve_wire;
+    use super::boss_difficulty_fixtures::exchange;
 
     super::fresh_session_fixtures::publish_open_world_policy(h).await?;
     enable_native_views(owner, admitted)?;
     super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, admitted).await?;
     use crate::gameplay_transport::{capabilities::SelectedCapabilities, connection::FreshAdmissionAuthority};
     let mut capabilities = admitted.continuity.selected_capabilities.as_slice().to_vec();
-    capabilities.push(wire::CAPABILITY_BOSS_DIFFICULTY_V1);
+    capabilities.extend([
+        oteryn_protocol_oteryn::boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1,
+        wire::CAPABILITY_BOSS_DIFFICULTY_V1,
+    ]);
     capabilities.sort_unstable();
     capabilities.dedup();
     admitted.continuity.selected_capabilities =
@@ -203,16 +206,17 @@ pub(super) async fn exercise_selected(
         VALUES(encode($1,'hex')::uuid,$2,14)")
         .bind(character.as_bytes().as_slice()).bind(key).execute(&h.pool).await?;
     let command = admitted.continuity.next_command_id;
-    let payload = serve_wire(owner, admitted, command, wire::COMMAND_TYPE_BOSS_DIFFICULTY,
-        wire::encode_request(&Request::OpenWithProgress { boss_key: key.into() }).map_err(debug)?,
-    ).await?;
+    let request = wire::encode_request(&Request::OpenWithProgress { boss_key: key.into() })
+        .map_err(debug)?;
+    let (status, payload) = exchange(owner, admitted, command, &request).await?;
+    assert_eq!(status, crate::foundation::CommandStatus::Accepted);
     let Reply::Window { context, personal_highest: 14, unlocked_max: 15, .. } =
         wire::decode_reply(&payload).map_err(debug)?
     else { return Err("published native Phosphorus progress window".into()); };
     let command = admitted.continuity.next_command_id;
-    let payload = serve_wire(owner, admitted, command, wire::COMMAND_TYPE_BOSS_DIFFICULTY,
-        wire::encode_request(&Request::Start { context, difficulty: 15 }).map_err(debug)?,
-    ).await?;
+    let request = wire::encode_request(&Request::Start { context, difficulty: 15 }).map_err(debug)?;
+    let (status, payload) = exchange(owner, admitted, command, &request).await?;
+    assert_eq!(status, crate::foundation::CommandStatus::Accepted);
     assert_eq!(wire::decode_reply(&payload).map_err(debug)?, Reply::Closed { context });
     let attempt: (i16, i64) = sqlx::query_as("SELECT a.difficulty,count(p.character_id)
         FROM game_phosphorus_world_attempts a JOIN game_phosphorus_world_attempt_participants p USING(difficulty_context_id)
@@ -370,7 +374,13 @@ async fn finish_trial(
         }
         let rematch = subject(owner, key).await?;
         if index == 0 {
-            walk_into_a_rooting_cloud(owner, admitted).await?;
+            if teammate.is_some() {
+                walk_into_a_rooting_cloud(owner, admitted).await?;
+            } else {
+                advance(owner, Duration::from_secs(8)).await?;
+                assert_root_blocks_step(owner, admitted, StepDirection::East).await?;
+                advance(owner, Duration::from_secs(3)).await?;
+            }
         }
         super::questpc7_native_deaths_fixtures::lethal_creature_with_quest_reactions(
             owner,
@@ -628,11 +638,6 @@ async fn walk_into_a_rooting_cloud(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
 ) -> TestResult {
-    use super::quest_world_callbacks_fixtures::wire;
-    use oteryn_protocol_oteryn::world_spatial::{
-        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDisposition, decode_step_result,
-        encode_step_intent,
-    };
     let cursor = owner
         .bundle_map()
         .ok_or("Phosphorus World")?
@@ -668,21 +673,45 @@ async fn walk_into_a_rooting_cloud(
         })
         .ok_or("walkable rooting cloud approach")?;
     step_to(owner, admitted, approach, enter, at(cloud.x, cloud.y)).await?;
+    assert_root_blocks_step(owner, admitted, leave).await?;
+    advance(owner, Duration::from_secs(3)).await?;
+    let command = admitted.continuity.next_command_id;
+    step(owner, admitted, command, leave).await?;
+    Ok(())
+}
+
+
+async fn assert_root_blocks_step(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    direction: StepDirection,
+) -> TestResult {
+    use super::quest_world_callbacks_fixtures::wire;
+    use oteryn_gameplay_domain::domain::condition::StatusKind;
+    use oteryn_protocol_oteryn::world_spatial::{
+        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDisposition, decode_step_result,
+        encode_step_intent,
+    };
+    let actor = admitted.runtime_actor.ok_or("rooted Phosphorus adventurer")?;
+    {
+        let runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
+        let player = states.get(&runtime, actor, admitted.game_session_id)
+            .ok_or("rooted player's native condition owner")?;
+        assert!(player.owned_conditions().has_status(StatusKind::Rooted, owner.owner_now().get()));
+    }
     let command = admitted.continuity.next_command_id;
     let reply = wire(
         owner,
         admitted,
         command,
         COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
-        encode_step_intent(leave),
+        encode_step_intent(direction),
     )
     .await?;
     assert_eq!(
         decode_step_result(&reply).map_err(debug)?,
         StepDisposition::Blocked
     );
-    advance(owner, Duration::from_secs(3)).await?;
-    let command = admitted.continuity.next_command_id;
-    step(owner, admitted, command, leave).await?;
     Ok(())
 }

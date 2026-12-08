@@ -25,8 +25,11 @@ CREATE TABLE game_phosphorus_world_attempts (
     deadline BIGINT NOT NULL CHECK (deadline = opened_at + 1200000),
     terminal_at BIGINT,
     death_id UUID,
-    CHECK (terminal_at IS NULL OR terminal_at >= opened_at),
-    CHECK (death_id IS NULL OR terminal_at BETWEEN opened_at AND deadline)
+    victory BOOLEAN NOT NULL DEFAULT FALSE,
+    UNIQUE (world_id, death_id),
+    CHECK (terminal_at IS NULL OR terminal_at BETWEEN opened_at AND deadline),
+    CHECK (death_id IS NULL OR terminal_at IS NOT NULL),
+    CHECK (NOT victory OR death_id IS NOT NULL)
 );
 CREATE UNIQUE INDEX game_phosphorus_world_attempts_unsettled
     ON game_phosphorus_world_attempts(world_id, channel_id, scope_generation)
