@@ -41,7 +41,9 @@ const CRUSADER_GATE: Position = p(32475, 31946, 13);
 const CRUSADER_CHEST: Position = p(32427, 31943, 14);
 const CRYSTAL_WAND_GATE: Position = p(32483, 31722, 15);
 const CRYSTAL_WAND_PARCHMENT: Position = p(32478, 31611, 15);
+const FANFARE_HOUSE_DOOR: Position = p(32375, 31810, 7);
 const FANFARE_KEY: Position = p(32376, 31802, 7);
+const FANFARE_CEMETERY_DOOR: Position = p(32408, 31785, 7);
 const FANFARE_STAIRS: Position = p(32404, 31790, 7);
 const FANFARE_LOCK: Position = p(32400, 31788, 8);
 const FANFARE_HOLE: Position = p(32392, 31787, 8);
@@ -60,7 +62,7 @@ fn start(route: &str) -> TestResult<Position> {
         "black-knight-journey" => p(32800, 31960, 7),
         "crusader-helmet-journey" => p(32475, 31947, 13),
         "crystal-wand-journey" => p(32482, 31722, 15),
-        "fanfare-journey" => p(32376, 31803, 7),
+        "fanfare-journey" => p(FANFARE_HOUSE_DOOR.x, FANFARE_HOUSE_DOOR.y + 1, 7),
         "medusa-shield-journey" => p(32988, 32405, 12),
         "noble-armor-journey" => p(32449, 32039, 8),
         "orc-fortress-journey" => p(32981, 31761, 9),
@@ -881,12 +883,22 @@ async fn fanfare(
     h: &Harness,
 ) -> TestResult {
     const QUEST: &str = "oteryn:quest.fanfare_quest";
+    expect_step(owner, admitted, StepDirection::North, StepDisposition::Blocked).await?;
+    assert_eq!(use_object(owner, admitted, FANFARE_HOUSE_DOOR, 1).await?, UseDisposition::Committed);
+    step(owner, admitted, StepDirection::North).await?;
+    assert_eq!(at(owner, admitted).await?, FANFARE_HOUSE_DOOR);
+    walk_to(owner, admitted, p(FANFARE_KEY.x, FANFARE_KEY.y + 1, 7), 0).await?;
     reward(owner, admitted, FANFARE_KEY, 1).await?;
     assert!(!completed(owner, admitted, QUEST).await?);
 
-    walk_to(owner, admitted, p(FANFARE_STAIRS.x, FANFARE_STAIRS.y + 1, 7), 0).await?;
-    step(owner, admitted, StepDirection::North).await?;
-    assert_eq!(at(owner, admitted).await?.floor, FANFARE_LOCK.floor);
+    walk_to(owner, admitted, p(FANFARE_CEMETERY_DOOR.x, FANFARE_CEMETERY_DOOR.y - 1, 7), 0).await?;
+    expect_step(owner, admitted, StepDirection::South, StepDisposition::Blocked).await?;
+    assert_eq!(use_object(owner, admitted, FANFARE_CEMETERY_DOOR, 1).await?, UseDisposition::Committed);
+    step(owner, admitted, StepDirection::South).await?;
+    assert_eq!(at(owner, admitted).await?, FANFARE_CEMETERY_DOOR);
+    walk_to(owner, admitted, p(FANFARE_STAIRS.x, FANFARE_STAIRS.y - 1, 7), 0).await?;
+    step(owner, admitted, StepDirection::South).await?;
+    assert_eq!(at(owner, admitted).await?, p(FANFARE_STAIRS.x, FANFARE_STAIRS.y + 1, 8));
     walk_to(owner, admitted, p(FANFARE_LOCK.x + 1, FANFARE_LOCK.y, 8), 0).await?;
     expect_step(owner, admitted, StepDirection::West, StepDisposition::Blocked).await?;
     use_carried_key(owner, admitted, h, FANFARE_LOCK, 3520).await?;

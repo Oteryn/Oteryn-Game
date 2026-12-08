@@ -2209,6 +2209,12 @@ impl DurabilityRoot {
                         changes.retain(|change| change.before != change.after || (shared_organisms.is_some()
                             && change.track == oteryn_gameplay_quests::quest::native_kills::ORGANISMS));
                     }
+                    if request.transition_key == "oteryn:quest-callback/authored-within-the-tides/lovers-kusuma-brooch" {
+                        // The chest checks the active visit before handing out the brooch.
+                        // Only room entry establishes the revision used by the kill fence.
+                        changes.retain(|change| change.before != change.after
+                            || change.track != "oteryn:quest-progress/authored/within-the-tides/lovers-kusuma-entered");
+                    }
                     let completes = catalogue.completes_after_claim_sets(transition, &stored, &changes);
                     // Repeat deaths can still qualify while leaving every quest track unchanged.
                     if matches!(&native, Some(Death(_)))

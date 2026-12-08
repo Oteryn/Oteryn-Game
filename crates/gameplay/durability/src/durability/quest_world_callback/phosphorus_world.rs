@@ -139,8 +139,9 @@ pub(in crate::durability) async fn admit(
             WHERE r.character_id=encode($2,'hex')::uuid AND r.world_id=encode($3,'hex')::uuid
               AND s.game_session_id=encode($4,'hex')::uuid AND s.character_lease_generation=$5::text::numeric
               AND s.current_generation=$6::text::numeric
-              AND s.runtime_scope_kind=1 AND s.runtime_scope_channel_id=encode($7,'hex')::uuid
-              AND s.session_state=1
+              AND s.runtime_scope_kind=1 AND s.runtime_scope_world_id=encode($3,'hex')::uuid
+              AND s.runtime_scope_channel_id=encode($7,'hex')::uuid
+              AND s.session_state=2 AND s.current_transport_ref IS NOT NULL
               AND s.scope_ownership_generation=$8::text::numeric
             ON CONFLICT DO NOTHING")
             .bind(input.context.as_slice()).bind(member.character.as_slice()).bind(world_id.as_bytes().as_slice())

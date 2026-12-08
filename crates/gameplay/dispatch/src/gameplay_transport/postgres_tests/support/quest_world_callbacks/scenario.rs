@@ -2363,6 +2363,8 @@ fn scenario_case(
                 5
             } else if monk {
                 4
+            } else if timira_party {
+                17 // Two players, Nilavarna, both naga waves, Timira and her peaceful NPC.
             } else if full_asura
                 || full_bewitched
                 || annual_vintage

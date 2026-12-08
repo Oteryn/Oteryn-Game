@@ -25,7 +25,7 @@ use oteryn_protocol_oteryn::world_spatial::StepDirection;
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
 pub(super) const NAME: &str = "authored-make-believe-mimar-cannons";
-pub(super) const START: Position = at(34144, 32671, -6);
+pub(super) const START: Position = at(34144, 32675, -6);
 const LOBBY: Position = at(33805, 32685, -15);
 const SWITCH: Position = at(33810, 32690, -15);
 const STAND: Position = at(33810, 32689, -15);
@@ -240,7 +240,10 @@ pub(super) async fn exercise(
     owner
         .refresh_quest_session(admitted.game_session_id, false)
         .await;
-    step_to(owner, admitted, StepDirection::South, LOBBY).await?;
+    for y in [32674, 32673] {
+        step_to(owner, admitted, StepDirection::North, at(START.x, y, START.floor)).await?;
+    }
+    step_to(owner, admitted, StepDirection::North, LOBBY).await?;
     travel(owner, admitted, STAND).await?;
     let target = object_target(
         owner,

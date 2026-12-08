@@ -36,8 +36,8 @@ const ROUNDS: [(Position, StepDirection, Position, &str); 3] = [
         "oteryn:creature.maior_domus_final",
     ),
     (
-        at(33816, 32756),
-        StepDirection::East,
+        at(33817, 32757),
+        StepDirection::North,
         at(33865, 32752),
         "oteryn:creature.mimar_haffar_final",
     ),

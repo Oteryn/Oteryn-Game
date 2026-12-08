@@ -58,6 +58,7 @@ const FRYCLOPS_SPAWN: Position = position(32354, 31597, -6);
 const FRYCLOPS_BAIT: Position = position(32351, 31597, -6);
 const ISLAND_RETURN_APPROACH: Position = position(32354, 31599, -6);
 const BULLTAUR_APPROACH: Position = position(32800, 32365, -8);
+const BULLTAUR_ENTRANCE: Position = position(32799, 32365, -8);
 const BULLTAUR_ARRIVAL: Position = position(32874, 32373, -8);
 const CONTROLLERS: [Position; 2] = [position(32923, 32314, -11), position(32924, 32314, -11)];
 const CONTROLLER_APPROACH: Position = position(32923, 32315, -11);
@@ -89,6 +90,7 @@ pub(super) fn world(
             AXE_CRATE,
             ISLAND_ARRIVAL,
             BULLTAUR_APPROACH,
+            BULLTAUR_ENTRANCE,
             BULLTAUR_ARRIVAL,
             CONTROLLER_APPROACH,
             BROOD_APPROACH,

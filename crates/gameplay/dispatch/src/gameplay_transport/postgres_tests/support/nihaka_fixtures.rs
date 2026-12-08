@@ -331,10 +331,21 @@ pub(super) async fn exercise(
             .ok_or("native Kusuma")?
     };
     travel(owner, admitted, KUSUMA_CHEST_APPROACH).await?;
+    let gate_revision = || async {
+        sqlx::query_scalar::<_, String>(
+            "SELECT committed_character_revision::text FROM game_character_quest_tracks
+             WHERE track_key = $1 AND value = 1",
+        )
+        .bind(format!("{TRACK}lovers-kusuma-entered"))
+        .fetch_one(&h.pool)
+        .await
+    };
+    let entry_revision = gate_revision().await?;
     assert_eq!(
         super::lovers_fixtures::use_source(owner, admitted, KUSUMA_CHEST, 2).await?,
         UseDisposition::Committed
     );
+    assert_eq!(gate_revision().await?, entry_revision);
     assert_eq!(track(h, "lovers-kusuma-defeated").await?, 0);
     assert_eq!(quantity(h, owner, 39573).await?, 1);
     super::questpc7_native_deaths_fixtures::lethal_creature_with_quest_reactions(

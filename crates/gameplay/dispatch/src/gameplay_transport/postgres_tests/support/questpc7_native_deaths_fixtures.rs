@@ -261,7 +261,9 @@ async fn lethal_creature_in_channel(
         }
         if settlement == DeathSettlement::NoCorpse {
             assert!(!runtime.contains_live_creature(target));
-            assert!(!runtime.retains_corpse_projection(target));
+            assert!(
+                !runtime.visible_corpses().iter().any(|corpse| corpse.identity == target.corpse_identity())
+            );
         }
     }
     assert_eq!(
