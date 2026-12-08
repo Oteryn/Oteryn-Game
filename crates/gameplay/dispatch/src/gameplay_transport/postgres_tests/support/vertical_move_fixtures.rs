@@ -196,7 +196,13 @@ async fn run(
                 _,
                 RopeUse::PullAuthoredMintAckLost | RopeUse::PullAuthoredMintRollback,
             )) => {
-                vertical_movement::world_with_authored_rope_hole(world, channel)
+                let coin_definition = native
+                    .item_index()
+                    .and_then(|index| {
+                        index.definition_ref("Item", "oteryn:item.tibia.i3031", "definition-r1")
+                    })
+                    .expect("authored coin definition");
+                vertical_movement::world_with_authored_rope_hole(world, channel, coin_definition)
             }
             Some((_, _, action)) if action.pulls() => vertical_movement::world_with_rope_hole(
                 world,
@@ -417,6 +423,11 @@ async fn run(
         };
 
         let pull = action.pulls();
+        let contend_rope = matches!(
+            action,
+            RopeUse::GroundHandleBusy | RopeUse::GroundHandleCraftBusy
+        );
+        let exhausted = probe_exhausted || contend_rope;
         let distant = action.is_distant();
         let repetitions = if action == RopeUse::Jam { 10 } else { 1 };
         let mut entries = vec![(tool, 1); repetitions];
@@ -785,16 +796,20 @@ async fn run(
                             serve.await
                         }
                     };
-                    tokio::time::timeout(std::time::Duration::from_secs(30), async move {
-                        let release = async move {
-                            release.0.notified().await;
-                            release.1.notify_one();
-                        };
-                        let (end, ()) = tokio::join!(serve, release);
-                        end
+                    tokio::pin!(serve);
+                    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+                        tokio::select! {
+                            () = release.0.notified() => {}
+                            _ = &mut serve => {
+                                return Err("rope USE ended before the authored mint fault hook");
+                            }
+                        }
+                        eprintln!("ROPE_AUTHORED_MAP_MINT_HOOK_REACHED");
+                        release.1.notify_one();
+                        Ok(serve.await)
                     })
                     .await
-                    .map_err(|_| "authored rope ground-drop fault hook timed out")?
+                    .map_err(|_| "authored rope ground-drop fault hook timed out")??
                 } else {
                     ROPE_PULL_LOST_ACK.scope((), serve).await
                 };
@@ -985,6 +1000,7 @@ async fn run(
                         .ok_or("rope capability offer")?;
                 let payload = oteryn_protocol_oteryn::world_object::encode_item_use_intent(&intent)
                     .map_err(debug)?;
+                let reply_received = tokio::sync::Notify::new();
                 let exchange = super::item_craft_fixtures::exchange_with_map_item(
                     &owner,
                     admitted,
@@ -997,11 +1013,9 @@ async fn run(
                     .then_some(definition),
                     0,
                     (action != RopeUse::GroundHandleCraftBusy).then_some((10, 10, 8, 3031)),
+                    contend_rope.then_some(&reply_received),
                 );
-                let result = if matches!(
-                    action,
-                    RopeUse::GroundHandleBusy | RopeUse::GroundHandleCraftBusy
-                ) {
+                let result = if contend_rope {
                     use crate::durability::DurabilityRoot;
                     use crate::gameplay_transport::{
                         COMMAND_HOLDER_WINDOW, HOLDER_TICKET_REGISTERED,
@@ -1012,8 +1026,6 @@ async fn run(
 
                     let entered = Arc::new((Notify::new(), Notify::new()));
                     let registered = Arc::new(Notify::new());
-                    let completed = Arc::new(Notify::new());
-                    let command_completed = Arc::clone(&completed);
                     let command = DurabilityRoot::with_holder_owner(
                         HOLDER_TICKET_REGISTERED.scope(
                             Arc::clone(&registered),
@@ -1023,68 +1035,43 @@ async fn run(
                             ),
                         ),
                     );
-                    let command = async move {
-                        let result = command.await;
-                        command_completed.notify_one();
-                        result
-                    };
                     let contend = async {
-                        tokio::time::timeout(COMMAND_HOLDER_WINDOW, entered.0.notified()).await?;
-                        let mut holder = Some(owner.root.issue_ready_semantic_pass().await?);
+                        tokio::select! {
+                            () = entered.0.notified() => {}
+                            () = reply_received.notified() => {
+                                return Err("USE replied before reaching the rope handler".into());
+                            }
+                        }
+                        let holder = owner.root.issue_ready_semantic_pass().await?;
                         entered.1.notify_one();
-                        let registrations = tokio::time::timeout(
-                            COMMAND_HOLDER_WINDOW * 3,
-                            async {
-                                let mut registrations = 0;
-                                loop {
-                                    tokio::select! {
-                                        biased;
-                                        () = registered.notified() => {
-                                            registrations += 1;
-                                        }
-                                        () = completed.notified() => {
-                                            if let Some(holder) = holder.take() {
-                                                holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
-                                            }
-                                            break;
-                                        },
-                                    }
-                                }
-                                Ok::<_, Box<dyn std::error::Error>>(registrations)
-                            },
-                        )
-                        .await??;
-                        assert!(registrations > 0, "the command registered a holder ticket");
+                        tokio::time::timeout(COMMAND_HOLDER_WINDOW, registered.notified())
+                            .await
+                            .map_err(|_| "rope command did not register a holder ticket")?;
+                        // Connection teardown can need the holder for readiness. Return it
+                        // once the client receives the terminal reply, before awaiting teardown.
+                        tokio::time::timeout(COMMAND_HOLDER_WINDOW * 3, reply_received.notified())
+                            .await
+                            .map_err(|_| "rope command did not return a terminal reply")?;
+                        holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
                         Ok::<_, Box<dyn std::error::Error>>(())
                     };
-                    let (result, contention) = tokio::time::timeout(
+                    let (result, ()) = tokio::time::timeout(
                         COMMAND_HOLDER_WINDOW * 5,
-                        super::fixture::join_two(command, contend),
+                        async { tokio::try_join!(Box::pin(command), contend) },
                     )
-                    .await?;
-                    contention?;
-                    result?
+                    .await??;
+                    result
                 } else {
                     exchange.await?
                 };
                 let (_, disposition, _) = result;
-                // The synthetic probe hook keeps the instance holder busy until the
-                // command's retry budget is spent, so the real caller reports Exhausted.
-                let expected = if probe_exhausted
-                    || matches!(
-                        action,
-                        RopeUse::GroundHandleBusy | RopeUse::GroundHandleCraftBusy
-                    )
-                {
+                let expected = if exhausted {
                     UseDisposition::Exhausted
                 } else {
                     UseDisposition::Committed
                 };
                 assert_eq!(disposition, expected, "{tool}");
-                if matches!(
-                    action,
-                    RopeUse::GroundHandleBusy | RopeUse::GroundHandleCraftBusy
-                ) {
+                if contend_rope {
                     eprintln!("ROPE_COMMAND_PARKED_AFTER_HOLDER_WINDOW {tool} {disposition:?}");
                 }
                 continue;
@@ -1158,7 +1145,7 @@ async fn run(
             );
         }
         // An exhausted rope USE moves nobody and closes no gate.
-        let expected = if action.climbs() && !probe_exhausted {
+        let expected = if action.climbs() && !exhausted {
             at(10, 11, 7)
         } else {
             start
@@ -1173,19 +1160,13 @@ async fn run(
             expected,
             "{tool}"
         );
-        if action.ground_handle() && probe_exhausted {
-            let moves: i64 =
-                sqlx::query_scalar("SELECT count(*) FROM game_item_loop_move_receipts")
-                    .fetch_one(&h.pool)
-                    .await?;
-            assert_eq!(moves, 1, "an exhausted rope USE relocates nothing");
-        } else if action.ground_handle() {
+        if action.ground_handle() {
             let gate = oteryn_world_bundle::bundle::placement_key(-8, 10, 10, 1)
                 .ok_or("rope doorway placement")?;
             assert_eq!(
                 bundle.facts().doors().revision(gate),
-                2,
-                "climbing closes the vacated gate"
+                if exhausted { 1 } else { 2 },
+                "climbing closes the vacated gate and exhaustion leaves it open"
             );
             let moved: Vec<Vec<u8>> = sqlx::query_scalar(
                 "SELECT spatial_position FROM game_item_ground_locations WHERE item_instance_id=encode($1,'hex')::uuid",
@@ -1193,12 +1174,19 @@ async fn run(
             assert_eq!(moved.len(), 1);
             let cell =
                 crate::durability::spell_items_abi::decode_ground_cell(&moved[0]).map_err(debug)?;
-            assert_eq!((cell.x, cell.y, cell.z), (11, 10, -8));
+            assert_eq!(
+                (cell.x, cell.y, cell.z),
+                (if exhausted { 10 } else { 11 }, 10, -8),
+            );
             let moves: i64 =
                 sqlx::query_scalar("SELECT count(*) FROM game_item_loop_move_receipts")
                     .fetch_one(&h.pool)
                     .await?;
-            assert_eq!(moves, 2, "one initial drop and one doorway relocation");
+            assert_eq!(
+                moves,
+                if exhausted { 1 } else { 2 },
+                "the initial drop plus a doorway relocation only when the climb commits",
+            );
         }
         if let Some(creature) = creature {
             let runtime = deps.runtime.lock().await;
@@ -1348,6 +1336,7 @@ async fn run(
                 assert!(owner.states.chat.drain(session).is_empty());
             }
         }
+        eprintln!("POSTGRES_CASE_COMPLETED vertical rope use {tool}");
         drop(owner);
         drop(authority);
         drop(seal);
