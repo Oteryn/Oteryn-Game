@@ -153,6 +153,7 @@ fn scenario(
             &[
                 oteryn_protocol_oteryn::guild_bank::CAPABILITY_GUILD_BANK_V1,
                 CAPABILITY_GUILD_WAR_V1,
+                war::CAPABILITY_GUILD_WAR_ESCROW_V1,
             ],
         )
         .ok_or("guild war capability was not offered")?;
