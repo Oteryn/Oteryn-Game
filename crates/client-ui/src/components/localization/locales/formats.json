@@ -65,7 +65,7 @@
  "\r\n{}: level {}, vocation {}, {:?}", "\r\n{}: level {}–{}, {} free, {:?}", "\r\n{}: rent {}, price {}, ends {:?}, maximum {:?}, notice {:?}",
  "\r\n{}: {} (owned: {})", "  Incomplete: {} | unpriced loot {} / supplies {}\r\n", "  Level {}", "  Level {} (selected {:?})",
  "  Level {} → {}", "  Price needed for item #{}: {}{}\r\n", "  Stage {}: {}/{} {}\r\n",
- " | {name}: {}s", " | {} ms remaining", " · in slot {}",
+ "{name}: {}s", " | {name}: {}s", " | {} ms remaining", " · in slot {}",
  " · {} confirmed items\r\n{}\r\n", "#{}: item {} x{}", "+{}s · #{} × {}\r\n",
  ": {kills} kills", "; receipt {id}", "; tier {} x{}",
  "Accept item {id}", "Accepted: you={} partner={}", "Account service unavailable ({:?}). Refresh, or retry the same pending request. You can return to character selection.",

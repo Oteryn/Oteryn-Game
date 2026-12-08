@@ -4,6 +4,10 @@ use oteryn_client_runtime::market::market_details::STATISTICS_RATE_LIMITED;
 pub use oteryn_client_runtime::market::market_details::{Filter, Query, Reply, Statistics, Ware};
 use oteryn_client_runtime::raw_feature::FeatureCommand;
 
+#[path = "details_shortcut.rs"]
+mod shortcut;
+pub use shortcut::OpenBook;
+
 /// The Market panel owns the loaded offer rows, the pending command and the
 /// matching book's depot count. Every sale uses [super::MarketPanel::sale_limit].
 ///
@@ -18,8 +22,11 @@ use oteryn_client_runtime::raw_feature::FeatureCommand;
 /// | 7. Stock lookup reply or refusal | Correlated and survived invalidation | Use matching units, continue on the next page, or establish zero at the end of the scan. A refusal stops automatic lookup until fresh evidence or invalidation. |
 /// | 8. Close or confirm a depot move, including restock | Any stock state | Invalidate the count and catalogue evidence, including in-flight stock. Retain any pending sale across close and reopen. |
 /// | 9. Submit or confirm a sale | A sale holds the market command slot through confirmation, including while closed | Confirmation debits known stock, invalidates catalogue evidence and reduces or removes the filled row before requesting the refreshed book. |
-/// | 10. Refuse a sale | Any view, including while closed | Release the slot. Remove an unavailable order or invalidate stock on insufficient items. Other refusals preserve the remaining evidence. |
-/// | 11. Return to Wares or reset the session/activity scope | Wares clears the book definition. Scope reset replaces Details and can retain the panel definition and rows. | Clear book stock ownership. |
+/// | 10. Refuse a sale | Any view, including while closed | Release the slot. Code 6 clears the selection and quantity, invalidates the stale page and schedules a correlated refresh. Its reply determines whether the order closed or has a live remainder. Retain the definition and page while closed or a shortcut holds the read slot. A different book or scope supersedes the refresh. Insufficient items invalidate stock. |
+/// | 11. Refuse an Accept purchase with code 6 | Accept selected offer or confirmed row purchase | Clear the selection and quantity. Confirmation has already consumed the quote. Use the same refresh and deferral as a refused sale. |
+/// | 12. Catalogue filter or page omits the selected book's ware | The retained book owns that definition | Keep its selection and display data for Details, Current Offers and Offers, including across personal tabs. |
+/// | 13. Return to Wares or reset session, activity or native window state | Wares clears the book definition. Scope reset replaces Details. Close resets the native selection and invalidates stock. | Clear the corresponding book ownership or native selection. |
+/// | 14. Refuse a book, catalogue or statistics read, then run an automatic read | Bootstrap, stock lookup or another automatic refresh follows the refusal | Preserve the refusal through the automatic request and reply. The next explicit query clears it. A Stash book retains the requested definition even if it is refused. |
 ///
 /// Fresh stock evidence must match the pending query and survive any intervening
 /// invalidation. Pending reads, pending commands, unknown stock and known zero
@@ -43,6 +50,9 @@ pub struct Details {
     pub statistics: Option<Statistics>,
     pub pending: Option<Query>,
     pub feedback: Option<&'static str>,
+    /// A refused Accept invalidated the loaded page and still needs a read.
+    pub(super) accept_refresh: Option<(u32, u32)>,
+    pending_automatic: bool,
     pending_book_source: BookSource,
     pending_catalogue_stock: CatalogueRead,
     catalogue_stock_current: bool,
@@ -75,6 +85,10 @@ enum CatalogueRead {
 }
 
 impl Details {
+    pub(super) fn retained_book(&self) -> Option<u32> {
+        (self.book_stock.definition != 0).then_some(self.book_stock.definition)
+    }
+
     pub fn depot_count(&self, definition: u32) -> DepotCount {
         if self.book_stock.definition == definition {
             self.book_stock.count
@@ -98,6 +112,8 @@ impl Details {
         } else {
             DepotCount::Unknown
         };
+        self.shortcut_book = None;
+        self.accept_refresh = None;
         self.book_stock = BookStock {
             definition,
             count,
@@ -209,100 +225,6 @@ pub fn shortcut_book(panel: &super::MarketPanel) -> Option<u32> {
     .then_some(definition)
 }
 
-/// A Task Board shortcut owns the reply slot until its correlated reply drains.
-/// Keep this in the mailbox so waiting, buffering and cancellation leave the panel intact.
-#[derive(Debug, Default)]
-pub struct OpenBook {
-    pending: Option<Query>,
-    discard: bool,
-    ready: Option<Reply>,
-}
-
-impl OpenBook {
-    #[must_use]
-    pub fn is_waiting(&self) -> bool {
-        self.pending.is_some()
-    }
-
-    #[must_use]
-    pub fn is_busy(&self) -> bool {
-        self.is_waiting() || self.ready.is_some()
-    }
-
-    pub fn request(
-        &mut self,
-        panel: &super::MarketPanel,
-        definition: u32,
-    ) -> Option<FeatureCommand> {
-        if self.is_busy()
-            || !panel.selected
-            || panel.pending.is_some()
-            || panel.details.pending.is_some()
-        {
-            return None;
-        }
-        let query = Query::Book {
-            definition,
-            page: 0,
-        };
-        let command = encode(&query)?;
-        self.pending = Some(query);
-        Some(command)
-    }
-
-    pub fn cancel(&mut self) {
-        self.discard = self.is_waiting();
-        self.ready = None;
-    }
-
-    /// Returns whether the shortcut consumed the reply, or its Task Board feedback.
-    pub fn receive(
-        &mut self,
-        command: &FeatureCommand,
-        status: CommandStatus,
-        bytes: &[u8],
-    ) -> Result<bool, &'static str> {
-        let Some(expected) = &self.pending else {
-            return Ok(false);
-        };
-        let wire = oteryn_client_runtime::market::market_details::decode_query(&command.payload);
-        if wire.as_ref().ok() != Some(expected) {
-            return Ok(false);
-        }
-        let expected = self.pending.take();
-        if std::mem::take(&mut self.discard) {
-            return Ok(true);
-        }
-        match (expected, decode_reply(status, bytes)?) {
-            (
-                Some(query),
-                book @ Reply::Book {
-                    definition, page, ..
-                },
-            ) if query == (Query::Book { definition, page }) => {
-                self.ready = Some(book);
-                Ok(true)
-            }
-            (_, Reply::Refused { code }) => Err(super::protocol::refusal(code)),
-            _ => Err("Market query refused or mismatched"),
-        }
-    }
-
-    pub fn finish(&mut self, panel: &mut super::MarketPanel, present: bool) -> bool {
-        if !present {
-            self.cancel();
-            return false;
-        }
-        let Some(book) = self.ready.take() else {
-            return false;
-        };
-        apply_book(panel, book, BookSource::Shortcut);
-        panel.details.feedback = None;
-        panel.open = true;
-        true
-    }
-}
-
 fn encode(query: &Query) -> Option<FeatureCommand> {
     Some(FeatureCommand {
         capability: super::market::CAPABILITY_MARKET_V1,
@@ -311,9 +233,32 @@ fn encode(query: &Query) -> Option<FeatureCommand> {
     })
 }
 
-pub fn request(panel: &mut super::MarketPanel, mut query: Query) -> Option<FeatureCommand> {
-    if !panel.selected || panel.details.pending.is_some() || panel.sale_pending() {
+pub fn request(panel: &mut super::MarketPanel, query: Query) -> Option<FeatureCommand> {
+    request_read(panel, query, false)
+}
+
+pub fn request_automatic(panel: &mut super::MarketPanel, query: Query) -> Option<FeatureCommand> {
+    request_read(panel, query, true)
+}
+
+fn request_read(
+    panel: &mut super::MarketPanel,
+    mut query: Query,
+    automatic: bool,
+) -> Option<FeatureCommand> {
+    if !panel.selected || panel.details.pending.is_some() {
         return None;
+    }
+    if let Some(pending) = &panel.pending {
+        // A read of the same purchase page can reconcile its display while
+        // the receipt still owns the trade slot.
+        let purchase_book = pending.0.action == 8
+            && panel.sale_definition(pending.0).is_none()
+            && matches!(query, Query::Book { definition, page }
+                if definition == panel.definition && page == panel.page);
+        if !purchase_book && (panel.trade_pending() || matches!(query, Query::Book { .. })) {
+            return None;
+        }
     }
     if !panel.details.presentation_selected
         && let Query::Catalogue { filter, .. } = &mut query
@@ -352,7 +297,10 @@ pub fn request(panel: &mut super::MarketPanel, mut query: Query) -> Option<Featu
     }
     panel.details.pending = Some(query);
     panel.details.pending_book_source = BookSource::Refresh;
-    panel.details.feedback = None;
+    panel.details.pending_automatic = automatic;
+    if !automatic {
+        panel.details.feedback = None;
+    }
     Some(command)
 }
 
@@ -381,7 +329,7 @@ pub fn request_stock_refresh(
     .then_some(book.lookup_page)
     .flatten();
     if !details.catalogue_stock_current && (bootstrap || lookup.is_some()) {
-        return request(
+        return request_automatic(
             panel,
             Query::Catalogue {
                 filter: details.filter.clone(),
@@ -397,11 +345,16 @@ pub fn request_stock_refresh(
     let command = encode(&query)?;
     panel.details.pending = Some(query);
     panel.details.pending_catalogue_stock = CatalogueRead::Lookup { current: true };
+    panel.details.pending_automatic = true;
     Some(command)
 }
 
-pub fn cancel_request(panel: &mut super::MarketPanel) {
+pub fn cancel_request(panel: &mut super::MarketPanel, feedback: &'static str) {
     panel.details.pending = None;
+    let automatic = std::mem::take(&mut panel.details.pending_automatic);
+    if !automatic || panel.details.feedback.is_none() {
+        panel.details.feedback = Some(feedback);
+    }
     let read = std::mem::take(&mut panel.details.pending_catalogue_stock);
     panel.details.refuse_catalogue_read(read);
 }
@@ -423,14 +376,6 @@ pub fn request_stash_book(
     panel: &mut super::MarketPanel,
     definition: u32,
 ) -> Option<FeatureCommand> {
-    request_open_book(panel, definition, BookSource::Shortcut)
-}
-
-fn request_open_book(
-    panel: &mut super::MarketPanel,
-    definition: u32,
-    source: BookSource,
-) -> Option<FeatureCommand> {
     let command = request(
         panel,
         Query::Book {
@@ -438,7 +383,13 @@ fn request_open_book(
             page: 0,
         },
     )?;
-    panel.details.pending_book_source = source;
+    panel.view = super::MarketView::Browse;
+    panel.definition = definition;
+    panel.page = 0;
+    panel.details.book_has_next = false;
+    panel.details.refresh_book(definition);
+    panel.details.shortcut_book = Some(definition);
+    panel.details.pending_book_source = BookSource::Shortcut;
     Some(command)
 }
 
@@ -465,6 +416,7 @@ fn apply_book(panel: &mut super::MarketPanel, book: Reply, source: BookSource) {
     } = book
     {
         panel.details.refresh_book(definition);
+        panel.details.accept_refresh = None;
         panel.selected_offer = None;
         panel.view = super::MarketView::Browse;
         panel.definition = definition;
@@ -498,11 +450,15 @@ pub fn apply(
     panel.details.pending = None;
     let book_source = std::mem::take(&mut panel.details.pending_book_source);
     let read = std::mem::take(&mut panel.details.pending_catalogue_stock);
+    let preserve_feedback =
+        std::mem::take(&mut panel.details.pending_automatic) && panel.details.feedback.is_some();
     let reply = match decode_reply(status, bytes) {
         Ok(reply) => reply,
         Err(feedback) => {
             panel.details.refuse_catalogue_read(read);
-            panel.details.feedback = Some(feedback);
+            if !preserve_feedback {
+                panel.details.feedback = Some(feedback);
+            }
             return false;
         }
     };
@@ -544,6 +500,9 @@ pub fn apply(
         }
         (query, Reply::Refused { code }) => {
             panel.details.refuse_catalogue_read(read);
+            if preserve_feedback {
+                return false;
+            }
             panel.details.feedback = Some(match (query, code) {
                 (Query::Catalogue { filter, .. }, 9) if filter.forge_tier.is_some() => {
                     "Tier-filtered catalogue unavailable. Close any active trade and try again."
@@ -558,7 +517,9 @@ pub fn apply(
         }
         _ => {
             panel.details.refuse_catalogue_read(read);
-            panel.details.feedback = Some("Market query refused or mismatched");
+            if !preserve_feedback {
+                panel.details.feedback = Some("Market query refused or mismatched");
+            }
             return false;
         }
     }

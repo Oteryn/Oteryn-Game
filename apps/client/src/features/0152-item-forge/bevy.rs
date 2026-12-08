@@ -11,6 +11,7 @@ use oteryn_client_ui::item_forge::ItemForgePanel as Panel;
 pub(crate) enum ForgeControl {
     Close,
     CurrentDust,
+    Effects,
     Operation(Operation),
     Convergence,
     First(u64),
@@ -84,6 +85,19 @@ impl PlayLink {
         }
         let action = match control {
             ForgeControl::Close => return false,
+            ForgeControl::Effects => {
+                if !panel.editing()
+                    || !panel.preview.selected
+                    || panel.preview.pending.is_some()
+                    || !panel
+                        .preview
+                        .item(panel.first_item)
+                        .is_some_and(|item| !item.container)
+                {
+                    return false;
+                }
+                Action::Effects
+            }
             ForgeControl::CurrentDust => {
                 if panel.resource_dialog.confirming() {
                     return false;

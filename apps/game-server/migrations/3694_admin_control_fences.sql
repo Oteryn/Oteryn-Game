@@ -28,6 +28,20 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION game_channel_placement_admit() FROM PUBLIC;
 
+-- The control-role commit function rechecks World obligations independently.
+DO $migration$
+DECLARE
+    body text := pg_get_functiondef('game_admin_world_placement_blocked(uuid,uuid,bigint)'::regprocedure);
+    anchor constant text := 'SELECT game_character_service_has_house(p_character)';
+BEGIN
+    IF length(body) - length(replace(body, anchor, '')) <> length(anchor) THEN
+        RAISE EXCEPTION 'ADM World placement obligations anchor changed';
+    END IF;
+    EXECUTE replace(body, anchor, anchor || '
+    OR EXISTS (SELECT FROM public.game_store_character_service_reservations
+                WHERE character_id=p_character AND state=1)');
+END $migration$;
+
 -- The domain outbox retains provenance including the reason reference. Bind its
 -- ANL envelope to the exact ADM receipt and the checked authorization decision.
 CREATE TABLE game_adm_g10_anl_outbox (
@@ -68,4 +82,5 @@ BEGIN
     RETURN FOUND;
 END $$;
 REVOKE ALL ON FUNCTION game_adm_g10_record_anl_event(uuid,uuid,uuid,bytea) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION game_adm_g10_record_anl_event(uuid,uuid,uuid,bytea) TO oteryn_game_runtime;
+GRANT EXECUTE ON FUNCTION game_adm_g10_record_anl_event(uuid,uuid,uuid,bytea)
+    TO oteryn_game_runtime, oteryn_game_control;

@@ -1,5 +1,6 @@
 use super::{E, Preview, Reply, Scope, bind_effect_preview, read_error, refused};
-use crate::durability::admin_value::stats::{CorrectionAudit, CorrectionRules, StatsPatch};
+use crate::character_recovery_fence::SealedCharacterRecoveryFence;
+use crate::durability::admin_value::stats::{CorrectionRules, StatsPatch};
 use crate::durability::admin_value::{
     CharacterAdminRecovery, CharacterTarget, Error, GrantRequest, LockedCharacter, Refusal,
 };
@@ -48,8 +49,32 @@ impl<'a> Owner<'a> {
         native: Option<&'a NativeGameplayState>,
         config: &'a Config,
     ) -> Option<Self> {
+        Self::with_recovery(
+            CharacterAdminRecovery::capture(root, authority).ok()?,
+            native,
+            config,
+        )
+    }
+
+    pub(super) fn capture_offline(
+        seal: &SealedCharacterRecoveryFence<'_>,
+        native: Option<&'a NativeGameplayState>,
+        config: &'a Config,
+    ) -> Option<Self> {
+        Self::with_recovery(
+            CharacterAdminRecovery::for_offline_operation(seal),
+            native,
+            config,
+        )
+    }
+
+    fn with_recovery(
+        recovery: CharacterAdminRecovery,
+        native: Option<&'a NativeGameplayState>,
+        config: &'a Config,
+    ) -> Option<Self> {
         Some(Self {
-            recovery: CharacterAdminRecovery::capture(root, authority).ok()?,
+            recovery,
             native,
             blessings: BlessingCatalogue::load().ok()?,
             config,
@@ -99,6 +124,7 @@ pub(super) async fn prepare(
     scope: &Scope<'_>,
     request: &Request,
     evidence: &Value,
+    agent: &str,
     command: NodeCommand,
     attempt: Attempt,
 ) -> Result<(NodeResult, Option<Preview>), Reply> {
@@ -150,6 +176,7 @@ pub(super) async fn prepare(
         .ok_or_else(|| refused(E::AdmControlMissing))?;
     let actor = Actor {
         request,
+        agent,
         environment: &environment,
         issuer: &issuer,
         operation,
@@ -170,7 +197,6 @@ pub(super) async fn record_anl_event(
     tx: &mut Transaction<'_, Postgres>,
     request: &Request,
     receipt: &oteryn_admin_contracts::NodeReceipt,
-    event_id: &str,
 ) -> Result<(), Reply> {
     use crate::durability::{
         admin_action_audit::{
@@ -180,6 +206,11 @@ pub(super) async fn record_anl_event(
     };
     use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
+    if request.dry_run || !handles(receipt.result.operation()) {
+        return Ok(());
+    }
+    let (event_id, _) = oteryn_admin_contracts::adm_g10::result_metadata(&receipt.result)
+        .ok_or_else(|| refused(E::AdmInternal))?;
     let event_id = canonical_uuid(Some(event_id), true).map_err(refused)?;
     let receipt_id = canonical_uuid(Some(&receipt.ledger_id), true).map_err(refused)?;
     let operation_id = canonical_uuid(Some(&receipt.operation_id), true).map_err(refused)?;
@@ -235,6 +266,7 @@ pub(super) async fn record_anl_event(
 
 struct Actor<'a> {
     request: &'a Request,
+    agent: &'a str,
     environment: &'a str,
     issuer: &'a str,
     operation: Uuid,

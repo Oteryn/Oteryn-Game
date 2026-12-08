@@ -163,7 +163,7 @@ async fn exercise_grant(h: &Harness) -> TestResult {
     .fetch_one(&h.pool)
     .await?;
     assert_eq!(effect, (1, 1));
-    assert_revoked(h, &route, &execute, 107).await?;
+    assert_revoked(h, &route, &execute, 107, None).await?;
     assert_only_committed_audit(h, &first, Operation::PlayerGmGrant).await?;
     Ok(())
 }
@@ -322,13 +322,16 @@ async fn exercise_stats(h: &Harness) -> TestResult {
     assert!(owned);
 
     let seal = h.recovery.seal_current().map_err(debug)?;
-    let authority = h
-        .root
+    let control = oteryn_gameplay_durability::durability::DurabilityRoot::connect_test_runtime(
+        &format!("{}?options[role]=oteryn_game_control", h.database.url),
+    )?;
+    control.await_ready().await?;
+    let authority = h.root
         .open_character_authority(&seal)
         .await
         .map_err(debug)?;
     let route = AdmG10Route {
-        root: &h.root,
+        root: &control,
         authority: &authority,
         registration: h.node.fact(),
         world: target.world.to_string(),
@@ -336,7 +339,8 @@ async fn exercise_stats(h: &Harness) -> TestResult {
         generation: 1,
         native: Some(&native),
     };
-    let preview = completed(route.process(registered(h, &draft, 111).await?).await)?;
+    let process = async |request| route.process_with_recovery(request, Some(&seal)).await;
+    let preview = completed(process(registered(h, &draft, 111).await?).await)?;
     assert!(result_metadata(&preview.result).is_none());
     let events: i64 = sqlx::query_scalar("SELECT count(*) FROM game_adm_g10_admin_outbox")
         .fetch_one(&h.pool)
@@ -349,27 +353,27 @@ async fn exercise_stats(h: &Harness) -> TestResult {
     let mut bad = execute.clone();
     bad.params["changes"]["stamina_minutes"] = json!(2521);
     assert_eq!(
-        rejected(route.process(signed(bad, 112)?).await)?,
+        rejected(process(signed(bad, 112)?).await)?,
         ErrorCode::AdmInvalidParams
     );
     let mut expired = execute.clone();
     expired.expires_at.clone_from(&expired.issued_at);
     let expired = registered(h, &expired, 113).await?;
     assert_eq!(
-        rejected(route.process(expired).await)?,
+        rejected(process(expired).await)?,
         ErrorCode::AdmExpired
     );
 
     let committed_request = registered(h, &execute, 114).await?;
-    let committed = completed(route.process(committed_request.clone()).await)?;
-    let replay = completed(route.process(committed_request.clone()).await)?;
+    let committed = completed(process(committed_request.clone()).await)?;
+    let replay = completed(process(committed_request.clone()).await)?;
     assert_eq!(
         serde_json::to_value(&committed)?,
         serde_json::to_value(replay)?
     );
     let stale = registered(h, &execute, 115).await?;
     assert_eq!(
-        rejected(route.process(stale).await)?,
+        rejected(process(stale).await)?,
         ErrorCode::AdmPreviewStale
     );
     let mut conflict = committed_request;
@@ -382,7 +386,7 @@ async fn exercise_stats(h: &Harness) -> TestResult {
     .map_err(debug)?;
     assert_new_delivery_conflict(h, &conflict, &original_digest, 117).await?;
     assert_eq!(
-        rejected(route.process(conflict).await)?,
+        rejected(process(conflict).await)?,
         ErrorCode::AdmIdempotencyConflict
     );
     let durable: (i32, i64, i64) = sqlx::query_as(
@@ -395,7 +399,7 @@ async fn exercise_stats(h: &Harness) -> TestResult {
     .fetch_one(&h.pool)
     .await?;
     assert_eq!(durable, (2400, 1, 1));
-    assert_revoked(h, &route, &execute, 116).await?;
+    assert_revoked(h, &route, &execute, 116, Some(&seal)).await?;
     assert_only_committed_audit(h, &committed, Operation::PlayerStatsSet).await?;
     Ok(())
 }
@@ -455,6 +459,7 @@ async fn assert_revoked(
     route: &AdmG10Route<'_, '_, '_>,
     command: &Request,
     number: u8,
+    recovery: Option<&production_server::character_recovery_fence::SealedCharacterRecoveryFence<'_>>,
 ) -> TestResult {
     let input = registered(h, command, number).await?;
     let revoked: bool =
@@ -463,7 +468,7 @@ async fn assert_revoked(
             .await?;
     assert!(revoked);
     assert_eq!(
-        rejected(route.process(input.clone()).await)?,
+        rejected(route.process_with_recovery(input.clone(), recovery).await)?,
         ErrorCode::AdmForbidden
     );
     // Both phases must hide missing target state when authority has been revoked.
@@ -475,7 +480,7 @@ async fn assert_revoked(
             missing.params.as_object_mut().ok_or("params")?.remove("preview_digest");
         }
         let missing = registered(h, &missing, number + offset).await?;
-        assert_eq!(rejected(route.process(missing).await)?, ErrorCode::AdmForbidden);
+        assert_eq!(rejected(route.process_with_recovery(missing, recovery).await)?, ErrorCode::AdmForbidden);
     }
     let digest = effect_command_digest(&input.request).map_err(debug)?;
     let cut = EffectLedgerRead {
@@ -499,7 +504,7 @@ async fn assert_revoked(
         Some(EffectLedgerReceipt::NoEffect(ref receipt)) if receipt.reason == ErrorCode::AdmForbidden
     ));
     assert_eq!(
-        rejected(route.process(input).await)?,
+        rejected(route.process_with_recovery(input, recovery).await)?,
         ErrorCode::AdmIdempotencyConflict
     );
     Ok(())

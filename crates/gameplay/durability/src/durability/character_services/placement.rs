@@ -1,6 +1,6 @@
 //! The ADM owner uses the Character Service's offline lock order and commits
 //! through the same transaction as the Game-owned authorization and receipt.
-use super::{Change, DurabilityError, DurabilityRoot, Tx, in_session, trusted_now, world_transfer};
+use super::{DurabilityError, DurabilityRoot, Tx, in_session, trusted_now, world_transfer};
 use crate::durability::SqlxFailureClass;
 use oteryn_admin_contracts::{
     ErrorCode as E, PlacementOutcome, PlacementParams, PlacementResult, PreviewImpact,
@@ -9,9 +9,6 @@ use oteryn_admin_contracts::{
 
 pub struct PreparedPlacement {
     result: PlacementResult,
-    before_revision: String,
-    name: String,
-    now: i64,
     destination_fence: String,
     lease_generation: Option<String>,
 }
@@ -58,8 +55,7 @@ impl DurabilityRoot {
         let (world, channel) = params.placement.destination();
         let policy = params.transfer_policy_revision.as_str();
         let generation: Option<String> = sqlx::query_scalar(
-            "SELECT recovery_generation::text FROM game_character_recovery_admissions a
-             ORDER BY a.recovery_generation DESC LIMIT 1 FOR SHARE",
+            "SELECT recovery_generation::text FROM game_admin_lock_character_recovery_admission()",
         )
         .fetch_optional(&mut **tx)
         .await?;
@@ -117,12 +113,12 @@ impl DurabilityRoot {
         if !reserved {
             return Ok(Err(E::AdmPreconditionFailed));
         }
-        let root: Option<(String, String, i16, String)> = sqlx::query_as(
-            "SELECT world_id::text,name,lifecycle,character_revision::text
-             FROM game_character_roots WHERE character_id=$1::uuid AND account_id=$2::uuid FOR UPDATE",
+        let root: Option<(String, i16, String)> = sqlx::query_as(
+            "SELECT world_id::text,lifecycle,character_revision::text
+             FROM game_admin_lock_character_root($1::uuid) WHERE account_id=$2::uuid",
         )
         .bind(character).bind(account).fetch_optional(&mut **tx).await?;
-        let Some((current_world, name, lifecycle, before_revision)) = root else {
+        let Some((current_world, lifecycle, before_revision)) = root else {
             return Ok(Err(E::AdmTargetNotFound));
         };
         if lifecycle != 1 || current_world != from_world
@@ -173,63 +169,25 @@ impl DurabilityRoot {
             projection_epoch,
             projection_revision: successor(&projection_revision)?,
         };
-        Ok(Ok(PreparedPlacement { result, before_revision, name, now, destination_fence, lease_generation }))
+        Ok(Ok(PreparedPlacement { result, destination_fence, lease_generation }))
     }
 
     pub async fn commit_admin_placement(
         &self,
         tx: &mut Tx<'_>,
-        params: &PlacementParams,
+        request: &Request,
+        agent: &str,
         prepared: PreparedPlacement,
     ) -> Result<PlacementResult, DurabilityError> {
-        let operation = params.transfer_operation_id.as_str();
-        let character = params.character_id.as_str();
-        let account = params.account_id.as_str();
-        let (from_world, from_channel) = params.placement.source();
-        let (world, channel) = params.placement.destination();
-        sqlx::query(
-            "INSERT INTO game_character_placement_commits(operation_id,reservation_ref,old_revision,new_revision)
-             VALUES($1::uuid,$2::uuid,$3::numeric,$4::numeric)",
-        )
-        .bind(operation)
-        .bind(params.capacity_reservation_ref.as_str())
-        .bind(&prepared.before_revision)
-        .bind(&prepared.result.character_revision)
-        .execute(&mut **tx).await?;
-        if let (Some(from_channel), Some(channel)) = (from_channel, channel) {
-            sqlx::query(
-                "INSERT INTO game_character_channel_transfers
-                 (character_id,operation_id,old_revision,new_revision,world_id,from_channel_id,channel_id,
-                  occurred_at,purpose,old_name,new_name,old_lifecycle,new_lifecycle)
-                 VALUES($1::uuid,$2::uuid,$3::numeric,$3::numeric+1,$4::uuid,$5::uuid,$6::uuid,
-                        $7,'CHANNEL_TRANSFER',$8,$8,1,1)",
-            )
-            .bind(character).bind(operation).bind(&prepared.before_revision)
-            .bind(world).bind(from_channel).bind(channel).bind(prepared.now).bind(&prepared.name)
-            .execute(&mut **tx).await?;
-            sqlx::query("INSERT INTO game_character_pending_channel_placements VALUES($1::uuid,$2::uuid)")
-                .bind(character).bind(operation).execute(&mut **tx).await?;
-            let updated = sqlx::query(
-                "UPDATE game_character_roots SET character_revision=character_revision+1
-                 WHERE character_id=$1::uuid AND world_id=$2::uuid AND character_revision=$3::numeric",
-            )
-            .bind(character).bind(world).bind(&prepared.before_revision).execute(&mut **tx).await?;
-            if updated.rows_affected() != 1 {
-                return Err(DurabilityError::InvalidStoredState);
-            }
-        } else {
-            let change = Change {
-                character, operation: Some(operation), purpose: "WORLD_TRANSFER",
-                store_purchase: None, sex_change: None, revision: &prepared.before_revision,
-                old_name: &prepared.name, new_name: &prepared.name, old_lifecycle: 1, new_lifecycle: 1,
-                worlds: Some((from_world, world)), now: prepared.now,
-            };
-            world_transfer::commit(tx, &change, (from_world, world), true).await?;
-            super::super::fresh_admission_composition::rebind_offline_world(
-                tx, self, account, character, (from_world, world), prepared.now,
-            ).await?;
+        let applied: bool = sqlx::query_scalar("SELECT game_admin_apply_character_placement($1,$2)")
+            .bind(sqlx::types::Json(request))
+            .bind(agent)
+            .fetch_one(&mut **tx)
+            .await?;
+        if !applied {
+            return Err(DurabilityError::Unavailable);
         }
-        let actual = projection(tx, account).await?;
+        let actual = projection(tx, prepared.result.account_id.as_str()).await?;
         if actual != (prepared.result.projection_epoch.clone(), prepared.result.projection_revision.clone()) {
             return Err(DurabilityError::InvalidStoredState);
         }
@@ -268,16 +226,9 @@ async fn destination_fence(
     channel: Option<&str>,
 ) -> Result<Option<String>, DurabilityError> {
     let row: Option<(String, String, String, String)> = sqlx::query_as(
-        "SELECT a.channel_id::text,a.ownership_generation::text,
-                a.holder_registration_revision::text,g.publication_revision::text
-         FROM game_runtime_scope_assignments a
-         JOIN game_durability_admission_runtime_guards g USING(scope_key,ownership_generation)
-         WHERE a.scope_kind=1 AND a.world_id=$1::uuid AND ($2::uuid IS NULL OR a.channel_id=$2::uuid)
-           AND a.state=1 AND g.ready AND game_runtime_scope_assignment_observation_valid(a.scope_key)
-           AND game_node_lock_current_registration(a.holder_node_id,a.holder_registration_revision)
-           AND NOT EXISTS (SELECT FROM admin_world_admission w WHERE w.world_id=a.world_id AND w.state<>'open')
-           AND NOT EXISTS (SELECT FROM game_world_reset_jobs w WHERE w.world_id=a.world_id AND w.phase='RETIRING')
-         ORDER BY a.channel_id LIMIT 1 FOR SHARE OF a,g",
+        "SELECT channel_id::text,ownership_generation::text,
+                holder_registration_revision::text,publication_revision::text
+         FROM game_admin_lock_ready_channel($1::uuid,$2::uuid,true)",
     )
     .bind(world).bind(channel).fetch_optional(&mut **tx).await?;
     row.map(|fence| digest(&fence).map_err(|_| DurabilityError::InvalidStoredState)).transpose()

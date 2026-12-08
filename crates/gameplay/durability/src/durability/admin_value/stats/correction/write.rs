@@ -19,6 +19,35 @@ pub struct PendingCorrection {
 }
 
 impl LockedCharacter<'_, '_> {
+    pub async fn stage_offline_stats(
+        &mut self,
+        plan: &CorrectionPlan,
+        request: &oteryn_admin_contracts::Request,
+        agent: &str,
+        intent_digest: &[u8; 32],
+    ) -> Result<PendingCorrection, Error> {
+        if self.target != plan.target || self.read_stats().await? != plan.before {
+            return Err(Error::Refused(Refusal::PreviewStale));
+        }
+        let event_id = sqlx::query_scalar::<_, Option<Uuid>>(
+            "SELECT game_admin_apply_offline_stats($1,$2,$3,$4,$5,$6)",
+        )
+        .bind(sqlx::types::Json(request))
+        .bind(agent)
+        .bind(sqlx::types::Json(&plan.before))
+        .bind(sqlx::types::Json(&plan.after))
+        .bind(plan.formula_digest.as_slice())
+        .bind(intent_digest.as_slice())
+        .fetch_one(&mut **self.tx)
+        .await?
+        .ok_or(Error::Refused(Refusal::PreviewStale))?;
+        self.revision.clone_from(&plan.after.character_revision);
+        Ok(PendingCorrection {
+            event_id,
+            character_revision: plan.after.character_revision.clone(),
+        })
+    }
+
     pub async fn stage_stats(
         &mut self,
         plan: &CorrectionPlan,

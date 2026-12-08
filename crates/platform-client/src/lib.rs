@@ -220,7 +220,9 @@ impl PlatformClient {
             if response.status() == reqwest::StatusCode::UNAUTHORIZED {
                 return Err(PlatformClientError::Unauthenticated);
             }
-            if !response.status().is_success() {
+            if !response.status().is_success()
+                || (label == "directory" && response.status() != reqwest::StatusCode::OK)
+            {
                 return Err(PlatformClientError::HttpStatus(response.status().as_u16()));
             }
             if response

@@ -68,6 +68,7 @@ pub struct MemoryStore {
     stall_nonce: bool,
     stall_audit: bool,
     migration_started: Option<Arc<tokio::sync::Notify>>,
+    effect_reconciliation: bool,
     trusted_preview: Option<EffectPreview>,
 }
 impl MemoryStore {
@@ -116,6 +117,13 @@ impl IdempotencyStore for MemoryStore {
                 serde_json::to_value(&entry.request).is_ok_and(|stored| stored == envelope)
             })
             .map(|entry| entry.binding.clone());
+        if self.effect_reconciliation {
+            return Ok(if binding.is_some() {
+                StoredEffect::Unknown
+            } else {
+                StoredEffect::NoAttempt
+            });
+        }
         Ok(StoredEffect::Legacy(binding))
     }
 
@@ -198,7 +206,7 @@ impl IdempotencyStore for MemoryStore {
                 },
                 retry_at: tokio::time::Instant::now(),
             });
-        Ok(request.kind == Kind::Command)
+        Ok(request.kind == Kind::Command && !self.effect_reconciliation)
     }
     async fn due(&mut self, _: &str, epoch: i64, now: i64) -> Result<Option<PendingResult>, E> {
         if std::mem::take(&mut self.stall_next_due) {
@@ -1118,6 +1126,46 @@ async fn known_precommit_error_still_sends_one_rejection() -> Result<(), WireErr
     assert_eq!(calls[0].1["status"], "rejected");
     assert_eq!(a.store.rejected_audits, 1);
     assert!(!a.store.commit_attempted.load(Ordering::Relaxed));
+    Ok(())
+}
+
+#[tokio::test]
+async fn prejournal_query_refusal_retries_the_same_signed_body() -> Result<(), WireError> {
+    let mut agent = agent()?;
+    let mut request = request()?;
+    request.params["unexpected"] = json!(true);
+    resign(&mut request)?;
+    let refusal = agent
+        .process(&request)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    assert_eq!(refusal.status, Status::Rejected);
+    assert!(refusal.result.is_none());
+    assert!(
+        agent
+            .store
+            .pending
+            .lock()
+            .map_err(|_| "poisoned")?
+            .is_empty()
+    );
+    let body = serde_json::to_value(refusal)?;
+    agent.transport.reject_first_result = true;
+
+    let retry = agent.publish(&request, body.clone(), true).await;
+    assert_eq!(
+        retry.as_ref(),
+        Some(&body),
+        "first POST must leave the refusal queued"
+    );
+    let retry = retry.ok_or("missing query refusal retry")?;
+    assert_eq!(agent.publish(&request, retry, true).await, None);
+    let posts = agent
+        .transport
+        .take_results()
+        .map_err(|e| format!("{e:?}"))?;
+    assert_eq!(posts, vec![body.clone(), body.clone()]);
+    ResultSchemaRevision::V1.decode(body, &agent.signing_key.verifying_key())?;
     Ok(())
 }
 
@@ -3351,5 +3399,145 @@ async fn item_correction_channel_registers_only_through_the_offline_entry() -> R
     let journal = agent.store.pending.lock().map_err(|_| "poisoned journal")?;
     let pending = journal.get(&command.request_id).ok_or("missing attempt")?;
     assert_eq!(pending.row.binding, node_command_binding(&command)?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn review_delivery_prejournal_command_refusals_are_published() -> Result<(), WireError> {
+    let mut agent = agent()?;
+    let mut request = alert_ack_request(&mut agent)?;
+    agent.store.effect_reconciliation = true;
+    agent.config.negotiate_wire_versions = true;
+    agent.transport.hello_reply = json!({
+        "operations": [{"operation":"admin.policy.get", "version":1}],
+        "result_schema_revisions": [1, 2]
+    });
+    agent.hello().await.map_err(|error| format!("{error:?}"))?;
+    resign(&mut request)?;
+    agent
+        .deliver(json!([&request]))
+        .await
+        .map_err(|error| format!("{error:?}"))?;
+    request.signature.clear();
+    agent
+        .deliver(json!([&request]))
+        .await
+        .map_err(|error| format!("{error:?}"))?;
+
+    let calls = agent.transport.calls.lock().map_err(|_| "poisoned")?;
+    let results: Vec<_> = calls
+        .iter()
+        .filter(|(endpoint, _)| endpoint == "results")
+        .collect();
+    assert_eq!(results.len(), 2);
+    for ((_, body), error) in results
+        .into_iter()
+        .zip(["ADM_UNKNOWN_OPERATION", "ADM_BAD_SIGNATURE"])
+    {
+        assert_eq!(body["error"]["code"], error);
+        assert_eq!(body["result_schema_revision"], 2);
+        assert_eq!(body["request_id"], request.request_id);
+        ResultSchemaRevision::V2.decode(body.clone(), &agent.signing_key.verifying_key())?;
+    }
+    assert!(agent.store.nonces.is_empty());
+    assert!(
+        agent
+            .store
+            .pending
+            .lock()
+            .map_err(|_| "poisoned")?
+            .is_empty()
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn review_delivery_replay_does_not_close_a_pending_attempt() -> Result<(), WireError> {
+    let mut agent = agent()?;
+    let request = alert_ack_request(&mut agent)?;
+    agent.store.effect_reconciliation = true;
+    agent.store.nonces.insert(request.nonce.clone(), NOW + 60);
+    agent
+        .store
+        .journal("agent", 1, &request, "pending")
+        .await
+        .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(
+        agent.process(&request).await.err(),
+        Some(E::AdmTargetUnavailable)
+    );
+    assert_eq!(agent.store.rejected_audits, 0);
+    assert!(
+        agent
+            .store
+            .pending
+            .lock()
+            .map_err(|_| "poisoned")?
+            .contains_key(&request.request_id)
+    );
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn gpo0_outage_superseded_owner_does_not_post() -> Result<(), WireError> {
+    let mut agent = agent()?;
+    agent.store.effect_reconciliation = true;
+    agent.store.delay_ack_reply = true;
+    let request = alert_ack_request(&mut agent)?;
+    let response = agent
+        .process(&request)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let body = serde_json::to_value(response)?;
+    agent.transport.superseded_result = Some(request.request_id.clone());
+
+    let _ = agent.publish(&request, body.clone(), false).await;
+    agent.store.writer_offline.store(true, Ordering::Relaxed);
+    let _ = agent.publish(&request, body, false).await;
+
+    assert_eq!(
+        agent
+            .transport
+            .take_results()
+            .map_err(|e| format!("{e:?}"))?
+            .len(),
+        1
+    );
+    let pending = agent.store.pending.lock().map_err(|_| "poisoned")?;
+    assert!(
+        pending.contains_key(&request.request_id),
+        "the Platform 409 must leave the command for reconciliation"
+    );
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn gpo0_outage_bound_current_owner_posts_once() -> Result<(), WireError> {
+    let mut agent = agent()?;
+    agent.store.effect_reconciliation = true;
+    agent.store.delay_ack_reply = true;
+    agent.transport.reject_first_result = true;
+    let request = alert_ack_request(&mut agent)?;
+    let response = agent
+        .process(&request)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let body = serde_json::to_value(response)?;
+
+    let _ = agent.publish(&request, body.clone(), false).await;
+    agent.store.writer_offline.store(true, Ordering::Relaxed);
+    let _ = agent.publish(&request, body.clone(), false).await;
+    let _ = agent.publish(&request, body, false).await;
+
+    let posts = agent
+        .transport
+        .take_results()
+        .map_err(|e| format!("{e:?}"))?;
+    assert_eq!(
+        posts.len(),
+        2,
+        "one initial POST and one POST during the outage"
+    );
+    assert_eq!(posts[0], posts[1]);
     Ok(())
 }

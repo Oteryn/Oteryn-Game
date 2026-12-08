@@ -85,6 +85,10 @@ fn projected_text(mailbox: &Mailbox, panel: &oteryn_client_ui::inspection::Panel
     {
         text.push_str("\r\nRelated market offers:\r\n");
         text.push_str(&oteryn_client_ui::market::panel_text(&mailbox.market));
+        if let Some(feedback) = mailbox.market.details.feedback {
+            text.push_str("\r\n");
+            text.push_str(feedback);
+        }
     }
     text
 }

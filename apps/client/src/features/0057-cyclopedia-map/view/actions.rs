@@ -133,7 +133,7 @@ pub(super) fn item_market(
         panel.feedback = "Select a catalogue item".into();
         return;
     };
-    if mailbox.market.pending.is_some() {
+    if mailbox.market.pending.is_some() || mailbox.market.details.pending.is_some() {
         panel.feedback = "Waiting for the market query".into();
         return;
     }
@@ -143,17 +143,14 @@ pub(super) fn item_market(
         panel.feedback = "Load market offers for this item first".into();
         return;
     }
-    mailbox.market.definition = definition;
-    crate::play::feature_0063_market::input::enqueue(
-        mailbox,
-        commands,
-        if next {
-            Intent::NextPage
-        } else {
-            Intent::Browse
-        },
-    );
-    if mailbox.market.pending.is_some() {
+    use crate::play::feature_0063_market::input;
+    let submitted = if next {
+        input::enqueue(mailbox, commands, Intent::NextPage);
+        mailbox.market.pending.is_some()
+    } else {
+        input::enqueue_legacy_book(mailbox, commands, definition)
+    };
+    if submitted {
         mailbox.discovery.inspection.catalogue_market_requested = Some(definition);
     } else {
         mailbox.discovery.inspection.feedback = mailbox

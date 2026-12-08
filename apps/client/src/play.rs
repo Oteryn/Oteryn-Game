@@ -20,17 +20,6 @@ use oteryn_session::{SessionEvent, WorldSpatialEntity};
 use std::collections::{BTreeMap, VecDeque};
 use std::num::NonZeroU32;
 
-/// Actual step replies observed by this view, never inferred from input or position.
-#[cfg(bevy_shell)]
-#[derive(Debug, Clone, Copy, serde::Serialize)]
-pub(crate) struct StepReceipt {
-    reply_count: u64,
-    command_id: u64,
-    result_server_sequence: u64,
-    accepted: bool,
-    moved: bool,
-}
-
 #[derive(Debug, Clone)]
 pub struct PlayView {
     #[cfg(bevy_shell)]
@@ -111,6 +100,9 @@ pub(crate) mod capture_test_support;
 mod end;
 #[path = "features/0233-touch-controls/mod.rs"]
 mod feature_0233_touch_controls;
+#[cfg(bevy_shell)]
+#[path = "features/0049-house/protocol.rs"]
+mod house_auction;
 mod hud_layout;
 mod input;
 mod mailbox;
@@ -150,6 +142,8 @@ pub use feature_local_minimap::view::{
 pub use feature_0023_presentation::state::*;
 
 pub use end::{PlayEnd, public_class};
+#[cfg(bevy_shell)]
+pub(crate) use feature_0013_paced_movement::protocol::StepReceipt;
 use feature_0013_paced_movement::protocol::step_direction;
 pub use feature_0021_logout::protocol::logout_refusal_text;
 pub use feature_0031_tutorial_notices::protocol::run_session;

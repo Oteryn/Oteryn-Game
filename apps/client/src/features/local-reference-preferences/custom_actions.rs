@@ -18,6 +18,7 @@ pub enum ObjectTarget {
 pub enum CustomAction {
     Unassigned,
     Special { action: super::SpecialAction },
+    /// Track the status of a named passive ability.
     PassiveStatus {
         ability: crate::play::PassiveAbility,
     },
@@ -166,4 +167,18 @@ impl ReferencePreferences {
         }
         self.schema_version = PREFERENCES_SCHEMA_VERSION;
     }
+}
+
+#[cfg(test)]
+#[test]
+fn gift_of_life_custom_binding_validates_and_round_trips() -> Result<(), Box<dyn std::error::Error>>
+{
+    let record = serde_json::json!({"kind":"passive_status","ability":"GiftOfLife"});
+    let mut prefs = ReferencePreferences::default();
+    prefs.assign_custom_hotkey("SUPER+ALT+F12", serde_json::from_value(record.clone())?)?;
+    assert_eq!(
+        serde_json::to_value(&prefs.custom_hotkeys["SUPER+ALT+F12"])?,
+        record
+    );
+    Ok(())
 }

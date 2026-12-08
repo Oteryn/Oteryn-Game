@@ -206,6 +206,7 @@ impl HostOwner {
             || self.login.visible
             || self.login.bulletin.visible
             || self.selection.pending().is_some()
+            || self.selection.topology_pending().is_some()
             || self.services.pending().is_some()
             || self.dialogs.active()
             || self
@@ -255,6 +256,7 @@ impl HostOwner {
         config.preference_path.clone_from(&self.preferences_path);
         config.session_options = Some(self.settings.preferences.miscellaneous);
         config.select_character = self.selector.clone();
+        config.select_topology = Some(self.selection.topology_selector());
         let explicit_character = !config.character_id.is_empty();
         self.services.configure(&mut config);
         self.selection.cancel();
@@ -410,7 +412,12 @@ impl HostOwner {
                     let (rows, preselect) = entry.training_roster();
                     self.selection.open_training(rows, preselect);
                 }
-                if let Some(batch) = self.selection.take_training() {
+                if let Some(batch) = self.selection.take_training()
+                    && self
+                        .entry
+                        .as_ref()
+                        .is_some_and(|entry| entry.accepts_training_batch(&batch))
+                {
                     play.link.request_training_logout(batch);
                 }
             }

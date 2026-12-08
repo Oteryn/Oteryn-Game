@@ -1093,7 +1093,11 @@ fn coin_converter_unknown_commit_does_not_decline_ownership() -> TestResult {
 }
 
 fn converter_unknown_scenario() -> TestResult {
-    use crate::gameplay_transport::item_view::ItemKey;
+    use crate::gameplay_transport::capabilities::SelectedCapabilities;
+    use crate::gameplay_transport::connection::FirstEntryOutcome;
+    use oteryn_protocol_oteryn::world_object::{
+        MapUseTarget, UseDisposition, UseIntent, UseTarget, encode_item_use_intent,
+    };
     run(async |admin| {
         reset();
         let h = Harness::create_with_admission_seed(admin, "coin_converter_unknown", true, false).await?;
@@ -1104,10 +1108,22 @@ fn converter_unknown_scenario() -> TestResult {
         let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
         let (controller, pin) = activated_with_loot_tables(world, None);
         let active = controller.active().ok_or("active")?;
+        let native = active.native_gameplay().ok_or("native")?;
+        let index = native.item_index().ok_or("item index")?;
+        let converter = index
+            .definition_ref("Item", "oteryn:item.tibia.i23722", "definition-r1")
+            .ok_or("converter ref")?;
+        let gold_ref = index
+            .definition_ref("Item", "oteryn:item.tibia.i3031", "definition-r1")
+            .ok_or("gold ref")?;
         let channel_pin = ChannelContentPin::from_activation(world, pin.activation_sequence(), pin.identity().server_artifact_digest(), pin.identity().client_artifact_digest(), pin.frame_binding().digest(), pin.qualified_room().map_revision_digest(), (2, 0, 7));
         let deps = Dependencies::with_content(channel_pin, crate::content::qualify_native_entry_room(world).map_err(debug)?, crate::spell::cast::v1_spell_book().map_err(debug)?)?;
         let mut owner = deps.owner(&h, &authority);
+        let recovery_source = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
+        owner.evidence = &recovery_source.evidence;
         owner.active_generation = Some(active);
+        let gold = "oteryn:item.tibia.i3031";
+        seed_converter_bag(&h, &[(162, "oteryn:item.tibia.i23722", 1, None), (164, gold, 100, None)]).await?;
         deps.initialize(&owner).await;
         deps.runtime.lock().await.initialize_first_entry_position(deps.actor).map_err(debug)?;
         let session = deps.admitted.game_session_id;
@@ -1115,17 +1131,61 @@ fn converter_unknown_scenario() -> TestResult {
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1) ON CONFLICT DO NOTHING").bind(id(41).as_slice()).execute(&h.pool).await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&h.pool).await?;
-        let command = |command_id| UseCommand { game_session_id: session, command_id, item_fence: Some(fence) };
-        let gold = "oteryn:item.tibia.i3031";
-
-        seed_converter_bag(&h, &[(162, "oteryn:item.tibia.i23722", 1, None), (164, gold, 100, None)]).await?;
-        // Fail the transaction at COMMIT, after the converter writer has exercised its
-        // receipt, inventory and charge writes.  A BEFORE INSERT fault only tests receipt
-        // acceptance and can never distinguish an unbound magic writer from a bound one.
-        sqlx::raw_sql("CREATE FUNCTION reject_converter() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected converter commit failure'; END $$; CREATE CONSTRAINT TRIGGER reject_converter AFTER UPDATE ON game_coin_exchange_receipts DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_converter()")
-            .execute(&h.pool).await?;
-        let outcome = FreshAdmissionAuthority::use_coin_converter(&owner, deps.actor, command(1), ItemKey::Instance(id(162)), ItemKey::Instance(id(164))).await;
-        assert_eq!(format!("{outcome:?}"), "Err(())", "unknown converter commit must disconnect");
+        let dummy = std::num::NonZeroU64::MIN;
+        let payload = encode_item_use_intent(&UseIntent {
+            target: UseTarget::Item(dummy),
+            use_with: None,
+            use_with_map_item: Some(MapUseTarget::Item(dummy)),
+            use_with_position: None,
+        })
+        .map_err(debug)?;
+        let mut admitted = deps.admitted;
+        admitted.runtime_actor = Some(deps.actor);
+        admitted.first_entry = FirstEntryOutcome::Positioned;
+        admitted.item_fence = Some(fence);
+        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            &[4, 6, 11, 15, 18],
+        )
+        .ok_or("converter capabilities")?;
+        let (lost, actual) = super::rust_lottery_fixtures::exchange_targeted_lost_ack(
+            &owner,
+            admitted,
+            1,
+            &payload,
+            Some(converter),
+            Some(gold_ref),
+        )
+        .await?;
+        let reference = crate::foundation::CommandRef::new(
+            session,
+            crate::foundation::CommandId::new(1).map_err(debug)?,
+        );
+        assert!(owner.states.command_ingress.pending_reconciliation(reference));
+        owner.root.await_ready().await?;
+        assert_eq!(
+            owner
+                .lose_control_for_cause(lost, std::time::Duration::ZERO, None)
+                .await,
+            crate::gameplay_transport::connection::ControlLossResult::Recorded
+        );
+        let last_sequence = lost.continuity.server_sequence;
+        let (_resumed, replay) = super::item_mutation_receipt::resume_replay_command(
+            &owner,
+            lost,
+            reference,
+            oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+            &actual,
+            last_sequence,
+        )
+        .await?;
+        assert_eq!(
+            oteryn_protocol_oteryn::world_object::decode_use_result(&replay).map_err(debug)?,
+            UseDisposition::Committed
+        );
+        assert_eq!(converter_row(&h, 162).await?.2, Some(499));
+        assert_eq!(quantity(&h, "3031").await?, 0);
+        assert_eq!(quantity(&h, "3035").await?, 1);
         drop(owner);
         drop(authority);
         drop(seal);

@@ -48,8 +48,7 @@ fn current(owner: &HostOwner, state: &State, pending: &Pending) -> bool {
         _ => false,
     };
     supported
-        && !panel.pending
-        && !panel.live.pending
+        && !panel.is_pending()
         && panel.live.options == pending.options
         && panel.live.quotes().contains(&pending.quote)
 }

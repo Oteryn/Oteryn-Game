@@ -52,6 +52,7 @@ pub(super) async fn execute(
     scope: &Scope<'_>,
     request: &Request,
     request_json: &Value,
+    agent: &str,
     params: PlacementParams,
 ) -> Result<(NodeResult, Option<Preview>), Reply> {
     root.lock_admin_placement(tx, &params)
@@ -114,7 +115,7 @@ pub(super) async fn execute(
     // No mutation has escaped this transaction. A failed write can be
     // conclusively rolled back here, whereas a lost commit reply is unknown.
     let result = root
-        .commit_admin_placement(tx, &params, prepared)
+        .commit_admin_placement(tx, request, agent, prepared)
         .await
         .map_err(|error| {
             if placement_lock_busy(&error) {
