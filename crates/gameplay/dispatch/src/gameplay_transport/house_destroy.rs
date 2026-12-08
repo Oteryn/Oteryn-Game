@@ -9,11 +9,33 @@ use crate::durability::house_scope_handoff::HouseId;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::ExactActorRef;
+use oteryn_gameplay_entities::carrier::ChannelRuntimeV1;
+use oteryn_gameplay_housing::house_management::HouseManagementList;
 use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseDisposition, UseIntent, UseTarget};
 use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
 };
 use sha2::{Digest, Sha256};
+
+fn furniture_actor_idle(
+    runtime: &ChannelRuntimeV1,
+    states: &super::actor_spell::ChannelSpellStates,
+    actor: ExactActorRef,
+    session: crate::foundation::GameSessionId,
+) -> bool {
+    if let Ok(facts) = runtime.house_player_control_facts(actor, session) {
+        facts.control_loss.is_none()
+            && runtime
+                .assert_house_actor_spell_unreserved(actor, session)
+                .is_ok()
+            && !states.has_pending_spell_commit(actor, session)
+    } else {
+        runtime
+            .player_control_facts(actor, session)
+            .is_ok_and(|facts| facts.control_loss.is_none())
+            && states.spell_idle(runtime, actor, session)
+    }
+}
 
 pub(super) mod wooden_bars;
 
@@ -220,14 +242,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             let runtime = self.runtime.lock().await;
             let states = self.states.spell_states.lock().await;
-            if !runtime
-                .player_control_facts(actor, command.game_session_id)
-                .is_ok_and(|f| f.control_loss.is_none())
-                || states.is_dead(actor)
-                || !states.spell_idle(&runtime, actor, command.game_session_id)
+            if states.is_dead(actor)
+                || !furniture_actor_idle(&runtime, &states, actor, command.game_session_id)
             {
                 return Some(UseOutcome::rejected());
             }
+        }
+        if self
+            .root
+            .read_house_acl(
+                self.character,
+                self.holder,
+                fence,
+                input.house.clone(),
+                HouseManagementList::Guest,
+                self.active_generation?.native_gameplay()?.source_digest(),
+            )
+            .await
+            .is_err()
+        {
+            return Some(UseOutcome::rejected());
         }
         if !self.bind_use_receipt_owner(
             command,
