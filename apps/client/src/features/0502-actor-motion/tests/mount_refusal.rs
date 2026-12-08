@@ -7,7 +7,8 @@ use oteryn_session::{Admission, Session, read_frame, test_support::wire, write_f
 use std::time::Duration;
 use tokio::io::DuplexStream;
 use wire::{
-    actor_motion, appearance, refusal_detail, world_object, world_spatial, world_spatial_entities as entities,
+    actor_motion, appearance, refusal_detail, world_object, world_spatial,
+    world_spatial_entities as entities,
 };
 
 const DEADLINE: Duration = Duration::from_secs(5);
@@ -218,7 +219,13 @@ async fn refusal(world_info: Option<&str>, detailed: bool) -> TestResult {
     );
     write_frame(
         &mut peer,
-        &wire::encode_command_result(1, 1, command.command_id, wire::CommandStatus::Rejected, &payload)?,
+        &wire::encode_command_result(
+            1,
+            1,
+            command.command_id,
+            wire::CommandStatus::Rejected,
+            &payload,
+        )?,
     )
     .await?;
     while lock(&link.mailbox).mount_pending.is_some() {
@@ -267,56 +274,70 @@ fn resume_cannot_enable_mount_refusal_detail_after_legacy_admission() -> TestRes
                 .enable_all()
                 .build()
                 .map_err(|error| error.to_string())?;
-            runtime.block_on(async {
-                let mut legacy = CAPS.to_vec();
-                legacy.push(refusal_detail::CAPABILITY_REFUSAL_DETAIL_V1);
-                legacy.sort_unstable();
-                let (client, mut peer) = tokio::io::duplex(64 * 1024);
-                let (session, join) = tokio::join!(
-                    Session::admit(client, Admission {
-                        appearance_items: None,
-                        schema_revision: 1,
-                        character_id: wire::CharacterId::decode(&id(4))?,
-                        admission_material: b"grant",
-                        client_build_id: "mount-refusal-test",
-                        supported_capabilities: &legacy,
-                        deadline: DEADLINE,
-                    }),
-                    send_join(&mut peer, &legacy),
-                );
-                join?;
-                let previous = session?.disconnect();
-                let (client, mut peer) = tokio::io::duplex(4096);
-                let (result, sent) = tokio::join!(
-                    Session::resume(client, previous, Recovery {
-                        appearance_items: None,
-                        schema_revision: 1,
-                        reconnect_material: b"resume grant",
-                        client_build_id: "mount-refusal-test",
-                        deadline: DEADLINE,
-                    }),
-                    async {
-                        let request = read_frame(&mut peer).await?;
-                        let request = wire::decode_wire_envelope(&request)?.client_resume()?;
-                        assert_eq!(request.supported_capabilities, legacy.as_slice());
-                        legacy.push(refusal_detail::CAPABILITY_COMMAND_REFUSAL_DETAIL_V1);
-                        write_frame(&mut peer, &wire::encode_server_resume_accepted(
-                            &wire::ServerResumeAcceptedValue {
-                                game_session_id: wire::GameSessionId::decode(&id(1))?,
-                                connection_generation: 2,
-                                current_server_sequence: 0,
-                                next_command_id: 1,
+            runtime
+                .block_on(async {
+                    let mut legacy = CAPS.to_vec();
+                    legacy.push(refusal_detail::CAPABILITY_REFUSAL_DETAIL_V1);
+                    legacy.sort_unstable();
+                    let (client, mut peer) = tokio::io::duplex(64 * 1024);
+                    let (session, join) = tokio::join!(
+                        Session::admit(
+                            client,
+                            Admission {
+                                appearance_items: None,
                                 schema_revision: 1,
-                                selected_capabilities: &legacy,
-                            },
-                        )?).await?;
-                        Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
-                    },
-                );
-                sent?;
-                assert!(matches!(result, Err(SessionError::ResumeSelectionChanged)));
-                Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
-            }).map_err(|error| error.to_string())
+                                character_id: wire::CharacterId::decode(&id(4))?,
+                                admission_material: b"grant",
+                                client_build_id: "mount-refusal-test",
+                                supported_capabilities: &legacy,
+                                deadline: DEADLINE,
+                            }
+                        ),
+                        send_join(&mut peer, &legacy),
+                    );
+                    join?;
+                    let previous = session?.disconnect();
+                    let (client, mut peer) = tokio::io::duplex(4096);
+                    let (result, sent) = tokio::join!(
+                        Session::resume(
+                            client,
+                            previous,
+                            Recovery {
+                                appearance_items: None,
+                                schema_revision: 1,
+                                reconnect_material: b"resume grant",
+                                client_build_id: "mount-refusal-test",
+                                deadline: DEADLINE,
+                            }
+                        ),
+                        async {
+                            let request = read_frame(&mut peer).await?;
+                            let envelope = wire::decode_wire_envelope(&request)?;
+                            let request = envelope.client_resume()?;
+                            assert_eq!(request.supported_capabilities, legacy.as_slice());
+                            legacy.push(refusal_detail::CAPABILITY_COMMAND_REFUSAL_DETAIL_V1);
+                            write_frame(
+                                &mut peer,
+                                &wire::encode_server_resume_accepted(
+                                    &wire::ServerResumeAcceptedValue {
+                                        game_session_id: wire::GameSessionId::decode(&id(1))?,
+                                        connection_generation: 2,
+                                        current_server_sequence: 0,
+                                        next_command_id: 1,
+                                        schema_revision: 1,
+                                        selected_capabilities: &legacy,
+                                    },
+                                )?,
+                            )
+                            .await?;
+                            Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
+                        },
+                    );
+                    sent?;
+                    assert!(matches!(result, Err(SessionError::ResumeSelectionChanged)));
+                    Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
+                })
+                .map_err(|error| error.to_string())
         })?
         .join()
         .map_err(|_| "mount resume test panicked")?

@@ -85,6 +85,7 @@ pub struct AttackOutcome {
     pub command_id: u64,
     pub status: CommandStatus,
     pub disposition: AttackIntentDisposition,
+    pub refusal_detail: Option<refusal_detail::RefusalDetail>,
     pub result_server_sequence: u64,
 }
 

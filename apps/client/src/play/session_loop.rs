@@ -361,8 +361,13 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                         continue;
                     }
                     let mount_accepted = command.capability == 502 && result.status == oteryn_session::CommandStatus::Accepted;
+                    let detailed = session.feature_selected(oteryn_session::refusal_detail::CAPABILITY_COMMAND_REFUSAL_DETAIL_V1)
+                        && session.feature_selected(oteryn_session::refusal_detail::CAPABILITY_REFUSAL_DETAIL_V1);
                     match command.capability {
-                        502 if !mount_accepted => outbox.mount_result(result.status),
+                        502 if !mount_accepted => outbox.mount_result(&result, detailed),
+                        oteryn_client_runtime::pvp_expert::CAPABILITY_PVP_EXPERT_V1 => {
+                            outbox.pvp_expert_result(&command, &result, detailed);
+                        },
                         449 => {
                             outbox.spellbook_details_result(&result);
                             for info_command in outbox.server_info_spell_commands() {
@@ -406,7 +411,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                     }
                     // The exchange can drain own-actor motion received before the reply.
                     if mount_accepted {
-                        outbox.mount_result(result.status);
+                        outbox.mount_result(&result, false);
                     }
                     continue;
                 }
@@ -562,6 +567,27 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                     Err(error) => error,
                 }
             }
+            Ok(PlayCommand::Battle(command @ (
+                crate::combat_input::CombatCommand::Attack(_)
+                | crate::combat_input::CombatCommand::Stop
+                | crate::combat_input::CombatCommand::Modes(_)
+            ))) => {
+                match session.combat(command).await {
+                    Ok(report) => {
+                        outbox.battle_result(report, session.battle_state(), Some(command));
+                        if matches!(report, crate::combat_input::CombatReport::Refused(_)) {
+                            let mut mailbox = super::mailbox::lock(&outbox.0);
+                            if mailbox.battle.pending_command == Some(command) {
+                                mailbox.battle.pending = false;
+                                mailbox.battle.pending_command = None;
+                            }
+                        }
+                        publish(&mut session, &outbox, &mut held);
+                        continue;
+                    }
+                    Err(error) => error,
+                }
+            },
             Ok(command @ (PlayCommand::Combat(_) | PlayCommand::Battle(_) | PlayCommand::StopAttacking(_))) => match outbox.battle_run(&mut session, command).await {
                 Ok(()) => {
                     publish(&mut session, &outbox, &mut held);
