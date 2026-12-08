@@ -1,11 +1,14 @@
+use crate::combat_input::PendingNpcCommand;
 use crate::play::{
     Outbox, Stepper,
     mailbox::{Mailbox, lock},
 };
 use oteryn_client_runtime::npc_shop::{shop_command, shop_reply, trade_command, trade_reply};
+use oteryn_client_ui::npc_shop::{LiveShop, NpcShopPanel, NpcShopResponse};
 use oteryn_session::{
     NpcIntentDisposition, SessionEvent, npc_service, npc_shop::CAPABILITY_NPC_SHOP_OPTIONS_V1,
 };
+use std::time::Duration;
 #[path = "weights.rs"]
 mod weights;
 impl Outbox {
@@ -40,7 +43,7 @@ impl Outbox {
                 session.feature_selected(npc_service::CAPABILITY_NPC_PACKED_QUOTES_V1),
             )
         {
-            oteryn_client_ui::trade_details::apply_window(shop, window);
+            mailbox.npc_shop.apply_window(window);
         }
     }
     pub(in crate::play) async fn npc_shop_greet<T: Stepper>(
@@ -62,17 +65,15 @@ impl Outbox {
         &self,
         session: &mut T,
     ) -> Result<(), oteryn_session::SessionError> {
-        if session.feature_selected(272) {
-            let balances = session.npc_resources().await?;
-            lock(&self.0).npc_shop.live.balances = balances;
-        }
-        Ok(())
+        self.npc_shop_follow_up(session, None, None, true, |_, _| {})
+            .await
     }
     async fn npc_shop_stale<T: Stepper>(
-        &self,
         session: &mut T,
-        npc: oteryn_session::EntityRef,
-    ) -> Result<(), oteryn_session::SessionError> {
+        (npc, revision): (oteryn_session::EntityRef, u64),
+        events: &mut Vec<SessionEvent>,
+    ) -> Result<Option<NpcIntentDisposition>, oteryn_session::SessionError> {
+        events.extend(session.drain());
         let refreshed = session
             .npc_talk(&npc_service::NpcTalkIntent {
                 npc_actor: npc,
@@ -80,77 +81,227 @@ impl Outbox {
             })
             .await?;
         if refreshed != NpcIntentDisposition::Ok {
-            let mut mailbox = lock(&self.0);
-            if !mailbox.npc_shop.live.feedback.is_empty() {
-                mailbox.npc_shop.live.feedback.push('\n');
-            }
-            mailbox.npc_shop.live.feedback.push_str(&lfmt!(
-                "Quote refresh refused: {}",
-                oteryn_client_ui::npc_dialogue::intent_feedback(refreshed)
-            ));
+            return Ok(Some(refreshed));
         }
-        Ok(())
+        // The catalogue delta can follow the talk acknowledgement on the wire.
+        let until = tokio::time::Instant::now() + Duration::from_secs(3);
+        let mut after_acknowledgement = false;
+        loop {
+            let observed = session.drain();
+            let refreshed = observed.iter().rev().find_map(|event| {
+                let SessionEvent::NpcTradeWindow(delta) = event else {
+                    return None;
+                };
+                Some(delta.value.open.is_none_or(|(actor, received_revision)| {
+                    actor == npc && (after_acknowledgement || received_revision != revision)
+                }))
+            });
+            events.extend(observed);
+            if refreshed == Some(true) {
+                return Ok(None);
+            }
+            let remaining = until
+                .checked_duration_since(tokio::time::Instant::now())
+                .ok_or(oteryn_session::SessionError::Timeout(
+                    "NPC shop quote refresh",
+                ))?;
+            session
+                .serve(remaining.min(Duration::from_millis(20)))
+                .await?;
+            after_acknowledgement = true;
+        }
+    }
+    async fn npc_shop_follow_up<T: Stepper>(
+        &self,
+        session: &mut T,
+        request_id: Option<u64>,
+        stale_quote: Option<(oteryn_session::EntityRef, u64)>,
+        query_balances: bool,
+        apply: impl FnOnce(&mut NpcShopPanel, Option<NpcIntentDisposition>) + Send,
+    ) -> Result<(), oteryn_session::SessionError> {
+        let mut events = Vec::new();
+        let current = request_id.is_none_or(|id| lock(&self.0).npc_shop.request_id == Some(id));
+        let refresh = if let Some(quote) = stale_quote.filter(|_| current) {
+            Self::npc_shop_stale(session, quote, &mut events).await
+        } else {
+            Ok(None)
+        };
+        // Preserve the balance read after each trade or Sell All reply.
+        let balances =
+            if current && refresh.is_ok() && query_balances && session.feature_selected(272) {
+                session.npc_resources().await.map(Some)
+            } else {
+                Ok(None)
+            };
+        // A failed exchange can hand the session to an activity scope transition.
+        let publish_events = refresh.is_ok() && balances.is_ok();
+        if publish_events {
+            events.extend(session.drain());
+        }
+        let mut mailbox = lock(&self.0);
+        let panel = &mut mailbox.npc_shop;
+        if request_id.is_none_or(|id| panel.request_id == Some(id)) {
+            if let Ok(Some(balances)) = balances {
+                panel.live.balances = balances;
+            }
+            apply(panel, refresh.as_ref().ok().copied().flatten());
+        }
+        if publish_events && !events.is_empty() {
+            mailbox.push_events(events);
+        }
+        refresh.and(balances).map(|_| ())
     }
     pub(in crate::play) async fn npc_trade_run<T: Stepper>(
         &self,
         session: &mut T,
-        intent: &npc_service::NpcTradeIntent,
+        command: &PendingNpcCommand<npc_service::NpcTradeIntent>,
     ) -> Result<(), oteryn_session::SessionError> {
-        let packed = lock(&self.0).npc_shop.live.pending_pack_in_backpacks.unwrap_or(false);
-        let result = if packed {
-            require_shop_options(session)?;
-            trade_reply(session.feature(&trade_command(intent, true)?).await?)?
-        } else {
-            session.npc_trade(intent).await?
+        let intent = &command.intent;
+        let packed = {
+            let mut mailbox = lock(&self.0);
+            let panel = &mut mailbox.npc_shop;
+            if panel.request_id != Some(command.request_id) {
+                return Ok(());
+            }
+            if !panel.live.matches_offer(
+                intent.npc_actor,
+                intent.catalogue_revision,
+                intent.offer_index,
+                intent.side,
+                intent.expected_unit_price,
+            ) {
+                panel.finish_request();
+                return Ok(());
+            }
+            panel.live.pending_pack_in_backpacks.unwrap_or(false)
         };
-        lock(&self.0).npc_shop.live.result(result);
-        if result == NpcIntentDisposition::Stale {
-            self.npc_shop_stale(session, intent.npc_actor).await?;
+        let reply = async {
+            if packed {
+                require_shop_options(session)?;
+                trade_reply(session.feature(&trade_command(intent, true)?).await?)
+            } else {
+                session.npc_trade(intent).await
+            }
         }
-        self.npc_shop_balances(session).await
+        .await;
+        let result = match reply {
+            Ok(result) => result,
+            Err(error) => {
+                self.npc_shop_abort(command.request_id);
+                return Err(error);
+            }
+        };
+        let stale_quote = (result == NpcIntentDisposition::Stale)
+            .then_some((intent.npc_actor, intent.catalogue_revision));
+        self.npc_shop_follow_up(
+            session,
+            Some(command.request_id),
+            stale_quote,
+            true,
+            |panel, refusal| {
+                panel.finish_request();
+                panel.live.result(result);
+                if let Some(refusal) = refusal {
+                    refresh_refused(&mut panel.live, refusal);
+                }
+            },
+        )
+        .await
     }
     pub(in crate::play) async fn npc_shop_run<T: Stepper>(
         &self,
         session: &mut T,
-        command: &oteryn_client_runtime::npc_shop::NpcShopCommand,
+        pending: &PendingNpcCommand<oteryn_client_runtime::npc_shop::NpcShopCommand>,
     ) -> Result<(), oteryn_session::SessionError> {
         use oteryn_client_runtime::npc_shop::npc_shop::NpcShopAction;
-        let include_equipped = command.0.action == NpcShopAction::SellAll
-            && lock(&self.0).npc_shop.live.includes_equipment();
-        let response = if include_equipped {
-            require_shop_options(session)?;
-            shop_reply(session.feature(&shop_command(command, true)?).await?)?
-        } else {
-            session.npc_shop(command).await?
+        let command = &pending.intent;
+        let intent = &command.0;
+        let sell_all = intent.action == NpcShopAction::SellAll;
+        let include_equipped = {
+            let mut mailbox = lock(&self.0);
+            let panel = &mut mailbox.npc_shop;
+            if panel.request_id != Some(pending.request_id) {
+                return Ok(());
+            }
+            if !panel.live.matches_offer(
+                intent.npc_actor,
+                intent.catalogue_revision,
+                intent.offer_index,
+                intent.side,
+                intent.expected_unit_price,
+            ) {
+                panel.finish_request();
+                return Ok(());
+            }
+            sell_all && panel.live.includes_equipment()
         };
-        self.npc_shop_result(&response);
-        if response
+        let reply = async {
+            if include_equipped {
+                require_shop_options(session)?;
+                shop_reply(session.feature(&shop_command(command, true)?).await?)
+            } else {
+                session.npc_shop(command).await
+            }
+        }
+        .await;
+        let response = match reply {
+            Ok(response) => response,
+            Err(error) => {
+                self.npc_shop_abort(pending.request_id);
+                return Err(error);
+            }
+        };
+        let stale_quote = response
             .result
             .as_ref()
-            .is_some_and(|result| result.disposition == NpcIntentDisposition::Stale)
-        {
-            self.npc_shop_stale(session, command.0.npc_actor).await?;
-        }
-        if command.0.action == NpcShopAction::SellAll {
-            self.npc_shop_balances(session).await?;
-        }
-        Ok(())
+            .filter(|result| result.disposition == NpcIntentDisposition::Stale)
+            .map(|_| (intent.npc_actor, intent.catalogue_revision));
+        self.npc_shop_follow_up(
+            session,
+            Some(pending.request_id),
+            stale_quote,
+            sell_all,
+            |panel, refusal| {
+                npc_shop_result(panel, &response, refusal);
+            },
+        )
+        .await
     }
-    pub(in crate::play) fn npc_shop_result(
-        &self,
-        result: &oteryn_client_runtime::npc_shop::NpcShopResponse,
-    ) {
+
+    fn npc_shop_abort(&self, request_id: u64) {
         let mut mailbox = lock(&self.0);
-        let panel = &mut mailbox.npc_shop;
-        oteryn_client_ui::npc_shop::apply_result(panel, result);
-        if result
-            .result
-            .as_ref()
-            .is_none_or(|result| result.disposition == NpcIntentDisposition::Stale)
-        {
-            panel.live.feedback.clear();
+        if mailbox.npc_shop.request_id == Some(request_id) {
+            mailbox.npc_shop.finish_request();
         }
     }
+}
+
+fn npc_shop_result(
+    panel: &mut NpcShopPanel,
+    result: &NpcShopResponse,
+    refresh_refusal: Option<NpcIntentDisposition>,
+) {
+    oteryn_client_ui::npc_shop::apply_result(panel, result);
+    if result
+        .result
+        .as_ref()
+        .is_none_or(|result| result.disposition == NpcIntentDisposition::Stale)
+    {
+        panel.live.feedback.clear();
+    }
+    if let Some(refusal) = refresh_refusal {
+        refresh_refused(&mut panel.live, refusal);
+    }
+}
+
+fn refresh_refused(shop: &mut LiveShop, refusal: NpcIntentDisposition) {
+    if !shop.feedback.is_empty() {
+        shop.feedback.push('\n');
+    }
+    shop.feedback.push_str(&lfmt!(
+        "Quote refresh refused: {}",
+        oteryn_client_ui::npc_dialogue::intent_feedback(refusal)
+    ));
 }
 
 fn require_shop_options(session: &impl Stepper) -> Result<(), oteryn_session::SessionError> {
@@ -191,10 +342,7 @@ impl Mailbox {
                 SessionEvent::NpcTradeWindow(delta) => {
                     // Keep a closed/refused shop visible with empty offers and inline feedback.
                     self.npc_shop.open |= delta.value.open.is_some();
-                    oteryn_client_ui::trade_details::apply_window(
-                        &mut self.npc_shop.live,
-                        delta.value.clone(),
-                    );
+                    self.npc_shop.apply_window(delta.value.clone());
                     let mut prices = std::collections::BTreeMap::<u32, u64>::new();
                     for quote in self.npc_shop.live.quotes() {
                         if quote.side == oteryn_client_ui::npc_shop::NpcTradeSide::Sell
@@ -222,8 +370,7 @@ impl Mailbox {
                             .open
                             .is_some_and(|(npc, _)| Some(npc) != self.npc_shop.live.conversation)
                     {
-                        self.npc_shop.live.window = Default::default();
-                        self.npc_shop.live.pending = false;
+                        self.npc_shop.apply_window(Default::default());
                     }
                 }
                 SessionEvent::ContainerViews(delta) => {
@@ -241,18 +388,36 @@ impl Mailbox {
 #[cfg(all(test, bevy_shell))]
 impl Outbox {
     pub(crate) fn bevy_npc_sale_accepted(&self) {
-        use oteryn_client_runtime::npc_shop::{CommandStatus, NpcShopResponse, npc_shop::NpcShopResult};
-        self.npc_shop_result(&NpcShopResponse {
-            status: CommandStatus::Accepted,
-            result: Some(NpcShopResult { disposition: NpcIntentDisposition::Ok, look_text: String::new(), sold_units: 3, total_gold_units: 21 }),
-        });
+        use oteryn_client_runtime::npc_shop::{CommandStatus, npc_shop::NpcShopResult};
+        npc_shop_result(
+            &mut lock(&self.0).npc_shop,
+            &NpcShopResponse {
+                status: CommandStatus::Accepted,
+                result: Some(NpcShopResult {
+                    disposition: NpcIntentDisposition::Ok,
+                    look_text: String::new(),
+                    sold_units: 3,
+                    total_gold_units: 21,
+                }),
+            },
+            None,
+        );
     }
     pub(crate) fn bevy_npc_sale_rejected(&self) {
-        use oteryn_client_runtime::npc_shop::{CommandStatus, NpcShopResponse, npc_shop::NpcShopResult};
-        self.npc_shop_result(&NpcShopResponse {
-            status: CommandStatus::Accepted,
-            result: Some(NpcShopResult { disposition: NpcIntentDisposition::Rejected, look_text: String::new(), sold_units: 0, total_gold_units: 0 }),
-        });
+        use oteryn_client_runtime::npc_shop::{CommandStatus, npc_shop::NpcShopResult};
+        npc_shop_result(
+            &mut lock(&self.0).npc_shop,
+            &NpcShopResponse {
+                status: CommandStatus::Accepted,
+                result: Some(NpcShopResult {
+                    disposition: NpcIntentDisposition::Rejected,
+                    look_text: String::new(),
+                    sold_units: 0,
+                    total_gold_units: 0,
+                }),
+            },
+            None,
+        );
     }
     pub(crate) fn bevy_npc_shop_supported(&self) {
         let mut mailbox = lock(&self.0);

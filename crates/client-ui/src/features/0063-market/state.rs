@@ -64,6 +64,45 @@ impl Default for MarketPanel {
 }
 
 impl MarketPanel {
+    pub fn book_definition(&self) -> Option<u32> {
+        self.details
+            .retained_book()
+            .filter(|&id| id == self.definition)
+    }
+
+    pub fn accept_refresh_due(&self) -> bool {
+        self.view == MarketView::Browse
+            && self.details.accept_refresh == Some((self.definition, self.page))
+    }
+
+    pub fn clear_accept_refresh(&mut self) {
+        self.details.accept_refresh = None;
+    }
+
+    pub fn request_automatic_refresh(&mut self) -> Option<MarketCommand> {
+        super::protocol::request_market(self, super::Intent::Refresh, true)
+    }
+
+    pub fn request_legacy_book(&mut self, definition: u32) -> Option<MarketCommand> {
+        if definition == 0
+            || !self.selected
+            || self.pending.is_some()
+            || self.details.pending.is_some()
+        {
+            return None;
+        }
+        self.definition = definition;
+        self.view = MarketView::Browse;
+        self.rows.clear();
+        self.selected_offer = None;
+        if self.book_definition() != Some(definition) {
+            self.details.refresh_book(definition);
+            self.details.statistics = None;
+            self.details.book_has_next = false;
+        }
+        super::protocol::request(self, super::Intent::Browse)
+    }
+
     /// The shared stock gate for sale controls and submission under the mailbox lock.
     pub fn sale_limit(&self, definition: u32, maximum: u32) -> u32 {
         if self.pending.is_some() || self.details.pending.is_some() {
@@ -88,12 +127,6 @@ impl MarketPanel {
             .is_some_and(|command| command.0.action >= 5)
     }
 
-    pub(super) fn sale_pending(&self) -> bool {
-        self.pending
-            .as_ref()
-            .is_some_and(|command| self.sale_definition(command.0).is_some())
-    }
-
     pub(super) fn sale_definition(&self, request: market::MarketRequest) -> Option<u32> {
         match request.action {
             6 => Some(request.definition),
@@ -104,6 +137,23 @@ impl MarketPanel {
                 .map(|row| row.definition),
             _ => None,
         }
+    }
+
+    pub fn cancel_send(&mut self, request: &MarketCommand) {
+        if self.pending.as_ref() == Some(request) {
+            self.pending = None;
+            self.feedback = Some(tr!("The session has ended"));
+        }
+    }
+
+    pub fn reset_activity_scope(&mut self) {
+        self.pending = None;
+        self.details = Default::default();
+        self.hand_pending = None;
+        self.hand_positions.clear();
+        self.funds_pending = false;
+        self.funds = None;
+        self.funds_feedback = None;
     }
 
     pub fn close(&mut self) {
