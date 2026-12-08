@@ -141,6 +141,16 @@ impl State {
             self.stash_rows = None;
             return Ok(routing::store::route(authority, admitted, command).await);
         }
+        if matches!(
+            command.command_type,
+            oteryn_protocol_oteryn::house_move_out::COMMAND_TYPE_HOUSE_MOVE_OUT
+                | oteryn_protocol_oteryn::house_move_out::COMMAND_TYPE_HOUSE_MOVE_OUT_QUERY
+        ) {
+            self.stash_rows = None;
+            return routing::house_move_out::route(authority, admitted, command)
+                .await
+                .ok_or(ServeEnd::Disconnected);
+        }
         if command.command_type == oteryn_protocol_oteryn::house_sale::COMMAND {
             self.stash_rows = None;
             return routing::house_sale::route(authority, admitted, command)
