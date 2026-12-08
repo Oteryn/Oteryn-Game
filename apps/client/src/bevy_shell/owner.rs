@@ -412,7 +412,12 @@ impl HostOwner {
                     let (rows, preselect) = entry.training_roster();
                     self.selection.open_training(rows, preselect);
                 }
-                if let Some(batch) = self.selection.take_training() {
+                if let Some(batch) = self.selection.take_training()
+                    && self
+                        .entry
+                        .as_ref()
+                        .is_some_and(|entry| entry.accepts_training_batch(&batch))
+                {
                     play.link.request_training_logout(batch);
                 }
             }

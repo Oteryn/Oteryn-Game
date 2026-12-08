@@ -43,16 +43,15 @@ impl TrainingQueue {
             })
     }
 
-    fn replace(
-        &self,
+    pub(crate) fn valid_batch(
         rows: &[CharacterRow],
-        selections: Vec<TrainingSelection>,
-        target: TopologySelection,
-    ) -> Option<std::sync::MutexGuard<'_, State>> {
+        selections: &[TrainingSelection],
+        target: &TopologySelection,
+    ) -> bool {
         let mut seen = HashSet::new();
-        if selections.is_empty()
-            || selections.len() > rows.len()
-            || !selections.iter().all(|selection| {
+        !selections.is_empty()
+            && selections.len() <= rows.len()
+            && selections.iter().all(|selection| {
                 seen.insert(selection.character_id.as_str())
                     && rows.iter().any(|row| {
                         row.available
@@ -64,7 +63,15 @@ impl TrainingQueue {
                                 .is_none_or(|id| id == &target.channel_id)
                     })
             })
-        {
+    }
+
+    fn replace(
+        &self,
+        rows: &[CharacterRow],
+        selections: Vec<TrainingSelection>,
+        target: TopologySelection,
+    ) -> Option<std::sync::MutexGuard<'_, State>> {
+        if !Self::valid_batch(rows, &selections, &target) {
             return None;
         }
         let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);

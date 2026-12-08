@@ -384,6 +384,21 @@ impl Reentry {
     }
 
     #[cfg(bevy_shell)]
+    pub(crate) fn accepts_training_batch(
+        &self,
+        batch: &[crate::character_selection::TrainingSelection],
+    ) -> bool {
+        self.state == EntryState::Playing
+            && self.admitted_target.as_ref().is_some_and(|target| {
+                crate::character_selection::TrainingQueue::valid_batch(
+                    &self.training_roster,
+                    batch,
+                    target,
+                )
+            })
+    }
+
+    #[cfg(bevy_shell)]
     pub(crate) fn start_statue_batch(
         &mut self,
         batch: Vec<crate::character_selection::TrainingSelection>,
