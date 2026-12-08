@@ -808,11 +808,17 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
                                     binding.appearance,
                                 )
                         }
-                        Some(StepInTransition::Teleport { .. })
+                        Some(StepInTransition::Teleport { destination })
                             if callback.effects.scripted_teleport =>
                         {
                             map.facts
                                 .quest_callback_native_object(key, id, binding.appearance)
+                                || (map.floors.teleport(pos) == Some(tile(destination))
+                                    && map.facts.quest_callback_native_teleport(
+                                        key,
+                                        binding.appearance,
+                                        tile(destination),
+                                    ))
                         }
                         Some(StepInTransition::Teleport { destination }) => {
                             map.floors.teleport(pos) == Some(tile(destination))

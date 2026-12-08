@@ -32,7 +32,9 @@ impl ChannelRuntimeV1 {
     /// Called inside the staged source encounter after the native defender exists.
     pub fn arm_moonsnow_magnolia(&mut self, actor: ExactActorRef) -> Result<(), CarrierError> {
         self.owner_fence()?;
-        if self.creature_spawn_cell(actor) != Some(SPAWN)
+        if !self
+            .read_actor_position(actor)
+            .is_ok_and(|position| position.position() == SPAWN)
             || !self.matches_live_creature_identity(actor, MAGNOLIA.as_bytes())
         {
             return Err(CarrierError::CreatureTargetMismatch);

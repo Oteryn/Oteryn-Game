@@ -21,7 +21,7 @@ const TARISU: Position = at(33798, 32860, -6);
 const VORTEX_APPROACH: Position = at(33884, 32742, -7);
 const VORTEX_LANDING: Position = at(33884, 32740, -8);
 const SHELL: Position = at(33889, 32735, -8);
-const SHELL_APPROACH: Position = at(33889, 32736, -8);
+const SHELL_APPROACH: Position = at(33888, 32736, -8);
 const GEYSER: Position = at(33883, 32739, -8);
 const WOOD: Position = at(33810, 32760, -6);
 const WOOD_APPROACH: Position = at(33809, 32760, -6);
@@ -43,7 +43,11 @@ const fn at(x: u16, y: u16, floor: i8) -> Position {
 pub(super) fn world(
     native: &crate::content::native_gameplay::NativeGameplayState,
 ) -> TestResult<crate::map::boot::BundleWorld> {
-    super::qc_pinned_world::crop(native, START, &[TARISU, VORTEX_APPROACH, SHELL, WOOD, FLAMES, POND])
+    super::qc_pinned_world::crop(
+        native,
+        START,
+        &[TARISU, VORTEX_APPROACH, VORTEX_LANDING, SHELL, WOOD, FLAMES, POND],
+    )
 }
 
 pub(super) async fn use_source(
@@ -129,6 +133,15 @@ pub(super) async fn exercise(
     assert_eq!(decode_step_result(&reply).map_err(debug)?, StepDisposition::Blocked);
     assert_at(owner, admitted, VORTEX_APPROACH).await?;
     equip_diving_helmet(owner, admitted, h, 3659).await?;
+    let equipped: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM game_character_equipment_slots e
+         JOIN game_item_instances i USING (item_instance_id)
+         WHERE e.slot=1 AND i.definition_production_key='oteryn:item.tibia.i5460' AND i.lifecycle=1)",
+    )
+    .fetch_one(&h.pool)
+    .await?;
+    assert!(equipped);
+
     owner.clock_origin = owner.clock_origin.checked_sub(std::time::Duration::from_secs(2))
         .ok_or("pearl vortex movement clock")?;
     let command = admitted.continuity.next_command_id;

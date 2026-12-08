@@ -1517,8 +1517,9 @@ const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash]
     ),
     (
         "oteryn:quest.authored.shards_of_a_broken_moon_quest",
-        hash(b"a3afb008a2249c7ddf2e2241cc399103f3733e17a71931d0dab07524006f30bb"),
+        hash(b"aa8ad9380878e4289377109a567f5f4216fbd937feffe77189217724f09772b7"),
         &[
+            hash(b"a3afb008a2249c7ddf2e2241cc399103f3733e17a71931d0dab07524006f30bb"),
             hash(b"017c824cbd2082d9c6e569b838d7fd95e3e1110bca61807de40c6ed3421f941f"),
             hash(b"174480a6427e71eb80bf8078f1ff4bc900c65e10068cc5a5ba5938f6be072acf"),
             hash(b"efc05e3c220c5d79f6824505f76c2dad3dffa5894fb7eca021000a4c764bc73a"),

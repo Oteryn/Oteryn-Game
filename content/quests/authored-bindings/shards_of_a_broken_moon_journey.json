@@ -2696,6 +2696,74 @@
           }
         },
         {
+          "key": "rakesh-retreat",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/rakesh-retreat",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33043,
+                  "y": 32986,
+                  "floor": -8
+                },
+                "appearance": null,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33043,
+                    "y": 32986,
+                    "floor": -8
+                  },
+                  "ordinal": 1,
+                  "appearance": 34111
+                }
+              },
+              "teleport": {
+                "x": 33040,
+                "y": 32962,
+                "floor": -8
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/rakesh-lair",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "read_only": true
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Shards_of_a_Broken_Moon_Quest#Defeat_Rakesh_Moonfang",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/werepanther_boss_map_33035_32967_7.otbm",
+                "content/world/placements/region-z08-x129-y128.b3"
+              ],
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33040,
+                      "y": 32962,
+                      "floor": -8
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
           "key": "rakesh-moonfang",
           "completes": false,
           "trigger": {

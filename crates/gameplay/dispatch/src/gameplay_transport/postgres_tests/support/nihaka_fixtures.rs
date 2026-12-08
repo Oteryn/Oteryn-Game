@@ -273,7 +273,11 @@ pub(super) async fn exercise(
             })
             .collect::<Vec<_>>();
         assert_eq!(subjects.len(), 3);
-        let selected = subjects[0];
+        let selected = subjects.into_iter().find(|subject| {
+            runtime.read_actor_position(subject.actor).is_ok_and(|position| {
+                position.position() == local(at(33708, 32803, 5))
+            })
+        }).ok_or("the lured damselfly on the east bank")?;
         (
             selected.actor,
             EntityRef {
@@ -282,6 +286,13 @@ pub(super) async fn exercise(
             },
         )
     };
+    assert_eq!(
+        use_kit(owner, admitted, damselfly.1).await?,
+        UseDisposition::Rejected
+    );
+    travel(owner, admitted, at(33708, 32804, 5)).await?;
+    owner.clock_origin = owner.clock_origin.checked_sub(std::time::Duration::from_secs(2))
+        .ok_or("damselfly collection clock")?;
     assert_eq!(
         use_kit(owner, admitted, damselfly.1).await?,
         UseDisposition::Committed

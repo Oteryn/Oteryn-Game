@@ -1233,6 +1233,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     hash,
                     &party,
                     native_claim.clone(),
+                    (callback.key == super::timira::FIGHT && shared_passage.is_some())
+                        .then_some((actor, session)),
                 ) {
                     Ok(prepared) => Some(prepared),
                     Err(_) => return UseDisposition::Rejected,

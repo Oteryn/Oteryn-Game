@@ -83,6 +83,7 @@ pub(super) fn world(
             DARK_ROOM,
             DARK_CRYSTAL,
             BOSS_ROOM,
+            BOSS,
             EXIT_APPROACH,
             NILAVARNA_APPROACH,
         ],
@@ -248,6 +249,9 @@ async fn journey(
 ) -> TestResult {
     use oteryn_gameplay_quests::quest::world_callbacks::timira_chest::Room;
     prepare_trial(owner, admitted, h, &[]).await?;
+    let (bytes, _) = super::qc_pinned_world::artifact()?;
+    let npcs = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?.npcs;
+    let [nilavarna] = install_published(owner, admitted, ["oteryn:npc.nilavarna"], &npcs).await?;
     let track =
         |suffix: &str| {
             sqlx::query_scalar::<_, i64>(
@@ -334,9 +338,6 @@ async fn journey(
     travel(owner, admitted, EXIT_APPROACH).await?;
     do_step(owner, admitted, StepDirection::South, EXIT_LANDING).await?;
 
-    let (bytes, _) = super::qc_pinned_world::artifact()?;
-    let npcs = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?.npcs;
-    let [nilavarna] = install_published(owner, admitted, ["oteryn:npc.nilavarna"], &npcs).await?;
     travel(owner, admitted, NILAVARNA_APPROACH).await?;
     speak_quest_wire(owner, admitted, nilavarna, &["hi", "mission"]).await?;
     assert_eq!(track("story").await?, 11);
@@ -595,14 +596,17 @@ async fn collect_chest(
     h: &Harness,
     room: oteryn_gameplay_quests::quest::world_callbacks::timira_chest::Room,
 ) -> TestResult {
-    use oteryn_gameplay_quests::quest::world_callbacks::timira_chest::{APPEARANCE, Room};
-    let (approach, transition) = match room {
-        Room::Water => (pos(33789, 32698, -10), "oteryn:quest-callback/authored-within-the-tides/timira-water-chest"),
-        Room::Corruption => (pos(33802, 32704, -9), "oteryn:quest-callback/authored-within-the-tides/timira-corruption-chest"),
+    use oteryn_gameplay_quests::quest::world_callbacks::timira_chest::{self, APPEARANCE, Room};
+    let approach = match room {
+        Room::Water => pos(33789, 32698, -10),
+        Room::Corruption => pos(33802, 32704, -9),
     };
     assert!(chest_visible(owner, room)?);
     travel(owner, admitted, approach).await?;
+    let first_command = admitted.continuity.next_command_id;
     for outcome in [UseDisposition::Committed, UseDisposition::Rejected] {
+        owner.clock_origin = owner.clock_origin.checked_sub(Duration::from_secs(2))
+            .ok_or("Timira chest use clock")?;
         let command = admitted.continuity.next_command_id;
         let (reply, _) = use_visible_map_target(owner, admitted, command, VisibleMapUse {
             position: tile(room.position()), appearance: APPEARANCE, require_handle: true, tool: None,
@@ -613,15 +617,25 @@ async fn collect_chest(
         .item_fence
         .ok_or("Timira chest claimant")?
         .character_id;
-    let count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM game_quest_reward_sources
-         WHERE transition_key=$1 AND character_id=encode($2,'hex')::uuid",
+    let rewards: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT i.definition_production_key, r.quantity
+         FROM game_reward_claim_mint_receipts r JOIN game_item_instances i USING(item_instance_id)
+         WHERE r.character_id=encode($1,'hex')::uuid AND r.game_session_id=encode($2,'hex')::uuid
+           AND r.command_id >= $3::text::numeric AND r.command_id < $4::text::numeric",
     )
-    .bind(transition)
     .bind(character.as_bytes().as_slice())
-    .fetch_one(&h.pool)
+    .bind(admitted.game_session_id.as_bytes().as_slice())
+    .bind(first_command.to_string())
+    .bind(admitted.continuity.next_command_id.to_string())
+    .fetch_all(&h.pool)
     .await?;
-    assert_eq!(count, 1);
+    let [(item, 1)] = rewards.as_slice() else {
+        return Err(format!("one Timira chest reward for {room:?}, got {rewards:?}").into());
+    };
+    let appearance: u16 = item.strip_prefix("oteryn:item.tibia.i").ok_or("Timira reward key")?.parse()?;
+    assert!([0, timira_chest::VISIBLE_CHANCE_BOUND - 1].into_iter()
+        .filter_map(timira_chest::pool)
+        .any(|pool| pool.contains(&appearance)));
     Ok(())
 }
 
@@ -637,6 +651,9 @@ pub(super) async fn exercise_party(
     const BOSS_STAND: Position = pos(33811, 32705, -9);
 
     prepare_trial(owner, leader, h, &[]).await?;
+    let (bytes, _) = super::qc_pinned_world::artifact()?;
+    let npcs = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?.npcs;
+    let [nilavarna] = install_published(owner, leader, ["oteryn:npc.nilavarna"], &npcs).await?;
     let _source = super::house_transfer_fixtures::RecoverySource::start(h).await?;
     let mut peer = super::maior_native_fixtures::peer(owner, h, leader).await?;
     let character = peer.item_fence.ok_or("Timira peer fence")?.character_id;
@@ -653,6 +670,37 @@ pub(super) async fn exercise_party(
         &oteryn_world_bundle::npc::hex(&pin),
     )
     .await?;
+    let native = owner
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+        .ok_or("Timira starter equipment content")?;
+    let fence = owner
+        .current_quest_fence(peer.game_session_id)
+        .await
+        .map_err(|()| "Timira peer equipment fence")?
+        .ok_or("Timira peer equipment fence")?;
+    let backpack = crate::durability::starter_grant::StarterTemplate {
+        definition: crate::durability::item_mint::TypedDefinitionRef {
+            family: "Item".into(),
+            production_key: "oteryn:item.tibia.i2854".into(),
+            revision_ref: "definition-r1".into(),
+        },
+        ..crate::durability::starter_grant::StarterTemplate::main()
+    };
+    assert!(matches!(
+        owner
+            .root
+            .grant_starter_items(
+                owner.character,
+                owner.holder,
+                &fence.item_fence(),
+                &crate::gameplay_transport::item_ref_admission::NativeItemWeights(native),
+                &backpack,
+            )
+            .await
+            .map_err(debug)?,
+        crate::durability::starter_grant::StarterGrantOutcome::Minted(_)
+    ));
     super::nihaka_fixtures::carried_prerequisites(owner, &mut peer, PEER_LEVER, &[EMPTY_BUCKET])
         .await?;
     owner
@@ -753,13 +801,22 @@ pub(super) async fn exercise_party(
         owner, leader, boss, 9260, TIMIRA,
     )
     .await?;
+    let leader_character = leader.item_fence.ok_or("Timira leader fence")?.character_id;
+    let credited = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM game_character_quest_tracks
+         WHERE track_key=$1 AND value=1
+           AND character_id IN (encode($2,'hex')::uuid, encode($3,'hex')::uuid)",
+    )
+    .bind(timira_track("timira-defeated"))
+    .bind(leader_character.as_bytes().as_slice())
+    .bind(character.as_bytes().as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(credited, 2);
     owner.drain_quest_encounter_deadlines().await;
     assert!(see_peaceful_timira(owner, leader).await?);
     travel(owner, leader, EXIT_APPROACH).await?;
     do_step(owner, leader, StepDirection::South, EXIT_LANDING).await?;
-    let (bytes, _) = super::qc_pinned_world::artifact()?;
-    let npcs = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?.npcs;
-    let [nilavarna] = install_published(owner, leader, ["oteryn:npc.nilavarna"], &npcs).await?;
     travel(owner, leader, NILAVARNA_APPROACH).await?;
     speak_quest_wire(owner, leader, nilavarna, &["hi", "mission"]).await?;
     assert_eq!(quantity(h, owner, 39548).await?, 1);

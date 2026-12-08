@@ -699,6 +699,7 @@ async fn defeat_rakesh(
 
     const RAKESH: &str = "oteryn:creature.rakesh_moonfang";
     const SPAWN: Position = at(33048, 32990, -8);
+    super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, admitted).await?;
     let actor = admitted.runtime_actor.ok_or("Rakesh player")?;
     let creature = |runtime: &crate::foundation::ChannelRuntimeV1| {
         runtime.positioned_melee_census().map(|actors| {

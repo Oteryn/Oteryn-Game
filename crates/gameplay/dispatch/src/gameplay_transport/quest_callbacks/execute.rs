@@ -1657,6 +1657,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let durable = callback.requires_durable_commit()
             && !callback.is_read_only()
             && !(close && callback.opening_only);
+        let mut shared_room_kills = None;
         let mut fresh_effects = !durable;
         let mut success_message = if !durable {
             callback.success_message.clone()
@@ -2137,6 +2138,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .flatten()
                     .is_some_and(|current| current.item_fence() == fence.item_fence());
             let kill_queue = self.states.attack.lock().await.kills().clone();
+            if callback.key == super::timira::FIGHT && shared_entry.is_some() {
+                shared_room_kills = Some(kill_queue.clone());
+            }
             *guards = Some(self.lock_callback_guards().await);
             let Some((current_runtime, current_states)) = guards.as_mut() else {
                 return UseDisposition::Rejected;
@@ -2626,6 +2630,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 && replacements.is_empty()
                 && projection.is_none()
                 && scene_moves.is_none();
+            // A diver's durable visit leaves the native vortex open for reuse.
+            let dive_preserves_object = world_callbacks::marapur_dive(callback);
             let apply_scene = || {
                 map.facts.apply_quest_callback(
                     key,
@@ -2707,6 +2713,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else if !merchant_projected
                 && !callback.is_read_only()
                 && !personal_use_preserves_object
+                && !dive_preserves_object
             {
                 if let Some(proof) = teleport.take() {
                     let Ok(snapshot) = runtime.commit_source_step_and_project(proof, apply_scene)
@@ -2788,6 +2795,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             committed_teleport = Some(snapshot);
         }
         if let Some(snapshot) = committed_teleport {
+            if let Some(queue) = shared_room_kills
+                && let Ok(mut cache) = queue.1.lock()
+            {
+                cache.note_shared_room_arrival(runtime, &callback.key, actor, session);
+            }
             let now = self.owner_now().get();
             super::phosphorus::note_arrival(states, runtime, (actor, session), &callback.key, now);
             if callback.trigger == Trigger::StepIn && expected.position() != snapshot.position() {
