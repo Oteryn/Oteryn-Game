@@ -8,6 +8,16 @@ use std::sync::Mutex;
 pub(in crate::gameplay_transport) struct Recovery(Arc<Mutex<State>>);
 
 impl Recovery {
+    #[cfg(test)]
+    pub(in crate::gameplay_transport) fn same_owner(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+
+    #[cfg(test)]
+    pub(in crate::gameplay_transport) fn was_issued(&self) -> bool {
+        self.0.lock().is_ok_and(|state| state.issued)
+    }
+
     pub(in crate::gameplay_transport) fn matches(
         &self,
         command: CommandRef,

@@ -403,7 +403,8 @@ fn purchase_fault_case(fault: PurchaseFault) -> TestResult {
         );
         let ingress = &owner.states.command_ingress;
         assert!(ingress.pending_reconciliation(command));
-        assert_purchase_owner(ingress, admitted, command, &commands[0].1)?;
+        let original_owner =
+            assert_purchase_owner(ingress, admitted, command, commands[0].0, &commands[0].1)?;
         assert_eq!(
             store_item_count(&h).await?,
             0,
@@ -427,7 +428,7 @@ fn purchase_fault_case(fault: PurchaseFault) -> TestResult {
                 "answer writer failure is not proof of absence"
             );
             assert!(ingress.pending_reconciliation(command));
-            assert_purchase_owner(ingress, admitted, command, &commands[0].1)?;
+            assert_purchase_owner(ingress, admitted, command, commands[0].0, &commands[0].1)?;
             let answered: i64 =
                 sqlx::query_scalar("SELECT count(*) FROM store_purchase_requests WHERE state=2")
                     .fetch_one(&h.pool)
@@ -439,6 +440,11 @@ fn purchase_fault_case(fault: PurchaseFault) -> TestResult {
             assert_eq!(store_item_count(&h).await?, 0);
         }
         if matches!(fault, PurchaseFault::RetainedIntent) {
+            // The lost answer COMMIT retired its holder. Finish the direct
+            // fixture's maintenance before arming the next remote-read fault,
+            // otherwise a root refusal can leave that one-shot unconsumed.
+            super::maintain_authority_ready(&owner).await;
+            assert!(!lose_intent.load(std::sync::atomic::Ordering::SeqCst));
             lose_intent.store(true, std::sync::atomic::Ordering::SeqCst);
             assert_eq!(
                 owner
@@ -446,9 +452,20 @@ fn purchase_fault_case(fault: PurchaseFault) -> TestResult {
                     .await,
                 None
             );
+            assert!(
+                !lose_intent.load(std::sync::atomic::Ordering::SeqCst),
+                "the retained-purchase retry must reach the injected intent read failure"
+            );
             assert!(ingress.pending_reconciliation(command));
+            assert_purchase_owner(ingress, admitted, command, commands[0].0, &commands[0].1)?;
             assert_eq!(store_item_count(&h).await?, 0);
         }
+        let retained_owner =
+            assert_purchase_owner(ingress, admitted, command, commands[0].0, &commands[0].1)?;
+        assert!(
+            original_owner.same_owner(&retained_owner),
+            "recovery must keep the original receipt owner"
+        );
         // Record real control loss: fulfilment must use the original generations
         // through the native reconnectable fence, without granting live control.
         assert_eq!(
@@ -525,18 +542,28 @@ fn assert_purchase_owner(
     ingress: &crate::gameplay_transport::session_ingress::SessionCommands,
     admitted: crate::gameplay_transport::connection::AdmittedSession,
     command: CommandRef,
+    command_type: u32,
     payload: &[u8],
-) -> TestResult {
+) -> TestResult<crate::gameplay_transport::store::purchase_recovery::Recovery> {
+    assert!(ingress.pending_reconciliation(command));
     let (reference, bytes, receipt) = ingress
         .pending_use_receipt(admitted.game_session_id, admitted.item_fence)
         .ok_or("pending receipt read")?
         .ok_or("purchase owner missing")?;
     assert_eq!(reference, command);
     assert_eq!(bytes, payload);
+    let crate::gameplay_transport::session_ingress::UseReceipt::StorePurchase(fence, owner) =
+        receipt
+    else {
+        return Err("retained receipt is not owned by Store purchase".into());
+    };
+    assert_eq!(Some(fence), admitted.item_fence);
+    assert!(owner.matches(command, fence, command_type, payload));
     assert!(
-        matches!(receipt, crate::gameplay_transport::session_ingress::UseReceipt::StorePurchase(fence, _) if Some(fence) == admitted.item_fence)
+        owner.was_issued(),
+        "retained owner must retain its issuance facts"
     );
-    Ok(())
+    Ok(owner)
 }
 
 async fn store_item_count(h: &Harness) -> TestResult<i64> {
@@ -648,27 +675,40 @@ fn store_claim_house_read_failure_after_holder_wake_keeps_stream_usable_postgres
             ),
             "House claim lookup failure must retain its pre-issue read classification"
         );
-        let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
         let commands = [
             (wire::COMMAND_TYPE_STORE_INBOX_CLAIM, payload),
             (wire::COMMAND_TYPE_STORE_CATALOGUE_PAGE, page),
         ];
+        let probe = Arc::new(crate::gameplay_transport::store::claim::ClaimLookupProbe::default());
         let replies = {
-            let mut serving = std::pin::pin!(store_house_serve(&owner, &mut admitted, &commands));
-            tokio::time::timeout(Duration::from_secs(10), async {
-                loop {
-                    tokio::select! {
-                        result = &mut serving => return Err(format!("House stream ended before holder park: {result:?}").into()),
-                        _ = tokio::task::yield_now() => {}
-                    }
-                    if h.root.has_holder_waiter() {
-                        return Ok::<_, Box<dyn std::error::Error>>(());
-                    }
-                }
-            }).await??;
+            let mut serving = std::pin::pin!(
+                crate::gameplay_transport::store::claim::CLAIM_LOOKUP_PROBE.scope(
+                    probe.clone(),
+                    store_house_serve(&owner, &mut admitted, &commands)
+                )
+            );
+            // Startup and House readiness finish before we occupy the holder.
+            tokio::select! {
+                result = &mut serving => return Err(format!("House stream ended before claim lookup: {result:?}").into()),
+                result = tokio::time::timeout(Duration::from_secs(10), probe.lookup.notified()) => result?,
+            }
+            let held =
+                crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
+            probe.continue_lookup.notify_one();
+            tokio::select! {
+                result = &mut serving => return Err(format!("House stream skipped real Busy checkout: {result:?}").into()),
+                result = tokio::time::timeout(Duration::from_secs(10), probe.refused.notified()) => result?,
+            }
+            // The actual Busy result is retained at the handler boundary; return
+            // promptly, before polling any House maintenance with this holder.
             held.run(|_, _| Box::pin(async { Ok(()) })).await?;
-            // The real claim lookup still fails after its holder wake; the
-            // catalogue command must succeed on the same House connection.
+            probe.continue_refused.notify_one();
+            tokio::select! {
+                result = &mut serving => return Err(format!("House stream skipped buffered redispatch: {result:?}").into()),
+                result = tokio::time::timeout(Duration::from_secs(10), probe.redispatched.notified()) => result?,
+            }
+            // After actual buffered redispatch the claim SELECT fails naturally;
+            // the next catalogue command must succeed on this same connection.
             tokio::time::timeout(Duration::from_secs(30), &mut serving).await??
         };
         sqlx::query("ALTER TABLE store_house_claim_operations_unavailable RENAME TO game_store_claim_operations")
@@ -738,17 +778,43 @@ async fn store_house_serve(
         input.extend(frame);
     }
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
-    client.write_all(&input).await?;
-    client.shutdown().await?;
-    let end = serve_admitted(&mut server, *admitted, owner, IDLE_LIVENESS).await;
-    drop(server);
+    // Keep input open while a command is parked. EOF is a real cancellation
+    // event for the House loop, so send it only after its expected replies.
+    let serving = async {
+        let end = serve_admitted(&mut server, *admitted, owner, IDLE_LIVENESS).await;
+        drop(server);
+        end
+    };
+    let exchanging = async {
+        client.write_all(&input).await?;
+        let mut output = Vec::new();
+        let mut received = 0;
+        while received < commands.len() {
+            let mut header = [0; 4];
+            client.read_exact(&mut header).await?;
+            let mut frame = vec![0; u32::from_be_bytes(header) as usize];
+            client.read_exact(&mut frame).await?;
+            let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+            if envelope.message_type() == MessageType::CommandResult {
+                received += 1;
+            }
+            output.extend(header);
+            output.extend(frame);
+        }
+        client.shutdown().await?;
+        client.read_to_end(&mut output).await?;
+        Ok::<_, Box<dyn std::error::Error>>(output)
+    };
+    let (end, output) = tokio::time::timeout(Duration::from_secs(30), async {
+        tokio::join!(serving, exchanging)
+    })
+    .await?;
     *admitted = match end {
         ConnectionEnd::AdmittedThenDisconnected(current)
         | ConnectionEnd::AdmittedThenClosed(current, _) => current,
         _ => return Err(format!("House Store connection end: {end:?}").into()),
     };
-    let mut output = Vec::new();
-    client.read_to_end(&mut output).await?;
+    let output = output?;
     let mut cursor = 0;
     let mut replies = Vec::new();
     let mut previous_sequence = None;
@@ -887,6 +953,7 @@ fn store_token_recovery_transaction_timeout_completes_original_postgres() -> Tes
             &owner.states.command_ingress,
             admitted,
             command,
+            commands[0].0,
             &commands[0].1,
         )?;
         // Fire at COMMIT, after staging the debit and answer. A positive
@@ -1144,18 +1211,35 @@ fn store_purchase_issued_holder_redispatch_preserves_owner_after_fence_read_fail
                 result = &mut serving => return Err(format!("issued command ended before refused checkout: {result:?}").into()),
                 result = tokio::time::timeout(Duration::from_secs(10), probe.answer_refused.notified()) => result?,
             }
-            // has_holder_waiter() is scoped to the polled serve owner's FIFO
-            // identity, so the outer fixture cannot use it as a readiness signal.
-            // Observe the real Busy conversion, return the pass promptly, then
-            // require the buffered command's actual redispatch below.
+            // Return the pass promptly after the actual Busy conversion. On wake,
+            // the shared Channel gate sends issued non-item commands to receipt
+            // recovery instead of invoking the foreground Store handler again.
             held.run(|_, _| Box::pin(async { Ok(()) })).await?;
             probe.continue_refused.notify_one();
+            tokio::time::timeout(Duration::from_secs(30), &mut serving).await??
+        };
+        assert!(
+            replies.is_empty(),
+            "issued redispatch sent a terminal result"
+        );
+        let ingress = &owner.states.command_ingress;
+        assert!(ingress.pending_reconciliation(command));
+        assert_purchase_owner(ingress, admitted, command, commands[0].0, &commands[0].1)?;
+        assert_eq!(store_item_count(&h).await?, 0);
+        // Inject the pre-journal failure where production actually retries an
+        // issued Store owner: receipt recovery after the holder wake. Requiring
+        // another foreground fence barrier would contradict the shared safe gate.
+        {
+            let mut recovering = std::pin::pin!(
+                crate::gameplay_transport::store::STORE_REDISPATCH_PROBE.scope(
+                    probe.clone(),
+                    owner.recover_pending_use_receipt_at_loss(&admitted, None),
+                )
+            );
             tokio::select! {
-                result = &mut serving => return Err(format!("purchase ended before redispatch fence: {result:?}").into()),
+                result = &mut recovering => return Err(format!("recovery ended before original-owner fence read: {result:?}").into()),
                 result = tokio::time::timeout(Duration::from_secs(10), probe.retry_fence.notified()) => result?,
             }
-            // The buffered original has now re-entered the real Store handler;
-            // fail its first pre-journal fence read with PostgreSQL's deadline.
             let mut blocker = h.pool.begin().await?;
             let blocker_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
                 .fetch_one(&mut *blocker)
@@ -1175,23 +1259,21 @@ fn store_purchase_issued_holder_redispatch_preserves_owner_after_fence_read_fail
                 }
             };
             tokio::select! {
-                result = &mut serving => return Err(format!("redispatch skipped actual fence SELECT: {result:?}").into()),
+                result = &mut recovering => return Err(format!("recovery skipped actual fence SELECT: {result:?}").into()),
                 result = tokio::time::timeout(Duration::from_secs(10), waiting) => result??,
             }
-            let replies = tokio::time::timeout(Duration::from_secs(30), &mut serving).await??;
+            assert_eq!(
+                tokio::time::timeout(Duration::from_secs(30), &mut recovering).await?,
+                None
+            );
             blocker.rollback().await?;
-            replies
-        };
-        assert!(
-            replies.is_empty(),
-            "issued redispatch sent a terminal result"
-        );
-        let ingress = &owner.states.command_ingress;
+        }
         assert!(ingress.pending_reconciliation(command));
-        assert_purchase_owner(ingress, admitted, command, &commands[0].1)?;
+        assert_purchase_owner(ingress, admitted, command, commands[0].0, &commands[0].1)?;
         assert_eq!(store_item_count(&h).await?, 0);
-        // b56fd10e overwrites this owner before the failed fence read, losing
-        // its journal; recovery then returns None permanently.
+        // A real SQL deadline can retire the holder; the direct fixture must
+        // replace it only after the failed read has returned and the lock is gone.
+        super::maintain_authority_ready(&owner).await;
         assert_eq!(
             owner
                 .recover_pending_use_receipt_at_loss(&admitted, None)

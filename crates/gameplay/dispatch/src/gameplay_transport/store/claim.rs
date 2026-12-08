@@ -35,8 +35,28 @@ pub(in crate::gameplay_transport) async fn execute(
         )
     };
     let platform = owner.store.as_ref().ok_or_else(not_issued)?;
-    let (delivery, operation, item) = if let Some(binding) = read()
-        .await
+    #[cfg(test)]
+    if let Ok(probe) = CLAIM_LOOKUP_PROBE.try_with(std::sync::Arc::clone) {
+        if !probe
+            .entered
+            .swap(true, std::sync::atomic::Ordering::SeqCst)
+        {
+            probe.lookup.notify_one();
+            probe.continue_lookup.notified().await;
+        } else {
+            probe.redispatched.notify_one();
+        }
+    }
+    let lookup = read().await;
+    #[cfg(test)]
+    if matches!(&lookup, Err(crate::durability::store::StoreDurabilityError::Unavailable(error))
+        if error.holder_busy().is_some())
+        && let Ok(probe) = CLAIM_LOOKUP_PROBE.try_with(std::sync::Arc::clone)
+    {
+        probe.refused.notify_one();
+        probe.continue_refused.notified().await;
+    }
+    let (delivery, operation, item) = if let Some(binding) = lookup
         .inspect_err(super::flag_claim_checkout)
         .map_err(|_| read_failed())?
     {
@@ -303,6 +323,18 @@ pub(in crate::gameplay_transport) async fn recover(
 }
 
 #[cfg(test)]
+#[derive(Default)]
+pub(in crate::gameplay_transport) struct ClaimLookupProbe {
+    pub lookup: tokio::sync::Notify,
+    pub continue_lookup: tokio::sync::Notify,
+    pub refused: tokio::sync::Notify,
+    pub continue_refused: tokio::sync::Notify,
+    pub redispatched: tokio::sync::Notify,
+    entered: std::sync::atomic::AtomicBool,
+}
+
+#[cfg(test)]
 tokio::task_local! {
+    pub(in crate::gameplay_transport) static CLAIM_LOOKUP_PROBE: std::sync::Arc<ClaimLookupProbe>;
     pub(in crate::gameplay_transport) static LOSE_RETRIEVAL_ACK: ();
 }
