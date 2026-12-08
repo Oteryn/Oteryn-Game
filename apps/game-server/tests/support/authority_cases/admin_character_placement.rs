@@ -195,6 +195,57 @@ fn admin_placement_disabled_bad_input_and_missing_approver_scope_are_refused() -
 }
 
 #[test]
+fn admin_placement_world_refuses_rename_reserved_after_preview() -> TestResult {
+    run_case("placement_pending_rename", async |h| {
+        // Match the World policy in the runtime readiness publication.
+        let (draft, _) = setup_with_world_policy(h, false, "policy-1").await?;
+        install_policy(h).await?;
+        install_grants(h, &draft, true).await?;
+        let preview = complete(deliver(h, &draft).await?)?;
+        let command = approve(h, &draft, preview).await?;
+        let purchase = uuid(98);
+        let mut tx = h.pool.begin().await?;
+        sqlx::query(
+            "INSERT INTO store_purchase_requests
+             (purchase_request_id, account_id, character_id, binding_digest, state, checkout_world_id)
+             VALUES ($1::uuid, $2::uuid, $3::uuid, decode(repeat('ab',32),'hex'), 1, $4::uuid)",
+        )
+        .bind(&purchase)
+        .bind(uuid(ACCOUNT))
+        .bind(uuid(CHARACTER))
+        .bind(uuid(WORLD))
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "INSERT INTO game_store_character_service_reservations
+             (purchase_request_id, character_id, world_id, requested_name,
+              origin_session_id, origin_connection_generation)
+             VALUES ($1::uuid, $2::uuid, $3::uuid, 'Redwood Vale', $4::uuid, 1)",
+        )
+        .bind(&purchase)
+        .bind(uuid(CHARACTER))
+        .bind(uuid(WORLD))
+        .bind(uuid(99))
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+
+        assert_refused(deliver(h, &command).await?, E::AdmPreconditionFailed);
+        assert_eq!(projection(h).await?, (uuid(WORLD), "1".into(), 0));
+        let hold: (String, i16, String) = sqlx::query_as(
+            "SELECT world_id::text, state, name_key FROM game_store_character_service_reservations
+             WHERE purchase_request_id=$1::uuid",
+        )
+        .bind(&purchase)
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(hold, (uuid(WORLD), 1, "redwoodvale".into()));
+        eprintln!("PG_ASSERT admin_placement_pending_rename_refused ok");
+        Ok(())
+    })
+}
+
+#[test]
 fn admin_placement_approver_revocation_after_preview_fences_commit() -> TestResult {
     run_case("placement_revoked", async |h| {
         let (draft, _) = setup(h, true).await?;
@@ -321,6 +372,14 @@ fn scope(world: u8, channel: u8) -> TestResult<RuntimeScopeRefV1> {
 }
 
 async fn setup(h: &Harness, channel: bool) -> TestResult<(Request, RuntimeScopeRefV1)> {
+    setup_with_world_policy(h, channel, "world-policy-1").await
+}
+
+async fn setup_with_world_policy(
+    h: &Harness,
+    channel: bool,
+    world_policy_revision: &str,
+) -> TestResult<(Request, RuntimeScopeRefV1)> {
     super::initialize_s2(&h.root, &h.node).await?;
     super::allow(&h.root, &h.node, ACCOUNT).await?;
     let destination_world = if channel { WORLD } else { OTHER_WORLD };
@@ -362,15 +421,15 @@ async fn setup(h: &Harness, channel: bool) -> TestResult<(Request, RuntimeScopeR
     } else {
         sqlx::query(
             "INSERT INTO game_control_field_policy_grants
-             SELECT session_user,id,'world-policy-1' FROM unnest(ARRAY[$1::uuid,$2::uuid]) id
+             SELECT session_user,id,$3 FROM unnest(ARRAY[$1::uuid,$2::uuid]) id
              ON CONFLICT DO NOTHING",
-        ).bind(uuid(WORLD)).bind(uuid(OTHER_WORLD)).execute(&h.pool).await?;
+        ).bind(uuid(WORLD)).bind(uuid(OTHER_WORLD)).bind(world_policy_revision).execute(&h.pool).await?;
         sqlx::query(
             "INSERT INTO game_spell_field_world_policies
              (world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity)
-             SELECT id,'world-policy-1',2,8,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'placement-fixture'
+             SELECT id,$3,2,8,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'placement-fixture'
              FROM unnest(ARRAY[$1::uuid,$2::uuid]) id",
-        ).bind(uuid(WORLD)).bind(uuid(OTHER_WORLD)).execute(&h.pool).await?;
+        ).bind(uuid(WORLD)).bind(uuid(OTHER_WORLD)).bind(world_policy_revision).execute(&h.pool).await?;
     }
     let mut draft: Request = serde_json::from_str(if channel {
         include_str!(

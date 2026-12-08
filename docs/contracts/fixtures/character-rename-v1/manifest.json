@@ -27,18 +27,32 @@
     "rename-reopened-expired-receipt.json": {
       "bytes": 320,
       "sha256": "bf1da23879c9d9f87d5c2995b72e3087a6de931ec17b3aaa3a298625404e762d"
+    },
+    "rename-unsupported-receipt.json": {
+      "bytes": 317,
+      "sha256": "834059b8eaad70450e06ea85e2cd99e2fb00e20aa58a0c232439c19d89a23a50"
     }
   },
   "cases": [
     {
       "case": "rename",
-      "given": "Cooldown evaluated at confirmation and issuance using the bound policy. Matching original ADM5 hold and offline ACTIVE revision 10.",
+      "given": "Future qualified portal execution. Cooldown evaluated at confirmation and issuance using the bound policy. Matching original ADM5 hold and offline ACTIVE revision 10.",
       "request": "rename-read-request.json",
       "response": "rename-intent-response.json",
       "receipt": "rename-receipt.json",
       "ack": "receipt-ack-response.json",
       "new_mutations": 1,
       "settlements": 1
+    },
+    {
+      "case": "fresh portal rename unavailable",
+      "given": "The v2 exchange is enabled. No retained receipt exists. The v2 intent supplies no trusted ADM5 binding, regardless of pending Store rows.",
+      "request": "rename-read-request.json",
+      "response": "rename-intent-response.json",
+      "receipt": "rename-unsupported-receipt.json",
+      "new_mutations": 0,
+      "settlements": 0,
+      "decision": "Return unsupported and retain any pending Store reservation"
     },
     {
       "case": "exact retry",
@@ -62,7 +76,7 @@
     },
     {
       "case": "name unavailable",
-      "given": "Alternative first decision; another operation holds the requested comparison key",
+      "given": "Future qualified portal execution. Alternative first decision; another operation holds the requested comparison key",
       "response": "rename-intent-response.json",
       "receipt": "rename-name-unavailable-receipt.json",
       "new_mutations": 0,
@@ -81,14 +95,14 @@
     {
       "case": "pending reservation recovery",
       "given": "Lost result with an unresolved original paid hold",
-      "decision": "Reconcile the original purchase, prevent a new purchase or World transfer and retain the name hold",
+      "decision": "Refuse forced World placement and a new purchase, retain the source World and name hold, and reconcile the original purchase",
       "new_mutations": 0,
       "settlements": 0,
       "releases": 0
     },
     {
       "case": "same comparison key",
-      "given": "Alternative first decision; current name is ALDRICVALE and requested display name is Aldric Vale",
+      "given": "Future qualified portal execution. Alternative first decision; current name is ALDRICVALE and requested display name is Aldric Vale",
       "request": "rename-read-request.json",
       "response": "rename-intent-response.json",
       "receipt": "rename-name-unavailable-receipt.json",
@@ -112,7 +126,7 @@
     },
     {
       "case": "reopened with lost receipt and expired intent",
-      "given": "Authorized generation 4 reopen. Game lost the decision and the unchanged intent is expired.",
+      "given": "Future qualified portal execution. Authorized generation 4 reopen. Game lost the decision and the unchanged intent is expired.",
       "request": "rename-read-request.json",
       "response": "rename-intent-response.json",
       "receipt": "rename-reopened-expired-receipt.json",

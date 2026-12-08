@@ -600,7 +600,7 @@
       "rollout_order": [
         "merge the Game canonical contract and record its merge commit, schema revision and digest before switching this entry to LOCKED",
         "keep Game command decisions and receipts default off while Platform consumer integration uses shared golden fixtures",
-        "gate fresh v2 execution to schedule, cancel and rename before any environment turns the v2 switch on (sex change unsupported and flag-off, World transfer a follow-up)",
+        "gate fresh v2 execution to schedule and cancel before any environment turns the v2 switch on (rename and sex change unsupported, World transfer a follow-up)",
         "qualify the coordinated testing stack, then pre-production and staging",
         "production requires separate explicit authority"
       ],
@@ -685,7 +685,7 @@
       "rollout_order": [
         "lock the merged Game contract revision and digest",
         "qualify reuse of the ADM5 paid reservation, Platform cooldown and single settlement",
-        "qualify offline ADM5 reuse, Platform restore reconciliation and rename drain before enabling paid issuance",
+        "qualify offline ADM5 reuse, Platform restore reconciliation and rename drain before enabling fresh portal issuance",
         "qualify the existing Platform v2 exchange before coordinated activation",
         "production requires separate explicit authority"
       ]

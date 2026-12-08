@@ -216,8 +216,8 @@ or enabling sex changes.
 The shared v2 consumer switch (`OTERYN_CHARACTER_COMMANDS_V2_ENABLED` /
 `platform.services_v2_enabled`) dispatches the closed v2 vocabulary, but fresh
 execution is always limited by the durability allowlist to
-`ScheduleCharacterDeletion`, `CancelCharacterDeletion` and `RenameCharacter`.
-`ChangeCharacterSex` and `TransferCharacterWorld` receive
+`ScheduleCharacterDeletion` and `CancelCharacterDeletion`.
+`RenameCharacter`, `ChangeCharacterSex` and `TransferCharacterWorld` receive
 `CHAR_CMD_UNSUPPORTED`. Before that gate, Game first returns conflict for a
 readable command or operation-id contradiction or an operation id occupied by
 another command profile. An existing receipt replays only when its command and
