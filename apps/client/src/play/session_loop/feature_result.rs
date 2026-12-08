@@ -52,7 +52,6 @@ pub(super) fn apply_feature_result(
         182 if command.kind == 738 => outbox.daily_reward_details_result(result),
         132 => outbox.trade_inspection_result(command, result),
         170 => outbox.arena_result(result),
-        195 | 448 => outbox.weapon_proficiency_result(result),
         148 if command.kind == 6121 => outbox.gem_presentation_result(command, result),
         148 => outbox.wheel_presentation_result(command, result),
         197 => outbox.cyclopedia_tracker_result(result),

@@ -188,7 +188,13 @@ pub(in crate::play) fn submit(
     match prepare(&mut panel, selection) {
         Ok(command) => {
             let mutation = matches!(selection, 2..=6 | 8 | 16 | 17 | 19);
-            exchange::enqueue(mailbox, commands, command, exchange::Reservation::Catalogue(Box::new(panel)), mutation);
+            exchange::enqueue(
+                mailbox,
+                commands,
+                command,
+                exchange::Reservation::Catalogue(Box::new(panel)),
+                mutation,
+            );
         }
         Err(message) => mailbox.properties.house.model.feedback = message,
     }
@@ -239,14 +245,18 @@ impl PlayLink {
         let mut mailbox = lock(&self.mailbox);
         let current = &mailbox.properties.house;
         let live = &current.model;
-        if mailbox.world_input_blocked() || mailbox.scope_initialize || mailbox.activity_reset_commands
+        if mailbox.world_input_blocked()
+            || mailbox.scope_initialize
+            || mailbox.activity_reset_commands
             || current.activity_revision != revision
             || live.pending.is_some()
-            || live.world != displayed.world || live.town != displayed.town
+            || live.world != displayed.world
+            || live.town != displayed.town
             || live.auction_order != displayed.auction_order
             || live.page_after != displayed.page_after
             || live.page.cursor != displayed.page.cursor
-            || crate::play::feature_0115_mail::protocol::uuid(world.trim()).ok() != Some(displayed.world)
+            || crate::play::feature_0115_mail::protocol::uuid(world.trim()).ok()
+                != Some(displayed.world)
             || town.trim() != displayed.town
         {
             return;
@@ -254,7 +264,13 @@ impl PlayLink {
         let mut prepared = mailbox.properties.house.clone();
         match oteryn_client_ui::house::request(&mut prepared.model, None, true) {
             Ok(command) => {
-                exchange::enqueue(&mut mailbox, &self.commands, command, exchange::Reservation::Catalogue(Box::new(prepared)), false);
+                exchange::enqueue(
+                    &mut mailbox,
+                    &self.commands,
+                    command,
+                    exchange::Reservation::Catalogue(Box::new(prepared)),
+                    false,
+                );
             }
             Err(message) => mailbox.properties.house.model.feedback = message.into(),
         }
@@ -292,7 +308,13 @@ impl PlayLink {
         }
         match oteryn_client_ui::house::request(panel, None, !first) {
             Ok(command) => {
-                exchange::enqueue(&mut mailbox, &self.commands, command, exchange::Reservation::Catalogue(Box::new(prepared)), false);
+                exchange::enqueue(
+                    &mut mailbox,
+                    &self.commands,
+                    command,
+                    exchange::Reservation::Catalogue(Box::new(prepared)),
+                    false,
+                );
             }
             Err(error) => {
                 mailbox.properties.house.model.collecting = false;
@@ -301,7 +323,10 @@ impl PlayLink {
         }
     }
     pub fn house_request(&self, selection: usize) {
-        if matches!(selection,8|9|14) {self.house_ownership_open();return;}
+        if matches!(selection, 8 | 9 | 14) {
+            self.house_ownership_open();
+            return;
+        }
         submit(&mut lock(&self.mailbox), &self.commands, selection);
     }
     pub fn house_edit(&self, field: usize, value: String) {
@@ -332,7 +357,7 @@ impl PlayLink {
 #[test]
 fn house_query_serializes_handoff_with_draft_and_dispatch() -> Result<(), Box<dyn std::error::Error>>
 {
-    let (link, mut receiver, _) = crate::play::play_channel();
+    let (link, mut receiver, outbox) = crate::play::play_channel();
     link.bevy_house_list_fixture();
     let expected = link.house_panel();
     let mut fields = expected.fields.clone();
@@ -364,7 +389,7 @@ fn house_query_serializes_handoff_with_draft_and_dispatch() -> Result<(), Box<dy
     let current = link.house_panel();
     assert_eq!(current.activity_revision, expected.activity_revision);
     assert_eq!(current.fields, fields);
-    let PlayCommand::Feature(command) = receiver.try_recv()? else {
+    let Some(command) = outbox.fixture_feature_command(receiver.try_recv()?) else {
         return Err("house query".into());
     };
     assert_eq!(command.kind, 57);

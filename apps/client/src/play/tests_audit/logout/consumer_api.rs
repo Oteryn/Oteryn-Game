@@ -185,6 +185,8 @@ enum StashRowCase {
 
 #[path = "consumer_api/admission.rs"]
 mod admission;
+#[path = "consumer_api/proficiency.rs"]
+mod proficiency;
 #[path = "consumer_api/stash.rs"]
 mod stash;
 #[path = "consumer_api/terminal.rs"]

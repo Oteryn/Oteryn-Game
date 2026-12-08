@@ -656,9 +656,10 @@ fn review_scope_preserves_admission_identity() -> Result<(), Box<dyn std::error:
         .house
         .model
         .selected = true;
+    outbox.scope_initialized();
     link.house_edit(1, "oteryn:content.area.city.thais".into());
     link.house_request(0);
-    let crate::combat_input::PlayCommand::Feature(command) = commands.try_recv()? else {
+    let Some(command) = outbox.fixture_feature_command(commands.try_recv()?) else {
         return Err("expected a house catalogue query".into());
     };
     let query = oteryn_protocol_oteryn::house::decode_house_query(&command.payload)

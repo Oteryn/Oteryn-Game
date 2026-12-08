@@ -1,17 +1,17 @@
 //! Session-owned modal transport; the window never owns or blocks the socket.
 #[cfg(test)]
 use crate::play::Stepper;
-use oteryn_client_ui::server_modal::{Answer, Panel};
 #[cfg(test)]
 use oteryn_client_ui::server_modal as ui;
+use oteryn_client_ui::server_modal::{Answer, Panel};
 use oteryn_client_ui::server_modal_input::Entry;
 #[cfg(test)]
 use oteryn_session::SessionError;
 #[cfg(test)]
 use std::sync::{Arc, Mutex, PoisonError};
-use tokio::time::{Duration, Instant};
 #[cfg(test)]
 use tokio::sync::{mpsc, oneshot};
+use tokio::time::{Duration, Instant};
 #[cfg(test)]
 pub(super) type Submission = (Answer, oneshot::Sender<bool>);
 #[cfg(test)]
@@ -65,10 +65,6 @@ impl Driver {
         *self = Self::new(selected);
         self.next_query = Instant::now() + Duration::from_secs(5);
     }
-    pub(in crate::play) fn query_presented_scope(&mut self) {
-        self.next_query = Instant::now();
-    }
-
     #[must_use]
     pub(in crate::play) fn with_defaults(mut self, selected: bool) -> Self {
         self.panel.defaults = selected;
@@ -82,7 +78,10 @@ impl Driver {
         if let Some(shared) = self.shared.clone()
             && let Some(completion) = bridge::fixture_answer(&shared, session).await?
         {
-            self.panel = crate::play::mailbox::lock(&shared).server_modal.panel.clone();
+            self.panel = crate::play::mailbox::lock(&shared)
+                .server_modal
+                .panel
+                .clone();
             return Ok(completion);
         }
         if !self.panel.selected {

@@ -5,7 +5,9 @@ use super::{
     Outbox, feature_0043_vip::protocol::send_vip, public_class, session_stepper::publish,
     step_direction,
 };
-use crate::combat_input::{PlayCommand, ProficiencySubmission};
+use crate::combat_input::PlayCommand;
+#[cfg(all(test, bevy_shell))]
+use crate::combat_input::ProficiencySubmission;
 use oteryn_session::LogoutResult;
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -74,7 +76,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
         outbox.end(public_class(&error));
         return;
     }
-    let mut proficiency_admission = receipt::Admission::new(&outbox);
+    let mut proficiency_admission = receipt::registered::RecoveryAdmission::new(&outbox);
     let mut held = Vec::new();
     // Publish the admission queue before any query can append a new scope's
     // snapshot with the same initial sequence and revisions.
@@ -82,7 +84,6 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
     let mut read_initial_features = !outbox.scope_waiting();
     let mut query_returner = true;
     let mut bar_fallback = None;
-    let mut recover_proficiency = true;
     'session: loop {
         outbox.flush_support_settlements();
         if outbox.session_cancelled() {
@@ -90,7 +91,6 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
         }
         if outbox.take_scope_modal_reset() {
             reset_modal(&session, &outbox, &mut modal);
-            modal.query_presented_scope();
         }
         if outbox.scope_needs_initialize() {
             if let Err(error) = super::session_initialize::initialize_scope(&session, &outbox) {
@@ -130,22 +130,14 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             }
         }
         let scope_waiting = outbox.scope_waiting();
-        if !scope_waiting && !outbox.logout_pending() && recover_proficiency {
-            match receipt::recover(&mut session, &outbox, &mut proficiency_admission).await {
-                Ok(completed) => recover_proficiency = !completed,
-                Err(oteryn_session::SessionError::LogoutInterrupted { .. }) => {
-                    recover_proficiency = false;
-                }
+        if !scope_waiting
+            && !outbox.logout_pending()
+            && let Some(id) = proficiency_admission.register(&outbox)
+        {
+            match admitted_exchange(&mut session, &outbox, &mut held, &mut modal, id).await {
+                Ok(false) => {}
+                Ok(true) => continue 'session,
                 Err(error) => {
-                    if publish_scope_transition(
-                        &error,
-                        &mut session,
-                        &outbox,
-                        &mut held,
-                        &mut modal,
-                    ) {
-                        continue;
-                    }
                     outbox.end(public_class(&error));
                     return;
                 }
@@ -176,6 +168,11 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             }
         };
         if let Some(mut exchange) = exchange {
+            let proficiency_started = matches!(
+                &exchange.command,
+                ExchangeCommand::Feature(command) if matches!(command.capability, 195 | 448)
+            )
+            .then(std::time::Instant::now);
             loop {
                 let reply = registered_exchange(&mut session, &exchange).await;
                 if matches!(&reply, Ok(ExchangeReply::DecodeFailed { .. }))
@@ -205,13 +202,26 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 }
                 // Hold the correlated reply before a pushed handoff can retire it, and publish
                 // the post-reply inventory and scope before the reducer validates a child.
-                publish(&mut session, &outbox, &mut held);
+                let scope_changed = publish(&mut session, &outbox, &mut held);
                 let (ended, child) = outbox.publish_exchange_reply_and_next(exchange.id);
+                if !scope_changed
+                    && matches!(&exchange.command,
+                    ExchangeCommand::Feature(command) if (command.capability, command.kind) == (195, 660))
+                {
+                    // The catalogue publishes weapon controls before the next admission
+                    // recovery check, as in the direct feature path.
+                    publish(&mut session, &outbox, &mut held);
+                }
                 if ended {
                     outbox.logged_out();
                     return;
                 }
-                let Some(child) = child else { break };
+                let Some(child) = child else {
+                    if let Some(started) = proficiency_started {
+                        outbox.performance_command_result(started.elapsed());
+                    }
+                    break;
+                };
                 exchange = child;
             }
             continue;
@@ -227,12 +237,16 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 }
                 Err(error) => error,
             },
-            Ok(command @ (PlayCommand::Feature(_) | PlayCommand::ProficiencySubmission(_))) => {
-                let (command, stamp) = match command {
-                    PlayCommand::Feature(command) => (command, None),
-                    PlayCommand::ProficiencySubmission(ProficiencySubmission { command, stamp }) => (command, Some(stamp)),
-                    _ => continue,
-                };
+            #[cfg(all(test, bevy_shell))]
+            Ok(PlayCommand::ProficiencySubmission(ProficiencySubmission { command, stamp })) => {
+                outbox.register_raw_proficiency(command, stamp);
+                continue;
+            },
+            Ok(PlayCommand::Feature(command)) if matches!(command.capability, 195 | 448 | 736) => {
+                outbox.register_raw_proficiency(command, receipt::submission_stamp());
+                continue;
+            },
+            Ok(PlayCommand::Feature(command)) => {
                 if !outbox.live_status_preflight(&command) { continue; }
                 let item_scope = outbox.bar_action_scope();
                 use super::feature_0199_cyclopedia_character::input::is_cyclopedia_command;
@@ -250,18 +264,6 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 #[cfg(not(bevy_shell))]
                 let preflight = Ok(true);
                 let (command, result) = match preflight {
-                    Ok(true) if receipt::handles(&session, &command) => {
-                        let stamp = stamp.unwrap_or_else(receipt::submission_stamp);
-                        if receipt::block_unresolved_mutation(&outbox, &proficiency_admission, &command, stamp) {
-                            continue;
-                        }
-                        let result = receipt::exchange(&mut session, &proficiency_admission, &command, stamp).await;
-                        (command, result)
-                    }
-                    Ok(true) if let Some(stamp) = stamp => {
-                        let result = session.proficiency_mutation(&command, stamp).await;
-                        (command, result)
-                    }
                     Ok(true) => super::session_stepper::exchange_feature(&mut session, &outbox, &mut held, command).await,
                     Ok(false) => { publish(&mut session, &outbox, &mut held); continue; }
                     Err(error) => (command, Err(error)),
@@ -298,17 +300,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                     }
                     continue;
                 }
-                Err(error) => {
-                    if matches!(error, oteryn_session::SessionError::LogoutInterrupted { sent: true })
-                        && oteryn_session::GatedCommandResult::is_proficiency_mutation(command.kind)
-                        && command.capability == 195 {
-                        let mut mailbox = super::mailbox::lock(&outbox.0);
-                        if !mailbox.owns_exchange_slot(ExchangeSlot::Proficiency) {
-                            mailbox.weapon_proficiency.invalidate_observation();
-                        }
-                    }
-                    error
-                }
+                Err(error) => error,
             }},
             Ok(PlayCommand::BrowseFieldMove(intent)) => match session.move_item(oteryn_client_runtime::inventory::MoveRequest {source:intent.source,destination:intent.destination,count:None}).await {
                 Ok(response) => {
@@ -603,11 +595,6 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             },
         };
         if publish_scope_transition(&ended, &mut session, &outbox, &mut held, &mut modal) {
-            recover_proficiency |= outbox.scope_waiting()
-                || !matches!(
-                    ended,
-                    oteryn_session::SessionError::LogoutInterrupted { .. }
-                );
             continue;
         }
         outbox.end(public_class(&ended));

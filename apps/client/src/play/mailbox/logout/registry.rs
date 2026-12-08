@@ -219,6 +219,10 @@ impl ExchangeRegistry {
                     }
                     _ => Continuations::None,
                 };
+                entry
+                    .request
+                    .projection
+                    .settling_retired_reply(!matches!(transition, Retirement::Refusal));
                 if let Some(reduction) = Self::apply(mailbox, id, entry)
                     && continuations.allows(ExchangeKind::ReadContinuation)
                 {
@@ -236,6 +240,7 @@ impl ExchangeRegistry {
                 }
                 Retirement::Handoff => {
                     matches!(kind, ExchangeKind::Support | ExchangeKind::ReceiptLookup)
+                        && entry.request.projection.transfer_lookup(sent)
                 }
                 Retirement::Acceptance | Retirement::Transport => false,
             };
@@ -253,6 +258,7 @@ impl ExchangeRegistry {
                 && matches!(transition, Retirement::Refusal | Retirement::Handoff)
                 && let Some(recovery) = entry.request.recovery.take()
             {
+                entry.request.projection.start_recovery();
                 entry.request.kind = ExchangeKind::ReceiptLookup;
                 entry.request.command = recovery.into();
                 Self::rearm(

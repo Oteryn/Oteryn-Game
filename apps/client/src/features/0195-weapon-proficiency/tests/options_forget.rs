@@ -41,11 +41,16 @@ impl Stepper for OptionsPeer {
     async fn feature_exchange(
         &mut self,
         command: &FeatureCommand,
-        _: Option<crate::play::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp>,
+        stamp: Option<
+            crate::play::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp,
+        >,
         progress: &oteryn_session::ExchangeProgress,
     ) -> Result<GatedCommandResult, SessionError> {
-        let reply = self.feature(command).await?;
-        crate::play::tests::tests_audit::fixture_feature_exchange(command, progress, reply)
+        let command_id = self.peer.next_id(command);
+        fixture_proficiency_write(command, stamp, progress, command_id)?;
+        let mut reply = self.feature(command).await?;
+        reply.command_id = command_id;
+        Ok(reply)
     }
 
     fn feature_selected(&self, capability: u32) -> bool {

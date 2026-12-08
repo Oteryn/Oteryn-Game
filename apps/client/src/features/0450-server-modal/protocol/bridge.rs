@@ -34,6 +34,21 @@ impl SharedModal {
         self.panel.active.is_some()
     }
 }
+impl Outbox {
+    pub(in crate::play) fn initialize_modal_selection(
+        &self,
+        selected: bool,
+        defaults: bool,
+        input: bool,
+    ) {
+        let mut mailbox = lock(&self.0);
+        let panel = &mut mailbox.server_modal.panel;
+        panel.selected = selected;
+        panel.defaults = defaults;
+        panel.input = input;
+    }
+}
+
 impl Driver {
     pub(in crate::play) fn with_outbox(mut self, outbox: &Outbox) -> Self {
         {
@@ -69,11 +84,21 @@ impl Driver {
         let shared = Arc::downgrade(shared);
         drop(mailbox);
         super::super::view::open(dialog, input, remember, move |answer, entry, ack| {
-            let (Some(shared), Some(commands)) = (shared.upgrade(), commands.as_ref().and_then(|sender| sender.upgrade())) else {
+            let (Some(shared), Some(commands)) = (
+                shared.upgrade(),
+                commands.as_ref().and_then(|sender| sender.upgrade()),
+            ) else {
                 let _ = ack.send(false);
                 return false;
             };
-            exchange::submit(&mut lock(&shared), &commands, revision, answer, entry, Some(ack))
+            exchange::submit(
+                &mut lock(&shared),
+                &commands,
+                revision,
+                answer,
+                entry,
+                Some(ack),
+            )
         });
     }
 
@@ -87,7 +112,11 @@ impl Driver {
         let mut mailbox = lock(&link.mailbox);
         let revision = mailbox.server_modal.revision;
         exchange::submit(
-            &mut mailbox, &link.commands, revision, answer, Entry::default(),
+            &mut mailbox,
+            &link.commands,
+            revision,
+            answer,
+            Entry::default(),
             Some(acknowledgement),
         )
     }
@@ -180,13 +209,24 @@ pub(super) async fn fixture_answer(
         return Ok(None);
     };
     let raw = session.feature(&attempt.command).await?;
-    let raw = crate::play::tests::tests_audit::fixture_feature_exchange(&attempt.command, &attempt.progress, raw)?;
+    let raw = crate::play::tests::tests_audit::fixture_feature_exchange(
+        &attempt.command,
+        &attempt.progress,
+        raw,
+    )?;
     outbox.hold_exchange_reply(attempt.id, Ok(raw))?;
     let ended = outbox.publish_exchange_reply(attempt.id);
     if ended {
         return Ok(Some(Some(super::Completion::LoggedOut)));
     }
-    Ok(Some(lock(shared).server_modal.panel.active.is_none().then_some(super::Completion::Answered(answer))))
+    Ok(Some(
+        lock(shared)
+            .server_modal
+            .panel
+            .active
+            .is_none()
+            .then_some(super::Completion::Answered(answer)),
+    ))
 }
 
 /// Keeps the real driver's mailbox projection alive for frontend caller tests.

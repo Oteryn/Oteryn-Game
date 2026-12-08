@@ -83,6 +83,25 @@ impl Outbox {
         !lock(&self.0).scope_initialize
     }
 
+    #[cfg(all(test, bevy_shell))]
+    pub(crate) fn fixture_peek_ordered_feature(
+        &self,
+        marker: &PlayCommand,
+    ) -> Option<FeatureCommand> {
+        let PlayCommand::RegisteredExchange { epoch, serial } = *marker else {
+            return None;
+        };
+        let mailbox = lock(&self.0);
+        let entry = mailbox
+            .exchanges
+            .entries
+            .get(&ExchangeId { epoch, serial })?;
+        let ExchangeCommand::Feature(command) = &entry.request.command else {
+            return None;
+        };
+        Some(command.clone())
+    }
+
     #[cfg(test)]
     pub(crate) fn fixture_feature_command(&self, marker: PlayCommand) -> Option<FeatureCommand> {
         self.take_fifo_feature(marker).map(|wire| wire.command)

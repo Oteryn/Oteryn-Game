@@ -44,10 +44,13 @@ impl Case {
     }
 
     fn feature(&self) -> Result<FeatureCommand, Error> {
-        let PlayCommand::Feature(command) = self.command()? else {
-            return Err("expected feature command".into());
-        };
-        Ok(command)
+        match self.command()? {
+            PlayCommand::Feature(command) => Ok(command),
+            marker => self
+                .outbox
+                .fixture_feature_command(marker)
+                .ok_or("expected feature command".into()),
+        }
     }
 
     fn idle(&self, step: &str) {
@@ -606,8 +609,8 @@ fn sweep_house_catalogue_paging_preserves_drafts() -> Result<(), Error> {
         lock(&case.link.mailbox).properties.house.model.feedback =
             "Entrance metadata updated".into();
         press(&mut app, next, true);
-        let request = case.outbox.scope_command(&case.receiver);
-        if let Ok(PlayCommand::Feature(request)) = &request {
+        let request = case.feature();
+        if let Ok(request) = &request {
             assert_eq!(
                 house::decode_house_query(&request.payload)
                     .map_err(dbg_error)?
@@ -622,7 +625,7 @@ fn sweep_house_catalogue_paging_preserves_drafts() -> Result<(), Error> {
         }
         case.before_init(&mut app, next, true)?;
         assert!(
-            matches!(request, Ok(PlayCommand::Feature(_))),
+            request.is_ok(),
             "house metadata swallowed Next: {request:?}"
         );
     }
@@ -691,8 +694,8 @@ fn sweep_house_ownership_controls_do_not_skip_unprojected_pages() -> Result<(), 
         .model
         .feedback = "Ownership notice updated".into();
     press(&mut app, next, true);
-    let request = case.outbox.scope_command(&case.receiver);
-    if let Ok(PlayCommand::Feature(request)) = &request {
+    let request = case.feature();
+    if let Ok(request) = &request {
         case.outbox.properties_result(
             request,
             &response(true, reply("oteryn:content.house.second")?),
@@ -702,7 +705,7 @@ fn sweep_house_ownership_controls_do_not_skip_unprojected_pages() -> Result<(), 
     }
     case.before_init(&mut app, next, true)?;
     assert!(
-        matches!(request, Ok(PlayCommand::Feature(_))),
+        request.is_ok(),
         "ownership notice swallowed Next: {request:?}"
     );
     Ok(())

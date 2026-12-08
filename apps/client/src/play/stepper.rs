@@ -310,23 +310,6 @@ super::feature_0014_container_tree::protocol::session_trait! {
     ) -> impl Future<Output = Result<oteryn_session::GatedCommandResult, SessionError>> + Send {
         async { Err(SessionError::SessionUnusable) }
     }
-    fn proficiency_mutation(
-        &mut self,
-        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
-        stamp: super::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp,
-    ) -> impl Future<Output = Result<oteryn_session::GatedCommandResult, SessionError>> + Send {
-        async move {
-            if stamp.acquire().is_none() {
-                return Ok(oteryn_session::GatedCommandResult {
-                    command_id: 0,
-                    status: oteryn_session::CommandStatus::Rejected,
-                    server_sequence: 0,
-                    payload: Vec::new(),
-                });
-            }
-            self.feature(command).await
-        }
-    }
     fn actor_cooldown_snapshot(&self) -> Option<oteryn_session::ActorCooldownUpdate> {
         None
     }

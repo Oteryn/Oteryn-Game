@@ -39,7 +39,7 @@ fn castable_toggles_using_retained_filter_despite_stale_editors() -> Result {
             },
             &values
         ));
-        let PlayCommand::Feature(command) = commands.try_recv()? else {
+        let Some(command) = outbox.fixture_feature_command(commands.try_recv()?) else {
             return Err("query".into());
         };
         let query = SpellQuery::decode(&command.payload).ok_or("query decode")?;
@@ -97,7 +97,7 @@ fn spellbook_delayed_page_a_never_paints_over_filtered_page_b() -> Result {
             },
             &values
         ));
-        let PlayCommand::Feature(command) = commands.try_recv()? else {
+        let Some(command) = outbox.fixture_feature_command(commands.try_recv()?) else {
             return Err("query".into());
         };
         let query = SpellQuery::decode(&command.payload).ok_or("query decode")?;
@@ -345,7 +345,7 @@ fn spell_list_my_vocation_uses_confirmed_character() -> Result {
             .cyclopedia_character_panel();
         assert_eq!(profile.target, Some([42; 16]));
         assert_eq!(profile.vocation_id, Some(4));
-        let PlayCommand::Feature(command) = commands.try_recv()? else {
+        let Some(command) = outbox.fixture_feature_command(commands.try_recv()?) else {
             return Err("spellbook query".into());
         };
         assert_eq!(
@@ -464,7 +464,7 @@ fn detailed_spellbook_learned_only_filters_rows_and_selection() -> Result {
         .find_map(|(entity, action)| matches!(action.kind, Kind::Next).then_some(entity))
         .ok_or("next page")?;
     app.world_mut().trigger(Activate { entity: next });
-    let PlayCommand::Feature(command) = commands.try_recv()? else {
+    let Some(command) = outbox.fixture_feature_command(commands.try_recv()?) else {
         return Err("next page query".into());
     };
     assert_eq!(SpellQuery::decode(&command.payload).ok_or("query")?.page, 1);
@@ -540,7 +540,7 @@ mod hud_statistics;
 fn check_refused_statistics_reply(change_group: bool) -> Result {
     let (mut app, mut commands, outbox, request_id) = start_vocation_lookup()?;
     if change_group {
-        change_spell_group(&mut app, &mut commands)?;
+        change_spell_group(&mut app, &mut commands, &outbox)?;
         app.update();
     }
     refuse_statistics(&outbox, request_id);
@@ -558,7 +558,7 @@ fn spell_list_group_change_between_completion_and_projection_keeps_refusal_visib
     let (mut app, mut commands, outbox, request_id) = start_vocation_lookup()?;
     refuse_statistics(&outbox, request_id);
     app.world_mut().run_schedule(PostUpdate);
-    change_spell_group(&mut app, &mut commands)?;
+    change_spell_group(&mut app, &mut commands, &outbox)?;
     app.update();
     assert!(
         journal_status_is(&mut app, STATS_REFUSAL),
@@ -724,9 +724,10 @@ fn activate_spell_control(app: &mut App, matches_kind: impl Fn(Kind) -> bool) ->
 fn change_spell_group(
     app: &mut App,
     commands: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
+    outbox: &crate::play::Outbox,
 ) -> Result {
     activate_spell_control(app, |kind| matches!(kind, Kind::Group))?;
-    let PlayCommand::Feature(request) = commands.try_recv()? else {
+    let Some(request) = outbox.fixture_feature_command(commands.try_recv()?) else {
         return Err("expected Group filter request".into());
     };
     assert_eq!(

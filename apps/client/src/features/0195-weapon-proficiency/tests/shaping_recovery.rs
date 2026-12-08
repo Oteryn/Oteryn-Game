@@ -34,10 +34,14 @@ impl Stepper for SelectOnCatalogue {
     async fn feature_exchange(
         &mut self,
         command: &FeatureCommand,
-        stamp: Option<crate::play::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp>,
+        stamp: Option<
+            crate::play::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp,
+        >,
         progress: &oteryn_session::ExchangeProgress,
     ) -> Result<GatedCommandResult, SessionError> {
-        self.session.feature_exchange(command, stamp, progress).await
+        self.session
+            .feature_exchange(command, stamp, progress)
+            .await
     }
 
     fn entities_changed(&self, held: &[WorldSpatialEntity]) -> Option<Vec<WorldSpatialEntity>> {
@@ -66,13 +70,6 @@ impl Stepper for SelectOnCatalogue {
         command: &FeatureCommand,
     ) -> Result<GatedCommandResult, SessionError> {
         self.session.feature(command).await
-    }
-    async fn proficiency_mutation(
-        &mut self,
-        command: &FeatureCommand,
-        stamp: crate::play::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp,
-    ) -> Result<GatedCommandResult, SessionError> {
-        self.session.proficiency_mutation(command, stamp).await
     }
     async fn step(&mut self, direction: StepDirection) -> Result<StepOutcome, SessionError> {
         self.session.step(direction).await

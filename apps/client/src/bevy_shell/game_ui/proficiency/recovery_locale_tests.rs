@@ -12,7 +12,7 @@ fn proficiency_recovery_controls_render_in_german() -> Result {
         link.use_shared_frontend();
         outbox.bevy_proficiency_initialize();
         open(&link)?;
-        assert_eq!(command(&mut commands)?.kind, 660);
+        assert_eq!(command(&outbox, &mut commands)?.kind, 660);
         let mut app = shell(link)?;
         app.update();
         let mut labels = texts(&mut app);

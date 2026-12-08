@@ -274,6 +274,14 @@ pub(in crate::play) trait ExchangeProjection: std::fmt::Debug + Send {
         true
     }
 
+    fn start_recovery(&mut self) {}
+
+    fn transfer_lookup(&self, _: bool) -> bool {
+        true
+    }
+
+    fn settling_retired_reply(&mut self, _: bool) {}
+
     fn revoke_action(&mut self, mailbox: &mut Mailbox, id: ExchangeId);
     fn apply(
         &mut self,
@@ -729,6 +737,12 @@ impl Outbox {
 impl PlayLink {
     pub(in crate::play) fn logout_pending(&self) -> bool {
         lock(&self.mailbox).logout_pending()
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn proficiency_draft_generation(&self) -> (u64, u64) {
+        let mailbox = lock(&self.mailbox);
+        (mailbox.exchanges.epoch, mailbox.exchanges.logout_generation)
     }
 
     #[cfg(bevy_shell)]
