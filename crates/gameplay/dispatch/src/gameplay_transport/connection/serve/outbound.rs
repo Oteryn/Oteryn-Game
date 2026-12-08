@@ -328,6 +328,15 @@ where
             return Err(ServeEnd::Disconnected);
         }
     }
+    // The result encoder moved the reply payload into the frame. Restore the
+    // combat refresh only for refusals reached by evaluating the command.
+    let dispatch = if matches!(dispatch, Dispatch::Reply(CommandStatus::Rejected, _))
+        && evaluated_combat_refusal(command.command_type, &result)
+    {
+        Dispatch::Attack(AttackIntentDisposition::Rejected)
+    } else {
+        dispatch
+    };
     emit(
         stream,
         authority,
@@ -808,4 +817,36 @@ mod movement_effect_tests {
         assert_eq!(decoded, vec![event]);
         Ok(())
     }
+}
+
+fn evaluated_combat_refusal(command_type: u32, frame: &[u8]) -> bool {
+    use oteryn_protocol_oteryn::{
+        attack::COMMAND_TYPE_ATTACK_TARGET_INTENT,
+        decode_command_result, decode_wire_envelope,
+        pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
+        refusal_detail::{RefusalDetail, split_command_refusal_detail},
+    };
+    if !matches!(
+        command_type,
+        COMMAND_TYPE_ATTACK_TARGET_INTENT | COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT
+    ) {
+        return false;
+    }
+    decode_wire_envelope(frame)
+        .and_then(|envelope| decode_command_result(envelope.payload()))
+        .ok()
+        .and_then(|reply| split_command_refusal_detail(reply.payload).ok())
+        .is_some_and(|(legacy, detail)| {
+            !legacy.is_empty()
+                && matches!(
+                    detail,
+                    Some(
+                        RefusalDetail::AuthorityChanged
+                            | RefusalDetail::BlackSkullModeRestricted
+                            | RefusalDetail::NoPlayerControl
+                            | RefusalDetail::Pacified
+                            | RefusalDetail::TargetNotAllowed
+                    )
+                )
+        })
 }

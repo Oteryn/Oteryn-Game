@@ -163,12 +163,20 @@ fn unissued_refusal(
             })
             .map_err(|_| "chat_refusal_encoding")?,
         ),
-        COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT => ParkedCommandExit::Reply(
-            CommandStatus::Rejected,
-            oteryn_protocol_oteryn::attack::encode_attack_intent_result(
-                oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected,
-            ),
-        ),
+        oteryn_protocol_oteryn::attack::COMMAND_TYPE_ATTACK_TARGET_INTENT
+        | COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT => {
+            use oteryn_protocol_oteryn::{
+                attack::{AttackIntentDisposition, encode_attack_intent_result},
+                refusal_detail::{RefusalDetail, append_command_refusal_detail},
+            };
+            let mut payload = if command_type == COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT {
+                encode_attack_intent_result(AttackIntentDisposition::Rejected)
+            } else {
+                Vec::new()
+            };
+            append_command_refusal_detail(&mut payload, selected.as_slice(), RefusalDetail::Busy);
+            ParkedCommandExit::Reply(CommandStatus::Rejected, payload)
+        }
         oteryn_protocol_oteryn::daily_boost::COMMAND_TYPE_DAILY_BOOST_QUERY
         | oteryn_protocol_oteryn::party_skull::COMMAND_TYPE_PARTY_SKULL_QUERY => {
             ParkedCommandExit::Reply(

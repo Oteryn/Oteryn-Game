@@ -158,6 +158,20 @@ impl FreshAdmissionAuthority for GuardAuthority {
         }
     }
 
+    async fn attack_target_with_refusal(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        id: u64,
+        target: Option<WireEntityRef>,
+    ) -> Result<AttackIntentDisposition, RefusalDetail> {
+        if self.combat_fault == Some(id) {
+            Err(RefusalDetail::Busy)
+        } else {
+            Ok(self.attack_target(actor, session, id, target).await)
+        }
+    }
+
     async fn expert_fight_modes(
         &self,
         _: ExactActorRef,

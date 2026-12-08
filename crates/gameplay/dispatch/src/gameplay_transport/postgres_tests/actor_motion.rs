@@ -8,7 +8,7 @@ use crate::gameplay_transport::{
     connection::{FreshAdmissionAuthority, UseCommand},
     world_spatial,
 };
-use oteryn_protocol_oteryn::{actor_motion, appearance, world_spatial_entities as wire};
+use oteryn_protocol_oteryn::{actor_motion, appearance, refusal_detail::RefusalDetail, world_spatial_entities as wire};
 
 #[test]
 fn actor_motion_riding_dispatch_postgres() -> TestResult {
@@ -213,7 +213,7 @@ fn scenario(position_before_change: bool, refusal: bool) -> TestResult {
                 &actor_motion::encode_mount(true)
             )
             .await,
-            Some(false),
+            Err(RefusalDetail::NoUsableMount),
             "selection is required"
         );
         let change = appearance::Change {
@@ -273,15 +273,15 @@ fn scenario(position_before_change: bool, refusal: bool) -> TestResult {
             item_fence: Some(fence.item_fence()),
             ..command
         };
-        for (payload, accepted, expected) in [
-            (&[8, 2][..], false, 0),
-            (&[8, 1][..], true, 139),
-            (&[8, 0][..], true, 0),
+        for (payload, result, expected) in [
+            (&[8, 2][..], Err(RefusalDetail::InvalidRequest), 0),
+            (&[8, 1][..], Ok(()), 139),
+            (&[8, 0][..], Ok(()), 0),
         ] {
             assert_eq!(
                 appearance_change::dispatch_mount(&owner, dependencies.actor, command, payload)
                     .await,
-                Some(accepted)
+                result
             );
             let channel = owner
                 .observe_visible_entities(dependencies.actor)
@@ -362,7 +362,7 @@ fn scenario(position_before_change: bool, refusal: bool) -> TestResult {
         }
         assert_eq!(
             owner.set_mount(dependencies.actor, command, false).await,
-            Some(true)
+            Ok(())
         );
         let invalid = UseCommand {
             item_fence: None,
@@ -376,7 +376,7 @@ fn scenario(position_before_change: bool, refusal: bool) -> TestResult {
                 &actor_motion::encode_mount(true)
             )
             .await,
-            Some(false)
+            Err(RefusalDetail::AuthorityChanged)
         );
         let ended = real_connection(&harness, &owner, &dependencies, entity, false).await?;
         if position_before_change {

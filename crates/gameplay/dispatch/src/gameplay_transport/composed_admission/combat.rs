@@ -1,4 +1,5 @@
 use super::*;
+use oteryn_protocol_oteryn::{attack::AttackIntentDisposition, refusal_detail::RefusalDetail};
 
 #[cfg(test)]
 tokio::task_local! {
@@ -12,14 +13,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         game_session_id: GameSessionId,
         command_id: u64,
         target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
-    ) -> oteryn_protocol_oteryn::attack::AttackIntentDisposition {
+    ) -> AttackIntentDisposition {
+        self.select_attack_target_with_refusal(actor, game_session_id, command_id, target)
+            .await
+            .unwrap_or(AttackIntentDisposition::Rejected)
+    }
+
+    pub(in crate::gameplay_transport) async fn select_attack_target_with_refusal(
+        &self,
+        actor: ExactActorRef,
+        game_session_id: GameSessionId,
+        command_id: u64,
+        target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
+    ) -> Result<AttackIntentDisposition, RefusalDetail> {
         let permit = if target.is_some() {
-            let Some(permit) = crate::gameplay_transport::flag_lane_checkout(
-                self.try_spell_lane_permit().await.checkout_outcome(),
-            ) else {
-                return oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected;
-            };
-            Some(permit)
+            match self.try_spell_lane_permit().await.checkout_outcome() {
+                super::CheckoutOutcome::Acquired(permit) => Some(permit),
+                super::CheckoutOutcome::Busy(busy) => {
+                    super::flag_busy(busy);
+                    return Err(RefusalDetail::Busy);
+                }
+                super::CheckoutOutcome::Failed(error) => {
+                    super::report_checkout_failure(&error);
+                    return Err(crate::gameplay_transport::pvp_expert::root_refusal(&error));
+                }
+            }
         } else {
             None
         };
@@ -27,7 +45,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let runtime = self.runtime.lock().await;
         let states = self.states.spell_states.lock().await;
         let Some(state) = states.get(&runtime, actor, game_session_id) else {
-            return oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected;
+            return Err(RefusalDetail::AuthorityChanged);
         };
         // CONDITIONS-0 §3.5 / ATTACK-0 §3: a `pacified` held in the player store or the runtime
         // slot refuses a new target first; the typed gate stays in the operator log (§7) and
@@ -48,34 +66,43 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     "event=attack_target_condition_gated gate={}",
                     gate.key()
                 ));
-                return oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected;
+                return Err(RefusalDetail::Pacified);
             }
             if states.is_dead(actor) {
-                return oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected;
+                return Err(RefusalDetail::NoPlayerControl);
             }
         }
         let room = self.rooms().gate_attack_target();
         if target.is_some_and(|target| states.player_ref_hidden_from(&runtime, actor, target, now))
         {
-            return oteryn_protocol_oteryn::attack::AttackIntentDisposition::TargetNotVisible;
+            return Ok(AttackIntentDisposition::TargetNotVisible);
         }
-        if let Some(permit) = permit.as_ref()
-            && !self
-                .pvp_selection_allowed(
-                    permit,
-                    &runtime,
-                    &states,
-                    room,
-                    actor,
-                    game_session_id,
-                    command_id,
-                    target,
-                )
-                .await
-        {
-            return oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected;
+        let control_lost = target.is_some()
+            && runtime
+                .player_control_facts(actor, game_session_id)
+                .is_ok_and(|facts| facts.control_loss.is_some());
+        if let Some(permit) = permit.as_ref() {
+            let room = room.ok_or(RefusalDetail::Unavailable)?;
+            self.check_pvp_selection(
+                permit,
+                &runtime,
+                &states,
+                room,
+                actor,
+                game_session_id,
+                command_id,
+                target,
+            )
+            .await
+            .map_err(|detail| {
+                if control_lost && detail == RefusalDetail::TargetNotAllowed {
+                    RefusalDetail::NoPlayerControl
+                } else {
+                    detail
+                }
+            })?;
         }
-        self.states.attack.lock().await.set_target(
+        match self.states.attack.lock().await.set_target(
             &runtime,
             room,
             actor,
@@ -83,7 +110,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             now,
             target,
             command_id,
-        )
+        ) {
+            AttackIntentDisposition::Rejected if control_lost => {
+                Err(RefusalDetail::NoPlayerControl)
+            }
+            AttackIntentDisposition::Rejected => Err(RefusalDetail::TargetNotAllowed),
+            disposition => Ok(disposition),
+        }
     }
 
     pub(in crate::gameplay_transport) async fn set_fight_modes(

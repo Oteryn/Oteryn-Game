@@ -66,16 +66,15 @@ impl Outbox {
                     mailbox.cyclopedia_openings.begin(Window::Outfit);
                 }
                 mailbox.properties.appearance.open = true;
-            } else {
-                #[cfg(bevy_shell)]
-                if status == CommandStatus::Rejected || detail.is_some() {
-                    let text =
-                        detail.map_or("Sorry, not possible.", RefusalDetail::reference_message);
-                    mailbox.window_notice(
-                        NoticeKind::System,
-                        oteryn_client_ui::localization::tr(text).into(),
-                    );
-                }
+                return;
+            }
+            #[cfg(bevy_shell)]
+            if status == CommandStatus::Rejected || detail.is_some() {
+                let text = detail.map_or("Sorry, not possible.", RefusalDetail::reference_message);
+                mailbox.window_notice(
+                    NoticeKind::System,
+                    oteryn_client_ui::localization::tr(text).into(),
+                );
             }
         }
     }

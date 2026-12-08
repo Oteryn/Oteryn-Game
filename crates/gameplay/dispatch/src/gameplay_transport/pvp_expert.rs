@@ -16,6 +16,16 @@ pub(super) fn effective_mode(mode: ExpertMode, black: bool) -> RuleMode {
     }
 }
 
+use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
+
+pub(super) fn root_refusal(error: &DurabilityError) -> RefusalDetail {
+    if error.is_holder_unavailable() || matches!(error, DurabilityError::RootPassDeadlineExceeded) {
+        RefusalDetail::Busy
+    } else {
+        RefusalDetail::Unavailable
+    }
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     async fn expert_context(
         &self,
@@ -84,8 +94,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         session: GameSessionId,
         command_id: u64,
-        mut modes: ExpertFightModes,
+        modes: ExpertFightModes,
     ) -> Result<AttackIntentDisposition, DurabilityError> {
+        self.set_expert_fight_modes_with_refusal(actor, session, command_id, modes)
+            .await
+            .map(|outcome| outcome.unwrap_or(AttackIntentDisposition::Rejected))
+    }
+
+    pub(super) async fn set_expert_fight_modes_with_refusal(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        command_id: u64,
+        mut modes: ExpertFightModes,
+    ) -> Result<Result<AttackIntentDisposition, RefusalDetail>, DurabilityError> {
         let permit = match self.try_spell_lane_permit().await.checkout_outcome() {
             super::CheckoutOutcome::Acquired(permit) => permit,
             super::CheckoutOutcome::Busy(busy) => {
@@ -97,7 +119,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let runtime = self.runtime.lock().await;
         let states = self.states.spell_states.lock().await;
         if states.get(&runtime, actor, session).is_none() {
-            return Ok(AttackIntentDisposition::Rejected);
+            return Ok(Err(RefusalDetail::AuthorityChanged));
         }
         let (world, black) = self
             .expert_context(&runtime, actor, session, command_id, &permit)
@@ -112,22 +134,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else if world == WorldPvpType::RetroOpen {
             modes.expert = ExpertMode::RedFist;
         } else if black && modes.expert == ExpertMode::RedFist {
-            return Ok(AttackIntentDisposition::Rejected);
+            return Ok(Err(RefusalDetail::BlackSkullModeRestricted));
         }
         // No combat/skull lock on switching to peaceful modes is supported by the references.
-        Ok(
-            if self
-                .states
-                .attack
-                .lock()
-                .await
-                .set_expert_modes(&runtime, actor, session, modes)
-            {
-                AttackIntentDisposition::Ok
-            } else {
-                AttackIntentDisposition::Rejected
-            },
-        )
+        Ok(self
+            .states
+            .attack
+            .lock()
+            .await
+            .set_expert_modes(&runtime, actor, session, modes)
+            .then_some(AttackIntentDisposition::Ok)
+            .ok_or(RefusalDetail::AuthorityChanged))
     }
 
     pub(super) async fn observe_expert_fight_modes(

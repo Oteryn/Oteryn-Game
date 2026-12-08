@@ -221,9 +221,14 @@ impl FreshAdmissionAuthority for CommandAuthority {
         Reply::Quests(vec![(1, "A House quest".into())]).encode()
     }
 
-    async fn mount(&self, _: ExactActorRef, _: UseCommand, riding: bool) -> Option<bool> {
+    async fn mount(
+        &self,
+        _: ExactActorRef,
+        _: UseCommand,
+        riding: bool,
+    ) -> Result<(), oteryn_protocol_oteryn::refusal_detail::RefusalDetail> {
         assert!(riding);
-        Some(true)
+        Ok(())
     }
 
     async fn item_inscription_read(
