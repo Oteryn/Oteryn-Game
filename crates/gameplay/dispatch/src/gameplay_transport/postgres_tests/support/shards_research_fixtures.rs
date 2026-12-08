@@ -1,6 +1,6 @@
 use super::classic_quests_fixtures::{install_published, talk, talk_expecting, travel};
 use super::fixture::{Harness, debug, id};
-use super::quest_world_callbacks_fixtures::{input_item, native_journal_description, wire};
+use super::quest_world_callbacks_fixtures::{input_item, native_journal_description_and_resume, wire};
 use super::questpc8_authored_programmes_fixtures::{object_target, step, use_target};
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 use crate::map::overlay::TilePos;
@@ -149,6 +149,7 @@ pub(super) async fn exercise(
     admitted: &mut AdmittedSession,
     h: &Harness,
 ) -> TestResult {
+    super::fresh_session_fixtures::publish_open_world_policy(h).await?;
     use crate::gameplay_transport::capabilities::SelectedCapabilities;
     use crate::gameplay_transport::connection::FreshAdmissionAuthority;
     let mut capabilities = admitted
@@ -284,16 +285,15 @@ pub(super) async fn exercise(
             .player_control_facts(actor, admitted.game_session_id)
             .is_ok()
     );
-    let journal = native_journal_description(
+    let journal = native_journal_description_and_resume(
         owner,
-        *admitted,
+        admitted,
         "Shards of a Broken Moon",
         "Research in Marapur",
         true,
     )
     .await?;
     assert!(journal.contains("Emerald Gardens"), "{journal}");
-    admitted.continuity.next_command_id += 2;
     visit_citadel(owner, admitted, h, sharai).await
 }
 
@@ -372,9 +372,9 @@ async fn visit_citadel(
     let command = admitted.continuity.next_command_id;
     step(owner, admitted, command, StepDirection::West).await?;
     assert_eq!(stage(h).await?, 7);
-    let journal = native_journal_description(
+    let journal = native_journal_description_and_resume(
         owner,
-        *admitted,
+        admitted,
         "Shards of a Broken Moon",
         "The Sunken Citadel",
         true,

@@ -1488,12 +1488,23 @@ pub(super) fn world_with_cells(
 
 pub(super) async fn native_journal_description(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
-    admitted: super::AdmittedSession,
+    mut admitted: super::AdmittedSession,
     quest_title: &str,
     mission_name: &str,
     completed: bool,
 ) -> TestResult<String> {
-    use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+    native_journal_description_and_resume(owner, &mut admitted, quest_title, mission_name, completed)
+        .await
+}
+
+pub(super) async fn native_journal_description_and_resume(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut super::AdmittedSession,
+    quest_title: &str,
+    mission_name: &str,
+    completed: bool,
+) -> TestResult<String> {
+    use crate::gameplay_transport::connection::{ConnectionEnd, FreshAdmissionAuthority};
     use crate::gameplay_transport::quest_log::QuestLogObservation;
     use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
     use oteryn_client_ui::quest_log::{
@@ -1519,6 +1530,7 @@ pub(super) async fn native_journal_description(
         .find(|(_, title)| title.as_str() == quest_title)
         .map(|(&index, _)| index)
         .ok_or_else(|| format!("{quest_title} title"))?;
+    let current = *admitted;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let play = async move {
         let mut panel = QuestPanel {
@@ -1555,9 +1567,9 @@ pub(super) async fn native_journal_description(
         for (offset, query) in queries.into_iter().enumerate() {
             let payload = request(&mut panel, &query).map_err(debug)?;
             let command = encode_client_command(
-                admitted.continuity.connection_generation,
+                current.continuity.connection_generation,
                 &ClientCommandValue {
-                    command_id: admitted
+                    command_id: current
                         .continuity
                         .next_command_id
                         .checked_add(u64::try_from(offset)?)
@@ -1610,11 +1622,16 @@ pub(super) async fn native_journal_description(
             text.contains(&format!("{mission_name} (completed)")),
             completed
         );
-        Ok(description)
+        Ok::<_, Box<dyn std::error::Error>>(description)
     };
-    let (_, result) = tokio::join!(
-        boxed_quest_connection(&mut server, admitted, owner),
+    let (end, result) = tokio::join!(
+        boxed_quest_connection(&mut server, current, owner),
         tokio::time::timeout(std::time::Duration::from_secs(30), play)
     );
-    result?
+    let description = result??;
+    let ConnectionEnd::AdmittedThenDisconnected(continuation) = end else {
+        return Err("native journal connection did not preserve command continuity".into());
+    };
+    *admitted = continuation;
+    Ok(description)
 }

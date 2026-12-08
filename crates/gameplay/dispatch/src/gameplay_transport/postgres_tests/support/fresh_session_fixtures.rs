@@ -1,6 +1,27 @@
 //! The existing fresh-session publication helper, shared without rebuilding its receipt.
 use super::*;
 
+pub(super) async fn publish_open_world_policy(harness: &Harness) -> TestResult {
+    sqlx::query(
+        "INSERT INTO game_control_field_policy_grants
+         VALUES (session_user,encode($1,'hex')::uuid,'policy-1')",
+    )
+    .bind(id(42).as_slice())
+    .execute(&harness.pool)
+    .await?;
+    sqlx::query(
+        "INSERT INTO game_spell_field_world_policies
+         (world_id,world_policy_revision,world_type,protection_level,in_fight_ms,
+          source_pin,control_role,decision_identity)
+         VALUES (encode($1,'hex')::uuid,'policy-1',2,8,60000,
+                 '99902524e052f37574194466c2949c576e4ab269',session_user,'quest-movement-fixture')",
+    )
+    .bind(id(42).as_slice())
+    .execute(&harness.pool)
+    .await?;
+    Ok(())
+}
+
 pub(super) async fn prepare_current_session(
     harness: &Harness,
 ) -> TestResult<crate::foundation::fresh_admission_durability::FreshAdmissionCommitRequestV1> {

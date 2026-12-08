@@ -529,6 +529,7 @@ async fn exercise_passage(
 
     const ACKNOWLEDGEMENT: &str =
         "You have access to the storehouse where the supply ships for Thalassara are loaded.";
+    super::fresh_session_fixtures::publish_open_world_policy(h).await?;
     let [wayland, unrelated, _] = super::classic_quests_fixtures::install_positions(
         owner,
         admitted,
@@ -584,7 +585,8 @@ async fn exercise_passage(
         .fetch_one(&h.pool)
         .await
     };
-    let mut command_id = 0_u64;
+    // Keep direct NPC authority receipts distinct from later connection commands.
+    let mut command_id = 3400_u64;
     let mut talk = async |npc_actor, text: &str| -> TestResult<_> {
         let fence = owner
             .current_quest_fence(session)
@@ -714,7 +716,6 @@ async fn exercise_passage(
         entry
     };
     assert_eq!(position().await?, expected, "live storehouse step");
-    admitted.continuity.next_command_id = command_id + 1;
     match case {
         PassageCase::CrateDisguise => verify_crate_disguise(owner, admitted, actor).await?,
         PassageCase::WarehouseHazards => verify_warehouse_hazards(owner, admitted, h, wayland).await?,
@@ -774,7 +775,7 @@ async fn verify_crate_disguise(
 ) -> TestResult {
     use super::classic_quests_fixtures::travel;
     use super::quest_world_callbacks_fixtures::{
-        local, native_journal_description, pin_scenario_future,
+        local, native_journal_description_and_resume, pin_scenario_future,
     };
     use super::questpc8_authored_programmes_fixtures::step;
     use crate::gameplay_transport::actor_spell::{
@@ -850,11 +851,10 @@ async fn verify_crate_disguise(
         };
         assert_eq!(crate_outfit.definition_key(), "oteryn:item.tibia.i2471");
     }
-    let journal =
-        native_journal_description(owner, *admitted, "Make Believe", "Venore Storehouse", false)
-            .await?;
+    let journal = native_journal_description_and_resume(
+        owner, admitted, "Make Believe", "Venore Storehouse", false,
+    ).await?;
     assert!(journal.contains("disguised as a cargo crate"), "{journal}");
-    admitted.continuity.next_command_id += 2;
 
     travel(owner, admitted, BOARDING_APPROACH).await?;
     let command = admitted.continuity.next_command_id;
@@ -945,9 +945,9 @@ async fn verify_crate_disguise(
         assert_eq!(conditions.speed_delta_at(now), 0);
         assert_eq!(conditions.displayed_temporary_appearance_at(now), None);
     }
-    let journal =
-        native_journal_description(owner, *admitted, "Make Believe", "Venore Storehouse", true)
-            .await?;
+    let journal = native_journal_description_and_resume(
+        owner, admitted, "Make Believe", "Venore Storehouse", true,
+    ).await?;
     assert!(journal.contains("You boarded the supply ship"), "{journal}");
     Ok(())
 }
@@ -959,7 +959,9 @@ async fn verify_warehouse_hazards(
     wayland: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
 ) -> TestResult {
     use super::classic_quests_fixtures::{talk, travel};
-    use super::quest_world_callbacks_fixtures::{input_item, local, native_journal_description};
+    use super::quest_world_callbacks_fixtures::{
+        input_item, local, native_journal_description_and_resume,
+    };
     use super::questpc8_authored_programmes_fixtures::step;
     use oteryn_gameplay_quests::quest::world_callbacks::Offering;
     use oteryn_protocol_oteryn::world_object::UseDisposition;
@@ -996,16 +998,16 @@ async fn verify_warehouse_hazards(
                 None
             );
         }
-        let journal = native_journal_description(
+        let journal = native_journal_description_and_resume(
             owner,
-            *admitted,
+            admitted,
             "Make Believe",
             "Return to the Storehouse",
             false,
         )
         .await?;
         assert!(journal.contains("pay 500 gold"), "{journal}");
-        let first = admitted.continuity.next_command_id + 2;
+        let first = 3450 + u64::try_from(index)? * 4;
         talk(owner, admitted, wayland, first, "hi").await?;
         let offer = talk(owner, admitted, wayland, first + 1, "infiltration").await?;
         assert!(
@@ -1046,8 +1048,8 @@ async fn verify_warehouse_hazards(
         .fetch_all(&h.pool)
         .await?;
         assert_eq!(fees, vec![500; index + 1]);
-        admitted.continuity.next_command_id = first + 4;
-        step(owner, admitted, first + 4, StepDirection::North).await?;
+        let command = admitted.continuity.next_command_id;
+        step(owner, admitted, command, StepDirection::North).await?;
         assert_eq!(
             owner
                 .runtime

@@ -521,7 +521,11 @@ async fn install_journey_contacts(
     }
     let [a, b, c, d, e, f, g] = camp;
     let mosaic = fairy_treasure::MOSAIC;
-    let position = |index| Position { x: CAMP.x + index, y: CAMP.y + 1, ..CAMP };
+    let position = |index: u16| Position {
+        x: CAMP.x - 2 + index % 5,
+        y: CAMP.y + 1 + index / 5,
+        ..CAMP
+    };
     let [a, b, c, d, e, f, g, tooth_fairy, tree, stone] = install_positions(
         owner,
         admitted,

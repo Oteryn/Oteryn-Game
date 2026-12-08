@@ -61,6 +61,7 @@ pub(super) async fn initialize_combat(
         ],
     )
     .ok_or("Salgadora command capabilities")?;
+    super::super::fresh_session_fixtures::publish_open_world_policy(h).await?;
     let fence = owner
         .current_quest_fence_durable(admitted.game_session_id)
         .await
@@ -178,10 +179,11 @@ pub(super) async fn defend(
             })
             .find(|&actor| runtime.matches_live_creature_identity(actor, JUGGERNAUT.as_bytes()))
             .ok_or("scheduled Juggernaut actor")?;
-        let health = runtime
-            .companion_snapshot(scheduled)
-            .map_err(debug)?
-            .maximum_health;
+        let health = i64::try_from(
+            runtime
+                .live_creature_health(scheduled)
+                .ok_or("scheduled Juggernaut health")?,
+        )?;
         let near = MovementLocalPosition {
             x: i32::from(APPROACH.x) - 1,
             y: i32::from(APPROACH.y),
@@ -314,7 +316,7 @@ async fn hit(
                 identity: target.placement_identity(),
                 generation: actor.generation,
             },
-            runtime.companion_snapshot(target).map_err(debug)?.health,
+            runtime.live_creature_health(target).ok_or("live Juggernaut health")?,
         )
     };
     let command = admitted.continuity.next_command_id;
@@ -337,9 +339,8 @@ async fn hit(
             .runtime
             .lock()
             .await
-            .companion_snapshot(target)
-            .map_err(debug)?
-            .health;
+            .live_creature_health(target)
+            .ok_or("the Juggernaut must survive the hit")?;
         if current < health {
             assert!(current > 0, "the quest must not require a lethal hit");
             return Ok(());

@@ -311,6 +311,18 @@ async fn scenario(
         .map_err(debug)?;
     deps.runtime = tokio::sync::Mutex::new(runtime);
     deps.combat_room = Some(room);
+    let premium = defence.then(|| {
+        use crate::gameplay_transport::spell_premium_coordinator::{
+            SpellPremiumCoordinator, purchase_fixture,
+        };
+        let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
+        SpellPremiumCoordinator::new(
+            consumer,
+            Some(clock),
+            Some(activation),
+            Some(harness.root.clone()),
+        )
+    });
     let mut owner = deps.owner(harness, &authority);
     owner.active_generation = Some(active);
     owner.movement_cells = (&cells).into();
@@ -321,6 +333,9 @@ async fn scenario(
     if salgadora {
         let mut admitted = deps.admitted;
         let mayor = if defence {
+            owner.premium_coordinator = premium.as_ref();
+            owner.admit_premium(id(40), admitted.game_session_id);
+            assert!(owner.session_premium_gate(admitted.game_session_id).await.premium_current());
             owner.quest_catalogue = Some(std::sync::Arc::new(
                 oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
                     .map_err(debug)?

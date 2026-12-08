@@ -212,6 +212,7 @@ pub(super) async fn exercise(
     admitted: &mut AdmittedSession,
     h: &Harness,
 ) -> TestResult {
+    super::fresh_session_fixtures::publish_open_world_policy(h).await?;
     let native = owner
         .active_generation
         .and_then(|generation| generation.native_gameplay())
@@ -314,6 +315,7 @@ pub(super) async fn exercise(
         if total > 1 {
             let previous = stage(h, HARP_AT).await?.ok_or("previous harp cue")?;
             wait_for_ratha_ashes(owner, previous).await?;
+            assert_eq!(single_live_creature(owner, RATHA).await?, ratha);
         }
         arrive(owner, admitted, tile(extract_start)).await?;
         assert_eq!(
