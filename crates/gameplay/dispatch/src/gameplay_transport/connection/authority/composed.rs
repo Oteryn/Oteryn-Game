@@ -1001,6 +1001,28 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             .await;
     }
 
+    fn set_raid_subscription(&self, admitted: AdmittedSession, subscribed: bool) -> Option<bool> {
+        self.states
+            .server_messages
+            .set_raid_subscription(admitted, subscribed)
+    }
+
+    fn record_delivered_raid_notice(&self, admitted: AdmittedSession) {
+        self.states
+            .server_messages
+            .record_delivered_raid_notice(admitted);
+    }
+
+    fn acknowledge_delivered_raid_notice(
+        &self,
+        admitted: AdmittedSession,
+        revision: Option<u64>,
+    ) -> Option<bool> {
+        self.states
+            .server_messages
+            .acknowledge_delivered_raid_notice(admitted, revision)
+    }
+
     fn item_deadline_epoch(&self) -> u64 {
         self.states
             .item_deadline_epoch

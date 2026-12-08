@@ -39,6 +39,22 @@ impl FreshAdmissionAuthority for WireNoticeAuthority {
         if !selected(admitted) { std::future::pending::<()>().await; }
         self.hub.wait(admitted.game_session_id, admitted.continuity.connection_generation).await;
     }
+
+    fn set_raid_subscription(&self, admitted: AdmittedSession, subscribed: bool) -> Option<bool> {
+        self.hub.set_raid_subscription(admitted, subscribed)
+    }
+
+    fn record_delivered_raid_notice(&self, admitted: AdmittedSession) {
+        self.hub.record_delivered_raid_notice(admitted);
+    }
+
+    fn acknowledge_delivered_raid_notice(
+        &self,
+        admitted: AdmittedSession,
+        revision: Option<u64>,
+    ) -> Option<bool> {
+        self.hub.acknowledge_delivered_raid_notice(admitted, revision)
+    }
 }
 
 #[test]
@@ -196,6 +212,229 @@ fn raid_production_connection_wakes_without_input_and_suppresses_unselected_or_r
         for (selected, categorized) in [(false, false), (true, false), (true, true)] {
             tokio::time::timeout(std::time::Duration::from_secs(2), wire_notice_connection(selected, categorized)).await??;
         }
+        Ok(())
+    })
+}
+
+use crate::foundation::{CommandStatus, MessageType};
+use crate::gameplay_transport::capabilities::{
+    BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
+};
+use crate::gameplay_transport::connection::{LivenessPolicy, serve_admitted};
+use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
+use oteryn_protocol_oteryn::raid_schedule::{
+    CAPABILITY_RAID_SCHEDULE_V1, COMMAND_TYPE_RAID_NOTICE_ACK, COMMAND_TYPE_RAID_SUBSCRIBE,
+};
+use oteryn_protocol_oteryn::zones_nologout::{
+    CAPABILITY_SERVER_MESSAGE_CATEGORY_V1, STATE_DOMAIN_SERVER_MESSAGES,
+};
+use oteryn_protocol_oteryn::{
+    ClientCommandValue, decode_command_result, decode_state_delta, decode_wire_envelope,
+};
+use std::time::Duration;
+use tokio::io::{AsyncWriteExt, DuplexStream};
+
+struct RaidPeer {
+    stream: DuplexStream,
+    generation: u64,
+    next_command: u64,
+}
+
+impl RaidPeer {
+    async fn command(
+        &mut self,
+        command_type: u32,
+        payload: &[u8],
+    ) -> TestResult<(CommandStatus, Vec<u8>)> {
+        let command_id = self.next_command;
+        let frame = oteryn_protocol_oteryn::encode_client_command(
+            self.generation,
+            &ClientCommandValue {
+                command_id,
+                command_type,
+                payload,
+            },
+        )?;
+        write_frame(&mut self.stream, &frame).await?;
+        self.next_command += 1;
+        loop {
+            let frame = read_frame(&mut self.stream).await?;
+            let envelope = decode_wire_envelope(&frame)?;
+            if envelope.message_type() == MessageType::CommandResult {
+                let result = decode_command_result(envelope.payload())?;
+                assert_eq!(result.command_id, command_id);
+                return Ok((result.status, result.payload.to_vec()));
+            }
+        }
+    }
+
+    async fn notice(&mut self) -> TestResult<(u64, Vec<u8>)> {
+        loop {
+            let frame = read_frame(&mut self.stream).await?;
+            let envelope = decode_wire_envelope(&frame)?;
+            if envelope.message_type() == MessageType::StateDelta {
+                let delta = decode_state_delta(envelope.payload())?;
+                if delta.domain_id == STATE_DOMAIN_SERVER_MESSAGES {
+                    assert_eq!(delta.delta_type, 1);
+                    return Ok((delta.new_revision, delta.payload.to_vec()));
+                }
+            }
+        }
+    }
+}
+
+fn raid_command_connection(
+    select_raid_schedule: bool,
+    scenario: impl AsyncFnOnce(&ServerMessageHub, &mut RaidPeer) -> TestResult + Send + 'static,
+) -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || -> Result<(), String> {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| error.to_string())?;
+            runtime
+                .block_on(async {
+                    let authority = WireNoticeAuthority {
+                        hub: ServerMessageHub::default(),
+                        joined: tokio::sync::Notify::new(),
+                    };
+                    let mut admitted = connected(602, 1)?;
+                    admitted.controller = None;
+                    let mut supported = vec![
+                        21,
+                        CAPABILITY_ZONES_NOLOGOUT_V1,
+                        CAPABILITY_SERVER_MESSAGE_CATEGORY_V1,
+                    ];
+                    if select_raid_schedule {
+                        supported.push(CAPABILITY_RAID_SCHEDULE_V1);
+                    }
+                    admitted.continuity.selected_capabilities =
+                        SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &supported)
+                            .ok_or("capability selection")?;
+                    assert_eq!(
+                        admitted
+                            .continuity
+                            .selected_capabilities
+                            .contains(CAPABILITY_RAID_SCHEDULE_V1),
+                        select_raid_schedule,
+                    );
+                    let (mut server, stream) = tokio::io::duplex(1 << 16);
+                    let mut peer = RaidPeer {
+                        stream,
+                        generation: admitted.continuity.connection_generation,
+                        next_command: admitted.continuity.next_command_id,
+                    };
+                    let policy = LivenessPolicy {
+                        interval: Duration::from_secs(3_600),
+                        missed_limit: 3,
+                    };
+                    let serving = async {
+                        serve_admitted(&mut server, admitted, &authority, policy).await;
+                        drop(server);
+                    };
+                    let driving = async {
+                        authority.joined.notified().await;
+                        let result = scenario(&authority.hub, &mut peer).await;
+                        peer.stream.shutdown().await?;
+                        result
+                    };
+                    let ((), result) = tokio::time::timeout(Duration::from_secs(3), async {
+                        tokio::join!(serving, driving)
+                    })
+                    .await?;
+                    result
+                })
+                .map_err(|error: Box<dyn std::error::Error>| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "raid command connection test panicked")??;
+    Ok(())
+}
+
+const RAID_WARNING_BYTES: &[u8] = b"\x1a\x12Rats are invading!\x30\x02";
+const STAFF_WARNING_BYTES: &[u8] = b"\x1a\x0fStaff broadcast\x30\x01";
+
+fn publish_staff(hub: &ServerMessageHub) -> TestResult {
+    hub.staff_publish("wire-staff", None, "Staff broadcast")
+        .map_err(|()| "staff publication refused".into())
+}
+
+#[test]
+fn raid_subscribe_controls_live_announcement_delivery() -> TestResult {
+    raid_command_connection(true, async |hub, peer| {
+        assert_eq!(
+            peer.command(COMMAND_TYPE_RAID_SUBSCRIBE, &[0]).await?,
+            (CommandStatus::Accepted, vec![0]),
+        );
+        assert_eq!(
+            peer.command(COMMAND_TYPE_RAID_SUBSCRIBE, &[2]).await?,
+            (CommandStatus::Rejected, vec![]),
+        );
+        publish(hub, 1)?;
+        publish_staff(hub)?;
+        assert_eq!(peer.notice().await?.1, STAFF_WARNING_BYTES);
+
+        assert_eq!(
+            peer.command(COMMAND_TYPE_RAID_SUBSCRIBE, &[1]).await?,
+            (CommandStatus::Accepted, vec![1]),
+        );
+        publish(hub, 2)?;
+        assert_eq!(peer.notice().await?.1, RAID_WARNING_BYTES);
+        Ok(())
+    })
+}
+
+#[test]
+fn raid_notice_ack_recognizes_only_delivered_revisions() -> TestResult {
+    raid_command_connection(true, async |hub, peer| {
+        publish(hub, 1)?;
+        let (raid_revision, payload) = peer.notice().await?;
+        assert_eq!(payload, RAID_WARNING_BYTES);
+        assert_eq!(
+            peer.command(COMMAND_TYPE_RAID_NOTICE_ACK, &raid_revision.to_be_bytes())
+                .await?,
+            (CommandStatus::Accepted, vec![1]),
+        );
+
+        publish_staff(hub)?;
+        let (staff_revision, payload) = peer.notice().await?;
+        assert_eq!(payload, STAFF_WARNING_BYTES);
+        for unknown in [raid_revision, staff_revision, staff_revision + 1] {
+            assert_eq!(
+                peer.command(COMMAND_TYPE_RAID_NOTICE_ACK, &unknown.to_be_bytes())
+                    .await?,
+                (CommandStatus::Accepted, vec![0]),
+            );
+        }
+        assert_eq!(
+            peer.command(COMMAND_TYPE_RAID_NOTICE_ACK, &[0; 16]).await?,
+            (CommandStatus::Accepted, vec![0]),
+        );
+        assert_eq!(
+            peer.command(COMMAND_TYPE_RAID_NOTICE_ACK, &[0; 17]).await?,
+            (CommandStatus::Rejected, vec![]),
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn raid_schedule_unselected_retains_legacy_notice_bytes() -> TestResult {
+    raid_command_connection(false, async |hub, peer| {
+        assert_eq!(
+            peer.command(COMMAND_TYPE_RAID_SUBSCRIBE, &[0]).await?,
+            (CommandStatus::Rejected, vec![]),
+        );
+        publish(hub, 1)?;
+        let (revision, payload) = peer.notice().await?;
+        assert_eq!(payload, RAID_WARNING_BYTES);
+        assert_eq!(
+            peer.command(COMMAND_TYPE_RAID_NOTICE_ACK, &revision.to_be_bytes())
+                .await?,
+            (CommandStatus::Rejected, vec![]),
+        );
         Ok(())
     })
 }
