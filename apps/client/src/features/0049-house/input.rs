@@ -290,6 +290,9 @@ impl PlayLink {
     #[cfg(bevy_shell)]
     pub(crate) fn house_browse_all(&self, start: bool) {
         let mut mailbox = lock(&self.mailbox);
+        if start && mailbox.collect_owned_house_pages() {
+            return;
+        }
         let mut prepared = mailbox.properties.house.clone();
         let panel = &mut prepared.model;
         if !panel.selected {

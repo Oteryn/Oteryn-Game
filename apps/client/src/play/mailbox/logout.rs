@@ -112,6 +112,8 @@ pub(in crate::play) enum ExchangeSlot {
     HouseTransfer,
     Highscores,
     ItemMove,
+    #[cfg(bevy_shell)]
+    ManagedMove,
     Modal,
     Party,
     PersonalMapMarks,
@@ -291,6 +293,13 @@ pub(in crate::play) trait ExchangeProjection: std::fmt::Debug + Send {
     ) -> Option<TerminalDisposition> {
         None
     }
+    #[cfg(test)]
+    fn bulk_fixture_requests(&self) -> Option<Vec<oteryn_session::item_movement::MoveRequest>> {
+        None
+    }
+
+    fn ordered_dispatch_started(&mut self) {}
+
     /// Some terminal receipts release the connection immediately.
     fn ends_before_drain(&self, _: &Mailbox, _: &ExchangeReply) -> bool {
         false
@@ -541,6 +550,11 @@ impl Mailbox {
 
     pub(in crate::play) fn present_exchange_destination(&mut self, session: Option<[u8; 16]>) {
         ExchangeRegistry::present_destination(self, session);
+    }
+
+    #[cfg(bevy_shell)]
+    pub(in crate::play) fn collect_owned_house_pages(&mut self) -> bool {
+        ExchangeRegistry::collect_owned_house_pages(self)
     }
 
     pub(in crate::play) fn owns_exchange_slot(&self, slot: ExchangeSlot) -> bool {

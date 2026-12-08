@@ -103,6 +103,71 @@ impl Outbox {
     }
 
     #[cfg(test)]
+    pub(crate) fn fixture_bulk_requests(
+        &self,
+        marker: PlayCommand,
+    ) -> Option<Vec<oteryn_session::item_movement::MoveRequest>> {
+        let PlayCommand::RegisteredExchange { epoch, serial } = marker else {
+            return None;
+        };
+        let mailbox = lock(&self.0);
+        let entry = mailbox
+            .exchanges
+            .entries
+            .get(&ExchangeId { epoch, serial })?;
+        entry.request.projection.bulk_fixture_requests()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn fixture_step_command(
+        &self,
+        marker: PlayCommand,
+    ) -> Option<crate::input::StepDir> {
+        use crate::input::StepDir as Native;
+        use oteryn_session::StepDirection as Wire;
+        let PlayCommand::RegisteredExchange { epoch, serial } = marker else {
+            return None;
+        };
+        let mailbox = lock(&self.0);
+        let entry = mailbox
+            .exchanges
+            .entries
+            .get(&ExchangeId { epoch, serial })?;
+        let ExchangeCommand::Step { direction, .. } = entry.request.command else {
+            return None;
+        };
+        Some(match direction {
+            Wire::North => Native::North,
+            Wire::East => Native::East,
+            Wire::South => Native::South,
+            Wire::West => Native::West,
+            Wire::NorthEast => Native::NorthEast,
+            Wire::SouthEast => Native::SouthEast,
+            Wire::SouthWest => Native::SouthWest,
+            Wire::NorthWest => Native::NorthWest,
+        })
+    }
+
+    #[cfg(test)]
+    pub(in crate::play) fn fixture_step_result(&self, outcome: oteryn_session::StepOutcome) {
+        let mut mailbox = lock(&self.0);
+        let pending = mailbox
+            .exchanges
+            .entries
+            .iter_mut()
+            .find(|(_, entry)| matches!(entry.request.command, ExchangeCommand::Step { .. }));
+        if let Some((&id, entry)) = pending {
+            entry.held = Some(ExchangeReply::Step {
+                outcome,
+                detail: None,
+            });
+            ExchangeRegistry::publish(&mut mailbox, id);
+        } else {
+            mailbox.apply_step_outcome(outcome);
+        }
+    }
+
+    #[cfg(test)]
     pub(crate) fn fixture_feature_command(&self, marker: PlayCommand) -> Option<FeatureCommand> {
         self.take_fifo_feature(marker).map(|wire| wire.command)
     }
@@ -204,5 +269,15 @@ impl Outbox {
         let child = ExchangeRegistry::publish(&mut mailbox, id)
             .and_then(|id| ExchangeRegistry::next_wire(&mut mailbox, Some(id)));
         (mailbox.exchanges.terminal_end, child)
+    }
+}
+
+#[cfg(test)]
+impl PlayLink {
+    pub(crate) fn fixture_step_command(
+        &self,
+        marker: PlayCommand,
+    ) -> Option<crate::input::StepDir> {
+        Outbox(self.mailbox.clone()).fixture_step_command(marker)
     }
 }

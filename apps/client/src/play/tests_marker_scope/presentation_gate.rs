@@ -386,10 +386,10 @@ fn reply_bound_lookup_survives_handoff_before_wire_dispatch() -> Result<(), Erro
         status: CommandStatus::Rejected,
         payload: vec![],
     });
-    assert!(matches!(
-        outbox.scope_command(&receiver)?,
-        PlayCommand::Step(_)
-    ));
+    assert!(
+        link.fixture_step_command(outbox.scope_command(&receiver)?)
+            .is_some()
+    );
     let mut id = [1; 16];
     id[6] = 0x70;
     id[8] = 0x80;

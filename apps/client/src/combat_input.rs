@@ -1,5 +1,4 @@
 //! Compatibility exports and the shell's chronological command vocabulary.
-use crate::input::StepDir;
 #[cfg(all(test, bevy_shell))]
 pub use crate::play::feature_0195_weapon_proficiency::input::ProficiencySubmission;
 pub use oteryn_client_runtime::combat::{CombatCommand, CombatReport, run_combat};
@@ -39,16 +38,13 @@ pub enum PlayCommand {
     #[cfg(all(test, bevy_shell))]
     ProficiencySubmission(ProficiencySubmission),
     ServerMechanic(oteryn_client_runtime::server_mechanic::ServerMechanicCommand),
-    Step(StepDir),
     /// A shell FIFO position reserved by the exchange registry.
     RegisteredExchange {
         epoch: u64,
         serial: u64,
     },
     TargetWalk(oteryn_session::ActorPosition),
-    MoveContainerContents(Vec<oteryn_client_runtime::inventory::MoveRequest>),
     MoveItem(oteryn_client_runtime::inventory::MoveRequest),
-    MoveContents(Vec<oteryn_client_runtime::inventory::MoveRequest>),
     ContainerView(oteryn_client_runtime::container_tree::ContainerViewIntent),
     WorldContext(oteryn_client_runtime::world_interaction::Command),
     Combat(CombatCommand),

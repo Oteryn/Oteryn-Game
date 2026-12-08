@@ -523,7 +523,6 @@ mod tests {
     fn weapon_proficiency_reordering_retains_highest_threshold_and_notices_once_observed_defect_l13_320()
     -> Result {
         // audit row L13-320
-        use crate::combat_input::PlayCommand;
         use oteryn_client_runtime::{
             raw_feature::{CommandStatus, GatedCommandResult},
             weapon_proficiency::{
@@ -577,7 +576,7 @@ mod tests {
                 oteryn_client_ui::weapon_proficiency::Intent::Catalogue,
             );
             assert!(
-                matches!(commands.try_recv()?, PlayCommand::Feature(command) if command.kind == COMMAND_TYPE_PROFICIENCY_CATALOGUE)
+                matches!(outbox.fixture_feature_command(commands.try_recv()?), Some(command) if command.kind == COMMAND_TYPE_PROFICIENCY_CATALOGUE)
             );
             outbox.bevy_proficiency_result(&frame(sequence, experience)?);
             let panel = link.weapon_proficiency_panel();

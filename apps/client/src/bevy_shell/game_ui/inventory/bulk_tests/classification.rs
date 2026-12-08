@@ -37,7 +37,7 @@ fn container_first_order_and_bulk_exclusion_use_item_classification() -> Result 
     click(&mut app, "inventory.bulk.open")?;
     app.update();
     click(&mut app, "inventory.bulk.destination")?;
-    let PlayCommand::MoveContainerContents(requests) = commands.try_recv()? else {
+    let Some(requests) = outbox.fixture_bulk_requests(commands.try_recv()?) else {
         return Err("bulk command".into());
     };
     assert_eq!(
@@ -71,7 +71,7 @@ fn excluding_nested_containers_allows_moving_loose_items_into_a_child() -> Resul
     click(&mut app, "inventory.bulk.open")?;
     app.update();
     click(&mut app, "inventory.bulk.destination")?;
-    let PlayCommand::MoveContainerContents(requests) = commands.try_recv()? else {
+    let Some(requests) = outbox.fixture_bulk_requests(commands.try_recv()?) else {
         return Err("bulk command".into());
     };
     assert_eq!(requests.len(), 1);

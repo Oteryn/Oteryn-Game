@@ -119,6 +119,8 @@ mod resource_hud;
 pub use hud_layout::{HudAction, HudDock, HudLayout, HudPane, HudPanel};
 #[cfg(bevy_shell)]
 pub(crate) use resource_hud::GROUPS as SKILLS_GROUPS;
+#[path = "play/ordered_step.rs"]
+mod ordered_step;
 mod session_initialize;
 mod session_loop;
 mod session_stepper;

@@ -138,10 +138,7 @@ impl DeathState {
             .is_some_and(|receipt| receipt.occurrence == occurrence)
     }
 
-    pub(in crate::play) fn receipt_notice(
-        &self,
-        receipt: &DeathProtection,
-    ) -> String {
+    pub(in crate::play) fn receipt_notice(&self, receipt: &DeathProtection) -> String {
         oteryn_client_ui::death_protection::receipt_notice(
             receipt,
             self.report,
@@ -179,10 +176,7 @@ impl Mailbox {
     /// Refresh on actual server vitals events, including a coalesced death/respawn.
     /// The session loop also republishes cached vitals after commands: those must
     /// not schedule another query, otherwise query responses would feed themselves.
-    pub(in crate::play) fn death_protection_events(
-        &mut self,
-        events: &[SessionEvent],
-    ) {
+    pub(in crate::play) fn death_protection_events(&mut self, events: &[SessionEvent]) {
         if self.death.selected
             && events
                 .iter()
@@ -215,10 +209,15 @@ impl Mailbox {
         #[cfg(bevy_shell)]
         {
             self.item_rotate.pending = false;
-            self.managed_move.active = None;
+            if !self.owns_exchange_slot(ExchangeSlot::ManagedMove) {
+                self.managed_move.active = None;
+            }
         }
         use oteryn_client_ui::quick_loot::{Action, DestinationEdit};
-        if matches!(self.discovery.loot.pending, Some(Action::Managed(DestinationEdit::Distribute(_)))) {
+        if matches!(
+            self.discovery.loot.pending,
+            Some(Action::Managed(DestinationEdit::Distribute(_)))
+        ) {
             self.discovery.loot.pending = None;
         }
     }
@@ -320,7 +319,12 @@ impl Outbox {
         mailbox.death.refresh = selected;
         mailbox.death.pending = false;
     }
-    pub(in crate::play) fn death_report_extensions(&self, report: bool, occurrence: bool, outcome: bool) {
+    pub(in crate::play) fn death_report_extensions(
+        &self,
+        report: bool,
+        occurrence: bool,
+        outcome: bool,
+    ) {
         let mut mailbox = lock(&self.0);
         mailbox.death.report_selected = report;
         mailbox.death.report_retried = false;
@@ -417,7 +421,9 @@ impl Outbox {
                 Some(receipt) if death.observed.accepts_receipt(receipt.occurrence) => {
                     death.accept_protection(receipt);
                 }
-                None if matches!(death.observed, ObservedDeath::Unobserved) => death.clear_receipt(),
+                None if matches!(death.observed, ObservedDeath::Unobserved) => {
+                    death.clear_receipt()
+                }
                 _ => {}
             }
         } else if result.status == CommandStatus::Rejected {
@@ -528,18 +534,18 @@ pub(in crate::play) fn receive_command(
                 return Err(error);
             }
         };
+        if blocked && mailbox.discard_blocked_world_exchange(&command) {
+            continue;
+        }
         let world_input = matches!(
             command,
-            PlayCommand::Step(_)
-                | PlayCommand::TargetWalk(_)
+            PlayCommand::TargetWalk(_)
                 | PlayCommand::Combat(_)
                 | PlayCommand::BarCast(..)
                 | PlayCommand::StopAttacking(_)
                 | PlayCommand::DailyReward(_)
                 | PlayCommand::Battle(_)
                 | PlayCommand::MoveItem(_)
-                | PlayCommand::MoveContents(_)
-                | PlayCommand::MoveContainerContents(_)
                 | PlayCommand::BrowseFieldMove(_)
                 | PlayCommand::WorldContext(_)
                 | PlayCommand::MovementSpeech(_)

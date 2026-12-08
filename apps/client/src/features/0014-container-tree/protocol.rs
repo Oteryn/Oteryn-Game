@@ -143,30 +143,11 @@ macro_rules! dispatch {
                     Err(error) => error,
                 }
             }
-            Ok(crate::combat_input::PlayCommand::MoveContents(requests)) => {
-                let mut failure = None;
-                for request in requests {
-                    if $outbox.logout_pending() {
-                        $outbox.container_bulk_result(None);
-                        break;
-                    }
-                    match $session.move_item(request).await {
-                        Ok(response) => {
-                            let more = $outbox.container_bulk_result(response);
-                            $publish(&mut $session, &$outbox, &mut $held);
-                            if !more { break; }
-                        }
-                        Err(error) => { failure = Some(error); break; }
-                    }
-                }
-                if let Some(error) = failure { error } else { continue; }
-            }
             $($arms)*
         }
     };
 }
 pub(in crate::play) use dispatch;
-
 
 impl crate::play::mailbox::Mailbox {
     pub(in crate::play) fn container_events(&mut self, events: &[SessionEvent]) {

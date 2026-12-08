@@ -1,10 +1,7 @@
 //! Session task phases: receive one shell command, service the session, and publish its result.
 use super::feature_0195_weapon_proficiency::protocol::receipt;
 use super::mailbox::logout::{ExchangeCommand, ExchangeReply, ExchangeSlot, WireExchange};
-use super::{
-    Outbox, feature_0043_vip::protocol::send_vip, public_class, session_stepper::publish,
-    step_direction,
-};
+use super::{Outbox, feature_0043_vip::protocol::send_vip, public_class, session_stepper::publish};
 use crate::combat_input::PlayCommand;
 #[cfg(all(test, bevy_shell))]
 use crate::combat_input::ProficiencySubmission;
@@ -403,25 +400,6 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 }
                 Err(error) => error,
             },
-            Ok(PlayCommand::Step(direction)) => {
-                let started = std::time::Instant::now();
-                match session.step(step_direction(direction)).await {
-                    Ok(outcome) => {
-                        outbox.performance_command_result(started.elapsed());
-                        let detail = session.refusal_detail().map(|detail| detail.reference_message());
-                        outbox.action_feedback(detail.or_else(|| match outcome.disposition {
-                            oteryn_session::StepDisposition::Moved => None,
-                            oteryn_session::StepDisposition::Blocked => Some(tr!("The way is blocked.")),
-                            oteryn_session::StepDisposition::Rejected => Some(tr!("Movement refused.")),
-                            oteryn_session::StepDisposition::TooEarly => Some(tr!("Wait before moving again.")),
-                        }));
-                        outbox.stepped(outcome);
-                        publish(&mut session, &outbox, &mut held);
-                        continue;
-                    }
-                    Err(error) => error,
-                }
-            }
             Ok(command @ (PlayCommand::Combat(_) | PlayCommand::Battle(_) | PlayCommand::StopAttacking(_))) => match outbox.battle_run(&mut session, command).await {
                 Ok(()) => {
                     publish(&mut session, &outbox, &mut held);

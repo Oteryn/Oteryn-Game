@@ -393,8 +393,6 @@ fn fixture_selection(session: &impl Stepper, outbox: &Outbox) {
     let mut mailbox = lock(&outbox.0);
     mailbox.connection.proficiency_receipts_selected =
         session.feature_selected(GatedCommandResult::WEAPON_PROFICIENCY_RECEIPT_CAPABILITY);
-    mailbox.scope_session = session.game_session_id().or(mailbox.scope_session);
-    mailbox.own_identity(session.own_identity());
 }
 
 #[cfg(all(test, bevy_shell))]
@@ -407,6 +405,11 @@ pub(in crate::play) async fn exchange(
     use crate::play::mailbox::logout::ExchangeReply;
     let outbox = &admission.outbox;
     fixture_selection(session, outbox);
+    {
+        let mut mailbox = lock(&outbox.0);
+        mailbox.scope_session = session.game_session_id().or(mailbox.scope_session);
+        mailbox.own_identity(session.own_identity());
+    }
     outbox.register_raw_proficiency(command.clone(), stamp);
     let Some(mut attempt) = outbox.next_registered_exchange() else {
         return Ok(GatedCommandResult {

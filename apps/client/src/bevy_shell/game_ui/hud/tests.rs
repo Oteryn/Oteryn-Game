@@ -483,7 +483,7 @@ fn equipped_hand_refreshes_proficiency(
         true,
     );
     app.update();
-    let PlayCommand::Feature(request) = commands.try_recv()? else {
+    let Some(request) = outbox.fixture_feature_command(commands.try_recv()?) else {
         return Err("expected proficiency catalogue request".into());
     };
     assert_eq!(request.capability, 195);

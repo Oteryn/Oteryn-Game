@@ -173,6 +173,7 @@ impl ExchangeRegistry {
         }
         let entry = mailbox.exchanges.entries.get_mut(&id)?;
         entry.order.as_mut()?.marker = MarkerState::Dequeued;
+        entry.request.projection.ordered_dispatch_started();
         Some(WireExchange {
             id,
             command: entry.request.command.clone(),
@@ -184,6 +185,24 @@ impl ExchangeRegistry {
 }
 
 impl Mailbox {
+    pub(in crate::play) fn discard_blocked_world_exchange(
+        &mut self,
+        command: &PlayCommand,
+    ) -> bool {
+        let PlayCommand::RegisteredExchange { epoch, serial } = *command else {
+            return false;
+        };
+        let id = ExchangeId { epoch, serial };
+        let Some(entry) = self.exchanges.entries.get(&id) else {
+            return true;
+        };
+        if entry.order.as_ref().is_some_and(|order| order.paced) {
+            ExchangeRegistry::release_ordered(self, id, Release::Revoked);
+            return true;
+        }
+        false
+    }
+
     #[allow(
         dead_code,
         reason = "ordered movement and bulk submitters follow the core"

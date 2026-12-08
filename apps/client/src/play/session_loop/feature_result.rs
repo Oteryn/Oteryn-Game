@@ -84,10 +84,6 @@ pub(super) fn apply_feature_result(
             outbox.death_occurrence_result(result)
         }
         #[cfg(bevy_shell)]
-        oteryn_session::container_batch::CAPABILITY_MANAGED_CONTAINER_MOVE_V1 => {
-            outbox.managed_move_result(result)
-        }
-        #[cfg(bevy_shell)]
         oteryn_session::item_rotate::CAPABILITY_ITEM_ROTATE_V1 => outbox.item_rotate_result(result),
         oteryn_session::quick_loot::CAPABILITY_QUICK_LOOT_DESTINATIONS_V1 => {
             outbox.quick_loot_destination_result(command.kind, result);

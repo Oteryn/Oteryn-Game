@@ -280,6 +280,7 @@ super::feature_0014_container_tree::protocol::session_trait! {
     {
         async { Err(SessionError::CapabilityNotSelected { capability: 0 }) }
     }
+    #[cfg(not(test))]
     fn step_exchange(
         &mut self,
         _direction: oteryn_session::StepDirection,
@@ -287,12 +288,42 @@ super::feature_0014_container_tree::protocol::session_trait! {
     ) -> impl Future<Output = Result<oteryn_session::StepOutcome, SessionError>> + Send {
         async { Err(SessionError::SessionUnusable) }
     }
+    #[cfg(not(test))]
     fn move_item_exchange(
         &mut self,
         _request: oteryn_session::item_movement::MoveRequest,
         _progress: &oteryn_session::ExchangeProgress,
     ) -> impl Future<Output = Result<(u64, oteryn_session::item_movement::MoveResponse), SessionError>> + Send {
         async { Err(SessionError::SessionUnusable) }
+    }
+    #[cfg(test)]
+    fn step_exchange(
+        &mut self,
+        direction: oteryn_session::StepDirection,
+        progress: &oteryn_session::ExchangeProgress,
+    ) -> impl Future<Output = Result<oteryn_session::StepOutcome, SessionError>> + Send {
+        async move {
+            let outcome = self.step(direction).await?;
+            if progress.fixture_first_write(1, outcome.command_id) {
+                Ok(outcome)
+            } else {
+                Err(SessionError::LogoutInterrupted { sent: false })
+            }
+        }
+    }
+    #[cfg(test)]
+    fn move_item_exchange(
+        &mut self,
+        request: oteryn_session::item_movement::MoveRequest,
+        progress: &oteryn_session::ExchangeProgress,
+    ) -> impl Future<Output = Result<(u64, oteryn_session::item_movement::MoveResponse), SessionError>> + Send {
+        async move {
+            if !progress.fixture_first_write(9, 1) {
+                return Err(SessionError::LogoutInterrupted { sent: false });
+            }
+            let response = self.move_item(request).await?.ok_or(SessionError::SessionUnusable)?;
+            Ok((1, response))
+        }
     }
     fn account_achievements_exchange(
         &mut self,

@@ -169,7 +169,7 @@ fn check_matched_outcome_after_reset(
                                 Some(command) if command == expected_query
                             ));
                         }
-                        let labels = link.test_proficiency_open_text()?;
+                        let labels = link.bevy_item_details_link().test_proficiency_open_text()?;
                         let visible = labels
                             .iter()
                             .flat_map(|label| label.lines())
@@ -358,7 +358,7 @@ fn check_recovered_outcome_pair(close: bool, deferred: Option<&'static str>) -> 
                             258
                         };
                         for (weapon, kind) in [(258u32, first), (second_weapon, second)] {
-                            let (_, _, outbox) = admit();
+                            let (_link, _commands, outbox) = admit();
                             let queries = Arc::new(Mutex::new(Vec::new()));
                             let mut peer = Peer {
                                 paid: Arc::default(),
@@ -392,27 +392,25 @@ fn check_recovered_outcome_pair(close: bool, deferred: Option<&'static str>) -> 
                                     .encode(),
                                 )
                             };
-                            assert!(matches!(
-                                receipt::exchange(
-                                    &mut peer,
-                                    &receipt::Admission::new(&outbox),
-                                    &FeatureCommand {
-                                        capability: 195,
-                                        kind: kind_id,
-                                        payload
-                                    },
-                                    receipt::submission_stamp(),
-                                )
-                                .await,
-                                Err(SessionError::Io(_))
-                            ));
+                            let result = receipt::exchange(
+                                &mut peer,
+                                &receipt::Admission::new(&outbox),
+                                &FeatureCommand {
+                                    capability: 195,
+                                    kind: kind_id,
+                                    payload,
+                                },
+                                receipt::submission_stamp(),
+                            )
+                            .await;
+                            assert!(matches!(result, Err(SessionError::Io(_))), "{result:?}");
                             for _ in 0..if kind == 3 { 3 } else { 1 } {
                                 session += 1;
                                 let (reply, _) = outcome(kind);
                                 let transport = peer.receipt.as_mut().ok_or("receipt peer")?;
                                 transport.session = session;
                                 transport.response = Some(reply);
-                                let (_, _, outbox) = admit();
+                                let (_link, _commands, outbox) = admit();
                                 assert!(
                                     receipt::recover(
                                         &mut peer,

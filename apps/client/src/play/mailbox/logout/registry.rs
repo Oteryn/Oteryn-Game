@@ -302,6 +302,22 @@ impl ExchangeRegistry {
         }
     }
 
+    #[cfg(bevy_shell)]
+    pub(super) fn collect_owned_house_pages(mailbox: &mut Mailbox) -> bool {
+        let model = &mut mailbox.properties.house.model;
+        let Some(command) = &model.pending else {
+            return false;
+        };
+        let current = mailbox.exchanges.entries.values().any(|entry| {
+            entry.request.projection.slot() == Some(ExchangeSlot::House)
+                && matches!(&entry.request.command, ExchangeCommand::Feature(active) if active == command)
+        });
+        if current {
+            model.collecting = true;
+        }
+        current
+    }
+
     pub(super) fn owned_slots(&self) -> BTreeSet<ExchangeSlot> {
         self.entries
             .values()

@@ -73,14 +73,26 @@ fn fifo_step_cannot_overtake_earlier_cast_attack_and_bulk_commands()
         identity: [1; 16],
         generation: 1,
     }));
-    let bulk = PlayCommand::MoveContainerContents(vec![MoveRequest {
+    let bulk = MoveRequest {
         source: NonZeroU64::MIN,
         destination: oteryn_session::ItemMoveDestination::MainBackpack,
         count: None,
-    }]);
-    for command in [&cast, &attack, &bulk] {
+    };
+    for command in [&cast, &attack] {
         link.commands.send(command.clone())?;
     }
+    let bulk_id = lock(&link.mailbox)
+        .register_fifo_exchange(
+            &link.commands,
+            ExchangeRequest {
+                kind: ExchangeKind::ActionContinuation,
+                command: ExchangeCommand::ItemMove(bulk),
+                stamp: None,
+                recovery: None,
+                projection: Box::<Projection>::default(),
+            },
+        )
+        .ok_or("reserve earlier bulk marker")?;
     let step_id = register(&link, step(StepDirection::East)).ok_or("reserve step")?;
     assert!(
         outbox.next_registered_exchange().is_none(),
@@ -88,7 +100,9 @@ fn fifo_step_cannot_overtake_earlier_cast_attack_and_bulk_commands()
     );
     assert_eq!(commands.try_recv()?, cast);
     assert_eq!(commands.try_recv()?, attack);
-    assert_eq!(commands.try_recv()?, bulk);
+    let earlier = take(&outbox, commands.try_recv()?).ok_or("dequeue earlier bulk")?;
+    assert_eq!(earlier.id, bulk_id);
+    assert!(matches!(earlier.command, ExchangeCommand::ItemMove(request) if request == bulk));
     let wire = take(&outbox, commands.try_recv()?).ok_or("dequeue step")?;
     assert_eq!(wire.id, step_id);
     assert!(matches!(

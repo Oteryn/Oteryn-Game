@@ -86,7 +86,9 @@ impl Mailbox {
         }
         #[cfg(bevy_shell)]
         {
-            self.managed_move.active = None;
+            if !owned.contains(&ExchangeSlot::ManagedMove) {
+                self.managed_move.active = None;
+            }
             self.item_rotate.pending = false;
         }
         if !owned.contains(&ExchangeSlot::ItemMove) {

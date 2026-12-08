@@ -20,8 +20,9 @@ impl Outbox {
         lock(&self.0).player_typing_shutdown
     }
 
+    #[cfg(test)]
     pub(in crate::play) fn stepped(&self, outcome: StepOutcome) {
-        lock(&self.0).apply_step_outcome(outcome);
+        self.fixture_step_result(outcome);
     }
 
     /// Delivers validated session events to the native view (also used by the headless harness).
@@ -164,14 +165,7 @@ impl PlayLink {
     }
 
     pub fn request(&self, direction: StepDir) {
-        let mut mailbox = lock(&self.mailbox);
-        if mailbox.world_input_blocked() {
-            return;
-        }
-        // A manual step ends a click or minimap walk.
-        oteryn_client_ui::target_move::cancel(&mut mailbox.target_walk);
-        // A closed task has already reported or will report `Ended`.
-        let _ = self.commands.send(PlayCommand::Step(direction));
+        self.try_ordered_step(direction);
     }
 
     pub fn request_combat(&self, command: CombatCommand) {

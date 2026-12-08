@@ -250,10 +250,10 @@ fn proficiency_recovery_logout_cancels_paced_arrow() -> Result {
         .view
         .arrow(StepDir::North);
     tick_play(&mut app)?;
-    assert!(matches!(
-        commands.try_recv()?,
-        PlayCommand::Step(StepDir::North)
-    ));
+    assert_eq!(
+        outbox.fixture_step_command(commands.try_recv()?),
+        Some(StepDir::North)
+    );
     {
         let mut owner = app.world_mut().non_send_mut::<HostOwner>();
         let play = owner.play.as_mut().ok_or("play")?;
@@ -916,7 +916,10 @@ fn recovery_logout_discards_world_input(input: WorldInput) -> Result {
         .view
         .arrow(StepDir::West);
     tick_play(&mut app)?;
-    assert_eq!(commands.try_recv()?, PlayCommand::Step(StepDir::West));
+    assert_eq!(
+        outbox.fixture_step_command(commands.try_recv()?),
+        Some(StepDir::West)
+    );
     Ok(())
 }
 

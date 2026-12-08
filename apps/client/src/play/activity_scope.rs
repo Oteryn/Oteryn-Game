@@ -342,18 +342,17 @@ mod tests {
         let (link, commands, outbox) = crate::play::play_channel();
         let receiver = Arc::new(Mutex::new(commands));
         outbox.scope_receiver(&receiver);
+        assert!(link.try_ordered_step(StepDir::North));
         let session = pending(&link);
-        assert!(
-            link.commands
-                .send(PlayCommand::Step(StepDir::North))
-                .is_ok()
-        );
+        assert!(lock(&link.mailbox).commit_exchange_handoff(Some(session)));
         link.scope_presented(session);
+        outbox.scope_initialized();
         link.request(StepDir::South);
-        assert!(matches!(
-            outbox.scope_command(&receiver),
-            Ok(PlayCommand::Step(StepDir::South))
-        ));
+        let direction = outbox
+            .scope_command(&receiver)
+            .ok()
+            .and_then(|marker| link.fixture_step_command(marker));
+        assert_eq!(direction, Some(StepDir::South));
         assert!(matches!(
             outbox.scope_command(&receiver),
             Err(TryRecvError::Empty)
