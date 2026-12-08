@@ -156,6 +156,7 @@ pub(super) async fn exercise(
 ) -> TestResult {
     super::fresh_session_fixtures::publish_open_world_policy(h).await?;
     enable_native_views(owner, admitted)?;
+    super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, admitted).await?;
     let mut caps = admitted
         .continuity
         .selected_capabilities
@@ -176,7 +177,7 @@ pub(super) async fn exercise(
         .as_ref()
         .and_then(|catalogue| catalogue.definition_hash(QUEST))
         .ok_or("Make Believe definition")?;
-    seed_quest_prerequisites(h, owner, admitted, &[(THALASSARA.into(), 9)], 278).await?;
+    seed_quest_prerequisites(h, owner, admitted, &[(THALASSARA.into(), 9)], 178).await?;
     super::qc_pinned_world::seed_unfinished_state(h, QUEST, &oteryn_world_bundle::npc::hex(&pin))
         .await?;
     owner
