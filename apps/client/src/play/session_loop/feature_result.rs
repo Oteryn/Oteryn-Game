@@ -33,8 +33,8 @@ pub(super) fn apply_feature_result(
             outbox.properties_result(command, result)
         }
         53 => outbox.world_event_result(result),
-        54 | 55 | 115 | 150 | 207 | 511 | 596 => outbox.properties_result(command, result),
-        39 | 49 | 57 | 134 | 515 | 614 => outbox.properties_result(command, result),
+        55 | 115 | 150 | 207 | 511 | 596 => outbox.properties_result(command, result),
+        39 | 134 => outbox.properties_result(command, result),
         CAPABILITY_CYCLOPEDIA_RAID_WARNINGS_V1 => {
             outbox.cyclopedia_raid_warnings_result(result);
         }
@@ -42,30 +42,21 @@ pub(super) fn apply_feature_result(
             outbox.premium_game_result(command, result)
         }
         97 | 149 => outbox.properties_result(command, result),
-        59 | 86 | 99 => outbox.properties_result(command, result),
+        59 | 99 => outbox.properties_result(command, result),
         76 | 103 | 146 | 152 | 447 | 585 => outbox.properties_result(command, result),
         oteryn_client_runtime::imbuement_details::CAPABILITY_IMBUEMENT_AFFORDABILITY_V1 => {
             outbox.imbue_details_result(command, result)
         }
         117 => outbox.boss_encounter_result(result),
         151 => outbox.daily_boost_result(result),
-        182 => match command.kind {
-            738 => outbox.daily_reward_details_result(result),
-            oteryn_session::daily_reward::returner::QUERY
-            | oteryn_session::daily_reward::returner::CLAIM => {
-                outbox.daily_reward_returner_result(command.kind, result)
-            }
-            _ => {}
-        },
+        182 if command.kind == 738 => outbox.daily_reward_details_result(result),
         132 => outbox.trade_inspection_result(command, result),
         170 => outbox.arena_result(result),
-        195 | 448 => outbox.weapon_proficiency_result(result),
         148 if command.kind == 6121 => outbox.gem_presentation_result(command, result),
         148 => outbox.wheel_presentation_result(command, result),
         197 => outbox.cyclopedia_tracker_result(result),
         225 => outbox.boss_difficulty_result(result),
         497 => outbox.sanction_record_result(result),
-        512 => outbox.channel_switch_result(command, result),
         504 => outbox.tutorial_vocation_result(result),
         250 => outbox.hireling_management_result(result),
         272 => outbox.market_funds_result(result),
@@ -91,10 +82,6 @@ pub(super) fn apply_feature_result(
         }
         595 if command.kind == oteryn_session::death_protection::COMMAND_TYPE_DEATH_OCCURRENCE => {
             outbox.death_occurrence_result(result)
-        }
-        #[cfg(bevy_shell)]
-        oteryn_session::container_batch::CAPABILITY_MANAGED_CONTAINER_MOVE_V1 => {
-            outbox.managed_move_result(result)
         }
         #[cfg(bevy_shell)]
         oteryn_session::item_rotate::CAPABILITY_ITEM_ROTATE_V1 => outbox.item_rotate_result(result),

@@ -15,6 +15,14 @@ pub struct Refresh {
 }
 
 impl Refresh {
+    pub fn ready(&self, panel: &PartyPanel, now: Instant) -> bool {
+        panel.selected
+            && panel.pending.is_none()
+            && !self.automatic_pending
+            && self.attempts_left > 0
+            && self.retry_at.is_none_or(|retry_at| now >= retry_at)
+    }
+
     pub fn automatic_pending(&self) -> bool {
         self.automatic_pending
     }
@@ -65,11 +73,7 @@ pub fn take_refresh(panel: &PartyPanel, refresh: &mut Refresh, now: Instant) -> 
         *refresh = Refresh::default();
         return false;
     }
-    if panel.pending.is_some()
-        || refresh.automatic_pending
-        || refresh.attempts_left == 0
-        || refresh.retry_at.is_some_and(|retry_at| now < retry_at)
-    {
+    if !refresh.ready(panel, now) {
         return false;
     }
     refresh.automatic_pending = true;

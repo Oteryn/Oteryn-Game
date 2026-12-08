@@ -63,6 +63,7 @@ fn cyclopedia_handoff_preserves_displayed_achievement_activation() -> TestResult
                     ACHIEVEMENT_APP.set(Some(app));
                     runtime.block_on(crate::play::run_session(
                         AchievementHandoff {
+                            gate: Default::default(),
                             character,
                             phase: 0,
                             scope,
@@ -116,6 +117,7 @@ thread_local! {
 }
 
 struct AchievementHandoff<'a> {
+    gate: oteryn_session::LogoutGate,
     character: [u8; 16],
     phase: u8,
     scope: Vec<u8>,
@@ -250,6 +252,25 @@ impl AchievementHandoff<'_> {
 }
 
 impl crate::play::Stepper for AchievementHandoff<'_> {
+    fn set_logout_gate(&mut self, gate: oteryn_session::LogoutGate) {
+        self.gate = gate;
+    }
+
+    async fn feature_exchange(
+        &mut self,
+        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+        _: Option<crate::play::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp>,
+        progress: &oteryn_session::ExchangeProgress,
+    ) -> Result<GatedCommandResult, oteryn_session::SessionError> {
+        crate::play::feature_local_account_achievements::protocol::test_support::character_exchange(
+            self.gate.clone(),
+            command,
+            progress,
+            self.feature(command),
+        )
+        .await
+    }
+
     fn feature_selected(&self, capability: u32) -> bool {
         matches!(capability, 117 | 199 | 738)
     }

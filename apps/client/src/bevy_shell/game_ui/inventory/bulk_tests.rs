@@ -88,7 +88,7 @@ fn click(app: &mut App, name: &str) -> Result {
 }
 #[test]
 fn container_header_and_destination_choice_dispatch_ordered_real_handles_once() -> Result {
-    let (mut app, mut commands, _) = app()?;
+    let (mut app, mut commands, outbox) = app()?;
     click(&mut app, "inventory.bulk.open")?;
     app.update();
     assert!(
@@ -101,7 +101,7 @@ fn container_header_and_destination_choice_dispatch_ordered_real_handles_once() 
             .container_activate(1)
     );
     click(&mut app, "inventory.bulk.destination")?;
-    let PlayCommand::MoveContainerContents(requests) = commands.try_recv()? else {
+    let Some(requests) = outbox.fixture_bulk_requests(commands.try_recv()?) else {
         return Err("bulk move".into());
     };
     assert_eq!(requests.len(), 2);

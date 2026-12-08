@@ -1,10 +1,10 @@
 //! Carried/ground container adapter. Depot browsing is not covered.
+use crate::play::feature_0230_browse_field::protocol as browse_field;
 use crate::play::{Outbox, PlayLink, mailbox::lock};
 use oteryn_client_runtime::container_tree::{
     ContainerViewIntent, ContainerViewOutcome, ContainerViews,
 };
 use oteryn_client_runtime::raw_feature::FeatureCommand;
-use crate::play::feature_0230_browse_field::protocol as browse_field;
 use oteryn_session::container_tree::{
     CAPABILITY_CONTAINER_PAGES_V1, COMMAND_TYPE_CONTAINER_VIEW_SEEK, ContainerSeek,
     decode_container_seek_result,
@@ -133,30 +133,11 @@ macro_rules! dispatch {
                     Err(error) => error,
                 }
             }
-            Ok(crate::combat_input::PlayCommand::MoveContents(requests)) => {
-                let mut failure = None;
-                for request in requests {
-                    if $outbox.logout_pending() {
-                        $outbox.container_bulk_result(None);
-                        break;
-                    }
-                    match $session.move_item(request).await {
-                        Ok(response) => {
-                            let more = $outbox.container_bulk_result(response);
-                            $publish(&mut $session, &$outbox, &mut $held);
-                            if !more { break; }
-                        }
-                        Err(error) => { failure = Some(error); break; }
-                    }
-                }
-                if let Some(error) = failure { error } else { continue; }
-            }
             $($arms)*
         }
     };
 }
 pub(in crate::play) use dispatch;
-
 
 impl crate::play::mailbox::Mailbox {
     pub(in crate::play) fn container_events(&mut self, events: &[SessionEvent]) {

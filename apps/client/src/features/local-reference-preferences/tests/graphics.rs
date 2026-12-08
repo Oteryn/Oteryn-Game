@@ -28,8 +28,8 @@ fn t060_selected_engine_and_aa_survive_restart_and_live_input_queue()
     play.arrow(crate::input::arrow_step(&events, false).ok_or("missing movement")?);
     play.tick(&link).map_err(|_| "tick failed")?;
     assert_eq!(
-        commands.try_recv()?,
-        crate::combat_input::PlayCommand::Step(crate::input::StepDir::North)
+        link.fixture_step_command(commands.try_recv()?),
+        Some(crate::input::StepDir::North)
     );
     assert!(commands.try_recv().is_err());
     let legacy: crate::play::GraphicsPreferences = serde_json::from_str("{}")?;

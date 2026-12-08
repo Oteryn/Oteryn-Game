@@ -38,6 +38,21 @@ impl OptionsPeer {
 }
 
 impl Stepper for OptionsPeer {
+    async fn feature_exchange(
+        &mut self,
+        command: &FeatureCommand,
+        stamp: Option<
+            crate::play::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp,
+        >,
+        progress: &oteryn_session::ExchangeProgress,
+    ) -> Result<GatedCommandResult, SessionError> {
+        let command_id = self.peer.next_id(command);
+        fixture_proficiency_write(command, stamp, progress, command_id)?;
+        let mut reply = self.feature(command).await?;
+        reply.command_id = command_id;
+        Ok(reply)
+    }
+
     fn feature_selected(&self, capability: u32) -> bool {
         (capability == 451 && self.hold_map_marks) || self.peer.feature_selected(capability)
     }

@@ -17,7 +17,7 @@ pub fn request(panel: &mut PartyPanel, intent: Intent) -> Option<PartyCommand> {
     }
 }
 
-fn prepare(panel: &PartyPanel, intent: Intent) -> Result<PartyCommand, &'static str> {
+pub fn prepare(panel: &PartyPanel, intent: Intent) -> Result<PartyCommand, &'static str> {
     if !panel.selected {
         return Err(tr!("Parties are unavailable in this session"));
     }
@@ -85,6 +85,25 @@ pub fn apply_result(panel: &mut PartyPanel, response: &PartyResponse) -> bool {
     let Some(command) = panel.pending.take() else {
         return false;
     };
+    let confirmed = apply_operation(panel, &command, response);
+    let state = response
+        .view
+        .as_deref()
+        .and_then(|bytes| party::decode_party_result(bytes).ok());
+    let Some(state) = state else {
+        if confirmed {
+            unavailable_roster(panel);
+        }
+        return false;
+    };
+    apply_roster_state(panel, state)
+}
+
+pub fn apply_operation(
+    panel: &mut PartyPanel,
+    command: &PartyCommand,
+    response: &PartyResponse,
+) -> bool {
     let operation = party::decode_party_result(&response.operation).ok();
     let accepted = matches!(
         response.status,
@@ -117,20 +136,10 @@ pub fn apply_result(panel: &mut PartyPanel, response: &PartyResponse) -> bool {
             .outgoing_invitations
             .retain(|target| *target != entity);
     }
-    let Some(state) = response
-        .view
-        .as_deref()
-        .and_then(|bytes| party::decode_party_result(bytes).ok())
-    else {
-        if operation
-            .as_ref()
-            .is_some_and(|result| result.disposition == party::PartyDisposition::Ok)
-            && accepted
-        {
-            panel.feedback = Some(tr!("The current party view is unavailable; refresh again"));
-        }
-        return false;
-    };
+    accepted && operation.is_some_and(|result| result.disposition == party::PartyDisposition::Ok)
+}
+
+pub fn apply_roster_state(panel: &mut PartyPanel, state: party::PartyResult) -> bool {
     if state.disposition != party::PartyDisposition::Ok {
         panel.feedback = Some(disposition_text(state.disposition));
         return false;
@@ -151,6 +160,10 @@ pub fn apply_result(panel: &mut PartyPanel, response: &PartyResponse) -> bool {
     panel.reconcile_list();
     panel.received_at = Some(std::time::Instant::now());
     true
+}
+
+pub fn unavailable_roster(panel: &mut PartyPanel) {
+    panel.feedback = Some(tr!("The current party view is unavailable; refresh again"));
 }
 
 fn disposition_text(value: party::PartyDisposition) -> &'static str {
