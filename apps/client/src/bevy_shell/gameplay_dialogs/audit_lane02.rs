@@ -12,6 +12,44 @@ use oteryn_session::{
 #[test]
 fn clicked_base_furniture_sends_its_placement_and_revision()
 -> Result<(), Box<dyn std::error::Error>> {
+    let _ = clicked_base_furniture()?;
+    Ok(())
+}
+
+#[test]
+fn clicked_base_furniture_refusal_opens_feedback() -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_session::{CommandStatus, GatedCommandResult};
+    let (owner, outbox, command) = clicked_base_furniture()?;
+    let payload = house_rotation::Reply::Applied(house_rotation::UseDisposition::Rejected)
+        .encode()
+        .ok_or("rotation refusal")?;
+    outbox.bevy_properties_result(
+        &command,
+        &GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: CommandStatus::Rejected,
+            payload,
+        },
+    );
+    let panel = owner
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .house_rotation_panel();
+    assert!(panel.open, "the refusal must be visible");
+    assert_eq!(panel.feedback, "The server refused the action");
+    Ok(())
+}
+
+type ClickedFurniture = (
+    HostOwner,
+    crate::play::Outbox,
+    oteryn_client_runtime::raw_feature::FeatureCommand,
+);
+
+fn clicked_base_furniture() -> Result<ClickedFurniture, Box<dyn std::error::Error>> {
     let mut owner = HostOwner::new(None)?;
     let (link, mut commands, outbox) = play_channel();
     outbox.bevy_property_items_selected();
@@ -73,7 +111,7 @@ fn clicked_base_furniture_sends_its_placement_and_revision()
             )
         )),
     );
-    Ok(())
+    Ok((owner, outbox, command))
 }
 
 #[test]

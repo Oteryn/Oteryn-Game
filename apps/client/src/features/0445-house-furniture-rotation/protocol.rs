@@ -62,10 +62,14 @@ pub(in crate::play) fn apply(
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
     );
-    match (
-        wire::Request::decode(&command.payload),
-        wire::Reply::decode(&result.payload),
-    ) {
+    let request = wire::Request::decode(&command.payload);
+    let reply = wire::Reply::decode(&result.payload);
+    if matches!(request, Some(wire::Request::Rotate(wire::Target::Base(_))))
+        && !(accepted && matches!(reply, Some(wire::Reply::Applied(UseDisposition::Committed))))
+    {
+        panel.open = true;
+    }
+    match (request, reply) {
         (Some(wire::Request::Query(page)), Some(wire::Reply::Catalogue(catalogue)))
             if accepted && page == catalogue.page =>
         {

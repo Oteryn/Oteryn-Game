@@ -1,5 +1,8 @@
 use super::commands::{Tab, select, submit};
-use crate::{combat_input::PlayCommand, play::play_channel};
+use crate::{
+    combat_input::{ChatCompletion, PlayCommand},
+    play::play_channel,
+};
 use oteryn_client_ui::chat::{ChannelTab, ConsoleTab, Mode};
 use oteryn_session::{ChatIntent, ChatRoom, ChatRoomSet, ChatSpeechMode};
 
@@ -11,10 +14,10 @@ fn composer_sends_once_through_the_real_session_owner() -> Result<(), Box<dyn st
         ChatRoomSet::default(),
         Vec::new(),
     );
-    assert!(submit(&link, 7, 7, Mode::Whisper, "hello"));
+    assert!(submit(&link, 7, 7, Mode::Whisper, "hello").is_some());
     let sent = std::iter::from_fn(|| commands.try_recv().ok())
         .find_map(|command| match command {
-            PlayCommand::ChatPublic(intent) => Some(intent),
+            PlayCommand::ChatComposer(intent, _) => Some(intent),
             _ => None,
         })
         .ok_or("no chat command")?;
@@ -25,7 +28,7 @@ fn composer_sends_once_through_the_real_session_owner() -> Result<(), Box<dyn st
             text: "hello".into()
         }
     );
-    assert!(!submit(&link, 7, 7, Mode::Say, "duplicate"));
+    assert!(submit(&link, 7, 7, Mode::Say, "duplicate").is_none());
     assert!(commands.try_recv().is_err());
     assert!(
         link.chat_panel().lines.is_empty(),
@@ -43,10 +46,10 @@ fn composer_rejects_old_session_and_preserves_rejected_draft() {
         Vec::new(),
     );
     link.chat_text("current session draft".into());
-    assert!(!submit(&link, 1, 2, Mode::Say, "old session"));
+    assert!(submit(&link, 1, 2, Mode::Say, "old session").is_none());
     assert_eq!(link.chat_panel().text, "current session draft");
     assert!(commands.try_recv().is_err());
-    assert!(!submit(&link, 2, 2, Mode::Say, " "));
+    assert!(submit(&link, 2, 2, Mode::Say, " ").is_none());
     assert_eq!(link.chat_panel().text, " ");
     assert!(link.chat_panel().feedback.is_some());
 }
@@ -64,10 +67,10 @@ fn selected_channel_controls_the_real_command_destination() -> Result<(), Box<dy
     rooms.insert(ChatRoom::Help);
     crate::play::feature_0007_chat::protocol::bevy_chat_fixture(&outbox, rooms, Vec::new());
     select(&link, &Tab::Channel(ChannelTab::Room(ChatRoom::Help)));
-    assert!(submit(&link, 3, 3, Mode::Say, "help message"));
+    assert!(submit(&link, 3, 3, Mode::Say, "help message").is_some());
     let sent = std::iter::from_fn(|| commands.try_recv().ok())
         .find_map(|command| match command {
-            PlayCommand::ChatPublic(intent) => Some(intent),
+            PlayCommand::ChatComposer(intent, _) => Some(intent),
             _ => None,
         })
         .ok_or("no room message")?;
@@ -113,22 +116,22 @@ fn enter(app: &mut bevy::prelude::App) -> Result<(), Box<dyn std::error::Error>>
 
 fn answer_composer(
     app: &bevy::prelude::App,
+    sent: &(ChatIntent, ChatCompletion),
     disposition: oteryn_session::ChatDisposition,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let owner = app.world().non_send::<super::HostOwner>();
     let link = &owner.play.as_ref().ok_or("play")?.link;
-    crate::play::feature_0007_chat::protocol::edit_chat_fixture(link, |panel| {
-        oteryn_client_ui::chat::apply_result(
-            panel,
-            &oteryn_session::ChatOutcome {
-                command_id: 1,
-                status: oteryn_session::CommandStatus::Accepted,
-                disposition,
-                wait_seconds: 0,
-                result_server_sequence: 1,
-            },
-        );
-    });
+    link.bevy_chat_result(
+        &sent.0,
+        Some(&sent.1),
+        &oteryn_session::ChatOutcome {
+            command_id: 1,
+            status: oteryn_session::CommandStatus::Accepted,
+            disposition,
+            wait_seconds: 0,
+            result_server_sequence: 1,
+        },
+    );
     Ok(())
 }
 
@@ -166,12 +169,12 @@ fn enter_sends_the_visible_editor_through_the_existing_owner()
     enter(&mut app)?;
     let sent = std::iter::from_fn(|| commands.try_recv().ok())
         .find_map(|command| match command {
-            PlayCommand::ChatPublic(intent) => Some(intent),
+            PlayCommand::ChatComposer(intent, completion) => Some((intent, completion)),
             _ => None,
         })
         .ok_or("Activate did not reach session command")?;
-    assert!(matches!(sent, ChatIntent::Say { text, .. } if text == "visible typed message"));
-    answer_composer(&app, oteryn_session::ChatDisposition::Ok)?;
+    assert!(matches!(&sent.0, ChatIntent::Say { text, .. } if text == "visible typed message"));
+    answer_composer(&app, &sent, oteryn_session::ChatDisposition::Ok)?;
     use bevy::ecs::system::RunSystemOnce;
     app.world_mut()
         .run_system_once(super::submission::finish_history)
@@ -937,13 +940,14 @@ fn native_refusal_empty_chat_reply_reaches_the_composer()
             )
             .await?;
             wait_for(|| link.chat_panel().selected).await?;
-            assert!(submit(&link, 7, 7, Mode::Whisper, "hello"));
+            let send = submit(&link, 7, 7, Mode::Whisper, "hello").ok_or("composer send")?;
             let _transport = peer.await??;
             wait_for(|| {
-                !link.chat_panel().pending
+                send.completion.accepted().is_some()
                     || matches!(link.poll(), Some(crate::play::PlayEvent::Ended(_)))
             })
             .await?;
+            assert_eq!(send.completion.accepted(), Some(false));
             let panel = link.chat_panel();
             assert!(panel.selected);
             assert_eq!(
