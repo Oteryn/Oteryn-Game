@@ -1390,3 +1390,19 @@ async fn stale_party_reconciliation(
     super::source_boss_handoff_fixtures::assert_paid_receipt(h, &admission.id).await?;
     Ok(())
 }
+
+#[test]
+fn source_boss_lost_ack_stale_party_retains_wire_owner_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    scenario(admin, 13)
+}
+
+#[test]
+fn source_boss_direct_retry_stale_party_retains_payment_owner_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    scenario(admin, 14)
+}
