@@ -737,8 +737,8 @@ async fn seed_obligation(
             sqlx::query("INSERT INTO game_market_books(world_id,definition_key) VALUES($1::uuid,'oteryn:test-item')")
                 .bind(world).execute(&mut *tx).await?;
             sqlx::query("INSERT INTO game_market_offers(offer_id,world_id,definition_key,definition_revision,side,account_id,character_id,
-                piece_price,amount,remaining,created_at_us,expires_at_us,state,escrow_gold)
-                VALUES($1::uuid,$2::uuid,'oteryn:test-item','r1',1,$3::uuid,$4::uuid,100,1,1,$5,$5+2592000000000,1,100)")
+                piece_price,amount,remaining,created_at_us,expires_at_us,state,escrow_gold,held_credit_gold)
+                VALUES($1::uuid,$2::uuid,'oteryn:test-item','r1',1,$3::uuid,$4::uuid,100,1,1,$5,$5+2592000000000,1,100,0)")
                 .bind(&fixture).bind(world).bind(account).bind(character).bind(now*1_000_000)
                 .execute(&mut *tx).await?;
         }
