@@ -6,14 +6,16 @@ use super::{
     uuid_bytes, uuid_text,
     world_admission::{AdmissionError, AdmissionFence, set_world_admission},
 };
+use crate::character_recovery_fence::SealedCharacterRecoveryFence;
+use crate::durability::character_authority::lock_character_recovery_seal;
 use crate::durability::runtime_scope_assignment::NodeRegistrationFact;
 use crate::durability::{CheckoutOutcome, DurabilityError, DurabilityRoot};
 use crate::foundation::WorldId;
 use oteryn_admin_contracts::{
     Effect, EffectPreview, ErrorCode as E, KickParams, KickResult, NODE_ADMIN_MAX_FRAME,
-    NodeAdminReply as Reply, NodeAdminRequest, NodeCommand, NodeReceipt, NodeResult, Operation,
-    Preview, PreviewImpact, PreviewSession, Request, WorldStateParams, WorldStateResult, digest,
-    node_command_binding, parse_json, signed_bytes,
+    NoEffectReceipt, NodeAdminReply as Reply, NodeAdminRequest, NodeCommand, NodeReceipt,
+    NodeResult, Operation, Preview, PreviewImpact, PreviewSession, Request, WorldStateParams,
+    WorldStateResult, digest, node_command_binding, parse_json, signed_bytes,
 };
 use oteryn_foundation::CancellationToken;
 use oteryn_gameplay_durability::admin_effects::{
@@ -201,62 +203,82 @@ fn socket_operation(operation: &str) -> bool {
         .is_some_and(|op| oteryn_admin_contracts::ACTIVE_NODE_OPERATIONS.contains(&op))
 }
 
+/// The operator command can return a durable refusal receipt from the Game ledger.
+#[derive(Debug)]
+pub enum OfflineCharacterAdminReply {
+    Node(Reply),
+    NoEffect(NoEffectReceipt),
+}
+
 /// Execute an operator-held delivery after matching its exact Game-registered
 /// envelope. Reuse the node owner's custody, preview, receipt and replay fences.
 pub async fn execute_offline_character_admin(
     root: &DurabilityRoot,
     envelope: NodeAdminRequest,
     scope: crate::foundation::RuntimeScopeRefV1,
-    seal: &crate::character_recovery_fence::SealedCharacterRecoveryFence<'_>,
-) -> Reply {
+    seal: &SealedCharacterRecoveryFence<'_>,
+) -> OfflineCharacterAdminReply {
     use crate::durability::runtime_scope_assignment::AssignmentState;
     use crate::foundation::RuntimeScopeRefV1;
+    use OfflineCharacterAdminReply::{NoEffect, Node};
 
     let Some(op) = Operation::parse(&envelope.request.operation) else {
-        return refused(E::AdmUnknownOperation);
+        return Node(refused(E::AdmUnknownOperation));
     };
     if !oteryn_admin_contracts::OFFLINE_CHARACTER_OPERATIONS.contains(&op) {
-        return refused(E::AdmUnknownOperation);
+        return Node(refused(E::AdmUnknownOperation));
     }
     let RuntimeScopeRefV1::Channel {
         world_id,
         channel_id,
     } = scope
     else {
-        return refused(E::AdmInvalidParams);
+        return Node(refused(E::AdmInvalidParams));
     };
     if root.await_ready().await.is_err() {
-        return refused(E::AdmBusy);
+        return Node(refused(E::AdmBusy));
+    }
+    let world = uuid_text(world_id.as_bytes());
+    if envelope.request.target.world_id.as_deref() != Some(world.as_str()) {
+        return Node(refused(E::AdmTargetNotFound));
+    }
+    match timeout(
+        COMMAND_TIMEOUT,
+        DurabilityRoot::with_holder_owner(offline_receipt(root, &envelope)),
+    )
+    .await
+    {
+        Ok(Ok(Some(receipt))) => return receipt,
+        Ok(Ok(None)) => {}
+        Ok(Err(reply)) => return Node(reply),
+        Err(_) => return Node(Reply::ReadFailed),
+    }
+    if root.await_ready().await.is_err() {
+        return Node(refused(E::AdmBusy));
     }
     let Ok(Some(assignment)) = root.read_runtime_scope_assignment(scope).await else {
-        return refused(E::AdmTargetUnavailable);
+        return Node(refused(E::AdmTargetUnavailable));
     };
     let Some(registration) = assignment
         .holder
         .filter(|_| assignment.state == AssignmentState::Assigned)
     else {
-        return refused(E::AdmTargetUnavailable);
+        return Node(refused(E::AdmTargetUnavailable));
     };
     let config = adm_g10::Config {
         stats_set: true,
         ..adm_g10::Config::default()
     };
     let content;
-    let authority;
     let value_changes = if op == Operation::PlayerStatsSet {
         let Ok((controller, _)) =
             super::serve::activate_content(root, world_id, channel_id, 0).await
         else {
-            return refused(E::AdmTargetUnavailable);
+            return Node(refused(E::AdmTargetUnavailable));
         };
         content = controller;
-        let Ok(reconciled) = root.open_character_authority(seal).await else {
-            return refused(E::AdmTargetUnavailable);
-        };
-        authority = reconciled;
-        adm_g10::Owner::capture(
-            root,
-            &authority,
+        adm_g10::Owner::capture_offline(
+            seal,
             content.active().and_then(|active| active.native_gameplay()),
             &config,
         )
@@ -264,7 +286,7 @@ pub async fn execute_offline_character_admin(
         None
     };
     let scope = Scope {
-        world: uuid_text(world_id.as_bytes()),
+        world,
         channel: uuid_text(channel_id.as_bytes()),
         registration,
         generation: assignment.ownership_generation,
@@ -272,12 +294,12 @@ pub async fn execute_offline_character_admin(
         value_changes,
     };
     if root.await_ready().await.is_err() {
-        return refused(E::AdmBusy);
+        return Node(refused(E::AdmBusy));
     }
     timeout(
         COMMAND_TIMEOUT,
         DurabilityRoot::with_holder_owner(async {
-            let reply = execute(root, &scope, envelope.clone()).await;
+            let reply = execute_with_recovery(root, &scope, envelope.clone(), Some(seal)).await;
             if let Reply::NotIssued { code } = reply
                 && !code.retryable()
                 && root.await_ready().await.is_ok()
@@ -288,24 +310,95 @@ pub async fn execute_offline_character_admin(
                     serde_json::to_value(code),
                 )
             {
-                // The shared ledger owns the terminal close policy and independently
-                // matches the delivery and its current owner epoch before closing.
-                let _ = sqlx::query_scalar::<_, Option<Value>>(
-                    "SELECT game_admin_reconcile_local_effect($1,$2,a.owner_epoch,$3)
-                 FROM admin_effect_attempts a
-                 WHERE a.request_id=($1->>'request_id')::uuid AND a.agent_id=$2 AND a.envelope=$1",
+                // The ledger matches the exact delivery and current owner epoch.
+                // A sealed delivery returns its original receipt on replay.
+                let receipt = sqlx::query_scalar::<_, Option<sqlx::types::Json<NoEffectReceipt>>>(
+                    "SELECT game_admin_reconcile_offline_refusal($1,$2,$3)",
                 )
                 .bind(&request)
                 .bind(&envelope.agent_id)
                 .bind(reason.as_str())
-                .fetch_optional(&mut *holder)
+                .fetch_one(&mut *holder)
                 .await;
+                if let Ok(Some(sqlx::types::Json(receipt))) = receipt {
+                    return NoEffect(receipt);
+                }
             }
-            reply
+            Node(reply)
         }),
     )
     .await
-    .unwrap_or(Reply::IssuedUnknown)
+    .unwrap_or(Node(Reply::IssuedUnknown))
+}
+
+// Exact replay needs the durable attempt and receipt, independent of the
+// source Channel's current assignment and the local recovery generation.
+async fn offline_receipt(
+    root: &DurabilityRoot,
+    envelope: &NodeAdminRequest,
+) -> Result<Option<OfflineCharacterAdminReply>, Reply> {
+    let mut holder = match root.checkout_ready().checkout_outcome() {
+        CheckoutOutcome::Acquired(holder) => holder,
+        CheckoutOutcome::Busy(_) => return Err(refused(E::AdmBusy)),
+        CheckoutOutcome::Failed(
+            DurabilityError::AdmissionGameSessionLedgerExhausted
+            | DurabilityError::SessionUseAuthorization(_)
+            | DurabilityError::Unavailable
+            | DurabilityError::Database(_)
+            | DurabilityError::Migration(_)
+            | DurabilityError::SchemaIncompatible(_)
+            | DurabilityError::InvalidConfiguration
+            | DurabilityError::RootNotReady
+            | DurabilityError::HolderBusy(_)
+            | DurabilityError::RootPassDeadlineExceeded
+            | DurabilityError::CommitRejected
+            | DurabilityError::CommitTransactionTimeout
+            | DurabilityError::CommitOutcomeUnknown
+            | DurabilityError::RootTaskFailed
+            | DurabilityError::InvalidStoredState,
+        ) => return Err(Reply::ReadFailed),
+    };
+    let mut tx = holder.begin().await.map_err(read_error)?;
+    let request = &envelope.request;
+    let retained: Option<(String, Value)> = sqlx::query_as(
+        "SELECT binding,receipt FROM admin_node_receipts WHERE request_id=$1::text::uuid",
+    )
+    .bind(&request.request_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(read_error)?;
+    let Some((binding, value)) = retained else {
+        let terminal: Option<sqlx::types::Json<NoEffectReceipt>> =
+            sqlx::query_scalar("SELECT game_admin_reconcile_offline_refusal($1,$2,NULL)")
+                .bind(sqlx::types::Json(request))
+                .bind(&envelope.agent_id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(read_error)?;
+        // Assignment resolution needs a ready holder immediately after this lookup.
+        tx.rollback().await.map_err(read_error)?;
+        holder.return_to_pool().await;
+        return Ok(terminal.map(|receipt| OfflineCharacterAdminReply::NoEffect(receipt.0)));
+    };
+    let request_json = serde_json::to_value(request).map_err(|_| refused(E::AdmInvalidParams))?;
+    let attempt = lock_effect_attempt(&mut tx, &request_json, &envelope.agent_id)
+        .await
+        .map_err(attempt_error)?;
+    if attempt == Attempt::Legacy {
+        return Err(refused(E::AdmForbidden));
+    }
+    let receipt = match_node_receipt(
+        request,
+        &node_command_binding(request).map_err(|_| refused(E::AdmInvalidParams))?,
+        &binding,
+        value,
+    )?;
+    if attempt != Attempt::Recorded {
+        return Err(refused(E::AdmIdempotencyConflict));
+    }
+    Ok(Some(OfflineCharacterAdminReply::Node(Reply::Completed {
+        receipt,
+    })))
 }
 
 async fn read_request(stream: &mut UnixStream) -> io::Result<NodeAdminRequest> {
@@ -375,6 +468,15 @@ impl Validated {
 }
 
 async fn execute(root: &DurabilityRoot, scope: &Scope<'_>, envelope: NodeAdminRequest) -> Reply {
+    execute_with_recovery(root, scope, envelope, None).await
+}
+
+async fn execute_with_recovery(
+    root: &DurabilityRoot,
+    scope: &Scope<'_>,
+    envelope: NodeAdminRequest,
+    recovery: Option<&SealedCharacterRecoveryFence<'_>>,
+) -> Reply {
     if envelope.request.operation == Operation::CharacterSessionDisconnect.name() {
         return gpo_3::execute_on_route(root, scope, envelope).await;
     }
@@ -396,7 +498,23 @@ async fn execute(root: &DurabilityRoot, scope: &Scope<'_>, envelope: NodeAdminRe
         NodeCommand::CharacterRenameStaff(ref params) => {
             staff_rename::prepare(&mut holder, scope, &input, params).await
         }
-        _ => prepare(root, &mut holder, scope, input).await,
+        NodeCommand::CharacterItemCompensate(_)
+        | NodeCommand::CharacterItemConfiscate(_)
+        | NodeCommand::CharacterRescueTeleport(_)
+        | NodeCommand::CharacterSessionDisconnect(_)
+        | NodeCommand::CharacterTransferPlacement(_)
+        | NodeCommand::NodeDrain(_)
+        | NodeCommand::PlayerGmGrant(_)
+        | NodeCommand::PlayerKick(_)
+        | NodeCommand::PlayerMessage(_)
+        | NodeCommand::PlayerStatsSet(_)
+        | NodeCommand::PlayerTeleport(_)
+        | NodeCommand::WorldBroadcast(_)
+        | NodeCommand::WorldBroadcastPublish(_)
+        | NodeCommand::WorldMotdSet(_)
+        | NodeCommand::WorldRestart(_)
+        | NodeCommand::WorldSaveNow(_)
+        | NodeCommand::WorldStateSet(_) => prepare(root, &mut holder, scope, input, recovery).await,
     };
     match prepared {
         Ok(Prepared::Replied(reply)) => reply,
@@ -419,6 +537,7 @@ async fn prepare<'a>(
     holder: &'a mut PgConnection,
     scope: &Scope<'_>,
     input: Validated,
+    recovery: Option<&SealedCharacterRecoveryFence<'_>>,
 ) -> Result<Prepared<'a>, Reply> {
     let request = &input.envelope.request;
     let mut tx = holder.begin().await.map_err(read_error)?;
@@ -457,18 +576,11 @@ async fn prepare<'a>(
     .await
     .map_err(read_error)?;
     if let [(binding, receipt)] = retained.as_slice() {
-        let receipt: NodeReceipt =
-            serde_json::from_value(receipt.clone()).map_err(|_| Reply::ReadFailed)?;
-        return if binding == &input.binding
-            && receipt.operation_id == request.admin_operation_id
-            && receipt.request_id == request.request_id
-        {
-            Ok(Prepared::Replied(Reply::Completed {
-                receipt: Box::new(receipt),
-            }))
-        } else {
-            Err(refused(E::AdmIdempotencyConflict))
-        };
+        if recovery.is_some() && attempt != Attempt::Recorded {
+            return Err(refused(E::AdmIdempotencyConflict));
+        }
+        let receipt = match_node_receipt(request, &input.binding, binding, receipt.clone())?;
+        return Ok(Prepared::Replied(Reply::Completed { receipt }));
     }
     if !retained.is_empty() || attempt == Attempt::Recorded {
         return Err(refused(E::AdmIdempotencyConflict));
@@ -487,10 +599,24 @@ async fn prepare<'a>(
         return Err(refused(E::AdmIdempotencyConflict));
     }
 
+    if let Some(recovery) = recovery {
+        lock_character_recovery_seal(&mut tx, recovery)
+            .await
+            .map_err(|_| refused(E::AdmTargetUnavailable))?;
+    }
     let canonical_preview = attempt != Attempt::Legacy;
     let mut preview_revision = None;
     let (result, preview) = if let NodeCommand::CharacterTransferPlacement(params) = input.command {
-        placement::execute(root, &mut tx, scope, request, &request_json, *params).await?
+        placement::execute(
+            root,
+            &mut tx,
+            scope,
+            request,
+            &request_json,
+            &input.envelope.agent_id,
+            *params,
+        )
+        .await?
     } else {
         let mut admission = AdmissionFence::lock(&mut tx).await.map_err(read_error)?;
         check_custody(admission.connection(), scope).await?;
@@ -522,7 +648,16 @@ async fn prepare<'a>(
                     .await?
             }
             command @ NodeCommand::PlayerGmGrant(_) => {
-                adm_g10::prepare(&mut tx, scope, request, &request_json, command, attempt).await?
+                adm_g10::prepare(
+                    &mut tx,
+                    scope,
+                    request,
+                    &request_json,
+                    &input.envelope.agent_id,
+                    command,
+                    attempt,
+                )
+                .await?
             }
             NodeCommand::PlayerKick(mut params) => {
                 if canonical_preview {
@@ -580,7 +715,16 @@ async fn prepare<'a>(
                 (NodeResult::PlayerKick(result), preview)
             }
             command @ NodeCommand::PlayerStatsSet(_) => {
-                adm_g10::prepare(&mut tx, scope, request, &request_json, command, attempt).await?
+                adm_g10::prepare(
+                    &mut tx,
+                    scope,
+                    request,
+                    &request_json,
+                    &input.envelope.agent_id,
+                    command,
+                    attempt,
+                )
+                .await?
             }
             NodeCommand::WorldStateSet(params) => {
                 let (result, planned) =
@@ -594,6 +738,19 @@ async fn prepare<'a>(
             _ => return Err(refused(E::AdmUnknownOperation)),
         }
     };
+
+    if recovery.is_some() {
+        let receipt = finalize_offline_receipt(
+            &mut tx,
+            &input.envelope,
+            &input.binding,
+            &result,
+            &preview,
+            preview_revision.as_deref(),
+        )
+        .await?;
+        return Ok(Prepared::Commit(tx, receipt));
+    }
 
     let (ledger_id, completed_at) = append_ledger(&mut tx, &input.envelope, &result).await?;
     let receipt = NodeReceipt {
@@ -628,20 +785,66 @@ async fn prepare<'a>(
     Ok(Prepared::Commit(tx, Box::new(receipt)))
 }
 
+async fn finalize_offline_receipt(
+    tx: &mut PgConnection,
+    envelope: &NodeAdminRequest,
+    binding: &str,
+    result: &NodeResult,
+    preview: &Option<Preview>,
+    preview_revision: Option<&str>,
+) -> Result<Box<NodeReceipt>, Reply> {
+    let request = &envelope.request;
+    let canonical = signed_bytes(request).map_err(|_| refused(E::AdmInvalidParams))?;
+    let params_digest = digest(&request.params).map_err(|_| refused(E::AdmInvalidParams))?;
+    let receipt: Option<sqlx::types::Json<NodeReceipt>> =
+        sqlx::query_scalar("SELECT game_admin_finalize_offline_receipt($1,$2,$3,$4,$5,$6,$7,$8)")
+            .bind(sqlx::types::Json(request))
+            .bind(&envelope.agent_id)
+            .bind(binding)
+            .bind(canonical)
+            .bind(params_digest)
+            .bind(sqlx::types::Json(result))
+            .bind(sqlx::types::Json(preview))
+            .bind(preview_revision)
+            .fetch_one(tx)
+            .await
+            .map_err(write_error)?;
+    receipt
+        .map(|value| Box::new(value.0))
+        .ok_or_else(|| refused(E::AdmPreconditionFailed))
+}
+
+fn match_node_receipt(
+    request: &Request,
+    expected_binding: &str,
+    stored_binding: &str,
+    value: Value,
+) -> Result<Box<NodeReceipt>, Reply> {
+    let receipt: NodeReceipt = serde_json::from_value(value).map_err(|_| Reply::ReadFailed)?;
+    if stored_binding == expected_binding
+        && receipt.operation_id == request.admin_operation_id
+        && receipt.request_id == request.request_id
+    {
+        Ok(Box::new(receipt))
+    } else {
+        Err(refused(E::AdmIdempotencyConflict))
+    }
+}
+
 async fn check_custody(tx: &mut PgConnection, scope: &Scope<'_>) -> Result<(), Reply> {
     let owned: Option<bool> = sqlx::query_scalar(
-        "SELECT true FROM game_runtime_scope_assignments a
-         JOIN game_durability_admission_runtime_guards g USING (scope_key, ownership_generation)
-         WHERE a.scope_key = game_admin_session_assignment_key($1::text::uuid,$2::text::uuid,NULL,NULL)
-           AND a.holder_node_id = $3::text::uuid AND a.holder_registration_revision = $4::text::numeric
-           AND a.ownership_generation = $5::text::numeric AND a.state = 1 AND g.ready
-           AND game_node_lock_current_registration(a.holder_node_id,a.holder_registration_revision)
-         FOR SHARE OF a,g",
+        "SELECT true FROM game_admin_lock_ready_channel($1::text::uuid,$2::text::uuid,false)
+         WHERE holder_node_id=$3::text::uuid AND holder_registration_revision=$4::text::numeric
+           AND ownership_generation=$5::text::numeric",
     )
-    .bind(&scope.world).bind(&scope.channel)
+    .bind(&scope.world)
+    .bind(&scope.channel)
     .bind(uuid_text(scope.registration.node_id().as_bytes()))
-    .bind(scope.registration.registration_revision().to_string()).bind(scope.generation.to_string())
-    .fetch_optional(tx).await.map_err(read_error)?;
+    .bind(scope.registration.registration_revision().to_string())
+    .bind(scope.generation.to_string())
+    .fetch_optional(tx)
+    .await
+    .map_err(read_error)?;
     if owned != Some(true) {
         return Err(refused(E::AdmTargetUnavailable));
     }
@@ -1151,7 +1354,8 @@ mod tests {
                 &harness.root,
                 &mut connection,
                 &scope,
-                input(request.clone())?
+                input(request.clone())?,
+                None,
             )
             .await,
             Err(Reply::NotIssued {
@@ -1203,7 +1407,7 @@ mod tests {
             .execute(&mut *connection)
             .await?;
             let Prepared::Replied(Reply::KickPreview { preview, .. }) =
-                prepare(&harness.root, &mut connection, &scope, input)
+                prepare(&harness.root, &mut connection, &scope, input, None)
                     .await
                     .map_err(|e| format!("{e:?}"))?
             else {
@@ -1214,10 +1418,15 @@ mod tests {
                 .bind(CURRENT).fetch_one(&mut *connection).await?);
         }
 
-        let Prepared::Commit(tx, _) =
-            prepare(&harness.root, &mut connection, &scope, input(request)?)
-                .await
-                .map_err(|e| format!("{e:?}"))?
+        let Prepared::Commit(tx, _) = prepare(
+            &harness.root,
+            &mut connection,
+            &scope,
+            input(request)?,
+            None,
+        )
+        .await
+        .map_err(|e| format!("{e:?}"))?
         else {
             return Err("expected a durable kick".into());
         };

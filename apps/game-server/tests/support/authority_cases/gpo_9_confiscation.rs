@@ -3,6 +3,7 @@ use native::{Harness, TestResult};
 use oteryn_admin_contracts::{
     Approval, ConfiscationRefusal, EffectApprovalEvidence, EffectPreview, ErrorCode,
     ItemCorrectionPreviewImpact, NodeReceipt, NodeResult, Request, digest, effect_command_digest,
+    node_command_binding, signed_bytes,
 };
 use production_server::admin_item_confiscation::{
     ConfiscationPreviewPolicy, PreviewFailure, dispatch_confiscation, preview_confiscation,
@@ -14,9 +15,39 @@ use sqlx::{PgPool, types::Uuid};
 pub(super) const REQUEST: &str =
     include_str!("../../../../../docs/contracts/admin-control/v1/fixtures/gpo-9/request.json");
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ItemCommitRole {
+    Control,
+    Runtime,
+}
+
+impl ItemCommitRole {
+    pub(super) fn set_role(self) -> &'static str {
+        match self {
+            Self::Control => "SET ROLE oteryn_game_control",
+            Self::Runtime => "SET ROLE oteryn_game_runtime",
+        }
+    }
+
+    pub(super) fn set_local_role(self) -> &'static str {
+        match self {
+            Self::Control => "SET LOCAL ROLE oteryn_game_control",
+            Self::Runtime => "SET LOCAL ROLE oteryn_game_runtime",
+        }
+    }
+}
+
 #[test]
-fn postgres_confiscation_previews_exact_custody_and_refuses_expired_stale_and_online() -> TestResult
-{
+fn postgres_confiscation_previews_and_commits_as_control() -> TestResult {
+    confiscation_case(ItemCommitRole::Control)
+}
+
+#[test]
+fn postgres_confiscation_previews_and_commits_as_runtime() -> TestResult {
+    confiscation_case(ItemCommitRole::Runtime)
+}
+
+fn confiscation_case(role: ItemCommitRole) -> TestResult {
     let Some(admin) = native::configured_admin() else {
         return Ok(());
     };
@@ -26,7 +57,7 @@ fn postgres_confiscation_previews_exact_custody_and_refuses_expired_stale_and_on
             (|| -> TestResult {
                 native::runtime()?.block_on(async {
                     let harness = Harness::create(admin, "gpo_9_confiscation").await?;
-                    let result = exercise_owner(&harness).await;
+                    let result = exercise_owner(&harness, role).await;
                     harness.cleanup().await?;
                     result
                 })
@@ -50,7 +81,7 @@ fn enabled(request: &Request) -> TestResult<ConfiscationPreviewPolicy> {
     })
 }
 
-async fn exercise_owner(h: &Harness) -> TestResult {
+async fn exercise_owner(h: &Harness, role: ItemCommitRole) -> TestResult {
     let seal = h.recovery.seal_current().map_err(native::debug)?;
     let authority = h
         .root
@@ -131,10 +162,11 @@ async fn exercise_owner(h: &Harness) -> TestResult {
     let before = h.footprint().await?;
     request.params["preview_digest"] = Value::Null;
     let mut reader = h.pool.acquire().await?;
-    let first = preview_confiscation(&mut *reader, &policy, &request)
-        .await
-        .map_err(native::debug)?;
+    sqlx::query(role.set_role()).execute(&mut *reader).await?;
+    let first = preview_confiscation(&mut *reader, &policy, &request).await;
+    sqlx::query("RESET ROLE").execute(&mut *reader).await?;
     drop(reader);
+    let first = first.map_err(native::debug)?;
     let repeated = preview_confiscation(&h.pool, &policy, &request)
         .await
         .map_err(native::debug)?;
@@ -174,7 +206,7 @@ async fn exercise_owner(h: &Harness) -> TestResult {
     );
     assert_eq!(h.footprint().await?, before);
     confiscation_effect_conserves_instance_and_rolls_back_with_outer_transaction(
-        &h.pool, good, first, item,
+        &h.pool, good, first, item, role,
     )
     .await?;
     eprintln!("GPO9_CONFISCATION_OWNER_POSTGRES_EXECUTED");
@@ -294,6 +326,29 @@ pub(super) async fn record_item_receipt(
     Ok(receipt)
 }
 
+pub(super) async fn commit_item_receipt(
+    tx: &mut sqlx::PgTransaction<'_>,
+    request: &Request,
+    result: NodeResult,
+    role: ItemCommitRole,
+) -> TestResult<NodeReceipt> {
+    if role == ItemCommitRole::Runtime {
+        return record_item_receipt(tx, request, result, None).await;
+    }
+    let receipt: Option<sqlx::types::Json<NodeReceipt>> = sqlx::query_scalar(
+        "SELECT game_admin_finalize_offline_receipt($1,$2,$3,$4,$5,$6,'null'::jsonb,NULL)",
+    )
+    .bind(sqlx::types::Json(request))
+    .bind(AGENT)
+    .bind(node_command_binding(request).map_err(native::debug)?)
+    .bind(signed_bytes(request).map_err(native::debug)?)
+    .bind(digest(&request.params).map_err(native::debug)?)
+    .bind(sqlx::types::Json(result))
+    .fetch_one(&mut **tx)
+    .await?;
+    receipt.map(|receipt| receipt.0).ok_or_else(|| "missing item commit receipt".into())
+}
+
 pub(super) async fn register_item_execution(pool: &PgPool, request: &Request) -> TestResult {
     let mut tx = pool.begin().await?;
     let status = oteryn_gameplay_durability::admin_effects::register_effect_attempt(
@@ -411,6 +466,7 @@ async fn confiscation_effect_conserves_instance_and_rolls_back_with_outer_transa
     mut request: Request,
     preview: oteryn_admin_contracts::ConfiscationPreview,
     item: [u8; 16],
+    role: ItemCommitRole,
 ) -> TestResult {
     let item = Uuid::from_bytes(item);
     let actor = "independent-qualification-approver";
@@ -525,17 +581,31 @@ async fn confiscation_effect_conserves_instance_and_rolls_back_with_outer_transa
     tx.rollback().await?;
 
     let mut tx = pool.begin().await?;
+    sqlx::query(role.set_local_role()).execute(&mut *tx).await?;
+    let unauthorized: Value = sqlx::query_scalar(
+        "SELECT game_admin_dispatch_item_effect($1,$2,g.lease_generation,
+                    e.parent_item_instance_id,e.placed_transaction_id)
+         FROM game_item_container_entries e
+         JOIN game_durability_admission_character_guards g USING (character_id)
+         WHERE e.item_instance_id=$3",
+    )
+    .bind(sqlx::types::Json(&request))
+    .bind(AGENT)
+    .bind(item)
+    .fetch_one(&mut *tx)
+    .await?;
+    assert_eq!(unauthorized, "ADM_FORBIDDEN");
     let committed = dispatch_confiscation(&mut tx, &request, AGENT)
         .await
         .map_err(native::debug)?;
     assert_eq!(moved, committed);
-    let receipt = record_item_receipt(
+    let receipt = commit_item_receipt(
         &mut tx,
         &request,
         NodeResult::CharacterItemConfiscate(oteryn_admin_contracts::ConfiscationResult::Committed(
             committed.clone(),
         )),
-        None,
+        role,
     )
     .await?;
     tx.commit().await?;

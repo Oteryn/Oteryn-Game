@@ -3,7 +3,7 @@
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::db::try_lock_admission_relations;
 use super::{DurabilityError, DurabilityRoot};
-use crate::character_recovery_fence::CharacterRecoveryFenceV1;
+use crate::character_recovery_fence::{CharacterRecoveryFenceV1, SealedCharacterRecoveryFence};
 use sqlx::{Postgres, Transaction, types::Uuid};
 
 mod staff_grant;
@@ -43,6 +43,12 @@ impl From<sqlx::Error> for Error {
 pub struct CharacterAdminRecovery(CharacterRecoveryFenceV1);
 
 impl CharacterAdminRecovery {
+    /// An offline operation holds the original seal through its transaction.
+    /// The target lock checks this captured record again before any mutation.
+    pub fn for_offline_operation(seal: &SealedCharacterRecoveryFence<'_>) -> Self {
+        Self(seal.record().clone())
+    }
+
     pub fn capture(
         root: &DurabilityRoot,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -64,15 +70,13 @@ impl CharacterAdminRecovery {
         try_lock_admission_relations(tx)
             .await
             .map_err(Error::ReadFailed)?;
-        sqlx::query(
-            "SELECT 1 FROM game_character_account_guards WHERE account_id=$1 FOR UPDATE NOWAIT",
-        )
-        .bind(target.account)
-        .fetch_optional(&mut **tx)
-        .await?;
+        sqlx::query("SELECT game_admin_lock_character_account($1,false)")
+            .bind(target.account)
+            .fetch_optional(&mut **tx)
+            .await?;
         let root: Option<(i16, String)> = sqlx::query_as(
-            "SELECT lifecycle, character_revision::text FROM game_character_roots
-             WHERE character_id=$1 AND account_id=$2 AND world_id=$3 FOR UPDATE",
+            "SELECT lifecycle, character_revision::text FROM game_admin_lock_character_root($1)
+             WHERE account_id=$2 AND world_id=$3",
         )
         .bind(target.character)
         .bind(target.account)
