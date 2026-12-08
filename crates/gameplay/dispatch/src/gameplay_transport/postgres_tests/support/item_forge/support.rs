@@ -6,7 +6,20 @@ use super::super::fixture::{Harness, debug, id, run};
 
 use super::super::{Dependencies, TestResult, item_look_fixtures, prepare_current_session};
 
+use crate::content::{
+    NativeEntryContentPin, NativeEntryMovementCells, item_ref::ItemDefinitionIndex,
+};
 use crate::domain::CharacterRevision;
+use crate::foundation::ChannelContentPin;
+use crate::map::{
+    boot::{self, BootPins},
+    overlay::TilePos,
+};
+use oteryn_world_bundle::{
+    bundle::Bundle,
+    sector::{Attrs, Item},
+    writer::{Family, PaletteEntry},
+};
 
 use crate::durability::character_forge_dust::{
     ForgeDustGainCause, ForgeDustWriteIds, gain_forge_dust_in_transaction,
@@ -30,6 +43,91 @@ use oteryn_protocol_oteryn::{
 };
 
 use serde_json::Value;
+
+pub(in super::super) const FORGE_KEY: &str = "oteryn:item.tibia.i37122";
+
+pub(in super::super) fn place_forge(
+    bundle: &mut Bundle,
+    index: &ItemDefinitionIndex,
+    (x, y): (u16, u16),
+) -> TestResult {
+    let reference = index
+        .revision(FORGE_KEY)
+        .and_then(|revision| index.definition_ref("Item", FORGE_KEY, revision))
+        .ok_or("Forge definition")?;
+    let palette = u32::try_from(bundle.manifest.palette.len())?;
+    bundle.manifest.palette.push(PaletteEntry {
+        key: FORGE_KEY.into(),
+        family: Family::Item,
+        id: reference.get() - 1,
+        terrain: None,
+    });
+    let tile = bundle
+        .sectors
+        .first_mut()
+        .ok_or("bundle sector")?
+        .tiles
+        .iter_mut()
+        .find(|tile| tile.x == x && tile.y == y)
+        .ok_or("Forge tile")?;
+    tile.items.push(Item {
+        palette,
+        depth: 0,
+        attrs: Attrs::default(),
+    });
+    Ok(())
+}
+
+/// The standalone Forge cases share a pinned bundle with the Forge next to the entry cell.
+pub(in super::super) fn forge_world(
+    pin: &NativeEntryContentPin,
+    native: &crate::content::native_gameplay::NativeGameplayState,
+) -> TestResult<(ChannelContentPin, NativeEntryMovementCells)> {
+    let index = native.item_index().ok_or("item index")?;
+    let item = |key| {
+        index
+            .revision(key)
+            .and_then(|revision| index.definition_ref("Item", key, revision))
+            .map(|reference| (key, reference.get() - 1))
+            .ok_or("fixture item definition")
+    };
+    let (bytes, bundle) = boot::tests::bundle_with_item_ids(
+        item(FORGE_KEY)?,
+        item("oteryn:item.tibia.i3031")?,
+    );
+    let start = TilePos {
+        x: 7,
+        y: 0,
+        floor: -7,
+    };
+    let identity = pin.identity();
+    let base = crate::map::load(&bytes, &bundle).map_err(debug)?;
+    let world = boot::boot(
+        &bytes,
+        &BootPins {
+            map_revision: crate::map::overlay::map_revision(&base),
+            bundle,
+            start,
+        },
+        identity.world_id(),
+        crate::foundation::ChannelId::decode(&id(43)).map_err(debug)?,
+        |key| boot::native_item_definition(Some(native), key),
+    )
+    .map_err(debug)?;
+    let cells = world
+        .movement_cells(pin.qualified_room().movement_cells())
+        .map_err(debug)?;
+    let channel_pin = ChannelContentPin::from_activation(
+        identity.world_id(),
+        pin.activation_sequence(),
+        identity.server_artifact_digest(),
+        identity.client_artifact_digest(),
+        pin.frame_binding().digest(),
+        world.map_revision_digest(),
+        (i32::from(start.x), i32::from(start.y), -i16::from(start.floor)),
+    );
+    Ok((channel_pin, cells))
+}
 
 #[derive(Debug, Clone, Copy)]
 pub(in super::super) enum Case {
@@ -80,8 +178,10 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
         let generation = controller.active().ok_or("active generation")?;
         let room = pin.qualified_room().clone();
         let frame_digest = pin.frame_binding().digest();
+        let native = generation.native_gameplay().ok_or("native gameplay")?;
+        let (channel_pin, cells) = forge_world(&pin, native)?;
         let deps = Dependencies::with_content(
-            pin.into_channel_pin(),
+            channel_pin,
             room,
             crate::spell::cast::v1_spell_book().map_err(debug)?,
         )?;
@@ -99,6 +199,7 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
             .map_err(debug)?;
         let mut owner = deps.owner(&h, &authority);
         owner.active_generation = Some(generation);
+        owner.movement_cells = (&cells).into();
         deps.initialize(&owner).await;
         let current =
             crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
