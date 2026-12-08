@@ -23,6 +23,7 @@ pub(super) enum Case {
     ItemForgeTypedRefusal,
     ItemForgeReceiptReadFailed,
     ItemForgeOutOfReach,
+    ItemForgeLegacyOutOfReach,
     ItemForgeCapabilityUnavailable,
     Store,
 }
@@ -114,7 +115,10 @@ fn body(case: Case, admin: String) -> TestResult {
         const FORGE_KEY: &str = "oteryn:item.tibia.i37122";
         if matches!(
             case,
-            Case::ItemForgeCommitFault(..) | Case::ItemForgeTypedRefusal | Case::ItemForgeOutOfReach
+            Case::ItemForgeCommitFault(..)
+                | Case::ItemForgeTypedRefusal
+                | Case::ItemForgeOutOfReach
+                | Case::ItemForgeLegacyOutOfReach
         ) {
             use oteryn_world_bundle::{
                 sector::{Attrs, Item},
@@ -127,7 +131,7 @@ fn body(case: Case, admin: String) -> TestResult {
                 id: reference(FORGE_KEY).ok_or("Forge definition")?.get() - 1,
                 terrain: None,
             });
-            let forge_x = if matches!(case, Case::ItemForgeOutOfReach) {
+            let forge_x = if matches!(case, Case::ItemForgeOutOfReach | Case::ItemForgeLegacyOutOfReach) {
                 2
             } else {
                 6
@@ -281,6 +285,7 @@ fn body(case: Case, admin: String) -> TestResult {
             | Case::ItemForgeTypedRefusal
             | Case::ItemForgeReceiptReadFailed
             | Case::ItemForgeOutOfReach
+            | Case::ItemForgeLegacyOutOfReach
             | Case::ItemForgeCapabilityUnavailable => wire::item_forge::CAPABILITY_ITEM_FORGE_V1,
             Case::Store => 154,
         };
@@ -346,6 +351,9 @@ fn body(case: Case, admin: String) -> TestResult {
             | Case::ItemForgeReceiptReadFailed
             | Case::ItemForgeOutOfReach => {
                 super::item_forge::exercise_refusal(&h, &owner, &mut admitted, case).await?;
+            }
+            Case::ItemForgeLegacyOutOfReach => {
+                super::item_forge::exercise_legacy_reach(&h, &owner, &mut admitted).await?;
             }
             Case::ItemForgeCapabilityUnavailable => {
                 owner.active_generation = None;
