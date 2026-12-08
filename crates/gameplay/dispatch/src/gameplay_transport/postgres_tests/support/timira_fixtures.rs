@@ -1,7 +1,9 @@
 use super::classic_quests_fixtures::{install_published, talk, travel};
 use super::fixture::{Harness, debug};
 use super::pressure_plate_sewer_fixtures::{VisibleMapUse, use_visible_map_target};
-use super::qengine_outfit_stories_fixtures::{earn_level, seed_quest_prerequisites};
+use super::qengine_outfit_stories_fixtures::{
+    earn_native_encounter_level, seed_quest_prerequisites,
+};
 use super::quest_world_callbacks_fixtures::{
     input_item, local, native_journal_description_and_resume,
 };
@@ -167,6 +169,26 @@ async fn fill_bucket(
     decode_use_result(&reply).map_err(debug)
 }
 
+async fn has_red_shield(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+) -> TestResult<bool> {
+    let actor = admitted.runtime_actor.ok_or("Timira participant")?;
+    let view = owner
+        .observe_channel_entities(actor)
+        .await
+        .ok_or("Timira native entities")?;
+    let entity = view
+        .entities
+        .iter()
+        .find(|entry| entry.identity == actor.placement_identity())
+        .ok_or("Timira participant in native view")?;
+    Ok(entity
+        .source_icons
+        .iter()
+        .any(|icon| (icon.category, icon.id, icon.count) == (0, 10, 1)))
+}
+
 pub(super) async fn exercise(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -174,7 +196,7 @@ pub(super) async fn exercise(
 ) -> TestResult {
     super::fresh_session_fixtures::publish_open_world_policy(h).await?;
     enable_native_views(owner, admitted)?;
-    earn_level(owner, admitted, owner.character, 250).await?;
+    earn_native_encounter_level(owner, admitted, 250).await?;
     super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, admitted).await?;
     let definition = owner
         .quest_catalogue
@@ -253,12 +275,14 @@ pub(super) async fn exercise(
     do_step(owner, admitted, StepDirection::North, SECOND_PASSAGE).await?;
 
     travel(owner, admitted, CRYSTAL_APPROACH).await?;
+    assert!(!has_red_shield(owner, admitted).await?);
     for charged in 1..=5 {
         assert_eq!(
             use_source(owner, admitted, DARK_CRYSTAL).await?,
             UseDisposition::Committed
         );
         assert_eq!(track("timira-corruption").await?, charged);
+        assert_eq!(has_red_shield(owner, admitted).await?, charged < 5);
         if charged == 1 {
             assert_eq!(
                 use_source(owner, admitted, DARK_CRYSTAL).await?,
@@ -268,6 +292,7 @@ pub(super) async fn exercise(
         }
         if charged < 5 {
             tokio::time::sleep(Duration::from_secs(8)).await;
+            assert!(!has_red_shield(owner, admitted).await?);
         }
     }
     travel(owner, admitted, SECOND_PASSAGE).await?;

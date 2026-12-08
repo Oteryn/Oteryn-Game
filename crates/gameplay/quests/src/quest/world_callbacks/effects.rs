@@ -1152,7 +1152,8 @@ pub(super) fn valid(callback: &Callback) -> bool {
             return false;
         }
     }
-    let mimar_encounter = super::super::make_believe::mimar_encounter(callback);
+    let make_believe_party = super::super::make_believe::mimar_encounter(callback)
+        || super::super::make_believe::maior_encounter(callback);
     let personal_encounter = effects.encounter.as_ref().is_some_and(|encounter| {
         callback.has_personal_state()
             && callback.requires_world_admission
@@ -1176,7 +1177,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
     if operations > 1
         || (operations > 0
             && ((!personal_encounter
-                && !mimar_encounter
+                && !make_believe_party
                 && !super::personal_trial::admitted(callback)
                 && super::spike_mound::chances(callback).is_none()
                 && !super::court_warlock::exact(callback)
@@ -1248,7 +1249,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
             !(1..=3_600_000).contains(&delay)
                 || source_party
                 || (callback.personal_room_entry().is_none()
-                    && !((personal_encounter || mimar_encounter)
+                    && !((personal_encounter || make_believe_party)
                         && encounter.return_position.is_some()))
         }) || encounter.return_position.is_some_and(|destination| {
             encounter.return_after_ms.is_none() || !pos(destination) || in_room(destination)

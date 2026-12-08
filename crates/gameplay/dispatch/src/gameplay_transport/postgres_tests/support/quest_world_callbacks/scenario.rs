@@ -131,6 +131,7 @@ fn scenario_case(
     let pirate_torch = name == super::super::pirate_torch_journey_fixtures::NAME;
     let cook_journey = name == super::super::cook_journey_fixtures::NAME;
     let recifar = name == super::super::recifar_fixtures::NAME;
+    let maior = name == super::super::maior_native_fixtures::NAME;
     let mimar = name == super::super::mimar_encounter_fixtures::NAME;
     let recifar_gong = recifar && variant == super::super::recifar_fixtures::GONG_VARIANT;
     let doctor_marrow = recifar && variant == super::super::recifar_fixtures::MARROW_VARIANT;
@@ -283,7 +284,7 @@ fn scenario_case(
         || qd_world
         || engenc_asura
         || cook_journey
-        || shards_research || recifar || mimar
+        || shards_research || recifar || mimar || maior
         || full_bewitched
         || annual_vintage
         || pirate_torch
@@ -412,6 +413,8 @@ fn scenario_case(
         super::super::recifar_fixtures::GONG_APPROACH
     } else if recifar {
         super::super::recifar_fixtures::START
+    } else if maior {
+        super::super::maior_native_fixtures::START
     } else if mimar {
         super::super::mimar_encounter_fixtures::START
     } else if seal_chapter {
@@ -698,7 +701,7 @@ fn scenario_case(
         super::super::qd_world_fixtures::callback(name)?
     } else if koshei {
         super::super::koshei_the_deathless_journey_fixtures::callback()?
-    } else if annual_vintage || full_bewitched || pirate_torch || cook_journey || shards_research || recifar || mimar {
+    } else if annual_vintage || full_bewitched || pirate_torch || cook_journey || shards_research || recifar || mimar || maior {
         // These journeys replace the starter crop with their packed World cells.
         callback("qready1-bewitched-contribution")?
     } else if engenc_asura {
@@ -1539,6 +1542,10 @@ fn scenario_case(
                 name,
                 generation.native_gameplay().ok_or("qd native policies")?,
             )?
+        } else if maior {
+            super::super::maior_native_fixtures::world(
+                generation.native_gameplay().ok_or("native Maior Domus source")?,
+            )?
         } else if mimar {
             super::super::mimar_encounter_fixtures::world(
                 generation.native_gameplay().ok_or("native Mimar source")?,
@@ -2304,7 +2311,7 @@ fn scenario_case(
                 || annual_vintage
                 || pirate_torch
                 || cook_journey
-                || shards_research || recifar || mimar
+                || shards_research || recifar || mimar || maior
                 || callback.effects.encounter.is_some()
             {
                 16
@@ -2493,7 +2500,7 @@ fn scenario_case(
             || annual_vintage
             || pirate_torch
             || cook_journey
-            || shards_research || recifar || mimar
+            || shards_research || recifar || mimar || maior
         {
             let journal =
                 oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
@@ -2856,6 +2863,11 @@ fn scenario_case(
                 &callback,
             ))
             .await?;
+        } else if maior {
+            owner.admit_premium(id(40), admitted.game_session_id);
+            pin_scenario_future!(super::super::maior_native_fixtures::exercise(
+                &mut owner, &mut admitted, &h,
+            )).await?;
         } else if mimar {
             owner.admit_premium(id(40), admitted.game_session_id);
             pin_scenario_future!(super::super::mimar_encounter_fixtures::exercise(

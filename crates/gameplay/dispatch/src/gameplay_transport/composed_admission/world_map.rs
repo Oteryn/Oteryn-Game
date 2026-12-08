@@ -154,6 +154,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Reuse the same spell-state guard for visibility, source icons and
         // LIGHTS; never reacquire the held mutex during this projection.
         let census = runtime.positioned_melee_census().ok();
+        let timira = visible
+            .players
+            .iter()
+            .any(|player| timira_charge_room(player.position) && in_view(player.position))
+            .then(|| self.states.quest_sessions.lock().ok())
+            .flatten();
+        let unix_seconds = super::super::npc_trade_command::unix_ms_now() / 1_000;
         let mut entities = (visible
             .players
             .iter()
@@ -178,6 +185,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     states
                         .get(&runtime, entry.actor, (*session)?)?
                         .soul_war_torment_icon_count()
+                }),
+                timira.as_ref().is_some_and(|sessions| {
+                    timira_charge_room(entry.position)
+                        && census
+                            .as_ref()
+                            .and_then(|members| {
+                                let (_, _, session) =
+                                    members.iter().find(|(actor, _, _)| *actor == entry.actor)?;
+                                sessions.get(&(*session)?)
+                            })
+                            .and_then(|session| session.copy.as_ref())
+                            .is_some_and(|copy| timira_red_shield(copy.tracks(), unix_seconds))
                 }),
             ),
             motion: runtime.actor_motion(entry.actor).map(
@@ -331,6 +350,7 @@ fn source_icons(
     kind: world_spatial::VisibleKind,
     actor: ExactActorRef,
     torment: Option<u16>,
+    red_shield: bool,
 ) -> oteryn_protocol_oteryn::world_spatial_entities::NativeCreatureIcons {
     use oteryn_protocol_oteryn::world_spatial_entities::{
         NativeCreatureIcon, NativeCreatureIcons, SoulpitCreatureIcon,
@@ -344,7 +364,7 @@ fn source_icons(
                     .find(|(candidate, _, _)| *candidate == actor)?;
                 oteryn_gameplay_combat::hazard::effective_level(runtime, actor, (*session)?)
             });
-            project_player_source_icons(keys, hazard, torment)
+            project_player_source_icons(keys, hazard, torment, red_shield)
         }
         world_spatial::VisibleKind::Creature => runtime
             .soulpit_variant(actor)
@@ -361,11 +381,30 @@ fn source_icons(
     NativeCreatureIcons::new(&icons).unwrap_or_default()
 }
 
+fn timira_charge_room(at: crate::foundation::MovementLocalPosition) -> bool {
+    at.floor == 9 && (33784..=33805).contains(&at.x) && (32701..=32713).contains(&at.y)
+}
+
+// Crystal actions_boss_timira_fight.lua:14 and 345–366.
+fn timira_red_shield(tracks: &std::collections::BTreeMap<String, i64>, now: i64) -> bool {
+    const ROOM: &str = "oteryn:quest-progress/authored/within-the-tides/timira-room";
+    const CHARGES: &str = "oteryn:quest-progress/authored/within-the-tides/timira-corruption";
+    const AT: &str = "oteryn:quest-progress/authored/within-the-tides/timira-charge-at";
+    tracks.get(ROOM) == Some(&2)
+        && tracks
+            .get(CHARGES)
+            .is_some_and(|charges| (1..5).contains(charges))
+        && tracks
+            .get(AT)
+            .is_some_and(|at| *at > 0 && (0..8).contains(&now.saturating_sub(*at)))
+}
+
 // All source keys must be combined before Creature's three-icon wire bound.
 fn project_player_source_icons(
     keys: [Option<(&'static str, u8, u8, u16)>; 4],
     hazard: Option<u16>,
     torment: Option<u16>,
+    red_shield: bool,
 ) -> Vec<oteryn_protocol_oteryn::world_spatial_entities::NativeCreatureIcon> {
     use oteryn_protocol_oteryn::world_spatial_entities::NativeCreatureIcon;
     let mut keyed: Vec<_> = keys
@@ -381,6 +420,7 @@ fn project_player_source_icons(
                 .filter(|count| *count != 0)
                 .map(|count| ("goshnars-hatred-damage", 0, 2, count)),
         )
+        .chain(red_shield.then_some(("timira-secondStage", 0, 10, 1)))
         .collect();
     // Crystal Creature::icons is std::map<string,CreatureIcon>; the protocol
     // takes its first three entries, including distinct keys sharing an ID.
@@ -410,6 +450,7 @@ mod source_icon_tests {
             ],
             Some(12),
             None,
+            false,
         );
         let actual: Vec<_> = actual
             .into_iter()
@@ -428,6 +469,7 @@ mod source_icon_tests {
             ],
             Some(12),
             None,
+            false,
         );
         let actual: Vec<_> = actual
             .into_iter()
@@ -447,6 +489,7 @@ mod source_icon_tests {
             ],
             Some(12),
             Some(24),
+            false,
         );
         let actual: Vec<_> = actual
             .into_iter()

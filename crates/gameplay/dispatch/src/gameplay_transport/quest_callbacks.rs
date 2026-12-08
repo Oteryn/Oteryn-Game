@@ -23,6 +23,7 @@ mod definition_target;
 mod dreamer_carrot;
 mod effects;
 mod encounter;
+pub(super) mod maior;
 pub(super) use encounter::room_contains;
 mod execute;
 mod goblin_elevator;

@@ -58,7 +58,7 @@ const SHARD_APPROACH: Position = at(33882, 32669, -8);
 const DOOR: Position = at(33899, 32666, -8);
 const DOOR_APPROACH: Position = at(33899, 32667, -8);
 const JAVALA: Position = at(33889, 32655, -8);
-const LOWER_HALLS: Position = at(33898, 32664, -9);
+const LOWER_HALLS: Position = at(33897, 32664, -9);
 const PLINTH: Position = at(33881, 32685, -9);
 const RED: Position = at(33878, 32685, -9);
 const TURQUOISE: Position = at(33880, 32685, -9);
@@ -1612,6 +1612,9 @@ async fn exercise_reef(
     use crate::gameplay_transport::item_move::{EquipmentMove, EquipmentMoveResult};
     use crate::gameplay_transport::item_view::ItemKey;
     use oteryn_protocol_oteryn::item_view::EquipmentSlot;
+    use oteryn_protocol_oteryn::world_spatial::{
+        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDisposition, decode_step_result, encode_step_intent,
+    };
 
     async fn position(
         owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -1626,11 +1629,34 @@ async fn exercise_reef(
             .map_err(debug)
     }
 
+    async fn reject_unprotected_dive(
+        owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+        admitted: &mut AdmittedSession,
+    ) -> TestResult {
+        owner.clock_origin = owner
+            .clock_origin
+            .checked_sub(std::time::Duration::from_secs(2))
+            .ok_or("reef approach clock")?;
+        let command = admitted.continuity.next_command_id;
+        let reply = wire(
+            owner,
+            admitted,
+            command,
+            COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+            encode_step_intent(StepDirection::North),
+        )
+        .await?;
+        assert_eq!(
+            decode_step_result(&reply).map_err(debug)?,
+            StepDisposition::Blocked
+        );
+        Ok(())
+    }
+
     let actor = admitted.runtime_actor.ok_or("reef diver")?;
     prepare_native_hunter(owner, admitted).await?;
     travel(owner, admitted, REEF_APPROACH).await?;
-    let command = admitted.continuity.next_command_id;
-    step(owner, admitted, command, StepDirection::North).await?;
+    reject_unprotected_dive(owner, admitted).await?;
     assert_eq!(position(owner, actor).await?, local(REEF_APPROACH));
     let fence = owner
         .current_quest_fence(admitted.game_session_id)
@@ -1652,8 +1678,7 @@ async fn exercise_reef(
     let helmet: Vec<u8> = sqlx::query_scalar(
         "SELECT uuid_send(item_instance_id) FROM game_item_instances WHERE definition_production_key='oteryn:item.tibia.i5460' AND lifecycle=1",
     ).fetch_one(&h.pool).await?;
-    let command = admitted.continuity.next_command_id;
-    step(owner, admitted, command, StepDirection::North).await?;
+    reject_unprotected_dive(owner, admitted).await?;
     assert_eq!(
         position(owner, actor).await?,
         local(REEF_APPROACH),

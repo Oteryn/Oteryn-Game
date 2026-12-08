@@ -14,7 +14,7 @@ use oteryn_protocol_oteryn::world_object::{
 
 pub(super) const VARIANT: &str = "observatory";
 pub(super) const START: Position = at(33729, 32827, -4);
-const VRI_SQUARE: Position = at(33780, 32735, -2);
+const VRI_SQUARE: Position = at(33779, 32733, -2);
 const TARISU: Position = at(33798, 32860, -6);
 const UDU: Position = at(33849, 32789, -2);
 const DOOR: Position = at(33847, 32785, -4);

@@ -2074,6 +2074,7 @@ pub fn record_creature_kill(
             .source_gap(super::npc_trade_command::unix_ms_now());
     }
     if let Some(states) = sink.prey {
+        super::quest_callbacks::maior::note_guardian_death(states, runtime, target, lethal);
         states
             .soul_war_callbacks
             .record_committed_death(runtime, target, now_ms);

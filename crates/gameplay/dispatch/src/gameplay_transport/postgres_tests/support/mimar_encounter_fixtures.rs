@@ -1,6 +1,8 @@
 use super::classic_quests_fixtures::travel;
 use super::fixture::{Harness, debug};
-use super::qengine_outfit_stories_fixtures::{earn_level, seed_quest_prerequisites};
+use super::qengine_outfit_stories_fixtures::{
+    earn_native_encounter_level, seed_quest_prerequisites,
+};
 use super::quest_world_callbacks_fixtures::{local, wire};
 use super::questpc7_native_deaths_fixtures::{lethal_creature, prepare_native_hunter};
 use super::questpc8_authored_programmes_fixtures::{object_target, step, use_target};
@@ -228,7 +230,7 @@ pub(super) async fn exercise(
 ) -> TestResult {
     super::fresh_session_fixtures::publish_open_world_policy(h).await?;
     enable_native_views(owner, admitted)?;
-    earn_level(owner, admitted, owner.character, 350).await?;
+    earn_native_encounter_level(owner, admitted, 350).await?;
     prepare_native_hunter(owner, admitted).await?;
     let pin = owner
         .quest_catalogue

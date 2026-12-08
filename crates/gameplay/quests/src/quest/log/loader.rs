@@ -822,6 +822,27 @@ fn make_believe_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
             ),
         });
     }
+    if lowered
+        .catalogue()
+        .transition("oteryn:quest-transition/native-kills/make-believe-maior")
+        .is_some()
+    {
+        missions.push(QuestLogMission {
+            name: "Breach the Inner Sanctum".into(),
+            track: super::super::make_believe::THALASSARA.into(),
+            start_value: 8,
+            end_value: 9,
+            journal: QuestJournal::PerStage(
+                [
+                    (8, "Knights and monks charge the shield by defeating guardians. Sorcerers, druids and paladins charge the fire. Once both are full, stand together on each of the three energy floors to expose Maior Domus."),
+                    (9, "Maior Domus fell. The north passage leads into the inner sanctum."),
+                ]
+                .into_iter()
+                .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                .collect(),
+            ),
+        });
+    }
     Some(QuestLogQuest {
         key: track.quest.clone(),
         title: "Make Believe".into(),

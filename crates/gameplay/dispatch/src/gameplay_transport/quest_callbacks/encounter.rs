@@ -27,6 +27,7 @@ pub(super) struct PreparedPhase {
     roster: Option<EncounterDefenders>,
     moonsnow: Option<moonsnow::Attempt>,
     mimar: Option<mimar::Attempt>,
+    maior: Option<super::maior::Attempt>,
 }
 
 type EncounterPlayer = (ExactActorRef, GameSessionId, MovementPositionSnapshot);
@@ -795,8 +796,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let cradle = callback.key == CRADLE_BATTLE_LEVER;
         let mimar_room = oteryn_gameplay_quests::quest::make_believe::mimar_encounter(callback);
+        let maior_room = oteryn_gameplay_quests::quest::make_believe::maior_encounter(callback);
+        let make_believe_party = mimar_room || maior_room;
         let retire_abandoned_visit = cradle
-            || mimar_room
+            || make_believe_party
             || callback.key == moonsnow::ENTRY
             || callback.key == PIRATE_LOWER_DECK
             || super::cook_quest::recycles_visit(&callback.key);
@@ -872,7 +875,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             });
             let Some(&(who, expected, Some(member_session))) = occupants.next() else {
                 // Crystal party levers collect whoever stands on their staging tiles.
-                if encounter.phase.is_some() || mimar_room {
+                if encounter.phase.is_some() || make_believe_party {
                     continue;
                 }
                 return UseDisposition::Rejected;
@@ -961,6 +964,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .any(|(who, s, _)| *who == actor && *s == session)
         {
             return UseDisposition::Rejected;
+        }
+        if maior_room {
+            let Ok(sessions) = self.states.quest_sessions.lock() else {
+                return UseDisposition::Rejected;
+            };
+            if !players.iter().all(|(_, session, _)| {
+                sessions
+                    .get(session)
+                    .and_then(|session| session.copy.as_ref())
+                    .and_then(|copy| {
+                        copy.tracks()
+                            .get(oteryn_gameplay_quests::quest::make_believe::THALASSARA)
+                    })
+                    .is_some_and(|stage| *stage >= 8)
+            }) {
+                return UseDisposition::Rejected;
+            }
         }
         // The mainland spawn owns Koshei's lifecycle. An authored admission
         // may bind the live native defender from that exact source cell.
@@ -1066,7 +1086,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         if counter.encounter_source.as_deref() == Some(callback.key.as_str()))))
                 .and_then(|quest| catalogue.definition_hash(&quest.quest))
         });
-        if mimar_room && let Some((_, timer)) = room_return.as_mut() {
+        if make_believe_party && let Some((_, timer)) = room_return.as_mut() {
             for &(actor, session) in &party {
                 let Ok(lease) = runtime.bound_attacker_lease(actor, session) else {
                     return UseDisposition::Rejected;
@@ -1161,6 +1181,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
+        let mut maior_attempt = if maior_room {
+            let Ok(attempt) = states.maior_attempt.lock() else {
+                return UseDisposition::Rejected;
+            };
+            Some(attempt)
+        } else {
+            None
+        };
         let capture_required = prepared.is_some();
         let bind = |runtime: &mut ChannelRuntimeV1, actors: &[ExactActorRef]| {
             let actors = native_koshei.as_ref().map_or(actors, std::slice::from_ref);
@@ -1176,6 +1204,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .transpose()?;
             let mimar = mimar_room
                 .then(|| mimar::Attempt::arm(runtime, actors, self.owner_now().get()))
+                .transpose()?;
+            let maior = maior_room
+                .then(|| {
+                    super::maior::Attempt::arm(runtime, actors, &party, self.owner_now().get())
+                })
                 .transpose()?;
             credits
                 .map(|credits| {
@@ -1197,6 +1230,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     roster,
                     moonsnow,
                     mimar,
+                    maior,
                 })
         };
         let paid = staged_source_boss.is_some();
@@ -1263,6 +1297,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 roster,
                 moonsnow,
                 mimar,
+                maior,
             },
         )) = result
         else {
@@ -1276,6 +1311,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             phases.push(phase);
         }
         drop(phases);
+        if let Some(attempt) = &mut maior_attempt {
+            **attempt = maior;
+        }
+        drop(maior_attempt);
         if let Some(visits) = &mut visits {
             let visit = EncounterVisit {
                 abandonment_scope: retire_abandoned_visit.then(|| runtime.encounter_owner_scope()),
@@ -1326,6 +1365,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         self.tick_moonsnow(runtime, states, &mut visits, map);
         let now = self.owner_now().get();
+        super::maior::tick(states, runtime, now);
         let scope = runtime.encounter_owner_scope();
         for entry in visits.returns.iter_mut() {
             if entry.visit.abandonment_scope == Some(scope)

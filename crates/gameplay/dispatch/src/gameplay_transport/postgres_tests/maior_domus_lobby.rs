@@ -133,3 +133,14 @@ fn exercise() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn maior_domus_needs_both_vocations_and_three_occupied_energy_floors() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    use super::maior_native_fixtures as maior;
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(maior::NAME, 256 << 20, || {
+        super::quest_world_callbacks_fixtures::scenario(maior::NAME, maior::START, false)
+    })
+}

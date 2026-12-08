@@ -52,6 +52,18 @@
           "maximum": 1
         },
         {
+          "key": "oteryn:quest-progress/make-believe/maior-defeated",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/make-believe/maior-fight",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
           "key": "oteryn:quest-progress/make-believe/marrow-cell-entered",
           "minimum": 0,
           "maximum": 1,
@@ -3393,6 +3405,171 @@
               "maximum": 1,
               "encounter_source": "oteryn:quest-callback/authored-make-believe/mimar-fight",
               "advance_gate_to": 7
+            }
+          }
+        },
+        {
+          "key": "maior-fight",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/maior-fight",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "use",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33679,
+                  "y": 32686,
+                  "floor": -15
+                },
+                "native": {
+                  "position": {
+                    "x": 33679,
+                    "y": 32686,
+                    "floor": -15
+                  },
+                  "ordinal": 2,
+                  "appearance": 8911
+                }
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Defeat_The_Majordomo",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 8,
+                  "maximum": 8,
+                  "set": 8,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/maior-fight",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": false
+                }
+              ],
+              "effects": {
+                "encounter": {
+                  "minimum_level": 300,
+                  "players": [
+                    {
+                      "to": {
+                        "x": 33738,
+                        "y": 32692,
+                        "floor": -15
+                      },
+                      "from": {
+                        "x": 33679,
+                        "y": 32687,
+                        "floor": -15
+                      }
+                    },
+                    {
+                      "to": {
+                        "x": 33739,
+                        "y": 32692,
+                        "floor": -15
+                      },
+                      "from": {
+                        "x": 33679,
+                        "y": 32688,
+                        "floor": -15
+                      }
+                    },
+                    {
+                      "to": {
+                        "x": 33740,
+                        "y": 32692,
+                        "floor": -15
+                      },
+                      "from": {
+                        "x": 33679,
+                        "y": 32689,
+                        "floor": -15
+                      }
+                    },
+                    {
+                      "to": {
+                        "x": 33741,
+                        "y": 32692,
+                        "floor": -15
+                      },
+                      "from": {
+                        "x": 33679,
+                        "y": 32690,
+                        "floor": -15
+                      }
+                    },
+                    {
+                      "to": {
+                        "x": 33743,
+                        "y": 32692,
+                        "floor": -15
+                      },
+                      "from": {
+                        "x": 33679,
+                        "y": 32691,
+                        "floor": -15
+                      }
+                    }
+                  ],
+                  "monsters": [
+                    {
+                      "creature": "oteryn:creature.maior_domus",
+                      "position": {
+                        "x": 33745,
+                        "y": 32690,
+                        "floor": -15
+                      }
+                    }
+                  ],
+                  "room_min": {
+                    "x": 33731,
+                    "y": 32683,
+                    "floor": -15
+                  },
+                  "room_max": {
+                    "x": 33755,
+                    "y": 32699,
+                    "floor": -15
+                  },
+                  "return_after_ms": 1200000,
+                  "return_position": {
+                    "x": 33681,
+                    "y": 32685,
+                    "floor": -15
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "maior-defeated",
+          "completes": false,
+          "trigger": {
+            "kind": "kill",
+            "counter": {
+              "key": "oteryn:quest-transition/native-kills/make-believe-maior",
+              "creature": "oteryn:creature.maior_domus",
+              "track": "oteryn:quest-progress/make-believe/maior-defeated",
+              "gate": "oteryn:quest-progress/make-believe/thalassara",
+              "gate_value": 8,
+              "minimum": 0,
+              "maximum": 1,
+              "encounter_source": "oteryn:quest-callback/authored-make-believe/maior-fight",
+              "advance_gate_to": 9
             }
           }
         }

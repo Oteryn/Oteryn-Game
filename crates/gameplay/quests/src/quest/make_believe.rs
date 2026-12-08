@@ -72,3 +72,43 @@ pub fn mimar_encounter(callback: &Callback) -> bool {
                 .eq([MIMAR, LEFT_CANNON, RIGHT_CANNON, TRAPPED_SOUL, TRAPPED_SOUL])
     })
 }
+
+pub const MAIOR_FIGHT: &str = "oteryn:quest-callback/authored-make-believe/maior-fight";
+pub const MAIOR: &str = "oteryn:creature.maior_domus";
+pub const MAIOR_GUARDIAN: &str = "oteryn:creature.moonsilver_guardian";
+
+/// Only the published inner-sanctum lever may arm Maior's party rules.
+pub fn maior_encounter(callback: &Callback) -> bool {
+    use super::world_callbacks::{ActorKind, Position, Trigger};
+    if callback.key != MAIOR_FIGHT
+        || callback.quest != QUEST
+        || callback.trigger != Trigger::Use
+        || callback.actor_kind != ActorKind::Player
+        || !callback.requires_world_admission
+        || !callback.has_personal_state()
+        || callback.reversible
+        || callback.lever.is_some()
+        || callback.item_on_target.is_some()
+        || !callback.offerings.is_empty()
+        || callback.selector.native.as_ref().is_none_or(|source| {
+            source.position
+                != (Position {
+                    x: 33679,
+                    y: 32686,
+                    floor: -15,
+                })
+                || source.ordinal != 2
+                || source.appearance != 8911
+        })
+    {
+        return false;
+    }
+    callback.effects.encounter.as_ref().is_some_and(|room| {
+        room.minimum_level == 300
+            && room.players.len() == 5
+            && room.phase.is_none()
+            && room.timing.is_none()
+            && room.monsters.len() == 1
+            && room.monsters[0].creature == MAIOR
+    })
+}
