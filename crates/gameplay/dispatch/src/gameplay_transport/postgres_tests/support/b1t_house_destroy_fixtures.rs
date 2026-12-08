@@ -1,0 +1,109 @@
+//! Focused fixtures for resident House furniture destruction.
+use super::fixture::{Harness, debug, id, run};
+use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
+use super::{Dependencies, TestResult};
+use crate::durability::fresh_admission::FreshAdmissionStore;
+use crate::durability::house_scope_handoff::{HouseId, HouseScopeAssignmentCommand, HouseScopeAssignmentRequest};
+use crate::durability::runtime_scope_assignment::{ControlActor, OperationKey};
+use crate::foundation::{ChannelContentPin, CharacterId, CharacterLease, MovementLocalPosition};
+use crate::gameplay_transport::capabilities::{OfferedCapability, SelectedCapabilities};
+use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
+
+const HOUSE: &str = "oteryn:content.house.admiral_s_avenue_1";
+const POSITION: [i32; 3] = [32310, 32804, 7];
+const OFFERS: &[OfferedCapability] = &[
+    OfferedCapability { id: 4, requires: &[6] }, OfferedCapability { id: 6, requires: &[] },
+    OfferedCapability { id: 11, requires: &[15, 18] }, OfferedCapability { id: 15, requires: &[4] },
+    OfferedCapability { id: 18, requires: &[4, 6] }, OfferedCapability { id: 49, requires: &[] },
+    OfferedCapability { id: 86, requires: &[] },
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Case { ResidentLostAck(u32), Resident, NonResident, Guest, WrongScope, ChannelIdle, ChannelSpellReserved }
+
+pub(super) fn run_case(case: Case) -> TestResult {
+    if crate::bestiary_postgres_harness::configured_admin().is_none() { return Ok(()); }
+    std::thread::Builder::new().stack_size(64 << 20).spawn(move || {
+        run(async |admin| {
+            let harness = Harness::create_with_admission_seed(admin, "b1t_house_destroy", true, false).await?;
+            let result = scenario(&harness, case).await;
+            harness.cleanup().await?;
+            result
+        }).map_err(|error| error.to_string())
+    })?.join().map_err(|_| "B1T House destroy thread panicked")??;
+    Ok(())
+}
+
+async fn scenario(h: &Harness, case: Case) -> TestResult {
+    super::reset();
+    let evidence = RecoverySource::start(h).await?;
+    prepare_owned_session(h).await?;
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+    let base = Dependencies::new()?;
+    let world = super::house_wrap_fixtures::walkable_house_bundle(base.admitted.world_id, base.admitted.channel_id)?;
+    let (controller, native_pin) = crate::content::native_gameplay::test_support::activated_with_loot_tables(base.admitted.world_id, None);
+    let active = controller.active().ok_or("active House content")?;
+    let room = native_pin.qualified_room().clone();
+    let cells = world.movement_cells(room.movement_cells()).map_err(debug)?;
+    let pin = ChannelContentPin::from_activation(base.admitted.world_id, 1, active.identity().server_artifact_digest(), native_pin.identity().client_artifact_digest(), native_pin.frame_binding().digest(), native_pin.qualified_room().map_revision_digest(), (32309, 32805, 7));
+    let deps = Dependencies::with_content(pin, room, base.spells)?;
+    let mut owner = deps.owner(h, &authority);
+    owner.movement_cells = (&cells).into(); owner.evidence = &evidence.evidence; owner.active_generation = Some(active);
+    owner.required_capabilities = crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(&[11, 18], crate::foundation::RuntimeScopeRefV1::channel(deps.admitted.world_id, deps.admitted.channel_id), 1, "policy-1", OFFERS).map_err(debug)?;
+    deps.initialize(&owner).await;
+    {
+        let mut runtime = owner.runtime.lock().await;
+        runtime.initialize_pinned_test_position(deps.actor, MovementLocalPosition { x: 32309, y: 32805, floor: 7 }).map_err(debug)?;
+        runtime.bind_attacker_lease(deps.actor, deps.admitted.game_session_id, CharacterLease::new(CharacterId::decode(&id(41)).map_err(debug)?, 2).map_err(debug)?).map_err(debug)?;
+    }
+    let owner_id = if matches!(case, Case::NonResident | Case::Guest) { seed_other_character(h).await?; id(101) } else { id(41) };
+    sqlx::query(include_str!("../../../../../../../apps/game-server/tests/support/owned_house_fixture.sql"))
+        .bind(id(42).as_slice()).bind(HOUSE).bind(owner_id.as_slice()).execute(&h.pool).await?;
+    if case == Case::Guest {
+        sqlx::query("INSERT INTO game_house_acl_entries(world_id,house_key,list_key,character_id) VALUES(encode($1,'hex')::uuid,$2,'guest',encode($3,'hex')::uuid)")
+            .bind(id(42).as_slice()).bind(HOUSE).bind(id(41).as_slice()).execute(&h.pool).await?;
+    }
+    sqlx::query("INSERT INTO game_control_house_scope_grants SELECT session_user,encode($1,'hex')::uuid,$2,1").bind(id(42).as_slice()).bind(HOUSE).execute(&h.pool).await?;
+    h.root.assign_house_scope(HouseScopeAssignmentRequest { operation_key: OperationKey::from_bytes([82; 32]), actor: ControlActor::new("oteryn_test_admin").map_err(debug)?, actor_role: "oteryn_test_admin".into(), command: HouseScopeAssignmentCommand::Assign { house: HouseId::new(deps.admitted.world_id, HOUSE).ok_or("House")?, target: h.node.fact() } }).await.map_err(debug)?;
+    let (current, _) = FreshAdmissionStore::from_root(h.root.clone()).current_session_at(deps.admitted.game_session_id).await?;
+    let mut admitted = deps.admitted; admitted.first_entry = FirstEntryOutcome::Positioned; admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 11, 15, 18, 49, 86]).ok_or("House destroy capability selection")?;
+    super::item_look_fixtures::seed_main_backpack(h, &[("oteryn:item.tibia.i3280", 1), (target_key(case), 1)]).await?;
+    place_target(h, owner_id).await?;
+    let house_scope = !matches!(case, Case::WrongScope | Case::ChannelIdle | Case::ChannelSpellReserved);
+    if house_scope {
+        let mut transfer = vec![8, 1, 18, HOUSE.len() as u8]; transfer.extend(HOUSE.as_bytes());
+        let (inside, _) = owner.transfer_house(admitted, 2, &transfer).await.ok_or("House transfer")?;
+        admitted = inside.ok_or("House admission")?;
+    } else if matches!(case, Case::ChannelIdle | Case::ChannelSpellReserved) {
+        let runtime = owner.runtime.lock().await;
+        let mut states = owner.states.spell_states.lock().await;
+        if case == Case::ChannelSpellReserved {
+            states
+                .enchanting_pending
+                .push((deps.actor, admitted.game_session_id));
+        }
+        let old_expression = runtime
+            .player_control_facts(deps.actor, admitted.game_session_id)
+            .is_ok_and(|facts| facts.control_loss.is_none())
+            && states.spell_idle(&runtime, deps.actor, admitted.game_session_id);
+        assert_eq!(old_expression, case == Case::ChannelIdle);
+    }
+    super::b1t_house_destroy_wire::exchange(h, &owner, admitted, case).await
+}
+
+fn target_key(case: Case) -> &'static str { match case { Case::ResidentLostAck(2296) => "oteryn:item.tibia.i2296", Case::ResidentLostAck(4995) => "oteryn:item.tibia.i4995", _ => "oteryn:item.tibia.i2295" } }
+async fn seed_other_character(h: &Harness) -> TestResult {
+    let mut tx = h.pool.begin().await?; sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_character_roots(character_id,account_id,world_id,lifecycle,character_revision,profile_revision,ruleset_revision,content_revision,starter_template_revision,name,sex) SELECT encode($1,'hex')::uuid,r.account_id,r.world_id,r.lifecycle,r.character_revision,r.profile_revision,r.ruleset_revision,r.content_revision,r.starter_template_revision,'B1T Other Owner',r.sex FROM game_character_roots r WHERE r.character_id=encode($2,'hex')::uuid").bind(id(101).as_slice()).bind(id(41).as_slice()).execute(&mut *tx).await?;
+    tx.commit().await?; Ok(())
+}
+async fn place_target(h: &Harness, owner_id: [u8; 16]) -> TestResult {
+    let position = POSITION.map(i32::to_be_bytes).concat(); let mut tx = h.pool.begin().await?; sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_house_tiles VALUES(encode($1,'hex')::uuid,$2,$3) ON CONFLICT DO NOTHING").bind(id(42).as_slice()).bind(HOUSE).bind(&position).execute(&mut *tx).await?;
+    sqlx::query("DELETE FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(72).as_slice()).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_item_house_interior_locations VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,$4,1,encode($5,'hex')::uuid)").bind(id(72).as_slice()).bind(id(42).as_slice()).bind(HOUSE).bind(&position).bind(id(74).as_slice()).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_item_house_reclaim_provenance(item_instance_id,world_id,house_key,reclaim_subject_character_id,placement_transaction_id,provenance_revision) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,encode($4,'hex')::uuid,encode($5,'hex')::uuid,1)").bind(id(72).as_slice()).bind(id(42).as_slice()).bind(HOUSE).bind(owner_id).bind(id(74).as_slice()).execute(&mut *tx).await?;
+    tx.commit().await?; Ok(())
+}
