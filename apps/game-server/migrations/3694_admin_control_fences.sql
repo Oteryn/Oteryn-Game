@@ -1,0 +1,71 @@
+-- If the committed target has been revoked, a fresh admission into another
+-- Channel may proceed through the ordinary Channel switch guard. Consumption
+-- remains part of the same transaction as the successful admission.
+CREATE OR REPLACE FUNCTION game_channel_placement_admit() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+DECLARE
+    placement record;
+    assignment_state smallint;
+BEGIN
+    SELECT p.operation_id,t.world_id,t.channel_id INTO placement
+    FROM public.game_character_pending_channel_placements p
+    JOIN public.game_character_channel_transfers t USING(operation_id)
+    WHERE p.character_id=NEW.character_id FOR UPDATE OF p;
+    IF FOUND THEN
+        IF (NEW.world_id,NEW.channel_id) IS DISTINCT FROM (placement.world_id,placement.channel_id) THEN
+            SELECT a.state INTO assignment_state
+            FROM public.game_runtime_scope_assignments a
+            WHERE a.scope_key = decode('01','hex') || uuid_send(placement.world_id) || uuid_send(placement.channel_id)
+              AND public.game_runtime_scope_assignment_observation_valid(a.scope_key)
+            FOR SHARE;
+            IF NEW.world_id IS DISTINCT FROM placement.world_id OR assignment_state IS DISTINCT FROM 2 THEN
+                RAISE EXCEPTION 'Admit through the committed Channel' USING ERRCODE='OTH02', DETAIL='TRANSITION';
+            END IF;
+        END IF;
+        DELETE FROM public.game_character_pending_channel_placements WHERE operation_id=placement.operation_id;
+    END IF;
+    RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION game_channel_placement_admit() FROM PUBLIC;
+
+-- The domain outbox retains provenance including the reason reference. Bind its
+-- ANL envelope to the exact ADM receipt and the checked authorization decision.
+CREATE TABLE game_adm_g10_anl_outbox (
+    event_id uuid PRIMARY KEY REFERENCES game_adm_g10_admin_outbox(event_id),
+    request_id uuid NOT NULL UNIQUE REFERENCES admin_effect_authorization_audit(request_id),
+    receipt_id uuid NOT NULL UNIQUE REFERENCES admin_command_ledger(ledger_id),
+    envelope bytea NOT NULL CHECK (octet_length(envelope) BETWEEN 1 AND 1024)
+);
+REVOKE ALL ON game_adm_g10_anl_outbox FROM PUBLIC;
+GRANT SELECT ON game_adm_g10_anl_outbox TO oteryn_game_control;
+
+CREATE TRIGGER game_adm_g10_anl_outbox_immutable BEFORE UPDATE OR DELETE
+    ON game_adm_g10_anl_outbox FOR EACH ROW EXECUTE FUNCTION game_character_immutable();
+CREATE TRIGGER game_adm_g10_anl_outbox_no_truncate BEFORE TRUNCATE
+    ON game_adm_g10_anl_outbox EXECUTE FUNCTION game_character_reject_truncate();
+
+CREATE FUNCTION game_adm_g10_record_anl_event(
+    p_request uuid, p_event uuid, p_receipt uuid, p_envelope bytea
+) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+BEGIN
+    INSERT INTO public.game_adm_g10_anl_outbox(event_id,request_id,receipt_id,envelope)
+    SELECT o.event_id,n.request_id,l.ledger_id,p_envelope
+    FROM public.admin_node_receipts n
+    JOIN public.admin_effect_authorization_audit a USING(request_id,operation_id)
+    JOIN public.admin_effect_attempts t USING(request_id,operation_id)
+    JOIN public.admin_command_ledger l
+        ON l.request_id=n.request_id AND l.admin_operation_id=n.operation_id
+    JOIN public.game_adm_g10_admin_outbox o
+        ON o.operation_id=n.operation_id AND o.operation=l.operation
+    WHERE n.request_id=p_request AND o.event_id=p_event AND l.ledger_id=p_receipt
+      AND n.xmin=pg_current_xact_id()::xid AND a.checked_xact=pg_current_xact_id()
+      AND o.created_xact_id=pg_current_xact_id()
+      AND a.requester=l.admin_id AND t.state='committed' AND t.receipt=n.receipt
+      AND n.receipt->>'ledger_id'=p_receipt::text
+      AND n.receipt #>> '{result,result,audit_event_id}'=p_event::text
+      AND n.receipt->'preview'='null'::jsonb
+      AND o.reason_ref=t.envelope #>> '{reason,ticket_ref}';
+    RETURN FOUND;
+END $$;
+REVOKE ALL ON FUNCTION game_adm_g10_record_anl_event(uuid,uuid,uuid,bytea) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION game_adm_g10_record_anl_event(uuid,uuid,uuid,bytea) TO oteryn_game_runtime;

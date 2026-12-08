@@ -71,6 +71,16 @@ impl ReconciledCharacterAuthority<'_, '_> {
         }
         Ok(self.record.clone())
     }
+
+    /// Hold the same recovery admission through the caller's character write.
+    pub async fn lock_current(
+        &self,
+        root: &DurabilityRoot,
+        tx: &mut sqlx::PgTransaction<'_>,
+    ) -> Result<()> {
+        assert_recovery_fence(tx, &self.record_for(root)?).await?;
+        Ok(())
+    }
 }
 
 pub(super) async fn current_gameplay_fence_in_transaction(
@@ -527,7 +537,7 @@ impl DurabilityRoot {
             // snapshot includes any predecessor transaction that just completed.
             sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:character-recovery-admission', 0))")
                 .execute(&mut *tx).await?;
-            let current: Option<String> = sqlx::query_scalar("SELECT recovery_generation::text FROM game_character_recovery_admissions ORDER BY recovery_generation DESC LIMIT 1 FOR UPDATE")
+            let current: Option<String> = sqlx::query_scalar("SELECT recovery_generation::text FROM game_character_recovery_admissions a ORDER BY a.recovery_generation DESC LIMIT 1 FOR UPDATE")
                 .fetch_optional(&mut *tx).await?;
             let current = current.ok_or(DurabilityError::Unavailable)?.parse::<u64>().map_err(|_| DurabilityError::Unavailable)?;
             if current == record.recovery_generation {
@@ -690,7 +700,7 @@ pub(super) async fn recovery_fence_is_current(
             .execute(&mut **tx)
             .await?;
     }
-    let sql = "SELECT authority_scope_id, recovery_generation::text, recovery_event_id::text, predecessor_generation::text, predecessor_digest, issued_at::text, issuer_identity FROM game_character_recovery_admissions ORDER BY recovery_generation DESC LIMIT 1 FOR SHARE";
+    let sql = "SELECT authority_scope_id, recovery_generation::text, recovery_event_id::text, predecessor_generation::text, predecessor_digest, issued_at::text, issuer_identity FROM game_character_recovery_admissions a ORDER BY a.recovery_generation DESC LIMIT 1 FOR SHARE";
     let sql = if lock { sql } else { sql.trim_end_matches(" FOR SHARE") };
     let row = sqlx::query(sql)
         .fetch_optional(&mut **tx)
@@ -1620,7 +1630,7 @@ async fn assert_predecessor_admission(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     record: &CharacterRecoveryFenceV1,
 ) -> std::result::Result<(), DurabilityError> {
-    let row = sqlx::query("SELECT authority_scope_id, recovery_generation::text, recovery_event_id::text, predecessor_generation::text, predecessor_digest, issued_at::text, issuer_identity FROM game_character_recovery_admissions ORDER BY recovery_generation DESC LIMIT 1")
+    let row = sqlx::query("SELECT authority_scope_id, recovery_generation::text, recovery_event_id::text, predecessor_generation::text, predecessor_digest, issued_at::text, issuer_identity FROM game_character_recovery_admissions a ORDER BY a.recovery_generation DESC LIMIT 1")
         .fetch_optional(&mut **tx)
         .await?
         .ok_or(DurabilityError::Unavailable)?;

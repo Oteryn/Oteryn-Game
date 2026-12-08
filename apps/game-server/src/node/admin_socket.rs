@@ -6,6 +6,7 @@ use super::{
     uuid_bytes, uuid_text,
     world_admission::{AdmissionError, AdmissionFence, set_world_admission},
 };
+use crate::durability::character_authority::ReconciledCharacterAuthority;
 use crate::durability::runtime_scope_assignment::NodeRegistrationFact;
 use crate::durability::{CheckoutOutcome, DurabilityError, DurabilityRoot};
 use crate::foundation::WorldId;
@@ -228,6 +229,21 @@ pub async fn execute_offline_character_admin(
     if root.await_ready().await.is_err() {
         return refused(E::AdmBusy);
     }
+    let world = uuid_text(world_id.as_bytes());
+    if envelope.request.target.world_id.as_deref() != Some(world.as_str()) {
+        return refused(E::AdmTargetNotFound);
+    }
+    match timeout(
+        COMMAND_TIMEOUT,
+        DurabilityRoot::with_holder_owner(offline_receipt(root, &envelope)),
+    )
+    .await
+    {
+        Ok(Ok(Some(receipt))) => return Reply::Completed { receipt },
+        Ok(Ok(None)) => {}
+        Ok(Err(reply)) => return reply,
+        Err(_) => return Reply::ReadFailed,
+    }
     let Ok(Some(assignment)) = root.read_runtime_scope_assignment(scope).await else {
         return refused(E::AdmTargetUnavailable);
     };
@@ -241,8 +257,10 @@ pub async fn execute_offline_character_admin(
         stats_set: true,
         ..adm_g10::Config::default()
     };
+    let Ok(authority) = root.open_character_authority(seal).await else {
+        return refused(E::AdmTargetUnavailable);
+    };
     let content;
-    let authority;
     let value_changes = if op == Operation::PlayerStatsSet {
         let Ok((controller, _)) =
             super::serve::activate_content(root, world_id, channel_id, 0).await
@@ -250,10 +268,6 @@ pub async fn execute_offline_character_admin(
             return refused(E::AdmTargetUnavailable);
         };
         content = controller;
-        let Ok(reconciled) = root.open_character_authority(seal).await else {
-            return refused(E::AdmTargetUnavailable);
-        };
-        authority = reconciled;
         adm_g10::Owner::capture(
             root,
             &authority,
@@ -264,7 +278,7 @@ pub async fn execute_offline_character_admin(
         None
     };
     let scope = Scope {
-        world: uuid_text(world_id.as_bytes()),
+        world,
         channel: uuid_text(channel_id.as_bytes()),
         registration,
         generation: assignment.ownership_generation,
@@ -277,7 +291,8 @@ pub async fn execute_offline_character_admin(
     timeout(
         COMMAND_TIMEOUT,
         DurabilityRoot::with_holder_owner(async {
-            let reply = execute(root, &scope, envelope.clone()).await;
+            let recovery = (op != Operation::PlayerStatsSet).then_some(&authority);
+            let reply = execute_with_recovery(root, &scope, envelope.clone(), recovery).await;
             if let Reply::NotIssued { code } = reply
                 && !code.retryable()
                 && root.await_ready().await.is_ok()
@@ -306,6 +321,48 @@ pub async fn execute_offline_character_admin(
     )
     .await
     .unwrap_or(Reply::IssuedUnknown)
+}
+
+// Exact replay needs the durable attempt and receipt, independent of the
+// source Channel's current assignment and the local recovery generation.
+async fn offline_receipt(
+    root: &DurabilityRoot,
+    envelope: &NodeAdminRequest,
+) -> Result<Option<Box<NodeReceipt>>, Reply> {
+    let mut holder = match root.checkout_ready().checkout_outcome() {
+        CheckoutOutcome::Acquired(holder) => holder,
+        CheckoutOutcome::Busy(_) => return Err(refused(E::AdmBusy)),
+        CheckoutOutcome::Failed(_) => return Err(Reply::ReadFailed),
+    };
+    let mut tx = holder.begin().await.map_err(read_error)?;
+    let request = &envelope.request;
+    let retained: Option<(String, Value)> = sqlx::query_as(
+        "SELECT binding,receipt FROM admin_node_receipts WHERE request_id=$1::text::uuid",
+    )
+    .bind(&request.request_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(read_error)?;
+    let Some((binding, value)) = retained else {
+        return Ok(None);
+    };
+    let request_json = serde_json::to_value(request).map_err(|_| refused(E::AdmInvalidParams))?;
+    let attempt = lock_effect_attempt(&mut tx, &request_json, &envelope.agent_id)
+        .await
+        .map_err(attempt_error)?;
+    if attempt == Attempt::Legacy {
+        return Err(refused(E::AdmForbidden));
+    }
+    let receipt = match_node_receipt(
+        request,
+        &node_command_binding(request).map_err(|_| refused(E::AdmInvalidParams))?,
+        &binding,
+        value,
+    )?;
+    if attempt != Attempt::Recorded {
+        return Err(refused(E::AdmIdempotencyConflict));
+    }
+    Ok(Some(receipt))
 }
 
 async fn read_request(stream: &mut UnixStream) -> io::Result<NodeAdminRequest> {
@@ -375,6 +432,15 @@ impl Validated {
 }
 
 async fn execute(root: &DurabilityRoot, scope: &Scope<'_>, envelope: NodeAdminRequest) -> Reply {
+    execute_with_recovery(root, scope, envelope, None).await
+}
+
+async fn execute_with_recovery(
+    root: &DurabilityRoot,
+    scope: &Scope<'_>,
+    envelope: NodeAdminRequest,
+    recovery: Option<&ReconciledCharacterAuthority<'_, '_>>,
+) -> Reply {
     if envelope.request.operation == Operation::CharacterSessionDisconnect.name() {
         return gpo_3::execute_on_route(root, scope, envelope).await;
     }
@@ -396,7 +462,7 @@ async fn execute(root: &DurabilityRoot, scope: &Scope<'_>, envelope: NodeAdminRe
         NodeCommand::CharacterRenameStaff(ref params) => {
             staff_rename::prepare(&mut holder, scope, &input, params).await
         }
-        _ => prepare(root, &mut holder, scope, input).await,
+        _ => prepare(root, &mut holder, scope, input, recovery).await,
     };
     match prepared {
         Ok(Prepared::Replied(reply)) => reply,
@@ -419,6 +485,7 @@ async fn prepare<'a>(
     holder: &'a mut PgConnection,
     scope: &Scope<'_>,
     input: Validated,
+    recovery: Option<&ReconciledCharacterAuthority<'_, '_>>,
 ) -> Result<Prepared<'a>, Reply> {
     let request = &input.envelope.request;
     let mut tx = holder.begin().await.map_err(read_error)?;
@@ -457,18 +524,8 @@ async fn prepare<'a>(
     .await
     .map_err(read_error)?;
     if let [(binding, receipt)] = retained.as_slice() {
-        let receipt: NodeReceipt =
-            serde_json::from_value(receipt.clone()).map_err(|_| Reply::ReadFailed)?;
-        return if binding == &input.binding
-            && receipt.operation_id == request.admin_operation_id
-            && receipt.request_id == request.request_id
-        {
-            Ok(Prepared::Replied(Reply::Completed {
-                receipt: Box::new(receipt),
-            }))
-        } else {
-            Err(refused(E::AdmIdempotencyConflict))
-        };
+        let receipt = match_node_receipt(request, &input.binding, binding, receipt.clone())?;
+        return Ok(Prepared::Replied(Reply::Completed { receipt }));
     }
     if !retained.is_empty() || attempt == Attempt::Recorded {
         return Err(refused(E::AdmIdempotencyConflict));
@@ -487,6 +544,12 @@ async fn prepare<'a>(
         return Err(refused(E::AdmIdempotencyConflict));
     }
 
+    if let Some(recovery) = recovery {
+        recovery
+            .lock_current(root, &mut tx)
+            .await
+            .map_err(|_| refused(E::AdmTargetUnavailable))?;
+    }
     let canonical_preview = attempt != Attempt::Legacy;
     let mut preview_revision = None;
     let (result, preview) = if let NodeCommand::CharacterTransferPlacement(params) = input.command {
@@ -624,8 +687,30 @@ async fn prepare<'a>(
     )
     .await
     .map_err(attempt_error)?;
+    if !request.dry_run && adm_g10::handles(receipt.result.operation()) {
+        let (event_id, _) = oteryn_admin_contracts::adm_g10::result_metadata(&receipt.result)
+            .ok_or_else(|| refused(E::AdmInternal))?;
+        adm_g10::record_anl_event(&mut tx, request, &receipt, event_id).await?;
+    }
     check_expiry(&mut tx, &request.expires_at).await?;
     Ok(Prepared::Commit(tx, Box::new(receipt)))
+}
+
+fn match_node_receipt(
+    request: &Request,
+    expected_binding: &str,
+    stored_binding: &str,
+    value: Value,
+) -> Result<Box<NodeReceipt>, Reply> {
+    let receipt: NodeReceipt = serde_json::from_value(value).map_err(|_| Reply::ReadFailed)?;
+    if stored_binding == expected_binding
+        && receipt.operation_id == request.admin_operation_id
+        && receipt.request_id == request.request_id
+    {
+        Ok(Box::new(receipt))
+    } else {
+        Err(refused(E::AdmIdempotencyConflict))
+    }
 }
 
 async fn check_custody(tx: &mut PgConnection, scope: &Scope<'_>) -> Result<(), Reply> {

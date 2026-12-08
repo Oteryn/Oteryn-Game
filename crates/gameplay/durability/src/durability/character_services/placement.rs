@@ -58,8 +58,8 @@ impl DurabilityRoot {
         let (world, channel) = params.placement.destination();
         let policy = params.transfer_policy_revision.as_str();
         let generation: Option<String> = sqlx::query_scalar(
-            "SELECT recovery_generation::text FROM game_character_recovery_admissions
-             ORDER BY recovery_generation DESC LIMIT 1 FOR SHARE",
+            "SELECT recovery_generation::text FROM game_character_recovery_admissions a
+             ORDER BY a.recovery_generation DESC LIMIT 1 FOR SHARE",
         )
         .fetch_optional(&mut **tx)
         .await?;
@@ -153,7 +153,9 @@ impl DurabilityRoot {
                 world_id: world.into(), from_channel_id: from_channel.into(), channel_id: channel.into(),
             }
         } else {
-            if world_transfer::refusal(self, tx, character, from_world, world, now).await?.is_some() {
+            if super::store_character_service_pending(tx, character).await?
+                || world_transfer::refusal(self, tx, character, from_world, world, now).await?.is_some()
+            {
                 return Ok(Err(E::AdmPreconditionFailed));
             }
             PlacementOutcome::TransferCharacterWorld { from_world_id: from_world.into(), world_id: world.into() }
