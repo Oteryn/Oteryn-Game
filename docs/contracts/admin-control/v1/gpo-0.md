@@ -3,7 +3,7 @@
 ## Commit-time authority
 
 Accepted for test, pre-production and staging. Migration 3636 installs the
-revision-zero foundation. Migration 3688 enables installing a Game authority
+revision-zero foundation. Migration 3690 enables installing a Game authority
 snapshot through the control role. A deployment starts at revision zero. New mutation owners use the strict API with an authenticated ADM command
 and the exact targets they resolved under their domain locks. Each target
 contains the signed selectors, with additional resolved scope fields where
