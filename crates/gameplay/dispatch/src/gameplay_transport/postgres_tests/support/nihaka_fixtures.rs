@@ -311,6 +311,7 @@ pub(super) async fn exercise(
     assert_eq!(quantity(h, owner, CORAL_FLOWER).await?, 0);
     assert_eq!(quantity(h, owner, CAPTURED_DAMSELFLY).await?, 0);
     assert_eq!(track(h, "lovers-nihaka-omens").await?, 2);
+    assert_eq!(track(h, "lovers-married").await?, 1);
     travel(owner, admitted, KUSUMA_APPROACH).await?;
     let command = admitted.continuity.next_command_id;
     step(owner, admitted, command, StepDirection::West).await?;
@@ -367,7 +368,19 @@ pub(super) async fn exercise(
         local(KUSUMA_APPROACH)
     );
     travel(owner, admitted, START).await?;
-    speak(owner, admitted, nihaka, &["hi", "mission", "mission"]).await?;
+    speak(owner, admitted, nihaka, &["hi", "mission"]).await?;
+    assert_eq!(track(h, "lovers-married").await?, 2);
+    use oteryn_protocol_oteryn::npc_service::{
+        COMMAND_TYPE_NPC_TALK_INTENT, NpcIntentDisposition, NpcTalkIntent,
+        decode_npc_intent_result, encode_npc_talk_intent,
+    };
+    let repeated_report = encode_npc_talk_intent(&NpcTalkIntent {
+        npc_actor: nihaka,
+        text: "mission".into(),
+    }).map_err(debug)?;
+    let command = admitted.continuity.next_command_id;
+    let reply = wire(owner, admitted, command, COMMAND_TYPE_NPC_TALK_INTENT, repeated_report).await?;
+    assert_eq!(decode_npc_intent_result(&reply).map_err(debug)?, NpcIntentDisposition::Rejected);
     assert_eq!(quantity(h, owner, 39754).await?, 1);
     assert_eq!(
         quantity(h, owner, 39573).await?,

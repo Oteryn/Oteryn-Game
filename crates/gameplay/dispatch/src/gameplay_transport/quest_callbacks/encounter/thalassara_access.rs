@@ -9,6 +9,7 @@ pub(super) const PORTAL: &str =
 const ORNAMENTED_FLOOR: u16 = 51636;
 const CLOSED_PORTAL: u16 = 39238;
 const OPEN_PORTAL: u16 = 37000;
+const SEALED_PASSAGE: u16 = 53841;
 const NORTH: TilePos = TilePos {
     x: 33998,
     y: 32620,
@@ -16,39 +17,54 @@ const NORTH: TilePos = TilePos {
 };
 
 pub(super) fn project_portal(map: &BundleMap, opened: bool) -> bool {
-    let ordinal = 2;
+    let portal_ordinal = 2;
+    let seal_ordinal = 3;
     let appearance = if opened { OPEN_PORTAL } else { CLOSED_PORTAL };
-    let Some(key) = placement_key(NORTH, ordinal) else {
+    let Some(key) = placement_key(NORTH, portal_ordinal) else {
         return false;
     };
-    let Some(id) = map
-        .overlay
-        .base()
-        .tile(NORTH.x, NORTH.y, NORTH.floor)
-        .and_then(|tile| tile.ids().get(usize::from(ordinal)).copied())
-    else {
+    let Some(seal) = placement_key(NORTH, seal_ordinal) else {
         return false;
     };
-    if map.facts.quest_callback_base_appearance(NORTH, ordinal, id) != Some(OPEN_PORTAL) {
+    let Some(tile) = map.overlay.base().tile(NORTH.x, NORTH.y, NORTH.floor) else {
+        return false;
+    };
+    let Some(&id) = tile.ids().get(usize::from(portal_ordinal)) else {
+        return false;
+    };
+    let Some(&seal_id) = tile.ids().get(usize::from(seal_ordinal)) else {
+        return false;
+    };
+    if map
+        .facts
+        .quest_callback_base_appearance(NORTH, portal_ordinal, id)
+        != Some(OPEN_PORTAL)
+        || map
+            .facts
+            .quest_callback_base_appearance(NORTH, seal_ordinal, seal_id)
+            != Some(SEALED_PASSAGE)
+    {
         return false;
     }
     if map
         .facts
-        .base_entry(NORTH, ordinal, id)
+        .base_entry(NORTH, portal_ordinal, id)
         .is_some_and(|facts| facts.appearance_id == appearance)
+        && map.facts.base_hidden(seal) == opened
     {
         return true;
     }
     let Some(after) = map.facts.quest_callback_replacement(key, appearance) else {
         return false;
     };
+    // The solid seal shares the forcefield's tile and returns when the room resets.
     map.facts.apply_quest_callback(
         key,
         map.facts.object_revision(key),
         after,
-        &[],
+        &[seal],
         &[(key, after, opened)],
-        false,
+        !opened,
         None,
     )
 }

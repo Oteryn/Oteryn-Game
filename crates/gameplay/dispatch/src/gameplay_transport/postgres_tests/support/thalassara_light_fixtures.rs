@@ -2,7 +2,6 @@ use super::classic_quests_fixtures::travel;
 use super::fixture::{Harness, debug};
 use super::qengine_outfit_stories_fixtures::seed_quest_prerequisites;
 use super::quest_world_callbacks_fixtures::{local, wire};
-use super::questpc8_authored_programmes_fixtures::step;
 use super::shards_research_fixtures::enable_native_views;
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 use crate::foundation::{CommandId, CommandRef, ExactActorRef, OwnerDamageCommand};
@@ -17,8 +16,8 @@ use oteryn_protocol_oteryn::creature_push::{
     CreaturePushIntent, encode_creature_push_intent,
 };
 use oteryn_protocol_oteryn::world_spatial::{
-    COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDirection, StepDisposition, decode_step_result,
-    encode_step_intent,
+    CAPABILITY_PACED_MOVEMENT_V1, COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDirection,
+    StepDisposition, decode_step_result_paced, encode_step_intent,
 };
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use std::time::Duration;
@@ -137,6 +136,14 @@ async fn attempt_gate(
     admitted: &mut AdmittedSession,
 ) -> TestResult<StepDisposition> {
     travel(owner, admitted, NORTH_APPROACH).await?;
+    step_north(owner, admitted).await
+}
+
+async fn step_north(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+) -> TestResult<StepDisposition> {
+    owner.clock_origin = owner.clock_origin.checked_sub(Duration::from_secs(2)).ok_or("movement clock")?;
     let command = admitted.continuity.next_command_id;
     let result = wire(
         owner,
@@ -146,7 +153,7 @@ async fn attempt_gate(
         encode_step_intent(StepDirection::North),
     )
     .await?;
-    decode_step_result(&result).map_err(debug)
+    decode_step_result_paced(&result, true).map_err(debug)
 }
 
 pub(super) async fn exercise(
@@ -162,7 +169,7 @@ pub(super) async fn exercise(
         .selected_capabilities
         .as_slice()
         .to_vec();
-    caps.push(CAPABILITY_CREATURE_PUSH_V1);
+    caps.extend([CAPABILITY_PACED_MOVEMENT_V1, CAPABILITY_CREATURE_PUSH_V1]);
     caps.sort_unstable();
     caps.dedup();
     let offered = crate::gameplay_transport::appearance_change::offer::offered(
@@ -172,6 +179,7 @@ pub(super) async fn exercise(
     admitted.continuity.selected_capabilities =
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(&offered, &caps)
             .ok_or("native statue push capability")?;
+    assert!(admitted.continuity.selected_capabilities.command_selected(COMMAND_TYPE_CREATURE_PUSH_INTENT));
     let pin = owner
         .quest_catalogue
         .as_ref()
@@ -184,10 +192,10 @@ pub(super) async fn exercise(
         .refresh_quest_session(admitted.game_session_id, false)
         .await;
     let player = admitted.runtime_actor.ok_or("Thalassara adventurer")?;
-    let command = admitted.continuity.next_command_id;
-    step(owner, admitted, command, StepDirection::North).await?;
+    assert_eq!(step_north(owner, admitted).await?, StepDisposition::Moved);
     assert_where(owner, player, ARRIVAL).await?;
     assert_eq!(gate_appearance(owner)?, 39238);
+    assert!(!seal_removed(owner)?);
     assert_eq!(
         attempt_gate(owner, admitted).await?,
         StepDisposition::Blocked
@@ -298,6 +306,7 @@ pub(super) async fn exercise(
     }
     advance(owner, Duration::from_millis(250)).await?;
     assert_eq!(gate_appearance(owner)?, 37000);
+    assert!(seal_removed(owner)?);
     assert_eq!(attempt_gate(owner, admitted).await?, StepDisposition::Moved);
     assert_where(owner, player, NEXT).await?;
     let step: i64 =
@@ -310,6 +319,9 @@ pub(super) async fn exercise(
         owner, admitted, "Make Believe", "Step into the Light", true,
     ).await?;
     assert!(journal.contains("opened the way to Phosphorus"), "{journal}");
+    advance(owner, Duration::from_secs(20 * 60)).await?;
+    assert_eq!(gate_appearance(owner)?, 39238);
+    assert!(!seal_removed(owner)?);
     Ok(())
 }
 
@@ -331,4 +343,12 @@ fn gate_appearance(owner: &ComposedFreshAdmission<'_, '_, '_>) -> TestResult<u16
         .and_then(|tile| tile.ids().get(2).copied())
         .ok_or("Thalassara gate placement")?;
     Ok(map.facts.base_entry(at, 2, id).ok_or("Thalassara gate state")?.appearance_id)
+}
+
+fn seal_removed(owner: &ComposedFreshAdmission<'_, '_, '_>) -> TestResult<bool> {
+    use crate::map::view::{MapFacts, placement_key};
+    let map = owner.bundle_map().ok_or("Thalassara World")?;
+    let at = crate::map::overlay::TilePos { x: 33998, y: 32620, floor: -8 };
+    let seal = placement_key(at, 3).ok_or("native sealed passage")?;
+    Ok(map.facts.base_hidden(seal))
 }

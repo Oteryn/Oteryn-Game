@@ -621,15 +621,15 @@ fn native_pedestal(map: &BundleMap, role: &Role) -> bool {
 }
 
 fn publish_portal(map: &BundleMap, phase: &str, visible: bool) -> bool {
-    let (x, y, ordinal) = match phase {
-        RETREAT => (33749, 32745, 1),
-        EXIT => (33749, 32746, 2),
-        name if name == AFTER_REMATCH[0] => (33817, 32756, 1),
-        name if name == AFTER_REMATCH[1] => (33879, 32752, 2),
+    let (x, y) = match phase {
+        RETREAT => (33749, 32745),
+        EXIT => (33749, 32746),
+        name if name == AFTER_REMATCH[0] => (33817, 32756),
+        name if name == AFTER_REMATCH[1] => (33879, 32752),
         _ => return false,
     };
     let position = TilePos { x, y, floor: -15 };
-    let Some(key) = placement_key(position, ordinal) else {
+    let Some(key) = placement_key(position, 1) else {
         return false;
     };
     let Some(after) = map

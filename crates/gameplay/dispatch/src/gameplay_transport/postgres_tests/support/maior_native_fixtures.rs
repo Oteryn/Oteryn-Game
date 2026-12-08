@@ -251,6 +251,7 @@ pub(super) async fn exercise(
     super::srx3_activity_source_fixture::prepare_player_vocation(h, owner, leader, 350, "knight")
         .await
         .map_err(|error| format!("Maior leader vocation and level: {error}"))?;
+    super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, leader).await?;
     let peer = peer(owner, h, leader).await?;
     let pin = owner
         .quest_catalogue
@@ -261,6 +262,9 @@ pub(super) async fn exercise(
     seed_quest_prerequisites(h, owner, &peer, &[(THALASSARA.into(), 8)], 130).await?;
     for player in [&*leader, &peer] {
         let character = player.item_fence.ok_or("sanctum item fence")?.character_id;
+        let actor = player.runtime_actor.ok_or("sanctum member")?;
+        owner.states.level_refresh.mark([character]);
+        owner.refresh_level_up_vitals(actor, player.game_session_id).await;
         super::qc_pinned_world::seed_unfinished_state_for(
             h,
             *character.as_bytes(),
@@ -274,7 +278,7 @@ pub(super) async fn exercise(
         assert!(
             owner
                 .refresh_source_party_presence(
-                    player.runtime_actor.ok_or("sanctum member")?,
+                    actor,
                     player.game_session_id
                 )
                 .await
@@ -282,6 +286,32 @@ pub(super) async fn exercise(
     }
     travel(owner, leader, FIRST_STAND).await?;
     travel(owner, &peer, SECOND_STAND).await?;
+    let callback = owner.callback_content().iter()
+        .find(|callback| callback.key == oteryn_gameplay_quests::quest::make_believe::MAIOR_FIGHT)
+        .ok_or("published Maior lever")?;
+    assert!(oteryn_gameplay_quests::quest::make_believe::maior_encounter(callback));
+    {
+        use crate::spell::Vocation;
+        let runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
+        runtime.companion_policy(MAIOR).map_err(debug)?;
+        let sessions = owner.states.quest_sessions.lock().map_err(|_| "Maior quest sessions")?;
+        for (player, stand, vocation) in [
+            (&*leader, FIRST_STAND, Vocation::Knight),
+            (&peer, SECOND_STAND, Vocation::Sorcerer),
+        ] {
+            let actor = player.runtime_actor.ok_or("sanctum member")?;
+            let session = player.game_session_id;
+            assert_eq!(runtime.read_actor_position(actor).map_err(debug)?.position(), local(stand));
+            runtime.bound_attacker_lease(actor, session).map_err(debug)?;
+            let state = states.get(&runtime, actor, session).ok_or("sanctum member's cast state")?;
+            assert_eq!(state.character_facts().level, 350);
+            assert_eq!(state.character_facts().vocation, vocation);
+            assert!(states.spell_idle(&runtime, actor, session));
+            assert_eq!(sessions.get(&session).and_then(|entry| entry.copy.as_ref())
+                .and_then(|copy| copy.tracks().get(THALASSARA)), Some(&8));
+        }
+    }
     let switch = object_target(
         owner,
         TilePos {

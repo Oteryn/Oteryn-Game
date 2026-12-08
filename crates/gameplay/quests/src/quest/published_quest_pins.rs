@@ -536,7 +536,7 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
     ),
     (
         "oteryn:quest.authored.make_believe_quest",
-        hash(b"346014718f0b1abfc8061d8d1943820e41a713328e5ecfa4a75cd4cf6d8c0bc4"),
+        hash(b"649c365591d76be1aedab36653b3bc3ecada1f8f85bfdff829e74f021c252604"),
         &[
             hash(b"ef1d939e05c8ebddf929540df52d6f8f5b801207e88df1723988114d2c38593d"),
             hash(b"aa48e6693ae776c9a17a32d3e14f9d9afcf3aac7cbc3ffa3c768bb813e2633a8"),
@@ -551,6 +551,7 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
             // The active staging quest before the Salgadora defence.
             hash(b"3efa6a339c59b388b64f62f51d5c1ba850a8fb952cd3408478ed4cdb27e34b2b"),
             hash(b"2499cbae32c26b754dc40eaec5ba104f016ee2a51288bd47bf04b1fa91d9de1c"),
+            hash(b"346014718f0b1abfc8061d8d1943820e41a713328e5ecfa4a75cd4cf6d8c0bc4"),
         ],
     ),
     (

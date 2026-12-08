@@ -214,6 +214,7 @@ pub(super) async fn finish(
     );
     owner.drain_quest_encounter_deadlines().await;
     assert!(!owner.runtime.lock().await.moonsnow_revival_due(boss));
+    assert!(!owner.states.spell_states.lock().await.is_dead(player), "the player must survive Magnolia's ice strike");
     super::questpc7_native_deaths_fixtures::lethal_creature(owner, admitted, boss, 7443, BOSS)
         .await?;
     assert_eq!(track().await?, 18);
@@ -265,6 +266,8 @@ pub(super) async fn finish(
     )
     .await?;
     travel(owner, admitted, SHAFT_APPROACH).await?;
+    owner.clock_origin = owner.clock_origin.checked_sub(std::time::Duration::from_secs(2))
+        .ok_or("rope use clock")?;
     assert_eq!(
         visible_use(owner, admitted, SHAFT, 12935, Some(3003)).await?,
         UseDisposition::Committed

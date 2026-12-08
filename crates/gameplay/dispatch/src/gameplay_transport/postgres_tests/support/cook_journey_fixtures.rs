@@ -1,4 +1,4 @@
-use super::classic_quests_fixtures::{install_published, talk};
+use super::classic_quests_fixtures::{install_published, talk, talk_expecting};
 use super::fixture::{Harness, debug};
 use super::l6_paradox_native_fixtures::at;
 use super::m39_bone_journey_fixtures::{carried, stage};
@@ -12,6 +12,7 @@ use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use crate::map::overlay::TilePos;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
+use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 use oteryn_protocol_oteryn::world_object::{
     COMMAND_TYPE_USE_INTENT, MapUseTarget, UseDisposition, UseIntent, UseTarget, decode_use_result,
     encode_item_use_intent,
@@ -529,8 +530,9 @@ pub(super) async fn exercise(
             .iter()
             .any(|line| line.contains("herald"))
     );
-    talk(owner, admitted, draccoon, 602, "mission").await?;
     assert_eq!(stage(h, STORY).await?, Some(7));
+    talk_expecting(owner, admitted, draccoon, 602, "mission", NpcIntentDisposition::Rejected)
+        .await?;
     let grants: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_account_appearance_unlock_receipts WHERE unlock_key = 'oteryn:outfit.draccoon_herald/quest-grant/0'",
     ).fetch_one(&h.pool).await?;

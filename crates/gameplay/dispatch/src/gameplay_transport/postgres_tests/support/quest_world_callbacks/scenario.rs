@@ -2081,7 +2081,7 @@ fn scenario_case(
 
         let initial_level: Option<u32> = match name {
             _ if koshei => Some(150),
-            _ if magnolia => Some(550),
+            _ if magnolia || full_shards => Some(550),
             _ if phosphorus_field => Some(1_000),
             _ if light || phosphorus_fight => Some(300),
             _ if within_timira || name == super::super::shards_research_fixtures::NAME => Some(250),
@@ -2365,6 +2365,8 @@ fn scenario_case(
                 4
             } else if timira_party {
                 17 // Two players, Nilavarna, both naga waves, Timira and her peaceful NPC.
+            } else if phosphorus_difficulty {
+                32 // High difficulty adds Augurs and recurring Protectors to the hall.
             } else if full_asura
                 || full_bewitched
                 || annual_vintage
@@ -2428,7 +2430,7 @@ fn scenario_case(
             };
             let (consumer, clock, activation, _) =
                 purchase_fixture::current(super::super::fixture::id(40));
-            if phosphorus_fight {
+            if phosphorus_fight || timira_party {
                 let (_, _, _, teammate) = purchase_fixture::current(id(63));
                 consumer.prove_for_test(teammate);
             }

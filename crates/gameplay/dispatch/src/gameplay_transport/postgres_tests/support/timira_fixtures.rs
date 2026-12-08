@@ -658,6 +658,8 @@ pub(super) async fn exercise_party(
     let [nilavarna] = install_published(owner, leader, ["oteryn:npc.nilavarna"], &npcs).await?;
     let _source = super::house_transfer_fixtures::RecoverySource::start(h).await?;
     let mut peer = super::maior_native_fixtures::peer(owner, h, leader).await?;
+    owner.admit_premium(super::fixture::id(63), peer.game_session_id);
+    assert!(owner.session_premium_gate(peer.game_session_id).await.premium_current());
     let character = peer.item_fence.ok_or("Timira peer fence")?.character_id;
     let pin = owner
         .quest_catalogue
@@ -830,6 +832,8 @@ pub(super) async fn exercise_party(
         (&mut *leader, leader_character, Some(ENTRY_APPROACH)),
         (&mut peer, character, None),
     ] {
+        let progress = owner.root.read_character_quest_state(owner.character, character).await.map_err(debug)?;
+        assert_eq!(progress.tracks().get(STORY), Some(&10));
         travel(owner, player, EXIT_APPROACH).await?;
         do_step(owner, player, StepDirection::South, EXIT_LANDING).await?;
         travel(owner, player, NILAVARNA_APPROACH).await?;
