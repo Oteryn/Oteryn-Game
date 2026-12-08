@@ -1087,7 +1087,8 @@ impl DurabilityRoot {
             return Err(DurabilityError::InvalidStoredState);
         }
         let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        // The unknown COMMIT can retire the only holder before recovery starts.
+        self.issue_ready_semantic_pass().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_cause(&mut tx, command).await?;
