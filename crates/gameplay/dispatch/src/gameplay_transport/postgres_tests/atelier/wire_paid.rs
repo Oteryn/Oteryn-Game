@@ -282,6 +282,47 @@ fn wheel_atelier_wire_share_fresh_exhaustion_but_keep_replay_and_queries_open() 
     check(Case::ExAction)
 }
 
+#[test]
+fn atelier_paid_refusal_replays_after_top_up() -> TestResult {
+    check_paid_refusal(Case::InsufficientGold, false)
+}
+
+#[test]
+fn atelier_paid_refusal_rejects_different_binding() -> TestResult {
+    check_paid_refusal(Case::InsufficientGold, true)
+}
+
+#[test]
+fn atelier_reveal_refusal_replays_after_top_up() -> TestResult {
+    check_paid_refusal(Case::Reveal, false)
+}
+
+#[test]
+fn atelier_reshape_refusal_replays_after_top_up() -> TestResult {
+    check_paid_refusal(Case::Reshape, false)
+}
+
+#[test]
+fn atelier_reshape_offer_refusal_replays_after_top_up() -> TestResult {
+    check_paid_refusal(Case::ReshapeChoice, false)
+}
+
+fn check_paid_refusal(case: Case, change_binding: bool) -> TestResult {
+    if crate::bestiary_postgres_harness::configured_admin().is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            scenario_with_retry(case, None, Some(change_binding))
+                .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "Atelier refusal PostgreSQL thread panic")??;
+    eprintln!("ATELIER_REFUSAL POSTGRES_CASE_COMPLETED");
+    Ok(())
+}
+
 fn check(case: Case) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
@@ -514,6 +555,26 @@ pub(super) async fn stow_asset_command(
     Ok(())
 }
 
+async fn restore_gold(h: &Harness) -> TestResult {
+    // Undo the fixture's artificial shortage before exercising the funded retry.
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let changed = sqlx::query(
+        "UPDATE game_account_bank_balances b SET balance=e.balance_after
+          FROM game_account_bank_entries e WHERE b.last_entry_id=e.entry_id
+           AND b.account_id=encode($1,'hex')::uuid AND b.world_id=encode($2,'hex')::uuid",
+    )
+    .bind(id(40).as_slice())
+    .bind(id(42).as_slice())
+    .execute(&mut *tx)
+    .await?;
+    assert_eq!(changed.rows_affected(), 1);
+    tx.commit().await?;
+    Ok(())
+}
+
 async fn scope_footprint(h: &Harness) -> TestResult<serde_json::Value> {
     // Include identities and quantities, not just row counts: a refused operation
     // must not burn/reparent an input or change the stash/bank/character revision.
@@ -549,6 +610,14 @@ fn scenario(case: Case) -> TestResult {
 }
 
 fn scenario_with_cut(case: Case, interrupt_commit: Option<bool>) -> TestResult {
+    scenario_with_retry(case, interrupt_commit, None)
+}
+
+fn scenario_with_retry(
+    case: Case,
+    interrupt_commit: Option<bool>,
+    change_binding: Option<bool>,
+) -> TestResult {
     run(async move |admin| {
         let h =
             Harness::create_with_admission_seed(admin, "atelier_paid_wire", true, false).await?;
@@ -732,6 +801,43 @@ fn scenario_with_cut(case: Case, interrupt_commit: Option<bool>) -> TestResult {
         assert_eq!(before.quality_quotes.len(), 3);
         assert_eq!(before.grade_quotes.len(), 6);
         if matches!(case, Case::Reshape | Case::ReshapeChoice) {
+            if change_binding.is_some() {
+                custody::remove_gold(&h).await?;
+                let request = wire::v2::ReshapeRequest {
+                    occurrence: id(242),
+                    expected_revision: before.revision,
+                    gem: before.gems.iter().find(|gem| gem.quality == 1).ok_or("regular gem")?.id,
+                    position: 1,
+                };
+                let kind = wire::v2::COMMAND_TYPE_ATELIER_V2_RESHAPE;
+                let dry = scope_footprint(&h).await?;
+                let payload = wire::v2::encode_reshape(&request).map_err(debug)?;
+                advance_ex_action(&mut owner)?;
+                let refused = send_atelier(&owner, &mut admitted, kind, &payload).await?;
+                let reply = wire::v2::decode_reply(&refused).map_err(debug)?;
+                assert!(reply.refused && reply.premium && reply.in_temple);
+                assert_eq!(scope_footprint(&h).await?, dry);
+                restore_gold(&h).await?;
+                let funded = scope_footprint(&h).await?;
+                advance_ex_action(&mut owner)?;
+                assert_eq!(send_atelier(&owner, &mut admitted, kind, &payload).await?, refused,
+                    "a bank top-up must not turn a refused reshape into a paid action");
+                assert_eq!(scope_footprint(&h).await?, funded);
+                advance_ex_action(&mut owner)?;
+                let fresh = wire::v2::encode_reshape(&wire::v2::ReshapeRequest {
+                    occurrence: id(243), ..request
+                }).map_err(debug)?;
+                let fresh = send_atelier(&owner, &mut admitted, kind, &fresh).await?;
+                let choice_selected = matches!(case, Case::ReshapeChoice);
+                let (fresh, offer) = wire::v2::decode_reply_for_session(&fresh, choice_selected)
+                    .map_err(debug)?;
+                assert!(!fresh.refused);
+                assert_eq!(offer.is_some(), choice_selected);
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return h.cleanup().await;
+            }
             owner.premium_coordinator = Some(&free);
             reshape::refused_without_premium(&h, &mut owner, &mut admitted, &before).await?;
             owner.premium_coordinator = Some(&gate);
@@ -768,7 +874,10 @@ fn scenario_with_cut(case: Case, interrupt_commit: Option<bool>) -> TestResult {
         if matches!(case, Case::ThirtyFragments) {
             before = query(&owner, &mut admitted).await?;
         }
-        let scope_before = if case.custody() || case.refuses() {
+        if matches!(case, Case::Reveal) && change_binding.is_some() {
+            custody::remove_gold(&h).await?;
+        }
+        let scope_before = if case.custody() || case.refuses() || change_binding.is_some() {
             Some(scope_footprint(&h).await?)
         } else {
             None
@@ -904,7 +1013,7 @@ fn scenario_with_cut(case: Case, interrupt_commit: Option<bool>) -> TestResult {
             mutation.await?
         };
         let reply = wire::decode_reply(&reply_bytes).map_err(debug)?;
-        if case.refuses() {
+        if case.refuses() || change_binding.is_some() {
             assert!(reply.refused, "{case:?}");
             assert_eq!(
                 scope_footprint(&h).await?,
@@ -915,6 +1024,38 @@ fn scenario_with_cut(case: Case, interrupt_commit: Option<bool>) -> TestResult {
             let fee: Option<i64> = sqlx::query_scalar("SELECT fee_gold_units FROM game_item_fee_burns WHERE cause_occurrence_id=encode($1,'hex')::uuid")
                 .bind(request.occurrence.as_slice()).fetch_optional(&h.pool).await?;
             assert_eq!(fee, None);
+            if let Some(change_binding) = change_binding {
+                assert_eq!(bank_before, 0);
+                restore_gold(&h).await?;
+                let funded = scope_footprint(&h).await?;
+                assert!(footprint(&h).await?.2 > bank_before);
+                advance_ex_action(&mut owner)?;
+                if change_binding {
+                    let changed = wire::encode_mutate(&wire::MutateRequest {
+                        expected_revision: request.expected_revision + 1,
+                        ..request.clone()
+                    }).map_err(debug)?;
+                    assert_eq!(
+                        send_atelier_status(&owner, &mut admitted, wire::COMMAND_TYPE_ATELIER_MUTATE, &changed).await?,
+                        (oteryn_protocol_oteryn::CommandStatus::Rejected, Vec::new()),
+                        "a recorded refusal binds the original intent"
+                    );
+                } else {
+                    assert_eq!(
+                        send_atelier(&owner, &mut admitted, wire::COMMAND_TYPE_ATELIER_MUTATE, &payload).await?,
+                        reply_bytes,
+                        "a bank top-up must not turn a refused occurrence into a paid action"
+                    );
+                }
+                assert_eq!(scope_footprint(&h).await?, funded);
+                advance_ex_action(&mut owner)?;
+                let fresh = wire::encode_mutate(&wire::MutateRequest {
+                    occurrence: id(181),
+                    ..request
+                }).map_err(debug)?;
+                let fresh = send_atelier(&owner, &mut admitted, wire::COMMAND_TYPE_ATELIER_MUTATE, &fresh).await?;
+                assert!(!wire::decode_reply(&fresh).map_err(debug)?.refused);
+            }
             drop(owner);
             drop(authority);
             drop(seal);

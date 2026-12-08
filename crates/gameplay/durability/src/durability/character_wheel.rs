@@ -56,6 +56,23 @@ const BINDING_VERSION: u8 = 1;
 
 pub use oteryn_gameplay_progression::wheel::*;
 
+// The indices are durable refusal bytes. Append new codes without renumbering old ones.
+const VESSEL_REFUSALS: [WheelRefusal; 12] = [
+    WheelRefusal::Exhausted,
+    WheelRefusal::NotEligible(WheelIneligibility::NoVocation),
+    WheelRefusal::NotEligible(WheelIneligibility::Level),
+    WheelRefusal::NotEligible(WheelIneligibility::NotPromoted),
+    WheelRefusal::NotEligible(WheelIneligibility::NotPremium),
+    WheelRefusal::OverCapacity,
+    WheelRefusal::OverPoints,
+    WheelRefusal::NotAdjacent,
+    WheelRefusal::RemovalNotAtTemple,
+    WheelRefusal::RulesetNotCurrent,
+    WheelRefusal::StaleRevision,
+    WheelRefusal::NoChange,
+];
+
+
 #[path = "character_wheel/presentation.rs"]
 mod presentation;
 pub use presentation::{WheelPointBudget, WheelPresentationRead};
@@ -282,7 +299,8 @@ pub use oteryn_gameplay_progression::wheel_read::{
 impl DurabilityRoot {
     /// Commit one full replacement of the Character's slot vector. Exact occurrence replay
     /// returns the retained receipt without reacquiring session authority; another binding of
-    /// the occurrence conflicts. A refusal writes nothing and consumes no occurrence.
+    /// the occurrence conflicts. Replace Vessel also retains its refusal under the same
+    /// occurrence lock, without advancing Wheel or Character state.
     /// Runtime callers reach it only through a
     /// [`RevisionSlot`](super::character_revision_sequencer::RevisionSlot) (CHAR-REV-SEQ-1).
     #[allow(clippy::too_many_arguments)]
@@ -358,8 +376,58 @@ impl DurabilityRoot {
                         return Ok(Ok(WheelCommitOutcome::AlreadyCommitted(committed)));
                     }
 
+                    if let Some((stored, bytes)) = sqlx::query_as::<_, (Vec<u8>, Vec<u8>)>(
+                        "SELECT request_binding, refusal FROM game_character_vessel_refusal_receipts
+                         WHERE character_id=encode($1,'hex')::uuid AND operation_id=encode($2,'hex')::uuid",
+                    )
+                    .bind(fence.character_id.as_bytes().as_slice())
+                    .bind(request.occurrence.as_bytes().as_slice())
+                    .fetch_optional(&mut *tx)
+                    .await?
+                    {
+                        if stored != binding {
+                            return Ok(Err(CharacterProgressionError::ConflictingOccurrence));
+                        }
+                        let [code] = bytes.as_slice() else {
+                            return Err(DurabilityError::InvalidStoredState);
+                        };
+                        let refusal = *VESSEL_REFUSALS
+                            .get(usize::from(*code))
+                            .ok_or(DurabilityError::InvalidStoredState)?;
+                        commit_semantic_read(tx, deadline).await?;
+                        return Ok(Ok(WheelCommitOutcome::Refused(refusal)));
+                    }
+
+                    let replace_vessel = matches!(request.vessels, Some(WheelVesselIntent::Place { .. }));
+                    let refuse = async |mut tx: Transaction<'_>, refusal| -> std::result::Result<Result<WheelCommitOutcome>, DurabilityError> {
+                        if replace_vessel {
+                            let code = VESSEL_REFUSALS.iter().position(|stored| *stored == refusal)
+                                .and_then(|index| u8::try_from(index).ok())
+                                .ok_or(DurabilityError::InvalidStoredState)?;
+                            sqlx::query(
+                                "INSERT INTO game_character_vessel_refusal_receipts
+                                   (character_id, operation_id, request_binding, refusal)
+                                 VALUES (encode($1,'hex')::uuid, encode($2,'hex')::uuid, $3, $4)",
+                            )
+                            .bind(fence.character_id.as_bytes().as_slice())
+                            .bind(request.occurrence.as_bytes().as_slice())
+                            .bind(&binding)
+                            .bind([code].as_slice())
+                            .execute(&mut *tx)
+                            .await?;
+                            commit_semantic_transaction(tx, deadline).await?;
+                        }
+                        Ok(Ok(WheelCommitOutcome::Refused(refusal)))
+                    };
                     if !admit() {
-                        return Ok(Ok(WheelCommitOutcome::Refused(WheelRefusal::Exhausted)));
+                        if replace_vessel
+                            && let Err(error) = super::character_progression::assert_item_only_fence(
+                                &mut tx, &fence.item_fence(), &node,
+                            ).await?
+                        {
+                            return Ok(Err(error));
+                        }
+                        return refuse(tx, WheelRefusal::Exhausted).await;
                     }
                     // Match promotion's lock order: the Premium latch precedes the
                     // Character root, so activation cannot deadlock with a purchase that
@@ -408,7 +476,6 @@ impl DurabilityRoot {
                     let level = u32::try_from(state.try_get::<i64, _>("level")?)
                         .map_err(|_| DurabilityError::InvalidStoredState)?;
                     let stored = lock_wheel_state(&mut tx, fence.character_id).await?;
-                    let refuse = |refusal| Ok(Ok(WheelCommitOutcome::Refused(refusal)));
 
                     let currency = match &stored {
                         Some(stored) => {
@@ -420,14 +487,14 @@ impl DurabilityRoot {
                         },
                     };
                     if currency != Currency::Current {
-                        return refuse(WheelRefusal::RulesetNotCurrent);
+                        return refuse(tx, WheelRefusal::RulesetNotCurrent).await;
                     }
                     let (before_revision, before) =
                         stored.as_ref().map_or((0, WheelSlots::ZERO), |stored| {
                             (stored.wheel_revision, stored.slots)
                         });
                     if request.expected_wheel_revision != before_revision {
-                        return refuse(WheelRefusal::StaleRevision);
+                        return refuse(tx, WheelRefusal::StaleRevision).await;
                     }
                     let vessels_before = read_vessels(&mut tx, fence.character_id).await?;
                     let atelier =
@@ -447,7 +514,7 @@ impl DurabilityRoot {
                                 gem,
                             ) {
                                 Some(vessels) => Some(vessels),
-                                None => return refuse(WheelRefusal::RulesetNotCurrent),
+                                None => return refuse(tx, WheelRefusal::RulesetNotCurrent).await,
                             }
                         }
                         // A vector that cannot be placed into the ordered slots is a rule
@@ -465,13 +532,13 @@ impl DurabilityRoot {
                                 },
                             ) {
                                 Some(vessels) => Some(vessels),
-                                None => return refuse(WheelRefusal::RulesetNotCurrent),
+                                None => return refuse(tx, WheelRefusal::RulesetNotCurrent).await,
                             }
                         }
                     };
                     let vessels_after = requested.unwrap_or(vessels_before);
                     if slots == before && vessels_after == vessels_before {
-                        return refuse(WheelRefusal::NoChange);
+                        return refuse(tx, WheelRefusal::NoChange).await;
                     }
                     let vocation = read_vocation(&mut tx, fence.character_id).await?;
                     let promoted = super::character_promotion::read_durable_promotion(
@@ -482,7 +549,7 @@ impl DurabilityRoot {
                     if let Err(reason) =
                         eligibility(&ruleset, &vocation, level, promoted, premium_permitted)
                     {
-                        return refuse(WheelRefusal::NotEligible(reason));
+                        return refuse(tx, WheelRefusal::NotEligible(reason)).await;
                     }
                     if let Some(vessels) = requested
                         && !valid_vessels(
@@ -493,7 +560,7 @@ impl DurabilityRoot {
                             (&slots, &vocation, level, promoted),
                         )
                     {
-                        return refuse(WheelRefusal::RulesetNotCurrent);
+                        return refuse(tx, WheelRefusal::RulesetNotCurrent).await;
                     }
                     let WheelPointBudget {
                         available,
@@ -514,7 +581,7 @@ impl DurabilityRoot {
                         unlock_points,
                         facts.at_temple,
                     ) {
-                        return refuse(refusal);
+                        return refuse(tx, refusal).await;
                     }
                     // Mixed saves must also be reachable through the ordered refunds and
                     // spends. The live validator above owns ring thresholds and removal.
@@ -531,7 +598,7 @@ impl DurabilityRoot {
                             },
                         )
                     {
-                        return refuse(WheelRefusal::NotAdjacent);
+                        return refuse(tx, WheelRefusal::NotAdjacent).await;
                     }
                     // An allocation keeps its pinned revision; a first row takes the active one.
                     let pinned = stored.as_ref().map_or_else(
