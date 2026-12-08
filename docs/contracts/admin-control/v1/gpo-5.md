@@ -3,8 +3,9 @@
 ## §6 Stuck-character rescue or teleport
 
 **ACCEPTED** for test, pre-production and staging. Production requires a separate
-owner decision. This profile takes effect after GPO-0 is integrated and the Game
-operator explicitly enables it for the environment and Channel.
+owner decision. The Game operator enables this profile for the environment and
+Channel after the [rollout prerequisites](#environment-enablement-and-gpo-0-integration)
+are met.
 
 The ADM command is `character.rescue.teleport` version **1**, with permission
 `game.player.rescue` and risk **R3**. The Platform actor submits a reason code,
@@ -107,6 +108,16 @@ retains source and destination references, both involved revisions, the
 restriction decision and the commit-boundary authorization revision.
 
 ### Environment enablement and GPO-0 integration
+
+Omit `character.rescue.teleport` from the agent policy for the pinned Platform receiver.
+Keep its v1 advertisement disabled until the Platform catalogue supports
+that operation and version. The current agent omits the operation from
+`/hello`. Once the local rescue gate is lifted, the pin would reject an
+advertisement for this operation with `400 ADM_UNKNOWN_OPERATION`.
+[Platform catalogue phase-2 names](https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/catalog.rs#L220-L240)
+· [Other hello names](https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/catalog.rs#L384-L394)
+· [Hello validation](https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/http.rs#L340-L368)
+· [HTTP error](https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/http.rs#L142-L144)
 
 The agent must have an explicit operation grant for the serving World. Game
 control must publish the destination for the exact World and Channel and active

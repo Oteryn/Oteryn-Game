@@ -1,4 +1,5 @@
 //! Offline adapter for the private G-4 Game Catalog artifact.
+use oteryn_error_codes::{Level, Line, emit};
 use oteryn_gameplay_progression::achievement_catalogue::VersionedCatalogue;
 use serde::Serialize;
 use std::io::{self, Write};
@@ -54,7 +55,10 @@ fn main() -> std::process::ExitCode {
     match run() {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("achievement catalogue refused: {error}");
+            let detail = error.to_string();
+            let line = Line::new(Level::Error, "progression", "achievement_catalogue_refused")
+                .detail(&detail);
+            emit("oteryn-game-platform-achievement-catalogue", &line);
             std::process::ExitCode::FAILURE
         }
     }

@@ -64,12 +64,18 @@ A stale-preview refusal is inapplicable at the contract's R1 tier.
 
 ### Environment enablement
 
-Omit the operation from the environment's Game policy to keep it disabled.
-Enable it by provisioning the existing agent read login with a `SET ROLE`
-path through `oteryn_game_admin_read`, applying migration 3660, and adding a
-policy entry containing `min_risk_class = "R1"`,
-`allowed_permissions = ["game.db.query"]` and the permitted world UUIDs.
-The agent advertises the operation when the policy entry is present.
+Game-side activation requires migration 3660, the existing agent read login
+with a `SET ROLE` path through `oteryn_game_admin_read`, and an R1 policy rule
+allowing `game.db.query` in the permitted Worlds.
+
+Omit `db.query.read` from the agent policy for the pinned Platform receiver.
+The operation is absent from the pinned hello catalogue. A policy opt-in
+would cause the receiver to reject the entire `/hello` with
+`400 ADM_UNKNOWN_OPERATION`. Enable the policy only with a receiver that
+supports the operation and its version.
+[Pinned phase-2 catalogue](https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/catalog.rs#L220-L240)
+· [Other advertised operations](https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/catalog.rs#L384-L394)
+· [Pinned hello validation](https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/http.rs#L340-L368)
 Environment rollout follows GPO-0 result trust and rotation. GPO-0 owns the
 shared live revocation fence and owner-epoch-fenced delivery evidence.
 

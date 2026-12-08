@@ -80,6 +80,7 @@ pub enum Operation {
     /// Public projection liveness watermark (same contract, §5.1).
     PublishPublicProjectionWatermarkV1,
     PublishGameRestoreNoticeV1,
+    PublishWorldTransferRecoveryEvidenceV1,
     ListPendingBazaarCommandsV1,
     ReadBazaarCommandIntentV1,
     ListBazaarCommandStatesV1,
@@ -160,6 +161,9 @@ impl Operation {
             Self::PublishPublicProjectionWatermarkV2 => "/internal/v2/game-public/watermark",
             Self::PublishPublicProjectionWatermarkV1 => super::public_projections::WATERMARK_PATH,
             Self::PublishGameRestoreNoticeV1 => super::restore_notice::PATH,
+            Self::PublishWorldTransferRecoveryEvidenceV1 => {
+                super::transfer_placement::RECOVERY_PATH
+            }
             Self::ListPendingBazaarCommandsV1 => "/internal/v1/bazaar/commands/pending",
             Self::ReadBazaarCommandIntentV1 => "/internal/v1/bazaar/commands/read",
             Self::ListBazaarCommandStatesV1 => "/internal/v1/bazaar/commands/reconcile",
@@ -229,6 +233,9 @@ impl Operation {
             Self::PublishPublicProjectionWatermarkV2 => 512,
             Self::PublishPublicProjectionWatermarkV1 => super::public_projections::WATERMARK_BYTES,
             Self::PublishGameRestoreNoticeV1 => super::restore_notice::NOTICE_BYTES,
+            Self::PublishWorldTransferRecoveryEvidenceV1 => {
+                super::transfer_placement::RECOVERY_BYTES
+            }
             Self::ListPendingCharacterCommandsV2 => 512,
             Self::ReadCharacterCommandIntentV2 => 512,
             Self::PublishCharacterCommandReceiptV2 => 1024,

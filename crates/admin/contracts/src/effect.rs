@@ -44,6 +44,12 @@ pub struct PreviewSession {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PreviewImpact {
+    CharacterTransferPlacement {
+        result: crate::PlacementResult,
+        source_ownership_generation: String,
+        destination_fence: String,
+        character_lease_generation: Option<String>,
+    },
     PlayerKick {
         node_id: String,
         channel_id: String,
@@ -66,6 +72,9 @@ pub trait EffectPreviewImpact: serde::Serialize {
 impl EffectPreviewImpact for PreviewImpact {
     fn operation(&self) -> &str {
         match self {
+            Self::CharacterTransferPlacement { .. } => {
+                crate::Operation::CharacterTransferPlacement.name()
+            }
             Self::PlayerKick { .. } => crate::Operation::PlayerKick.name(),
             Self::WorldState { .. } => crate::Operation::WorldStateSet.name(),
         }

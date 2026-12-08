@@ -1,0 +1,45 @@
+{
+  "contract": "oteryn.admin-effect-preview.v1",
+  "impact": {
+    "kind": "character_item_confiscate",
+    "projection": {
+      "custody_location": "character_backpack",
+      "custody_revision": "2",
+      "definition_revision": "tibia-i3031-r1",
+      "inventory_revision": "5smTtJ1PQEkVN0LK7ZmjAaPKwSZL1QYo8-Jg1zr7ghM",
+      "item_definition_key": "oteryn:item.tibia.i3031",
+      "item_instance_id": "14020304-0506-7008-800a-0b0c0d0e0f14",
+      "line_id": "19020304-0506-7008-800a-0b0c0d0e0f19",
+      "parent_item_instance_id": "15020304-0506-7008-800a-0b0c0d0e0f15",
+      "placement_ordinal": "1",
+      "preview": {
+        "digest": "dOdJ7db8z-HkYlApslzQrehJXEBrGzSSwBmSa92Z-ig",
+        "effects": [
+          {
+            "after_revision": null,
+            "aggregate": "character_backpack",
+            "before_revision": "5smTtJ1PQEkVN0LK7ZmjAaPKwSZL1QYo8-Jg1zr7ghM",
+            "id": "29020304-0506-7008-800a-0b0c0d0e0f29"
+          },
+          {
+            "after_revision": null,
+            "aggregate": "item_custody",
+            "before_revision": "2",
+            "id": "14020304-0506-7008-800a-0b0c0d0e0f14"
+          }
+        ]
+      },
+      "provenance_ref": "17020304-0506-7008-800a-0b0c0d0e0f17",
+      "quantity": 100
+    }
+  },
+  "intent_digest": "_rt3A9EOMFCyImMH_c3SX1z6kOAmtjr9RM2pMjqoAtk",
+  "operation": "character.item.confiscate",
+  "operation_version": 1,
+  "target": {
+    "account_ref": "28020304-0506-7008-800a-0b0c0d0e0f28",
+    "character_id": "29020304-0506-7008-800a-0b0c0d0e0f29",
+    "node_id": null,
+    "world_id": "2a020304-0506-7008-800a-0b0c0d0e0f2a"
+  }
+}

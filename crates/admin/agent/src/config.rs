@@ -8,6 +8,7 @@ use std::path::PathBuf;
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
+    pub(crate) adm_g18_migrations: Option<crate::store::MigrationRoute>,
     pub agent_id: String,
     pub platform_endpoint: String,
     pub mtls_certificate_path: PathBuf,
@@ -18,6 +19,8 @@ pub struct Config {
     pub db_url_env_name: String,
     pub read_db_url_env_name: Option<String>,
     pub owner_epoch: u64,
+    #[serde(default)]
+    pub(crate) negotiate_wire_versions: bool,
     pub worlds: Vec<String>,
     pub nodes: Vec<String>,
     pub(crate) backup_inventory: Option<crate::read::backup::BackupInventoryConfig>,
@@ -45,6 +48,13 @@ impl Config {
             || endpoint.path() != "/"
         {
             return Err("Platform endpoint must be an HTTPS origin".into());
+        }
+        if config
+            .adm_g18_migrations
+            .as_ref()
+            .is_some_and(|route| config.environment_trust.is_none() || !route.is_valid())
+        {
+            return Err("invalid ADM-G18 migration route".into());
         }
         if config.agent_id.is_empty()
             || config.db_url_env_name.is_empty()
@@ -96,9 +106,21 @@ impl Config {
         }
         Ok(config)
     }
+
+    pub fn database_options(
+        &self,
+        url: &str,
+    ) -> Result<sqlx::postgres::PgConnectOptions, WireError> {
+        let options = url.parse().map_err(|_| "invalid admin DB configuration")?;
+        if self.adm_g18_migrations.is_some() {
+            crate::store::MigrationRoute::check_database(&options)
+                .map_err(|_| "ADM-G18 requires an explicit database name")?;
+        }
+        Ok(options)
+    }
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EnvironmentTrust {
     pub environment: Environment,

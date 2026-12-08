@@ -32,7 +32,15 @@ impl Outbox {
         }
         // Selections stay native (map tiles); only creature checks and the position target
         // are taken to the wire frame, inside the runtime send.
-        let raw_wire = lock(&self.0).wire_frame() == crate::play::wire_frame::WireFrame::Raw;
+        let raw_wire = {
+            let mut mailbox = lock(&self.0);
+            if mailbox.logout_pending() {
+                mailbox.world_context.pending = false;
+                mailbox.use_with_pending = false;
+                return Ok(());
+            }
+            mailbox.wire_frame() == crate::play::wire_frame::WireFrame::Raw
+        };
         let result = session.world_context_response(command, raw_wire).await;
         let mut mailbox = lock(&self.0);
         mailbox.world_context.pending = false;
@@ -95,6 +103,7 @@ impl Outbox {
                 }
                 Ok(())
             }
+            Err(error @ oteryn_session::SessionError::LogoutInterrupted { .. }) => Err(error),
             Err(error) => {
                 mailbox
                     .world_context

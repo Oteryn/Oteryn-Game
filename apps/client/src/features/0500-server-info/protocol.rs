@@ -86,6 +86,10 @@ impl Outbox {
     ) -> Option<oteryn_client_runtime::raw_feature::FeatureCommand> {
         server_info::request(&mut lock(&self.0).server_info, query)
     }
+    pub(in crate::play) fn cancel_server_info_query(&self, query: &Query) {
+        lock(&self.0).server_info.pending.retain(|pending| pending != query);
+    }
+
     pub(in crate::play) fn server_info_initialize(&self, selected: bool) {
         let mut m = lock(&self.0);
         m.server_info = server_info::Panel {

@@ -258,7 +258,7 @@ impl AdmissionAuthorityOwningPublisherV1 for RuntimeReadiness {
     }
 }
 
-fn bootstrap_binding() -> Vec<u8> {
+pub(crate) fn bootstrap_binding(content_revision: &str) -> Vec<u8> {
     let mut binding = vec![2];
     binding.extend_from_slice(&id(31));
     binding.extend_from_slice(&1_i64.to_be_bytes());
@@ -267,7 +267,7 @@ fn bootstrap_binding() -> Vec<u8> {
     binding.extend_from_slice(&id(42));
     binding.extend_from_slice(&1_i64.to_be_bytes());
     binding.extend_from_slice(&120_i64.to_be_bytes());
-    for value in ["profile-1", "ruleset-1", "content-1", "starter-1"] {
+    for value in ["profile-1", "ruleset-1", content_revision, "starter-1"] {
         binding.extend_from_slice(&u16::try_from(value.len()).expect("length").to_be_bytes());
         binding.extend_from_slice(value.as_bytes());
     }
@@ -314,7 +314,7 @@ pub(crate) async fn seed_character(
            encode($7,'hex')::uuid,encode($8,'hex')::uuid,1,1,120)",
     )
     .bind(id(30).as_slice())
-    .bind(bootstrap_binding())
+    .bind(bootstrap_binding("content-1"))
     .bind(id(40).as_slice())
     .bind(id(CHARACTER).as_slice())
     .bind(id(WORLD).as_slice())
@@ -328,7 +328,7 @@ pub(crate) async fn seed_character(
          (1,1,encode($1,'hex')::uuid,$2)",
     )
     .bind(id(31).as_slice())
-    .bind(bootstrap_binding())
+    .bind(bootstrap_binding("content-1"))
     .execute(pool)
     .await?;
     sqlx::query(

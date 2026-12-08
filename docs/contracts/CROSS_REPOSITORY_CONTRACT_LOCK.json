@@ -323,6 +323,7 @@
       "coordination_id": "OTERYN-G4-ACHIEVEMENT-FEED-V1",
       "contract_name": "oteryn.game-achievement-feed.v1",
       "status": "PENDING_CANONICAL_MERGE",
+      "pending_pull_request": 3864,
       "canonical_repository": "Oteryn/Oteryn-Game",
       "canonical_contract_path": "docs/contracts/OTERYN_GAME_ACHIEVEMENT_FEED_V1.md",
       "schema_path": "docs/contracts/fixtures/achievement-feed-v1/schema.json",
