@@ -504,7 +504,12 @@ mod refused_logout {
             buf: &mut ReadBuf<'_>,
         ) -> Poll<io::Result<()>> {
             let read = Pin::new(&mut self.0).poll_read(cx, buf);
-            if read.is_pending() && self.1.logout_calls.get() != 0 && self.1.submitted.get() {
+            // DuplexStream can yield with unread bytes when its task budget runs out.
+            if read.is_pending()
+                && tokio::task::coop::has_budget_remaining()
+                && self.1.logout_calls.get() != 0
+                && self.1.submitted.get()
+            {
                 self.1.release.notify_one();
             }
             read
@@ -658,8 +663,9 @@ mod refused_logout {
                     source.game_session_id.as_bytes(),
                 )
             };
+            let retained = matches!(extra, Extra::Retained | Extra::StaleFlood);
             let extra_frames = match extra {
-                Extra::Retained => vec![step_frame(logout - 1)?],
+                Extra::Retained => Vec::new(),
                 Extra::Pending => vec![logout_frame(logout)?],
                 Extra::OldSession => vec![stale_logout()?],
                 Extra::Second => vec![logout_frame(logout + 1)?],
@@ -671,14 +677,9 @@ mod refused_logout {
                         payload: &[],
                     },
                 )?],
-                Extra::StaleFlood => {
-                    let mut frames = Vec::new();
-                    for _ in 0..MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP {
-                        frames.push(stale_logout()?);
-                    }
-                    frames.push(step_frame(logout - 1)?);
-                    frames
-                }
+                Extra::StaleFlood => (0..MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP)
+                    .map(|_| stale_logout())
+                    .collect::<Result<Vec<_>, _>>()?,
             };
             crate::gameplay_transport::tcp_tls::write_frame(&mut client, &step_frame(1)?).await?;
             if preheld {
@@ -693,6 +694,15 @@ mod refused_logout {
             for frame in &extra_frames {
                 crate::gameplay_transport::tcp_tls::write_frame(&mut client, frame).await?;
             }
+            if retained {
+                if preheld {
+                    // The logout and flood arrive behind the paced STEP. Wait for
+                    // it to settle so the retry can replay its retained result.
+                    owner.started.notified().await;
+                }
+                crate::gameplay_transport::tcp_tls::write_frame(&mut client, &step_frame(logout - 1)?)
+                    .await?;
+            }
             if !preheld && extra != Extra::Second {
                 crate::gameplay_transport::tcp_tls::write_frame(
                     &mut client,
@@ -705,7 +715,7 @@ mod refused_logout {
             if preheld {
                 expected.push((2, Accepted));
             }
-            if matches!(extra, Extra::Retained | Extra::StaleFlood) {
+            if retained {
                 expected.push((logout - 1, DuplicateReplay));
             }
             expected.push((logout, Rejected));
