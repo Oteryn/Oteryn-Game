@@ -577,7 +577,9 @@ mod refused_logout {
             release: Notify::new(),
             submitted: Cell::new(false),
         };
-        let (server, mut client) = tokio::io::duplex(4096);
+        // The logout releases once the reader drains; the pipe must hold a whole
+        // flood of held frames so a full buffer cannot release it early.
+        let (server, mut client) = tokio::io::duplex(1 << 16);
         let (reader, writer) = tokio::io::split(server);
         let mut server = tokio::io::join(LogoutRead(reader, &owner), writer);
         let step = encode_step_intent(StepDirection::East);
