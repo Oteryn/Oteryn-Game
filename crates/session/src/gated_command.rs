@@ -88,6 +88,16 @@ impl<S: SessionStream> Session<S> {
                 payload: Vec::new(),
             });
         };
+        // A refusal detail must use the carrier this session negotiated; otherwise the reply is
+        // malformed and no panel may act on it.
+        if result.status == CommandStatus::Rejected {
+            let detail = oteryn_protocol_oteryn::refusal_detail::check_negotiated_refusal_detail(
+                &result.payload,
+                self.selected_capabilities(),
+            )
+            .map_err(|_| SessionError::SessionUnusable);
+            self.poison_on_error(detail)?;
+        }
         if result.status == CommandStatus::Rejected
             && result.error_code != 0
             && matches!(
