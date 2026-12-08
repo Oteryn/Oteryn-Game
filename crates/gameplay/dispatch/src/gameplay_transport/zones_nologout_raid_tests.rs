@@ -47,10 +47,11 @@ fn server_message_framing_requires_the_domain_and_boss_event_capabilities()
                     true,
                 ),
             ] {
-                for message in [
-                    ServerMessage::Warning("A raid is coming!".into()),
-                    ServerMessage::Advance("The army has arrived!".into()),
-                    ServerMessage::BossDefeated("oteryn:creature.ferumbras".into()),
+                for (message, legacy_payload) in [
+                    (ServerMessage::StatusText("Status".into()), &b"\x12\x06Status"[..]),
+                    (ServerMessage::Warning("A raid is coming!".into()), &b"\x1a\x11A raid is coming!"[..]),
+                    (ServerMessage::Advance("The army has arrived!".into()), &b"\x22\x15The army has arrived!"[..]),
+                    (ServerMessage::BossDefeated("oteryn:creature.ferumbras".into()), &b"\x2a\x19oteryn:creature.ferumbras"[..]),
                 ] {
                     let mut admitted = AdmittedSession {
                         game_session_id: crate::foundation::GameSessionId::decode(&id(50))?,
@@ -96,6 +97,11 @@ fn server_message_framing_requires_the_domain_and_boss_event_capabilities()
                             (delta.domain_id, delta.base_revision, delta.new_revision),
                             (57, 4, 5)
                         );
+                        let mut expected = legacy_payload.to_vec();
+                        if categorized {
+                            expected.extend_from_slice(&[0x30, 2]);
+                        }
+                        assert_eq!(delta.payload, expected, "old bytes without a leader-banner selection");
                         let decoded = decode_server_notification(delta.payload)
                             .map_err(|error| format!("{error:?}"))?;
                         assert_eq!(decoded.message, message);

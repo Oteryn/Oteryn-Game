@@ -521,6 +521,9 @@ async fn scenario(h: &Harness, kind: PostgresScenario) -> TestResult {
         return Ok(());
     }
     let mut first_occurrence = None;
+    for &(_, session) in &players {
+        assert!(owner.states.server_messages.join(session, 1));
+    }
     for round in 0_u64..2 {
         let warden = {
             let mut runtime = owner.runtime.lock().await;
@@ -577,6 +580,10 @@ async fn scenario(h: &Harness, kind: PostgresScenario) -> TestResult {
             warden
         };
         drain(&owner, players[1].1).await?;
+        for (index, &(_, session)) in players.iter().enumerate() {
+            let notice = owner.states.server_messages.take(session, 1);
+            assert_eq!(notice.is_some(), round == 0 && index < 2, "Echo Warden banner for recipient {index} in round {round}");
+        }
         assert_eq!(
             sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_character_echo_warden_rewards")
                 .fetch_one(&h.pool)

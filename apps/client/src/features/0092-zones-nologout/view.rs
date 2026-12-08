@@ -30,7 +30,7 @@ impl PlayView {
                 ServerMessage::StatusText(text) => Some(text.clone()),
                 ServerMessage::Warning(text) => Some(lfmt!("Warning: {text}", text = text)),
                 ServerMessage::Advance(text) => Some(lfmt!("Advance: {text}", text = text)),
-                ServerMessage::BossDefeated(_) => None,
+                ServerMessage::BossDefeated(_) | ServerMessage::LeaderMonsterKilled { .. } => None,
             })
     }
 }
