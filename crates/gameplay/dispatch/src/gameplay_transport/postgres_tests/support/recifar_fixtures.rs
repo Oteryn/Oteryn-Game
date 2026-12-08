@@ -19,7 +19,7 @@ const CUSTODIAN: &str = "oteryn:creature.moonsilver_custodian";
 const INITIATE: Position = at(34108, 32589, -7);
 const WRONG_CORPSE: Position = at(34107, 32589, -7);
 const CORPSE_APPROACH: Position = at(34107, 32590, -7);
-pub(super) const START: Position = at(34108, 32621, -7);
+pub(super) const START: Position = at(34106, 32621, -7);
 const DIG_SITE: Position = at(34093, 32372, -8);
 pub(super) const GONG_APPROACH: Position = at(34091, 32366, -8);
 const EXCAVATION_APPROACH: Position = at(34138, 32633, -7);
@@ -31,11 +31,12 @@ const fn at(x: u16, y: u16, floor: i8) -> Position {
 
 pub(super) fn world(
     native: &crate::content::native_gameplay::NativeGameplayState,
+    start: Position,
 ) -> TestResult<crate::map::boot::BundleWorld> {
     super::qc_pinned_world::crop(
         native,
-        START,
-        &[INITIATE, DIG_SITE, EXCAVATION_APPROACH, EXCAVATION],
+        start,
+        &[START, INITIATE, DIG_SITE, EXCAVATION_APPROACH, EXCAVATION],
     )
 }
 
@@ -94,7 +95,7 @@ async fn exercise_disguise(
     h: &Harness,
 ) -> TestResult {
     let actor = admitted.runtime_actor.ok_or("Recifar player")?;
-    step_to_gate(owner, admitted, StepDirection::West).await?;
+    step_to_gate(owner, admitted, StepDirection::East).await?;
     assert_eq!(stage(owner, admitted).await?, 3);
     assert_eq!(
         owner
@@ -198,7 +199,7 @@ async fn exercise_disguise(
     assert!(journal.contains("wearing the cult robes"), "{journal}");
     super::classic_quests_fixtures::travel(owner, admitted, START).await?;
     assert_eq!(
-        step_to_gate(owner, admitted, StepDirection::West).await?,
+        step_to_gate(owner, admitted, StepDirection::East).await?,
         StepDisposition::Moved
     );
     assert_eq!(stage(owner, admitted).await?, 5);

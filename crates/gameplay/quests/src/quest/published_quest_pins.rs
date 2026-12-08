@@ -536,8 +536,9 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
     ),
     (
         "oteryn:quest.authored.make_believe_quest",
-        hash(b"4d672a1f2dd702ba0d71de0335bedae44cc507deee3e71d89ec76c7dada93b5f"),
+        hash(b"f69ca63c3e0dd3c6ba09b8831cced8b0272dc904c053032df6cc33b69eaecb3b"),
         &[
+            hash(b"4d672a1f2dd702ba0d71de0335bedae44cc507deee3e71d89ec76c7dada93b5f"),
             hash(b"1bc31aa32ad3e8bc0c7ba289567b682e503737c9f3c27edf69155dd11101da5b"),
             hash(b"409363e607ddbe3fbc6be45852fe346419917e85a041ba6657443c5672a00c0c"),
             hash(b"c6d486964965bc123a93b8695d55813af650bae8a1f21da0460e9446cbdc7546"),

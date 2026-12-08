@@ -1511,6 +1511,7 @@ fn scenario_case(
         } else if recifar {
             super::super::recifar_fixtures::world(
                 generation.native_gameplay().ok_or("native Recifar source")?,
+                start,
             )?
         } else if shards_research {
             super::super::shards_research_fixtures::world(
