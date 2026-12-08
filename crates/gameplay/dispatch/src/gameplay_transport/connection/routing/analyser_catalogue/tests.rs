@@ -2,11 +2,21 @@ use super::*;
 use crate::gameplay_transport::{
     capabilities::{OfferedCapability, SelectedCapabilities},
     connection::{AdmissionRefusal, FirstEntryOutcome, FreshAdmissionAttempt, SessionContinuity},
+    session_ingress::SessionCommands,
 };
 use oteryn_protocol_oteryn::refusal_detail::RefusalDetail as Reason;
 use std::cell::Cell;
-struct Authority(Cell<usize>);
+#[derive(Default)]
+struct Authority {
+    calls: Cell<usize>,
+    commands: SessionCommands,
+}
+
 impl FreshAdmissionAuthority for Authority {
+    fn session_commands(&self) -> Option<&SessionCommands> {
+        Some(&self.commands)
+    }
+
     async fn admit(
         &self,
         _: FreshAdmissionAttempt<'_>,
@@ -34,7 +44,7 @@ impl FreshAdmissionAuthority for Authority {
         _: AdmittedSession,
         ids: &[u32],
     ) -> Result<Vec<u8>, Reason> {
-        self.0.set(self.0.get() + 1);
+        self.calls.set(self.calls.get() + 1);
         match ids {
             [3] => return Err(Reason::UnknownItem),
             [4] => return Err(Reason::CatalogueUnavailable),
@@ -49,7 +59,7 @@ impl FreshAdmissionAuthority for Authority {
         _: AdmittedSession,
         ids: &[u32],
     ) -> Result<Vec<u8>, Reason> {
-        self.0.set(self.0.get() + 1);
+        self.calls.set(self.calls.get() + 1);
         match ids {
             [3] => return Err(Reason::UnknownItem),
             [4] => return Err(Reason::CatalogueUnavailable),
@@ -88,7 +98,7 @@ fn analyser_catalogue_route_enforces_selection_and_bounded_request()
                         continuity: SessionContinuity::FRESH,
                         item_fence: None,
                     };
-                    let authority = Authority(Cell::new(0));
+                    let authority = Authority::default();
                     let payload = oteryn_protocol_oteryn::analyser_catalogue::encode_request(&[1])?;
                     let command = oteryn_protocol_oteryn::ClientCommandView {
                         command_id: 1,
@@ -99,7 +109,7 @@ fn analyser_catalogue_route_enforces_selection_and_bounded_request()
                         route(&authority, &admitted, command).await,
                         Dispatch::Reply(crate::foundation::CommandStatus::Rejected, _)
                     ));
-                    assert_eq!(authority.0.get(), 0);
+                    assert_eq!(authority.calls.get(), 0);
                     admitted.continuity.selected_capabilities = SelectedCapabilities::select(
                         &[OfferedCapability {
                             id: 10,
@@ -120,7 +130,7 @@ fn analyser_catalogue_route_enforces_selection_and_bounded_request()
                         .await,
                         Dispatch::Reply(crate::foundation::CommandStatus::Rejected, _)
                     ));
-                    assert_eq!(authority.0.get(), 0);
+                    assert_eq!(authority.calls.get(), 0);
                     let Dispatch::Reply(crate::foundation::CommandStatus::Accepted, reply) =
                         route(&authority, &admitted, command).await
                     else {
@@ -131,7 +141,7 @@ fn analyser_catalogue_route_enforces_selection_and_bounded_request()
                             .item_type,
                         1
                     );
-                    assert_eq!(authority.0.get(), 1);
+                    assert_eq!(authority.calls.get(), 1);
                     Ok(())
                 })
         })?
@@ -154,7 +164,7 @@ fn analyser_valuable_prices_route_requires_capability_and_returns_definition_pri
         continuity: SessionContinuity::FRESH,
         item_fence: None,
     };
-    let authority = Authority(Cell::new(0));
+    let authority = Authority::default();
     let payload = oteryn_protocol_oteryn::analyser_catalogue::encode_request(&[1, 2])?;
     let command = oteryn_protocol_oteryn::ClientCommandView {
         command_id: 1,
@@ -222,7 +232,7 @@ fn catalogue_and_npc_price_routes_distinguish_invalid_request_and_unavailable()
                     let valid = wire::encode_request(&[1, 2])?;
                     let unknown = wire::encode_request(&[3])?;
                     let unavailable = wire::encode_request(&[4])?;
-                    let authority = Authority(Cell::new(0));
+                    let authority = Authority::default();
                     let mut details = Vec::new();
                     let mut expected = Vec::new();
                     for (selected, capabilities) in
@@ -244,7 +254,7 @@ fn catalogue_and_npc_price_routes_distinguish_invalid_request_and_unavailable()
                                 (&unavailable[..], Some(Reason::CatalogueUnavailable)),
                                 (&valid[..], None),
                             ] {
-                                let calls = authority.0.get();
+                                let calls = authority.calls.get();
                                 let Dispatch::Reply(status, bytes) = route(
                                     &authority,
                                     &admitted,
@@ -261,7 +271,7 @@ fn catalogue_and_npc_price_routes_distinguish_invalid_request_and_unavailable()
                                 if let Some(reason) = reason {
                                     assert_eq!(status, CommandStatus::Rejected);
                                     if reason == Reason::InvalidRequest {
-                                        assert_eq!(authority.0.get(), calls);
+                                        assert_eq!(authority.calls.get(), calls);
                                     }
                                     if !selected {
                                         assert!(bytes.is_empty());
@@ -296,9 +306,7 @@ fn catalogue_and_npc_price_routes_distinguish_invalid_request_and_unavailable()
                         wire::COMMAND_TYPE_ANALYSER_ITEM_QUERY,
                         COMMAND_TYPE_ANALYSER_NPC_PRICES,
                     ] {
-                        let calls = authority.0.get();
-                        assert_refusal_replay(&authority, admitted, kind, &unknown).await?;
-                        assert_eq!(authority.0.get(), calls + 1);
+                        assert_refusal_replay(admitted, kind, &unknown).await?;
                     }
                     Ok(())
                 })
@@ -308,7 +316,6 @@ fn catalogue_and_npc_price_routes_distinguish_invalid_request_and_unavailable()
 }
 
 async fn assert_refusal_replay(
-    authority: &Authority,
     admitted: AdmittedSession,
     command_type: u32,
     payload: &[u8],
@@ -330,9 +337,9 @@ async fn assert_refusal_replay(
             payload,
         },
     )?;
+    let authority = Authority::default();
     let (mut server, mut client) = tokio::io::duplex(4096);
-    let server =
-        async move { serve_admitted(&mut server, admitted, authority, IDLE_LIVENESS).await };
+    let server = async { serve_admitted(&mut server, admitted, &authority, IDLE_LIVENESS).await };
     let client = async move {
         loop {
             let frame = read_frame(&mut client).await?;
@@ -359,11 +366,13 @@ async fn assert_refusal_replay(
             }
         }
         client.shutdown().await?;
-        Ok(())
+        Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
     };
     let (_, result) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
         tokio::join!(Box::pin(server), client)
     })
     .await?;
-    result
+    result?;
+    assert_eq!(authority.calls.get(), 1);
+    Ok(())
 }
