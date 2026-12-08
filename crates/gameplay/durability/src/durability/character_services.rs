@@ -235,6 +235,8 @@ fn deletion_obligations() -> String {
         "{HOUSING_OBLIGATIONS} OR {UNFINISHED_PREY_OR_CHARM}
          OR EXISTS (SELECT 1 FROM game_hireling_store_reservations
                     WHERE character_id=subject.character_id AND state=1)
+         OR EXISTS (SELECT 1 FROM game_store_item_reservations
+                    WHERE character_id=subject.character_id)
          OR EXISTS (SELECT 1 FROM game_store_character_service_reservations
                     WHERE character_id=subject.character_id AND state=1)"
     )
@@ -326,10 +328,15 @@ async fn decide(
         return Ok(Decision::Conflict);
     }
     if let Some(stored)=replay_receipt(tx,command,operation,listed_source_revision,raw,recovery).await? {return Ok(stored);}
-    let enabled = character_service_command_enabled(command);
     if operation_decided_by_another_profile(tx, operation).await? {
         return Ok(Decision::Conflict);
     }
+    // Recovery can erase a previous outcome. The v2 intent cannot prove it was
+    // issued in the current generation, so only surviving receipts can replay.
+    if recovery > 1 {
+        return Ok(Decision::Transient);
+    }
+    let enabled = character_service_command_enabled(command);
     let intent = CharacterCommandIntentV2::decode(raw).ok();
     let mut code = if intent.is_some() {
         "CHAR_CMD_UNSUPPORTED"

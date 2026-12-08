@@ -10,7 +10,7 @@
     },
     "cancel-at-deadline-receipt.json": {
       "bytes": 336,
-      "sha256": "848e54c31f944d4efa811f8be4410fbfdafb492219647449cf19d0067e92c140"
+      "sha256": "9a6ab0617c6fe506c2ac9b6fdf0c256eff1819d966eb2a646a1fae11143aaa71"
     },
     "cancel-intent-response.json": {
       "bytes": 605,
@@ -22,7 +22,7 @@
     },
     "cancel-receipt.json": {
       "bytes": 583,
-      "sha256": "8f1240e7dee9d0c07e3fd32ba223588d6b6dd489112d2b4d987ba9c4efb9ffe2"
+      "sha256": "d461c95a1850e40575680fecdb87078ced31ab65118cf2c49d38a9c1a0c2c3ce"
     },
     "cancel-stale-schedule-intent-response.json": {
       "bytes": 605,
@@ -34,7 +34,7 @@
     },
     "cancel-stale-schedule-receipt.json": {
       "bytes": 332,
-      "sha256": "f64a4c149b1e5c496c799dd69058f191827f1c8776a152af97a84dfb7e1a5489"
+      "sha256": "3b06a03772dc9febbd748b8d75e622203262bcf56823a0c3889e4b4effa0de38"
     },
     "finalized-state.json": {
       "bytes": 574,
@@ -50,7 +50,7 @@
     },
     "post-finalization-cancel-receipt.json": {
       "bytes": 336,
-      "sha256": "39365170bedbbf581713bd8479dbfda891082e45d9f3a9d67bc17cd42a264a36"
+      "sha256": "294d4b67d1b3e305e190d10864d90aaa5a40a5a130582adc8eacf940e2f00990"
     },
     "receipt-ack-response.json": {
       "bytes": 42,
@@ -64,9 +64,13 @@
       "bytes": 537,
       "sha256": "81020cee17ec2e51782d0c5be14329a2fdc241c7efa354d28a464fd06bf783d5"
     },
+    "schedule-expired-receipt.json": {
+      "bytes": 330,
+      "sha256": "711961bd36462619eb5d98b188b1351dae27955b4f72f890543a93d24ea7c7d3"
+    },
     "schedule-in-session-receipt.json": {
       "bytes": 336,
-      "sha256": "a8de75a1ede4917e9e236a86868311e77296dfc2f6cd9831af1c6fd6ce88ceea"
+      "sha256": "238804cd04d4c4a37c20abcefb1cdc58de328d360e7be7781a55cc1f058af651"
     },
     "schedule-intent-response.json": {
       "bytes": 537,
@@ -78,11 +82,7 @@
     },
     "schedule-receipt.json": {
       "bytes": 668,
-      "sha256": "0b1f788635d7f8f849c72fa11e46901dc9c8c9f2fcf86df0789ee535dd7c10fa"
-    },
-    "schedule-reopened-expired-receipt.json": {
-      "bytes": 330,
-      "sha256": "b196cba49f19a7f6b0e28c54959e1417bdfcbd0f527690cf1cf88520e289d0bf"
+      "sha256": "6ee42c93ba9302b4014b08e8249e5090aff49e5023f82d98c1d05070e4075eef"
     },
     "scheduled-state.json": {
       "bytes": 582,
@@ -180,7 +180,7 @@
     },
     {
       "case": "reopened with surviving receipt",
-      "given": "Platform reopened the operation at generation 4, and Game retained the exact generation 3 receipt",
+      "given": "Platform reopened the operation at generation 2, and Game retained the exact generation 1 receipt",
       "request": "schedule-read-request.json",
       "response": "schedule-intent-response.json",
       "receipt": "schedule-receipt.json",
@@ -189,13 +189,21 @@
       "new_mutations": 0
     },
     {
-      "case": "reopened with lost receipt and expired intent",
-      "given": "Platform lists the original intent after restore. Game has no retained receipt and trusted time equals the original expiry.",
+      "case": "first decision at intent expiry",
+      "given": "Game is in generation 1 and the first decision occurs at the original intent expiry.",
       "request": "schedule-read-request.json",
       "response": "schedule-intent-response.json",
-      "receipt": "schedule-reopened-expired-receipt.json",
+      "receipt": "schedule-expired-receipt.json",
+      "new_mutations": 0
+    },
+    {
+      "case": "reopened with lost receipt and expired intent",
+      "given": "Game committed in generation 1. The restore lost the mutation and receipt. Platform lists the same intent in generation 2 at its original expiry.",
+      "request": "schedule-read-request.json",
+      "response": "schedule-intent-response.json",
+      "receipt": null,
       "new_mutations": 0,
-      "decision": "Definitive refusal in the current recovery generation. Reconcile any pre-restore effects separately."
+      "decision": "Defer without recording an outcome. Reconcile the original operation."
     },
     {
       "case": "name changed after confirmation",

@@ -8,17 +8,21 @@
       "bytes": 559,
       "sha256": "813c2eb149df0ad2ce03cfb052731f8e68c0430aee68d0b53e041ac151265070"
     },
+    "rename-expired-receipt.json": {
+      "bytes": 320,
+      "sha256": "7265da0b79081920e97e78603d9d06304242a1210423d6647d3d2cf0d812746c"
+    },
     "rename-intent-response.json": {
       "bytes": 559,
       "sha256": "5016bc5cd7cc2e1fb5d6b26bcfad1b92912f3f96002ef55bcd827946f44a9504"
     },
     "rename-name-unavailable-receipt.json": {
       "bytes": 322,
-      "sha256": "536052a310b6d96d7d2a8c3153594d897cca44508a2ac3ed47d54b3a68379898"
+      "sha256": "e0c4f4c33ef4bee7ad21440e98d57a303a1eb372a150c2cb46e4eb40dea2eab3"
     },
     "rename-pending-store-receipt.json": {
       "bytes": 324,
-      "sha256": "bceae955048d2e6deb79eced94ba7e0b2e5d7c5eebd71f9a5789a708b9a43b4c"
+      "sha256": "d432a0ae004194d44c12798fdac5d8b51f89d16dbd3db66c218e58da52ac9a09"
     },
     "rename-read-request.json": {
       "bytes": 260,
@@ -26,11 +30,7 @@
     },
     "rename-receipt.json": {
       "bytes": 537,
-      "sha256": "6f5a530730fdc514fe0edff2b55136b1ce44afc76024afbeff8bac943ecba75b"
-    },
-    "rename-reopened-expired-receipt.json": {
-      "bytes": 320,
-      "sha256": "bf1da23879c9d9f87d5c2995b72e3087a6de931ec17b3aaa3a298625404e762d"
+      "sha256": "cfcfaf5310004b591ae211efad214ebce4423128b17d046abda3aae1381f2c31"
     }
   },
   "cases": [
@@ -124,7 +124,7 @@
     },
     {
       "case": "reopened with surviving receipt",
-      "given": "Platform reopened the operation at generation 4, and Game retained the exact generation 3 receipt",
+      "given": "Platform reopened the operation at generation 2, and Game retained the exact generation 1 receipt",
       "request": "rename-read-request.json",
       "response": "rename-intent-response.json",
       "receipt": "rename-receipt.json",
@@ -136,15 +136,23 @@
       "new_cooldowns": 0
     },
     {
-      "case": "reopened with lost receipt and expired intent",
-      "given": "Platform lists the original intent after restore. Game has no retained receipt and trusted time equals the original expiry.",
+      "case": "first decision at intent expiry",
+      "given": "Game is in generation 1 and the first decision occurs at the original intent expiry.",
       "request": "rename-read-request.json",
       "response": "rename-intent-response.json",
-      "receipt": "rename-reopened-expired-receipt.json",
+      "receipt": "rename-expired-receipt.json",
+      "new_mutations": 0
+    },
+    {
+      "case": "reopened with lost receipt and expired intent",
+      "given": "Game committed in generation 1. The restore lost the mutation and receipt. Platform lists the same intent in generation 2 at its original expiry.",
+      "request": "rename-read-request.json",
+      "response": "rename-intent-response.json",
+      "receipt": null,
       "new_mutations": 0,
       "settlements": 0,
       "new_cooldowns": 0,
-      "decision": "Definitive refusal in the current recovery generation. Reconcile any pre-restore effects separately."
+      "decision": "Defer without recording an outcome. Reconcile the original operation."
     },
     {
       "case": "name changed after confirmation",

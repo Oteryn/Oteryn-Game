@@ -642,6 +642,8 @@
       ],
       "rollout_order": [
         "lock the merged Game contract revision and digest",
+        "Platform must send the owner-confirmed name revision as expected_character_revision before issuance is enabled",
+        "keep v2 issuance off in restored scopes until freshness proof and missing-receipt reconciliation qualify",
         "qualify offline and session-generation fences for schedule, cancel and automatic finalization",
         "qualify the deletion tombstone, Platform restore reconciliation and cancellation drain before enabling scheduling",
         "qualify the existing Platform v2 exchange before coordinated activation",
@@ -684,6 +686,8 @@
       ],
       "rollout_order": [
         "lock the merged Game contract revision and digest",
+        "Platform must send the owner-confirmed name revision as expected_character_revision before issuance is enabled",
+        "keep v2 issuance off in restored scopes until freshness proof and missing-receipt reconciliation qualify",
         "keep paid portal rename off while the ADM5 rename binding and admin World placement hold guard are pending fix PRs",
         "qualify reuse of the ADM5 paid reservation, Platform cooldown and single settlement",
         "qualify offline ADM5 reuse, Platform restore reconciliation and rename drain before enabling paid issuance",

@@ -217,7 +217,7 @@ The shared v2 consumer switch (`OTERYN_CHARACTER_COMMANDS_V2_ENABLED` /
 `platform.services_v2_enabled`) dispatches the closed v2 vocabulary, but fresh
 execution is always limited by the durability allowlist to
 `ScheduleCharacterDeletion`, `CancelCharacterDeletion` and `RenameCharacter`.
-`ChangeCharacterSex` and `TransferCharacterWorld` receive
+In generation 1, `ChangeCharacterSex` and `TransferCharacterWorld` receive
 `CHAR_CMD_UNSUPPORTED`. Before that gate, Game first returns conflict for a
 readable command or operation-id contradiction or an operation id occupied by
 another command profile. An existing receipt replays only when its command and
@@ -307,6 +307,15 @@ bound to immutable receipt bytes and recovery generation, including restart.
 The activation rule and replay conditions are defined under *Commands outside
 this activation slice* above and apply in every environment.
 
+From recovery generation 2 onward, the Character Services consumer replays
+surviving receipts under their existing publication fences. A command without
+a retained receipt defers before mutation or receipt creation, including an
+expired intent.
+The v2 intent cannot prove freshness after restore, so keep issuance off
+in a restored scope until the peers qualify such proof. This command fence
+leaves automatic finalization of retained schedules and projection drain
+available.
+
 The proposal says, verbatim:
 
 > backoff on 429/503 at most 10 s
@@ -330,9 +339,9 @@ An absent initialized progression baseline therefore keeps a service pending;
 this path does not fabricate gameplay initialization metadata or an admitted
 session to obtain it. Existing gameplay initialization must establish that
 owning dependency first. Same-key contradictory heads remain conflicts even
-when another malformed member prevents full decoding. A canonical, unique and
-matching identity with an invalid payload is instead attributable and settles
-deterministically as `CHAR_CMD_INTENT_INVALID`.
+when another malformed member prevents full decoding. In generation 1, a
+canonical, unique and matching identity with an invalid payload is attributable
+and settles deterministically as `CHAR_CMD_INTENT_INVALID`.
 
 For retention the proposal says:
 

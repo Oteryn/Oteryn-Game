@@ -82,9 +82,25 @@ fn character_services_v2_pg_confirmed_revision_fences_both_commands() -> TestRes
 }
 
 #[test]
-fn character_services_v2_pg_pending_after_restore_uses_original_expiry() -> TestResult {
+fn character_services_v2_pg_fresh_generation_refuses_expired_intents() -> TestResult {
     scenario(false, "g56_pending_expiry", false)
 }
+
+#[test]
+fn character_services_v2_pg_restore_does_not_replace_lost_receipt() -> TestResult {
+    scenario(false, "g56_restore_lost_receipt", false)
+}
+
+#[test]
+fn character_services_v2_pg_paid_item_blocks_schedule() -> TestResult {
+    scenario(false, "g56_paid_item_schedule", false)
+}
+
+#[test]
+fn character_services_v2_pg_paid_item_blocks_finalize() -> TestResult {
+    scenario(false, "g56_paid_item_finalize", false)
+}
+
 fn scenario(race: bool, tag: &'static str, projection_only: bool) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         eprintln!("POSTGRES_CASE_SKIPPED {}: OTERYN_TEST_POSTGRES_ADMIN_URL is absent", module_path!());
@@ -126,13 +142,17 @@ fn scenario(race: bool, tag: &'static str, projection_only: bool) -> TestResult 
             let source = super::house_transfer_fixtures::RecoverySource::start_at(&h,Some(source_clock as u64)).await?;
             let account: String = sqlx::query_scalar("SELECT account_id::text FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid").bind(id(41).as_slice()).fetch_one(&h.pool).await?;
             source.evidence.refresh_account(&h.root,&h.node,&account).await.map_err(debug)?;
-            let seal = h.recovery.seal_current().map_err(debug)?;
-            let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
-            super::journal_inventory::runtime_role(&h.root).await?;
             let root = sqlx::query("SELECT character_id::text,name,character_revision::text FROM game_character_roots WHERE account_id=$1::uuid").bind(&account).fetch_one(&h.pool).await?;
             let character: String = root.try_get("character_id")?;
             let original_name: String = root.try_get("name")?;
             let mut revision: u64 = root.try_get::<String,_>("character_revision")?.parse()?;
+            if tag == "g56_restore_lost_receipt" {
+                stage.set(tag);
+                return review_restored_schedule(&h, now, &account, &character, revision).await;
+            }
+            let seal = h.recovery.seal_current().map_err(debug)?;
+            let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+            super::journal_inventory::runtime_role(&h.root).await?;
             if tag.ends_with("oversize") {
                 let oversized=vec![b' ';4097];
                 let first=h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("RenameCharacter",&operation(20),20),Input::Intent(&oversized)).await;
@@ -522,11 +542,18 @@ async fn review_case(
             let shown_schedule = schedule(1, now)?;
             let shown_rename = intent("rename", 2, revision, now, account, character, None)?;
             let intervening = intent("rename", 3, revision, now, account, character, None)?;
-            committed(decide("RenameCharacter", 3, intervening).await)?;
+            let intervening = std::str::from_utf8(&intervening)?.replace("Aldric Vale", "Aldric View");
+            committed(decide("RenameCharacter", 3, intervening.into_bytes()).await)?;
             rejected(decide("ScheduleCharacterDeletion", 1, shown_schedule).await,
                      "CHAR_CMD_STALE_PRECONDITION")?;
             rejected(decide("RenameCharacter", 2, shown_rename).await,
                      "CHAR_CMD_STALE_PRECONDITION")?;
+            // With a substituted revision, the wire is indistinguishable from
+            // an intent confirmed against the current character.
+            let substituted_rename = intent("rename", 4, revision + 1, now, account, character, None)?;
+            committed(decide("RenameCharacter", 4, substituted_rename).await)?;
+            let substituted_schedule = intent("schedule", 5, revision + 2, now, account, character, None)?;
+            committed(decide("ScheduleCharacterDeletion", 5, substituted_schedule).await)?;
         }
         "g56_pending_expiry" => {
             let expired_schedule = schedule(1, now - 300)?;
@@ -571,14 +598,14 @@ async fn review_case(
             assert!(exported);
             assert!(store.facts().await.map_err(debug)?.oldest_undelivered_ms.is_none());
         }
-        "g56_hireling" => {
+        "g56_hireling" | "g56_paid_item_schedule" => {
             seed_deletion_obligation(h, tag, character).await?;
             rejected(decide("ScheduleCharacterDeletion", 1, schedule(1, now)?).await,
                      "CHAR_CMD_LIFECYCLE_CONFLICT")?;
             assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_character_service_deletions")
                 .fetch_one(&h.pool).await?, 0);
         }
-        "g56_house" | "g56_prey" | "g56_charm" => {
+        "g56_house" | "g56_prey" | "g56_charm" | "g56_paid_item_finalize" => {
             committed(decide("ScheduleCharacterDeletion", 1, schedule(1, now)?).await)?;
             seed_deletion_obligation(h, tag, character).await?;
             let due: i64 = sqlx::query_scalar("SELECT effective_at FROM game_character_service_deletions")
@@ -596,6 +623,80 @@ async fn review_case(
     Ok(())
 }
 
+async fn review_restored_schedule(
+    h: &Harness,
+    now: i64,
+    account: &str,
+    character: &str,
+    revision: u64,
+) -> TestResult {
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+    super::journal_inventory::runtime_role(&h.root).await?;
+    let source = "oteryn:character-authority:primary";
+    let operation_id = operation(1);
+    let entry = ("ScheduleCharacterDeletion", operation_id.as_str(), 1);
+    let raw = intent("schedule", 1, revision, now, account, character, None)?;
+    let expires: i64 = serde_json::from_slice::<Value>(&raw)?["expires_at_source"]
+        .as_str().ok_or("intent expiry")?.parse()?;
+    let retained_operation = operation(2);
+    let retained_entry = ("ScheduleCharacterDeletion", retained_operation.as_str(), 2);
+    let retained_raw = intent("schedule", 2, revision, now - 300, account, character, None)?;
+    let retained = h.root.decide_character_service(&authority, &h.node, source, retained_entry,
+        Input::Intent(&retained_raw)).await;
+    rejected(retained.clone(), "CHAR_CMD_INTENT_EXPIRED")?;
+    let receipt = committed(h.root.decide_character_service(&authority, &h.node, source, entry,
+        Input::Intent(&raw)).await)?;
+    let stored: Vec<u8> = sqlx::query_scalar("SELECT receipt FROM game_character_service_receipts WHERE operation_id=$1::uuid")
+        .bind(&operation_id).fetch_one(&h.pool).await?;
+    assert_eq!(receipt, stored);
+
+    drop(authority);
+    let predecessor = seal.record().recovery_generation;
+    let issued_at = seal.record().issued_at + 1;
+    drop(seal);
+    let transition = h.recovery.begin_recovery(predecessor, id(181), issued_at).map_err(debug)?;
+    // Restore the pre-schedule Character state and lose the schedule receipt,
+    // as when the backup predates the successful command. Keep the other receipt.
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica").execute(&mut *tx).await?;
+    for statement in [
+        "DELETE FROM game_character_service_receipts WHERE operation_id=$1::uuid",
+        "DELETE FROM game_character_service_changes WHERE operation_id=$1::uuid",
+        "DELETE FROM game_character_service_deletions WHERE operation_id=$1::uuid",
+    ] {
+        sqlx::query(statement).bind(&operation_id).execute(&mut *tx).await?;
+    }
+    sqlx::query("UPDATE game_character_roots SET lifecycle=1,character_revision=$2::numeric WHERE character_id=$1::uuid")
+        .bind(character).bind(revision.to_string()).execute(&mut *tx).await?;
+    sqlx::query("UPDATE game_character_progression_state SET character_revision=$2::numeric WHERE character_id=$1::uuid")
+        .bind(character).bind(revision.to_string()).execute(&mut *tx).await?;
+    sqlx::query("UPDATE service_test_clock SET value=$1").bind(expires).execute(&mut *tx).await?;
+    tx.commit().await?;
+    let recovery_writer = h.independent_root()?;
+    assert!(recovery_writer.maintain_ready_once().await?);
+    recovery_writer.reconcile_character_recovery(&transition).await.map_err(debug)?;
+    drop(recovery_writer);
+    drop(transition);
+
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    assert_eq!(seal.record().recovery_generation, predecessor + 1);
+    let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+    assert_eq!(h.root.decide_character_service(&authority, &h.node, source, retained_entry,
+        Input::Intent(&retained_raw)).await, retained, "a surviving receipt must replay unchanged");
+    let retry = h.root.decide_character_service(&authority, &h.node, source, entry,
+        Input::Intent(&raw)).await;
+    let new_result: Option<String> = sqlx::query_scalar("SELECT result_code FROM game_character_service_receipts WHERE operation_id=$1::uuid")
+        .bind(&operation_id).fetch_optional(&h.pool).await?;
+    assert_eq!(new_result, None, "restore wrote a second durable outcome for a committed operation");
+    assert_eq!(retry, Decision::Transient);
+    let restored: (i16, String) = sqlx::query_as("SELECT lifecycle,character_revision::text FROM game_character_roots WHERE character_id=$1::uuid")
+        .bind(character).fetch_one(&h.pool).await?;
+    assert_eq!(restored, (1, revision.to_string()));
+    eprintln!("PG_ASSERT g56_restore_lost_receipt ok");
+    Ok(())
+}
+
 async fn seed_deletion_obligation(h: &Harness, tag: &str, character: &str) -> TestResult {
     let mut tx = h.pool.begin().await?;
     // Load retained obligation rows as a restored database would. The command
@@ -605,6 +706,23 @@ async fn seed_deletion_obligation(h: &Harness, tag: &str, character: &str) -> Te
         sqlx::query("INSERT INTO game_house_ownership(world_id,house_key,owner_character_id,ownership_revision,acquisition_receipt_ref)
             SELECT world_id,'oteryn:content.house.deletion_test',character_id,1,uuidv7() FROM game_character_roots WHERE character_id=$1::uuid")
             .bind(character).execute(&mut *tx).await?;
+    } else if matches!(tag, "g56_paid_item_schedule" | "g56_paid_item_finalize") {
+        let answer = serde_json::to_vec(&json!({
+            "result": "ACCEPTED",
+            "order_id": operation(100),
+            "operation_ids": [operation(101)],
+        }))?;
+        sqlx::query(
+            "WITH paid AS (
+                 INSERT INTO store_purchase_requests
+                     (purchase_request_id,account_id,character_id,binding_digest,state,answer,checkout_world_id)
+                 SELECT uuidv7(),account_id,character_id,decode(repeat('01',32),'hex'),2,$2,world_id
+                 FROM game_character_roots WHERE character_id=$1::uuid
+                 RETURNING purchase_request_id,character_id
+             )
+             INSERT INTO game_store_item_reservations(purchase_request_id,character_id)
+             SELECT purchase_request_id,character_id FROM paid",
+        ).bind(character).bind(answer).execute(&mut *tx).await?;
     } else {
         let purchase: sqlx::types::Uuid = sqlx::query_scalar(
             "INSERT INTO store_purchase_requests(purchase_request_id,account_id,character_id,binding_digest,state)
