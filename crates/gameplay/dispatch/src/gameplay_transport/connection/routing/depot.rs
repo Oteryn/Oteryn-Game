@@ -5,12 +5,10 @@ use super::super::{
 };
 use super::Dispatch;
 use crate::foundation::{CommandId, CommandRef};
+use crate::gameplay_transport::depot::{DepotRecovery, present_page};
 use crate::gameplay_transport::session_ingress::{ItemMutationReceipt, UseReceipt};
+use oteryn_protocol_oteryn::{ClientCommandView, depot::DepotAction};
 use std::sync::Arc;
-use oteryn_protocol_oteryn::{
-    ClientCommandView,
-    depot::{DepotAction, DepotOutcome},
-};
 
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     authority: &A,
@@ -40,7 +38,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                         CommandId::new(command.command_id).ok()?,
                     ),
                     command.payload,
-                    UseReceipt::ItemMutation(Arc::new(ItemMutationReceipt::Depot(fence))),
+                    UseReceipt::ItemMutation(Arc::new(ItemMutationReceipt::Depot(
+                        DepotRecovery::new(fence, item_view.as_ref()),
+                    ))),
                 )?;
             }
             let item = match intent.action {
@@ -80,7 +80,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     std::mem::take(&mut view.depot_items)
                 })
                 .unwrap_or_default();
-            let mut observation = authority
+            let observation = authority
                 .depot_request(
                     actor,
                     UseCommand {
@@ -92,67 +92,13 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     item,
                 )
                 .await?;
-            let mut reply = observation.reply;
-            let opened = matches!(reply.outcome, DepotOutcome::Opened | DepotOutcome::Moved);
-            // A historical MOVED receipt can arrive without a current town or page.
-            // An encodable current page can issue selection ordinals. Text writing still
-            // records only successful opens and moves, and independently rechecks reach.
-            if let Some(view) = item_view.as_mut()
-                && reply.box_number == intent.box_number
-                && reply.page == intent.page
-                && (opened || manual_sort)
-                && oteryn_protocol_oteryn::depot::encode_depot_reply(&reply).is_ok()
-                && observation.items.len() == reply.entries.len()
-                && observation
-                    .items
-                    .iter()
-                    .zip(&reply.entries)
-                    .all(|((ordinal, _), entry)| *ordinal == entry.ordinal)
-                && !observation
-                    .items
-                    .iter()
-                    .enumerate()
-                    .any(|(index, (_, item))| {
-                        observation.items[..index]
-                            .iter()
-                            .any(|(_, previous)| previous == item)
-                    })
-                && let Some(town) = reply.town
-            {
-                if manual_sort {
-                    // A refreshed page always gets new ordinals, even when a
-                    // durable receipt is replayed or the box order did not change.
-                    let next = view.reserve_depot_ordinals(reply.entries.len())?;
-                    for (offset, (entry, (ordinal, _))) in reply
-                        .entries
-                        .iter_mut()
-                        .zip(&mut observation.items)
-                        .enumerate()
-                    {
-                        *ordinal = next - offset as u64;
-                        entry.ordinal = *ordinal;
-                    }
-                    view.depot_selection = Some((town, reply.box_number, reply.page));
-                } else if intent.action == DepotAction::Browse {
-                    view.depot_withdraw_needs_browse = false;
-                } else {
-                    // Legacy pages expose storage ordinals, which a move can reassign.
-                    view.depot_withdraw_needs_browse |=
-                        previous_items.iter().any(|(old_ordinal, old_id)| {
-                            observation
-                                .items
-                                .iter()
-                                .any(|(ordinal, id)| ordinal == old_ordinal && id != old_id)
-                        });
-                }
-                if opened {
-                    view.open_depot = Some((town, reply.box_number));
-                }
-                view.depot_items = observation.items;
-            } else if manual_sort && !reply.entries.is_empty() {
-                return None;
-            }
-            Dispatch::Depot(reply)
+            Dispatch::Depot(present_page(
+                item_view.as_mut(),
+                intent,
+                observation,
+                manual_sort,
+                &previous_items,
+            )?)
         } else {
             Dispatch::Unregistered
         }

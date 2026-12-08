@@ -347,12 +347,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 *reply,
             ),
             ItemMutationReceipt::Depot(original) => {
-                if *original != fence {
+                if original.fence != fence {
                     return None;
                 }
-                let reply = super::depot::recover(self, reference, fence, wire, lost).await?;
+                let (reply, page) =
+                    super::depot::recover(self, reference, original, wire, lost).await?;
                 let payload = oteryn_protocol_oteryn::depot::encode_depot_reply(&reply).ok()?;
-                return ingress.complete_reconciled(reference, false, &payload);
+                return ingress.complete_depot_recovery(reference, &payload, page);
             }
             ItemMutationReceipt::InboxWithdrawal(item) => {
                 use crate::durability::item_loop_move::DepotSearchRetrieval;

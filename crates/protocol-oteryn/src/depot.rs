@@ -7,6 +7,7 @@ pub const CAPABILITY_DEPOT_V1: u32 = 37;
 pub const CAPABILITY_CROSS_TOWN_DEPOT_V1: u32 = 627;
 pub const COMMAND_TYPE_DEPOT_INTENT: u32 = 36;
 pub const MAX_DEPOT_PAGE: u32 = 14_999 / 32;
+pub const MAX_DEPOT_REQUEST_BYTES: usize = 48;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DepotAction {
@@ -159,7 +160,7 @@ fn decode_request(
     manual_sort: bool,
     cross_town: bool,
 ) -> Result<DepotRequest, Error> {
-    if bytes.len() > 48 {
+    if bytes.len() > MAX_DEPOT_REQUEST_BYTES {
         return Err(Error::LimitExceeded);
     }
     let mut fields = [None; 7];

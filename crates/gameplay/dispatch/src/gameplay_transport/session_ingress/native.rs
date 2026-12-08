@@ -58,6 +58,7 @@ impl SessionIngress {
         self.ingress.terminalize(command, outcome, || {}).ok()?;
         self.retained = Some(frame);
         self.retained_command = Some(pending.binding);
+        self.recovered_depot_page = None;
         self.result_sequence_floor = pending.sequence;
         self.pending_delivery = None;
         self.pending_owner_receipt = None;

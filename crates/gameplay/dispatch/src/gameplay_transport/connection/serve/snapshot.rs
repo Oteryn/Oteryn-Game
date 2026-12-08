@@ -195,7 +195,13 @@ pub(super) async fn items<A: FreshAdmissionAuthority>(
         .selected_capabilities
         .domain_selected(STATE_DOMAIN_CHARACTER_INVENTORY)
     {
-        let mut view = SessionItemView::resume(admitted.continuity.item_view);
+        let recovered_depot = authority
+            .session_commands()
+            .and_then(|commands| commands.recovered_depot_page(admitted));
+        let mut view = match recovered_depot {
+            Some(page) => page.restore(admitted.continuity.item_view),
+            None => SessionItemView::resume(admitted.continuity.item_view),
+        };
         if admitted
             .continuity
             .selected_capabilities

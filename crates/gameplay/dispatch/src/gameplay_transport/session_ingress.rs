@@ -44,6 +44,7 @@ struct SessionIngress {
     market_statistics: Option<LookWindow>,
     retained: Option<Vec<u8>>,
     retained_command: Option<RetainedCommand>,
+    recovered_depot_page: Option<super::depot::RecoveredDepotPage>,
     result_sequence_floor: u64,
     active: bool,
     activity_recovery: bool,
@@ -640,6 +641,32 @@ impl SessionCommands {
         state.complete_reconciled(command.command_id(), rejected, payload)
     }
 
+    pub(super) fn complete_depot_recovery(
+        &self,
+        command: crate::foundation::CommandRef,
+        payload: &[u8],
+        page: Option<super::depot::RecoveredDepotPage>,
+    ) -> Option<()> {
+        let commands = self.0.lock().ok()?;
+        let mut state = commands.get(&command.game_session_id())?.lock().ok()?;
+        state.complete_reconciled(command.command_id(), false, payload)?;
+        state.recovered_depot_page = page;
+        Some(())
+    }
+
+    pub(super) fn recovered_depot_page(
+        &self,
+        admitted: &AdmittedSession,
+    ) -> Option<super::depot::RecoveredDepotPage> {
+        let commands = self.0.lock().ok()?;
+        let state = commands.get(&admitted.game_session_id)?.lock().ok()?;
+        state
+            .recovered_depot_page
+            .as_ref()
+            .filter(|page| page.generation == admitted.continuity.connection_generation)
+            .cloned()
+    }
+
     pub(super) fn pending_owner_receipt(
         &self,
         session: GameSessionId,
@@ -729,7 +756,8 @@ pub(crate) struct SessionCommandStream {
 
 fn semantic(command: CommandId) -> Option<CommandSemanticIdentity> {
     // FND-02 §13.4: the reserved CommandId is the operation identity. Replacement
-    // bytes are never decoded or compared with a new interpretation of that operation.
+    // bytes are never decoded as a new operation. Depot checks its exact wire before
+    // delivering a retained terminal result.
     Some(CommandSemanticIdentity::new(
         NormalizedSemanticIntentIdentity::new("session", command.get(), "command", 0).ok()?,
         RetainedBindingIdentity::new("session-owned", "reserved-command").ok()?,
@@ -1163,6 +1191,7 @@ impl SessionCommandStream {
             state.pending_owner_receipt = None;
             state.pending_use = None;
             state.reconciled_sequence = None;
+            state.recovered_depot_page = None;
         } else {
             effect();
             self.next = self.next.checked_add(1)?;

@@ -134,6 +134,19 @@ pub(super) async fn replay(
     binding: &crate::gameplay_transport::session_ingress::RetainedCommand,
 ) -> Result<(), ServeEnd> {
     admitted.continuity.server_sequence += 1; // Ingress checked the successor.
+    if binding.depot_binding_mismatch(command) {
+        let rejection = oteryn_protocol_oteryn::encode_command_result(
+            admitted.continuity.connection_generation,
+            admitted.continuity.server_sequence,
+            command.command_id,
+            CommandStatus::Rejected,
+            &[],
+        )
+        .map_err(|_| ServeEnd::Disconnected)?;
+        return write_frame(stream, &rejection)
+            .await
+            .map_err(|_| ServeEnd::Disconnected);
+    }
     let selected = admitted.continuity.selected_capabilities;
     let retry_selected = selected.command_selected(command.command_type);
     use oteryn_protocol_oteryn::house_transfer::{

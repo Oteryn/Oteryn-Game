@@ -1,4 +1,5 @@
 //! The consent check is bound to the original accepted request.
+use oteryn_protocol_oteryn::depot::{COMMAND_TYPE_DEPOT_INTENT, MAX_DEPOT_REQUEST_BYTES};
 use oteryn_protocol_oteryn::{ClientCommandView, character_info, cyclopedia_character as wire};
 
 use super::{AdmittedSession, ExactActorRef, SelectedCapabilities};
@@ -14,6 +15,24 @@ pub(in crate::gameplay_transport) struct RetainedCommand {
     actor: Option<ExactActorRef>,
     fence: Option<CurrentCharacterItemFence>,
     account: Option<[u8; 16]>,
+    depot_wire: Option<DepotWire>,
+}
+
+#[derive(Clone, Copy)]
+struct DepotWire {
+    bytes: [u8; MAX_DEPOT_REQUEST_BYTES],
+    len: usize,
+}
+
+impl DepotWire {
+    fn new(wire: &[u8]) -> Option<Self> {
+        let mut bytes = [0; MAX_DEPOT_REQUEST_BYTES];
+        bytes.get_mut(..wire.len())?.copy_from_slice(wire);
+        Some(Self {
+            bytes,
+            len: wire.len(),
+        })
+    }
 }
 
 impl RetainedCommand {
@@ -40,7 +59,24 @@ impl RetainedCommand {
             actor: admitted.runtime_actor,
             fence: admitted.item_fence,
             account: admitted.controller.map(|controller| controller.account_id),
+            depot_wire: if command.command_type == COMMAND_TYPE_DEPOT_INTENT {
+                DepotWire::new(command.payload)
+            } else {
+                None
+            },
         }
+    }
+
+    pub(in crate::gameplay_transport) fn depot_binding_mismatch(
+        &self,
+        retry: ClientCommandView<'_>,
+    ) -> bool {
+        (self.command_type == COMMAND_TYPE_DEPOT_INTENT
+            || retry.command_type == COMMAND_TYPE_DEPOT_INTENT)
+            && (self.command_type != retry.command_type
+                || self
+                    .depot_wire
+                    .is_none_or(|wire| wire.bytes.get(..wire.len) != Some(retry.payload)))
     }
 
     pub(in crate::gameplay_transport) fn matches(&self, admitted: &AdmittedSession) -> bool {
@@ -98,6 +134,7 @@ impl RetainedCommand {
             actor: None,
             fence: None,
             account: None,
+            depot_wire: None,
         }
     }
 }

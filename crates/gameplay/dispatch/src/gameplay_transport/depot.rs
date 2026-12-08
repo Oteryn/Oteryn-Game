@@ -2,7 +2,7 @@
 use super::connection::{DepotObservation, UseCommand};
 use super::equipment_move::native_for_move;
 use super::item_ref_admission::{NativeItemWeights, definition_ref};
-use super::item_view::ItemKey;
+use super::item_view::{ItemKey, ItemViewContinuity, SessionItemView};
 use super::{AdmittedSession, ComposedFreshAdmission};
 use crate::content::item_ref::ItemDefinitionIndex;
 use crate::durability::character_depot::CharacterDepotPage;
@@ -13,7 +13,7 @@ use crate::map::boot::BundleMap;
 use crate::map::overlay::TilePos;
 use oteryn_protocol_oteryn::depot::{
     DepotAction, DepotEntry, DepotIntent, DepotOutcome, DepotReply, DepotRequest,
-    decode_depot_request, encode_depot_request,
+    decode_depot_request, encode_depot_reply, encode_depot_request,
 };
 use oteryn_protocol_oteryn::world_spatial::ActorPosition;
 use sha2::{Digest, Sha256};
@@ -323,19 +323,18 @@ pub(super) async fn execute(
 pub(super) async fn recover(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     command: CommandRef,
-    fence: CurrentCharacterItemFence,
+    original: &DepotRecovery,
     wire: &[u8],
     lost: &AdmittedSession,
-) -> Option<DepotReply> {
+) -> Option<(DepotReply, Option<RecoveredDepotPage>)> {
     let request =
         decode_depot_request(wire, lost.continuity.selected_capabilities.as_slice()).ok()?;
     let intent = request.intent;
-    let town = intent.town?;
     match admission
         .root
         .read_depot_move_replay(
             admission.character,
-            fence.character_id,
+            original.fence.character_id,
             command,
             receipt_access(request)?,
         )
@@ -343,14 +342,77 @@ pub(super) async fn recover(
         .ok()?
     {
         LoopMoveReplay::Conflicting => return None,
-        LoopMoveReplay::Absent => return Some(empty(intent, DepotOutcome::Rejected).reply),
+        LoopMoveReplay::Absent => return Some((empty(intent, DepotOutcome::Rejected).reply, None)),
         LoopMoveReplay::Moved => {}
     }
+
+    // The move is settled. The page is best-effort presentation under a separate
+    // bound, so a stale definition or a failed read cannot keep its ordinal pending.
+    let page = tokio::time::timeout(
+        super::COMMAND_HOLDER_WINDOW,
+        recover_page(admission, intent, original, lost),
+    )
+    .await;
+    Some(match page {
+        Ok(Some((reply, page))) => (reply, Some(page)),
+        _ => (empty(intent, DepotOutcome::Moved).reply, None),
+    })
+}
+
+pub(super) struct DepotRecovery {
+    pub fence: CurrentCharacterItemFence,
+    previous_items: Vec<(u64, [u8; 16])>,
+    needs_browse: bool,
+}
+
+impl DepotRecovery {
+    pub(super) fn new(fence: CurrentCharacterItemFence, view: Option<&SessionItemView>) -> Self {
+        Self {
+            fence,
+            previous_items: view
+                .map(|view| view.depot_items.clone())
+                .unwrap_or_default(),
+            needs_browse: view.is_some_and(|view| view.depot_withdraw_needs_browse),
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct RecoveredDepotPage {
+    pub generation: u64,
+    handle_counter: u64,
+    open_depot: (u16, u8),
+    selection: Option<(u16, u8, u32)>,
+    items: Vec<(u64, [u8; 16])>,
+    needs_browse: bool,
+}
+
+impl RecoveredDepotPage {
+    pub(super) fn restore(self, mut continuity: ItemViewContinuity) -> SessionItemView {
+        // Reserve the recovered display ordinals before the snapshot issues
+        // fresh handles. The successor must never reuse these values.
+        continuity.handle_counter = continuity.handle_counter.max(self.handle_counter);
+        let mut view = SessionItemView::resume(continuity);
+        view.open_depot = Some(self.open_depot);
+        view.depot_selection = self.selection;
+        view.depot_items = self.items;
+        view.depot_withdraw_needs_browse = self.needs_browse;
+        view
+    }
+}
+
+async fn recover_page(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    intent: DepotIntent,
+    original: &DepotRecovery,
+    lost: &AdmittedSession,
+) -> Option<(DepotReply, RecoveredDepotPage)> {
+    let town = intent.town?;
     let page = admission
         .root
         .read_depot_page(
             admission.character,
-            fence.character_id,
+            original.fence.character_id,
             town,
             intent.box_number,
             intent.page,
@@ -361,7 +423,30 @@ pub(super) async fn recover(
         let runtime = admission.runtime.lock().await;
         super::item_ref_admission::pinned_index(&runtime, admission.active_generation)?
     };
-    Some(observe_page(index, intent, town, DepotOutcome::Moved, page)?.reply)
+    let observation = observe_page(index, intent, town, DepotOutcome::Moved, page)?;
+    let manual_sort = lost
+        .continuity
+        .selected_capabilities
+        .contains(oteryn_protocol_oteryn::item_view::CAPABILITY_CONTAINER_MANUAL_SORT_V1);
+    let mut view = SessionItemView::resume(lost.continuity.item_view);
+    view.depot_withdraw_needs_browse = original.needs_browse;
+    let reply = present_page(
+        Some(&mut view),
+        intent,
+        observation,
+        manual_sort,
+        &original.previous_items,
+    )?;
+    encode_depot_reply(&reply).ok()?;
+    let retained = RecoveredDepotPage {
+        generation: original.fence.connection_generation.get().checked_add(1)?,
+        handle_counter: view.continuity().handle_counter,
+        open_depot: view.open_depot?,
+        selection: view.depot_selection,
+        items: view.depot_items,
+        needs_browse: view.depot_withdraw_needs_browse,
+    };
+    Some((reply, retained))
 }
 
 fn receipt_access(request: DepotRequest) -> Option<DepotMove> {
@@ -412,4 +497,74 @@ fn observe_page(
             entries,
         },
     })
+}
+
+pub(super) fn present_page(
+    view: Option<&mut SessionItemView>,
+    intent: DepotIntent,
+    mut observation: DepotObservation,
+    manual_sort: bool,
+    previous_items: &[(u64, [u8; 16])],
+) -> Option<DepotReply> {
+    let mut reply = observation.reply;
+    let opened = matches!(reply.outcome, DepotOutcome::Opened | DepotOutcome::Moved);
+    // A historical MOVED receipt can arrive without a current town or page.
+    // An encodable current page can issue selection ordinals. Text writing still
+    // records only successful opens and moves, and independently rechecks reach.
+    if let Some(view) = view
+        && reply.box_number == intent.box_number
+        && reply.page == intent.page
+        && (opened || manual_sort)
+        && oteryn_protocol_oteryn::depot::encode_depot_reply(&reply).is_ok()
+        && observation.items.len() == reply.entries.len()
+        && observation
+            .items
+            .iter()
+            .zip(&reply.entries)
+            .all(|((ordinal, _), entry)| *ordinal == entry.ordinal)
+        && !observation
+            .items
+            .iter()
+            .enumerate()
+            .any(|(index, (_, item))| {
+                observation.items[..index]
+                    .iter()
+                    .any(|(_, previous)| previous == item)
+            })
+        && let Some(town) = reply.town
+    {
+        if manual_sort {
+            // A refreshed page always gets new ordinals, even when a
+            // durable receipt is replayed or the box order did not change.
+            let next = view.reserve_depot_ordinals(reply.entries.len())?;
+            for (offset, (entry, (ordinal, _))) in reply
+                .entries
+                .iter_mut()
+                .zip(&mut observation.items)
+                .enumerate()
+            {
+                *ordinal = next - offset as u64;
+                entry.ordinal = *ordinal;
+            }
+            view.depot_selection = Some((town, reply.box_number, reply.page));
+        } else if intent.action == DepotAction::Browse {
+            view.depot_withdraw_needs_browse = false;
+        } else {
+            // Legacy pages expose storage ordinals, which a move can reassign.
+            view.depot_withdraw_needs_browse |=
+                previous_items.iter().any(|(old_ordinal, old_id)| {
+                    observation
+                        .items
+                        .iter()
+                        .any(|(ordinal, id)| ordinal == old_ordinal && id != old_id)
+                });
+        }
+        if opened {
+            view.open_depot = Some((town, reply.box_number));
+        }
+        view.depot_items = observation.items;
+    } else if manual_sort && !reply.entries.is_empty() {
+        return None;
+    }
+    Some(reply)
 }
