@@ -21,7 +21,7 @@ pub fn load_from_args() -> Result<(Config, Policy, SigningKey), WireError> {
     load(Path::new(&path), expected_environment)
 }
 
-fn load(
+pub fn load(
     path: &Path,
     expected_environment: Option<&str>,
 ) -> Result<(Config, Policy, SigningKey), WireError> {

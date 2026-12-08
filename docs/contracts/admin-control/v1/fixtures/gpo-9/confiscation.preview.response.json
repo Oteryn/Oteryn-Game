@@ -1,0 +1,61 @@
+{
+  "admin_operation_id": "1b020304-0506-7008-800a-0b0c0d0e0f1b",
+  "agent_build": "gpo-9-fixture",
+  "agent_id": "game-admin-staging",
+  "audit_event_ids": [],
+  "completed_at": "2026-11-28T12:00:06Z",
+  "dry_run_preview": {
+    "digest": "UEcbd99rvwVOGgEh-UvVUnoa_Lq2ko4Ctc03E8mYmFE",
+    "effects": [
+      {
+        "after_revision": null,
+        "aggregate": "character_backpack",
+        "before_revision": "5smTtJ1PQEkVN0LK7ZmjAaPKwSZL1QYo8-Jg1zr7ghM",
+        "id": "29020304-0506-7008-800a-0b0c0d0e0f29"
+      },
+      {
+        "after_revision": null,
+        "aggregate": "item_custody",
+        "before_revision": "2",
+        "id": "14020304-0506-7008-800a-0b0c0d0e0f14"
+      }
+    ]
+  },
+  "effective_revision": null,
+  "error": null,
+  "game_ledger_id": "68020304-0506-7008-800a-0b0c0d0e0f68",
+  "progress": null,
+  "request_id": "1a020304-0506-7008-800a-0b0c0d0e0f1a",
+  "result": {
+    "custody_location": "character_backpack",
+    "custody_revision": "2",
+    "definition_revision": "tibia-i3031-r1",
+    "inventory_revision": "5smTtJ1PQEkVN0LK7ZmjAaPKwSZL1QYo8-Jg1zr7ghM",
+    "item_definition_key": "oteryn:item.tibia.i3031",
+    "item_instance_id": "14020304-0506-7008-800a-0b0c0d0e0f14",
+    "line_id": "19020304-0506-7008-800a-0b0c0d0e0f19",
+    "parent_item_instance_id": "15020304-0506-7008-800a-0b0c0d0e0f15",
+    "placement_ordinal": "1",
+    "preview": {
+      "digest": "dOdJ7db8z-HkYlApslzQrehJXEBrGzSSwBmSa92Z-ig",
+      "effects": [
+        {
+          "after_revision": null,
+          "aggregate": "character_backpack",
+          "before_revision": "5smTtJ1PQEkVN0LK7ZmjAaPKwSZL1QYo8-Jg1zr7ghM",
+          "id": "29020304-0506-7008-800a-0b0c0d0e0f29"
+        },
+        {
+          "after_revision": null,
+          "aggregate": "item_custody",
+          "before_revision": "2",
+          "id": "14020304-0506-7008-800a-0b0c0d0e0f14"
+        }
+      ]
+    },
+    "provenance_ref": "17020304-0506-7008-800a-0b0c0d0e0f17",
+    "quantity": 100
+  },
+  "signature": "Tr5YyozgYIwFD5uOc8Qc7Ln4JwwhDBEXaqBrY7gVLehpHXiV8moZeUaXJQbEnWM8aoBm3YmcMrgHIHZQm0nEDg",
+  "status": "succeeded"
+}

@@ -10,6 +10,17 @@ use oteryn_gameplay_domain::domain::item_definition::{
 };
 use oteryn_test_support::property::for_each_case;
 
+#[test]
+fn effective_capacity_stays_representable_after_equipment_and_wheel_changes() {
+    use crate::item_capacity::capacity_with_featherweight;
+
+    let limit = u64::from(u32::MAX);
+    for (wheel, worn) in [(1, None), (0, Some((1, 1))), (1, Some((3, 1)))] {
+        assert_eq!(capacity_with_featherweight(limit, wheel, worn), Ok(limit));
+    }
+    assert_eq!(capacity_with_featherweight(100, 10, Some((1, 1))), Ok(113));
+}
+
 fn facts(key: &str, capacity: Option<u32>) -> ItemDefinitionFacts {
     ItemDefinitionFacts {
         definition: TypedDefinitionRef {

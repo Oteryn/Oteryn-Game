@@ -237,15 +237,15 @@ async fn signed_logs_tail() -> Result<(), WireError> {
         ),
     )?;
     let base = super::channel::agent()?;
-    let mut agent = Agent {
-        config: base.config,
-        policy: base.policy,
-        transport: Platform::default(),
-        read_pool: None,
-        store: base.store,
-        clock: base.clock,
-        signing_key: SigningKey::from_bytes(&[8; 32]),
-    };
+    let mut agent = Agent::new(
+        base.config,
+        base.policy,
+        Platform::default(),
+        None,
+        base.store,
+        base.clock,
+        SigningKey::from_bytes(&[8; 32]),
+    );
     agent.config.diagnostics = serde_json::from_value(json!({"logs":[{
         "node_id":"node-1","world_id":"w-antica","path":path,
         "tokens":["oteryn-game-server","scheduler","job","w-antica","ch-1"]
@@ -291,15 +291,15 @@ async fn signed_logs_tail() -> Result<(), WireError> {
 
 async fn unavailable_without_node(source: &str, op: Operation) -> Result<(), WireError> {
     let base = super::channel::agent()?;
-    let mut agent = Agent {
-        config: base.config,
-        policy: base.policy,
-        transport: Platform::default(),
-        read_pool: None,
-        store: base.store,
-        clock: base.clock,
-        signing_key: SigningKey::from_bytes(&[8; 32]),
-    };
+    let mut agent = Agent::new(
+        base.config,
+        base.policy,
+        Platform::default(),
+        None,
+        base.store,
+        base.clock,
+        SigningKey::from_bytes(&[8; 32]),
+    );
     enable(&mut agent.policy, op, "w-antica");
     let request = golden(source)?;
     // Establish that this fixture is executable under its signed policy when

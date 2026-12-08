@@ -51,15 +51,15 @@ fn utc(seconds: i64) -> Result<String, WireError> {
 
 async fn pages(pool: &sqlx::PgPool) -> Result<(), WireError> {
     let base = super::sanctions::setup(pool).await?;
-    let mut agent = Agent {
-        config: base.config,
-        policy: base.policy,
-        transport: base.transport,
-        read_pool: base.read_pool,
-        store: base.store,
-        clock: SystemClock,
-        signing_key: base.signing_key,
-    };
+    let mut agent = Agent::new(
+        base.config,
+        base.policy,
+        base.transport,
+        base.read_pool,
+        base.store,
+        SystemClock,
+        base.signing_key,
+    );
     for signer in &mut agent.policy.signers {
         signer.not_after = "2100-01-01T00:00:00Z".into();
     }
