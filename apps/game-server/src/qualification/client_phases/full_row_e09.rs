@@ -671,6 +671,8 @@ mod tests {
                 depot: 2,
                 stash: 3,
                 inbox: 4,
+                locations: Vec::new(),
+                locations_truncated: false,
                 tiers: vec![],
             }],
         };

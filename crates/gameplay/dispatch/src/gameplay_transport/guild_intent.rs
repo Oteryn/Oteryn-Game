@@ -256,6 +256,10 @@ fn failure(error: GuildError) -> GuildReply {
 }
 macro_rules! authority_methods {
     () => {
+        fn guild_wire_records_available(&self) -> bool {
+            false
+        }
+
         fn guild_command(
             &self,
             _admitted: $crate::gameplay_transport::connection::AdmittedSession,
@@ -271,6 +275,10 @@ macro_rules! authority_methods {
 pub(super) use authority_methods;
 macro_rules! composed_methods {
     () => {
+        fn guild_wire_records_available(&self) -> bool {
+            true
+        }
+
         async fn guild_command(
             &self,
             admitted: connection::AdmittedSession,

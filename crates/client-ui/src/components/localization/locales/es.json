@@ -934,5 +934,15 @@
  "{} | Grade {} | {} points | Earned: {}\n{}": "{} | Grado {} | {} puntos | Conseguido: {}\n{}",
  "{} | Grade {} | {} points | Earned: {} (server Unix ms)\n{}": "{} | Grado {} | {} puntos | Conseguido: {} (hora Unix del servidor en ms)\n{}",
  "{} — Grade {} — {} points{}\n  {}\n": "{} — Grado {} — {} puntos{}\n  {}\n",
- "{}: {}": "{}: {}"
+ "{}: {}": "{}: {}",
+ "Actor": "Actor",
+ "War": "Guerra",
+ "War reserve": "Reserva de guerra",
+ "War settlement": "Liquidación de guerra",
+ "Inbox": "Bandeja de entrada",
+ "\nMore matching locations": "\nMás ubicaciones coincidentes",
+ "Depot town {}, box {}": "Depósito de la ciudad {}, caja {}",
+ "\n{} · placement {} · {} items": "\n{} · posición {} · {} objetos",
+ "\r\n#{}: {} {} ({} → {}) — {}: {}": "\r\n#{}: {} {} ({} → {}) — {}: {}",
+ "\r\nDeclaring guild stake: {} gold\r\nOpposing guild stake: {} gold": "\r\nApuesta de la guild declarante: {} de oro\r\nApuesta de la guild oponente: {} de oro"
 }

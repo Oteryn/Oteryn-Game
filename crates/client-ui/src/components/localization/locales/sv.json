@@ -934,5 +934,15 @@
  "{} | Grade {} | {} points | Earned: {}\n{}": "{} | Grad {} | {} poäng | Uppnått: {}\n{}",
  "{} | Grade {} | {} points | Earned: {} (server Unix ms)\n{}": "{} | Grad {} | {} poäng | Uppnått: {} (serverns Unix-tid i ms)\n{}",
  "{} — Grade {} — {} points{}\n  {}\n": "{} — Grad {} — {} poäng{}\n  {}\n",
- "{}: {}": "{}: {}"
+ "{}: {}": "{}: {}",
+ "Actor": "Aktör",
+ "War": "Krig",
+ "War reserve": "Krigsreserv",
+ "War settlement": "Krigsavräkning",
+ "Inbox": "Inkorg",
+ "\nMore matching locations": "\nFler matchande platser",
+ "Depot town {}, box {}": "Depå i stad {}, fack {}",
+ "\n{} · placement {} · {} items": "\n{} · plats {} · {} föremål",
+ "\r\n#{}: {} {} ({} → {}) — {}: {}": "\r\n#{}: {} {} ({} → {}) — {}: {}",
+ "\r\nDeclaring guild stake: {} gold\r\nOpposing guild stake: {} gold": "\r\nDen förklarande guildens insats: {} guld\r\nMotståndarguildens insats: {} guld"
 }
