@@ -39,6 +39,22 @@ impl FreshAdmissionAuthority for WireNoticeAuthority {
         if !selected(admitted) { std::future::pending::<()>().await; }
         self.hub.wait(admitted.game_session_id, admitted.continuity.connection_generation).await;
     }
+
+    fn set_raid_subscription(&self, admitted: AdmittedSession, subscribed: bool) -> Option<bool> {
+        self.hub.set_raid_subscription(admitted, subscribed)
+    }
+
+    fn record_delivered_raid_notice(&self, admitted: AdmittedSession) {
+        self.hub.record_delivered_raid_notice(admitted);
+    }
+
+    fn acknowledge_delivered_raid_notice(
+        &self,
+        admitted: AdmittedSession,
+        revision: Option<u64>,
+    ) -> Option<bool> {
+        self.hub.acknowledge_delivered_raid_notice(admitted, revision)
+    }
 }
 
 #[test]

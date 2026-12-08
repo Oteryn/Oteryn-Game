@@ -31,6 +31,8 @@ struct Recipient {
     connection_root: ConnectionRoot,
     boss_defeats: bool,
     categorized: bool,
+    raid_subscribed: bool,
+    delivered_raid_revisions: VecDeque<u64>,
     soulpit_completion: Option<[u8; 16]>,
     queue: VecDeque<Arc<ServerNotification>>,
 }
@@ -40,6 +42,16 @@ struct NoticeState {
     recipients: HashMap<GameSessionId, Recipient>,
     published: BTreeMap<NoticeKey, Arc<ServerNotification>>,
     staff_published: HashMap<String, (Option<GameSessionId>, Arc<ServerNotification>)>,
+}
+
+impl NoticeState {
+    fn current_recipient(&mut self, admitted: AdmittedSession) -> Option<&mut Recipient> {
+        self.recipients
+            .get_mut(&admitted.game_session_id)
+            .filter(|recipient| {
+                recipient.connection_generation == admitted.continuity.connection_generation
+            })
+    }
 }
 
 #[derive(Default)]
@@ -103,11 +115,58 @@ impl ServerMessageHub {
                 connection_root,
                 boss_defeats,
                 categorized,
+                raid_subscribed: true,
+                delivered_raid_revisions: VecDeque::new(),
                 soulpit_completion: None,
                 queue: VecDeque::new(),
             },
         );
         true
+    }
+
+    pub(super) fn set_raid_subscription(
+        &self,
+        admitted: AdmittedSession,
+        subscribed: bool,
+    ) -> Option<bool> {
+        let mut state = self.state.lock().ok()?;
+        let recipient = state.current_recipient(admitted)?;
+        recipient.raid_subscribed = subscribed;
+        if !subscribed {
+            recipient
+                .queue
+                .retain(|notice| notice.category != ServerMessageCategory::Raid);
+        }
+        Some(subscribed)
+    }
+
+    pub(super) fn record_delivered_raid_notice(&self, admitted: AdmittedSession) {
+        if let Ok(mut state) = self.state.lock()
+            && let Some(recipient) = state.current_recipient(admitted)
+        {
+            let revisions = &mut recipient.delivered_raid_revisions;
+            if revisions.len() == MAX_ANNOUNCEMENTS {
+                revisions.pop_front();
+            }
+            revisions.push_back(admitted.continuity.server_message_revision);
+        }
+    }
+
+    pub(super) fn acknowledge_delivered_raid_notice(
+        &self,
+        admitted: AdmittedSession,
+        revision: Option<u64>,
+    ) -> Option<bool> {
+        let mut state = self.state.lock().ok()?;
+        let revisions = &mut state.current_recipient(admitted)?.delivered_raid_revisions;
+        let known = revision
+            .and_then(|revision| {
+                revisions
+                    .iter()
+                    .position(|&delivered| delivered == revision)
+            })
+            .and_then(|index| revisions.remove(index));
+        Some(known.is_some())
     }
 
     /// The one physical connection guard retains its original identity across
@@ -275,16 +334,19 @@ impl ServerMessageHub {
             };
         }
         if state.published.len() >= MAX_RECEIPTS
-            || state
-                .recipients
-                .values()
-                .any(|recipient| recipient.queue.len() >= MAX_ANNOUNCEMENTS)
+            || state.recipients.values().any(|recipient| {
+                recipient.raid_subscribed && recipient.queue.len() >= MAX_ANNOUNCEMENTS
+            })
         {
             return Err(());
         }
         let message = Arc::new(message);
-        for recipient in state.recipients.values_mut() {
-            recipient.queue.push_back(message.clone());
+        for recipient in state
+            .recipients
+            .values_mut()
+            .filter(|recipient| recipient.raid_subscribed)
+        {
+            recipient.queue.push_back(Arc::clone(&message));
         }
         state.published.insert(key, message);
         drop(state);

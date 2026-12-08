@@ -1,5 +1,6 @@
 //! Capability 92 framing; only a completed login snapshot consumes the MOTD receipt.
 use super::*;
+use oteryn_protocol_oteryn::raid_schedule::CAPABILITY_RAID_SCHEDULE_V1;
 use oteryn_protocol_oteryn::zones_nologout::*;
 
 pub(super) fn snapshot<A: FreshAdmissionAuthority>(
@@ -71,6 +72,14 @@ pub(super) async fn drain<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
             break;
         };
         emit_notification(stream, admitted, sequence, &message).await?;
+        if message.category == ServerMessageCategory::Raid
+            && admitted
+                .continuity
+                .selected_capabilities
+                .contains(CAPABILITY_RAID_SCHEDULE_V1)
+        {
+            authority.record_delivered_raid_notice(*admitted);
+        }
     }
     Some(())
 }

@@ -698,6 +698,20 @@ pub trait FreshAdmissionAuthority {
         std::future::pending()
     }
 
+    fn set_raid_subscription(&self, _admitted: AdmittedSession, _subscribed: bool) -> Option<bool> {
+        None
+    }
+
+    fn record_delivered_raid_notice(&self, _admitted: AdmittedSession) {}
+
+    fn acknowledge_delivered_raid_notice(
+        &self,
+        _admitted: AdmittedSession,
+        _revision: Option<u64>,
+    ) -> Option<bool> {
+        None
+    }
+
     /// Channel-local revision for deadline changes that may affect inventory.
     fn item_deadline_epoch(&self) -> u64 {
         0
