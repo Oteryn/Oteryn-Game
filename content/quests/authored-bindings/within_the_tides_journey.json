@@ -1,0 +1,260 @@
+{
+  "schema": 1,
+  "quests": [
+    {
+      "quest": "oteryn:quest.within_the_tides_quest",
+      "recipe_sha256": "0b84c89fb6219a33992fb9754ca11c7ba0d75532c44bf5c6d1991364cb58c49a",
+      "tracks": [
+        {
+          "key": "oteryn:quest-progress/authored/within-the-tides/story",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 4
+        }
+      ],
+      "stages": [
+        {
+          "key": "accept",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/within-the-tides/accept",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "npc": "oteryn:npc.tarun",
+              "keywords": [
+                "yes"
+              ],
+              "topic": 2,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/story",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "requires_premium": true,
+              "reply": [
+                "Investigate the Asuri palace for me. I want to learn where they go."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Of_Feathers_and_Flowers",
+                "https://www.tibiawiki.com.br/wiki/The_Moonlight_Aster%27s_Letter_(Book)",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tarun.lua:53-96"
+              ],
+              "npc_area": {
+                "minimum": {
+                  "x": 32976,
+                  "y": 32715,
+                  "floor": -7
+                },
+                "maximum": {
+                  "x": 32976,
+                  "y": 32715,
+                  "floor": -7
+                }
+              },
+              "requires": [
+                {
+                  "track": "oteryn:quest-progress/quest/u10_80/the_lost_brother_quest",
+                  "minimum": 3,
+                  "maximum": 3
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "ornate-case",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/within-the-tides/ornate-case",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 32956,
+                  "y": 32673,
+                  "floor": -3
+                },
+                "appearance": 28522,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 32956,
+                    "y": 32673,
+                    "floor": -3
+                  },
+                  "ordinal": 2,
+                  "appearance": 28522
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/story",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "success_message": "You recover the Moonlight Aster’s letter.",
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Of_Feathers_and_Flowers",
+                "https://www.tibiawiki.com.br/wiki/Ornate_Case",
+                "https://www.tibiawiki.com.br/wiki/The_Moonlight_Aster%27s_Letter_(Book)",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:1100-1104",
+                "content/world/placements/region-z03-x128-y127.b3"
+              ],
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i639",
+                  "count": 1,
+                  "text": "Sisters,\n\nThe Nagas sealed our old routes to their island. We have made a key that can wake a different portal high in the Khazeel Mountains. Three treasure chambers hold the parts of the key. Carry the feathers of a peacock, flamingo and swan to find the chambers. Some of our sisters have already crossed the portal.\n\nThe Moonlight Aster"
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "report-aster-letter",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/within-the-tides/report-aster-letter",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "npc": "oteryn:npc.tarun",
+              "keywords": [
+                "asuri"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/story",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 3
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "requires_premium": true,
+              "reply": [
+                "Nagas? I have heard of them. Perhaps someone held in the palace knows where these chambers are."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Of_Feathers_and_Flowers",
+                "https://www.tibiawiki.com.br/wiki/The_Moonlight_Aster%27s_Letter_(Book)",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tarun.lua:53-96"
+              ],
+              "npc_area": {
+                "minimum": {
+                  "x": 32976,
+                  "y": 32715,
+                  "floor": -7
+                },
+                "maximum": {
+                  "x": 32976,
+                  "y": 32715,
+                  "floor": -7
+                }
+              },
+              "requires": [
+                {
+                  "track": "oteryn:quest-progress/quest/u10_80/the_lost_brother_quest",
+                  "minimum": 3,
+                  "maximum": 3
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "gilmak-nagas",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/within-the-tides/gilmak-nagas",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "npc": "oteryn:npc.gilmak_copperbeard",
+              "keywords": [
+                "nagas"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/story",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 4
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "requires_premium": true,
+              "reply": [
+                "Take the flamingo feather to the dragon skeleton by the tar seas in Darama, the swan feather east of the mountains on Folda, and the peacock feather north of the Stonehome cemetery. The three Asuri princesses have the feathers."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Of_Feathers_and_Flowers",
+                "https://www.tibiawiki.com.br/wiki/The_Moonlight_Aster%27s_Letter_(Book)",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tarun.lua:53-96"
+              ],
+              "npc_area": {
+                "minimum": {
+                  "x": 32933,
+                  "y": 32671,
+                  "floor": -5
+                },
+                "maximum": {
+                  "x": 32933,
+                  "y": 32671,
+                  "floor": -5
+                }
+              },
+              "requires": [
+                {
+                  "track": "oteryn:quest-progress/quest/u10_80/the_lost_brother_quest",
+                  "minimum": 3,
+                  "maximum": 3
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Of_Feathers_and_Flowers",
+        "https://www.tibiawiki.com.br/wiki/The_Moonlight_Aster%27s_Letter_(Book)",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tarun.lua:53-96",
+        "https://www.tibiawiki.com.br/wiki/Ornate_Case",
+        "https://www.tibiawiki.com.br/wiki/The_Moonlight_Aster%27s_Letter_(Book)",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:1100-1104",
+        "content/world/placements/region-z03-x128-y127.b3"
+      ]
+    }
+  ]
+}

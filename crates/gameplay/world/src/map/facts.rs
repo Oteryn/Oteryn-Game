@@ -475,29 +475,31 @@ impl BundleFacts {
             ))
         })
         .collect();
-        // Ratha's dust appears only during capture. Resolve the unplaced state
-        // through the same qualified WorldObject registry as the bundle palette.
-        let dust_key = "oteryn:world-object.tibia.i44598";
-        let dust = crate::content::qualified_static_surface(dust_key)
-            .ok_or(FactsRefusal::ItemReference)?;
-        let dust_id = crate::content::static_surface_definition_id(dust_key)
-            .ok_or(FactsRefusal::ItemReference)?;
-        let dust = palette_facts(
-            &PaletteEntry {
-                key: dust_key.into(),
-                id: dust_id,
-                family: Family::Terrain,
-                terrain: Some(oteryn_world_bundle::bundle::Terrain {
-                    kind: TerrainKind::Common,
-                    walkable: None,
-                    ground_speed: None,
-                    blocks_projectile: Some(dust.blocks_projectile),
-                }),
-            },
-            &item,
-        )?;
-        movement_definitions.insert(dust.facts.appearance_id, dust.facts);
-        movement_solidities.insert(dust.facts.appearance_id, dust.solid);
+        // These fixed projections appear only after their World callbacks.
+        // Use the same source record as the native bundle palette.
+        for appearance in [44598, 54572, 54573, 54574, 54575] {
+            let key = format!("oteryn:world-object.tibia.i{appearance}");
+            let surface = crate::content::qualified_static_surface(&key)
+                .ok_or(FactsRefusal::ItemReference)?;
+            let id = crate::content::static_surface_definition_id(&key)
+                .ok_or(FactsRefusal::ItemReference)?;
+            let projected = palette_facts(
+                &PaletteEntry {
+                    key,
+                    id,
+                    family: Family::Terrain,
+                    terrain: Some(oteryn_world_bundle::bundle::Terrain {
+                        kind: TerrainKind::Common,
+                        walkable: None,
+                        ground_speed: None,
+                        blocks_projectile: Some(surface.blocks_projectile),
+                    }),
+                },
+                &item,
+            )?;
+            movement_definitions.insert(appearance, projected.facts);
+            movement_solidities.insert(appearance, projected.solid);
+        }
         let movement_blocks = movement_definitions
             .keys()
             .filter_map(|id| Some((*id, item(&format!("oteryn:item.tibia.i{id}"))?.solid?)))

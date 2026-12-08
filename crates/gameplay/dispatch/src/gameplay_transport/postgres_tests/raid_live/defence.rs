@@ -167,6 +167,13 @@ pub(super) async fn defend(
     firing: [u8; 16],
 ) -> TestResult {
     arrive(owner, admitted, APPROACH).await?;
+    let player = admitted.runtime_actor.ok_or("Salgadora defence player")?;
+    let open = adjacent_open(owner, player).await?;
+    let near = MovementLocalPosition {
+        x: i32::from(open.x),
+        y: i32::from(open.y),
+        floor: -i16::from(open.floor),
+    };
     let (ordinary, scheduled) = {
         let mut runtime = owner.runtime.lock().await;
         let scheduled = runtime
@@ -179,19 +186,15 @@ pub(super) async fn defend(
             })
             .find(|&actor| runtime.matches_live_creature_identity(actor, JUGGERNAUT.as_bytes()))
             .ok_or("scheduled Juggernaut actor")?;
-        let health = i64::try_from(
-            runtime
-                .live_creature_health(scheduled)
-                .ok_or("scheduled Juggernaut health")?,
-        )?;
-        let near = MovementLocalPosition {
-            x: i32::from(APPROACH.x) - 1,
-            y: i32::from(APPROACH.y),
-            floor: -i16::from(APPROACH.floor),
-        };
+        let pin = runtime.content_pin().clone();
         let ordinary = runtime
-            .admit_source_pinned_lab_creature(near, JUGGERNAUT, health)
+            .realize_native_qualification_spawn(pin, JUGGERNAUT, near)
             .map_err(debug)?;
+        assert_eq!(
+            Some(u64::try_from(ordinary.health)?),
+            runtime.live_creature_health(scheduled),
+        );
+        let ordinary = ordinary.actor;
         assert!(
             runtime
                 .live_quest_raid_source(ordinary)

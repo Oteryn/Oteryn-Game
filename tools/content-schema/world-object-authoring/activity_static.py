@@ -280,8 +280,11 @@ TRAVERSAL_NOTES = {
 }
 COOK_SHARD = "content/world/objects/objects-13115-13125.json"
 COOK_NOTE = " Additionally eleven 20 Years a Cook WorldObject records."
-QUEST_OBJECT_SHARD = "content/world/objects/objects-13126-13134.json"
-QUEST_OBJECT_NOTE = " Additionally eight Marapur quest WorldObjects and one Venore storehouse web."
+QUEST_OBJECT_SHARD = "content/world/objects/objects-13126-13138.json"
+QUEST_GROUND_SHARD = "content/world/terrain/terrain-08887-08887.json"
+QUEST_GROUND_NOTE = " Additionally the Marapur seal plate is qualified as Terrain."
+OLD_QUEST_OBJECT_NOTE = " Additionally eight Marapur quest WorldObjects and one Venore storehouse web."
+QUEST_OBJECT_NOTE = " Additionally twelve Marapur quest WorldObjects and one Venore storehouse web."
 WAREHOUSE_WEB = 12747
 REGISTRY = "content/world/source-static-definitions.json"
 NOTE = " Additionally SRX-3 pinned activity static geometry: 61 Terrain and 177 WorldObject records; no Item aliases."
@@ -656,6 +659,10 @@ def outputs(root=ROOT):
     )
     official = official_appearances(root)
     quest_objects = list(shards_static.records(*official))
+    plate = shards_static.seal_plate(*official)
+    files[QUEST_GROUND_SHARD] = traversal_shard("Terrain", [plate["catalogue_record"]])
+    registry.append(plate)
+    terrain_keys.add(plate["identity"]["key"])
     web = shards_static.fixed_record(
         WAREHOUSE_WEB, "Venore storehouse web", *official,
         shards_static.SOURCE | {
@@ -736,7 +743,7 @@ def outputs(root=ROOT):
         name = f"content/world/{directory}/index.json"
         marker = json.loads((root / name).read_bytes())
         if family == "Terrain":
-            marker["notes"] = compose_terrain_notes(marker["notes"])
+            marker["notes"] = compose_terrain_notes(marker["notes"].replace(QUEST_GROUND_NOTE, "")) + QUEST_GROUND_NOTE
         else:
             note = TRAVERSAL_NOTES[family]
             marker["notes"] = (
@@ -744,7 +751,7 @@ def outputs(root=ROOT):
                     r" Additionally SRX-3 pinned activity static geometry: [0-9]+ Terrain and [0-9]+ WorldObject records; no Item aliases\.",
                     "",
                     marker["notes"],
-                ).replace(note, "").replace(COOK_NOTE, "").replace(QUEST_OBJECT_NOTE, "")
+                ).replace(note, "").replace(COOK_NOTE, "").replace(QUEST_OBJECT_NOTE, "").replace(OLD_QUEST_OBJECT_NOTE, "")
                 .replace(" Additionally two Marapur research WorldObject records.", "")
                 .replace(" Additionally three Marapur quest WorldObject records.", "")
                 + NOTE
@@ -825,6 +832,7 @@ def main():
         for legacy, expected in (
             ("objects-13126-13127.json", [53532, 53542]),
             ("objects-13126-13128.json", [53380, 53532, 53542]),
+            ("objects-13126-13134.json", [12747, 53380, 53532, 53542, 53747, 54481, 54613, 54626, 54627]),
         ):
             previous_objects = ROOT / "content/world/objects" / legacy
             if previous_objects.exists():

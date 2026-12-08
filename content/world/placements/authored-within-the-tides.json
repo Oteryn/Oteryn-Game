@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "basis": "CHOSEN_OTERYN_APPROXIMATION",
+  "quest": {
+    "key": "oteryn:quest.within_the_tides_quest",
+    "path": "content/quests/definitions/quests-00200-00299.json",
+    "sha256": "d0bf953971f085ffc12ea67b7e890c67d758b4f758070f99191321e37743c424"
+  },
+  "sources": [
+    "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Of_Feathers_and_Flowers",
+    "https://www.tibiawiki.com.br/wiki/Ornate_Case",
+    "https://www.tibiawiki.com.br/wiki/The_Moonlight_Aster%27s_Letter_(Book)",
+    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:1100-1104",
+    "content/world/placements/region-z03-x128-y127.b3"
+  ],
+  "props": [
+    {
+      "key": "oteryn:world-prop/within-the-tides/ornate-case",
+      "item": "oteryn:item.tibia.i28522",
+      "position": {
+        "x": 32956,
+        "y": 32673,
+        "floor": -3
+      },
+      "role": "Ornate Case"
+    }
+  ]
+}

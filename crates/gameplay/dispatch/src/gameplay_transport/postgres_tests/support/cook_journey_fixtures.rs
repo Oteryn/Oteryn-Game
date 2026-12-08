@@ -52,7 +52,7 @@ const ISLAND_ARRIVAL: Position = position(32353, 31597, -6);
 const FRYCLOPS_SPAWN: Position = position(32354, 31597, -6);
 const FRYCLOPS_BAIT: Position = position(32351, 31597, -6);
 const ISLAND_RETURN_APPROACH: Position = position(32354, 31599, -6);
-const BULLTAUR_APPROACH: Position = position(32798, 32365, -8);
+const BULLTAUR_APPROACH: Position = position(32800, 32365, -8);
 const BULLTAUR_ARRIVAL: Position = position(32874, 32373, -8);
 const BROOD_APPROACH: Position = position(33187, 31191, -7);
 const BROOD_ARRIVAL: Position = position(33216, 31125, -14);
@@ -439,7 +439,7 @@ pub(super) async fn exercise(
     walk(owner, admitted, StepDirection::North).await?;
     assert_eq!(at(owner, admitted).await?, BROOD_APPROACH);
     arrive(owner, admitted, tile(BULLTAUR_APPROACH)).await?;
-    walk(owner, admitted, StepDirection::East).await?;
+    walk(owner, admitted, StepDirection::West).await?;
     assert_eq!(at(owner, admitted).await?, BULLTAUR_ARRIVAL);
     walk(owner, admitted, StepDirection::East).await?;
     assert_eq!(at(owner, admitted).await?, position(32875, 32373, -8));

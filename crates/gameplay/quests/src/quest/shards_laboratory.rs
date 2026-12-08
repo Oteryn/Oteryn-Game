@@ -50,7 +50,7 @@ pub fn advance(now: i64, read_day: i64, progress: i64, pressed: Colour) -> Optio
     })
 }
 
-use crate::quest::world_callbacks::{Callback, Position, Trigger};
+use crate::quest::world_callbacks::{Callback, ItemPresence, Position, Trigger};
 use crate::quest::{QuestRefusal, QuestTrackChange};
 use serde::{Deserialize, Serialize};
 
@@ -62,6 +62,30 @@ pub const ENTERED: &str =
     "oteryn:quest-progress/authored/shards-of-a-broken-moon/laboratory-entered";
 pub const TRACKS: [&str; 4] = [STORY, DAY, INPUT, ENTERED];
 const SOURCE: &str = "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/asura_sanctuary_1530.otbm";
+
+/// The four fixed runes share the selected blessed flask World caller.
+pub fn is_seal_rune(callback: &Callback, presence: &ItemPresence) -> bool {
+    let (x, y) = match presence.appearance {
+        54572 => (33868, 32676),
+        54573 => (33868, 32664),
+        54574 => (33880, 32664),
+        54575 => (33880, 32676),
+        _ => return false,
+    };
+    let here = Position { x, y, floor: -9 };
+    callback.quest == QUEST
+        && callback.trigger == Trigger::Use
+        && callback.requires_world_admission
+        && !callback.reversible
+        && presence.position == here
+        && callback.selector.native.as_ref().is_some_and(|source| {
+            source.position == here && source.appearance == 54637 && source.ordinal == 0
+        })
+        && callback.item_on_target.as_ref().is_some_and(|flask| {
+            flask.selected_instance && flask.item == "oteryn:item.tibia.i54566"
+        })
+}
+
 const NORTH_HALL: Position = Position {
     x: 33874,
     y: 32685,
@@ -102,7 +126,7 @@ impl Interaction {
 
     pub fn accepts(self, callback: &Callback) -> bool {
         let (name, position, appearance) = self.binding();
-        let ranges = [(10, 16), (-1, i64::from(i32::MAX)), (0, 3), (0, 1)];
+        let ranges = [(10, 17), (-1, i64::from(i32::MAX)), (0, 3), (0, 1)];
         callback.quest == QUEST
             && callback
                 .key
@@ -268,6 +292,41 @@ mod tests {
             }
         }
         assert_eq!(saved.get(ENTERED), Some(&1));
+        Ok(())
+    }
+
+    #[test]
+    fn only_the_four_native_plates_project_runes_with_the_selected_blessed_flask()
+    -> Result<(), String> {
+        let state =
+            loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
+        let callbacks = world_callbacks::load_for(state.catalogue())?;
+        let runes: Vec<_> = callbacks
+            .iter()
+            .filter(|callback| callback.quest == QUEST)
+            .filter_map(|callback| {
+                let presence = callback.effects.item_presence.as_ref()?;
+                Some((callback, presence))
+            })
+            .collect();
+        assert_eq!(
+            runes.len(),
+            8,
+            "one ordinary and one final use for each plate"
+        );
+        for (callback, native) in runes {
+            assert!(is_seal_rune(callback, native));
+            let mut different_plate = native.clone();
+            different_plate.position.x += 1;
+            assert!(!is_seal_rune(callback, &different_plate));
+            let mut carried = callback.clone();
+            carried
+                .item_on_target
+                .as_mut()
+                .ok_or("blessed flask")?
+                .selected_instance = false;
+            assert!(!is_seal_rune(&carried, native));
+        }
         Ok(())
     }
 }

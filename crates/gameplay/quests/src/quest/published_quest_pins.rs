@@ -1471,10 +1471,11 @@ fn is_successor(quest: &str, current: DefinitionHash, active: Option<DefinitionH
 const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash])] = &[
     (
         "oteryn:quest.authored.20_years_a_cook_quest",
-        hash(b"58ca1f06f33535fdb30bd452ec611868d9cedf6032e1282a38dbd28d860f72e1"),
-        &[hash(
-            b"0d9fe1e470b811daf3fe73c547b53d893c45814e1cff922cc08b82a5a32eba71",
-        )],
+        hash(b"4f354e31f4908326c9fb3556d1eeb140aa7ae883a9744a819b7f164a4fe8531c"),
+        &[
+            hash(b"58ca1f06f33535fdb30bd452ec611868d9cedf6032e1282a38dbd28d860f72e1"),
+            hash(b"0d9fe1e470b811daf3fe73c547b53d893c45814e1cff922cc08b82a5a32eba71"),
+        ],
     ),
     // Temporal Tides before and after the two lion-statue Uses (dc87a3518).
     (
@@ -1508,8 +1509,9 @@ const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash]
     ),
     (
         "oteryn:quest.authored.shards_of_a_broken_moon_quest",
-        hash(b"efc05e3c220c5d79f6824505f76c2dad3dffa5894fb7eca021000a4c764bc73a"),
+        hash(b"174480a6427e71eb80bf8078f1ff4bc900c65e10068cc5a5ba5938f6be072acf"),
         &[
+            hash(b"efc05e3c220c5d79f6824505f76c2dad3dffa5894fb7eca021000a4c764bc73a"),
             hash(b"9577ffdd3f3106926a9f10e282a3c327261aebc9c9deced85ec5ef80cd6612c1"),
             hash(b"251591457f8e61fa3865d346cc2731394984b5c96ed10b3da8f89b8deedd3cec"),
             hash(b"8f92193dbdf0c3337315bd43d198ca2e1b54f33263079891e6c1309f11290801"),

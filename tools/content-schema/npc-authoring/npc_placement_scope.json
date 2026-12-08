@@ -354,6 +354,7 @@
     "oteryn:npc.ghost_of_a_priest",
     "oteryn:npc.ghostly_wolf",
     "oteryn:npc.ghouliver",
+    "oteryn:npc.gilmak_copperbeard",
     "oteryn:npc.giri",
     "oteryn:npc.gladys",
     "oteryn:npc.gnomadness",
@@ -1104,6 +1105,7 @@
   "native_contacts": [
     "oteryn:npc.brodraem_orcbeard",
     "oteryn:npc.chip",
+    "oteryn:npc.gilmak_copperbeard",
     "oteryn:npc.gnomystery",
     "oteryn:npc.minzy",
     "oteryn:npc.yeo"

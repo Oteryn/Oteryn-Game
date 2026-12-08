@@ -30,11 +30,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .facts
                 .movement_item_facts(presence.appearance)
                 .ok_or(UseDisposition::Rejected)?;
-            // Initially admit known walkable ladders; projections cannot mint portable value
-            // or introduce collision without an owning collision catalogue.
+            // Only fixed legitimate overlays may project through this owner.
+            let source_projection = crate::map::floor::is_ladder_appearance(facts.appearance_id)
+                || oteryn_gameplay_quests::quest::shards_laboratory::is_seal_rune(
+                    callback, presence,
+                );
             if map.facts.house_tile(pos)
                 || facts.pickupable
-                || !crate::map::floor::is_ladder_appearance(facts.appearance_id)
+                || !source_projection
                 || map.overlay.base().tile(pos.x, pos.y, pos.floor).is_none()
             {
                 return Err(UseDisposition::Rejected);

@@ -19,6 +19,14 @@ PUBLISHED_OBJECTS = {
     54515: "Crystal Plinth",
 }
 
+SEAL_PLATE = 54637
+SEAL_RUNES = {
+    54572: "Mark of the Veiled Night",
+    54573: "Sigil of the Silent Moon",
+    54574: "Silverflow Rune",
+    54575: "Fallen Star Glyph",
+}
+
 FIXED_OBJECTS = {
     53380: "Asura Citadel stone door",
     53532: "bluish Whisper Reed",
@@ -91,5 +99,27 @@ def fixed_record(identifier, role, appearances, members, source):
 
 
 def records(appearances, members):
-    for identifier, role in FIXED_OBJECTS.items():
+    for identifier, role in (FIXED_OBJECTS | SEAL_RUNES).items():
         yield fixed_record(identifier, role, appearances, members, SOURCE)
+
+
+
+def seal_plate(appearances, members):
+    flags = appearances[SEAL_PLATE]["flags"]
+    if (
+        SEAL_PLATE not in members
+        or not flags.get("flags.bank")
+        or not flags.get("flags.unmove")
+        or flags.get("flags.unpass")
+        or flags.get("flags.take")
+        or flags.get("bank.waypoints") != 150
+    ):
+        raise ValueError("the Citadel seal plate must be walkable fixed ground")
+    definition = world_objects.build_terrain(
+        SEAL_PLATE, f"oteryn:item.tibia.i{SEAL_PLATE}", "ground",
+        {"attrs": {}}, appearances[SEAL_PLATE], SOURCE,
+    )
+    del definition["provenance"]["item_pointer"]
+    record = static_record(SEAL_PLATE, appearances[SEAL_PLATE], definition)
+    record["policy"].update(ground=True, ground_speed=flags["bank.waypoints"])
+    return record

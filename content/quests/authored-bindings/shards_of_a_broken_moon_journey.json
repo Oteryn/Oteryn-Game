@@ -23,7 +23,7 @@
           "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
           "initial": 0,
           "minimum": 0,
-          "maximum": 16
+          "maximum": 17
         },
         {
           "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/yukti",
@@ -129,6 +129,36 @@
         },
         {
           "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/rakesh-defeated",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/seal-count",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 4
+        },
+        {
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/silent-moon",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/silverflow",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/veiled-night",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/fallen-star",
           "initial": 0,
           "minimum": 0,
           "maximum": 1
@@ -1666,7 +1696,7 @@
                 {
                   "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
                   "minimum": 10,
-                  "maximum": 16,
+                  "maximum": 17,
                   "set": 10,
                   "preserve": true
                 },
@@ -1743,7 +1773,7 @@
                 {
                   "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
                   "minimum": 10,
-                  "maximum": 16,
+                  "maximum": 17,
                   "set": 10,
                   "preserve": true
                 },
@@ -1820,7 +1850,7 @@
                 {
                   "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
                   "minimum": 10,
-                  "maximum": 16,
+                  "maximum": 17,
                   "set": 10,
                   "preserve": true
                 },
@@ -1897,7 +1927,7 @@
                 {
                   "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
                   "minimum": 10,
-                  "maximum": 16,
+                  "maximum": 17,
                   "set": 10,
                   "preserve": true
                 },
@@ -1978,7 +2008,7 @@
                 {
                   "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
                   "minimum": 10,
-                  "maximum": 16,
+                  "maximum": 17,
                   "set": 10,
                   "preserve": true
                 },
@@ -2971,6 +3001,718 @@
                 }
               },
               "repeatable": true
+            }
+          }
+        },
+        {
+          "key": "silent-moon",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/silent-moon",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33868,
+                  "y": 32664,
+                  "floor": -9
+                },
+                "appearance": 54637,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33868,
+                    "y": 32664,
+                    "floor": -9
+                  },
+                  "ordinal": 0,
+                  "appearance": 54637
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 16,
+                  "maximum": 16,
+                  "set": 16,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/silent-moon",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/seal-count",
+                  "minimum": 0,
+                  "maximum": 2,
+                  "set": 1,
+                  "increment": true
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "success_message": "You draw the Sigil of the Silent Moon.",
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "https://www.tibiawiki.com.br/wiki/Sigil_of_the_Silent_Moon",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/asura_sanctuary_1530.otbm"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i54566",
+                "count": 1,
+                "selected_instance": true,
+                "reusable": true,
+                "replacement": null,
+                "target_replacement": null,
+                "alternatives": []
+              },
+              "activation": {
+                "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/seal-count",
+                "minimum": 0,
+                "maximum": 2
+              },
+              "effects": {
+                "item_presence": {
+                  "position": {
+                    "x": 33868,
+                    "y": 32664,
+                    "floor": -9
+                  },
+                  "appearance": 54573
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "silent-moon-last",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/silent-moon-last",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33868,
+                  "y": 32664,
+                  "floor": -9
+                },
+                "appearance": 54637,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33868,
+                    "y": 32664,
+                    "floor": -9
+                  },
+                  "ordinal": 0,
+                  "appearance": 54637
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 16,
+                  "maximum": 16,
+                  "set": 17
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/silent-moon",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/seal-count",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 4
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "success_message": "You draw the Sigil of the Silent Moon. The last rune seals the moonsilver and empties your flask.",
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "https://www.tibiawiki.com.br/wiki/Sigil_of_the_Silent_Moon",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/asura_sanctuary_1530.otbm"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i54566",
+                "count": 1,
+                "selected_instance": true,
+                "reusable": false,
+                "replacement": "oteryn:item.tibia.i53696",
+                "target_replacement": null,
+                "alternatives": []
+              },
+              "activation": {
+                "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/seal-count",
+                "minimum": 3,
+                "maximum": 3
+              },
+              "effects": {
+                "item_presence": {
+                  "position": {
+                    "x": 33868,
+                    "y": 32664,
+                    "floor": -9
+                  },
+                  "appearance": 54573
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "silverflow",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/silverflow",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33880,
+                  "y": 32664,
+                  "floor": -9
+                },
+                "appearance": 54637,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33880,
+                    "y": 32664,
+                    "floor": -9
+                  },
+                  "ordinal": 0,
+                  "appearance": 54637
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 16,
+                  "maximum": 16,
+                  "set": 16,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/silverflow",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/seal-count",
+                  "minimum": 0,
+                  "maximum": 2,
+                  "set": 1,
+                  "increment": true
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "success_message": "You draw the Silverflow Rune.",
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "https://www.tibiawiki.com.br/wiki/Silverflow_Rune",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/asura_sanctuary_1530.otbm"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i54566",
+                "count": 1,
+                "selected_instance": true,
+                "reusable": true,
+                "replacement": null,
+                "target_replacement": null,
+                "alternatives": []
+              },
+              "activation": {
+                "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/seal-count",
+                "minimum": 0,
+                "maximum": 2
+              },
+              "effects": {
+                "item_presence": {
+                  "position": {
+                    "x": 33880,
+                    "y": 32664,
+                    "floor": -9
+                  },
+                  "appearance": 54574
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "silverflow-last",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/silverflow-last",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33880,
+                  "y": 32664,
+                  "floor": -9
+                },
+                "appearance": 54637,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33880,
+                    "y": 32664,
+                    "floor": -9
+                  },
+                  "ordinal": 0,
+                  "appearance": 54637
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 16,
+                  "maximum": 16,
+                  "set": 17
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/silverflow",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/seal-count",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 4
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "success_message": "You draw the Silverflow Rune. The last rune seals the moonsilver and empties your flask.",
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "https://www.tibiawiki.com.br/wiki/Silverflow_Rune",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/asura_sanctuary_1530.otbm"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i54566",
+                "count": 1,
+                "selected_instance": true,
+                "reusable": false,
+                "replacement": "oteryn:item.tibia.i53696",
+                "target_replacement": null,
+                "alternatives": []
+              },
+              "activation": {
+                "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/seal-count",
+                "minimum": 3,
+                "maximum": 3
+              },
+              "effects": {
+                "item_presence": {
+                  "position": {
+                    "x": 33880,
+                    "y": 32664,
+                    "floor": -9
+                  },
+                  "appearance": 54574
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "veiled-night",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/veiled-night",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33868,
+                  "y": 32676,
+                  "floor": -9
+                },
+                "appearance": 54637,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33868,
+                    "y": 32676,
+                    "floor": -9
+                  },
+                  "ordinal": 0,
+                  "appearance": 54637
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 16,
+                  "maximum": 16,
+                  "set": 16,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/veiled-night",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/seal-count",
+                  "minimum": 0,
+                  "maximum": 2,
+                  "set": 1,
+                  "increment": true
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "success_message": "You draw the Mark of the Veiled Night.",
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "https://www.tibiawiki.com.br/wiki/Mark_of_the_Veiled_Night",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/asura_sanctuary_1530.otbm"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i54566",
+                "count": 1,
+                "selected_instance": true,
+                "reusable": true,
+                "replacement": null,
+                "target_replacement": null,
+                "alternatives": []
+              },
+              "activation": {
+                "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/seal-count",
+                "minimum": 0,
+                "maximum": 2
+              },
+              "effects": {
+                "item_presence": {
+                  "position": {
+                    "x": 33868,
+                    "y": 32676,
+                    "floor": -9
+                  },
+                  "appearance": 54572
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "veiled-night-last",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/veiled-night-last",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33868,
+                  "y": 32676,
+                  "floor": -9
+                },
+                "appearance": 54637,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33868,
+                    "y": 32676,
+                    "floor": -9
+                  },
+                  "ordinal": 0,
+                  "appearance": 54637
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 16,
+                  "maximum": 16,
+                  "set": 17
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/veiled-night",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/seal-count",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 4
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "success_message": "You draw the Mark of the Veiled Night. The last rune seals the moonsilver and empties your flask.",
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "https://www.tibiawiki.com.br/wiki/Mark_of_the_Veiled_Night",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/asura_sanctuary_1530.otbm"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i54566",
+                "count": 1,
+                "selected_instance": true,
+                "reusable": false,
+                "replacement": "oteryn:item.tibia.i53696",
+                "target_replacement": null,
+                "alternatives": []
+              },
+              "activation": {
+                "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/seal-count",
+                "minimum": 3,
+                "maximum": 3
+              },
+              "effects": {
+                "item_presence": {
+                  "position": {
+                    "x": 33868,
+                    "y": 32676,
+                    "floor": -9
+                  },
+                  "appearance": 54572
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "fallen-star",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/fallen-star",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33880,
+                  "y": 32676,
+                  "floor": -9
+                },
+                "appearance": 54637,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33880,
+                    "y": 32676,
+                    "floor": -9
+                  },
+                  "ordinal": 0,
+                  "appearance": 54637
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 16,
+                  "maximum": 16,
+                  "set": 16,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/fallen-star",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/seal-count",
+                  "minimum": 0,
+                  "maximum": 2,
+                  "set": 1,
+                  "increment": true
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "success_message": "You draw the Fallen Star Glyph.",
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "https://www.tibiawiki.com.br/wiki/Fallen_Star_Glyph",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/asura_sanctuary_1530.otbm"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i54566",
+                "count": 1,
+                "selected_instance": true,
+                "reusable": true,
+                "replacement": null,
+                "target_replacement": null,
+                "alternatives": []
+              },
+              "activation": {
+                "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/seal-count",
+                "minimum": 0,
+                "maximum": 2
+              },
+              "effects": {
+                "item_presence": {
+                  "position": {
+                    "x": 33880,
+                    "y": 32676,
+                    "floor": -9
+                  },
+                  "appearance": 54575
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "fallen-star-last",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/fallen-star-last",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33880,
+                  "y": 32676,
+                  "floor": -9
+                },
+                "appearance": 54637,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33880,
+                    "y": 32676,
+                    "floor": -9
+                  },
+                  "ordinal": 0,
+                  "appearance": 54637
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 16,
+                  "maximum": 16,
+                  "set": 17
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/fallen-star",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/seal-count",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 4
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "success_message": "You draw the Fallen Star Glyph. The last rune seals the moonsilver and empties your flask.",
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "https://www.tibiawiki.com.br/wiki/Fallen_Star_Glyph",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/asura_sanctuary_1530.otbm"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i54566",
+                "count": 1,
+                "selected_instance": true,
+                "reusable": false,
+                "replacement": "oteryn:item.tibia.i53696",
+                "target_replacement": null,
+                "alternatives": []
+              },
+              "activation": {
+                "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/seal-count",
+                "minimum": 3,
+                "maximum": 3
+              },
+              "effects": {
+                "item_presence": {
+                  "position": {
+                    "x": 33880,
+                    "y": 32676,
+                    "floor": -9
+                  },
+                  "appearance": 54575
+                }
+              }
             }
           }
         }

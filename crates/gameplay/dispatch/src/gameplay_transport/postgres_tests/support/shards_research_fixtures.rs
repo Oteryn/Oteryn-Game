@@ -13,6 +13,8 @@ use oteryn_protocol_oteryn::world_object::{
 use oteryn_protocol_oteryn::world_spatial::{CAPABILITY_DIAGONAL_MOVEMENT_V1, StepDirection};
 
 pub(super) const NAME: &str = "authored-shards-marapur-research";
+pub(super) const SEALING: &str = "citadel-seal-runes";
+pub(super) const WITHIN_TIDES: &str = "within-the-tides-asuri-investigation";
 const STORY: &str = "oteryn:quest-progress/authored/shards-of-a-broken-moon/story";
 const GAUGE: u32 = 53783;
 const KNIFE: u32 = 9598;
@@ -68,14 +70,30 @@ const RAKESH_LAIR: Position = at(33045, 32988, -8);
 const FLASK_PILE: Position = at(32971, 32981, -7);
 const FLASK_APPROACH: Position = at(32971, 32982, -7);
 const LAVA_POOL: Position = at(33098, 32947, -6);
+pub(super) const TARUN_APPROACH: Position = at(32976, 32716, -7);
+const ORNATE_CASE: Position = at(32956, 32673, -3);
+pub(super) const SEAL_APPROACH: Position = at(33881, 32676, -9);
+const SEAL_PLATES: [(Position, Position, u16); 4] = [
+    (at(33880, 32676, -9), at(33881, 32676, -9), 54575),
+    (at(33868, 32664, -9), at(33867, 32664, -9), 54573),
+    (at(33868, 32676, -9), at(33867, 32676, -9), 54572),
+    (at(33880, 32664, -9), at(33881, 32664, -9), 54574),
+];
+const CASE_APPROACH: Position = at(32957, 32673, -3);
+const GILMAK_APPROACH: Position = at(32933, 32670, -5);
 const LAVA_APPROACH: Position = at(33097, 32947, -6);
 
 pub(super) fn world(
     native: &crate::content::native_gameplay::NativeGameplayState,
+    start: Position,
 ) -> TestResult<crate::map::boot::BundleWorld> {
+
+    if start == TARUN_APPROACH {
+        return super::qc_pinned_world::crop(native, start, &[ORNATE_CASE, GILMAK_APPROACH]);
+    }
     super::qc_pinned_world::crop(
         native,
-        START,
+        start,
         &[
             SUNDARA,
             TARISU,
@@ -104,6 +122,10 @@ pub(super) fn world(
             RAKESH_LAIR,
             FLASK_PILE,
             LAVA_POOL,
+            SEAL_PLATES[0].0,
+            SEAL_PLATES[1].0,
+            SEAL_PLATES[2].0,
+            SEAL_PLATES[3].0,
         ],
     )
 }
@@ -189,12 +211,10 @@ async fn stage(h: &Harness) -> TestResult<i64> {
     .await?)
 }
 
-pub(super) async fn exercise(
-    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+fn enable_native_views(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
-    h: &Harness,
 ) -> TestResult {
-    super::fresh_session_fixtures::publish_open_world_policy(h).await?;
     use crate::gameplay_transport::capabilities::SelectedCapabilities;
     use crate::gameplay_transport::connection::FreshAdmissionAuthority;
     let mut capabilities = admitted
@@ -216,6 +236,16 @@ pub(super) async fn exercise(
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(owner.offered_capabilities(), &capabilities)
             .ok_or("Marapur research capabilities")?;
+    Ok(())
+}
+
+pub(super) async fn exercise(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    super::fresh_session_fixtures::publish_open_world_policy(h).await?;
+    enable_native_views(owner, admitted)?;
     let (bytes, _) = super::qc_pinned_world::artifact()?;
     let npcs = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?.npcs;
     let [saraki, sundara, tarisu, dhira, udu, sharai, javala, niral] =
@@ -343,7 +373,8 @@ pub(super) async fn exercise(
     open_lower_citadel(owner, admitted, h, javala).await?;
     investigate_laboratory(owner, admitted, h, sharai).await?;
     defeat_rakesh(owner, admitted, h, niral).await?;
-    collect_and_bless_lava(owner, admitted, h, niral).await
+    collect_and_bless_lava(owner, admitted, h, niral).await?;
+    seal_moonsilver(owner, admitted, h).await
 }
 
 async fn visit_citadel(
@@ -724,5 +755,144 @@ async fn collect_and_bless_lava(
         owner, admitted, "Shards of a Broken Moon", "Blue Lava", true,
     ).await?;
     assert!(journal.contains("four runes"), "{journal}");
+    Ok(())
+}
+
+pub(super) async fn investigate_asuri(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    const LOST_BROTHER: &str = "oteryn:quest-progress/quest/u10_80/the_lost_brother_quest";
+    const STORY: &str = "oteryn:quest-progress/authored/within-the-tides/story";
+    const TITLE: &str = "Within the Tides Quest";
+    const MISSION: &str = "The Moonlight Aster's Letter";
+    super::fresh_session_fixtures::publish_open_world_policy(h).await?;
+    enable_native_views(owner, admitted)?;
+
+    let (bytes, _) = super::qc_pinned_world::artifact()?;
+    let npcs = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?.npcs;
+    let [tarun, gilmak] = install_published(
+        owner, admitted, ["oteryn:npc.tarun", "oteryn:npc.gilmak_copperbeard"], &npcs,
+    ).await?;
+    talk(owner, admitted, tarun, 3600, "hi").await?;
+    talk_expecting(owner, admitted, tarun, 3601, "asuri", NpcIntentDisposition::Rejected).await?;
+    talk_expecting(owner, admitted, tarun, 3602, "yes", NpcIntentDisposition::Rejected).await?;
+    assert_eq!(quantity(h, owner, 639).await?, 0);
+
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h, owner, admitted, &[(LOST_BROTHER.into(), 3)], 120,
+    ).await?;
+    owner.refresh_quest_session(admitted.game_session_id, false).await;
+    let offer = talk(owner, admitted, tarun, 3603, "asuri").await?;
+    assert!(offer.join(" ").contains("return to the palace"));
+    talk(owner, admitted, tarun, 3604, "no").await?;
+    talk_expecting(owner, admitted, tarun, 3605, "yes", NpcIntentDisposition::Rejected).await?;
+    talk(owner, admitted, tarun, 3606, "asuri").await?;
+    talk(owner, admitted, tarun, 3607, "yes").await?;
+    let track = || async {
+        let value: i64 = sqlx::query_scalar(
+            "SELECT value FROM game_character_quest_tracks WHERE track_key=$1
+             AND character_id=encode($2,'hex')::uuid",
+        ).bind(STORY).bind(id(41).as_slice()).fetch_one(&h.pool).await?;
+        Ok::<_, sqlx::Error>(value)
+    };
+    assert_eq!(track().await?, 1);
+    let opening = native_journal_description_and_resume(owner, admitted, TITLE, MISSION, false).await?;
+    assert!(opening.contains("Ornate Case"), "{opening}");
+
+    travel(owner, admitted, CASE_APPROACH).await?;
+    let target = object_target(owner, TilePos { x: ORNATE_CASE.x, y: ORNATE_CASE.y, floor: ORNATE_CASE.floor }, 2)?;
+    let command = admitted.continuity.next_command_id;
+    assert_eq!(use_target(owner, admitted, command, &target).await?, UseDisposition::Committed);
+    assert_eq!(quantity(h, owner, 639).await?, 1);
+    assert_eq!(track().await?, 2);
+    let letter: String = sqlx::query_scalar(
+        "SELECT t.text FROM game_item_texts t JOIN game_item_instances i USING(item_instance_id)
+         WHERE i.definition_production_key='oteryn:item.tibia.i639' AND i.lifecycle=1",
+    ).fetch_one(&h.pool).await?;
+    assert!(letter.contains("peacock, flamingo and swan") && letter.ends_with("The Moonlight Aster"));
+    let command = admitted.continuity.next_command_id;
+    assert_eq!(use_target(owner, admitted, command, &target).await?, UseDisposition::Rejected);
+    assert_eq!(quantity(h, owner, 639).await?, 1);
+
+    travel(owner, admitted, TARUN_APPROACH).await?;
+    let command = admitted.continuity.next_command_id;
+    talk(owner, admitted, tarun, command, "hi").await?;
+    let report = talk(owner, admitted, tarun, command + 1, "asuri").await?;
+    assert!(report.join(" ").contains("Nagas"));
+    assert_eq!(track().await?, 3);
+    let reported = native_journal_description_and_resume(owner, admitted, TITLE, MISSION, false).await?;
+    assert!(reported.contains("Gilmak Copperbeard"), "{reported}");
+
+    travel(owner, admitted, GILMAK_APPROACH).await?;
+    talk(owner, admitted, gilmak, 3610, "hi").await?;
+    let clues = talk(owner, admitted, gilmak, 3611, "nagas").await?.join(" ");
+    assert!(clues.contains("Darama") && clues.contains("Folda") && clues.contains("Stonehome"));
+    assert_eq!(track().await?, 4);
+    let clues = native_journal_description_and_resume(owner, admitted, TITLE, MISSION, true).await?;
+    assert!(clues.contains("three Asuri princesses"), "{clues}");
+    Ok(())
+}
+
+pub(super) async fn seal_with_saved_blessed_flask(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    super::fresh_session_fixtures::publish_open_world_policy(h).await?;
+    enable_native_views(owner, admitted)?;
+    super::qengine_outfit_stories_fixtures::earn_level(owner, admitted, owner.character, 250)
+        .await?;
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h, owner, admitted, &[(STORY.into(), 16)], 121,
+    ).await?;
+    owner.refresh_quest_session(admitted.game_session_id, false).await;
+    let fence = owner.current_quest_fence(admitted.game_session_id).await
+        .map_err(|()| "blessed flask inventory fence")?.ok_or("blessed flask inventory fence")?;
+    input_item(owner, fence.item_fence(), &Offering {
+        item: "oteryn:item.tibia.i54566".into(), count: 1, position: SEAL_APPROACH,
+    }, 820, true).await?;
+    seal_moonsilver(owner, admitted, h).await
+}
+
+async fn seal_moonsilver(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    const BLESSED_LAVA: u32 = 54566;
+    const EMPTY_FLASK: u32 = 53696;
+    for (index, (plate, approach, glyph)) in SEAL_PLATES.into_iter().enumerate() {
+        assert_eq!(
+            interact_from(owner, admitted, BLESSED_LAVA, approach, plate, 0).await?,
+            UseDisposition::Committed,
+            "native glyph {glyph}",
+        );
+        let position = TilePos { x: plate.x, y: plate.y, floor: plate.floor };
+        let map = owner.bundle_map().ok_or("Citadel map projection")?;
+        assert!(map.facts.movement_item_entries().iter().any(|(cell, item)| {
+            *cell == position && item.facts.appearance_id == glyph && !item.facts.pickupable
+        }));
+        if index == 0 {
+            assert_eq!(
+                interact_from(owner, admitted, BLESSED_LAVA, approach, plate, 0).await?,
+                UseDisposition::Rejected,
+                "one plate cannot satisfy the ritual twice",
+            );
+        }
+        if index < SEAL_PLATES.len() - 1 {
+            assert_eq!(quantity(h, owner, BLESSED_LAVA).await?, 1);
+            assert_eq!(quantity(h, owner, EMPTY_FLASK).await?, 0);
+            assert_eq!(stage(h).await?, 16);
+        }
+    }
+    assert_eq!(quantity(h, owner, BLESSED_LAVA).await?, 0);
+    assert_eq!(quantity(h, owner, EMPTY_FLASK).await?, 1);
+    assert_eq!(stage(h).await?, 17);
+    let journal = native_journal_description_and_resume(
+        owner, admitted, "Shards of a Broken Moon", "Sabotage", true,
+    ).await?;
+    assert!(journal.contains("the princess"), "{journal}");
     Ok(())
 }

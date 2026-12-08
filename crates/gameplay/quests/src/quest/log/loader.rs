@@ -231,6 +231,10 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
         entries.retain(|entry| entry.key != journal.key);
         entries.push(journal);
     }
+    if let Some(journal) = within_the_tides_journal(lowered) {
+        entries.retain(|entry| entry.key != journal.key);
+        entries.push(journal);
+    }
     entries.extend(windward_survey_journal(lowered));
     super::super::world_change_journals::append_journals(&mut entries)?;
     let catalogue = QuestLogCatalogue::new(lowered.catalogue(), entries)
@@ -238,6 +242,40 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
     Ok(LoadedQuestLog {
         content: QuestLogContent::new(catalogue, Vec::new()),
         exclusions,
+    })
+}
+
+fn within_the_tides_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
+    const QUEST: &str = "oteryn:quest.within_the_tides_quest";
+    const STORY: &str = "oteryn:quest-progress/authored/within-the-tides/story";
+    let track = lowered
+        .catalogue()
+        .track(STORY)
+        .filter(|track| track.quest == QUEST)?;
+    Some(QuestLogQuest {
+        key: track.quest.clone(),
+        title: "Within the Tides Quest".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((track.key.clone(), 1)),
+        hide_when_completed: false,
+        missions: vec![QuestLogMission {
+            name: "The Moonlight Aster's Letter".into(),
+            track: track.key.clone(),
+            start_value: 1,
+            end_value: 4,
+            journal: QuestJournal::PerStage(
+                [
+                    (1, "Search the Ornate Case on the fourth floor of the Asura Palace."),
+                    (2, "The Moonlight Aster's letter reveals a portal and three feathers. Tell Tarun what you found."),
+                    (3, "Ask Gilmak Copperbeard, the prisoner in the Asura Palace, about the Nagas."),
+                    (4, "Gilmak identified the search sites in Darama, on Folda and near Stonehome. The three Asuri princesses hold the feathers."),
+                ]
+                .into_iter()
+                .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                .collect(),
+            ),
+        }],
     })
 }
 
@@ -919,6 +957,21 @@ fn marapur_research_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest
                         (14, "Take an empty crystal flask from the wreck. Equip the Moon Mirror in your Extra slot before collecting blue lava at the Oskayaat volcano."),
                         (15, "Bring the flask of blue lava to Niral for consecration."),
                         (16, "Niral blessed the blue lava. Return to the Citadel and draw the four runes beside the large apparatus."),
+                    ]
+                    .into_iter()
+                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                    .collect(),
+                ),
+            },
+            QuestLogMission {
+                name: "Sabotage".into(),
+                track: track.key.clone(),
+                start_value: 16,
+                end_value: 17,
+                journal: QuestJournal::PerStage(
+                    [
+                        (16, "Use the blessed blue lava on the four plates one tile south of the large crystal apparatus."),
+                        (17, "The runes sealed the moonsilver. The princess’s chamber lies beyond the eastern portal."),
                     ]
                     .into_iter()
                     .map(|(stage, text)| (stage, JournalText::Text(text.into())))

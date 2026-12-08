@@ -130,7 +130,9 @@ fn scenario_case(
     let annual_vintage = name == super::super::annual_vintage_journey_fixtures::NAME;
     let pirate_torch = name == super::super::pirate_torch_journey_fixtures::NAME;
     let cook_journey = name == super::super::cook_journey_fixtures::NAME;
-    let shards_research = name == super::super::shards_research_fixtures::NAME;
+    let within_tides = name == super::super::shards_research_fixtures::WITHIN_TIDES;
+    let seal_chapter = name == super::super::shards_research_fixtures::SEALING;
+    let shards_research = within_tides || seal_chapter || name == super::super::shards_research_fixtures::NAME;
     let carrot = name.starts_with("m07-carrot-");
     let ring_offering = name == "m07-ring-offering"
         || name == super::super::m07_dreamer_ring_lost_ack_fixtures::NAME;
@@ -389,6 +391,10 @@ fn scenario_case(
         super::super::qd_world_fixtures::start(name)?
     } else if koshei {
         super::super::koshei_the_deathless_journey_fixtures::STAGING
+    } else if seal_chapter {
+        super::super::shards_research_fixtures::SEAL_APPROACH
+    } else if within_tides {
+        super::super::shards_research_fixtures::TARUN_APPROACH
     } else if shards_research {
         super::super::shards_research_fixtures::START
     } else if cook_journey {
@@ -1499,6 +1505,7 @@ fn scenario_case(
         } else if shards_research {
             super::super::shards_research_fixtures::world(
                 generation.native_gameplay().ok_or("Marapur research source")?,
+                start,
             )?
         } else if cook_journey {
             super::super::cook_journey_fixtures::world(
@@ -2789,6 +2796,16 @@ fn scenario_case(
                 &callback,
             ))
             .await?;
+        } else if seal_chapter {
+            owner.admit_premium(id(40), admitted.game_session_id);
+            pin_scenario_future!(super::super::shards_research_fixtures::seal_with_saved_blessed_flask(
+                &mut owner, &mut admitted, &h,
+            )).await?;
+        } else if within_tides {
+            owner.admit_premium(id(40), admitted.game_session_id);
+            pin_scenario_future!(super::super::shards_research_fixtures::investigate_asuri(
+                &mut owner, &mut admitted, &h,
+            )).await?;
         } else if shards_research {
             owner.admit_premium(id(40), admitted.game_session_id);
             pin_scenario_future!(super::super::shards_research_fixtures::exercise(
