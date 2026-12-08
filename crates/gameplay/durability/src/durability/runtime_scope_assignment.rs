@@ -1696,9 +1696,14 @@ async fn fence_runtime_guard(
     {
         return Err(DurabilityError::InvalidStoredState);
     }
-    store
-        .persist_locked(tx, &changes, &predecessors, &[encoded])
+    let applied: bool = sqlx::query_scalar("SELECT game_admin_fence_runtime_guard($1,$2)")
+        .bind(assignment_scope_key(scope))
+        .bind(encoded)
+        .fetch_one(&mut **tx)
         .await?;
+    if !applied {
+        return Err(DurabilityError::InvalidStoredState);
+    }
     Ok(Some(changes[0].publication_revision))
 }
 

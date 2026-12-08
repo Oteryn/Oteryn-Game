@@ -240,18 +240,17 @@ pub(super) async fn authorize_item_delivery(
     agent: &str,
     operation: &str,
     permission: &str,
-) -> Result<(String, String), PreviewFailure> {
-    let (status, issuer, binding): (String, Option<String>, Option<String>) = sqlx::query_as(
-        "SELECT status,issuer,intent_digest FROM game_admin_item_delivery_context($1,$2,$3,$4)",
-    )
-    .bind(sqlx::types::Json(request))
-    .bind(agent)
-    .bind(operation)
-    .bind(permission)
-    .fetch_one(tx)
-    .await?;
+) -> Result<(), PreviewFailure> {
+    let status: String =
+        sqlx::query_scalar("SELECT status FROM game_admin_item_delivery_context($1,$2,$3,$4)")
+            .bind(sqlx::types::Json(request))
+            .bind(agent)
+            .bind(operation)
+            .bind(permission)
+            .fetch_one(tx)
+            .await?;
     if status == "authorized" {
-        return issuer.zip(binding).ok_or(PreviewFailure::ReadFailed);
+        return Ok(());
     }
     let code = serde_json::from_value(serde_json::Value::String(status))
         .map_err(|_| PreviewFailure::ReadFailed)?;

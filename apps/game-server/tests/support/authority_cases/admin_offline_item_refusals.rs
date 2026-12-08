@@ -1,7 +1,7 @@
 //! Exercise the offline CLI's item-window and terminal-refusal boundaries.
 #![cfg(feature = "test-support")]
 
-use super::admin_character_placement::run_case;
+use super::admin_character_placement::{advance_recovery_file, run_case};
 use super::gpo_9_confiscation::{AGENT, REQUEST, register_item_execution};
 use crate::bestiary_postgres_harness::{self as fixture, Harness, TestResult, WORLD, id};
 use oteryn_admin_contracts::{ErrorCode as E, NodeAdminReply, NodeAdminRequest, Request, sign};
@@ -19,6 +19,9 @@ const COMPENSATION_PREVIEW: &str = include_str!(
 );
 const COMPENSATION_EXECUTION: &str = include_str!(
     "../../../../../docs/contracts/admin-control/v1/fixtures/gpo-9/compensation.execute.request.json"
+);
+const STATS_VECTORS: &str = include_str!(
+    "../../../../../docs/contracts/admin-control/v1/fixtures/adm-g10/player.stats.set.vectors.json"
 );
 
 async fn enable_offline_item_attempts(h: &Harness) -> TestResult {
@@ -57,6 +60,41 @@ async fn request(h: &Harness, source: &str, issued_offset: i32) -> TestResult<Re
 }
 
 #[test]
+fn offline_item_and_stat_writes_refuse_unreconciled_recovery_fence() -> TestResult {
+    run_case("item_stat_stale_recovery", async |h| {
+        super::initialize_s2(&h.root, &h.node).await?;
+        let scope = fixture::scope()?;
+        fixture::publish_readiness_for_scope(&h.pool, &h.root, &h.node, 1, scope).await?;
+        enable_offline_item_attempts(h).await?;
+        advance_recovery_file(h)?;
+        let seal = h.recovery.seal_current().map_err(fixture::debug)?;
+        let vectors: Value = serde_json::from_str(STATS_VECTORS)?;
+        let stats = vectors["cases"]["success"]["request"].to_string();
+        let mut wrong = Vec::new();
+        for source in [CONFISCATION_EXECUTION, COMPENSATION_EXECUTION, &stats] {
+            let request = request(h, source, -1).await?;
+            register_item_execution(&h.pool, &request).await?;
+            let reply = execute_offline_character_admin(
+                &h.root,
+                NodeAdminRequest { agent_id: AGENT.into(), request: request.clone() },
+                scope,
+                &seal,
+            ).await;
+            let attempt: String = sqlx::query_scalar(
+                "SELECT state FROM admin_effect_attempts WHERE request_id=$1::uuid",
+            ).bind(&request.request_id).fetch_one(&h.pool).await?;
+            if !matches!(reply, OfflineCharacterAdminReply::Node(NodeAdminReply::NotIssued { code: E::AdmTargetUnavailable }))
+                || attempt != "pending"
+            {
+                wrong.push(format!("{}: {reply:?}, attempt {attempt}", request.operation));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:?}");
+        Ok(())
+    })
+}
+
+#[test]
 fn offline_item_refusal_allowlist_closes_every_terminal_code() -> TestResult {
     run_case("item_refusal_allowlist", async |h| {
         enable_offline_item_attempts(h).await?;
@@ -76,14 +114,12 @@ fn offline_item_refusal_allowlist_closes_every_terminal_code() -> TestResult {
             register_item_execution(&h.pool, &request).await?;
             let reason = serde_json::to_value(reason)?;
             let mut tx = h.pool.begin().await?;
-            sqlx::query("SET LOCAL ROLE oteryn_game_runtime")
-                .execute(&mut *tx)
-                .await?;
-            // This is the CLI's terminal close route, which reaches the shared
-            // resolver with p_local=false through the legacy wrapper.
+            // The owner exercises the allowlist directly. The CLI entry point
+            // additionally requires proof of each refusal.
             let proof: Option<Value> = sqlx::query_scalar(
-                "SELECT game_admin_reconcile_local_effect($1,$2,a.owner_epoch,$3)
-                 FROM admin_effect_attempts a
+                "SELECT game_admin_resolve_effect_attempt(
+                    c.issuer,c.operation_id,c.intent_digest,a.request_id,a.agent_id,a.owner_epoch,$3,false)
+                 FROM admin_effect_attempts a JOIN admin_effect_commands c USING(operation_id)
                  WHERE a.request_id=($1->>'request_id')::uuid AND a.agent_id=$2 AND a.envelope=$1",
             )
             .bind(Json(&request))
@@ -109,6 +145,22 @@ fn offline_item_refusal_allowlist_closes_every_terminal_code() -> TestResult {
             assert_eq!(receipt, Some(proof["receipt"].clone()));
         }
         assert!(missing.is_empty(), "still pending: {missing:?}");
+        Ok(())
+    })
+}
+
+#[test]
+fn offline_item_terminal_refusal_migration_is_idempotent() -> TestResult {
+    run_case("item_refusal_migration", async |h| {
+        let migration = include_str!("../../../migrations/3693_admin_item_terminal_refusals.sql");
+        let definition = "SELECT pg_get_functiondef(
+            'game_admin_resolve_effect_attempt(text,uuid,text,uuid,text,bigint,text,boolean)'::regprocedure)";
+        let before: String = sqlx::query_scalar(definition).fetch_one(&h.pool).await?;
+        for _ in 0..2 {
+            sqlx::raw_sql(migration).execute(&h.pool).await?;
+            let current: String = sqlx::query_scalar(definition).fetch_one(&h.pool).await?;
+            assert_eq!(current, before);
+        }
         Ok(())
     })
 }
