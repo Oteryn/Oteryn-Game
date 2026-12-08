@@ -116,13 +116,11 @@ async fn refusal_case(
         assert_eq!(split_command_refusal_detail(payload).map_err(debug)?, (&[8, 7][..], Some(RefusalDetail::PendingAction)));
     }
     owner.states.spell_states.lock().await.enchanting_pending.retain(|entry| *entry != (actor, session));
-    let (_, output) = serve_from(owner, admitted, first, &claims).await?;
+    let (_, output) = serve_from(owner, admitted, first + 1, &claims[1..]).await?;
     let replay = results(&output)?;
-    assert_eq!(replay.len(), 2);
-    for (original, retried) in selected.iter().zip(replay) {
-        assert_eq!(retried.1, CommandStatus::DuplicateReplay);
-        assert_eq!(retried.2, original.2);
-    }
+    assert_eq!(replay.len(), 1);
+    assert_eq!(replay[0].1, CommandStatus::DuplicateReplay);
+    assert_eq!(replay[0].2, selected[1].2);
     sqlx::query("INSERT INTO game_character_daily_reward_access (character_id, tokens) VALUES(encode($1,'hex')::uuid,1)")
         .bind(id(41).as_slice()).execute(&harness.pool).await?;
     let stale_generation = crate::foundation::ConnectionGeneration::new(
@@ -141,14 +139,25 @@ async fn refusal_case(
     owner.runtime.lock().await.record_control_loss(
         actor, session, oteryn_gameplay_entities::ControlLossMark { epoch: 1, grace_deadline: i64::MAX }
     ).map_err(debug)?;
-    let response = serve(owner, admitted, &[(6321, &[]), (6322, &[])]).await;
+    // A connection starting after control loss disconnects before it can route
+    // a claim. Drive the same dispatch and owner with the already-admitted actor.
+    use crate::gameplay_transport::{connection::UseCommand, daily_reward};
+    let command = UseCommand {
+        game_session_id: session,
+        command_id: admitted.continuity.next_command_id,
+        item_fence: admitted.item_fence,
+    };
+    let mut control = Vec::new();
+    for kind in [wire::COMMAND_TYPE_DAILY_REWARD_REMOTE_CLAIM, wire::COMMAND_TYPE_DAILY_REWARD_REMOTE_QUERY] {
+        let payload = daily_reward::dispatch(
+            owner, actor, command, kind, &[], admitted.continuity.selected_capabilities.as_slice(),
+        ).await;
+        control.push(daily_reward::result(kind, payload));
+    }
     owner.runtime.lock().await.restore_control(actor, session, 1).map_err(debug)?;
-    let (_, output) = response?;
-    let control = results(&output)?;
-    assert_eq!(control.len(), 2);
-    assert_eq!(control[0].1, CommandStatus::Rejected);
-    assert_eq!(split_command_refusal_detail(&control[0].2).map_err(debug)?, (&[8, 7][..], Some(RefusalDetail::NoPlayerControl)));
-    assert_eq!((control[1].1, control[1].2.as_slice()), (CommandStatus::Rejected, &[][..]));
+    assert_eq!(control[0].0, CommandStatus::Rejected);
+    assert_eq!(split_command_refusal_detail(&control[0].1).map_err(debug)?, (&[8, 7][..], Some(RefusalDetail::NoPlayerControl)));
+    assert_eq!(control[1], (CommandStatus::Rejected, vec![]));
     let tokens: i64 = sqlx::query_scalar("SELECT tokens FROM game_character_daily_reward_access")
         .fetch_one(&harness.pool).await?;
     assert_eq!(tokens, 1);

@@ -215,7 +215,7 @@ fn project_in_view(
     offer_orders: &BTreeMap<String, u16>,
     cursor_domain: &[u8],
 ) -> Result<Page, RefusalDetail> {
-    q.encode().ok()?;
+    q.encode().map_err(|_| RefusalDetail::InvalidRequest)?;
     let mut categories = vec![Category {
         key: "featured".into(),
         parent: String::new(),

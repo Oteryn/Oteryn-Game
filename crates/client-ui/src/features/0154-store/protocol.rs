@@ -235,7 +235,8 @@ pub fn apply_result(panel: &mut StorePanel, result: &ServerMechanicResponse) {
     if panel.pending_action == store::cosmetic_tokens::BALANCE {
         panel.cosmetic_tokens = None;
     }
-    let feedback = match (panel.pending_action, store_refusal(result)) {
+    let detail = store_refusal(result);
+    let feedback = match (panel.pending_action, detail) {
         (COMMAND_TYPE_STORE_CATALOGUE_PAGE, Some(RefusalDetail::InvalidCursor)) => {
             if let Some(page) = &mut panel.catalogue {
                 page.next_page_cursor.clear();
@@ -262,10 +263,12 @@ pub fn apply_result(panel: &mut StorePanel, result: &ServerMechanicResponse) {
         panel.feedback = Some(feedback.into());
         return;
     }
-    if !matches!(
-        result.status,
-        CommandStatus::Accepted | CommandStatus::DuplicateReplay
-    ) {
+    if detail.is_some()
+        || !matches!(
+            result.status,
+            CommandStatus::Accepted | CommandStatus::DuplicateReplay
+        )
+    {
         if let Some(notice) = action_refusal(panel.pending_action, result.status) {
             panel.feedback = Some(notice.into());
             return;

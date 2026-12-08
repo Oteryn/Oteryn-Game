@@ -127,10 +127,11 @@ async fn browse(
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(offers(), &[66, wire::CAPABILITY_STORE_V1, 744])
             .ok_or("Store refusal selection")?;
+    let success = serve(owner, admitted, &[(kind, good.clone())]).await?;
+    assert_eq!(success[0], legacy[1]);
     let first = admitted.continuity.next_command_id;
-    let selected = serve(owner, admitted, &cases).await?;
+    let selected = serve(owner, admitted, std::slice::from_ref(&cases[0])).await?;
     assert_refusal(&selected[0], RefusalDetail::InvalidCursor)?;
-    assert_eq!(selected[1], legacy[1]);
     let (_, output) = super::daily_reward_fixtures::serve_from(
         owner,
         admitted,
@@ -139,6 +140,7 @@ async fn browse(
     )
     .await?;
     let replay = super::daily_reward_fixtures::results(&output)?;
+    assert_eq!(replay.len(), 1);
     assert_eq!(replay[0].1, CommandStatus::DuplicateReplay);
     assert_eq!(replay[0].2, selected[0].1);
     owner.active_generation = None;

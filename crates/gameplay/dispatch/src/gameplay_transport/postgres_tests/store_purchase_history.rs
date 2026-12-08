@@ -122,9 +122,19 @@ fn scenario_with_refusals(refusals: bool) -> TestResult {
             assert_eq!(selected[1], legacy[1]);
             sqlx::query("ALTER TABLE game_store_purchase_history RENAME TO store_history_unavailable")
                 .execute(&harness.pool).await?;
-            let failed = serve(&owner, &mut admitted, &[(kind, empty)]).await?;
+            let failed_id = admitted.continuity.next_command_id;
+            let failed = serve(&owner, &mut admitted, &[(kind, empty.clone())]).await?;
             assert_eq!(failed[0].0, CommandStatus::Rejected);
             assert_eq!(split_command_refusal_detail(&failed[0].1).map_err(debug)?, (&[][..], Some(RefusalDetail::Unavailable)));
+            sqlx::query("ALTER TABLE store_history_unavailable RENAME TO game_store_purchase_history")
+                .execute(&harness.pool).await?;
+            let (_, output) = super::daily_reward_fixtures::serve_from(
+                &owner, &mut admitted, failed_id, &[(kind, &empty)],
+            ).await?;
+            let replay = super::daily_reward_fixtures::results(&output)?;
+            assert_eq!(replay.len(), 1);
+            assert_eq!(replay[0].1, CommandStatus::DuplicateReplay);
+            assert_eq!(replay[0].2, failed[0].1);
             eprintln!("STORE-HISTORY-REFUSAL POSTGRES_CASE_COMPLETED");
             drop(owner);
             drop(authority);
