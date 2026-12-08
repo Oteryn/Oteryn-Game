@@ -1,0 +1,495 @@
+use super::{
+    TestResult,
+    fixture::{Harness, debug, id},
+    house_transfer_fixtures::RecoverySource,
+    maintain_ready,
+};
+use crate::foundation::{AuthenticatedTransportRefV1, CommandId, CommandRef, GameSessionId};
+use crate::gameplay_transport::{
+    ComposedFreshAdmission,
+    capabilities::{BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities},
+    connection::{
+        AdmittedSession, ConnectionEnd, ConnectionIdentifiers, ControlLossResult, IDLE_LIVENESS,
+        admit_frame, serve_admitted,
+    },
+    tcp_tls::{read_frame, write_frame},
+};
+use oteryn_protocol_oteryn::{
+    self as wire, ClientCommandValue, CommandStatus, MessageType,
+    item_view::{self, CharacterInventory},
+    recovery::{ClientResumeValue, encode_client_resume},
+};
+use std::num::NonZeroU32;
+use std::time::Duration;
+use tokio::io::{AsyncWriteExt, DuplexStream};
+
+pub(super) fn select_capabilities() -> TestResult<SelectedCapabilities> {
+    SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &[4, 6, 12, 14, 39, 179])
+        .ok_or_else(|| "item continuity capability selection".into())
+}
+
+pub(super) fn command_ref(admitted: AdmittedSession, ordinal: u64) -> TestResult<CommandRef> {
+    Ok(CommandRef::new(
+        admitted.game_session_id,
+        CommandId::new(ordinal).map_err(debug)?,
+    ))
+}
+
+pub(super) fn disconnected(end: ConnectionEnd, stream: &str) -> TestResult<AdmittedSession> {
+    match end {
+        ConnectionEnd::AdmittedThenDisconnected(admitted) => Ok(admitted),
+        _ => Err(format!("{stream} stream ended with {end:?}").into()),
+    }
+}
+
+pub(super) async fn publish_loss(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    lost: AdmittedSession,
+) -> TestResult {
+    use crate::{durability::fresh_admission::FreshAdmissionStore, foundation::GameSessionState};
+    maintain_ready(owner.root).await?;
+    assert_eq!(
+        owner
+            .lose_control_for_cause(lost, Duration::ZERO, None)
+            .await,
+        ControlLossResult::Recorded
+    );
+    let store = FreshAdmissionStore::from_root(owner.root.clone());
+    let current = store.current_session(lost.game_session_id).await?;
+    assert_eq!(current.session_state(), GameSessionState::Reconnectable);
+    assert_eq!(current.current_transport(), None);
+    let epoch = current
+        .current_control_loss_epoch()
+        .ok_or("published control loss epoch")?;
+    let (receipt, _) = store
+        .owning_loss(lost.game_session_id, epoch)
+        .await?
+        .ok_or("durable owning loss receipt")?;
+    assert_eq!(
+        receipt
+            .observation
+            .session
+            .current_connection_generation()
+            .get(),
+        lost.continuity.connection_generation
+    );
+    Ok(())
+}
+
+pub(super) async fn read_inventory_snapshot(
+    client: &mut DuplexStream,
+) -> TestResult<CharacterInventory> {
+    let mut body = Vec::new();
+    let mut next_chunk = 0;
+    loop {
+        let frame = read_frame(client).await?;
+        let envelope = wire::decode_wire_envelope(&frame)?;
+        match envelope.message_type() {
+            MessageType::SnapshotChunk => {
+                let (index, bytes) = wire::decode_snapshot_chunk_framing(envelope.payload())?;
+                assert_eq!(index, next_chunk);
+                next_chunk += 1;
+                body.extend_from_slice(bytes);
+            }
+            MessageType::SnapshotCommit => break,
+            _ => {}
+        }
+    }
+    let domains = wire::decode_snapshot_body(&body)?;
+    let domain = domains
+        .iter()
+        .find(|domain| domain.domain_id == item_view::STATE_DOMAIN_CHARACTER_INVENTORY)
+        .ok_or("snapshot inventory missing")?;
+    item_view::decode_character_inventory_with_equip_drop(domain.payload, true).map_err(debug)
+}
+
+pub(super) fn assert_inventory(
+    inventory: &CharacterInventory,
+    gold: NonZeroU32,
+    item: NonZeroU32,
+    carried: u32,
+    equipped: u32,
+) {
+    let count = |key| {
+        inventory
+            .entries
+            .iter()
+            .filter(|entry| entry.item_definition_ref == key)
+            .map(|entry| entry.count.get())
+            .sum::<u32>()
+    };
+    assert_eq!(count(gold), 37, "snapshot carried gold");
+    assert_eq!(count(item), carried, "snapshot direct inventory custody");
+    assert_eq!(
+        inventory
+            .equipment
+            .iter()
+            .filter(|entry| entry.item.item_definition_ref == item)
+            .map(|entry| entry.item.count.get())
+            .sum::<u32>(),
+        equipped,
+        "snapshot equipped custody"
+    );
+}
+
+pub(super) async fn send_command(
+    client: &mut DuplexStream,
+    generation: u64,
+    ordinal: u64,
+    kind: u32,
+    payload: &[u8],
+) -> TestResult {
+    let frame = wire::encode_client_command(
+        generation,
+        &ClientCommandValue {
+            command_id: ordinal,
+            command_type: kind,
+            payload,
+        },
+    )?;
+    write_frame(client, &frame).await?;
+    Ok(())
+}
+
+pub(super) async fn assert_no_result(client: &mut DuplexStream, ordinal: u64) -> TestResult {
+    loop {
+        let frame = match read_frame(client).await {
+            Ok(frame) => frame,
+            Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(()),
+            Err(error) => return Err(error.into()),
+        };
+        let envelope = wire::decode_wire_envelope(&frame)?;
+        if envelope.message_type() == MessageType::CommandResult {
+            assert_ne!(
+                wire::decode_command_result(envelope.payload())?.command_id,
+                ordinal,
+                "first stream terminalized the lost command"
+            );
+        }
+    }
+}
+
+pub(super) async fn read_result(
+    client: &mut DuplexStream,
+    generation: u64,
+    ordinal: u64,
+    status: CommandStatus,
+) -> TestResult<Vec<u8>> {
+    loop {
+        let frame = read_frame(client).await?;
+        let envelope = wire::decode_wire_envelope(&frame)?;
+        if envelope.message_type() == MessageType::CommandResult {
+            let result = wire::decode_command_result(envelope.payload())?;
+            assert_eq!(envelope.connection_generation(), generation);
+            assert_eq!((result.command_id, result.status), (ordinal, status));
+            return Ok(result.payload.to_vec());
+        }
+    }
+}
+
+struct Transport(AuthenticatedTransportRefV1);
+
+impl Transport {
+    fn new(nonce: u8) -> TestResult<Self> {
+        Ok(Self(
+            AuthenticatedTransportRefV1::decode(&[nonce; 16]).map_err(debug)?,
+        ))
+    }
+}
+
+impl ConnectionIdentifiers for Transport {
+    fn game_session_id(&self) -> Option<GameSessionId> {
+        None
+    }
+    fn transport_ref(&self) -> Option<AuthenticatedTransportRefV1> {
+        Some(self.0)
+    }
+}
+
+fn resume_frame(lost: AdmittedSession, token: &str) -> TestResult<Vec<u8>> {
+    Ok(encode_client_resume(&ClientResumeValue {
+        game_session_id: lost.game_session_id,
+        reconnect_material: token.as_bytes(),
+        last_applied_server_sequence: lost.continuity.server_sequence,
+        schema_revision: 1,
+        client_build_id: "item-continuity",
+        supported_capabilities: lost.continuity.selected_capabilities.as_slice(),
+    })?)
+}
+
+pub(super) async fn refuse_resume(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    lost: AdmittedSession,
+    nonce: u8,
+    corrupt_signature: bool,
+) -> TestResult<String> {
+    let reconnect_rows =
+        || {
+            sqlx::query_as::<_, (i16, i64, bool)>(
+        "SELECT attempt_count, (SELECT count(*) FROM game_durability_transport_ref_reservations
+          WHERE game_session_id=s.game_session_id AND reservation_owner=1),
+          EXISTS(SELECT 1 FROM game_durability_transport_ref_reservations WHERE transport_ref=$2)
+         FROM game_durability_reconnect_sessions s WHERE game_session_id=encode($1,'hex')::uuid",
+    ).bind(lost.game_session_id.as_bytes().as_slice()).bind(vec![nonce; 16]).fetch_one(&h.pool)
+        };
+    let before = reconnect_rows().await?;
+    assert!(!before.2);
+    let signed = RecoverySource::token(nonce)?;
+    let token = if corrupt_signature {
+        let (claims, signature) = signed.rsplit_once('.').ok_or("recovery signature")?;
+        let first = if signature.starts_with('A') { 'B' } else { 'A' };
+        format!("{claims}.{first}{}", &signature[1..])
+    } else {
+        signed.clone()
+    };
+    maintain_ready(owner.root).await?;
+    let (mut server, _client) = tokio::io::duplex(1 << 20);
+    let outcome = admit_frame(
+        &mut server,
+        &resume_frame(lost, &token)?,
+        owner,
+        &Transport::new(nonce)?,
+    )
+    .await;
+    assert!(
+        matches!(outcome, Err(ConnectionEnd::ResumeUnavailable)),
+        "expected resume refusal, got {outcome:?}"
+    );
+    assert_eq!(
+        reconnect_rows().await?,
+        before,
+        "refusal leaves attempts and transport reservations unchanged"
+    );
+    Ok(signed)
+}
+
+pub(super) struct Replay<'a> {
+    pub(super) ordinal: u64,
+    pub(super) kind: u32,
+    pub(super) payload: &'a [u8],
+    pub(super) target: Option<(NonZeroU32, NonZeroU32)>,
+}
+
+pub(super) async fn signed_successor(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    lost: AdmittedSession,
+    (nonce, token): (u8, &str),
+    original: &Replay<'_>,
+) -> TestResult<(AdmittedSession, CharacterInventory, Vec<u8>)> {
+    maintain_ready(owner.root).await?;
+    let frame = resume_frame(lost, token)?;
+    let generation = lost.continuity.connection_generation + 1;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let serving = async {
+        let frame = read_frame(&mut server).await?;
+        let admitted = admit_frame(&mut server, &frame, owner, &Transport::new(nonce)?)
+            .await
+            .map_err(debug)?;
+        assert_eq!(admitted.game_session_id, lost.game_session_id);
+        assert_eq!(admitted.runtime_actor, lost.runtime_actor);
+        assert_eq!(admitted.continuity.connection_generation, generation);
+        assert_eq!(
+            admitted.continuity.selected_capabilities,
+            lost.continuity.selected_capabilities
+        );
+        assert_eq!(admitted.continuity.next_command_id, original.ordinal + 1);
+        let end = disconnected(
+            serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await,
+            "successor",
+        )?;
+        assert_eq!(
+            end.continuity.next_command_id,
+            original.ordinal + 1 + u64::from(original.target.is_some())
+        );
+        Ok::<_, Box<dyn std::error::Error>>(end)
+    };
+    let driving = async {
+        write_frame(&mut client, &frame).await?;
+        let accepted = read_frame(&mut client).await?;
+        let envelope = wire::decode_wire_envelope(&accepted)?;
+        assert_eq!(envelope.message_type(), MessageType::ServerResumeAccepted);
+        let inventory = read_inventory_snapshot(&mut client).await?;
+        send_command(
+            &mut client,
+            generation,
+            original.ordinal,
+            original.kind,
+            original.payload,
+        )
+        .await?;
+        let reply = read_result(
+            &mut client,
+            generation,
+            original.ordinal,
+            CommandStatus::DuplicateReplay,
+        )
+        .await?;
+        if let Some((bag, item)) = original.target {
+            assert_target_contents(
+                &mut client,
+                &inventory,
+                generation,
+                original.ordinal + 1,
+                bag,
+                item,
+            )
+            .await?;
+        }
+        client.shutdown().await?;
+        Ok::<_, Box<dyn std::error::Error>>((inventory, reply))
+    };
+    let (end, (inventory, reply)) = tokio::time::timeout(Duration::from_secs(30), async {
+        tokio::try_join!(serving, driving)
+    })
+    .await??;
+    Ok((end, inventory, reply))
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Durable {
+    pub(super) placement: (i64, i64, i64),
+    pub(super) instances: i64,
+    pub(super) gold: i64,
+    pub(super) receipts: (i64, i64),
+    pub(super) audit: serde_json::Value,
+    pub(super) timed: serde_json::Value,
+}
+
+pub(super) async fn durable(pool: &sqlx::PgPool, session: GameSessionId) -> TestResult<Durable> {
+    // All items in this per-case database belong to Fixture Hero. Include the
+    // complete audit rows even when the expected delta for the command is zero.
+    let (source, target, equipment, instances, gold, equips, moves, audit, timed) = sqlx::query_as(
+        "SELECT
+           (SELECT count(*) FROM game_item_container_entries WHERE item_instance_id=item AND parent_item_instance_id=source),
+           (SELECT count(*) FROM game_item_nested_entries WHERE item_instance_id=item AND parent_item_instance_id=target),
+           (SELECT count(*) FROM game_character_equipment_slots WHERE item_instance_id=item AND character_id=hero),
+           (SELECT count(*) FROM game_item_instances WHERE lifecycle=1 AND definition_production_key=(SELECT definition_production_key FROM game_item_instances WHERE item_instance_id=item)),
+           (SELECT coalesce(sum(i.quantity),0)::bigint FROM game_item_container_entries e JOIN game_item_instances i USING(item_instance_id) WHERE e.character_id=hero AND i.definition_production_key='oteryn:item.tibia.i3031'),
+           (SELECT count(*) FROM game_character_equipment_receipts WHERE game_session_id=original),
+           (SELECT count(*) FROM game_item_loop_move_receipts WHERE game_session_id=original),
+           jsonb_build_object(
+             'item', (SELECT coalesce(jsonb_agg(to_jsonb(a) ORDER BY event_id),'[]') FROM game_item_audit_outbox a),
+             'equipment', (SELECT coalesce(jsonb_agg(to_jsonb(a) ORDER BY a.event_id),'[]')
+                           FROM game_character_equipment_audit_outbox a
+                           JOIN game_character_equipment_receipts r USING(event_id,transaction_id)
+                           WHERE r.character_id=hero)),
+           jsonb_build_array(
+             (SELECT to_jsonb(t) FROM game_item_timed_states t WHERE item_instance_id=item),
+             (SELECT coalesce(jsonb_agg(to_jsonb(w) ORDER BY expected_revision, transaction_id),'[]') FROM game_item_timed_state_writes w WHERE item_instance_id=item))
+         FROM (SELECT encode($1,'hex')::uuid AS hero, encode($2,'hex')::uuid AS source,
+                      encode($3,'hex')::uuid AS item, encode($4,'hex')::uuid AS target,
+                      encode($5,'hex')::uuid AS original) f",
+    ).bind(id(41).as_slice()).bind(id(70).as_slice()).bind(id(71).as_slice()).bind(id(72).as_slice())
+        .bind(session.as_bytes().as_slice()).fetch_one(pool).await?;
+    Ok(Durable {
+        placement: (source, target, equipment),
+        instances,
+        gold,
+        receipts: (equips, moves),
+        audit,
+        timed,
+    })
+}
+
+// Stage the move through its deferred receipt proof before arming the fault.
+// This keeps earlier snapshot and preflight commits outside the fault scope.
+pub(super) async fn lose_container_commit_ack(
+    pool: &sqlx::PgPool,
+    serve: impl Future<Output = ConnectionEnd>,
+) -> TestResult<(ConnectionEnd, bool)> {
+    sqlx::raw_sql(
+        "CREATE FUNCTION e2e_eqp_wait_at_move_commit() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN
+           PERFORM set_config('lock_timeout', '0', true);
+           PERFORM pg_advisory_xact_lock(590348);
+           RETURN NEW;
+         END $$;
+         CREATE CONSTRAINT TRIGGER e2e_eqp_move_commit_gate
+          AFTER INSERT ON game_item_loop_move_receipts DEFERRABLE INITIALLY DEFERRED
+          FOR EACH ROW EXECUTE FUNCTION e2e_eqp_wait_at_move_commit();",
+    )
+    .execute(pool)
+    .await?;
+    let mut blocker = pool.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(590348)")
+        .execute(&mut *blocker)
+        .await?;
+    let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *blocker)
+        .await?;
+    let mut serve = std::pin::pin!(serve);
+    tokio::select! {
+        end = &mut serve => return Err(format!("container stream ended before receipt write: {end:?}").into()),
+        reached = tokio::time::timeout(Duration::from_secs(8), super::boss_activity_fixtures::wait_for_blocked_query(pool, pid)) => reached??,
+    }
+    blocker.rollback().await?;
+    Ok(crate::durability::with_stalled_commit_response(serve).await)
+}
+
+async fn assert_target_contents(
+    client: &mut DuplexStream,
+    inventory: &CharacterInventory,
+    generation: u64,
+    ordinal: u64,
+    bag: NonZeroU32,
+    item: NonZeroU32,
+) -> TestResult {
+    use wire::container_tree as bags;
+    let handle = inventory
+        .entries
+        .iter()
+        .find(|entry| entry.item_definition_ref == bag)
+        .ok_or("target bag in replacement snapshot")?
+        .handle;
+    let open = bags::encode_container_view_intent(&bags::ContainerViewIntent::Open {
+        handle,
+        replace_view: None,
+    })
+    .map_err(debug)?;
+    send_command(
+        client,
+        generation,
+        ordinal,
+        bags::COMMAND_TYPE_CONTAINER_VIEW_INTENT,
+        &open,
+    )
+    .await?;
+    let mut opened = false;
+    let mut contents = false;
+    while !opened || !contents {
+        let frame = read_frame(client).await?;
+        let envelope = wire::decode_wire_envelope(&frame)?;
+        match envelope.message_type() {
+            MessageType::CommandResult => {
+                let result = wire::decode_command_result(envelope.payload())?;
+                assert_eq!(
+                    (result.command_id, result.status),
+                    (ordinal, CommandStatus::Accepted)
+                );
+                assert_eq!(
+                    result.payload,
+                    bags::encode_container_view_result(bags::ContainerViewOutcome::Opened)
+                );
+                opened = true;
+            }
+            MessageType::StateDelta => {
+                let delta = wire::decode_state_delta(envelope.payload())?;
+                if delta.domain_id == bags::STATE_DOMAIN_CONTAINER_VIEWS {
+                    let views = bags::decode_container_views(delta.payload).map_err(debug)?;
+                    let [view] = views.views.as_slice() else {
+                        return Err("expected exactly one open target bag".into());
+                    };
+                    assert_eq!(view.container_handle, handle);
+                    let [entry] = view.entries.as_slice() else {
+                        return Err("expected exactly one item in target bag".into());
+                    };
+                    assert_eq!((entry.item_definition_ref, entry.count.get()), (item, 1));
+                    contents = true;
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
