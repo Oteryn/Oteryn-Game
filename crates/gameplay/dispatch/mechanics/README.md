@@ -34,7 +34,7 @@ routing::example::route(authority, &session.admitted, command).await
 - `composed` and `authority` optionally contribute the named module's existing
   `composed_methods!` and `authority_methods!` macros. Macro types should use `$crate`
   paths so moving a declaration never changes its meaning.
-- `offer` optionally contributes a capability-offer filter: numeric order, transport
+- Each `offer` line contributes a capability-offer filter: numeric order, transport
   function path, and authority availability method. Orders are unique. Preserve existing
   ordering dependencies; current hooks are appearance (10), daily reward (20), Cyclopedia
   (30), charm progression (40), after the weather-source filter. This registry does not reorder owner transactions

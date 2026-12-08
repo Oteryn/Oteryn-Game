@@ -345,18 +345,28 @@ fn wire_record_extensions_negotiate_on_fresh_admission_and_never_widen_on_resume
 -> Result<(), Box<dyn Error>> {
     run(async {
         let authority = NegotiatingAuthority::new(Some(BUNDLE_WORLD_OFFERED_CAPABILITIES));
-        let legacy = [4, 37, 55, 62, 103, 153, 723];
-        let extended = [4, 37, 55, 62, 103, 153, 723, 749, 750, 751];
+        let legacy = [4, 6, 37, 55, 62, 103, 153, 723];
+        let extended = [4, 6, 37, 55, 62, 103, 153, 723, 749, 750, 751];
         let (admitted, _) = admit(&authority, &bootstrap(&legacy)?).await?;
-        authority.lost.set(Some(admitted.map_err(|end| format!("{end:?}"))?));
+        authority
+            .lost
+            .set(Some(admitted.map_err(|end| format!("{end:?}"))?));
         let (resumed, _) = admit(&authority, &resume(&extended)).await?;
         assert_eq!(
-            resumed.map_err(|end| format!("{end:?}"))?.continuity.selected_capabilities.as_slice(),
+            resumed
+                .map_err(|end| format!("{end:?}"))?
+                .continuity
+                .selected_capabilities
+                .as_slice(),
             legacy
         );
         let (fresh, frames) = admit(&authority, &bootstrap(&extended)?).await?;
         fresh.map_err(|end| format!("{end:?}"))?;
-        assert_eq!(accepted_selection(&frames)?, extended, "wire record extensions negotiate on fresh admission");
+        assert_eq!(
+            accepted_selection(&frames)?,
+            extended,
+            "wire record extensions negotiate on fresh admission"
+        );
         Ok(())
     })
 }

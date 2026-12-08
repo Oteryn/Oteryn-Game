@@ -701,6 +701,8 @@ pub(super) async fn exercise(
                         depot: 0,
                         stash: 62,
                         inbox: 0,
+                        locations: Vec::new(),
+                        locations_truncated: false,
                         tiers: vec![search::TierCount { tier: 0, count: 62 }],
                     }]
                 );

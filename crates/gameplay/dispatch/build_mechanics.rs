@@ -11,7 +11,7 @@ struct Mechanic {
     transport: Option<String>,
     composed: Option<String>,
     authority: Option<String>,
-    offer: Option<(u32, String, String)>,
+    offers: Vec<(u32, String, String)>,
     route: String,
 }
 
@@ -30,11 +30,16 @@ fn parse(text: &str) -> Result<Mechanic, String> {
         return Err("empty [route] expression".into());
     }
     let mut fields = BTreeMap::new();
+    let mut offer_values = Vec::new();
     for line in header.lines().filter(|line| !line.is_empty()) {
         let (key, value) = line.split_once('=').ok_or("expected key=value")?;
+        if key == "offer" {
+            offer_values.push(value);
+            continue;
+        }
         if !matches!(
             key,
-            "name" | "commands" | "transport" | "composed" | "authority" | "offer"
+            "name" | "commands" | "transport" | "composed" | "authority"
         ) {
             return Err(format!("unknown field {key}"));
         }
@@ -69,8 +74,8 @@ fn parse(text: &str) -> Result<Mechanic, String> {
     {
         return Err(format!("invalid transport module {value}"));
     }
-    let offer = fields
-        .get("offer")
+    let offers = offer_values
+        .into_iter()
         .map(|value| {
             let parts: Vec<_> = value.split(',').collect();
             let [order, path, available] = parts[..] else {
@@ -85,14 +90,14 @@ fn parse(text: &str) -> Result<Mechanic, String> {
                 available.to_owned(),
             ))
         })
-        .transpose()?;
+        .collect::<Result<Vec<_>, _>>()?;
     Ok(Mechanic {
         name: name.to_owned(),
         commands,
         transport: fields.get("transport").map(|s| (*s).to_owned()),
         composed: fields.get("composed").map(|s| (*s).to_owned()),
         authority: fields.get("authority").map(|s| (*s).to_owned()),
-        offer,
+        offers,
         route: route.to_owned(),
     })
 }
@@ -116,10 +121,10 @@ fn validate(mechanics: &[Mechanic]) -> Result<(), String> {
         {
             return Err(format!("duplicate transport module {module}"));
         }
-        if let Some((order, _, _)) = &mechanic.offer
-            && !offers.insert(order)
-        {
-            return Err(format!("duplicate offer order {order}"));
+        for (order, _, _) in &mechanic.offers {
+            if !offers.insert(order) {
+                return Err(format!("duplicate offer order {order}"));
+            }
         }
     }
     Ok(())
@@ -190,7 +195,7 @@ fn write_outputs(
     }
     std::fs::write(out.join("mechanic_modules.rs"), modules)?;
     // Offer hooks retain the original order explicitly; dispatch order comes from file names.
-    let mut hooks: Vec<_> = mechanics.iter().filter_map(|m| m.offer.as_ref()).collect();
+    let mut hooks: Vec<_> = mechanics.iter().flat_map(|m| &m.offers).collect();
     hooks.sort_by_key(|(order, _, _)| order);
     let mut offers = String::from(
         "fn mechanic_offers<A: FreshAdmissionAuthority>(authority: &A, offered: Vec<OfferedCapability>) -> Vec<OfferedCapability> {\n",
