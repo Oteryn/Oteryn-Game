@@ -1208,22 +1208,16 @@ fn magic_converter_wire_scenario() -> TestResult {
             (3, targeted.as_slice(), Some(platinum), true),
             (4, targeted.as_slice(), Some(platinum), false),
         ] {
-            let magic = if enabled {
-                magic_inactive
-            } else {
-                magic_active
-            };
-            let (lost, actual) = crate::durability::coin_exchange::magic_toggle_fault::post_commit_unknown(
-                super::rust_lottery_fixtures::exchange_targeted_lost_ack(
+            let (lost, actual) =
+                super::rust_lottery_fixtures::exchange_magic_toggle_lost_ack(
                     &owner,
                     admitted,
                     command,
                     wire,
-                    Some(magic),
+                    [magic_inactive, magic_active],
                     target,
-                ),
-            )
-            .await?;
+                )
+                .await?;
             let last_sequence = lost.continuity.server_sequence;
             let reference = crate::foundation::CommandRef::new(
                 session,

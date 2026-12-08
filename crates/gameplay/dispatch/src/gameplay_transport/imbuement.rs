@@ -39,6 +39,7 @@ use wire::{ImbuementAction, ImbuementResult};
 #[cfg(test)]
 tokio::task_local! {
     pub(super) static IMBUEMENT_LOST_ACK: ();
+    pub(super) static IMBUEMENT_ITEM_LOST_ACK: ();
 }
 #[path = "imbuement_unlocks.rs"]
 mod unlocks;
@@ -465,6 +466,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(_) => UseDisposition::StaleState,
             Err(_) => return None,
         };
+        #[cfg(test)]
+        if IMBUEMENT_ITEM_LOST_ACK.try_with(|()| ()).is_ok() {
+            return None;
+        }
         Some(outcome(disposition))
     }
 

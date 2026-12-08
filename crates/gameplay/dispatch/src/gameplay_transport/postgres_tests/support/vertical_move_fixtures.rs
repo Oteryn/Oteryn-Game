@@ -138,6 +138,9 @@ async fn run(
     use_bundle: bool,
     tool: Option<(&str, u32, RopeUse)>,
 ) -> TestResult {
+    let probe_exhausted = crate::gameplay_transport::item_craft::rope::ROPE_INSTANCE_PROBE_BUSY
+        .try_with(std::cell::Cell::get)
+        .is_ok();
     let h =
         Harness::create_with_admission_seed(admin, &format!("vertical_move_{case}"), false, false)
             .await?;
@@ -1032,9 +1035,6 @@ async fn run(
                 let (_, disposition, _) = result;
                 // The synthetic probe hook keeps the instance holder busy until the
                 // command's retry budget is spent, so the real caller reports Exhausted.
-                let probe_exhausted = crate::gameplay_transport::item_craft::rope::ROPE_INSTANCE_PROBE_BUSY
-                    .try_with(std::cell::Cell::get)
-                    .is_ok();
                 let expected = if probe_exhausted {
                     UseDisposition::Exhausted
                 } else {
@@ -1111,7 +1111,8 @@ async fn run(
                 "{tool}"
             );
         }
-        let expected = if action.climbs() {
+        // An exhausted rope USE moves nobody and closes no gate.
+        let expected = if action.climbs() && !probe_exhausted {
             at(10, 11, 7)
         } else {
             start
@@ -1126,7 +1127,13 @@ async fn run(
             expected,
             "{tool}"
         );
-        if action.ground_handle() {
+        if action.ground_handle() && probe_exhausted {
+            let moves: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM game_item_loop_move_receipts")
+                    .fetch_one(&h.pool)
+                    .await?;
+            assert_eq!(moves, 1, "an exhausted rope USE relocates nothing");
+        } else if action.ground_handle() {
             let gate = oteryn_world_bundle::bundle::placement_key(-8, 10, 10, 1)
                 .ok_or("rope doorway placement")?;
             assert_eq!(

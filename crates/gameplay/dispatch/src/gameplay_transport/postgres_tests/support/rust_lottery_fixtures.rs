@@ -59,6 +59,8 @@ pub(super) async fn exchange(
         false,
         None,
         false,
+        None,
+        false,
     )
     .await
     .and_then(|(end, result, actual)| Ok((end, result.ok_or("missing USE result")?, actual)))
@@ -92,6 +94,34 @@ pub(super) async fn exchange_targeted_lost_ack(
         false,
         None,
         true,
+        None,
+        false,
+    )
+    .await?;
+    assert!(result.is_none(), "lost acknowledgement returned a USE result");
+    Ok((end, actual))
+}
+
+pub(super) async fn exchange_magic_toggle_lost_ack(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    command_id: u64,
+    payload: &[u8],
+    current_sources: [std::num::NonZeroU32; 2],
+    current_target: Option<std::num::NonZeroU32>,
+) -> TestResult<(AdmittedSession, Vec<u8>)> {
+    let (end, result, actual) = exchange_selected_source(
+        owner,
+        admitted,
+        command_id,
+        payload,
+        Some(current_sources[0]),
+        current_target,
+        false,
+        None,
+        true,
+        Some(current_sources[1]),
+        true,
     )
     .await?;
     assert!(result.is_none(), "lost acknowledgement returned a USE result");
@@ -115,6 +145,8 @@ pub(super) async fn exchange_latest_source(
         current_source,
         None,
         true,
+        None,
+        false,
         None,
         false,
     )
@@ -156,6 +188,8 @@ pub(super) async fn exchange_with_visuals(
         false,
         Some(&effects),
         false,
+        None,
+        false,
     )
     .await?;
     let result = result.ok_or("missing USE result")?;
@@ -176,6 +210,8 @@ async fn exchange_selected_source(
     latest_source: bool,
     effects: Option<&WireEffects>,
     lost_ack: bool,
+    alternate_source: Option<std::num::NonZeroU32>,
+    magic_toggle_lost_ack: bool,
 ) -> TestResult<(AdmittedSession, Option<UseDisposition>, Vec<u8>)> {
     if owner.root.has_ready_demand() {
         owner.root.maintain_ready_once().await.map_err(debug)?;
@@ -230,7 +266,10 @@ async fn exchange_selected_source(
                             .entries
                             .iter()
                             .chain(inventory.equipment.iter().map(|entry| &entry.item))
-                            .filter(|entry| Some(entry.item_definition_ref) == current_source);
+                            .filter(|entry| {
+                                Some(entry.item_definition_ref) == current_source
+                                    || Some(entry.item_definition_ref) == alternate_source
+                            });
                         source = (if latest_source {
                             candidates.next_back()
                         } else {
@@ -269,7 +308,8 @@ async fn exchange_selected_source(
                             .find_map(|item| {
                                 if let (MapDefinition::Item(reference), MapOrigin::Handle(handle)) =
                                     (item.definition, item.origin)
-                                    && Some(reference) == current_source
+                                    && (Some(reference) == current_source
+                                        || Some(reference) == alternate_source)
                                 {
                                     Some(handle)
                                 } else {
@@ -463,7 +503,10 @@ async fn exchange_selected_source(
     use std::task::Poll;
     let serving = async {
         let future = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
-        let end = if lost_ack {
+        let end = if magic_toggle_lost_ack {
+            crate::durability::coin_exchange::magic_toggle_fault::post_commit_unknown(future)
+                .await
+        } else if lost_ack {
             crate::gameplay_transport::consume_transform_use::CONSUME_TRANSFORM_LOST_ACK
                 .scope((), future)
                 .await

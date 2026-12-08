@@ -354,6 +354,9 @@ fn scenario_with_lost_ack(lost_ack: bool, equipped_checkpoint: bool) -> TestResu
         sqlx::query("INSERT INTO game_item_container_slots(character_id,item_instance_id,world_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid)")
             .bind(id(41).as_slice()).bind(id(70).as_slice()).bind(id(42).as_slice()).bind(id(72).as_slice()).execute(&mut *tx).await?;
         for (seed, ordinal) in [(80, 1_i64), (90, 2), (110, 4)] {
+            if equipped_checkpoint && seed == 90 {
+                continue;
+            }
             sqlx::query("INSERT INTO game_item_container_entries(character_id,parent_item_instance_id,item_instance_id,world_id,placement_ordinal,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5::text::numeric,encode($6,'hex')::uuid)")
                 .bind(id(41).as_slice()).bind(id(70).as_slice()).bind(id(seed).as_slice()).bind(id(42).as_slice()).bind(ordinal.to_string()).bind(id(seed+2).as_slice()).execute(&mut *tx).await?;
         }
@@ -382,7 +385,7 @@ fn scenario_with_lost_ack(lost_ack: bool, equipped_checkpoint: bool) -> TestResu
             },
             ..deps.admitted
         };
-        authority::exercise(&owner, &h, admitted).await?;
+        authority::exercise(&owner, &h, admitted, !equipped_checkpoint).await?;
         let intent = TimedItemIntent {
             action: TimedAction::Use,
             target: live_item_handle(

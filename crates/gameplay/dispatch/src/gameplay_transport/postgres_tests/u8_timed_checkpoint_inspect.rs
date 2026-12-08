@@ -2,7 +2,7 @@
 
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session};
-use crate::foundation::{ExactActorRef, GameSessionId, MessageType};
+use crate::foundation::{ChannelContentPin, ExactActorRef, GameSessionId, MessageType};
 use crate::gameplay_transport::{
     ComposedFreshAdmission,
     connection::*,
@@ -98,8 +98,32 @@ async fn case(admin: String) -> TestResult {
             .open_character_authority(&seal)
             .await
             .map_err(debug)?;
-        let dependencies = Dependencies::new()?;
-        let owner = dependencies.owner(&harness, &authority);
+        let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
+        let (controller, pin) =
+            crate::content::native_gameplay::test_support::activated_with_loot_tables(world, None);
+        let active = controller.active().ok_or("active generation")?;
+        let channel_pin = ChannelContentPin::from_activation(
+            world,
+            pin.activation_sequence(),
+            pin.identity().server_artifact_digest(),
+            pin.identity().client_artifact_digest(),
+            pin.frame_binding().digest(),
+            pin.qualified_room().map_revision_digest(),
+            (2, 0, 7),
+        );
+        let dependencies = Dependencies::with_content(
+            channel_pin,
+            crate::content::qualify_native_entry_room(world).map_err(debug)?,
+            crate::spell::cast::v1_spell_book().map_err(debug)?,
+        )?;
+        dependencies
+            .runtime
+            .lock()
+            .await
+            .initialize_first_entry_position(dependencies.actor)
+            .map_err(debug)?;
+        let mut owner = dependencies.owner(&harness, &authority);
+        owner.active_generation = Some(active);
         super::item_look_fixtures::seed_main_backpack(&harness, &[("oteryn:item.tibia.i3052", 1)])
             .await?;
         dependencies.initialize(&owner).await;
@@ -111,11 +135,12 @@ async fn case(admin: String) -> TestResult {
             .ok_or("current fence")?;
         let selected = crate::gameplay_transport::capabilities::SelectedCapabilities::select(
             crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
-            &[CAPABILITY_TIMED_ITEM_V1],
+            &[4, 6, CAPABILITY_TIMED_ITEM_V1],
         )
         .ok_or("timed capability")?;
         let mut admitted = dependencies.admitted;
         admitted.item_fence = Some(fence.item_fence());
+        admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.continuity.selected_capabilities = selected;
 
         // Break only the durable timed-state read after admission and inventory

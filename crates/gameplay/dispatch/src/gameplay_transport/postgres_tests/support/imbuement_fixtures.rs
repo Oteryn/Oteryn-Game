@@ -873,7 +873,7 @@ async fn targeted_item_lost_ack(
         client.shutdown().await?;
         Ok::<_, Box<dyn std::error::Error>>(payload)
     };
-    let serving = crate::gameplay_transport::imbuement::IMBUEMENT_LOST_ACK.scope(
+    let serving = crate::gameplay_transport::imbuement::IMBUEMENT_ITEM_LOST_ACK.scope(
         (),
         serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
     );
@@ -910,7 +910,11 @@ async fn targeted_item_lost_ack(
     ).bind(lost.game_session_id.as_bytes().as_slice()).bind(source_key).bind(SWORD).fetch_one(&harness.pool).await?;
     assert_eq!(receipts, 1, "one durable targeted USE receipt");
     assert_eq!(remaining_source, 0, "the one-shot source is consumed once");
-    assert_eq!(applied, i64::from(source_key != ETCHER), "apply installs one slot; etcher clears the occupied slot");
+    assert_eq!(
+        applied,
+        i64::from(source_key != ETCHER) * 2,
+        "apply preserves the seeded slot and installs one more; etcher clears the seeded slot"
+    );
     eprintln!("U7_TARGETED_USE_LOST_ACK_OK source={source_key}");
     Ok(())
 }

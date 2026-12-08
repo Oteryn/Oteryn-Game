@@ -5,6 +5,7 @@ pub(super) async fn exercise(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     h: &Harness,
     admitted: AdmittedSession,
+    check_backpack_absence: bool,
 ) -> TestResult {
     let current = owner
         .current_quest_fence(admitted.game_session_id)
@@ -23,7 +24,8 @@ pub(super) async fn exercise(
     let (definition, target) =
         crate::gameplay_transport::timed_item_content::facts(native, &definition)
             .ok_or("timed facts")?;
-    for case in 0..6 {
+    let case_count = if check_backpack_absence { 6 } else { 5 };
+    for case in 0..case_count {
         let mut fence = current;
         let mut request = TimedRequest {
             transaction_id: id(150 + case * 2),

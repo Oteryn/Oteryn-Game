@@ -173,7 +173,12 @@ pub(super) async fn expired_boots_refusals(
         .observe_character_inventory(actor, admitted.game_session_id)
         .await
         .ok_or("expired boots inventory")?;
-    if !inventory.entries.iter().any(|entry| entry.key == ItemKey::Instance(id(90))) {
+    if !inventory
+        .main_backpack
+        .iter()
+        .chain(&inventory.entries)
+        .any(|entry| entry.key == ItemKey::Instance(id(90)))
+    {
         let command = admitted.continuity.next_command_id;
         let handle = live_item_handle(owner, &admitted, id(90)).await?;
         admitted = move_item(owner, admitted, command, handle, ItemMoveDestination::MainBackpack).await?;

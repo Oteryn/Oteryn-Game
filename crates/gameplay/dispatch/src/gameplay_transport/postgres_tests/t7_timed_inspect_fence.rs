@@ -15,6 +15,8 @@ use oteryn_protocol_oteryn::timed_item::{
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+use crate::durability::fresh_admission::{ExpiredLossReleaseV1, FreshAdmissionStore};
+
 struct TimedWire<'a, 'b, 'f, 's>(&'a ComposedFreshAdmission<'b, 'f, 's>);
 
 impl FreshAdmissionAuthority for TimedWire<'_, '_, '_, '_> {
@@ -115,10 +117,16 @@ async fn case(admin: String) -> TestResult {
         admitted.continuity.selected_capabilities = selected;
 
         dependencies.loss(&harness, -1).await?;
-        assert_eq!(
-            owner.expire_session_control_loss(admitted).await,
-            crate::gameplay_transport::connection::GraceExpiryResult::Released
-        );
+        assert!(matches!(
+            FreshAdmissionStore::from_root(harness.root.clone())
+                .release_expired_loss(
+                    session,
+                    &crate::gameplay_transport::canonical_uuid(&id(40))
+                )
+                .await
+                .map_err(debug)?,
+            ExpiredLossReleaseV1::Released { .. }
+        ));
         assert!(
             owner
                 .current_quest_fence(session)
