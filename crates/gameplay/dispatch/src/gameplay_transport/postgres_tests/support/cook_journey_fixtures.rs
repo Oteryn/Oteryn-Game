@@ -2,7 +2,9 @@ use super::classic_quests_fixtures::{install_published, talk};
 use super::fixture::{Harness, debug};
 use super::l6_paradox_native_fixtures::at;
 use super::m39_bone_journey_fixtures::{carried, stage};
-use super::quest_world_callbacks_fixtures::{native_journal_description, wire};
+use super::quest_world_callbacks_fixtures::{
+    native_journal_description, native_journal_description_and_resume, wire,
+};
 use super::questpc8_authored_programmes_fixtures::{object_target, step, use_target};
 use super::questpc8_mystery_geometry_fixtures::arrive;
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
@@ -17,6 +19,8 @@ use oteryn_protocol_oteryn::world_object::{
 use oteryn_protocol_oteryn::world_spatial::StepDirection;
 
 pub(super) const NAME: &str = "draccoon-cook-rescue";
+pub(super) const BULLWRECK_VARIANT: &str = "bullwreck";
+const QUEST: &str = "oteryn:quest.authored.20_years_a_cook_quest";
 const CHEATY: &str = "oteryn:npc.cheaty";
 const DRACCOON: &str = "oteryn:npc.the_draccoon_npc";
 const RATHA: &str = "oteryn:creature.the_rest_of_ratha";
@@ -24,6 +28,7 @@ const FRYCLOPS: &str = "oteryn:creature.fryclops";
 const STORY: &str = "oteryn:quest-progress/authored/20_years_a_cook_quest/story";
 const ESSENCES: &str = "oteryn:quest-progress/authored/20_years_a_cook_quest/essences";
 const HARP_AT: &str = "oteryn:quest-progress/authored/20_years_a_cook_quest/harp-at";
+const BULLTAUR_SURVEY: &str = "oteryn:quest-progress/authored/20_years_a_cook_quest/bulltaur-survey";
 const EMPTY: u32 = 44527;
 const FILLED: u32 = 44528;
 const AXE: u32 = 44525;
@@ -54,6 +59,8 @@ const FRYCLOPS_BAIT: Position = position(32351, 31597, -6);
 const ISLAND_RETURN_APPROACH: Position = position(32354, 31599, -6);
 const BULLTAUR_APPROACH: Position = position(32800, 32365, -8);
 const BULLTAUR_ARRIVAL: Position = position(32874, 32373, -8);
+const CONTROLLERS: [Position; 2] = [position(32923, 32314, -11), position(32924, 32314, -11)];
+const CONTROLLER_APPROACH: Position = position(32923, 32315, -11);
 const BROOD_APPROACH: Position = position(33187, 31191, -7);
 const BROOD_ARRIVAL: Position = position(33216, 31125, -14);
 
@@ -83,6 +90,7 @@ pub(super) fn world(
             ISLAND_ARRIVAL,
             BULLTAUR_APPROACH,
             BULLTAUR_ARRIVAL,
+            CONTROLLER_APPROACH,
             BROOD_APPROACH,
             BROOD_ARRIVAL,
         ],
@@ -205,6 +213,78 @@ async fn single_live_creature(
         .ok_or_else(|| format!("expected a live Cook quest creature {creature}"))?;
     assert!(matching.next().is_none());
     Ok(actor)
+}
+
+pub(super) async fn exercise_bullwreck(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    super::fresh_session_fixtures::publish_open_world_policy(h).await?;
+    super::shards_research_fixtures::enable_native_views(owner, admitted)?;
+    let pin = owner
+        .quest_catalogue
+        .as_ref()
+        .and_then(|catalogue| catalogue.definition_hash(QUEST))
+        .ok_or("the published Cook quest")?;
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h,
+        owner,
+        admitted,
+        &[(STORY.into(), 6)],
+        174,
+    )
+    .await?;
+    super::qc_pinned_world::seed_unfinished_state(h, QUEST, &oteryn_world_bundle::npc::hex(&pin))
+        .await?;
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
+    use_bulltaur_controller(owner, admitted, h).await
+}
+
+async fn use_bulltaur_controller(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    arrive(owner, admitted, tile(BULLTAUR_APPROACH)).await?;
+    walk(owner, admitted, StepDirection::West).await?;
+    assert_eq!(at(owner, admitted).await?, BULLTAUR_ARRIVAL);
+    walk(owner, admitted, StepDirection::East).await?;
+    assert_eq!(at(owner, admitted).await?, position(32875, 32373, -8));
+    assert_eq!(stage(h, BULLTAUR_SURVEY).await?.unwrap_or_default(), 0);
+
+    arrive(owner, admitted, tile(CONTROLLER_APPROACH)).await?;
+    assert_eq!(
+        use_world(owner, admitted, CONTROLLERS[0], 1).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(stage(h, BULLTAUR_SURVEY).await?, Some(1));
+    assert_eq!(stage(h, STORY).await?, Some(6));
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(std::time::Duration::from_secs(2))
+        .ok_or("controller use clock")?;
+    assert_eq!(
+        use_world(owner, admitted, CONTROLLERS[1], 1).await?,
+        UseDisposition::Rejected
+    );
+    assert_eq!(stage(h, BULLTAUR_SURVEY).await?, Some(1));
+    let journal = native_journal_description_and_resume(
+        owner,
+        admitted,
+        "20 Years a Cook Quest",
+        "Bullwreck",
+        true,
+    )
+    .await?;
+    assert!(journal.contains("bonelord necropolis"), "{journal}");
+
+    arrive(owner, admitted, tile(BULLTAUR_ARRIVAL)).await?;
+    walk(owner, admitted, StepDirection::South).await?;
+    assert_eq!(at(owner, admitted).await?, BULLTAUR_APPROACH);
+    Ok(())
 }
 
 pub(super) async fn exercise(
@@ -438,14 +518,7 @@ pub(super) async fn exercise(
     arrive(owner, admitted, tile(BROOD_APPROACH)).await?;
     walk(owner, admitted, StepDirection::North).await?;
     assert_eq!(at(owner, admitted).await?, BROOD_APPROACH);
-    arrive(owner, admitted, tile(BULLTAUR_APPROACH)).await?;
-    walk(owner, admitted, StepDirection::West).await?;
-    assert_eq!(at(owner, admitted).await?, BULLTAUR_ARRIVAL);
-    walk(owner, admitted, StepDirection::East).await?;
-    assert_eq!(at(owner, admitted).await?, position(32875, 32373, -8));
-    walk(owner, admitted, StepDirection::West).await?;
-    walk(owner, admitted, StepDirection::South).await?;
-    assert_eq!(at(owner, admitted).await?, BULLTAUR_APPROACH);
+    use_bulltaur_controller(owner, admitted, h).await?;
     arrive(owner, admitted, tile(DRACCOON_CONTACT)).await?;
     talk(owner, admitted, draccoon, 600, "hi").await?;
     assert!(

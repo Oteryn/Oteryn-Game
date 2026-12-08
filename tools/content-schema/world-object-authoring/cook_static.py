@@ -9,10 +9,12 @@ SOURCE = {
 }
 # The rope and basket are the leftmost and southeast components of the
 # Fields of Glory catapult. The dust is projected only while Ratha sheds it.
-IDS = (44410, 44411, 44412, 44413, 44415, 44416, 44422, 44425, 44562, 44563, 44598)
+EARLY_IDS = (44410, 44411, 44412, 44413, 44415, 44416, 44422, 44425, 44562, 44563, 44598)
 
-def records(appearances, members):
-    for identifier in IDS:
+CONTROLLER_IDS = (44719, 44720)
+
+def records(appearances, members, identifiers=EARLY_IDS + CONTROLLER_IDS):
+    for identifier in identifiers:
         if identifier not in members or identifier not in appearances:
             raise ValueError(f"missing Cook appearance {identifier}")
         appearance = appearances[identifier]

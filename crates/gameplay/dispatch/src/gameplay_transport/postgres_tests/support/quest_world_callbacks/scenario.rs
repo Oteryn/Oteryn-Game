@@ -3056,10 +3056,15 @@ fn scenario_case(
         } else if cook_journey {
             owner.admit_premium(id(40), admitted.game_session_id);
             assert!(owner.session_premium_gate(admitted.game_session_id).await.premium_current());
-            pin_scenario_future!(super::super::cook_journey_fixtures::exercise(
-                &mut owner, &mut admitted, &h,
-            ))
-            .await?;
+            if variant == super::super::cook_journey_fixtures::BULLWRECK_VARIANT {
+                pin_scenario_future!(super::super::cook_journey_fixtures::exercise_bullwreck(
+                    &mut owner, &mut admitted, &h,
+                )).await?;
+            } else {
+                pin_scenario_future!(super::super::cook_journey_fixtures::exercise(
+                    &mut owner, &mut admitted, &h,
+                )).await?;
+            }
         } else if annual_vintage {
             pin_scenario_future!(super::super::annual_vintage_journey_fixtures::exercise(
                 &mut owner,

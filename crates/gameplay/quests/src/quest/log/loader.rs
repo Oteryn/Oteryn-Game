@@ -1315,7 +1315,8 @@ fn cook_quest_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
     const QUEST: &str = "oteryn:quest.authored.20_years_a_cook_quest";
     const STORY: &str = "oteryn:quest-progress/authored/20_years_a_cook_quest/story";
     const ESSENCES: &str = "oteryn:quest-progress/authored/20_years_a_cook_quest/essences";
-    for key in [STORY, ESSENCES] {
+    const BULLWRECK: &str = "oteryn:quest-progress/authored/20_years_a_cook_quest/bulltaur-survey";
+    for key in [STORY, ESSENCES, BULLWRECK] {
         lowered
             .catalogue()
             .track(key)
@@ -1341,7 +1342,7 @@ fn cook_quest_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
                         (3, "Tell the Draccoon what happened to Ratha."),
                         (4, "Use the harp and fill the spirit container. Store three spirit essences."),
                         (5, "Lead Fryclops to the catapult basket and cut the rope with his axe."),
-                        (6, "Survey the Bulltaur Lair and report your findings to the Draccoon."),
+                        (6, "Redirect the Bulltaur invasion with the Teleport Controller and report to the Draccoon."),
                         (7, "You are the Draccoon’s herald. You can enter the Bulltaur Lair and Nimmersatt’s Breeding Ground."),
                     ]
                     .into_iter()
@@ -1358,6 +1359,16 @@ fn cook_quest_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
                     JournalPiece::Track(ESSENCES.into()),
                     JournalPiece::Text("/3 spirit essences stored.".into()),
                 ])),
+            },
+            QuestLogMission {
+                name: "Bullwreck".into(),
+                track: BULLWRECK.into(),
+                start_value: 1,
+                end_value: 1,
+                journal: QuestJournal::Fixed(JournalText::Text(
+                    "You redirected the Bulltaur invasion to the bonelord necropolis. Report to the Draccoon."
+                        .into(),
+                )),
             },
         ],
     })

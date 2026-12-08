@@ -1479,8 +1479,9 @@ fn is_successor(quest: &str, current: DefinitionHash, active: Option<DefinitionH
 const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash])] = &[
     (
         "oteryn:quest.authored.20_years_a_cook_quest",
-        hash(b"4f354e31f4908326c9fb3556d1eeb140aa7ae883a9744a819b7f164a4fe8531c"),
+        hash(b"ee04c4810f9f9ad71b7f9c8f4d11bb6ad4a587ad2bdce736e30baa0837f2633b"),
         &[
+            hash(b"4f354e31f4908326c9fb3556d1eeb140aa7ae883a9744a819b7f164a4fe8531c"),
             hash(b"58ca1f06f33535fdb30bd452ec611868d9cedf6032e1282a38dbd28d860f72e1"),
             hash(b"0d9fe1e470b811daf3fe73c547b53d893c45814e1cff922cc08b82a5a32eba71"),
         ],

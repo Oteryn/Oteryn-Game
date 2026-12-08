@@ -782,6 +782,7 @@ fn pirate_journal_tracks_boarding_the_torch_and_earning_the_reward() -> Result<(
 fn cook_journal_shows_ratha_recovery_and_the_draccoon_reward() -> Result<(), String> {
     const STORY: &str = "oteryn:quest-progress/authored/20_years_a_cook_quest/story";
     const ESSENCES: &str = "oteryn:quest-progress/authored/20_years_a_cook_quest/essences";
+    const BULLWRECK: &str = "oteryn:quest-progress/authored/20_years_a_cook_quest/bulltaur-survey";
     let source = crate::quest::loader::load_embedded_quest_state("content-1")
         .map_err(|error| format!("{error:?}"))?;
     let journal = loader::load_embedded_quest_log(&source)?.content;
@@ -800,6 +801,27 @@ fn cook_journal_shows_ratha_recovery_and_the_draccoon_reward() -> Result<(), Str
             && mission.text == "2/3 spirit essences stored."
             && !mission.done
     }));
+    let before_controller = Session::with(&[(STORY, 6), (ESSENCES, 3)]);
+    assert!(
+        journal
+            .line(&before_controller, index)
+            .ok_or("Bullwreck instructions")?
+            .missions
+            .iter()
+            .all(|mission| mission.name != "Bullwreck")
+    );
+    let after_controller = Session::with(&[(STORY, 6), (ESSENCES, 3), (BULLWRECK, 1)]);
+    assert!(journal.progressed(&before_controller, &after_controller));
+    assert!(
+        journal
+            .line(&after_controller, index)
+            .ok_or("completed Bullwreck objective")?
+            .missions
+            .iter()
+            .any(|mission| mission.name == "Bullwreck"
+                && mission.done
+                && mission.text.contains("bonelord necropolis"))
+    );
     let finished = Session::with(&[(STORY, 7), (ESSENCES, 3)]);
     assert!(journal.progressed(&extraction, &finished));
     let line = journal.line(&finished, index).ok_or("Draccoon report")?;

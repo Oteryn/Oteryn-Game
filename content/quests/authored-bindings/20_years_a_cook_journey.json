@@ -1326,31 +1326,31 @@
           }
         },
         {
-          "key": "s6",
+          "key": "s6-controller-left",
           "completes": false,
           "trigger": {
-            "kind": "step_in",
+            "kind": "map_use",
             "callback": {
-              "key": "oteryn:quest-callback/authored-cook/survey-bulltaur-lair",
+              "key": "oteryn:quest-callback/authored-cook/bulltaur-controller-left",
               "quest": "oteryn:quest.authored.20_years_a_cook_quest",
-              "trigger": "step_in",
+              "trigger": "use",
               "selector": {
                 "position": {
-                  "x": 32875,
-                  "y": 32373,
-                  "floor": -8
+                  "x": 32923,
+                  "y": 32314,
+                  "floor": -11
                 },
-                "appearance": 351,
+                "appearance": null,
                 "unique": null,
                 "action": null,
                 "native": {
                   "position": {
-                    "x": 32875,
-                    "y": 32373,
-                    "floor": -8
+                    "x": 32923,
+                    "y": 32314,
+                    "floor": -11
                   },
-                  "ordinal": 0,
-                  "appearance": 351
+                  "ordinal": 1,
+                  "appearance": 44720
                 }
               },
               "teleport": null,
@@ -1381,9 +1381,77 @@
                 "https://www.tibiawiki.com.br/index.php?title=The_Draccoon_(NPC)&oldid=416298",
                 "content/world/placements/region-z07-x128-y125.b3",
                 "content/world/placements/region-z08-x128-y125.b3",
-                "oteryn-authored:chosen-recipe:20-years-a-cook-quest:quest-r1"
+                "oteryn-authored:chosen-recipe:20-years-a-cook-quest:quest-r1",
+                "https://www.tibiawiki.com.br/wiki/Teleport_Controller",
+                "content/world/placements/region-z11-x128-y126.b3",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/bulltaur_lair.lua:1-31"
               ],
-              "success_message": "You surveyed the Bulltaur Lair. Report to the Draccoon."
+              "success_message": "The controller redirects the Bulltaur invasion to the bonelord necropolis."
+            }
+          }
+        },
+        {
+          "key": "s6-controller-right",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-cook/bulltaur-controller-right",
+              "quest": "oteryn:quest.authored.20_years_a_cook_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 32924,
+                  "y": 32314,
+                  "floor": -11
+                },
+                "appearance": null,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 32924,
+                    "y": 32314,
+                    "floor": -11
+                  },
+                  "ordinal": 1,
+                  "appearance": 44719
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/story",
+                  "minimum": 6,
+                  "maximum": 6,
+                  "set": 6,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/bulltaur-survey",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "sources": [
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10",
+                "https://www.tibiawiki.com.br/index.php?title=20_Years_a_Cook_Quest&oldid=445567",
+                "https://www.tibiawiki.com.br/index.php?title=The_Draccoon_(NPC)&oldid=416298",
+                "content/world/placements/region-z07-x128-y125.b3",
+                "content/world/placements/region-z08-x128-y125.b3",
+                "oteryn-authored:chosen-recipe:20-years-a-cook-quest:quest-r1",
+                "https://www.tibiawiki.com.br/wiki/Teleport_Controller",
+                "content/world/placements/region-z11-x128-y126.b3",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/bulltaur_lair.lua:1-31"
+              ],
+              "success_message": "The controller redirects the Bulltaur invasion to the bonelord necropolis."
             }
           }
         },

@@ -657,7 +657,7 @@ def outputs(root=ROOT):
     for family, rows in traversal.items():
         files[TRAVERSAL_SHARDS[family]] = traversal_shard(family, rows)
     registry.extend(traversal_static)
-    cook = list(cook_static.records(*official_appearances(root)))
+    cook = list(cook_static.records(*official_appearances(root), cook_static.EARLY_IDS))
     files[COOK_SHARD] = traversal_shard(
         "WorldObject", [row["catalogue_record"] for row in cook]
     )
@@ -701,6 +701,7 @@ def outputs(root=ROOT):
                 "evidence": reference,
             },
         ))
+    quest_objects.extend(cook_static.records(*official, cook_static.CONTROLLER_IDS))
     quest_objects.sort(key=lambda row: row["source_item_id"])
     existing_quest_objects = list(shards_static.published_records(root, *official))
     files[QUEST_OBJECT_SHARD] = traversal_shard(
