@@ -104,18 +104,14 @@ def _noncanonical_publications(publication):
 
 
 def _assert_disposition_proof(publication, frame, dispatch, publisher_agent_id, publishing_epoch,
-                              *, public_key=None, signature_label=None, authenticated_publisher=None,
-                              visible_dispatch_refs=None):
+                              *, public_key=None, signature_label=None):
     from tools.agents.tests.test_gpo0_error_stage_conformance import receive_post
 
     # Isolated proof vectors supply an already authorized dispatch, including recovery grants.
-    if visible_dispatch_refs is None:
-        visible_dispatch_refs = {dispatch["dispatch_ref"]}
     return receive_post(
         "disposition", _jcs(frame), negotiated=True, publication=publication, dispatch=dispatch,
         publisher=(publisher_agent_id, publishing_epoch), public_key=public_key,
-        signature_label=signature_label, authenticated_publisher=authenticated_publisher,
-        visible_dispatch_refs=visible_dispatch_refs,
+        signature_label=signature_label, visible_dispatch_refs={dispatch["dispatch_ref"]},
     )
 
 
@@ -837,6 +833,8 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
     def check_705_disposition_proof(self, item, *, authenticated_publisher=None):
         from tools.agents.tests.test_gpo0_error_stage_conformance import (
             ReceiverError,
+            authenticate_publication_session,
+            receive_post,
             visible_original_dispatch_refs,
         )
         from tools.agents.tests.test_gpo0_publication_signatures import FIXTURE_RESULT_KEYS
@@ -846,20 +844,33 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
             raise ReceiverError("Outer header decode", "705 requires exactly one disposition proof")
         dispatch = item["poll_item"]["assignment"]
         key = self.policies["key_examples"]["agent"]
-        self.assertEqual((key["agent_id"], key["owner_epoch"]), (dispatch["agent_id"], dispatch["owner_epoch"]))
-        self.assertEqual(key["purpose"], "agent_result")
-        self.assertEqual(key["key_id"], self.policies["negotiation"]["result_key_id"])
-        owner = dispatch["agent_id"], dispatch["owner_epoch"]
+        hello = self.policies["negotiation"]
+        claimant = "agent-a"
         if authenticated_publisher is None:
-            authenticated_publisher = key["agent_id"], key["owner_epoch"]
-            public_key = key["public_key"]
+            authenticated_hello = hello
         else:
-            public_key = FIXTURE_RESULT_KEYS.get(authenticated_publisher)
-        world_scope = self.policies["bare_result_binding"]["allowed_worlds"]
-        visible_refs = visible_original_dispatch_refs(self.wire, self.bridge, authenticated_publisher, world_scope)
-        _assert_disposition_proof(
-            publications[0], item["frame"], dispatch, *owner, public_key=public_key,
-            authenticated_publisher=authenticated_publisher, visible_dispatch_refs=visible_refs,
+            # The agent-b probes model a separately authenticated session with its own key.
+            claimant, epoch = authenticated_publisher
+            authenticated_hello = dict(hello, verified_agent_id=claimant, session_epoch=epoch,
+                                       result_key_id="fixture-result-b", world_scope=[])
+            key = dict(key, agent_id=claimant, owner_epoch=epoch, key_id=authenticated_hello["result_key_id"],
+                       public_key=FIXTURE_RESULT_KEYS.get(authenticated_publisher))
+
+        def publication_authority():
+            return authenticate_publication_session(
+                authenticated_hello, key, claimant=claimant, environment="staging",
+                generation=self.policies["current_admission_generation"], validity=hello["result_key_validity"],
+                now=self.policies["clock"]["db_now"],
+            )
+
+        def dispatch_visibility(publisher):
+            return dispatch, visible_original_dispatch_refs(self.wire, self.bridge, publisher,
+                                                            authenticated_hello.get("world_scope"))
+
+        receive_post(
+            "disposition", _jcs(item["frame"]), negotiated=True, publication=publications[0],
+            dispatch=dispatch, publisher=(dispatch["agent_id"], dispatch["owner_epoch"]),
+            publication_authority=publication_authority, dispatch_visibility=dispatch_visibility,
         )
 
     def test_705_disposition_proof_is_bound_to_its_dispatch(self):
@@ -973,6 +984,40 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         with self.assertRaises(ReceiverError) as caught:
             self.check_705_disposition_proof(item)
         self.assertEqual(caught.exception.response, self.http["ADM_IDEMPOTENCY_CONFLICT"])
+
+    def test_705_authenticates_negotiated_publisher_before_dispatch_visibility(self):
+        from tools.agents.tests.test_gpo0_error_stage_conformance import ReceiverError
+
+        for mutation, code in (
+            ("revoked", "ADM_SIGNER_UNTRUSTED"),
+            ("expired", "ADM_SIGNER_UNTRUSTED"),
+            ("stale key epoch", "ADM_FORBIDDEN"),
+            ("missing scope", "ADM_TARGET_NOT_FOUND"),
+        ):
+            for ref in ("704", "999"):
+                with self.subTest(mutation=mutation, ref=ref):
+                    policies = deepcopy(self.policies)
+                    hello = policies["negotiation"]
+                    if mutation == "missing scope":
+                        hello.pop("world_scope", None)
+                    elif mutation == "stale key epoch":
+                        hello["session_epoch"] = 11
+                    else:
+                        validity = hello.setdefault("result_key_validity", {})
+                        if mutation == "revoked":
+                            validity["revoked"] = True
+                        else:
+                            validity["not_after"] = policies["clock"]["db_now"]
+                    item = deepcopy(self.wire["705"])
+                    publication = item["publication"][0]
+                    proof = publication["proof"]
+                    proof["dispatch_ref"] = ref
+                    proof["signature"] = _sign_fixture(proof, "22")
+                    publication["header_base64url"] = _b64(_jcs(proof))
+                    with patch.object(self, "policies", policies):
+                        with self.assertRaises(ReceiverError) as caught:
+                            self.check_705_disposition_proof(item)
+                    self.assertEqual(caught.exception.response, self.http[code])
 
     def test_705_foreign_and_unknown_refs_have_identical_404s(self):
         from tools.agents.tests.test_gpo0_error_stage_conformance import ReceiverError

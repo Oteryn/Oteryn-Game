@@ -29,6 +29,7 @@ from tools.agents.tests.test_gpo0_error_stage_conformance import (
     _ADVERTISED_V1,
     ReceiverError,
     assert_stage_error,
+    authenticate_publication_session,
     check_result_ingress,
     receive_post,
     visible_original_dispatch_refs,
@@ -452,13 +453,11 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
                     self.assertEqual(case["response"], {"status": 200, "body": {"status": "recorded"}})
         self.assertEqual(terminal_transitions, 1)
 
-    def check_prepared_authority(self, vector, frame, records):
-        self.assertIn("negotiated", vector, "publication authority: missing negotiated state")
+    def check_prepared_dispatch(self, vector, frame, records):
         state = vector["negotiated"]
-        hello, owners, key, issuance, audit, bridge = (
+        owners, issuance, audit, bridge = (
             _authority_record(records, state[field]) for field in (
-                "hello_ref", "route_owners_ref", "result_key_ref",
-                "issuance_ref", "signing_audit_ref", "bridge_ref",
+                "route_owners_ref", "issuance_ref", "signing_audit_ref", "bridge_ref",
             )
         )
         request = issuance["request"]
@@ -468,35 +467,11 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         world = request["target"]["world_id"]
         route = f"world/{world}"
         fingerprint = _digest(_jcs(request))
-        environment = evidence["issuer"].removeprefix("platform/")
-        version = "oteryn.admin-dispatch.v1"
-        self.assertEqual(
-            (hello["header"], hello["version"], hello["environment"], hello["verified_agent_id"],
-             hello["session_epoch"], hello["admission_generation"]),
-            ({"Oteryn-Admin-Dispatch": version}, version, environment, agent, epoch,
-             state["current_admission_generation"]),
-            "publication authority: negotiated hello binding",
-        )
-        self.assertIs(hello["feature_enabled"], True, "publication authority: disabled hello")
-        self.assertEqual(state["authenticated_agent_id"], agent, "publication authority: principal")
-        self.assertIsInstance(state["world_scope"], list, "publication authority: invalid scope")
         self.assertIn(world, state["world_scope"], "publication authority: route scope")
         self.assertEqual((frame["route"], evidence["route"]), (route, route),
                          "publication authority: original route")
         self.assertEqual(owners.get(route), {"agent_id": agent, "owner_epoch": epoch},
                          "publication authority: current route owner")
-        self.assertEqual(
-            tuple(key.get(field) for field in ("key_id", "environment", "purpose", "agent_id", "owner_epoch")),
-            (hello["result_key_id"], environment, "agent_result", agent, epoch),
-            "publication authority: negotiated result key",
-        )
-        now = datetime.fromisoformat(state["db_now"])
-        validity = state["result_key_validity"]
-        self.assertIs(validity["revoked"], False, "publication authority: revoked result key")
-        self.assertTrue(
-            datetime.fromisoformat(validity["not_before"]) <= now < datetime.fromisoformat(validity["not_after"]),
-            "publication authority: result key outside validity interval",
-        )
         self.assertEqual(
             (state["method"], state["path"], state["expected_publication_authority"],
              state["fence_before"], state["settlement_before"], state["work_status_before"], state["results_before"]),
@@ -525,7 +500,7 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
             "dispatch_ref": vector["dispatch_ref"], "request_fingerprint": fingerprint,
             "route": route, "original_agent_id": agent, "original_owner_epoch": epoch,
         }, "publication authority: original publication fence")
-        return bridge["response"], request, key["public_key"]
+        return bridge["response"], request
 
     def check_bare_publication_authority(self, body, records, binding):
         # portal-rs/crates/admin/src/control/http.rs:520-522
@@ -596,13 +571,30 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         binding = None if negotiated else records["policies.json"]["bare_result_binding"]
         issuance = None
 
+        def publication_authority():
+            self.assertIn("negotiated", vector, "publication authority: missing negotiated state")
+            hello = _authority_record(records, state["hello_ref"])
+            negotiated_key = _authority_record(records, state["result_key_ref"])
+            environment = frame["payload"]["evidence"]["issuer"].removeprefix("platform/")
+            publisher, public_key = authenticate_publication_session(
+                hello, negotiated_key, claimant=state["authenticated_agent_id"], environment=environment,
+                generation=state["current_admission_generation"], validity=state["result_key_validity"],
+                now=state["db_now"],
+            )
+            self.assertEqual(public_key, key["public_key"], "publication authority: result key material")
+            return publisher, public_key
+
+        def dispatch_visibility(publisher):
+            bridge = _authority_record(records, "control.json#/bridge_bare_delivery/response")
+            return bridge, visible_original_dispatch_refs(records["wire.json"], bridge, publisher,
+                                                          state.get("world_scope"))
+
         def authority(body):
             nonlocal issuance
             if not negotiated:
                 issuance, phase2 = self.check_bare_publication_authority(body, records, binding)
                 return None, issuance["request"], binding["db_now"], phase2
-            dispatch, request, negotiated_key = self.check_prepared_authority(vector, frame, records)
-            self.assertEqual(negotiated_key, key["public_key"], "publication authority: result key material")
+            dispatch, request = self.check_prepared_dispatch(vector, frame, records)
             _require_valid_result(
                 (body["request_id"], body["admin_operation_id"], body["agent_id"]) ==
                 (request["request_id"], request["admin_operation_id"], dispatch["original_agent_id"]),
@@ -610,21 +602,10 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
             )
             return dispatch, request, state["db_now"], True
 
-        visible_refs = ()
-        authenticated_publisher = None
-        bridge = None
-        if negotiated:
-            authenticated_publisher = claimant, key["owner_epoch"]
-            bridge = records["control.json"]["bridge_bare_delivery"]["response"]
-            world_scope = state.get("world_scope", records["policies.json"]["bare_result_binding"]["allowed_worlds"])
-            visible_refs = visible_original_dispatch_refs(
-                records["wire.json"], bridge, authenticated_publisher, world_scope,
-            )
-
         body, body_digest = receive_post(
             "results", wire_body, negotiated=negotiated, publication=case.get("publication"),
-            visible_dispatch_refs=visible_refs, authenticated_publisher=authenticated_publisher,
-            dispatch=bridge, claimant=claimant, public_key=key.get("public_key"),
+            claimant=claimant, public_key=None if negotiated else key.get("public_key"),
+            publication_authority=publication_authority, dispatch_visibility=dispatch_visibility,
             bare_result_binding=binding, result_authority=authority,
             result_params=self.qualify_prepared_result, result_store=self.validate_result_store,
         )
@@ -942,6 +923,50 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
                 self.assertEqual(caught.exception.response, self.http[code])
                 compare.assert_not_called()
 
+    def test_706_authenticates_key_window_before_dispatch_visibility(self):
+        for field, value in (("revoked", True), ("not_after", None)):
+            for ref in ("704", "999"):
+                with self.subTest(field=field, ref=ref):
+                    vector, case, frame = self.post_context("matching_success")
+                    vector = deepcopy(vector)
+                    state = vector["negotiated"]
+                    state["result_key_validity"][field] = state["db_now"] if value is None else value
+                    case["publication"]["proof"]["dispatch_ref"] = ref
+                    _rebind_result_proof(case)
+                    compare = Mock()
+                    with self.assertRaises(ReceiverError) as caught:
+                        self.compare_prepared_post(vector, case, frame, self.authority_records, compare)
+                    self.assertEqual(caught.exception.response, self.http["ADM_SIGNER_UNTRUSTED"])
+                    compare.assert_not_called()
+
+    def test_706_missing_negotiated_scope_hides_assigned_refs(self):
+        for ref in ("704", "701", "999"):
+            with self.subTest(ref=ref):
+                vector, case, frame = self.post_context("matching_success")
+                vector = deepcopy(vector)
+                del vector["negotiated"]["world_scope"]
+                case["publication"]["proof"]["dispatch_ref"] = ref
+                _rebind_result_proof(case)
+                compare = Mock()
+                with self.assertRaises(ReceiverError) as caught:
+                    self.compare_prepared_post(vector, case, frame, self.authority_records, compare)
+                self.assertEqual(caught.exception.response, self.http["ADM_TARGET_NOT_FOUND"])
+                compare.assert_not_called()
+
+    def test_706_authenticates_key_epoch_before_dispatch_visibility(self):
+        for ref in ("704", "999"):
+            with self.subTest(ref=ref):
+                vector, case, frame = self.post_context("matching_success")
+                records = deepcopy(self.authority_records)
+                records["policies.json"]["negotiation"]["session_epoch"] = 11
+                case["publication"]["proof"]["dispatch_ref"] = ref
+                _rebind_result_proof(case)
+                compare = Mock()
+                with self.assertRaises(ReceiverError) as caught:
+                    self.compare_prepared_post(vector, case, frame, records, compare)
+                self.assertEqual(caught.exception.response, self.http["ADM_FORBIDDEN"])
+                compare.assert_not_called()
+
     def test_706_out_of_scope_and_unknown_refs_have_identical_404s(self):
         for ref in ("706", "999"):
             with self.subTest(ref=ref):
@@ -1001,7 +1026,8 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         self.validate_result_store(body)
         body["error"]["message"] += "x"
         _sign_with_original_fixture_key(body)
-        _, request, key = self.check_prepared_authority(vector, frame, self.authority_records)
+        _, request = self.check_prepared_dispatch(vector, frame, self.authority_records)
+        key = _authority_record(self.authority_records, vector["negotiated"]["result_key_ref"])["public_key"]
         self.assertEqual(len(_jcs(body)), 1_048_577)
         self.assertTrue(verify_signed_object(body, key))
         self.qualify_prepared_result(body, request, vector["negotiated"]["db_now"])

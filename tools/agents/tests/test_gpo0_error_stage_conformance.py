@@ -192,7 +192,7 @@ def _check_result_key_window(validity, now):
         raise ReceiverError("Signer trust", "publication authority: inactive result key")
 
 
-def _check_current_result_key(public_key, binding):
+def _check_current_result_key(public_key, validity, now):
     from tools.agents.tests.test_gpo0_disposition_fixtures import _unb64
     from tools.agents.tests.test_gpo0_publication_signatures import _decode_point, _IDENTITY, _multiply_point
 
@@ -203,12 +203,37 @@ def _check_current_result_key(public_key, binding):
             raise ValueError("invalid or weak key")
     except (TypeError, ValueError) as error:
         raise ReceiverError("Signer trust", "publication authority: missing or weak result key") from error
-    _check_result_key_window(binding["validity"], binding["receiver_now"])
+    _check_result_key_window(validity, now)
+
+
+def authenticate_publication_session(hello, key, *, claimant, environment, generation, validity, now):
+    # portal-rs/crates/admin/src/control/http.rs:379-391,501-511
+    # Revision one also binds the current publisher to the persisted hello and key registry.
+    version = "oteryn.admin-dispatch.v1"
+    epoch = hello["session_epoch"]
+    if (hello["header"] != {"Oteryn-Admin-Dispatch": version}
+            or hello["version"] != version or hello["feature_enabled"] is not True
+            or hello["verified_agent_id"] != claimant or hello["environment"] != environment
+            or hello["admission_generation"] != generation
+            or type(epoch) is not int or not 1 <= epoch < 2**53):
+        raise ReceiverError("Authority/scope", "publication authority: negotiated hello binding")
+    if tuple(key.get(field) for field in ("key_id", "environment", "purpose", "agent_id")) != (
+        hello["result_key_id"], environment, "agent_result", claimant,
+    ):
+        raise ReceiverError("Signer trust", "publication authority: negotiated result key")
+    if key.get("owner_epoch") != epoch:
+        raise ReceiverError("Authority/scope", "publication authority: result key epoch differs from current session")
+    public_key = key.get("public_key")
+    _check_current_result_key(public_key, validity, now)
+    return (claimant, epoch), public_key
 
 
 def visible_original_dispatch_refs(wire, bridge, publisher, world_scope):
     # delivery-dispositions.md, Authenticated dispatch record and poll / HTTP errors and retry.
     # The pin's claimant/epoch and target checks are at http.rs:520-530,583-593.
+    if world_scope is None:
+        return set()
+    assert isinstance(world_scope, list), "publication authority: invalid scope"
     routes = {"global", *(f"world/{world}" for world in world_scope)}
     refs = {
         assignment["dispatch_ref"]
@@ -223,7 +248,8 @@ def visible_original_dispatch_refs(wire, bridge, publisher, world_scope):
 
 
 def receive_post(endpoint, wire_body, *, negotiated=False, publication=None, claimant=None, public_key=None,
-                 dispatch=None, visible_dispatch_refs=(), publisher=None, authenticated_publisher=None,
+                 dispatch=None, visible_dispatch_refs=(), publisher=None, publication_authority=None,
+                 dispatch_visibility=None,
                  signature_label=None, bare_result_binding=None, result_authority=None, result_params=None,
                  result_store=None, hello_scope=((), ()), phase2_allowlist=(), competing_owner=False,
                  registered_hello=None,
@@ -337,7 +363,7 @@ def receive_post(endpoint, wire_body, *, negotiated=False, publication=None, cla
             raise ReceiverError("Authority/scope", "publication authority: result claimant")
         # portal-rs/crates/admin/src/control/http.rs:505-509
         if not negotiated:
-            _check_current_result_key(public_key, bare_result_binding)
+            _check_current_result_key(public_key, bare_result_binding["validity"], bare_result_binding["receiver_now"])
 
     # portal-rs/crates/admin/src/control/http.rs:244-268
     # The negotiated extension has its own closed publication proof type.
@@ -348,11 +374,12 @@ def receive_post(endpoint, wire_body, *, negotiated=False, publication=None, cla
     }):
         raise ReceiverError("Params", "invalid typed publication proof")
 
-    # portal-rs/crates/admin/src/control/http.rs:505-511
+    authenticated_publisher = None
+    # portal-rs/crates/admin/src/control/http.rs:501-511
     # portal-rs/crates/admin/src/control/signer.rs:348-371
     if proof is not None:
-        if authenticated_publisher is not None and public_key is None:
-            raise ReceiverError("Signer trust", "publication authority: missing publisher result key")
+        if publication_authority is not None:
+            authenticated_publisher, public_key = publication_authority()
         label = signature_label or ("result proof" if endpoint == "results" else f"{dispatch['dispatch_ref']} publication")
         try:
             if len(_unb64(proof["signature"])) != 64:
@@ -372,15 +399,16 @@ def receive_post(endpoint, wire_body, *, negotiated=False, publication=None, cla
         raise ReceiverError("Signature", f"{purpose} proof body hash mismatch")
 
     if proof is not None:
-        # portal-rs/crates/admin/src/control/http.rs:244-268
-        # delivery-dispositions.md, HTTP errors and retry: lookup is scoped to visible dispatches.
-        if proof["dispatch_ref"] not in visible_dispatch_refs:
-            raise ReceiverError("Dispatch visibility", f"{purpose} proof dispatch_ref is not visible")
         # delivery-dispositions.md, Publishing proof: bind the proof to the authenticated signer.
         if authenticated_publisher is not None:
             for field, expected in zip(("publisher_agent_id", "publishing_epoch"), authenticated_publisher, strict=True):
                 if proof[field] != expected:
                     raise ReceiverError("Authority/scope", f"{purpose} proof {field} mismatch")
+        # delivery-dispositions.md, HTTP errors and retry: lookup is scoped to visible dispatches.
+        if dispatch_visibility is not None:
+            dispatch, visible_dispatch_refs = dispatch_visibility(authenticated_publisher)
+        if proof["dispatch_ref"] not in visible_dispatch_refs:
+            raise ReceiverError("Dispatch visibility", f"{purpose} proof dispatch_ref is not visible")
         if proof["dispatch_ref"] != dispatch["dispatch_ref"]:
             raise ReceiverError("Fingerprint/idempotency", f"{purpose} proof dispatch_ref mismatch")
 
