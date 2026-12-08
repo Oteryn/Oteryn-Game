@@ -1,5 +1,6 @@
 use super::super::{AdmittedSession, FreshAdmissionAuthority};
 use super::Dispatch;
+use crate::foundation::CommandStatus;
 use crate::gameplay_transport::atelier::AtelierWireReply;
 use oteryn_protocol_oteryn::{ClientCommandView, refusal_detail::append_command_refusal_detail};
 

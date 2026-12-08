@@ -65,7 +65,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) fn prey_catalogue(&self) -> Option<PreyCatalogue> {
         PreyCatalogue::try_from(self.active_generation?.native_gameplay()?).ok()
     }
+    #[cfg(test)]
     pub(super) async fn prey_wire(
+        &self,
+        admitted: AdmittedSession,
+        id: u64,
+        payload: &[u8],
+    ) -> GuildReply {
+        self.prey_wire_detailed(admitted, id, payload)
+            .await
+            .unwrap_or(GuildReply::Rejected)
+    }
+
+    pub(super) async fn prey_wire_detailed(
         &self,
         admitted: AdmittedSession,
         id: u64,
@@ -380,7 +392,7 @@ macro_rules! composed_methods {
             id: u64,
             payload: &[u8],
         ) -> crate::gameplay_transport::prey::PreyWireResult {
-            self.prey_wire(admitted, id, payload).await
+            self.prey_wire_detailed(admitted, id, payload).await
         }
     };
 }
