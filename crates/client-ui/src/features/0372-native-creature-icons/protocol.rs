@@ -13,6 +13,7 @@ pub fn labels(entity: &oteryn_client_runtime::WorldSpatialEntity) -> Vec<String>
             .map(|icon| {
                 let name = match (icon.category, icon.id) {
                     (0, 2) => "Cross",
+                    (0, 10) => "RedShield",
                     (0, 17) => "Up",
                     (0, 22) => "Hazard",
                     (1, 6) => "ReducedHealth",

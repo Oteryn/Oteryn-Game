@@ -12,6 +12,7 @@ impl NativeCreatureIcon {
         if matches!(
             (self.category, self.id, self.count),
             (0, 2, 0..=111)
+                | (0, 10, 1)
                 | (0, 17, 1..=100)
                 | (0, 22, 1..=u16::MAX)
                 | (1, 6, 1 | 5 | 15)
