@@ -81,3 +81,19 @@ The same `offline` command accepts these actions. Each invocation also takes
   profile and target selectors and uses `--prior <revision>` in place of the
   effective and expiry times. A mute revoke requires the policy revision and reason code. The
   returned Enforcement receipt reports the decision, including a durable rejection.
+
+## Roll back the executor cutover
+
+Stop the executor socket and service and block new connections from both
+offline logins. Drain their backends and resolve any prepared transactions.
+Before starting the previous binary, run `psql -v ON_ERROR_STOP=1 -f
+restore-legacy-world-sql.sql` against its database as the database owner. This
+restores the previous checked function bodies and grants and removes the 3689
+ledger row in the same transaction. Keep the executor credentials disabled.
+After the SQL succeeds, restore the previous CLI configuration and re-enable
+the dedicated legacy login with its `oteryn_game_offline_admin` membership and
+database `CONNECT` permission. Verify a status observation and retained receipt
+before reopening legacy access. Keep the rollback SQL with the release artifacts
+so it remains available after a source revert.
+
+[Rollback SQL](restore-legacy-world-sql.sql)

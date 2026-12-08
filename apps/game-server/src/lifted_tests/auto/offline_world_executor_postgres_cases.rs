@@ -667,3 +667,92 @@ fn executor_preserves_shorter_database_deadline() -> TestResult {
         Ok(())
     })
 }
+
+#[test]
+fn offline_executor_migration_scrubs_grants_and_reapplies() -> TestResult {
+    const MIGRATION: &str = include_str!("../../../migrations/3689_offline_world_executor.sql");
+    const SNAPSHOT: &str = "SELECT jsonb_build_object(
+        'actors', (SELECT jsonb_agg(a ORDER BY executor_login) FROM game_admin_offline_executor_actors a),
+        'slot', (SELECT to_jsonb(s) FROM game_admin_offline_executor_slot s WHERE singleton),
+        'writer', pg_get_functiondef('game_admin_offline_status(bytea)'::regprocedure),
+        'slot_acl', (SELECT proacl FROM pg_proc WHERE oid='game_admin_offline_lock_executor_slot()'::regprocedure),
+        'table_acl', (SELECT relacl FROM pg_class WHERE oid='admin_command_ledger'::regclass),
+        'legacy_execute', has_function_privilege('oteryn_game_offline_admin', 'game_admin_offline_status(bytea)', 'EXECUTE'),
+        'executor_execute', has_function_privilege('oteryn_game_offline_executor', 'game_admin_offline_status(bytea)', 'EXECUTE'))";
+    executor_case("offline_executor_migration_scrubs_grants_and_reapplies", async |fixture| {
+        let executor = fixture.executor()?;
+        assert!(matches!(submit_status(&executor, &fixture.request).await, Ok(Committed::Status(_))));
+        drop(executor);
+        let pool = &fixture.harness.pool;
+        let before: serde_json::Value = sqlx::query_scalar(SNAPSHOT).fetch_one(pool).await?;
+        sqlx::raw_sql(
+            "GRANT UPDATE ON admin_world_admission TO oteryn_game_offline_executor;
+             GRANT UPDATE (admin_id) ON admin_command_ledger TO oteryn_game_offline_executor;
+             GRANT EXECUTE ON FUNCTION game_admin_offline_release_cleanup(uuid) TO oteryn_game_offline_executor;
+             DO $$ BEGIN
+                 EXECUTE format('GRANT CREATE ON DATABASE %I TO oteryn_game_offline_executor', current_database());
+             END $$;",
+        ).execute(pool).await?;
+        for _ in 0..2 {
+            let mut tx = pool.begin().await?;
+            sqlx::raw_sql(MIGRATION).execute(&mut *tx).await?;
+            tx.commit().await?;
+            let granted: (bool, bool, bool, bool) = sqlx::query_as(
+                "SELECT has_table_privilege('oteryn_game_offline_executor', 'admin_world_admission', 'UPDATE'),
+                        has_column_privilege('oteryn_game_offline_executor', 'admin_command_ledger', 'admin_id', 'UPDATE'),
+                        has_function_privilege('oteryn_game_offline_executor', 'game_admin_offline_release_cleanup(uuid)', 'EXECUTE'),
+                        has_database_privilege('oteryn_game_offline_executor', current_database(), 'CREATE')",
+            ).fetch_one(pool).await?;
+            assert_eq!(granted, (false, false, false, false));
+            let after: serde_json::Value = sqlx::query_scalar(SNAPSHOT).fetch_one(pool).await?;
+            assert_eq!(after, before);
+        }
+        assert_eq!(fixture.audit_count().await?, 1);
+        Ok(())
+    })
+}
+
+#[test]
+fn offline_executor_rollback_restores_legacy_writer() -> TestResult {
+    const RESTORE: &str = include_str!("../../../../../docs/contracts/admin-control/offline/restore-legacy-world-sql.sql");
+    executor_case("offline_executor_rollback_restores_legacy_writer", async |fixture| {
+        let pool = &fixture.harness.pool;
+        let mut request = fixture.request.clone();
+        request.operator = "oteryn_game_offline_admin".into();
+        let bytes = oteryn_admin_contracts::canonical(&request).map_err(debug)?;
+        let mut legacy = pool.begin().await?;
+        sqlx::query("SET LOCAL SESSION AUTHORIZATION oteryn_game_offline_admin")
+            .execute(&mut *legacy).await?;
+        let before = sqlx::query("SELECT game_admin_offline_status($1)")
+            .bind(&bytes).execute(&mut *legacy).await;
+        assert!(matches!(before, Err(error) if error.as_database_error().and_then(|error| error.code()).as_deref() == Some("42501")));
+        legacy.rollback().await?;
+
+        sqlx::raw_sql(RESTORE).execute(pool).await?;
+        let mut legacy = pool.begin().await?;
+        sqlx::query("SET LOCAL SESSION AUTHORIZATION oteryn_game_offline_admin")
+            .execute(&mut *legacy).await?;
+        let ledger: Vec<(i64, Vec<u8>, bool)> = sqlx::query_as(
+            "SELECT version,checksum,success FROM _sqlx_migrations ORDER BY version",
+        ).fetch_all(&mut *legacy).await?;
+        let expected: Vec<_> = oteryn_gameplay_durability::GAME_MIGRATOR.iter()
+            .filter(|migration| migration.version != 3689)
+            .map(|migration| (migration.version, migration.checksum.to_vec(), true)).collect();
+        assert_eq!(ledger, expected);
+        sqlx::query("SELECT game_admin_offline_request($1)").bind(&bytes).execute(&mut *legacy).await?;
+        let sqlx::types::Json(report): sqlx::types::Json<crate::node::offline_admin::WorldReport> =
+            sqlx::query_scalar("SELECT game_admin_offline_status($1)")
+                .bind(bytes).fetch_one(&mut *legacy).await?;
+        legacy.commit().await?;
+        assert_eq!(report.operation_id, request.operation_id);
+        let actor: String = sqlx::query_scalar("SELECT admin_id FROM admin_command_ledger WHERE ledger_id=$1::text::uuid")
+            .bind(&request.operation_id).fetch_one(pool).await?;
+        assert_eq!(actor, request.operator);
+        let acl: (bool, bool) = sqlx::query_as(
+            "SELECT has_function_privilege('oteryn_game_offline_admin', 'game_admin_offline_status(bytea)', 'EXECUTE'),
+                    has_function_privilege('oteryn_game_offline_executor', 'game_admin_offline_status(bytea)', 'EXECUTE')",
+        ).fetch_one(pool).await?;
+        assert_eq!(acl, (true, false));
+        Ok(())
+    })
+}

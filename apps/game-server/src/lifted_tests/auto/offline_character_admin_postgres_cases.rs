@@ -767,8 +767,8 @@ async fn relocate(
         Err(Failure::NotIssued(Refusal::MissingTemple))
     ));
     assert!(
-        matches!(executor.execute(&reset, Some(context), std::future::pending()).await.map_err(debug)?,
-            Committed::Character(receipt) if matches!(receipt.effect, CharacterEffect::TempleRelocated { x, y, floor }
+        matches!(slow_socket_relocation(&executor, &reset, context).await?,
+            socket::Reply::Committed(Committed::Character(receipt)) if matches!(receipt.effect, CharacterEffect::TempleRelocated { x, y, floor }
                 if (x, y, floor) == (cell.x, cell.y, cell.floor)))
     );
     assert!(
@@ -827,4 +827,39 @@ async fn relocate(
     assert_offline_sqlstate(result, "OA005")?;
     assert_eq!(h.count("admin_command_ledger").await?, counts);
     Ok(())
+}
+
+async fn slow_socket_relocation(
+    executor: &OfflineWorldExecutor,
+    request: &WorldRequest,
+    context: CharacterContext<'_, '_>,
+) -> TestResult<socket::Reply> {
+    use tokio::{io::AsyncReadExt, net::UnixListener};
+
+    let suffix = uuid_text(&crate::node::operator_files::uuid_v7().map_err(debug)?);
+    let path = std::env::temp_dir().join(format!("off-relocate-{suffix}.sock"));
+    let listener = UnixListener::bind(&path)?;
+    let uid = crate::node::secure_file::effective_uid();
+    let server = async {
+        let (mut stream, _) = listener.accept().await?;
+        let socket::Incoming::Request(accepted) =
+            socket::receive(&mut stream, uid, Some(&request.deployment)).await?
+        else {
+            return Err("executor did not receive a relocation".into());
+        };
+        assert_eq!(*accepted, *request);
+        // Model request preparation longer than the terminal frame budget.
+        tokio::time::sleep(socket::FRAME_TIMEOUT + std::time::Duration::from_millis(100)).await;
+        let (mut input, mut output) = stream.split();
+        let closed = async { let _ = input.read(&mut [0]).await; };
+        let committed = executor.execute_when_ready(&accepted, Some(context), closed, socket::accept(&mut output)).await.map_err(debug)?;
+        let reply = serde_json::to_vec(&socket::Reply::Committed(committed))?;
+        socket::write_frame(&mut output, &reply).await?;
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let (client, server) = tokio::join!(socket::request(&path, uid, request), server);
+    std::fs::remove_file(path)?;
+    let reply = client.map_err(|error| format!("slow relocation client: {error:?}"))?;
+    server?;
+    Ok(reply)
 }

@@ -1,31 +1,11 @@
 use super::*;
+use offline_admin::OfflineWorldExecutor;
+pub(super) use offline_admin::socket::Reply;
 use offline_admin::socket::{
-    FRAME_TIMEOUT, Incoming, REPLY_BYTES, REQUEST_BYTES, read_frame, receive, verify_peer,
-    write_frame,
+    self, FRAME_TIMEOUT, Incoming, REPLY_BYTES, RequestError, receive, write_frame,
 };
-use offline_admin::{OfflineWorldExecutor, Refusal};
-use serde::{Deserialize, Serialize};
 use std::os::fd::AsFd;
 use tokio::{io::AsyncReadExt, net::UnixStream, time::timeout};
-
-#[derive(Serialize, Deserialize)]
-pub(super) enum Reply {
-    Committed(Committed),
-    NotIssued(Refusal),
-    ReadFailed,
-    IssuedUnknown,
-}
-
-impl Reply {
-    fn into_result(self) -> Result<Committed, Failure> {
-        match self {
-            Self::Committed(receipt) => Ok(receipt),
-            Self::NotIssued(reason) => Err(Failure::Rejected(format!("NotIssued: {reason:?}"))),
-            Self::ReadFailed => Err(Failure::Unavailable("ReadFailed: offline executor".into())),
-            Self::IssuedUnknown => Err(unknown()),
-        }
-    }
-}
 
 fn unknown() -> Failure {
     Failure::Ambiguous("IssuedUnknown: use the same retained request to reconcile".into())
@@ -36,27 +16,19 @@ pub(super) async fn request(
     invoking: u32,
     request: &WorldRequest,
 ) -> Result<Committed, Failure> {
-    let unavailable = |_| Failure::Unavailable("ReadFailed: offline executor socket".into());
-    let mut stream = timeout(FRAME_TIMEOUT, UnixStream::connect(path))
-        .await
-        .map_err(unavailable)?
-        .map_err(|_| Failure::Unavailable("ReadFailed: offline executor socket".into()))?;
-    verify_peer(&stream, invoking)
-        .map_err(|_| Failure::Identity("offline executor socket peer is not trusted"))?;
-    let bytes = serde_json::to_vec(request).map_err(|err| Failure::Input(err.to_string()))?;
-    if bytes.len() > REQUEST_BYTES {
-        return Err(Failure::Input("offline request exceeds frame limit".into()));
+    match socket::request(path, invoking, request).await {
+        Ok(Reply::Committed(receipt)) => Ok(receipt),
+        Ok(Reply::NotIssued(reason)) => Err(Failure::Rejected(format!("NotIssued: {reason:?}"))),
+        Ok(Reply::ReadFailed) => Err(Failure::Unavailable("ReadFailed: offline executor".into())),
+        Err(RequestError::Unavailable) => Err(Failure::Unavailable(
+            "ReadFailed: offline executor socket".into(),
+        )),
+        Err(RequestError::Identity) => Err(Failure::Identity(
+            "offline executor socket peer is not trusted",
+        )),
+        Err(RequestError::InvalidRequest(detail)) => Err(Failure::Input(detail)),
+        Ok(Reply::IssuedUnknown) | Err(RequestError::IssuedUnknown) => Err(unknown()),
     }
-    timeout(FRAME_TIMEOUT, write_frame(&mut stream, &bytes))
-        .await
-        .map_err(|_| unknown())?
-        .map_err(|_| unknown())?;
-    let reply = read_frame(&mut stream, REPLY_BYTES)
-        .await
-        .map_err(|_| unknown())?;
-    serde_json::from_slice::<Reply>(&reply)
-        .map_err(|_| unknown())?
-        .into_result()
 }
 
 pub(crate) async fn serve(config: &OpsConfig, invoking: u32, arguments: Arguments) -> Outcome {
@@ -82,15 +54,21 @@ pub(crate) async fn serve(config: &OpsConfig, invoking: u32, arguments: Argument
         Incoming::Idle => return Ok(()),
         Incoming::Refused(reason) => Reply::NotIssued(reason),
         Incoming::Request(request) => {
-            let (mut input, _) = stream.split();
+            let (mut input, mut output) = stream.split();
             let mut extra = [0];
             let closed = async {
                 let _ = input.read(&mut extra).await;
             };
             match connect_root(&config.database, invoking).await {
                 Ok(root) => {
-                    commands::execute(&OfflineWorldExecutor::new(root), config, &request, closed)
-                        .await
+                    commands::execute(
+                        &OfflineWorldExecutor::new(root),
+                        config,
+                        &request,
+                        closed,
+                        socket::accept(&mut output),
+                    )
+                    .await
                 }
                 Err(_) => Reply::ReadFailed,
             }

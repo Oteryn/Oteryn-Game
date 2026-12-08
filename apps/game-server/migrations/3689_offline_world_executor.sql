@@ -35,7 +35,7 @@ BEGIN
     END IF;
 END $$;
 
-CREATE TABLE public.game_admin_offline_executor_actors (
+CREATE TABLE IF NOT EXISTS public.game_admin_offline_executor_actors (
     executor_login oid PRIMARY KEY,
     deployment text NOT NULL CHECK (
         deployment ~ '^(test|staging):[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
@@ -47,14 +47,15 @@ REVOKE ALL ON TABLE public.game_admin_offline_executor_actors FROM PUBLIC;
 -- Lock this single row before deciding an operation. A surviving backend
 -- keeps the slot unavailable across a worker restart until PostgreSQL ends
 -- its transaction.
-CREATE TABLE public.game_admin_offline_executor_slot (
+CREATE TABLE IF NOT EXISTS public.game_admin_offline_executor_slot (
     singleton boolean PRIMARY KEY CHECK (singleton),
     owner_xact xid8
 );
 REVOKE ALL ON TABLE public.game_admin_offline_executor_slot FROM PUBLIC;
-INSERT INTO public.game_admin_offline_executor_slot (singleton) VALUES (true);
+INSERT INTO public.game_admin_offline_executor_slot (singleton) VALUES (true)
+    ON CONFLICT DO NOTHING;
 
-CREATE FUNCTION public.game_admin_offline_lock_executor_slot()
+CREATE OR REPLACE FUNCTION public.game_admin_offline_lock_executor_slot()
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
@@ -311,6 +312,30 @@ BEGIN
     );
 END;
 $$;
+
+-- Clear grants left by earlier provisioning before rebuilding the allowlist.
+REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM oteryn_game_offline_executor;
+REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public FROM oteryn_game_offline_executor;
+REVOKE ALL PRIVILEGES ON ALL ROUTINES IN SCHEMA public FROM oteryn_game_offline_executor;
+REVOKE ALL PRIVILEGES ON SCHEMA public FROM oteryn_game_offline_executor;
+
+DO $$
+DECLARE
+    database_oid oid := (SELECT oid FROM pg_catalog.pg_database WHERE datname=current_database());
+BEGIN
+    EXECUTE format('REVOKE ALL PRIVILEGES ON DATABASE %I FROM oteryn_game_offline_executor',
+        current_database());
+    IF EXISTS (
+        SELECT FROM pg_catalog.pg_shdepend
+        WHERE (dbid=database_oid OR (classid='pg_catalog.pg_database'::regclass AND objid=database_oid))
+          AND refclassid='pg_catalog.pg_authid'::regclass
+          AND refobjid='oteryn_game_offline_executor'::regrole
+    ) THEN
+        RAISE EXCEPTION 'offline executor group has an unexpected database privilege or ownership'
+            USING ERRCODE='42501';
+    END IF;
+END $$;
+GRANT USAGE ON SCHEMA public TO oteryn_game_offline_executor;
 
 -- Keep each grant and its revocation tied to the same object inventory.
 DO $$

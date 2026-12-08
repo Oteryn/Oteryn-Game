@@ -178,6 +178,19 @@ impl OfflineWorldExecutor {
         context: Option<CharacterContext<'_, '_>>,
         peer_closed: impl std::future::Future<Output = ()>,
     ) -> Result<Committed, Failure> {
+        self.execute_when_ready(request, context, peer_closed, async { Ok(()) })
+            .await
+    }
+
+    /// Acknowledge the request with a ready connection, before opening the
+    /// deciding transaction or taking its slot.
+    pub async fn execute_when_ready(
+        &self,
+        request: &WorldRequest,
+        context: Option<CharacterContext<'_, '_>>,
+        peer_closed: impl std::future::Future<Output = ()>,
+        accept: impl std::future::Future<Output = std::io::Result<()>>,
+    ) -> Result<Committed, Failure> {
         self.root
             .maintain_ready_once()
             .await
@@ -190,14 +203,19 @@ impl OfflineWorldExecutor {
             CheckoutOutcome::Failed(error) => return Err(Failure::Checkout(error)),
         };
         connection.close_on_drop();
-        let result = Self::execute_on(
-            &mut connection,
-            request,
-            Some(&self.root),
-            context.as_ref(),
-            peer_closed,
-        )
-        .await;
+        let result = match accept.await {
+            Ok(()) => {
+                Self::execute_on(
+                    &mut connection,
+                    request,
+                    Some(&self.root),
+                    context.as_ref(),
+                    peer_closed,
+                )
+                .await
+            }
+            Err(_) => Err(Failure::ReadFailed),
+        };
         let _closed = tokio::time::timeout(BUDGET, connection.close()).await;
         self.root.request_ready();
         result

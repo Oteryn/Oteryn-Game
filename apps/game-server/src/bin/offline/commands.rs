@@ -6,6 +6,7 @@ use oteryn_game_server::{
     character_recovery_fence::CharacterRecoveryStore,
     map::BundlePins,
     node::{
+        StartupError,
         config::{MAX_CONFIG_BYTES, NodeConfig},
         read_file,
     },
@@ -128,17 +129,21 @@ pub(super) async fn execute(
     config: &OpsConfig,
     request: &WorldRequest,
     closed: impl std::future::Future<Output = ()>,
+    accept: impl std::future::Future<Output = std::io::Result<()>>,
 ) -> worker::Reply {
     tokio::pin!(closed);
-    let first = executor.execute(request, None, closed.as_mut()).await;
-    let result = if let (
-        WorldAction::Relocate { request: relocate },
-        Err(offline_admin::Failure::NotIssued(offline_admin::Refusal::MissingTemple)),
-    ) = (&request.action, &first)
-    {
-        relocate_with_context(executor, config, request, relocate, closed.as_mut()).await
+    let result = if let WorldAction::Relocate { request: relocate } = &request.action {
+        match executor.execute(request, None, closed.as_mut()).await {
+            Err(offline_admin::Failure::NotIssued(offline_admin::Refusal::MissingTemple)) => {
+                relocate_with_context(executor, config, request, relocate, closed.as_mut(), accept)
+                    .await
+            }
+            outcome => outcome,
+        }
     } else {
-        first
+        executor
+            .execute_when_ready(request, None, closed, accept)
+            .await
     };
     use offline_admin::{Failure, Refusal};
     match result {
@@ -158,6 +163,7 @@ async fn relocate_with_context(
     request: &WorldRequest,
     relocate: &RelocateRequest,
     closed: impl std::future::Future<Output = ()>,
+    accept: impl std::future::Future<Output = std::io::Result<()>>,
 ) -> Result<Committed, offline_admin::Failure> {
     use offline_admin::{Failure, Refusal};
     if !config
@@ -167,8 +173,7 @@ async fn relocate_with_context(
     {
         return Err(Failure::NotIssued(Refusal::MissingTemple));
     }
-    let map = temple_map(config, request, relocate)
-        .map_err(|_| Failure::NotIssued(Refusal::MissingTemple))?;
+    let map = temple_map(config, request, relocate)?;
     let fence = &config.character;
     let store = CharacterRecoveryStore::open_owned_by(
         &fence.fence_directory,
@@ -179,13 +184,14 @@ async fn relocate_with_context(
     .map_err(|_| Failure::ReadFailed)?;
     let seal = store.seal_current().map_err(|_| Failure::ReadFailed)?;
     executor
-        .execute(
+        .execute_when_ready(
             request,
             Some(CharacterContext {
                 seal: &seal,
                 map: &map,
             }),
             closed,
+            accept,
         )
         .await
 }
@@ -194,28 +200,26 @@ fn temple_map(
     config: &OpsConfig,
     request: &WorldRequest,
     relocate: &RelocateRequest,
-) -> Result<TempleMap, Failure> {
+) -> Result<TempleMap, offline_admin::Failure> {
+    let missing = || offline_admin::Failure::NotIssued(offline_admin::Refusal::MissingTemple);
     let data = read_file(
         "--node-config",
         Path::new(&relocate.node_config),
         FileClass::Trusted,
         config.operator.service_uid,
         MAX_CONFIG_BYTES,
-    )?;
-    let node = NodeConfig::parse(&data).map_err(|error| Failure::Input(error.to_string()))?;
+    )
+    .map_err(temple_file_failure)?;
+    let node = NodeConfig::parse(&data).map_err(|_| missing())?;
     let bundle = node
         .world_bundle
         .filter(|bundle| bundle.digest == relocate.bundle_digest)
-        .ok_or_else(|| Failure::Rejected("NotIssued: expected World bundle pin".into()))?;
+        .ok_or_else(missing)?;
     if node.scope.world_id != request.world_id || node.scope.channel_id != relocate.channel {
-        return Err(Failure::Rejected(
-            "NotIssued: node config scope differs from request".into(),
-        ));
+        return Err(missing());
     }
     let pins = BundlePins {
-        digest: bundle
-            .digest_bytes()
-            .ok_or_else(|| Failure::Input("bundle digest".into()))?,
+        digest: bundle.digest_bytes().ok_or_else(missing)?,
         project_format_version: bundle.project_format_version,
         world_schema_version: bundle.world_schema_version,
         content_revision: bundle.content_revision,
@@ -227,7 +231,35 @@ fn temple_map(
         FileClass::Trusted,
         config.operator.service_uid,
         oteryn_world_bundle::bundle::READ_CAPS.file_bytes,
-    )?;
-    TempleMap::read(&bytes, &pins)
-        .map_err(|error| Failure::Rejected(format!("NotIssued: {error:?}")))
+    )
+    .map_err(temple_file_failure)?;
+    TempleMap::read(&bytes, &pins).map_err(|_| missing())
+}
+
+fn temple_file_failure(error: StartupError) -> offline_admin::Failure {
+    match error {
+        StartupError::File {
+            error: FileError::Missing | FileError::Unavailable,
+            ..
+        } => offline_admin::Failure::ReadFailed,
+        _ => offline_admin::Failure::NotIssued(offline_admin::Refusal::MissingTemple),
+    }
+}
+
+#[cfg(test)]
+mod relocation_input_tests {
+    use super::*;
+
+    #[test]
+    fn offline_relocation_read_failure_is_retryable() {
+        for key in ["--node-config", "world_bundle.path"] {
+            for error in [FileError::Unavailable, FileError::Missing] {
+                let failure = temple_file_failure(StartupError::File { key, error });
+                assert!(
+                    matches!(failure, offline_admin::Failure::ReadFailed),
+                    "{key}: {failure:?}"
+                );
+            }
+        }
+    }
 }
