@@ -208,10 +208,9 @@ pub(super) async fn authorize(
                 .ok_or(GameplayEntryError::TopologyUnavailable)?;
             let channels = world.channels.iter().map(ChannelChoice::from).collect();
             let mut rows = crate::character_selection::join(characters, &directory);
+            // Keep the server's Channel choices for the picker. Admission checks its reply
+            // against the confirmed pair before issuing either kind of ticket.
             rows.retain(|row| row.available && row.character.world_id == pair.world_id);
-            for row in &mut rows {
-                row.channels.retain(|channel| channel.id == pair.channel_id);
-            }
             let enforce_preselection = pinned
                 .as_ref()
                 .is_none_or(|target| target.enforce_preselection);

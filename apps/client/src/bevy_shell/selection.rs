@@ -363,10 +363,6 @@ pub(super) fn project(
         commands.entity(toggle).add_children(&[indicator, caption]);
         let channel = row
             .and_then(|row| state.channel.and_then(|index| row.channels.get(index)))
-            .or_else(|| {
-                row.filter(|row| row.channels.len() == 1)
-                    .and_then(|row| row.channels.first())
-            })
             .map_or_else(|| "Default channel".to_owned(), ChannelChoice::label);
         let channel = add_button(
             &mut commands,
@@ -375,7 +371,7 @@ pub(super) fn project(
             Choice::Channel,
             &channel,
             200.,
-            row.is_none_or(|row| row.channels.len() <= 1),
+            row.is_none_or(|row| row.channels.is_empty()),
         );
         let [mark, train_marked] =
             training::buttons(&mut commands, &skin, request.id, &state, &request.rows);
