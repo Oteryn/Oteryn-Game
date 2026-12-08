@@ -2,19 +2,16 @@ use super::{
     Dependencies, TestResult,
     e2e_eqp_wire::*,
     fixture::{Harness, debug, id, registered_node},
-    fresh_fixture,
     house_transfer_fixtures::RecoverySource,
+    source_boss_handoff_fixtures::publish_source_boss_successor_readiness,
 };
-use crate::durability::{
-    admission_authority_guards::{AdmissionGuardStore, GuardPublicationDisposition},
-    runtime_scope_assignment::{
-        AssignmentCommand, AssignmentOutcome, AssignmentRequest, ControlActor, OperationKey,
-        RuntimeScopeAssignmentWriter,
-    },
+use crate::durability::runtime_scope_assignment::{
+    AssignmentCommand, AssignmentOutcome, AssignmentReceipt, AssignmentRequest, ControlActor,
+    NodeIncarnationProof, OperationKey, RuntimeScopeAssignmentWriter,
 };
 use crate::foundation::{
-    ChannelRuntimeV1, CharacterId, RuntimeScopeRefV1, ScopeOwnershipGeneration,
-    admission_authority_publication::*,
+    ChannelContentPin, ChannelRuntimeV1, CharacterId, GameSessionState, RuntimeScopeRefV1,
+    ScopeOwnershipGeneration,
 };
 use crate::gameplay_transport::{
     ComposedFreshAdmission, SecureIdentifiers,
@@ -22,6 +19,7 @@ use crate::gameplay_transport::{
         AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS, admit_frame,
         serve_admitted,
     },
+    tcp_tls::{read_frame, write_frame},
     world_required_capabilities::BoundRequiredCapabilities,
 };
 use oteryn_protocol_oteryn::{self as wire, item_view as items};
@@ -145,12 +143,6 @@ pub(super) async fn exercise(
     let character = owner.character;
     drop(owner);
     let scope = RuntimeScopeRefV1::channel(world, channel);
-    let predecessor = h
-        .root
-        .read_runtime_scope_predecessor(scope)
-        .await
-        .map_err(debug)?
-        .ok_or("original scope owner")?;
     let node = registered_node(&h.root, 2).await?;
     assert_ne!(
         h.node.fact(),
@@ -159,69 +151,9 @@ pub(super) async fn exercise(
     );
     sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,2)")
         .bind(world.as_bytes().as_slice()).bind(channel.as_bytes().as_slice()).execute(&h.pool).await?;
-    let writer = RuntimeScopeAssignmentWriter::open(h.root.clone(), "sequencer-writer")
-        .await
-        .map_err(debug)?;
-    let AssignmentOutcome::Committed(replacement) = writer
-        .submit(&AssignmentRequest {
-            operation_key: OperationKey::from_bytes([105; 32]),
-            actor: ControlActor::new("oteryn_test_admin").map_err(debug)?,
-            command: AssignmentCommand::Replace {
-                scope,
-                predecessor,
-                target: node.fact(),
-            },
-        })
-        .await
-        .map_err(debug)?
-    else {
-        return Err("runtime scope reassignment refused".into());
-    };
+    let replacement = replace_scope(h, scope, &node).await?;
     let generation = replacement.assignment.ownership_generation;
-    assert_eq!(generation, predecessor.ownership_generation + 1);
-    let key = AdmissionAuthorityGuardKeyV1::Runtime(scope);
-    let guards = AdmissionGuardStore::from_root(h.root.clone());
-    let previous = guards
-        .load(std::slice::from_ref(&key))
-        .await?
-        .pop()
-        .flatten()
-        .ok_or("fenced readiness")?;
-    assert_eq!(
-        replacement.fenced_publication_revision,
-        Some(previous.publication_revision)
-    );
-    let now = sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
-        .fetch_one(&h.pool)
-        .await?;
-    let mut publisher = fresh_fixture::fresh::Source::new(now)?;
-    publisher.rows.retain(|row| row.key == key);
-    let row = publisher
-        .rows
-        .first_mut()
-        .ok_or("runtime readiness fixture")?;
-    let AdmissionAuthorityGuardStateV1::Runtime {
-        ownership_generation,
-        ..
-    } = &mut row.state
-    else {
-        return Err("runtime readiness fixture shape".into());
-    };
-    *ownership_generation = generation;
-    row.precondition = AdmissionPublicationPreconditionV1::CompareAndSet {
-        expected_publication_revision: previous.publication_revision,
-    };
-    row.publication_revision = previous.publication_revision + 1;
-    row.source.source_revision = previous.source.source_revision + 1;
-    row.source.decision_identity = "eqp-restarted-runtime-ready".into();
-    let publication = AdmissionAuthorityPublicationV1::prepare(&publisher, now).map_err(debug)?;
-    assert_eq!(
-        h.root
-            .publish_runtime_readiness(&node, &publication)
-            .await
-            .map_err(debug)?,
-        GuardPublicationDisposition::Applied
-    );
+    publish_source_boss_successor_readiness(h, &node, &replacement).await?;
     h.root
         .revoke_node_registration(h.node.fact())
         .await
@@ -271,29 +203,128 @@ pub(super) async fn exercise(
     )
     .map_err(debug)?;
 
+    let store = crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone());
+    let (prior, now) = store.current_session_at(session).await?;
+    let deadline = prior
+        .current_original_grace_deadline()
+        .ok_or("published grace deadline")?;
+    assert!(
+        now < deadline,
+        "restart refusal must be exercised within grace"
+    );
     assert_eq!(durable(&h.pool, session).await?, settled);
     refuse_resume(h, &restarted, successor, 93, false).await?;
     assert_eq!(durable(&h.pool, session).await?, settled);
-    // Fresh entry must respect the original durable grace deadline after a
-    // crash. Observe that deadline without clearing the incumbent's claims.
-    let store = crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone());
-    let mut poll = tokio::time::interval(Duration::from_millis(250));
-    let expired = tokio::time::timeout(Duration::from_secs(65), async {
-        loop {
-            let (current, now) = store.current_session_at(session).await?;
-            if current.session_state() == crate::foundation::GameSessionState::Terminal
-                || current
-                    .current_original_grace_deadline()
-                    .is_some_and(|deadline| now >= deadline)
-            {
-                return Ok::<_, Box<dyn std::error::Error>>(current.session_state());
-            }
-            poll.tick().await;
-        }
-    })
-    .await??;
-    eprintln!("EQP ring post-restart grace elapsed state={expired:?}");
-    assert_eq!(durable(&h.pool, session).await?, settled);
+    assert!(store.recovery_runtime_publication(session).await?.is_none());
+    let after_refusal = store.current_session(session).await?;
+    assert_eq!(
+        after_refusal.session_state(),
+        GameSessionState::Reconnectable
+    );
+    assert_eq!(
+        after_refusal.current_original_grace_deadline(),
+        Some(deadline)
+    );
+    assert_eq!(
+        after_refusal.current_connection_generation(),
+        prior.current_connection_generation()
+    );
+    let (reset_content, reset_pin) =
+        super::death_ml_loss_composed_fixtures::production_generation_with_source(
+            world,
+            "content-1",
+            Some(include_bytes!(
+                "../../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
+            )),
+        )?;
+    let reset_room = reset_pin.qualified_room();
+    let sequence = restarted
+        .runtime
+        .lock()
+        .await
+        .content_pin()
+        .activation_sequence();
+    assert!(
+        h.root
+            .record_content_activation(
+                &crate::durability::content_activation::ContentActivationRequest {
+                    world_id: world,
+                    channel_id: channel,
+                    activation_sequence: sequence + 1,
+                    previous_sequence: Some(sequence),
+                    server_artifact_digest: reset_pin.identity().server_artifact_digest(),
+                    client_artifact_digest: reset_pin.identity().client_artifact_digest(),
+                    frame_binding_digest: reset_pin.frame_binding().digest(),
+                },
+            )
+            .await?
+    );
+    let (ready, reset_epoch) = drain_retired_holder(h, &restarted, reset_room, deadline).await?;
+    assert_eq!(
+        store.current_session(session).await?.session_state(),
+        GameSessionState::Terminal
+    );
+    assert_eq!(
+        durable(&h.pool, session).await?,
+        settled,
+        "boot drain preserves the settled ring and audit rows"
+    );
+
+    let entry = reset_pin.entry_start();
+    let pin = ChannelContentPin::from_activation(
+        world,
+        sequence + 2,
+        reset_pin.identity().server_artifact_digest(),
+        reset_pin.identity().client_artifact_digest(),
+        reset_pin.frame_binding().digest(),
+        reset_room.map_revision_digest(),
+        (entry.x, entry.y, entry.floor),
+    );
+    let fresh_deps = Dependencies::with_content(
+        pin.clone(),
+        reset_room.clone(),
+        crate::spell::cast::v1_spell_book().map_err(debug)?,
+    )?;
+    let generation = ready.assignment.ownership_generation;
+    let scope_generation = ScopeOwnershipGeneration::new(generation).map_err(debug)?;
+    let runtime = tokio::sync::Mutex::new(
+        ChannelRuntimeV1::from_committed_assignment(
+            world,
+            channel,
+            node.fact().node_id(),
+            node.fact().registration_revision(),
+            generation,
+            ready.assignment.source_revision,
+            &ready.assignment.decision_identity,
+            2,
+            pin,
+        )
+        .map_err(debug)?,
+    );
+    let mut restarted = fresh_deps.owner_from(&h.root, &node, character);
+    restarted.runtime = (&runtime).into();
+    restarted.evidence = &recovery.evidence;
+    restarted.active_generation = reset_content.active();
+    restarted.reset_epoch = reset_epoch;
+    restarted.required_capabilities = BoundRequiredCapabilities::for_channel_boot(
+        &[],
+        scope,
+        generation,
+        "policy-1",
+        restarted.offered_capabilities(),
+    )
+    .map_err(debug)?;
+    let index = restarted
+        .active_generation
+        .and_then(|active| active.native_gameplay())
+        .and_then(|native| native.item_index())
+        .ok_or("fresh item definitions")?;
+    let gold = index
+        .definition_ref("Item", super::e2e_eqp_cases::GOLD, "definition-r1")
+        .ok_or("fresh gold definition")?;
+    let ring = index
+        .definition_ref("Item", super::e2e_eqp_cases::RING, "definition-r1")
+        .ok_or("fresh ring definition")?;
     let token = RecoverySource::fresh_token_for_generation(94, id(40), id(41), generation)?;
     let frame = wire::encode_client_bootstrap(&wire::ClientBootstrapValue {
         schema_revision: 1,
@@ -304,22 +335,10 @@ pub(super) async fn exercise(
     })?;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = async {
-        let admitted = match admit_frame(&mut server, &frame, &restarted, &SecureIdentifiers).await
-        {
-            Ok(admitted) => admitted,
-            Err(error) => {
-                assert_eq!(durable(&h.pool, session).await?, settled);
-                let current = store.current_session(session).await?;
-                let prior_claims: (bool, bool) = sqlx::query_as(
-                    "SELECT EXISTS(SELECT 1 FROM game_durability_admission_account_guards WHERE holder_game_session_id=encode($1,'hex')::uuid),
-                            EXISTS(SELECT 1 FROM game_durability_admission_character_guards WHERE holder_game_session_id=encode($1,'hex')::uuid)",
-                ).bind(session.as_bytes().as_slice()).fetch_one(&h.pool).await?;
-                return Err(format!(
-                    "fresh login after reassignment and expired grace: {error:?}; old state={:?}, old scope generation={}, assigned generation={generation}, old account and character claims={prior_claims:?}",
-                    current.session_state(), current.current_scope_generation().get(),
-                ).into());
-            }
-        };
+        let bootstrap = read_frame(&mut server).await?;
+        let admitted = admit_frame(&mut server, &bootstrap, &restarted, &SecureIdentifiers)
+            .await
+            .map_err(|error| format!("fresh login after boot drain: {error:?}"))?;
         assert_eq!(admitted.first_entry, FirstEntryOutcome::Positioned);
         // This room offers inventory on fresh entry. The signed successor above
         // negotiated equipment, and the fresh session's equipment is checked in PostgreSQL.
@@ -343,6 +362,19 @@ pub(super) async fn exercise(
         )
     };
     let driving = async {
+        write_frame(&mut client, &frame).await?;
+        let accepted = read_frame(&mut client).await?;
+        let accepted = wire::decode_wire_envelope(&accepted)?;
+        assert_eq!(accepted.message_type(), wire::MessageType::ServerAccepted);
+        let accepted = wire::decode_server_accepted(accepted.payload())?;
+        assert_ne!(accepted.game_session_id, session);
+        let begin = read_frame(&mut client).await?;
+        let begin = wire::decode_wire_envelope(&begin)?;
+        assert_eq!(begin.message_type(), wire::MessageType::SnapshotBegin);
+        assert_eq!(
+            begin.connection_generation(),
+            accepted.connection_generation
+        );
         let inventory = read_inventory_snapshot(&mut client).await?;
         assert_inventory(&inventory, gold, ring, 0, 0);
         client.shutdown().await?;
@@ -365,4 +397,97 @@ pub(super) async fn exercise(
         "retrying obsolete continuity cannot decrement the clock"
     );
     Ok(())
+}
+
+async fn replace_scope(
+    h: &Harness,
+    scope: RuntimeScopeRefV1,
+    node: &NodeIncarnationProof,
+) -> TestResult<AssignmentReceipt> {
+    use sha2::Digest;
+    let predecessor = h
+        .root
+        .read_runtime_scope_predecessor(scope)
+        .await
+        .map_err(debug)?
+        .ok_or("scope predecessor")?;
+    let writer = RuntimeScopeAssignmentWriter::open(h.root.clone(), "sequencer-writer")
+        .await
+        .map_err(debug)?;
+    let AssignmentOutcome::Committed(moved) = writer
+        .submit(&AssignmentRequest {
+            operation_key: OperationKey::from_bytes(
+                sha2::Sha256::digest(predecessor.ownership_generation.to_be_bytes()).into(),
+            ),
+            actor: ControlActor::new("oteryn_test_admin").map_err(debug)?,
+            command: AssignmentCommand::Replace {
+                scope,
+                predecessor,
+                target: node.fact(),
+            },
+        })
+        .await
+        .map_err(debug)?
+    else {
+        return Err("runtime scope reassignment refused".into());
+    };
+    assert_eq!(
+        moved.assignment.ownership_generation,
+        predecessor.ownership_generation + 1
+    );
+    Ok(moved)
+}
+
+async fn drain_retired_holder(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    room: &crate::content::QualifiedNativeEntryRoom,
+    deadline: i64,
+) -> TestResult<(AssignmentReceipt, u64)> {
+    let world = owner.world_id;
+    let cells = room.movement_cells();
+    let map = cells.scope().map_revision.as_str();
+    let server = room.compiled().server_digest();
+    let client = room.compiled().client_digest();
+    let frame = room.frame_binding().digest();
+    assert!(sqlx::query_scalar::<_, bool>(
+        "SELECT game_world_reset_initialize(encode($1,'hex')::uuid,$2,$3,$2,$4,$5,'TIBIA_SERVER_SAVE_BERLIN_06',1)",
+    ).bind(world.as_bytes().as_slice()).bind(server.as_slice()).bind(map)
+      .bind(client.as_slice()).bind(frame.as_slice()).fetch_one(&h.pool).await?);
+    assert!(sqlx::query_scalar::<_, bool>(
+        "SELECT game_world_reset_publish(encode($1,'hex')::uuid,0,$2,$3,$2,$4,$5,'[]'::jsonb,1)",
+    ).bind(world.as_bytes().as_slice()).bind(server.as_slice()).bind(map)
+      .bind(client.as_slice()).bind(frame.as_slice()).fetch_one(&h.pool).await?);
+    let reset = h
+        .root
+        .retiring_world_reset(world)
+        .await?
+        .ok_or("retiring ring reset")?;
+    let scope = RuntimeScopeRefV1::channel(world, owner.channel_id);
+    let moved = replace_scope(h, scope, owner.holder).await?;
+
+    let mut clock = tokio::time::interval(Duration::from_secs(1));
+    tokio::time::timeout(Duration::from_secs(65), async {
+        loop {
+            clock.tick().await;
+            let expired: bool = sqlx::query_scalar(
+                "SELECT floor(extract(epoch FROM clock_timestamp()))::bigint >= $1",
+            )
+            .bind(deadline)
+            .fetch_one(&h.pool)
+            .await?;
+            if expired {
+                return Ok::<(), sqlx::Error>(());
+            }
+        }
+    })
+    .await??;
+    let epoch = h
+        .root
+        .finish_world_reset(owner.character, owner.holder, &reset, room, room)
+        .await
+        .map_err(debug)?
+        .ok_or("ring boot reset did not drain")?;
+    publish_source_boss_successor_readiness(h, owner.holder, &moved).await?;
+    Ok((moved, epoch))
 }

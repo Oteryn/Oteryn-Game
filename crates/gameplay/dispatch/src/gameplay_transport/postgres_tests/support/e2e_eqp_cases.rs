@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 const SWORD: &str = "oteryn:item.tibia.i3264";
 pub(super) const RING: &str = "oteryn:item.tibia.i3052";
 const BAG: &str = "oteryn:item.tibia.i2854";
-const GOLD: &str = "oteryn:item.tibia.i3031";
+pub(super) const GOLD: &str = "oteryn:item.tibia.i3031";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Case {
