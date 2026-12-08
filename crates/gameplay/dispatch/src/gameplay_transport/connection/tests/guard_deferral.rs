@@ -907,12 +907,11 @@ fn retained_reply_suppresses_private_data_but_preserves_committed_step()
                     assert!(!original_result.payload.is_empty());
 
                     resumed.continuity.connection_generation = 2;
+                    let fence = resumed.item_fence.as_mut().ok_or("durable fence")?;
+                    fence.connection_generation = ConnectionGeneration::new(2)
+                        .map_err(|error| format!("{error:?}"))?;
                     if capability_loss {
                         resumed.continuity.selected_capabilities = SelectedCapabilities::NONE;
-                    } else {
-                        let fence = resumed.item_fence.as_mut().ok_or("durable fence")?;
-                        fence.connection_generation = ConnectionGeneration::new(2)
-                            .map_err(|error| format!("{error:?}"))?;
                     }
                     // A different, ungated replacement cannot authorize the original payload.
                     let replay = command(2, 1, COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT.into(), StepDirection::North);

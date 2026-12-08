@@ -38,6 +38,7 @@ fn house_handoff_charges_worn_imbuements_without_a_timed_item_postgres() -> Test
         .spawn(|| scenario(true).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "House imbuement transfer thread panicked")??;
+    eprintln!("HOUSE_TRANSFER_IMBUEMENT POSTGRES_CASE_COMPLETED");
     Ok(())
 }
 
@@ -561,18 +562,55 @@ async fn case(h: &Harness, check_imbuements: bool) -> TestResult {
                     crate::foundation::ScopeOwnershipGeneration::new(2).map_err(debug)?
             }
         }
-        let (_, status, payload) = drive(&fresh, stale, false)
-            .await
-            .map_err(|error| format!("House stale fence field {field}: {error}"))?;
-        assert_eq!(status, CommandStatus::Rejected);
+        if field == 0 {
+            let (end, output) = drive_frames(&fresh, stale, false)
+                .await
+                .map_err(|error| format!("House stale connection generation: {error}"))?;
+            let ConnectionEnd::AdmittedThenControlLost(ended) = end else {
+                return Err(format!("House stale connection generation: {end:?}").into());
+            };
+            assert_eq!(ended.game_session_id, source.game_session_id);
+            assert_eq!(
+                ended.continuity.next_command_id, source.continuity.next_command_id,
+                "a stale connection generation must not consume a command ordinal"
+            );
+            let mut frames = output.as_slice();
+            while !frames.is_empty() {
+                let frame = crate::gameplay_transport::tcp_tls::read_frame(&mut frames).await?;
+                let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+                assert_ne!(
+                    envelope.message_type(),
+                    MessageType::CommandResult,
+                    "control loss must not write a transfer reply"
+                );
+            }
+            assert!(
+                fresh
+                    .session_commands()
+                    .is_some_and(|commands| commands.resumable(&ended)),
+                "control loss must not leave a command ordinal reserved"
+            );
+        } else {
+            let (_, status, payload) = drive(&fresh, stale, false)
+                .await
+                .map_err(|error| format!("House stale fence field {field}: {error}"))?;
+            assert_eq!(status, CommandStatus::Rejected);
+            assert_eq!(
+                wire::decode_house_transfer_refusal(&payload),
+                Some(wire::HouseTransferRefusal::Unavailable)
+            );
+        }
+        let writes: (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM game_house_transfer_receipts),
+                    (SELECT count(*) FROM game_house_scope_handoffs)",
+        )
+        .fetch_one(&h.pool)
+        .await?;
         assert_eq!(
-            wire::decode_house_transfer_refusal(&payload),
-            Some(wire::HouseTransferRefusal::Unavailable)
+            writes,
+            (0, 0),
+            "House stale fence field {field} wrote transfer state"
         );
-        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_house_transfer_receipts")
-            .fetch_one(&h.pool)
-            .await?;
-        assert_eq!(count, 0);
     }
     // Use a new command directory for the valid source after the refused commands.
     drop(owner);
@@ -833,11 +871,11 @@ async fn case(h: &Harness, check_imbuements: bool) -> TestResult {
     assert_eq!(consumed, 2);
     Ok(())
 }
-async fn drive(
+async fn drive_frames(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     exit: bool,
-) -> TestResult<(AdmittedSession, CommandStatus, Vec<u8>)> {
+) -> TestResult<(ConnectionEnd, Vec<u8>)> {
     let mut body = vec![8, if exit { 2 } else { 1 }, 18, HOUSE.len() as u8];
     body.extend_from_slice(HOUSE.as_bytes());
     let frame = encode_client_command(
@@ -857,12 +895,21 @@ async fn drive(
     client.shutdown().await?;
     let end = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
     drop(server);
+    let mut output = Vec::new();
+    client.read_to_end(&mut output).await?;
+    Ok((end, output))
+}
+
+async fn drive(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    exit: bool,
+) -> TestResult<(AdmittedSession, CommandStatus, Vec<u8>)> {
+    let (end, output) = drive_frames(owner, admitted, exit).await?;
     let next = match end {
         ConnectionEnd::AdmittedThenDisconnected(s) | ConnectionEnd::AdmittedThenClosed(s, _) => s,
         _ => return Err(format!("transfer end: {end:?}").into()),
     };
-    let mut output = Vec::new();
-    client.read_to_end(&mut output).await?;
     let mut at = 0;
     let mut result = None;
     let mut destination_snapshot = false;

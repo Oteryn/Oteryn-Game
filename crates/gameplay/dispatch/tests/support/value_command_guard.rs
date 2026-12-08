@@ -90,7 +90,7 @@ pub(in crate::gameplay_transport) fn value_command_guard() -> Result<(), Box<dyn
     );
     assert_eq!(
         paths.write_hooks,
-        BTreeSet::from(["resume_npc_bank".into(), "training_activity".into()]),
+        BTreeSet::from(["training_activity".into()]),
         "review shared pre-dispatch write hooks",
     );
     production.extend(paths.direct_routes);

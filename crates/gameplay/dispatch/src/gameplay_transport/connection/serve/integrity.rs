@@ -96,6 +96,19 @@ impl Integrity {
         self.cursor = (self.cursor + 1) % COMMANDS_PER_SECOND;
     }
 
+    /// Reserve the next limited slot for a retry that must reach ingress before a ready holder turn.
+    /// The slot retains its scheduled timestamp so subsequent admissions still pay for the retry.
+    pub(super) fn reserve_if_delayed_past(&mut self, cutoff: Instant) -> bool {
+        let now = Instant::now();
+        let Some(due) = self.due(now).filter(|due| *due >= cutoff) else {
+            return false;
+        };
+        self.counts.flood = self.counts.flood.saturating_add(1);
+        self.flush(now);
+        self.charge(due);
+        true
+    }
+
     /// Returns whether this network command exceeded the sliding window. Even refused
     /// commands and retained replays consume capacity, preventing a cheap-response flood.
     pub(super) async fn admit(&mut self) -> bool {

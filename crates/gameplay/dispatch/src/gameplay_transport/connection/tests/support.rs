@@ -355,8 +355,7 @@ pub(super) fn positioned() -> Result<AdmittedSession, Box<dyn Error>> {
 /// The first successor generation of a same-session resume (FND-04B §16).
 pub(super) const RESUMED_GENERATION: u64 = ADMITTED_GENERATION + 1;
 
-/// `positioned` resumed on the next connection generation before any result of its first
-/// CommandId was delivered: the continuity an accepted original Bank command is retained in.
+/// `positioned` on the next connection generation, with the first ordinal still unused.
 pub(super) fn resumed_positioned() -> Result<AdmittedSession, Box<dyn Error>> {
     let mut resumed = positioned()?;
     resumed.continuity.connection_generation = RESUMED_GENERATION;
