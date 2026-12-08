@@ -23,12 +23,16 @@
     "rename-receipt.json": {
       "bytes": 537,
       "sha256": "6f5a530730fdc514fe0edff2b55136b1ce44afc76024afbeff8bac943ecba75b"
+    },
+    "rename-reopened-expired-receipt.json": {
+      "bytes": 320,
+      "sha256": "bf1da23879c9d9f87d5c2995b72e3087a6de931ec17b3aaa3a298625404e762d"
     }
   },
   "cases": [
     {
       "case": "rename",
-      "given": "Cooldown elapsed, authenticated paid intent, matching original purchase hold and offline ACTIVE revision 10",
+      "given": "Cooldown evaluated at confirmation and issuance using the bound policy. Matching original ADM5 hold and offline ACTIVE revision 10.",
       "request": "rename-read-request.json",
       "response": "rename-intent-response.json",
       "receipt": "rename-receipt.json",
@@ -43,7 +47,8 @@
       "response": "rename-intent-response.json",
       "receipt": "rename-receipt.json",
       "new_mutations": 0,
-      "settlements": 0
+      "settlements": 0,
+      "new_cooldowns": 0
     },
     {
       "case": "changed binding",
@@ -62,11 +67,11 @@
       "receipt": "rename-name-unavailable-receipt.json",
       "new_mutations": 0,
       "settlements": 0,
-      "releases": 1
+      "platform_releases": 1
     },
     {
       "case": "cooldown",
-      "given": "A prior qualified commit exists and configured cooldown has not elapsed",
+      "given": "The bound policy for the prior qualified commit has not elapsed at confirmation or at issuance",
       "request": null,
       "response": null,
       "receipt": null,
@@ -80,6 +85,40 @@
       "new_mutations": 0,
       "settlements": 0,
       "releases": 0
+    },
+    {
+      "case": "same comparison key",
+      "given": "Alternative first decision; current name is ALDRICVALE and requested display name is Aldric Vale",
+      "request": "rename-read-request.json",
+      "response": "rename-intent-response.json",
+      "receipt": "rename-name-unavailable-receipt.json",
+      "new_mutations": 0,
+      "settlements": 0,
+      "new_cooldowns": 0,
+      "platform_releases": 1
+    },
+    {
+      "case": "reopened with surviving receipt",
+      "given": "Platform reopened the operation at generation 4, and Game retained the exact generation 3 receipt",
+      "request": "rename-read-request.json",
+      "response": "rename-intent-response.json",
+      "receipt": "rename-receipt.json",
+      "platform_status": 409,
+      "decision": "Retain receipt bytes and reconcile without settling or releasing",
+      "new_mutations": 0,
+      "settlements": 0,
+      "releases": 0,
+      "new_cooldowns": 0
+    },
+    {
+      "case": "reopened with lost receipt and expired intent",
+      "given": "Authorized generation 4 reopen. Game lost the decision and the unchanged intent is expired.",
+      "request": "rename-read-request.json",
+      "response": "rename-intent-response.json",
+      "receipt": "rename-reopened-expired-receipt.json",
+      "new_mutations": 0,
+      "settlements": 0,
+      "new_cooldowns": 0
     }
   ]
 }

@@ -619,6 +619,14 @@
       ],
       "accepted_for_fnd02": false,
       "production_enabled": false,
+      "consumer_side_evidence": {
+        "repository": "Oteryn/Oteryn-Platform",
+        "pull_request": 2132,
+        "commit": "b75ee1055b82ee5aa06484ead16a475346173f04",
+        "path": "docs/contracts/OTERYN_V2_CHARACTER_DELETION_LIFECYCLE_DRAFT.md",
+        "sha256": "8e48a20c2b83bf831e19245806a34b01b80409f016ead37d4679a03d68fc9ef1",
+        "disposition": "COMPARED_READ_ONLY_DRAFT"
+      },
       "producers": [
         {
           "repository": "Oteryn/Oteryn-Game",
@@ -635,6 +643,7 @@
       "rollout_order": [
         "lock the merged Game contract revision and digest",
         "qualify offline and session-generation fences for schedule, cancel and automatic finalization",
+        "qualify the deletion tombstone, Platform restore reconciliation and cancellation drain before enabling scheduling",
         "qualify the existing Platform v2 exchange before coordinated activation",
         "production requires separate explicit authority"
       ]
@@ -652,6 +661,14 @@
       ],
       "accepted_for_fnd02": false,
       "production_enabled": false,
+      "consumer_side_evidence": {
+        "repository": "Oteryn/Oteryn-Platform",
+        "pull_request": 2132,
+        "commit": "b75ee1055b82ee5aa06484ead16a475346173f04",
+        "path": "docs/contracts/OTERYN_V2_CHARACTER_RENAME_DRAFT.md",
+        "sha256": "dfdf5de8ae928b2716483404377a9c41d3f7bfc81342e6a41566995827dda4d0",
+        "disposition": "COMPARED_READ_ONLY_DRAFT"
+      },
       "producers": [
         {
           "repository": "Oteryn/Oteryn-Game",
@@ -668,6 +685,7 @@
       "rollout_order": [
         "lock the merged Game contract revision and digest",
         "qualify reuse of the ADM5 paid reservation, Platform cooldown and single settlement",
+        "qualify offline ADM5 reuse, Platform restore reconciliation and rename drain before enabling paid issuance",
         "qualify the existing Platform v2 exchange before coordinated activation",
         "production requires separate explicit authority"
       ]

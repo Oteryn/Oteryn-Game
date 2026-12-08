@@ -1,5 +1,17 @@
 {
   "files": {
+    "cancel-at-deadline-intent-response.json": {
+      "bytes": 605,
+      "sha256": "eeb3b345079d8ccc004486356b08da6616af46e66cf8b5ad20b1df99b87fad35"
+    },
+    "cancel-at-deadline-read-request.json": {
+      "bytes": 268,
+      "sha256": "ba73133f3e06bda184c10277897b814d0adc32523be15657c6101ac61810c163"
+    },
+    "cancel-at-deadline-receipt.json": {
+      "bytes": 336,
+      "sha256": "848e54c31f944d4efa811f8be4410fbfdafb492219647449cf19d0067e92c140"
+    },
     "cancel-intent-response.json": {
       "bytes": 605,
       "sha256": "801ffc9bef8c8e27e416680f0dec858cb61bc36f501e5ed6f20177172fda0eb9"
@@ -12,13 +24,25 @@
       "bytes": 583,
       "sha256": "8f1240e7dee9d0c07e3fd32ba223588d6b6dd489112d2b4d987ba9c4efb9ffe2"
     },
+    "cancel-stale-schedule-intent-response.json": {
+      "bytes": 605,
+      "sha256": "fb07b438bad939a9515abc8289f4027fb071ed598fdcfb7dc132b1b4fe1d375a"
+    },
+    "cancel-stale-schedule-read-request.json": {
+      "bytes": 268,
+      "sha256": "e3f454a9ff5930a01665b0ecb0251e936b21cc1f76c32cb400ce51dff65e654b"
+    },
+    "cancel-stale-schedule-receipt.json": {
+      "bytes": 332,
+      "sha256": "f64a4c149b1e5c496c799dd69058f191827f1c8776a152af97a84dfb7e1a5489"
+    },
     "finalized-state.json": {
       "bytes": 574,
-      "sha256": "e9d88a7c531a7785f60b28abb675e9000ee4c2bd175e809eaeff1b1386065538"
+      "sha256": "5a232b1c1babc7f82bfa849d4b4b3410602089f8d7f2b739f04804a7d5bd0f75"
     },
     "post-finalization-cancel-intent-response.json": {
       "bytes": 606,
-      "sha256": "8d9569e5586d3aa649566d0128c53bf846faded9a06d4f970edfde279c3465cf"
+      "sha256": "8bc4b25412c57d2bb25b18034ca731249807534bf419bdf354142d1a7de235be"
     },
     "post-finalization-cancel-read-request.json": {
       "bytes": 268,
@@ -26,7 +50,7 @@
     },
     "post-finalization-cancel-receipt.json": {
       "bytes": 336,
-      "sha256": "68bb53525020a6735d3f2d8b9ff8b056c29324bfbb4eb429417d57f1e0038618"
+      "sha256": "39365170bedbbf581713bd8479dbfda891082e45d9f3a9d67bc17cd42a264a36"
     },
     "receipt-ack-response.json": {
       "bytes": 42,
@@ -54,11 +78,15 @@
     },
     "schedule-receipt.json": {
       "bytes": 668,
-      "sha256": "47d2991b63cd00894a2e6ad4e0a701d0c343415e4aeae69e49d21b9c66ebe2ed"
+      "sha256": "0b1f788635d7f8f849c72fa11e46901dc9c8c9f2fcf86df0789ee535dd7c10fa"
+    },
+    "schedule-reopened-expired-receipt.json": {
+      "bytes": 330,
+      "sha256": "b196cba49f19a7f6b0e28c54959e1417bdfcbd0f527690cf1cf88520e289d0bf"
     },
     "scheduled-state.json": {
       "bytes": 582,
-      "sha256": "8f342303759d1e9736ca8ebee914c346b07b45c029d4f0b50a8cac5c156df8f7"
+      "sha256": "39a2c460af2a9fc3bc55b9f9e69ab9f67f4874becd2578bde1dbec321002090c"
     }
   },
   "cases": [
@@ -105,10 +133,11 @@
     },
     {
       "case": "finalize",
-      "given": "Scheduled, deadline reached, same deletion generation, current offline and session-generation proof",
+      "given": "Deadline reached, matching schedule and proven offline generation. Private tombstone observation occurs after Game finalization.",
       "request": null,
       "receipt": null,
-      "snapshot": "finalized-state.json"
+      "snapshot": "finalized-state.json",
+      "finalized_at": "1795184002"
     },
     {
       "case": "stale finalizer fence",
@@ -123,6 +152,48 @@
       "request": "post-finalization-cancel-read-request.json",
       "response": "post-finalization-cancel-intent-response.json",
       "receipt": "post-finalization-cancel-receipt.json",
+      "new_mutations": 0
+    },
+    {
+      "case": "cancel-at-deadline",
+      "given": "Matching schedule is still pending at revision 9 and trusted time equals its deadline",
+      "request": "cancel-at-deadline-read-request.json",
+      "response": "cancel-at-deadline-intent-response.json",
+      "receipt": "cancel-at-deadline-receipt.json",
+      "new_mutations": 0
+    },
+    {
+      "case": "cancel-stale-schedule",
+      "given": "Eligible offline cancel with the current character revision but a different scheduling ID",
+      "request": "cancel-stale-schedule-read-request.json",
+      "response": "cancel-stale-schedule-intent-response.json",
+      "receipt": "cancel-stale-schedule-receipt.json",
+      "new_mutations": 0
+    },
+    {
+      "case": "finalizer replay",
+      "given": "The same schedule has already finalized",
+      "request": null,
+      "receipt": null,
+      "snapshot": null,
+      "new_mutations": 0
+    },
+    {
+      "case": "reopened with surviving receipt",
+      "given": "Platform reopened the operation at generation 4, and Game retained the exact generation 3 receipt",
+      "request": "schedule-read-request.json",
+      "response": "schedule-intent-response.json",
+      "receipt": "schedule-receipt.json",
+      "platform_status": 409,
+      "decision": "Retain receipt bytes and reconcile under the restore handshake",
+      "new_mutations": 0
+    },
+    {
+      "case": "reopened with lost receipt and expired intent",
+      "given": "Authorized generation 4 reopen after Game lost the decision. Trusted time equals the original intent expiry.",
+      "request": "schedule-read-request.json",
+      "response": "schedule-intent-response.json",
+      "receipt": "schedule-reopened-expired-receipt.json",
       "new_mutations": 0
     }
   ]
