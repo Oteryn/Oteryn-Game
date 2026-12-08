@@ -39,7 +39,7 @@ fn refusal_detail_reference_messages_match_canary() {
         assert_eq!(detail.reference_message(), text);
     }
     assert_eq!(RefusalDetail::from_wire(0), None);
-    assert_eq!(RefusalDetail::from_wire(10), None);
+    assert_eq!(RefusalDetail::from_wire(u64::MAX), None);
 }
 
 /// The golden bytes: without capability 66 every result is the exact pre-66 payload; with it
@@ -156,6 +156,82 @@ fn refusal_detail_maps_only_refusals() {
     assert_eq!(RefusalDetail::of_use(UseDisposition::Sealed), None);
     assert_eq!(RefusalDetail::of_step(StepDisposition::TooEarly), None);
     assert_eq!(RefusalDetail::of_step(StepDisposition::Rejected), None);
+}
+
+#[test]
+fn command_refusal_detail_keeps_the_existing_legacy_codec() -> WireResult<()> {
+    const WITH_COMMAND: &[u32] = &[
+        CAPABILITY_REFUSAL_DETAIL_V1,
+        CAPABILITY_COMMAND_REFUSAL_DETAIL_V1,
+    ];
+    for (reason, code) in [
+        (RefusalDetail::Busy, 10),
+        (RefusalDetail::InvalidRequest, 11),
+        (RefusalDetail::AuthorityChanged, 12),
+        (RefusalDetail::Unavailable, 13),
+    ] {
+        let mut empty_reply = Vec::new();
+        append_command_refusal_detail(&mut empty_reply, WITH, reason);
+        append_command_refusal_detail(
+            &mut empty_reply,
+            &[CAPABILITY_COMMAND_REFUSAL_DETAIL_V1],
+            reason,
+        );
+        assert!(empty_reply.is_empty());
+        append_command_refusal_detail(&mut empty_reply, WITH_COMMAND, reason);
+        assert_eq!(empty_reply, [0x78, code]);
+        assert_eq!(
+            split_command_refusal_detail(&empty_reply)?,
+            (&[][..], Some(reason))
+        );
+        assert!(split_refusal_detail(&empty_reply).is_err());
+        assert!(split_item_move_refusal_detail(&empty_reply).is_err());
+    }
+
+    for (disposition, expected) in [
+        (UseDisposition::Rejected, &[0x08, 0x06, 0x78, 0x01][..]),
+        (UseDisposition::NothingToUse, &[0x08, 0x02][..]),
+    ] {
+        let mut legacy = encode_use_result_with_gate(disposition, None)
+            .map_err(|_| CyclopediaWireError::Malformed)?;
+        let mut extended = legacy.clone();
+        append_use_refusal_detail(&mut legacy, WITH, disposition, Some(RefusalDetail::Busy));
+        assert_eq!(legacy, expected);
+        append_use_refusal_detail(
+            &mut extended,
+            WITH_COMMAND,
+            disposition,
+            Some(RefusalDetail::Busy),
+        );
+        assert_eq!(
+            split_command_refusal_detail(&extended)?,
+            (&[0x08, disposition as u8][..], Some(RefusalDetail::Busy)),
+        );
+    }
+    let mut committed = vec![0x08, 0x01];
+    append_use_refusal_detail(
+        &mut committed,
+        WITH_COMMAND,
+        UseDisposition::Committed,
+        Some(RefusalDetail::Busy),
+    );
+    assert_eq!(committed, [0x08, 0x01]);
+    for malformed in [
+        &[0x78, 0x09][..],
+        &[0x78, 0x7f],
+        &[0x78, 0x00],
+        &[0x78, 0x8a, 0x00],
+        &[0x78, 0x0a, 0x78, 0x0b],
+        &[0x78, 0x0a, 0x08, 0x06],
+        &[0x7a, 0x01, 0x0a],
+        &[0x78],
+    ] {
+        assert_eq!(
+            split_command_refusal_detail(malformed),
+            Err(CyclopediaWireError::Malformed)
+        );
+    }
+    Ok(())
 }
 
 #[test]

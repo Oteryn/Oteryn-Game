@@ -277,6 +277,51 @@ fn item_view_admission_selecting_4_sends_domain_9_and_without_4_none() -> Result
 }
 
 #[test]
+fn command_refusal_detail_negotiates_on_fresh_admission_and_resume_never_widens()
+-> Result<(), Box<dyn Error>> {
+    use oteryn_protocol_oteryn::refusal_detail::{
+        CAPABILITY_COMMAND_REFUSAL_DETAIL_V1 as DETAIL, CAPABILITY_REFUSAL_DETAIL_V1 as PARENT,
+    };
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            run(async {
+                let authority = NegotiatingAuthority::new(Some(BUNDLE_WORLD_OFFERED_CAPABILITIES));
+                let (legacy, frames) = admit(&authority, &bootstrap(&[PARENT])?).await?;
+                assert_eq!(accepted_selection(&frames)?, [PARENT]);
+                authority
+                    .lost
+                    .set(Some(legacy.map_err(|end| format!("{end:?}"))?));
+                let (resumed, _) = admit(&authority, &resume(&[PARENT, DETAIL])).await?;
+                assert_eq!(
+                    resumed
+                        .map_err(|end| format!("{end:?}"))?
+                        .continuity
+                        .selected_capabilities
+                        .as_slice(),
+                    [PARENT],
+                );
+                for (supported, expected) in [
+                    (&[DETAIL][..], &[][..]),
+                    (&[PARENT, DETAIL][..], &[PARENT, DETAIL][..]),
+                ] {
+                    let (fresh, frames) = admit(&authority, &bootstrap(supported)?).await?;
+                    fresh.map_err(|end| format!("{end:?}"))?;
+                    assert_eq!(accepted_selection(&frames)?, expected);
+                }
+                let fixture = NegotiatingAuthority::new(None);
+                let (_, frames) = admit(&fixture, &bootstrap(&[PARENT, DETAIL])?).await?;
+                assert!(accepted_selection(&frames)?.is_empty());
+                Ok(())
+            })
+            .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "command refusal negotiation thread panicked")??;
+    Ok(())
+}
+
+#[test]
 fn resume_keeps_the_original_selection_and_a_downgrade_falls_back_to_fresh_admission()
 -> Result<(), Box<dyn Error>> {
     run(async {

@@ -3,7 +3,8 @@
 //! type or domain: it appends field 15, a [`RefusalDetail`], to a refused step, use or item move
 //! result. Without capability 66 nothing is appended, so those results keep their bytes. The
 //! client decodes with [`split_refusal_detail`] and hands the rest to the result's own strict
-//! decoder, which still refuses field 15.
+//! decoder, which still refuses field 15. Capability 744 extends the carrier to
+//! refusal reasons that need a separate negotiation from the legacy details.
 
 use crate::charm_wire::{CyclopediaWireError, WireResult, push_varint_field, read_varint};
 use crate::item_view::ItemMoveOutcome;
@@ -15,13 +16,15 @@ pub const CAPABILITY_REFUSAL_DETAIL_V1: u32 = 66;
 
 /// Allows the House item move denial detail on command 9.
 pub const CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1: u32 = 740;
+/// Allows command refusal details on results that opt into the extension.
+pub const CAPABILITY_COMMAND_REFUSAL_DETAIL_V1: u32 = 744;
+pub const CAPABILITY_COMMAND_REFUSAL_DETAIL_V1_REQUIRES: &[u32] = &[CAPABILITY_REFUSAL_DETAIL_V1];
 /// The result field that carries the detail.
 pub const REFUSAL_DETAIL_FIELD: u64 = 15;
 /// `REFUSAL-DETAIL-RL-01`: field 15 is one tag byte and one value byte.
 pub const MAX_REFUSAL_DETAIL_BYTES: usize = 2;
 
-/// `RefusalDetailV1`: the Canary `ReturnValue` subset of the common player actions, plus the
-/// key-door refusal of `key_door.lua`.
+/// `RefusalDetailV1`: shared player-action refusals and negotiated command refusal reasons.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RefusalDetail {
     NotPossible = 1,
@@ -34,9 +37,14 @@ pub enum RefusalDetail {
     DoorLocked = 8,
     /// The actor is not invited to move items owned by this House tile.
     HouseItemMoveDenied = 9,
+    Busy = 10,
+    InvalidRequest = 11,
+    AuthorityChanged = 12,
+    Unavailable = 13,
 }
 
 impl RefusalDetail {
+    /// The legacy details selected by capabilities 66 and 740.
     pub const ALL: [Self; 9] = [
         Self::NotPossible,
         Self::TooFarAway,
@@ -60,12 +68,19 @@ impl RefusalDetail {
             7 => Self::FirstGoDownstairs,
             8 => Self::DoorLocked,
             9 => Self::HouseItemMoveDenied,
+            10 => Self::Busy,
+            11 => Self::InvalidRequest,
+            12 => Self::AuthorityChanged,
+            13 => Self::Unavailable,
             _ => return None,
         })
     }
 
-    /// The reference text: Canary `getReturnMessage` (`src/utils/tools.cpp`) and
-    /// `key_door.lua`. The client renders its own text; this pins the mapping.
+    const fn requires_command_refusal_detail(self) -> bool {
+        self as u64 > Self::HouseItemMoveDenied as u64
+    }
+
+    /// Default feedback for a refusal. Legacy text follows Canary's return messages.
     pub const fn reference_message(self) -> &'static str {
         match self {
             Self::NotPossible => "Sorry, not possible.",
@@ -77,6 +92,10 @@ impl RefusalDetail {
             Self::FirstGoDownstairs => "First go downstairs.",
             Self::DoorLocked => "It is locked.",
             Self::HouseItemMoveDenied => "You are not invited to move items in this house.",
+            Self::Busy => "The server is busy. Try again shortly.",
+            Self::InvalidRequest => "The request was invalid.",
+            Self::AuthorityChanged => "You no longer have control for this action.",
+            Self::Unavailable => "This action is temporarily unavailable.",
         }
     }
 
@@ -142,8 +161,9 @@ pub fn append_refusal_detail(
     if let Some(detail) = detail
         && selected_capabilities.contains(&CAPABILITY_REFUSAL_DETAIL_V1)
     {
-        let detail = if detail == RefusalDetail::HouseItemMoveDenied
-            && !selected_capabilities.contains(&CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1)
+        let detail = if detail.requires_command_refusal_detail()
+            || (detail == RefusalDetail::HouseItemMoveDenied
+                && !selected_capabilities.contains(&CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1))
         {
             RefusalDetail::NotPossible
         } else {
@@ -153,20 +173,86 @@ pub fn append_refusal_detail(
     }
 }
 
+pub fn command_refusal_detail_selected(selected_capabilities: &[u32]) -> bool {
+    selected_capabilities.contains(&CAPABILITY_REFUSAL_DETAIL_V1)
+        && selected_capabilities.contains(&CAPABILITY_COMMAND_REFUSAL_DETAIL_V1)
+}
+
+/// Adds field 15 to a known refusal whose result contract uses capability 744.
+/// The command owner supplies the legacy payload and validates its disposition.
+pub fn append_command_refusal_detail(
+    output: &mut Vec<u8>,
+    selected_capabilities: &[u32],
+    detail: RefusalDetail,
+) {
+    if command_refusal_detail_selected(selected_capabilities)
+        && detail != RefusalDetail::HouseItemMoveDenied
+    {
+        push_varint_field(output, REFUSAL_DETAIL_FIELD, detail as u64);
+    }
+}
+
+/// Extends a Use refusal while preserving the disposition's legacy detail for older peers.
+pub fn append_use_refusal_detail(
+    output: &mut Vec<u8>,
+    selected_capabilities: &[u32],
+    disposition: UseDisposition,
+    detail: Option<RefusalDetail>,
+) {
+    if !use_can_carry_refusal_detail(disposition) {
+        return;
+    }
+    let legacy = || RefusalDetail::of_use(disposition);
+    match detail {
+        Some(detail) if detail.requires_command_refusal_detail() => {
+            if command_refusal_detail_selected(selected_capabilities) {
+                append_command_refusal_detail(output, selected_capabilities, detail);
+            } else {
+                append_refusal_detail(output, selected_capabilities, legacy());
+            }
+        }
+        _ => append_refusal_detail(output, selected_capabilities, detail.or_else(legacy)),
+    }
+}
+
+pub const fn use_can_carry_refusal_detail(disposition: UseDisposition) -> bool {
+    !matches!(
+        disposition,
+        UseDisposition::Committed
+            | UseDisposition::BedChooseSkill
+            | UseDisposition::BedWoken
+            | UseDisposition::OfflineTraining
+            | UseDisposition::MultiOfflineTraining
+    )
+}
+
 /// Splits a varint-only result into the bytes before field 15 and its detail. Field 15 must be
 /// the last field and appear once; a zero or unknown detail, a non-varint field and a malformed
 /// varint fail closed. The caller decodes the remaining bytes with the result's own decoder.
 pub fn split_refusal_detail(payload: &[u8]) -> WireResult<(&[u8], Option<RefusalDetail>)> {
-    let (payload, detail) = split_item_move_refusal_detail(payload)?;
-    if detail == Some(RefusalDetail::HouseItemMoveDenied) {
-        return Err(CyclopediaWireError::Malformed);
-    }
-    Ok((payload, detail))
+    split_detail(payload, |detail| {
+        detail != RefusalDetail::HouseItemMoveDenied && !detail.requires_command_refusal_detail()
+    })
 }
 
 /// Splits a command 9 result when capabilities 66 and 740 are selected.
 pub fn split_item_move_refusal_detail(
     payload: &[u8],
+) -> WireResult<(&[u8], Option<RefusalDetail>)> {
+    split_detail(payload, |detail| !detail.requires_command_refusal_detail())
+}
+
+/// Splits a varint-only result when 66 and 744 are selected. The command's decoder
+/// validates the remaining payload and checks that a detail accompanies a refusal.
+pub fn split_command_refusal_detail(payload: &[u8]) -> WireResult<(&[u8], Option<RefusalDetail>)> {
+    split_detail(payload, |detail| {
+        detail != RefusalDetail::HouseItemMoveDenied
+    })
+}
+
+fn split_detail(
+    payload: &[u8],
+    allowed: impl Fn(RefusalDetail) -> bool,
 ) -> WireResult<(&[u8], Option<RefusalDetail>)> {
     let mut cursor = 0;
     while cursor < payload.len() {
@@ -180,7 +266,9 @@ pub fn split_item_move_refusal_detail(
             if cursor != payload.len() || cursor - start != MAX_REFUSAL_DETAIL_BYTES {
                 return Err(CyclopediaWireError::Malformed);
             }
-            let detail = RefusalDetail::from_wire(value).ok_or(CyclopediaWireError::Malformed)?;
+            let detail = RefusalDetail::from_wire(value)
+                .filter(|detail| allowed(*detail))
+                .ok_or(CyclopediaWireError::Malformed)?;
             return Ok((&payload[..start], Some(detail)));
         }
     }
