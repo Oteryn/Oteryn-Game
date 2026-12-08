@@ -1970,7 +1970,7 @@ fn house_mail_rewrite_lost_ack_withholds_result_until_receipt() -> TestResult {
 }
 
 #[test]
-fn house_stash_withdraw_projection_failure_withholds_result_until_receipt() -> TestResult {
+fn n8_house_stash_writer_commit_ambiguity_withholds_result_until_receipt() -> TestResult {
     use oteryn_protocol_oteryn::stash as wire;
     let mut row = [7; 16];
     row[6] = 0x70;

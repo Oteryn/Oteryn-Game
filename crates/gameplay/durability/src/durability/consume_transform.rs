@@ -140,6 +140,53 @@ struct ActionGroundFences<'a> {
 }
 
 impl DurabilityRoot {
+    /// Read an immutable consume-transform result by its original command and intent.
+    pub async fn read_consume_transform_receipt(
+        &self,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        intent: Vec<u8>,
+    ) -> Result<Option<ConsumeTransformResult>, DurabilityError> {
+        if command.game_session_id() != fence.game_session_id {
+            return Err(DurabilityError::InvalidStoredState);
+        }
+        let record = recovery
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_type2_transaction(holder, deadline).await?;
+                    super::character_authority::assert_recovery_fence(&mut tx, &record).await?;
+                    let previous: Option<(Vec<u8>, Vec<u8>, Value, String)> = sqlx::query_as(
+                        "SELECT intent,uuid_send(character_id),effects,recipe FROM game_item_consume_transform_records WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric",
+                    )
+                    .bind(command.game_session_id().as_bytes().as_slice())
+                    .bind(command.command_id().get().to_string())
+                    .fetch_optional(&mut **tx)
+                    .await?;
+                    let result = match previous {
+                        Some((stored, character, effects, recipe))
+                            if stored == intent && character == fence.character_id.as_bytes() =>
+                        {
+                            Some(ConsumeTransformResult {
+                                disposition: UseDisposition::Committed,
+                                fresh: false,
+                                effects,
+                                recipe: Some(recipe),
+                            })
+                        }
+                        Some(_) => return Err(DurabilityError::InvalidStoredState),
+                        None => None,
+                    };
+                    tx.commit(deadline).await?;
+                    Ok(result)
+                })
+            })
+            .await
+    }
+
     pub async fn unpack_crystal<C: ItemLoopContent>(
         &self,
         fences: ConsumeTransformFences<'_, '_, '_>,

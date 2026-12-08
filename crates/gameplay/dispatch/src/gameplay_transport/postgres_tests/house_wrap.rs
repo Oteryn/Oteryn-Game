@@ -39,6 +39,7 @@ enum WrapFault {
     CommittedBeforeAclEdit,
     PreflightRead,
     ContendedReceipt,
+    DispenserLostAck,
 }
 
 #[test]
@@ -122,6 +123,15 @@ fn srx1_house_cask_charge_checkpoint_exhaustion_and_replay_postgres()->TestResul
         }).map_err(|error|error.to_string())
     })?.join().map_err(|_|"House cask PG thread panicked")??;
     Ok(())
+}
+
+pub(super) fn dispenser_lost_ack_scenario() -> TestResult {
+    run(async |admin| {
+        let h=Harness::create_with_admission_seed(admin,"dispenser_lost_ack",true,false).await?;
+        let result=scenario(&h,true,false,false,false,WrapFault::DispenserLostAck).await;
+        h.cleanup().await?;
+        result
+    })
 }
 
 #[test]
@@ -270,9 +280,9 @@ async fn scenario(
             requires: &[4, 6],
         },
     ];
-    let (required, offers): (&[u32], &[_]) = if handles {
+    let (required, offers): (&[u32], &[_]) = if handles || cask {
         (
-            &[11, 18, 30],
+            if handles { &[11, 18, 30] } else { &[] },
             crate::gameplay_transport::world_required_capabilities::offered_for_scope(
                 true,
                 Some(active),
@@ -362,7 +372,7 @@ async fn scenario(
             if store {
                 &[4, 6, 49, 86, 154, 207, 508]
             } else if cask {
-                &[4, 6, 15, 49, 86, 207]
+                &[4, 6, 11, 15, 18, 49, 86, 207]
             } else {
                 &[4, 6, 49, 86, 207, 508]
             },
@@ -422,7 +432,7 @@ async fn scenario(
     ).map_err(debug)?;
     assert!(owner.root.staff_live_status(owner.character, owner.holder, stale).await.is_err());
 
-    if cask {return house_cask(&owner,h,admitted).await;}
+    if cask {return house_cask(&owner,h,admitted,matches!(fault,WrapFault::DispenserLostAck)).await;}
     if reconnects {
         assert_on_house_entry_threshold(&owner, admitted).await?;
     }
@@ -1351,7 +1361,7 @@ async fn furniture_query(
     Err("missing furniture catalogue result".into())
 }
 
-async fn house_cask(owner:&ComposedFreshAdmission<'_, '_, '_>,h:&Harness,mut admitted:AdmittedSession)->TestResult {
+async fn house_cask(owner:&ComposedFreshAdmission<'_, '_, '_>,h:&Harness,mut admitted:AdmittedSession,lost_ack:bool)->TestResult {
     use oteryn_protocol_oteryn::world_object::{UseIntent,UseTarget,MapUseTarget,UseDisposition};
     use crate::gameplay_transport::item_view::ItemKey;
     // Historical fixture with real named-House placement/provenance and a partial counter.
@@ -1379,6 +1389,81 @@ async fn house_cask(owner:&ComposedFreshAdmission<'_, '_, '_>,h:&Harness,mut adm
     house_keg_custody(owner,h,admitted,keg_position).await?;
     let intent=UseIntent{target:UseTarget::Item(std::num::NonZeroU64::new(1).ok_or("flask handle")?),use_with:None,
         use_with_map_item:Some(MapUseTarget::Item(std::num::NonZeroU64::new(2).ok_or("cask handle")?)),use_with_position:None};
+    if lost_ack {
+        use crate::foundation::{CommandId,CommandRef};
+        use crate::gameplay_transport::{connection::{ConnectionEnd,IDLE_LIVENESS,serve_admitted},session_ingress::UseReceipt};
+        use crate::gameplay_transport::tcp_tls::{read_frame,write_frame};
+        use oteryn_protocol_oteryn::{MessageType,decode_snapshot_chunk,decode_wire_envelope,item_view,world_map};
+        let command_id=admitted.continuity.next_command_id;
+        let last_sequence=admitted.continuity.server_sequence;
+        let native=owner.active_generation.and_then(|generation|generation.native_gameplay()).ok_or("native dispenser definitions")?;
+        let index=native.item_index().ok_or("native dispenser item index")?;
+        let flask_definition=index.definition_ref("Item","oteryn:item.tibia.i283","definition-r1").ok_or("flask definition")?;
+        let cask_definition=index.definition_ref("Item","oteryn:item.tibia.i25880","definition-r1").ok_or("cask definition")?;
+        let previous_handle=admitted.continuity.item_view.handle_counter;
+        let (mut server,mut client)=tokio::io::duplex(1<<20);
+        let serving=owner.with_dispenser_lost_ack(async {
+            let end=serve_admitted(&mut server,admitted,owner,IDLE_LIVENESS).await;
+            drop(server);
+            end
+        });
+        let driving=async {
+            let mut flask=None;
+            let mut cask=None;
+            loop {
+                let frame=read_frame(&mut client).await?;
+                let envelope=decode_wire_envelope(&frame).map_err(debug)?;
+                if envelope.message_type()==MessageType::SnapshotChunk {
+                    for domain in decode_snapshot_chunk(envelope.payload()).map_err(debug)?.1 {
+                        if domain.domain_id==item_view::STATE_DOMAIN_CHARACTER_INVENTORY {
+                            let inventory=item_view::decode_character_inventory(domain.payload).map_err(debug)?;
+                            flask=inventory.entries.into_iter().find(|entry|entry.item_definition_ref==flask_definition).map(|entry|entry.handle).or(flask);
+                        } else if domain.domain_id==world_map::STATE_DOMAIN_WORLD_MAP_VIEW {
+                            let snapshot=world_map::decode_world_map_snapshot(domain.payload).map_err(debug)?;
+                            cask=snapshot.tiles.into_iter().filter(|tile|tile.position.x==POSITION[0]&&tile.position.y==POSITION[1]&&i32::from(tile.position.floor)==POSITION[2]).flat_map(|tile|tile.items).find_map(|item|match (item.definition,item.origin) {
+                                (world_map::MapDefinition::Item(definition),world_map::MapOrigin::Handle(handle)) if definition==cask_definition=>Some(handle),
+                                _=>None,
+                            }).or(cask);
+                        }
+                    }
+                }
+                if envelope.message_type()==MessageType::SnapshotCommit {break;}
+            }
+            let flask=flask.ok_or("current House snapshot flask handle")?;
+            let cask=cask.ok_or("current House snapshot cask handle")?;
+            assert!(flask.get()>previous_handle&&cask.get()>previous_handle,"House snapshot allocates both live handles after carried continuity");
+            let intent=UseIntent{target:UseTarget::Item(flask),use_with:None,use_with_map_item:Some(MapUseTarget::Item(cask)),use_with_position:None};
+            let payload=oteryn_protocol_oteryn::world_object::encode_item_use_intent(&intent).map_err(debug)?;
+            let frame=oteryn_protocol_oteryn::encode_client_command(admitted.continuity.connection_generation,&oteryn_protocol_oteryn::ClientCommandValue{command_id,command_type:oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,payload:&payload}).map_err(debug)?;
+            write_frame(&mut client,&frame).await?;
+            client.shutdown().await?;
+            let mut discarded=Vec::new();client.read_to_end(&mut discarded).await?;
+            Ok::<_,Box<dyn std::error::Error>>(payload)
+        };
+        let (end,payload)=tokio::time::timeout(std::time::Duration::from_secs(30),super::fixture::join_two(serving,driving)).await?;
+        let payload=payload?;
+        let ConnectionEnd::AdmittedThenDisconnected(lost)=end else{return Err(format!("lost dispenser acknowledgement ended with {end:?}").into())};
+        let reference=CommandRef::new(lost.game_session_id,CommandId::new(command_id).map_err(debug)?);
+        let receipts:i64=sqlx::query_scalar("SELECT count(*) FROM game_item_consume_transform_records WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2 AND recipe='oteryn:dispenser.fill'").bind(lost.game_session_id.as_bytes().as_slice()).bind(i64::try_from(command_id)?).fetch_one(&h.pool).await?;
+        assert_eq!(receipts,1);
+        let ingress=&owner.states.command_ingress;
+        assert!(ingress.pending_reconciliation(reference));
+        let (pending,original,receipt)=ingress.pending_use_receipt(lost.game_session_id,lost.item_fence).flatten().ok_or("one outstanding dispenser receipt")?;
+        assert_eq!(pending,reference);assert_eq!(original,payload);
+        assert!(matches!(receipt,UseReceipt::Dispenser(ref intent) if intent == &payload));
+        owner.root.await_ready().await?;
+        assert_eq!(owner.lose_control_for_cause(lost,std::time::Duration::ZERO,None).await,crate::gameplay_transport::connection::ControlLossResult::Recorded);
+        let (resumed,replay)=super::item_mutation_receipt::resume_replay_command(owner,lost,reference,oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,&payload,last_sequence).await?;
+        assert_eq!(resumed.continuity.next_command_id,command_id+1);assert!(!ingress.pending_reconciliation(reference));
+        assert_eq!(oteryn_protocol_oteryn::world_object::decode_use_result(&replay).map_err(debug)?,UseDisposition::Committed);
+        assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_item_consume_transform_records WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2 AND recipe='oteryn:dispenser.fill'").bind(resumed.game_session_id.as_bytes().as_slice()).bind(i64::try_from(command_id)?).fetch_one(&h.pool).await?,1);
+        assert_eq!(sqlx::query_as::<_,(i64,i16)>("SELECT quantity,lifecycle FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(72).as_slice()).fetch_one(&h.pool).await?,(0,2));
+        assert_eq!(sqlx::query_scalar::<_,i64>("SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(71).as_slice()).fetch_one(&h.pool).await?,2);
+        assert_eq!(sqlx::query_scalar::<_,i32>("SELECT charges FROM game_item_timed_states WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(80).as_slice()).fetch_one(&h.pool).await?,1);
+        assert_eq!(sqlx::query_scalar::<_,i64>("SELECT coalesce(sum(quantity),0)::bigint FROM game_item_instances WHERE definition_production_key='oteryn:item.tibia.i236' AND lifecycle=1").fetch_one(&h.pool).await?,2);
+        eprintln!("DISPENSER_LOST_ACK_OK");
+        return Ok(());
+    }
     let command=|id|crate::gameplay_transport::connection::UseCommand{game_session_id:admitted.game_session_id,command_id:id,item_fence:admitted.item_fence};
     let actor=admitted.runtime_actor.ok_or("House actor")?;
     let first=owner.use_dispenser_action(actor,command(6),intent.clone(),Some(ItemKey::Instance(id(71))),Some(ItemKey::Instance(id(80)))).await.map_err(|_|"House first use unknown")?.ok_or("House dispenser production route")?;
@@ -1430,3 +1515,19 @@ async fn house_keg_custody(owner:&ComposedFreshAdmission<'_, '_, '_>,h:&Harness,
 
 #[path = "house_wrap/charged_wrap.rs"]
 mod charged_wrap;
+
+#[test]
+fn dispenser_lost_ack_recovers_on_real_resume() -> super::TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .name("dispenser-lost-ack".into())
+        .stack_size(64 << 20)
+        .spawn(|| {
+            dispenser_lost_ack_scenario().map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "dispenser lost-ack scenario panicked")?
+        .map_err(Into::into)
+}

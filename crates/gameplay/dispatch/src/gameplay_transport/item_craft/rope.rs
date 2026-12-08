@@ -16,6 +16,19 @@ tokio::task_local! {
         std::cell::RefCell<Option<std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>>>;
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    /// Makes the instance-target probe exhaust its private retry window once. The
+    /// command-level holder FIFO must then re-run the real route.
+    pub(in crate::gameplay_transport) static ROPE_INSTANCE_PROBE_BUSY: std::cell::Cell<bool>;
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    /// Drops the reply after a rope pull's durable item relocation commits.
+    pub(in crate::gameplay_transport) static ROPE_PULL_LOST_ACK: ();
+}
+
 pub(in crate::gameplay_transport) enum RopeUseError {
     Preflight,
     /// The holder stayed busy for the whole command window; nothing was committed.
@@ -51,6 +64,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .retries_unavailable(AdmissionRefusal::Unavailable)
                         .await
                     {
+                        #[cfg(test)]
+                        let _ = ROPE_INSTANCE_PROBE_BUSY.try_with(|busy| busy.set(false));
                         return Err(RopeUseError::HolderBusy(busy));
                     }
                 }
@@ -79,6 +94,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         target: Option<ItemKey>,
         pulled: &mut Option<(ExactActorRef, crate::foundation::GameSessionId)>,
     ) -> Result<Option<UseOutcome>, RopeUseError> {
+        #[cfg(test)]
+        if matches!(
+            ROPE_INSTANCE_PROBE_BUSY.try_with(std::cell::Cell::get),
+            Ok(true)
+        ) {
+            return Err(RopeUseError::HolderBusy(
+                crate::gameplay_transport::HolderBusy::for_test(),
+            ));
+        }
         let Some(fence) = command.item_fence else {
             return Ok(None);
         };
@@ -277,6 +301,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         drop((states, runtime));
                         let _ground_change =
                             loop_move::GroundChange(Some(&self.states.loop_ground));
+                        let reference = crate::foundation::CommandRef::new(
+                            command.game_session_id,
+                            crate::foundation::CommandId::new(command.command_id)
+                                .map_err(|_| RopeUseError::Preflight)?,
+                        );
+                        self.mark_item_mutation(
+                            reference,
+                            super::super::session_ingress::ItemMutationReceipt::RopePull,
+                        );
                         for to in landings {
                             match loop_move::relocate_source_item(
                                 self,
@@ -293,6 +326,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .await
                             {
                                 Ok(LoopMoveResult::Committed) => {
+                                    #[cfg(test)]
+                                    if ROPE_PULL_LOST_ACK.try_with(|()| ()).is_ok() {
+                                        return Err(RopeUseError::OutcomeUnknown);
+                                    }
                                     break 'relocate UseDisposition::Committed;
                                 }
                                 Ok(LoopMoveResult::Unknown) => {
@@ -311,7 +348,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                     | LoopMoveResult::TooFar
                                     | LoopMoveResult::Refused(_),
                                 )
-                                | Err(loop_move::SourceRelocationControlLost) => break,
+                                | Err(loop_move::SourceRelocationControlLost) => {
+                                    self.mark_use_receipt(command, None);
+                                    break;
+                                }
                             }
                         }
                         UseDisposition::NotPossible

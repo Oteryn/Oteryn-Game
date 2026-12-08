@@ -229,11 +229,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Some(UseOutcome::rejected());
             }
         }
-        let result = self
+        if !self.bind_use_receipt_owner(
+            command,
+            Some(super::session_ingress::UseReceipt::HouseDestroy(
+                std::sync::Arc::new(input.clone()),
+            )),
+        ) {
+            return Some(UseOutcome::rejected());
+        }
+        let result = match self
             .root
             .destroy_house_furniture(self.holder, fence, input)
             .await
-            .ok()?;
+        {
+            Ok(result) => result,
+            Err(error) => {
+                super::operator_event(&format!(
+                    "house furniture destroy acknowledgement unavailable: {error:?}"
+                ));
+                return None;
+            }
+        };
         Some(UseOutcome {
             disposition: match result {
                 HouseDestroyOutcome::Committed | HouseDestroyOutcome::FailedRoll => {

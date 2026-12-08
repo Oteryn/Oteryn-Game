@@ -24,6 +24,11 @@ use std::{
     num::NonZeroU32,
 };
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static TIMED_ITEM_LOST_ACK: ();
+}
+
 #[derive(Default)]
 pub(super) struct TimedRuntime {
     imbuements: super::imbuement_clock::ImbuementClocks,
@@ -188,6 +193,27 @@ pub(super) struct ItemClock {
     pub(super) pending: Option<(TimedRequest, u64)>,
 }
 
+impl SessionClock {
+    pub(super) fn settle_pending_use(
+        &mut self,
+        transaction: [u8; 16],
+        binding: [u8; 32],
+        committed: bool,
+    ) {
+        for lane in self.items.values_mut() {
+            if let Some((request, at)) = &lane.pending
+                && request.transaction_id == transaction
+                && request.binding == binding
+            {
+                if committed {
+                    lane.at_ms = *at;
+                }
+                lane.pending = None;
+            }
+        }
+    }
+}
+
 fn refusal(disposition: TimedDisposition) -> Option<Vec<u8>> {
     encode_timed_item_result(TimedItemResult::refused(disposition)).ok()
 }
@@ -232,6 +258,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return refusal(TimedDisposition::Rejected);
         };
         if intent.action != TimedAction::Inspect {
+            self.mark_use_receipt(
+                command,
+                Some(super::session_ingress::UseReceipt::TimedItem {
+                    transaction: transaction_id,
+                    binding,
+                    reply: if server_use {
+                        super::session_ingress::TimedReply::NativeUse
+                    } else {
+                        super::session_ingress::TimedReply::Standalone
+                    },
+                }),
+            );
+        }
+        if intent.action != TimedAction::Inspect {
             let replay = match self
                 .root
                 .read_timed_command(
@@ -249,16 +289,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if let Some(result) = replay {
                 let mut clocks = self.states.timed_items.sessions.lock().await;
                 if let Some(clock) = clocks.get_mut(&command.game_session_id) {
-                    for lane in clock.items.values_mut() {
-                        if let Some((request, at)) = &lane.pending
-                            && request.transaction_id == transaction_id
-                        {
-                            if result.disposition == TimedDisposition::Ok {
-                                lane.at_ms = *at;
-                            }
-                            lane.pending = None;
-                        }
-                    }
+                    clock.settle_pending_use(
+                        transaction_id,
+                        binding,
+                        result.disposition == TimedDisposition::Ok,
+                    );
                 }
                 return encode_timed_item_result_with_refusal_revision(result).ok();
             }
@@ -266,7 +301,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(ItemKey::Instance(item)) = target else {
             return refusal(TimedDisposition::Stale);
         };
-        let _lane = self.optional_spell_lane_permit().await?;
+        let _lane = match self.try_spell_lane_permit().await.checkout_outcome() {
+            super::CheckoutOutcome::Acquired(permit) => permit,
+            super::CheckoutOutcome::Busy(busy) => {
+                super::park_command(busy);
+                return None;
+            }
+            super::CheckoutOutcome::Failed(error) => {
+                super::report_checkout_failure(&error);
+                return refusal(TimedDisposition::Rejected);
+            }
+        };
         if !self
             .states
             .player_trades
@@ -276,7 +321,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let fence = match self.current_quest_fence(command.game_session_id).await {
             Ok(Some(fence)) => fence,
-            Ok(None) => return None,
+            Ok(None) => return refusal(TimedDisposition::Rejected),
             Err(()) => return refusal(TimedDisposition::Rejected),
         };
         if command.item_fence != Some(fence.item_fence()) {
@@ -549,6 +594,12 @@ impl AdmittedTimedCommand<'_> {
         }
         match store.commit(request).await {
             Ok(result) => {
+                #[cfg(test)]
+                if intent.action != TimedAction::Inspect
+                    && TIMED_ITEM_LOST_ACK.try_with(|()| ()).is_ok()
+                {
+                    return None;
+                }
                 if is_use
                     && let Some(clock) = clocks
                         .get_mut(&command.game_session_id)
@@ -560,6 +611,12 @@ impl AdmittedTimedCommand<'_> {
                     clock.pending = None;
                 }
                 encode_timed_item_result_with_refusal_revision(result).ok()
+            }
+            // Inspect never mutates durable state, so an unavailable read cannot have
+            // committed behind this owner's back. Return a sequenced refusal instead of
+            // making the connection treat the command as an ambiguous lost write.
+            Err(TimedWriteError::Unavailable(_)) if intent.action == TimedAction::Inspect => {
+                refusal(TimedDisposition::Rejected)
             }
             Err(TimedWriteError::Unavailable(_)) => None,
             Err(error) => {
@@ -607,3 +664,62 @@ fn inspect_refusal_returns_stored_revision_and_rejects_read_errors() -> Result<(
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "timed_item_command_tests.rs"]
 mod command_tests;
+
+#[cfg(test)]
+mod pending_use_settlement_tests {
+    use super::*;
+    use crate::domain::timed_item::TimedValues;
+    use crate::durability::item_mint::TypedDefinitionRef;
+    use crate::durability::item_timed_state::TimedDefinitionFacts;
+
+    fn request(
+        transaction_id: [u8; 16],
+        binding: [u8; 32],
+        item: [u8; 16],
+    ) -> Result<TimedRequest, crate::domain::timed_item::TimedItemError> {
+        Ok(TimedRequest {
+            transaction_id,
+            content_digest: [3; 32],
+            event_id: [4; 16],
+            binding,
+            item,
+            expected_revision: 0,
+            definition: TimedDefinitionFacts {
+                definition: TypedDefinitionRef {
+                    family: "Item".into(),
+                    production_key: "oteryn:item.tibia.i6529".into(),
+                    revision_ref: "definition-r1".into(),
+                },
+                full: TimedValues::new(Some(1), Some(1))?,
+                lit_continuous: false,
+            },
+            target: None,
+            operation: TimedOperation::Use { elapsed_ms: 1 },
+            occurred_at_unix_ms: 0,
+        })
+    }
+
+    #[test]
+    fn successful_timed_receipt_recovery_advances_the_clock_once()
+    -> Result<(), crate::domain::timed_item::TimedItemError> {
+        let transaction = [1; 16];
+        let binding = [2; 32];
+        let item = [5; 16];
+        let mut clock = SessionClock::default();
+        clock.items.insert(
+            item,
+            ItemClock {
+                at_ms: 17,
+                pending: Some((request(transaction, binding, item)?, 41)),
+            },
+        );
+
+        clock.settle_pending_use(transaction, binding, true);
+        clock.settle_pending_use(transaction, binding, true);
+
+        let lane = &clock.items[&item];
+        assert_eq!(lane.at_ms, 41);
+        assert!(lane.pending.is_none());
+        Ok(())
+    }
+}

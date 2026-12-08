@@ -1763,7 +1763,14 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             {
                 Ok(Some(outcome)) => return Some(outcome),
                 Ok(None) => {}
-                Err(_) => return None,
+                Err(item_craft::rope::RopeUseError::Preflight) => {
+                    return Some(UseOutcome::rejected());
+                }
+                Err(item_craft::rope::RopeUseError::HolderBusy(busy)) => {
+                    crate::gameplay_transport::park_command(busy);
+                    return None;
+                }
+                Err(item_craft::rope::RopeUseError::OutcomeUnknown) => return None,
             }
         }
         if let Some(outcome) = self
@@ -2012,7 +2019,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         intent: oteryn_protocol_oteryn::world_object::UseIntent,
         source: Option<item_view::ItemKey>,
         target: Option<item_view::ItemKey>,
-    ) -> Option<UseOutcome> {
+    ) -> Result<Option<UseOutcome>, ()> {
         self.use_consume_transform(actor, command, intent, source, target)
             .await
     }

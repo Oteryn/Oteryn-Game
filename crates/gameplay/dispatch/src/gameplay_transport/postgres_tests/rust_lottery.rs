@@ -1,5 +1,5 @@
 //! W19E: real use/use-with routes, seeded rust and lottery outcomes, custody and replay.
-use super::rust_lottery_fixtures::{exchange};
+use super::rust_lottery_fixtures::{exchange, exchange_lost_ack};
 
 use super::fixture::{Harness, debug, id, run};
 
@@ -45,12 +45,20 @@ fn run_scenario(key: &'static str, rust: bool, success: bool) -> TestResult {
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(move || scenario(key, rust, success).map_err(|e| e.to_string()))?
+        .spawn(move || scenario(key, rust, success, false).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "rust lottery e2e panic")??;
     Ok(())
 }
-fn scenario(key: &str, rust: bool, success: bool) -> TestResult {
+pub(super) fn consume_transform_lost_ack_scenario() -> TestResult {
+    scenario("oteryn:item.tibia.i5957", false, false, true)
+}
+
+fn targeted_rust_removal_lost_ack_scenario() -> TestResult {
+    scenario("oteryn:item.tibia.i8894", true, true, true)
+}
+
+fn scenario(key: &str, rust: bool, success: bool, lost_ack: bool) -> TestResult {
     run(async |admin| {
         let started = std::time::Instant::now();
         let harness =
@@ -64,6 +72,11 @@ fn scenario(key: &str, rust: bool, success: bool) -> TestResult {
             .open_character_authority(&seal)
             .await
             .map_err(debug)?;
+        let recovery = if lost_ack {
+            Some(super::house_transfer_fixtures::RecoverySource::start(&harness).await?)
+        } else {
+            None
+        };
         let mut deps = Dependencies::new()?;
         let (controller, pin) =
             crate::content::native_gameplay::test_support::activated_with_loot_tables(
@@ -152,6 +165,9 @@ fn scenario(key: &str, rust: bool, success: bool) -> TestResult {
             .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
         let mut owner = deps.owner(&harness, &authority);
+        if let Some(recovery) = &recovery {
+            owner.evidence = &recovery.evidence;
+        }
         owner.active_generation = Some(active);
         owner.movement_cells = (&cells).into();
         deps.initialize(&owner).await;
@@ -166,7 +182,7 @@ fn scenario(key: &str, rust: bool, success: bool) -> TestResult {
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
         let tool_key = "oteryn:item.tibia.i9016";
-        let tool_quantity = if success { 2 } else { 1 };
+        let tool_quantity = if success && !lost_ack { 2 } else { 1 };
         let entries = if rust {
             vec![(tool_key, tool_quantity), (key, 1)]
         } else {
@@ -242,6 +258,169 @@ fn scenario(key: &str, rust: bool, success: bool) -> TestResult {
             use_with_position: None,
         };
         let payload = encode_item_use_intent(&intent).map_err(debug)?;
+        let durable_intent = if rust {
+            None
+        } else {
+            Some(
+                [
+                    b"oteryn:lottery-ticket-use:v1".as_slice(),
+                    source.as_slice(),
+                ]
+                .concat(),
+            )
+        };
+        if lost_ack {
+            use crate::foundation::{CommandId, CommandRef};
+            use crate::gameplay_transport::session_ingress::UseReceipt;
+
+            let last_sequence = admitted.continuity.server_sequence;
+            let (lost, actual) = if rust {
+                super::rust_lottery_fixtures::exchange_targeted_lost_ack(
+                    &owner,
+                    admitted,
+                    command_id,
+                    &payload,
+                    reference(tool_key),
+                    reference(key),
+                )
+                .await?
+            } else {
+                exchange_lost_ack(&owner, admitted, command_id, &payload, reference(key)).await?
+            };
+            let reference = CommandRef::new(
+                lost.game_session_id,
+                CommandId::new(command_id).map_err(debug)?,
+            );
+            assert_eq!(
+                sqlx::query_scalar::<_, i64>(
+                    "SELECT count(*) FROM game_item_consume_transform_records WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2"
+                )
+                .bind(lost.game_session_id.as_bytes().as_slice())
+                .bind(i64::try_from(command_id)?)
+                .fetch_one(&harness.pool)
+                .await?,
+                1
+            );
+            let ingress = &owner.states.command_ingress;
+            assert!(ingress.pending_reconciliation(reference));
+            let (pending, original, receipt) = ingress
+                .pending_use_receipt(lost.game_session_id, lost.item_fence)
+                .flatten()
+                .ok_or("one outstanding consume-transform receipt")?;
+            assert_eq!(pending, reference);
+            assert_eq!(original, actual);
+            let expected_receipt_intent = durable_intent.as_ref().unwrap_or(&actual);
+            assert!(matches!(receipt, UseReceipt::ConsumeTransform(ref intent) if intent == expected_receipt_intent));
+            if !rust {
+                let prizes: i64 = sqlx::query_scalar(
+                    "SELECT count(*) FROM game_item_instances WHERE minted_transaction_id=(SELECT transaction_id FROM game_item_consume_transform_records WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2)",
+                )
+                .bind(lost.game_session_id.as_bytes().as_slice())
+                .bind(i64::try_from(command_id)?)
+                .fetch_one(&harness.pool)
+                .await?;
+                assert_eq!(prizes, 0, "a losing draw durably mints no prize");
+            }
+            if rust {
+                assert_eq!(
+                    sqlx::query_as::<_, (i64, i16)>(
+                        "SELECT quantity,lifecycle FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid"
+                    )
+                    .bind(id(71).as_slice())
+                    .fetch_one(&harness.pool)
+                    .await?,
+                    (0, 2),
+                    "the targeted remover is debited exactly once before recovery"
+                );
+            }
+            owner.root.await_ready().await?;
+            assert_eq!(
+                owner
+                    .lose_control_for_cause(lost, std::time::Duration::ZERO, None)
+                    .await,
+                crate::gameplay_transport::connection::ControlLossResult::Recorded
+            );
+            let (resumed, replay) = super::item_mutation_receipt::resume_replay_command(
+                &owner,
+                lost,
+                reference,
+                oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+                &actual,
+                last_sequence,
+            )
+            .await?;
+            assert_eq!(resumed.continuity.next_command_id, command_id + 1);
+            assert!(!ingress.pending_reconciliation(reference));
+            assert_eq!(
+                oteryn_protocol_oteryn::world_object::decode_use_result(&replay)
+                    .map_err(debug)?,
+                UseDisposition::Committed
+            );
+            assert_eq!(
+                sqlx::query_scalar::<_, i64>(
+                    "SELECT count(*) FROM game_item_consume_transform_records WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2"
+                )
+                .bind(resumed.game_session_id.as_bytes().as_slice())
+                .bind(i64::try_from(command_id)?)
+                .fetch_one(&harness.pool)
+                .await?,
+                1
+            );
+            assert_eq!(
+                sqlx::query_as::<_, (i64, i16)>(
+                    "SELECT quantity,lifecycle FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid"
+                )
+                .bind(source.as_slice())
+                .fetch_one(&harness.pool)
+                .await?,
+                (0, 2)
+            );
+            if !rust {
+                let prizes: i64 = sqlx::query_scalar(
+                    "SELECT count(*) FROM game_item_instances WHERE minted_transaction_id=(SELECT transaction_id FROM game_item_consume_transform_records WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2)",
+                )
+                .bind(resumed.game_session_id.as_bytes().as_slice())
+                .bind(i64::try_from(command_id)?)
+                .fetch_one(&harness.pool)
+                .await?;
+                assert_eq!(prizes, 0, "replay durably mints no losing prize");
+            }
+            if rust {
+                assert_eq!(
+                    sqlx::query_as::<_, (i64, i16)>(
+                        "SELECT quantity,lifecycle FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid"
+                    )
+                    .bind(id(71).as_slice())
+                    .fetch_one(&harness.pool)
+                    .await?,
+                    (0, 2),
+                    "recovery does not debit the targeted remover again"
+                );
+            }
+            assert_eq!(
+                expected.outputs.is_empty(),
+                !rust,
+                "the seeded transform has the expected output shape"
+            );
+            for (definition, quantity) in &expected.outputs {
+                let issued: i64 = sqlx::query_scalar(
+                    "SELECT coalesce(sum(quantity),0)::bigint FROM game_item_instances WHERE definition_production_key=$1 AND lifecycle=1"
+                )
+                .bind(definition.production_key.as_str())
+                .fetch_one(&harness.pool)
+                .await?;
+                assert_eq!(
+                    issued,
+                    i64::from(*quantity),
+                    "the committed transform issues its outputs exactly once"
+                );
+            }
+            eprintln!("CONSUME_TRANSFORM_LOST_ACK_OK");
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         let (end, result, actual) = exchange(
             &owner,
             admitted,
@@ -280,6 +459,18 @@ fn scenario(key: &str, rust: bool, success: bool) -> TestResult {
         expected_keys.sort_unstable();
         assert_eq!(keys, expected_keys);
         let (recipe, outputs, before, hash_matches): (String, serde_json::Value, serde_json::Value, bool) = sqlx::query_as("SELECT r.recipe,r.outputs,r.before_secondary,a.envelope_sha256=sha256(a.envelope) AND a.envelope_sha256=r.envelope_sha256 FROM game_item_consume_transform_records r JOIN game_item_audit_outbox a USING(event_id)").fetch_one(&harness.pool).await?;
+        let receipt_intent: Vec<u8> = sqlx::query_scalar(
+            "SELECT intent FROM game_item_consume_transform_records WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2",
+        )
+        .bind(end.game_session_id.as_bytes().as_slice())
+        .bind(i64::try_from(command_id)?)
+        .fetch_one(&harness.pool)
+        .await?;
+        assert_eq!(
+            receipt_intent,
+            durable_intent.as_ref().unwrap_or(&actual).as_slice(),
+            "receipt retains the durable transform intent independently of the wire request"
+        );
         assert_eq!(recipe, expected.recipe);
         assert_eq!(
             outputs.as_array().ok_or("outputs")?.len(),
@@ -327,6 +518,7 @@ fn scenario(key: &str, rust: bool, success: bool) -> TestResult {
                     None,
                 )
                 .await
+                .map_err(|()| "consume-transform replay outcome unknown")?
         } else {
             owner
                 .use_item_completion(
@@ -368,6 +560,17 @@ fn scenario(key: &str, rust: bool, success: bool) -> TestResult {
             .await?
         );
         if lottery {
+            if !success {
+                assert_eq!(outputs, serde_json::json!([]));
+                let prizes: i64 = sqlx::query_scalar(
+                    "SELECT count(*) FROM game_item_instances WHERE minted_transaction_id=(SELECT transaction_id FROM game_item_consume_transform_records WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2)",
+                )
+                .bind(end.game_session_id.as_bytes().as_slice())
+                .bind(i64::try_from(command_id)?)
+                .fetch_one(&harness.pool)
+                .await?;
+                assert_eq!(prizes, 0, "a losing draw durably mints no prize");
+            }
             let award = super::achievement_granters::assert_progress(
                 &harness,
                 jinx,
@@ -401,4 +604,36 @@ fn scenario(key: &str, rust: bool, success: bool) -> TestResult {
         drop(seal);
         harness.cleanup().await
     })
+}
+
+#[test]
+fn consume_transform_lost_ack_recovers_on_real_resume() -> super::TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .name("consume-transform-lost-ack".into())
+        .stack_size(64 << 20)
+        .spawn(|| {
+            consume_transform_lost_ack_scenario()
+                .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "consume-transform lost-ack scenario panicked")?
+        .map_err(Into::into)
+}
+
+
+#[test]
+fn targeted_rust_removal_writer_fault_withholds_terminal_and_replays_once() -> super::TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .name("targeted-rust-removal-lost-ack".into())
+        .stack_size(64 << 20)
+        .spawn(|| targeted_rust_removal_lost_ack_scenario().map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "targeted rust removal lost-ack scenario panicked")?
+        .map_err(Into::into)
 }
