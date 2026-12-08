@@ -589,16 +589,33 @@ fn party_notice_retry_budget_ends_and_a_new_notice_renews_it() -> Result<(), Err
 
     let (link, mut commands, outbox) = crate::play::play_channel();
     outbox.party_initialize(true, false);
+    link.party_request(oteryn_client_ui::party::Intent::Leave);
+    assert!(
+        matches!(commands.try_recv()?, PlayCommand::Party(command) if command != PartyCommand::query())
+    );
+    outbox.party_result(&party_response(PartyDisposition::LogoutBlocked)?);
+    let previous = link
+        .party_panel()
+        .feedback
+        .ok_or("missing action feedback")?;
     push_party_leave(&outbox, 1);
     let now = Instant::now();
-    let mut failed = party_response(PartyDisposition::Ok)?;
-    failed.view = None;
+    let failed = party_response(PartyDisposition::Unavailable)?;
+    let mut view = crate::play::PlayView::new(oteryn_renderer::TileCoord::new(1, 1), 7, &[])?;
+    view.tick(&link).map_err(|error| format!("{error:?}"))?;
 
     let mut later = now;
-    for _ in 0..3 {
+    for attempt in 1..=3 {
         link.party_notice_refresh(later);
         assert_eq!(commands.try_recv()?, PlayCommand::Party(PartyCommand::query()));
         outbox.party_result(&failed);
+        let panel = link.party_panel();
+        assert_eq!(panel.feedback, Some(previous));
+        assert_eq!(
+            oteryn_client_ui::party::panel_text(&panel).lines().any(|line| line ==
+                "Automatic party refresh failed. Refresh the party window to retry. The server refused: the party service is unavailable"),
+            attempt == 3,
+        );
         later = Instant::now() + Duration::from_secs(1);
     }
     link.party_notice_refresh(later);
@@ -606,6 +623,12 @@ fn party_notice_retry_budget_ends_and_a_new_notice_renews_it() -> Result<(), Err
     push_party_leave(&outbox, 2);
     link.party_notice_refresh(later);
     assert_eq!(commands.try_recv()?, PlayCommand::Party(PartyCommand::query()));
+    outbox.party_result(&party_response(PartyDisposition::Ok)?);
+    let panel = link.party_panel();
+    assert_eq!(panel.feedback, Some(previous));
+    assert!(
+        !oteryn_client_ui::party::panel_text(&panel).contains("Automatic party refresh failed")
+    );
     Ok(())
 }
 

@@ -19,6 +19,37 @@ mod tests;
 pub(super) type Error = CharacterProgressionError;
 
 impl DurabilityRoot {
+    /// Read the immutable result for an issued command without re-running its action.
+    pub async fn read_task_board_command_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        fence: CurrentCharacterGameplayFence,
+        request: TaskBoardCommand,
+    ) -> Result<Option<TaskBoardCommit>, Error> {
+        let action_bytes = serde_json::to_vec(&request.action).map_err(|_| Error::InvalidInput)?;
+        let mut digest = Sha256::new();
+        digest.update(b"oteryn:task-board-command:v2");
+        digest.update(fence.character_id.as_bytes());
+        digest.update((request.payload_binding.len() as u64).to_be_bytes());
+        digest.update(&request.payload_binding);
+        digest.update(action_bytes);
+        let binding: [u8; 32] = digest.finalize().into();
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| Error::AuthorityRejected)?;
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_type2_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    let result = state::replay(&mut tx, fence, &request, &binding).await;
+                    tx.commit(deadline).await?;
+                    Ok(result)
+                })
+            })
+            .await?
+    }
+
     /// The generated board, quest tracks, completion XP obligations, and custody
     /// effects commit as one transaction after the existing session-generation fence.
     #[allow(clippy::too_many_arguments)]

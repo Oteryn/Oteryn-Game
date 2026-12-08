@@ -124,7 +124,20 @@ pub fn apply_conversation(panel: &mut NpcServicePanel, payload: &[u8]) -> bool {
 }
 
 pub fn apply_window(panel: &mut NpcServicePanel, payload: &[u8]) -> bool {
-    let Ok(window) = npc_service::decode_npc_trade_window(payload) else {
+    apply_window_selected(panel, payload, &[])
+}
+
+pub fn apply_window_selected(
+    panel: &mut NpcServicePanel,
+    payload: &[u8],
+    selected: &[u32],
+) -> bool {
+    use npc_service::{CAPABILITY_NPC_PACKED_QUOTES_V1, CAPABILITY_TRADE_DETAILS_V1};
+    let Ok(window) = npc_service::decode_npc_trade_window_selected(
+        payload,
+        selected.contains(&CAPABILITY_TRADE_DETAILS_V1),
+        selected.contains(&CAPABILITY_NPC_PACKED_QUOTES_V1),
+    ) else {
         return false;
     };
     panel.window = Some(window);

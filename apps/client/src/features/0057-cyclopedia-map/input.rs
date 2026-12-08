@@ -27,6 +27,10 @@ pub(in crate::play) fn submit(
     }
     match super::protocol::command(panel, intent) {
         Ok(command) => {
+            if intent == Intent::Donate {
+                panel.speed_bonus = None;
+                panel.speed_unavailable = false;
+            }
             if oteryn_client_ui::cyclopedia_map::request(panel, command.kind)
                 && commands.send(PlayCommand::Feature(command)).is_err()
             {
@@ -36,6 +40,8 @@ pub(in crate::play) fn submit(
                 Intent::Query | Intent::Start | Intent::Shuffle | Intent::Find | Intent::Atlas
             ) {
                 panel.speed_pending = true;
+                panel.speed_bonus = None;
+                panel.speed_unavailable = false;
                 if commands.send(PlayCommand::Feature(oteryn_client_runtime::raw_feature::FeatureCommand {
                     capability: 57,
                     kind: oteryn_client_runtime::cyclopedia_map::COMMAND_TYPE_CYCLOPEDIA_SPEED_QUERY,

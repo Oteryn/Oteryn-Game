@@ -15,21 +15,32 @@ impl PlayLink {
 
 pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::view::form::Form {
     use crate::play::feature_0115_mail::view::form::Form;
+    const LABELS: &[&str] = &[
+        "Podium item UUID",
+        "Display: 1 outfit, 2 mount, 3 creature",
+        "Direction: 0 north, 1 east, 2 south, 3 west",
+        "Display content key",
+        "Outfit sex: 1 female, 2 male",
+        "Outfit addon bits: 0–3",
+        "Illuminated: 0 off, 1 on",
+        "Secondary mount content key",
+    ];
+    let panel = link.house_podium_panel();
     Form {
         title: TITLE,
-        labels: &[
-            "Podium item UUID",
-            "Display: 1 outfit, 2 mount, 3 creature",
-            "Direction: 0 north, 1 east, 2 south, 3 west",
-            "Display content key",
-        ],
-        buttons: button_labels(&link.house_podium_panel()),
+        labels: if panel.full { LABELS } else { &LABELS[..4] },
+        buttons: button_labels(&panel),
         snapshot: |mailbox| {
             let panel = &mailbox.properties.house_podium;
             (
                 panel.open,
                 panel.pending,
-                panel.fields.to_vec(),
+                panel
+                    .fields
+                    .iter()
+                    .chain(panel.appearance.iter().filter(|_| panel.full))
+                    .cloned()
+                    .collect(),
                 oteryn_client_ui::house_podium::panel_text(panel),
             )
         },

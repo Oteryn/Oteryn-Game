@@ -30,10 +30,14 @@ pub(in crate::play) fn trade_request(
     if mailbox.npc_shop.pending {
         return;
     }
-    if let Some(intent) =
+    let Some(intent) =
         oteryn_client_ui::npc_dialogue::trade_request(&mut mailbox.npc_shop.live, quote, amount)
-        && commands.send(PlayCommand::NpcTrade(intent)).is_err()
-    {
+    else {
+        return;
+    };
+    mailbox.npc_shop.result = None;
+    mailbox.npc_shop.feedback = None;
+    if commands.send(PlayCommand::NpcTrade(intent)).is_err() {
         mailbox.npc_shop.live.pending = false;
         mailbox.npc_shop.live.pending_pack_in_backpacks = None;
         mailbox.npc_shop.live.feedback = tr!("Session ended").into();

@@ -114,7 +114,7 @@ pub(super) fn summary(panel: &mut BossEncounterPanel, bytes: &[u8]) -> Option<St
                 let _ = lwriteln!(
                     text,
                     "{} | Death: {death} | Items: {} | Expires: {}",
-                    entry.boss_key,
+                    super::boss_label(panel, &entry.boss_key),
                     entry.item_count,
                     entry.expires_at_unix_ms,
                     death = death

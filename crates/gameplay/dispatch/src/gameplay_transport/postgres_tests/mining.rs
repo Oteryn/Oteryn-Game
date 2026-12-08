@@ -16,7 +16,7 @@ use std::time::Duration;
 use tokio::sync::Mutex;
 
 #[path = "mining/fixture.rs"]
-mod fixture;
+pub(super) mod fixture;
 #[path = "mining/full_backpack.rs"]
 mod full_backpack;
 #[path = "mining/restart.rs"]
@@ -34,7 +34,7 @@ fn mining_pick_refining_commits_and_replays_through_real_wire_on_postgres() -> T
         .spawn(move || {
             postgres_fixture::runtime()
                 .map_err(|e| e.to_string())?
-                .block_on(fixture::scenario(admin))
+                .block_on(fixture::scenario(admin, false))
                 .map_err(|e| e.to_string())
         })?
         .join()
@@ -44,6 +44,11 @@ fn mining_pick_refining_commits_and_replays_through_real_wire_on_postgres() -> T
 
 struct WireOwner<'a, 'b, 'f, 's>(&'a ComposedFreshAdmission<'b, 'f, 's>);
 impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
+    fn session_commands(
+        &self,
+    ) -> Option<&crate::gameplay_transport::session_ingress::SessionCommands> {
+        self.0.session_commands()
+    }
     async fn observe(
         &self,
         actor: ExactActorRef,
@@ -104,6 +109,7 @@ async fn run(
     actor: ExactActorRef,
     session: GameSessionId,
     index: &ItemDefinitionIndex,
+    lost_ack: bool,
 ) -> TestResult {
     use oteryn_protocol_oteryn::world_object::{
         MapUseTarget, UseTarget, encode_item_use_intent, encode_use_item_intent,
@@ -135,13 +141,22 @@ async fn run(
             requires: &[4],
         },
     ];
+    let current = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
+        harness.root.clone(),
+    )
+    .current_session(session)
+    .await?;
+    let fence = crate::gameplay_transport::item_fence_of(current).ok_or("mining item fence")?;
     let admitted = AdmittedSession {
         game_session_id: session,
         world_id: owner.world_id,
         channel_id: owner.channel_id,
         runtime_actor: Some(actor),
         first_entry: FirstEntryOutcome::Positioned,
-        controller: None,
+        controller: Some(crate::gameplay_transport::connection::ControllerBinding {
+            transport: current.current_transport().ok_or("mining controller")?,
+            account_id: id(40),
+        }),
         continuity: SessionContinuity {
             selected_capabilities:
                 crate::gameplay_transport::capabilities::SelectedCapabilities::select(
@@ -151,7 +166,7 @@ async fn run(
                 .expect("selected"),
             ..SessionContinuity::FRESH
         },
-        item_fence: Some(item_fence()?),
+        item_fence: Some(fence),
     };
     let pick = index
         .definition_ref(
@@ -202,7 +217,7 @@ async fn run(
             UseCommand {
                 game_session_id: session,
                 command_id: 1,
-                item_fence: Some(item_fence()?),
+                item_fence: Some(fence),
             },
             intent.clone(),
             Some(ItemKey::Instance(id(100))),
@@ -213,21 +228,85 @@ async fn run(
     assert_eq!(full.disposition, UseDisposition::Full);
     assert_eq!(harness.count("game_pick_refinements").await?, 0);
     full_backpack::set(harness, index, false).await?;
-    crate::gameplay_transport::mining::test_faults::lose_next_ack();
+    if lost_ack {
+        crate::gameplay_transport::mining::test_faults::lose_next_ack();
+    }
     let (results, retained) = wire::exchange(owner, admitted, &payloads).await?;
-    assert_eq!(
-        results,
-        [
+    let expected = if lost_ack {
+        &[
             UseDisposition::Committed,
             UseDisposition::Committed,
             UseDisposition::NothingToUse,
-            UseDisposition::NothingToUse
-        ]
-    );
-    assert_eq!(retained.continuity.next_command_id, 5);
+            UseDisposition::NothingToUse,
+        ][..]
+    } else {
+        &[
+            UseDisposition::Committed,
+            UseDisposition::Committed,
+            UseDisposition::NothingToUse,
+            UseDisposition::NothingToUse,
+            UseDisposition::Committed,
+        ][..]
+    };
+    assert_eq!(results, expected);
+    assert_eq!(retained.continuity.next_command_id, 6);
     assert_eq!(harness.count("game_pick_refinements").await?, 1);
-    let (results, _) = wire::exchange(owner, retained, &payloads[4..]).await?;
-    assert_eq!(results, vec![UseDisposition::Committed]);
+    if lost_ack {
+        use crate::foundation::{CommandId, CommandRef};
+        use crate::gameplay_transport::session_ingress::UseReceipt;
+
+        let reference = CommandRef::new(session, CommandId::new(5).map_err(debug)?);
+        let ingress = &owner.states.command_ingress;
+        assert!(ingress.pending_reconciliation(reference));
+        let (pending, original, receipt) = ingress
+            .pending_use_receipt(retained.game_session_id, retained.item_fence)
+            .flatten()
+            .ok_or("one outstanding mining-pick receipt")?;
+        assert_eq!(pending, reference);
+        assert_eq!(original, payloads[4]);
+        assert!(matches!(receipt, UseReceipt::MiningPick { .. }));
+        owner.root.await_ready().await?;
+        assert_eq!(
+            owner
+                .lose_control_for_cause(retained, Duration::ZERO, None)
+                .await,
+            crate::gameplay_transport::connection::ControlLossResult::Recorded
+        );
+        let (resumed, replay) = super::item_mutation_receipt::resume_replay_command(
+            owner,
+            retained,
+            reference,
+            2,
+            &payloads[4],
+            admitted.continuity.server_sequence,
+        )
+        .await?;
+        assert_eq!(resumed.continuity.next_command_id, 6);
+        assert!(!ingress.pending_reconciliation(reference));
+        assert_eq!(
+            oteryn_protocol_oteryn::world_object::decode_use_result(&replay).map_err(debug)?,
+            UseDisposition::Committed
+        );
+        assert_eq!(harness.count("game_pick_refinements").await?, 1);
+        assert_eq!(harness.count("game_item_use_records").await?, 1);
+        assert_eq!(petrologist(harness).await?, vec![1]);
+        let quantity: i64 = sqlx::query_scalar(
+            "SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
+        )
+        .bind(id(110).as_slice())
+        .fetch_one(&harness.pool)
+        .await?;
+        assert_eq!(quantity, 1, "the stone was refined exactly once");
+        let tool_quantity: i64 = sqlx::query_scalar(
+            "SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
+        )
+        .bind(id(100).as_slice())
+        .fetch_one(&harness.pool)
+        .await?;
+        assert_eq!(tool_quantity, 1, "the pick was used exactly once");
+        eprintln!("MINING_PICK_LOST_ACK_OK");
+        return Ok(());
+    }
     assert_eq!(harness.count("game_pick_refinements").await?, 1);
     assert_eq!(harness.count("game_item_use_records").await?, 1);
     assert_eq!(petrologist(harness).await?, vec![1]);
@@ -252,7 +331,7 @@ async fn run(
             UseCommand {
                 game_session_id: session,
                 command_id: 5,
-                item_fence: Some(item_fence()?),
+                item_fence: Some(fence),
             },
             intent.clone(),
             None,
@@ -272,7 +351,7 @@ async fn run(
                 UseCommand {
                     game_session_id: session,
                     command_id: 5,
-                    item_fence: Some(item_fence()?)
+                    item_fence: Some(fence)
                 },
                 conflict,
                 None,
@@ -285,11 +364,11 @@ async fn run(
     );
     let inventory = owner
         .root
-        .read_item_use_inventory(owner.character, owner.holder, item_fence()?)
+        .read_item_use_inventory(owner.character, owner.holder, fence)
         .await
         .map_err(debug)?;
     assert_eq!(inventory.backpack.expect("backpack").entries.len(), 2);
-    let mut stale = item_fence()?;
+    let mut stale = fence;
     stale.connection_generation = crate::foundation::ConnectionGeneration::new(2).map_err(debug)?;
     assert_eq!(
         owner
@@ -310,7 +389,7 @@ async fn run(
         UseDisposition::Rejected
     );
     assert_eq!(harness.count("game_pick_refinements").await?, 1);
-    let mut no_map_use = admitted;
+    let mut no_map_use = retained;
     no_map_use.continuity.selected_capabilities =
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(
             &offered,
@@ -333,7 +412,7 @@ async fn run(
             UseCommand {
                 game_session_id: session,
                 command_id,
-                item_fence: Some(item_fence().expect("fence")),
+                item_fence: Some(fence),
             },
             intent.clone(),
             Some(ItemKey::Instance(id(100))),
@@ -390,6 +469,13 @@ async fn run(
     Ok(())
 }
 
+pub(super) fn lost_ack_scenario() -> TestResult {
+    let Some(admin) = configured_admin() else {
+        return Ok(());
+    };
+    postgres_fixture::runtime()?.block_on(fixture::scenario(admin, true))
+}
+
 /// Petrologist progress: one per committed refinement, never per replay or refusal.
 async fn petrologist(harness: &Harness) -> TestResult<Vec<i64>> {
     Ok(sqlx::query_scalar(
@@ -398,4 +484,18 @@ async fn petrologist(harness: &Harness) -> TestResult<Vec<i64>> {
     )
     .fetch_all(&harness.pool)
     .await?)
+}
+
+#[test]
+fn mining_pick_lost_ack_recovers_on_real_resume() -> super::TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .name("mining-pick-lost-ack".into())
+        .stack_size(64 << 20)
+        .spawn(|| lost_ack_scenario().map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "mining-pick lost-ack scenario panicked")?
+        .map_err(Into::into)
 }

@@ -1,8 +1,5 @@
 //! Optional capability command exchange through the existing command sequencing owner.
 use super::*;
-use oteryn_protocol_oteryn::highscores_loyalty::{
-    CAPABILITY_HIGHSCORES_LOYALTY_V2, LOYALTY_CATEGORY,
-};
 
 #[path = "features/0011-world-interaction/protocol.rs"]
 pub mod world_context;
@@ -18,6 +15,7 @@ impl<S: SessionStream> Session<S> {
 
     /// Sends a command type owned by `capability` and returns its raw `CommandResult`. Refused
     /// before anything is sent when the capability is not selected or does not own the type.
+    /// Highscores queries report correlated operation-terminal refusals as `CommandRefused`.
     pub async fn gated_command(
         &mut self,
         capability: u32,
@@ -76,12 +74,16 @@ impl<S: SessionStream> Session<S> {
                 payload: Vec::new(),
             });
         };
-        if result.error_code == FoundationProtocolError::SnapshotExpired.code()
-            && self.is_selected(CAPABILITY_HIGHSCORES_LOYALTY_V2)
-            && is_loyalty_snapshot_query(command_type, payload)
+        if result.status == CommandStatus::Rejected
+            && result.error_code != 0
+            && matches!(
+                command_type,
+                highscores::COMMAND_TYPE_HIGHSCORES_QUERY_V1 | highscores_catalogue::COMMAND_QUERY
+            )
         {
-            // The correlated result ends this operation. The next command may use a fresh snapshot.
-            return Err(FoundationProtocolError::SnapshotExpired.into());
+            return Err(SessionError::CommandRefused {
+                code: result.error_code,
+            });
         }
         let result = GatedCommandResult {
             command_id: result.command_id,
@@ -158,17 +160,4 @@ impl<S: SessionStream> Session<S> {
             position: self.world_spatial().actor_position,
         })
     }
-}
-
-fn is_loyalty_snapshot_query(command_type: u32, payload: &[u8]) -> bool {
-    let query = match command_type {
-        highscores::COMMAND_TYPE_HIGHSCORES_QUERY_V1 => {
-            highscores::decode_highscores_query(payload).ok()
-        }
-        highscores_catalogue::COMMAND_QUERY => highscores_catalogue::decode_query(payload)
-            .ok()
-            .map(|(query, _)| query),
-        _ => None,
-    };
-    query.is_some_and(|query| query.category == LOYALTY_CATEGORY && query.snapshot_id != 0)
 }

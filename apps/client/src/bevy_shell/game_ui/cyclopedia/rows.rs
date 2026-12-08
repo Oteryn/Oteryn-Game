@@ -74,11 +74,11 @@ pub(super) fn project(tab: Tab, panel: &CyclopediaCharacterPanel) -> Vec<String>
                     );
                 }
                 oteryn_client_ui::lfmt!(
-                    "{} | Grade {} | {} points | Earned: {} (server Unix ms)\n{}",
+                    "{} | Grade {} | {} points | Earned: {}\n{}",
                     r.name,
                     r.grade,
                     r.points,
-                    r.earned_at,
+                    oteryn_client_ui::house::format_ownership_date(r.earned_at),
                     r.description
                 )
             }));
@@ -101,9 +101,18 @@ pub(super) fn project(tab: Tab, panel: &CyclopediaCharacterPanel) -> Vec<String>
             .collect(),
         Tab::Character(CharacterTab::Appearances) | Tab::Familiars => gallery_entries(tab, panel)
             .into_iter()
-            .map(|r| match panel.gallery.ownership_label(r) {
-                Some(ownership) => format!("{:?}: {} ({ownership})", r.kind, r.key),
-                None => format!("{:?}: {}", r.kind, r.key),
+            .map(|entry| {
+                use oteryn_client_runtime::cyclopedia_character::gallery::Kind;
+                let kind = match entry.kind {
+                    Kind::Outfit => "Outfit",
+                    Kind::Mount => "Mount",
+                    Kind::Familiar => "Familiar",
+                };
+                let name = model::Gallery::display_name(entry);
+                match panel.gallery.ownership_label(entry) {
+                    Some(ownership) => format!("{kind}: {name} ({ownership})"),
+                    None => format!("{kind}: {name}"),
+                }
             })
             .collect(),
         Tab::Character(CharacterTab::StoreSummary) => {

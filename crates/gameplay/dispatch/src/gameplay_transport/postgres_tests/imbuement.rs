@@ -44,7 +44,7 @@ fn spawn(shrine: bool, elapsed: Option<Case>) -> TestResult {
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(move || scenario(shrine, elapsed, false, false).map_err(|e| e.to_string()))?
+        .spawn(move || scenario(shrine, elapsed, false, false, false).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "imbuement wire e2e panic")??;
     Ok(())
@@ -57,7 +57,7 @@ fn t174_shrine_dispatch_exposes_all_48_scroll_recipes() -> TestResult {
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario(true, None, false, true).map_err(|e| e.to_string()))?
+        .spawn(|| scenario(true, None, false, true, false).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "scroll catalogue panic")??;
     Ok(())

@@ -720,3 +720,30 @@ fn taskboard_delivery_shortcut_cancellation_preserves_market() -> TestResult {
     }
     Ok(())
 }
+
+pub(in crate::bevy_shell::game_ui) fn click_delivery_market_fixture(
+    app: &mut App,
+    outbox: &crate::play::Outbox,
+) -> TestResult {
+    let panel = TaskBoardPanel {
+        selected: true,
+        open: true,
+        open_weekly: true,
+        ..default()
+    };
+    outbox.bevy_task_board_fixture(panel.clone());
+    let generation = app.world().non_send::<HostOwner>().generation();
+    let state = State {
+        generation,
+        seen: Some(panel.clone()),
+        tab: Tab::Weekly,
+        ..default()
+    };
+    app.init_resource::<super::super::super::market::shortcut::ShortcutFocus>();
+    let world = app.world_mut();
+    let row = world.spawn(Text::new("Item 42:")).id();
+    super::super::delivery_market::attach(&mut world.commands(), row, &state, Some(42), &panel);
+    world.flush();
+    world.insert_resource(state);
+    click(app, "Item 42:", PointerButton::Secondary)
+}

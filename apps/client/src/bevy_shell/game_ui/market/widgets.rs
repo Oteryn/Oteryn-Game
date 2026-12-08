@@ -5,6 +5,7 @@ use bevy::{
     text::TextCursorStyle,
     ui_widgets::{ScrollArea, TextInput},
 };
+use oteryn_client_ui::market::details::DepotCount;
 pub(super) fn build(commands: &mut Commands, skin: &Skins, parent: Entity) -> Entity {
     let root = commands
         .spawn((
@@ -149,7 +150,19 @@ pub(super) fn render(
     {
         label(commands, skin, items, "No matching weapons on this page");
     } else if panel.details.items.is_empty() {
-        label(commands, skin, items, "No catalogue items loaded");
+        if panel.details.filter.forge_tier.is_some()
+            && panel.details.pending.is_none()
+            && panel.details.feedback.is_none()
+        {
+            label(
+                commands,
+                skin,
+                items,
+                "No items match these catalogue filters",
+            );
+        } else {
+            label(commands, skin, items, "No catalogue items loaded");
+        }
     }
     label(
         commands,
@@ -199,16 +212,20 @@ pub(super) fn render(
                 skin,
                 right,
                 &format!(
-                    "Required level: {} · Forge class: {} · In depot: {}",
+                    "Required level: {} · Forge class: {}",
                     ware.level
                         .map_or_else(|| "Unknown".into(), |level| level.to_string()),
                     ware.forge_class
                         .map_or_else(|| "Unknown".into(), |class| class.to_string()),
-                    ware.depot_units,
                 ),
             );
         }
         if panel.definition == definition {
+            let depot = match panel.details.depot_count(definition) {
+                DepotCount::Known(units) => units.to_string(),
+                DepotCount::Unknown => "Unknown".into(),
+            };
+            label(commands, skin, right, &format!("In depot: {depot}"));
             for (side, title) in [(2, "Sell Offers"), (1, "Buy Offers")] {
                 label(commands, skin, right, title);
                 let table = pane(commands, skin, right, percent(100.));
@@ -326,7 +343,9 @@ pub(super) fn render(
         "Get potions",
         110.,
     );
-    if let Some((carried, bank)) = panel.funds {
+    if let Some(feedback) = panel.funds_feedback {
+        label(commands, skin, root, feedback);
+    } else if let Some((carried, bank)) = panel.funds {
         label(
             commands,
             skin,
@@ -574,6 +593,7 @@ pub(super) enum FilterKind {
     Minimum,
     Maximum,
     Forge,
+    Tier,
 }
 #[derive(Component)]
 pub(super) struct FilterEditor {

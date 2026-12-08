@@ -513,7 +513,10 @@ impl Mailbox {
                         oteryn_session::ServerMessage::Warning(text) => {
                             (NoticeClass::Status, format!("Warning: {text}"))
                         }
-                        oteryn_session::ServerMessage::BossDefeated(_) => continue,
+                        oteryn_session::ServerMessage::BossDefeated(creature) => (
+                            NoticeClass::Event,
+                            oteryn_client_ui::boss_defeated::defeat_text(creature),
+                        ),
                     };
                     self.chat.console.push_notice(class, &text, received);
                 }

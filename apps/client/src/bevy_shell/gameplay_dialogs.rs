@@ -363,7 +363,10 @@ impl HostOwner {
                     }
                     match choice {
                         Choice::Rotate if rotate => play.link.house_rotation_open(),
-                        Choice::Wrap if wrap => play.link.house_furniture_open(),
+                        Choice::Wrap if wrap => {
+                            play.link
+                                .open_house_furniture(menu.as_ref().map(|menu| &menu.target));
+                        }
                         _ => return false,
                     }
                     true

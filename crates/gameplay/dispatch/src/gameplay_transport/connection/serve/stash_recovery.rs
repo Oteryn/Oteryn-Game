@@ -27,6 +27,15 @@ pub(super) async fn finish(
     commands
         .retain_owner_receipt(fence, command)
         .ok_or(ServeEnd::Disconnected)?;
+    if crate::durability::holder_deadline().is_some() {
+        // Leave the live route's checkout and issuance scopes before reading
+        // the receipt. The serve loop retains this original and its fence.
+        crate::gameplay_transport::record_unresolved();
+        crate::gameplay_transport::park_command(crate::gameplay_transport::HolderBusy::deadline());
+        return Ok(Dispatch::Interrupted(
+            crate::gameplay_transport::current_write(),
+        ));
+    }
     // Use the same original identity on this socket and on a replacement.
     // A miss, mismatch or unreadable receipt must leave the ordinal pending.
     owner_reply(authority, *admitted, command)
@@ -73,12 +82,62 @@ pub(in crate::gameplay_transport) async fn reconcile(
         .is_some())
 }
 
+#[inline(never)]
+pub(super) fn probe_issued<'a>(
+    authority: &'a impl FreshAdmissionAuthority,
+    admitted: &'a AdmittedSession,
+    command: ClientCommandView<'a>,
+    deadline: tokio::time::Instant,
+) -> std::pin::Pin<Box<impl Future<Output = routing::receipt::Replay> + 'a>> {
+    Box::pin(async move {
+        use crate::gameplay_transport::{ReceiptOutcome, ReceiptReadFailure, checkout_outcome};
+        if !covers(command.command_type) {
+            return routing::receipt::replay(authority, admitted, command, deadline).await;
+        }
+        let read = crate::gameplay_transport::within_operation(
+            deadline,
+            authority.replay_or_fence(*admitted, command),
+        )
+        .await
+        .unwrap_or(Err(DurabilityError::RootPassDeadlineExceeded));
+        Ok(match read {
+            Err(error) if let Some(busy) = checkout_outcome(&error) => return Err(busy),
+            Err(DurabilityError::RootPassDeadlineExceeded) => {
+                ReceiptOutcome::ReceiptReadFailed(ReceiptReadFailure::Deadline)
+            }
+            Ok(receipt) => match receipt_dispatch(command, receipt) {
+                Ok(Some(dispatch)) => ReceiptOutcome::Committed(dispatch),
+                Ok(None) => ReceiptOutcome::not_issued(),
+                Err(_) => ReceiptOutcome::ReceiptReadFailed(ReceiptReadFailure::Unavailable),
+            },
+            Err(_) => ReceiptOutcome::ReceiptReadFailed(ReceiptReadFailure::Unavailable),
+        })
+    })
+}
+
 async fn owner_reply(
     authority: &impl FreshAdmissionAuthority,
     original: AdmittedSession,
     command: ClientCommandView<'_>,
 ) -> Result<Option<Dispatch>, DurabilityError> {
-    let receipt = routing::receipt::probe(authority, original, command).await?;
+    // This read settles a retained original after the writer or during resume.
+    // Its read failure must leave the ordinal pending for the recovery owner.
+    let budget = crate::gameplay_transport::AdmissionRetryBudget::for_command_with_optional_root(
+        authority.item_move_holder_root(),
+    );
+    let read = budget.retry_durability("command_receipt_probe", || {
+        authority.replay_or_fence(original, command)
+    });
+    let receipt = tokio::time::timeout(crate::gameplay_transport::COMMAND_HOLDER_WINDOW, read)
+        .await
+        .map_err(|_| DurabilityError::RootPassDeadlineExceeded)??;
+    receipt_dispatch(command, receipt)
+}
+
+fn receipt_dispatch(
+    command: ClientCommandView<'_>,
+    receipt: Option<CommandReceipt>,
+) -> Result<Option<Dispatch>, DurabilityError> {
     Ok(match (command.command_type, receipt) {
         (stash::COMMAND_TYPE_STASH_INTENT, Some(CommandReceipt::Stash(receipt))) => {
             let (intent, _) = stash::decode_stash_query(command.payload)

@@ -56,6 +56,7 @@ pub(super) fn initialize<T: Stepper>(
         mailbox.party.typed_feedback = session.feature_selected(617);
     }
     outbox.properties_initialize(session);
+    outbox.subarea_initialize(session.feature_selected(oteryn_session::CAPABILITY_SUBAREA_V1));
     outbox.cyclopedia_raid_warnings_initialize(session.feature_selected(
         oteryn_client_runtime::cyclopedia_map::raid_warnings::CAPABILITY_CYCLOPEDIA_RAID_WARNINGS_V1,
     ));
@@ -176,6 +177,9 @@ pub(super) fn initialize<T: Stepper>(
     outbox.hireling_initialize(session.hireling_selected());
     outbox.hireling_management_initialize(session.feature_selected(250));
     outbox.market_initialize(session.market_selected());
+    outbox.market_catalogue_presentation_initialize(session.feature_selected(
+        oteryn_client_runtime::market::market_details::CAPABILITY_MARKET_CATALOGUE_PRESENTATION_V1,
+    ));
     outbox.chat_with_movement_initialize(session);
     outbox.chat_extras_reset();
     outbox.chat_private_publish(session);

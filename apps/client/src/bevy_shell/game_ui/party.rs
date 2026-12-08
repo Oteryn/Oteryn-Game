@@ -18,6 +18,7 @@ use oteryn_client_ui_bevy as source;
 use oteryn_renderer::TileCoord;
 use oteryn_session::EntityRef;
 mod combat;
+mod rename;
 #[cfg(test)]
 mod tests;
 mod widgets;
@@ -96,6 +97,8 @@ struct State {
     snapshot: Option<PartyPanel>,
     outgoing: Vec<(EntityRef, String)>,
     root: Option<Entity>,
+    rename: Option<rename::Widgets>,
+    rename_pending: bool,
     refresh_elapsed: std::time::Duration,
 }
 #[derive(Clone, Copy, Component)]
@@ -122,7 +125,11 @@ enum Kind {
 pub(super) fn install(app: &mut App) {
     app.init_resource::<State>()
         .init_resource::<combat::Artwork>()
-        .add_systems(Update, project);
+        .add_systems(Update, project)
+        .add_systems(
+            PostUpdate,
+            rename::finish.after(bevy::text::EditableTextSystems),
+        );
 }
 fn project(
     mut commands: Commands,
@@ -130,8 +137,10 @@ fn project(
     skins: Res<Skins>,
     docks: Query<Entity, With<PartyDock>>,
     mut state: ResMut<State>,
+    mut focus: ResMut<bevy::input_focus::InputFocus>,
     (time, mut artwork, mut images): (Res<Time>, ResMut<combat::Artwork>, ResMut<Assets<Image>>),
 ) {
+    let state = &mut *state;
     let mut panel = owner
         .play
         .as_ref()
@@ -172,6 +181,21 @@ fn project(
     {
         return;
     }
+    if let Some(rename) = state.rename {
+        // A live membership refresh rebuilds the dock but retains the in-progress title edit.
+        if state.generation == owner.generation()
+            && panel.as_ref().is_some_and(|panel| panel.selected)
+            && docks.single().is_ok()
+        {
+            commands.entity(rename.row).remove::<ChildOf>();
+        } else {
+            if focus.get() == Some(rename.field) {
+                focus.clear();
+            }
+            state.rename = None;
+            state.rename_pending = false;
+        }
+    }
     if let Some(root) = state.root.take() {
         commands.entity(root).despawn();
     }
@@ -192,6 +216,12 @@ fn project(
         &state.outgoing,
         &portraits,
     );
+    if panel.selected {
+        let rename = *state
+            .rename
+            .get_or_insert_with(|| rename::build(&mut commands, &skins, rename::title(panel)));
+        commands.entity(root).add_child(rename.row);
+    }
     state.root = Some(root);
 }
 fn member_click(

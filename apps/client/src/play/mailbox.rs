@@ -75,6 +75,7 @@ pub(super) struct Mailbox {
     pub(super) window_notices:
         std::collections::VecDeque<super::feature_local_text_messages::view::WindowNotice>,
     pub(super) shared_frontend: bool,
+    pub(super) subarea: super::subarea::State,
     pub(super) command_latency: Option<(std::time::Instant, std::time::Duration)>,
     /// The admitted session's byte counters; `None` before admission.
     pub(super) traffic: Option<std::sync::Arc<crate::traffic::Traffic>>,
@@ -98,6 +99,7 @@ pub(super) struct Mailbox {
     pub(super) scope_reset_modal: bool,
     pub(super) scope_pending: bool,
     pub(super) scope_initialize: bool,
+    pub(super) deferred_support: std::collections::VecDeque<crate::combat_input::PlayCommand>,
     pub(super) command_receiver: std::sync::Weak<Mutex<UnboundedReceiver<PlayCommand>>>,
     pub(super) diagonal_selected: bool,
     pub(super) target_move_selected: bool,
@@ -224,7 +226,10 @@ pub(super) struct Mailbox {
     pub(super) loyalty_skills: oteryn_client_ui::loyalty_skills::LoyaltySkillsPanel,
     pub(super) skills_layout: super::feature_0274_loyalty_skills::view::SkillsLayoutState,
     pub(super) quest: oteryn_client_ui::quest_log::QuestPanel,
+    pub(super) quest_last_reply: Option<std::time::Instant>,
+    pub(super) quest_last_automatic_reply: Option<std::time::Instant>,
     pub(super) quest_pending: bool,
+    pub(super) quest_automatic_pending: bool,
     pub(super) quest_shutdown: bool,
     pub(super) stash: oteryn_client_ui::stash::StashPanel,
     pub(super) stash_previous_order: Option<(bool, Option<u32>)>,
@@ -322,6 +327,7 @@ impl Mailbox {
             #[cfg(bevy_shell)]
             logout_generation: self.logout_generation,
             player_typing_shutdown: self.player_typing_shutdown,
+            deferred_support: std::mem::take(&mut self.deferred_support),
             server_modal: std::mem::take(&mut self.server_modal),
             party_notice_refresh: std::mem::take(&mut self.party_notice_refresh),
             cyclopedia_requests: std::mem::take(&mut self.cyclopedia_requests),

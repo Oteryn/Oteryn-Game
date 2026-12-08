@@ -186,9 +186,7 @@ impl<S: SessionStream> Session<S> {
     }
 
     /// Read the latest actor-owned Gift of Life activation occurrence.
-    pub async fn wheel_gift_activation(
-        &mut self,
-    ) -> Result<Option<wheel::GiftActivationReply>, SessionError> {
+    pub async fn wheel_gift_activation(&mut self) -> Result<GatedCommandResult, SessionError> {
         self.ensure_usable()?;
         let capability = world_object::CAPABILITY_GAMEPLAY_OCCURRENCES_V1;
         if !self.is_selected(capability) {
@@ -198,9 +196,12 @@ impl<S: SessionStream> Session<S> {
             .send_and_read_result(wheel::COMMAND_TYPE_WHEEL_GIFT_ACTIVATION, &[])
             .await;
         let result = self.poison_on_error(result)?;
-        Ok((result.status == CommandStatus::Accepted)
-            .then_some(result.payload.as_slice())
-            .and_then(wheel::GiftActivationReply::decode))
+        Ok(GatedCommandResult {
+            command_id: result.command_id,
+            status: result.status,
+            server_sequence: result.server_sequence,
+            payload: result.payload,
+        })
     }
 
     pub(super) fn terminal_protocol_error(
@@ -355,7 +356,11 @@ impl<S: SessionStream> Session<S> {
                 payload,
             )
             .await?;
-        let disposition = actor_spell::decode_spell_cast_result(&result.payload)?;
+        let disposition = if result.status == CommandStatus::Rejected && result.payload.is_empty() {
+            SpellCastDisposition::Rejected
+        } else {
+            actor_spell::decode_spell_cast_result(&result.payload)?
+        };
         check_status_pairing(
             result.command_id,
             result.status,

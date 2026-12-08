@@ -2,7 +2,16 @@
 //! the open key goes through the shell router, the fields are typed into the form's widgets
 //! and a button is activated, so the submit path the player triggers decides every intent.
 use super::*;
+
+#[path = "intent_tests/hotkey_reply.rs"]
+mod hotkey_reply;
 use oteryn_session::{CommandStatus, GatedCommandResult};
+
+#[path = "boss_difficulty_tests.rs"]
+mod boss_difficulty_tests;
+
+#[path = "podium_tests.rs"]
+mod podium_tests;
 
 /// Types `value` into field `index` of the shown form, once the form shows the latest state.
 fn set(app: &mut App, index: usize, value: &str) {
@@ -790,65 +799,6 @@ fn gap_0612_achievement_completion_filter_restarts_server_paging() -> TestResult
         .map_err(|e| e.to_string().into())
 }
 
-/// Open, Preview, Start and Cancel send the typed boss, context and difficulty.
-#[test]
-fn boss_difficulty_buttons_map_to_their_requests() -> TestResult {
-    use oteryn_client_runtime::boss_difficulty::{Request, encode_request};
-    let (mut app, mut commands, outbox) = capable()?;
-    open_key(
-        &mut app,
-        crate::play::PlayLink::boss_difficulty_input,
-        28,
-        ctrl(),
-    )?;
-    assert!(form_open(&app, "Boss difficulty")?);
-    drain(&mut commands);
-    let context = [1; 16];
-    for (action, wanted) in [
-        (
-            0,
-            Request::OpenWithProgress {
-                boss_key: "oteryn:the_lion".into(),
-            },
-        ),
-        (
-            1,
-            Request::Preview {
-                context,
-                difficulty: 3,
-            },
-        ),
-        (
-            2,
-            Request::Start {
-                context,
-                difficulty: 3,
-            },
-        ),
-        (3, Request::Cancel { context }),
-    ] {
-        set(&mut app, 0, "oteryn:the_lion");
-        set(&mut app, 1, &"01".repeat(16));
-        set(&mut app, 2, "3");
-        click(&mut app, Some(action))?;
-        let PlayCommand::Feature(command) = commands.try_recv()? else {
-            return Err(format!("button {action} sent nothing").into());
-        };
-        assert_eq!(
-            (command.capability, command.kind, command.payload),
-            (
-                225,
-                431,
-                encode_request(&wanted).map_err(|error| format!("{error:?}"))?
-            ),
-            "button {action}"
-        );
-        outbox.bevy_feature_forms_answered();
-        app.update();
-    }
-    Ok(())
-}
-
 /// Select refuses an unknown hireling; the configuration buttons review store actions
 /// 131-136 and Confirm buys the reviewed one.
 #[test]
@@ -894,6 +844,9 @@ fn hireling_management_buttons_map_to_configuration_purchases() -> TestResult {
     }
     Ok(())
 }
+
+#[path = "guild_bank_feedback_tests.rs"]
+mod guild_bank_feedback_tests;
 
 #[test]
 fn oversized_replacements_reject_the_entire_form_action() -> TestResult {

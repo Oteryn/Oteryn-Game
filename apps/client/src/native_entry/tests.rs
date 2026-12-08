@@ -645,3 +645,55 @@ fn c2d_picker_cancel_persists_opt_out_after_lock_timeout() -> TestResult {
     stack.finish();
     Ok(())
 }
+
+#[test]
+fn native_login_admits_before_stalled_world_information() -> TestResult {
+    use super::test_support::StalledWorldProbe;
+    use std::{sync::Arc, time::Duration};
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> Result<(), String> {
+            let run = || -> TestResult {
+                let probe = Arc::new(StalledWorldProbe::default());
+                let stack = Stack::start_with_stalled_world_probe(Arc::clone(&probe))?;
+                let config = stack.config();
+                let runtime = oteryn_client_runtime::ClientRuntime::new()?;
+                runtime.block_on(async {
+                    let (info, mut updates) = tokio::sync::watch::channel(None);
+                    let result = tokio::time::timeout(
+                        Duration::from_secs(5),
+                        enter_observed(&config, CancellationToken::new(), None, Some(info)),
+                    )
+                    .await?;
+                    assert!(
+                        result.is_ok(),
+                        "short-lived grant expired while World information stalled"
+                    );
+                    assert!(
+                        updates.borrow().is_none(),
+                        "admission waited for World information"
+                    );
+                    tokio::time::timeout(Duration::from_secs(1), probe.started.notified()).await?;
+                    assert_eq!(stack.admissions.load(Ordering::SeqCst), 1);
+                    probe.release.notify_one();
+                    let text = tokio::time::timeout(
+                        Duration::from_secs(1),
+                        updates.wait_for(Option::is_some),
+                    )
+                    .await??;
+                    assert!(
+                        text.as_deref()
+                            .is_some_and(|text| text.contains("Players online: 17"))
+                    );
+                    Ok::<_, Box<dyn std::error::Error>>(())
+                })??;
+                stack.finish();
+                Ok(())
+            };
+            run().map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "native World information test thread panicked")?
+        .map_err(Into::into)
+}

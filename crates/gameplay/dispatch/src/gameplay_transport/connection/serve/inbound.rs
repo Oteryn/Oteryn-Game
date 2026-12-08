@@ -8,6 +8,7 @@ pub(super) struct Input {
     pub(super) frame: Vec<u8>,
     pub(super) arrived_while_buffered: bool,
     pub(super) buffered_original: bool,
+    pub(super) admission: Option<Box<FrameAdmission>>,
     pub(super) received_at: tokio::time::Instant,
     pub(super) dispatched_at: tokio::time::Instant,
     pub(super) deadline: tokio::time::Instant,
@@ -113,7 +114,7 @@ where
         }
     }
     let buffered_original = matches!(&next, Next::StepDue(_));
-    let (frame, arrived_while_buffered, received_at, timing, holder_waiter, park, write) =
+    let (frame, arrived_while_buffered, received_at, timing, holder_waiter, park, write, admission) =
         match next {
             // SPEED-1: the buffered step is due; its frame runs now, before any frame held
             // behind it.
@@ -132,14 +133,17 @@ where
                         step.holder_waiter,
                         Some(wake),
                         step.write,
+                        Some(step.admission),
                     )
                 }
                 None => return Ok(None),
             },
             Next::Held(frame, behind_step, received_at) => {
+                // SQL backoff and holder waits start when the command becomes dispatchable.
+                let dispatched_at = tokio::time::Instant::now();
                 let timing = (
-                    received_at,
-                    received_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+                    dispatched_at,
+                    dispatched_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
                 );
                 (
                     frame,
@@ -149,6 +153,7 @@ where
                     None,
                     None,
                     crate::gameplay_transport::WriteState::not_issued(),
+                    None,
                 )
             }
             Next::ServerMessage => {
@@ -210,18 +215,25 @@ where
                 }
                 return Ok(None);
             }
-            Next::Frame(Ok(frame)) if let Some(buffered) = &session.buffered => {
-                // SPEED-1: read while a step waits in the buffer. A liveness ack is not a command
-                // and is answered at once; anything else waits for the buffered step's result.
+            Next::Frame(Ok(frame))
+                if let Some(paced) = session.buffered.as_ref().map(|step| step.paced) =>
+            {
+                // Classify retries before the buffered command can evict the retained result.
                 let ack = matches!(
                     decode_wire_envelope(&frame),
                     Ok(envelope) if envelope.connection_generation() == session.generation
                         && envelope.message_type() == MessageType::LivenessAck
                 );
                 if !ack {
+                    if let Ok(command) = decode_wire_envelope(&frame)
+                        .and_then(|envelope| envelope.client_command(session.generation))
+                        && command::consume_duplicate(stream, authority, session, command).await?
+                    {
+                        return Ok(None);
+                    }
                     session
                         .held
-                        .push_back((frame, buffered.paced, tokio::time::Instant::now()));
+                        .push_back((frame, paced, tokio::time::Instant::now()));
                     return Ok(None);
                 }
                 match decode_wire_envelope(&frame)
@@ -248,6 +260,7 @@ where
                     None,
                     None,
                     crate::gameplay_transport::WriteState::not_issued(),
+                    None,
                 )
             }
             Next::Frame(Err(_)) => {
@@ -320,6 +333,7 @@ where
         frame,
         arrived_while_buffered,
         buffered_original,
+        admission,
         received_at,
         dispatched_at,
         deadline,

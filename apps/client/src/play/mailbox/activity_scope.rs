@@ -50,6 +50,7 @@ impl Mailbox {
         self.spellbook_details.info.clear();
         self.chat.pending = false;
         self.quest_pending = false;
+        self.quest_automatic_pending = false;
         self.quest.pending_query = None;
         self.quest.pending_missions = None;
         self.animus.pending = Default::default();
@@ -198,6 +199,7 @@ impl Mailbox {
         self.market.hand_positions.clear();
         self.market.funds_pending = false;
         self.market.funds = None;
+        self.market.funds_feedback = None;
         self.chat_private.pending = Default::default();
         self.boss_rewards.pending = Default::default();
         self.discovery.loot.pending = Default::default();

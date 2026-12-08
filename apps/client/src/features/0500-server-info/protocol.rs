@@ -4,6 +4,24 @@ use crate::{
 };
 use oteryn_client_ui::server_info::{self, Query, QuestTitleRefresh};
 impl PlayLink {
+    #[cfg(bevy_shell)]
+    pub(crate) fn server_info_feedback(
+        &self,
+        spells: bool,
+        selected_spell: Option<u32>,
+    ) -> Option<&'static str> {
+        let mailbox = lock(&self.mailbox);
+        let panel = &mailbox.server_info;
+        if spells {
+            selected_spell.map_or_else(
+                || panel.spell_feedback.values().next().copied(),
+                |id| panel.spell_feedback.get(&id).copied(),
+            )
+        } else {
+            panel.quest_feedback
+        }
+    }
+
     pub fn server_info_request(&self, query: Query) {
         let mut mailbox = lock(&self.mailbox);
         if let Some(command) = server_info::request(&mut mailbox.server_info, query.clone())

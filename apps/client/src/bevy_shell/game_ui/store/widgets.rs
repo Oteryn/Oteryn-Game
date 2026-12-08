@@ -280,12 +280,7 @@ pub(super) fn render(
         label(commands, skin, root, "Waiting for the server…");
     }
     if let Some(result) = &panel.purchase {
-        label(
-            commands,
-            skin,
-            root,
-            &format!("Purchase: {:?}", result.code),
-        );
+        label(commands, skin, root, store::purchase_notice(result.code));
     }
     if let Some(feedback) = &panel.feedback {
         label(commands, skin, root, feedback);

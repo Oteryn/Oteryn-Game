@@ -94,7 +94,10 @@ fn p20_dialogue_replay() -> Result<(), Error> {
     let shown = panel.lines.clone();
     assert!(panel.request(npc, "hi").is_some());
     panel.result(NpcIntentDisposition::NotInRange);
-    assert_eq!(panel.feedback.as_deref(), Some("Talk refused: NotInRange"));
+    assert_eq!(
+        panel.feedback.as_deref(),
+        Some("Talk refused: Move closer to the NPC")
+    );
     assert_eq!(panel.lines, shown);
     assert!(panel.target.is_none());
     assert!(npc_service::decode_npc_conversation(&replay.quote[..replay.quote.len() - 1]).is_err());

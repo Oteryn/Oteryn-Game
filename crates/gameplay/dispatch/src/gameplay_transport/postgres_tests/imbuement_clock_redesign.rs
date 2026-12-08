@@ -23,7 +23,9 @@ fn run(case: Case) -> TestResult {
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(move || scenario(true, Some(case), false, false).map_err(|error| error.to_string()))?
+        .spawn(move || {
+            scenario(true, Some(case), false, false, false).map_err(|error| error.to_string())
+        })?
         .join()
         .map_err(|_| "imbuement clock scenario panic")??;
     Ok(())

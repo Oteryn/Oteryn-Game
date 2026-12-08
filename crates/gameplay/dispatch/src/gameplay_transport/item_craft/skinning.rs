@@ -73,7 +73,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             crate::gameplay_transport::CheckoutOutcome::Failed(error) => {
                 crate::gameplay_transport::report_checkout_failure(&error);
-                return Err(JamRouteError::Failed);
+                return Ok(Some(UseOutcome::rejected()));
             }
         };
         let outcome = |disposition| {
@@ -102,7 +102,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             actor_map_revision_digest: [0; 32],
         };
         let weights = NativeItemWeights(native).for_admission(self);
-        if let Some(result) = self
+        let history = self
             .root
             .skin_corpse(
                 &permit,
@@ -115,10 +115,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.imported_charms,
                 true,
             )
-            .await
-            .map_err(|error| busy(&error))?
-        {
-            return Ok(Some(self.finish_skinning(permit, fence, result).await));
+            .await;
+        match history {
+            Ok(Some(result)) => {
+                return Ok(Some(self.finish_skinning(permit, fence, result).await));
+            }
+            Ok(None) => {}
+            Err(error) => match busy(&error) {
+                JamRouteError::Busy(holder) => return Err(JamRouteError::Busy(holder)),
+                JamRouteError::Failed => return Ok(Some(UseOutcome::rejected())),
+            },
         }
         if hotkey.is_none() && !matches!(source, Some(ItemKey::Instance(_))) {
             return Ok(None);
@@ -141,7 +147,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 crate::gameplay_transport::operator_event(&format!(
                     "event=holder_checkout_failed error={error:?}"
                 ));
-                return Err(JamRouteError::Failed);
+                return Ok(Some(UseOutcome::rejected()));
             }
         };
         let entry = inventory
@@ -186,13 +192,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         // Other obsidian-knife uses (ice/marble) retain their existing owners.
         // This identifies the rule shape only; the durable provenance supplies the race.
-        let Some(ground) = self
+        let ground = match self
             .root
             .read_skinning_ground_source(self.character, fence, corpse)
             .await
-            .map_err(|e| busy(&e))?
-        else {
-            return Ok(None);
+        {
+            Ok(Some(ground)) => ground,
+            Ok(None) => return Ok(None),
+            Err(error) => match busy(&error) {
+                JamRouteError::Busy(holder) => return Err(JamRouteError::Busy(holder)),
+                JamRouteError::Failed => return Ok(Some(UseOutcome::rejected())),
+            },
         };
         let corpse_id = source_id(&ground.definition().production_key);
         if hotkey.is_some() && !matches!(corpse_id, Some(6017 | 4301)) {
@@ -217,7 +227,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             let runtime = self.runtime.lock().await;
             let Ok(states) = self.states.spell_states.try_lock() else {
-                return Err(JamRouteError::Failed);
+                return Ok(outcome(UseDisposition::Rejected));
             };
             if !runtime
                 .player_control_facts(actor, command.game_session_id)
@@ -236,10 +246,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return Ok(outcome(UseDisposition::Rejected));
             }
-            let position = runtime
-                .read_actor_position(actor)
-                .map_err(|_| JamRouteError::Failed)?
-                .position();
+            let Ok(position) = runtime.read_actor_position(actor) else {
+                return Ok(outcome(UseDisposition::Rejected));
+            };
+            let position = position.position();
             request.actor_position = [position.x, position.y, i32::from(position.floor)];
             request.actor_map_revision_digest = runtime.content_pin().map_revision_digest();
         }
@@ -269,6 +279,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         request.craft.source = tool;
         request.corpse = corpse;
+        self.mark_use_receipt(
+            command,
+            Some(super::super::session_ingress::UseReceipt::Skinning(
+                request.craft.intent.clone(),
+            )),
+        );
         let result = self
             .root
             .skin_corpse(

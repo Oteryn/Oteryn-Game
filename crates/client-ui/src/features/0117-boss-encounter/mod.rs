@@ -14,7 +14,7 @@ pub use chains::{EndgameChain, select_next_boss};
 pub use input::{cooldowns_key, open_key};
 pub use protocol::{Intent, apply_result, request};
 pub use state::BossEncounterPanel;
-pub use view::{cooldown_text, panel_text};
+pub use view::{boss_label, catalogue_boss_name, cooldown_text, panel_text};
 #[cfg(test)]
 #[path = "tests/e2e_n07b.rs"]
 mod e2e_n07b;

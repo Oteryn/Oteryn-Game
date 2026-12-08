@@ -7,6 +7,7 @@ use super::{
 use bevy::{input_focus::InputFocus, prelude::*, text::EditableText, ui_widgets::Activate};
 use oteryn_client_ui::npc_shop::{LiveShop, NpcTradeSide, Quote};
 use oteryn_client_ui_bevy as source;
+mod amount;
 mod conversation;
 mod sales;
 mod submission;
@@ -181,7 +182,9 @@ fn perform(owner: &mut HostOwner, state: &mut State, action: Action, amount: &st
                 let sent = play.link.npc_sell_all_request(first);
                 state.sale_inventory =
                     sent.then(|| (first.item, panel.live.sale_owned(first.item)));
-                if !sent {
+                if sent {
+                    state.feedback.clear();
+                } else {
                     state.sales.clear();
                 }
                 sent
@@ -290,6 +293,7 @@ fn project(
     mut text: Query<&mut Text, Without<widgets::OptionCaption>>,
     mut options: Query<(&widgets::OptionCaption, &mut Text)>,
     controls: Query<(Entity, &Action)>,
+    mut quantity: amount::Projection,
 ) {
     let current = owner
         .play
@@ -442,6 +446,13 @@ fn project(
             rows,
         });
     }
+    let limit = amount::limit(&owner, &state, &panel);
+    quantity.update(
+        &mut commands,
+        widgets.amount,
+        limit,
+        oteryn_client_ui::npc_shop::parse_amount(&amount),
+    );
     for (entity, action) in &controls {
         // The query still sees controls whose despawn was queued above.
         if action.generation != generation
@@ -508,7 +519,18 @@ fn project(
     } else if panel.selected
         && (panel.pending || panel.feedback.is_some() || panel.result.is_some())
     {
-        oteryn_client_ui::npc_shop::panel_text(&panel)
+        let mut status = oteryn_client_ui::npc_shop::panel_text(&panel);
+        if !panel.pending
+            && panel.feedback.is_some()
+            && panel.result.as_ref().is_some_and(|result| {
+                result.disposition == oteryn_session::NpcIntentDisposition::Stale
+            })
+            && !panel.live.feedback.is_empty()
+        {
+            status.push('\n');
+            status.push_str(&panel.live.feedback);
+        }
+        status
     } else if !panel.live.feedback.is_empty() {
         panel.live.feedback.clone()
     } else if panel.live.window.open.is_none() {

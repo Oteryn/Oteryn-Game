@@ -238,7 +238,7 @@ fn cp01_house_podium_scenario() -> Result<(), Error> {
                     .await
                     .checked()?;
                     assert!(link.house_podium_panel().projection.contains("citizen"));
-                    assert!(link.house_podium_panel().projection.contains("facing 2"));
+                    assert!(link.house_podium_panel().projection.contains("facing south"));
                     send(
                         &link,
                         &exchanges,

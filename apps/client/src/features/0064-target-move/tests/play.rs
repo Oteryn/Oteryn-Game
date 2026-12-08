@@ -42,6 +42,8 @@ fn native_turn_stop_and_follow_send_target_move_without_a_step()
     assert_eq!(view.facing(), StepDir::North);
     assert_eq!(view.scene().facing(), StepDir::North);
     assert_eq!(view.own(), TileCoord::new(100, 200));
+    view.tick(&link).map_err(|_| "native tick failed")?;
+    assert!(view.compact_hud_status(None).ends_with("Movement accepted"));
     assert!(view.target_move_input(&link, &[key(KeyCode::ESCAPE, Modifiers::NONE)]));
     assert_eq!(
         commands.try_recv()?,
@@ -51,6 +53,17 @@ fn native_turn_stop_and_follow_send_target_move_without_a_step()
         return Err("missing stop".into());
     };
     assert_eq!(stop.payload, [16, 1]);
+    outbox.target_move_result(
+        &stop,
+        &oteryn_client_runtime::server_mechanic::ServerMechanicResponse {
+            command_id: 2,
+            status: CommandStatus::Rejected,
+            server_sequence: 2,
+            payload: Vec::new(),
+        },
+    );
+    view.tick(&link).map_err(|_| "native tick failed")?;
+    assert!(view.compact_hud_status(None).ends_with("Movement refused"));
     // An empty selection cannot become a follow command.
     assert!(view.target_move_input(
         &link,
@@ -120,6 +133,24 @@ fn native_follow_uses_the_selected_generation_and_decodes_the_reply()
         },
     );
     assert_eq!(link.movement_feedback(), Some("Movement accepted"));
+    view.tick(&link).map_err(|_| "native tick failed")?;
+    assert!(view.compact_hud_status(None).ends_with("Movement accepted"));
+    assert!(view.target_move_input(&link, std::slice::from_ref(&event)));
+    let crate::combat_input::PlayCommand::ServerMechanic(follow) = commands.try_recv()? else {
+        return Err("missing second follow".into());
+    };
+    assert_eq!(follow, command);
+    outbox.target_move_result(
+        &follow,
+        &oteryn_client_runtime::server_mechanic::ServerMechanicResponse {
+            command_id: 2,
+            status: CommandStatus::Accepted,
+            server_sequence: 2,
+            payload: vec![8, 2],
+        },
+    );
+    view.tick(&link).map_err(|_| "native tick failed")?;
+    assert!(view.compact_hud_status(None).ends_with("No route"));
     view.entities.clear();
     assert!(view.target_move_input(&link, &[event]));
     assert!(commands.try_recv().is_err());

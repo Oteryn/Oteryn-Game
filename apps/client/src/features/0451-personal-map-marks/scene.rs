@@ -62,12 +62,16 @@ impl Scene {
                 })?;
             }
         }
-        let lines = oteryn_client_ui::personal_map_marks::caption(
-            &map.quest_marks,
-            center,
-            anchor,
-            map.floor,
-        );
+        let lines = if let Some(status) = map.quest_marks_status {
+            vec![status.to_owned()]
+        } else {
+            oteryn_client_ui::personal_map_marks::caption(
+                &map.quest_marks,
+                center,
+                anchor,
+                map.floor,
+            )
+        };
         if !lines.is_empty() {
             let black = self
                 .world

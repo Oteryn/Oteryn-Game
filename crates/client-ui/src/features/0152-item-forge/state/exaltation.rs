@@ -54,7 +54,8 @@ pub fn result_text(
         }
     );
     if let Some(reason) = &r.reason {
-        text.push_str(&format!("\nServer reason: {reason}"));
+        text.push('\n');
+        text.push_str(reply::reason_text(reason));
     }
     if r.applied {
         text.push_str(&format!(

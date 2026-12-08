@@ -98,7 +98,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(None);
         };
         let id = CommandId::new(command.command_id).map_err(|_| ())?;
-        let permit = self.optional_spell_lane_permit().await.ok_or(())?;
+        let permit = match self.spell_lane_permit().await {
+            Ok(permit) => permit,
+            Err(crate::durability::DurabilityError::HolderBusy(busy)) => {
+                crate::gameplay_transport::park_command(busy);
+                return Ok(None);
+            }
+            Err(_) => return Ok(Some(outcome(UseDisposition::Rejected))),
+        };
         let mut request = SoulCoreCraftRequest {
             command: CommandRef::new(command.game_session_id, id),
             source: [0; 16],
@@ -106,7 +113,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             intent: encode_item_use_intent(intent).map_err(|_| ())?,
             ground: None,
         };
-        if let Some(result) = self
+        let history = self
             .root
             .craft_soul_core(
                 &permit,
@@ -119,9 +126,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 true,
             )
             .await
-            .map_err(|_| ())?
-        {
-            return Ok(Some(outcome(result)));
+            .map_err(|_| ());
+        match history {
+            Ok(Some(result)) => return Ok(Some(outcome(result))),
+            Ok(None) => {}
+            Err(()) => return Ok(Some(outcome(UseDisposition::Rejected))),
         }
         // Historical receipts above remain readable after ownership changes. A new
         // command must reject a stale scope before the fenced inventory reader;
@@ -136,11 +145,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Ok(Some(outcome(UseDisposition::Rejected)));
             }
         }
-        let inventory = self
+        let inventory = match self
             .root
             .read_item_use_inventory(self.character, self.holder, fence)
             .await
-            .map_err(|_| ())?;
+        {
+            Ok(inventory) => inventory,
+            Err(_) => return Ok(Some(outcome(UseDisposition::Rejected))),
+        };
         let source = match intent.target {
             UseTarget::Item(_) => match source {
                 Some(ItemKey::Instance(id)) => Some(id),
@@ -257,6 +269,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 native_room_placement_context,
             })
         };
+        if !self.bind_use_receipt_owner(command, Some(super::session_ingress::UseReceipt::Craft)) {
+            return Ok(Some(outcome(UseDisposition::Rejected)));
+        }
         let result = self
             .root
             .craft_soul_core(

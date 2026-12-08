@@ -22,6 +22,12 @@ impl Stepper for Peer {
     fn market_selected(&self) -> bool {
         true
     }
+    async fn feature(
+        &mut self,
+        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+    ) -> Result<oteryn_session::GatedCommandResult, SessionError> {
+        details::Peer.feature(command).await
+    }
     async fn market(&mut self, request: &MarketCommand) -> Result<MarketResponse, SessionError> {
         let bytes = market::encode_request(request.0).map_err(|_| SessionError::SessionUnusable)?;
         let decoded = market::decode_request(&bytes).map_err(|_| SessionError::SessionUnusable)?;
@@ -105,6 +111,16 @@ fn market_controls_reach_session_and_apply_encoded_reply() -> Result<(), Error> 
                 link.market_request(Intent::CreateOffer);
                 ready(&link).await?;
                 assert!(link.market_details("42", "3", "100", true, false));
+                link.market_set_open(true);
+                assert!(link.market_query(oteryn_client_ui::market::details::Query::Catalogue {
+                    filter: Default::default(),
+                    page: 0,
+                }));
+                tokio::time::timeout(Duration::from_secs(3), async {
+                    while link.market_panel().details.pending.is_some() {
+                        tokio::task::yield_now().await;
+                    }
+                }).await?;
                 for intent in [
                     Intent::CreateOffer,
                     Intent::OwnOffers,

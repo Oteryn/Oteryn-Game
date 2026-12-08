@@ -183,7 +183,10 @@ pub(super) enum MoveCheck {
     Revoked,
     StaleSource,
     ReceiptReadFailed,
+    EquipmentReceiptReadFailed,
+    CommitRejected,
     ProbeBusyEof,
+    GuardParkedReceiptReadFailed,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -206,6 +209,7 @@ pub(super) enum Case {
     ResidentAppearanceRevoked,
     ResidentMount,
     ResidentQuest,
+    ResidentProficiencyReceipt,
     Nested,
     Foreign,
     Decoration(u32, u32),

@@ -16,9 +16,9 @@ pub fn panel_text(p: &super::ItemForgePanel) -> String {
     let mut s = lfmt!(
         "Item Forge\nAction: {}\nItem: {} / {}",
         if p.query_current_dust {
-            tr!("Current dust").to_owned()
+            tr!("Current dust")
         } else {
-            format!("{:?}", p.operation)
+            super::resource_dialog::operation_name(p.operation)
         },
         item_label(p, p.first_item),
         item_label(p, p.second_item)

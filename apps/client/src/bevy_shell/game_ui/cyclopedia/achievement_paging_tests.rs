@@ -346,7 +346,7 @@ fn german_achievements(completion: Completion) -> TestResult {
                                 let missing: Vec<_> = [
                                     "Erfolge",
                                     "192 Punkte | 192 erreicht",
-                                    "Stufe 1 | 1 Punkte | Erreicht: 1 (Server-Unixzeit in ms)",
+                                    "Stufe 1 | 1 Punkte | Erreicht: 1970-01-01 00:00:00 UTC",
                                     "Gegenstandslexikon",
                                     "Aktualisieren",
                                     "Schließen",

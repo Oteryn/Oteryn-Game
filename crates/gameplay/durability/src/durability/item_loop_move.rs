@@ -58,6 +58,27 @@ pub use seed_drop::{SeedDropProbe, SeedDropTarget};
 pub use source_scene::with_lost_source_scene_commit_ack;
 pub use source_scene::{SourceSceneItemMove, SourceSceneReceipt};
 
+#[cfg(any(test, feature = "test-support"))]
+tokio::task_local! {
+    static LOSE_MAP_ITEM_LOOP_DROP_COMMIT:
+        std::sync::Arc<std::sync::atomic::AtomicBool>;
+}
+
+/// Inject a transport failure at the custody transaction's COMMIT, after its
+/// independent work-unit charge has committed.
+#[cfg(any(test, feature = "test-support"))]
+pub async fn with_map_item_loop_drop_commit_transport_loss<F: std::future::Future>(
+    operation: F,
+) -> F::Output {
+    let armed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    LOSE_MAP_ITEM_LOOP_DROP_COMMIT
+        .scope(
+            std::sync::Arc::clone(&armed),
+            super::db::with_commit_transport_loss(armed, operation),
+        )
+        .await
+}
+
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_equipment::{EquipmentError, assert_current_equipment_in_transaction};
 use super::ground_cell_limit::{
@@ -2488,6 +2509,10 @@ impl DurabilityRoot {
                             // The pass can fail while COMMIT is in flight or while returning
                             // the holder after COMMIT. Only those errors need reconciliation.
                             **commit_possible = true;
+                            #[cfg(any(test, feature = "test-support"))]
+                            let _ = LOSE_MAP_ITEM_LOOP_DROP_COMMIT.try_with(|armed| {
+                                armed.store(true, std::sync::atomic::Ordering::Release);
+                            });
                             let committed = tx.commit(deadline).await;
                             if matches!(
                                 committed,
@@ -2706,8 +2731,16 @@ impl DurabilityRoot {
                             if !receipt.replayed && let Some(reprove) = reprove && !reprove()? {
                                 return Ok(Err(LoopMoveRefusal::Stale));
                             }
-                            super::db::commit_semantic_transaction(tx, deadline).await?;
-                            Ok(Ok(receipt))
+                            match super::db::commit_semantic_transaction(tx, deadline).await {
+                                Ok(()) => Ok(Ok(receipt)),
+                                // A replay can already be durable when this transaction rolls back.
+                                Err(DurabilityError::CommitRejected | DurabilityError::CommitTransactionTimeout)
+                                    if house.is_some() && !receipt.replayed =>
+                                {
+                                    Ok(Err(LoopMoveRefusal::Rejected))
+                                }
+                                Err(error) => Err(error),
+                            }
                         }
                         // Dropping the transaction rolls it back: a refusal writes nothing.
                         Ok(Err(refusal)) => Ok(Err(refusal)),

@@ -29,7 +29,7 @@ impl Outbox {
         let mut mailbox = lock(&self.0);
         // Hold the gate through the drain. Direct enqueues and deferred reads must
         // never become eligible for dispatch just because the server refused logout.
-        crate::play::activity_scope::discard_commands(&mailbox);
+        crate::play::activity_scope::discard_commands(&mut mailbox);
         mailbox.cancel_queued_requests();
         mailbox.cancel_world_gameplay_requests();
         mailbox.use_with_pending = false;
@@ -54,7 +54,7 @@ impl Outbox {
         self.container_end();
         let mut mailbox = lock(&self.0);
         mailbox.logout.finish();
-        crate::play::activity_scope::discard_commands(&mailbox);
+        crate::play::activity_scope::discard_commands(&mut mailbox);
         #[cfg(bevy_shell)]
         if !_requested {
             mailbox.training_logout_batch.clear();

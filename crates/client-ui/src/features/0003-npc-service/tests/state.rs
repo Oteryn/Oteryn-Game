@@ -77,10 +77,16 @@ fn terminal_refusal_survives_the_servers_closed_update() {
         identity: [1; 16],
         generation: 1,
     };
-    for refusal in [
-        NpcIntentDisposition::NotInRange,
-        NpcIntentDisposition::NoConversation,
-        NpcIntentDisposition::Stale,
+    for (refusal, expected) in [
+        (NpcIntentDisposition::NotInRange, "Move closer to the NPC"),
+        (
+            NpcIntentDisposition::NoConversation,
+            "Start a conversation with the NPC first",
+        ),
+        (
+            NpcIntentDisposition::Stale,
+            "The NPC interaction changed. Try again",
+        ),
     ] {
         let mut panel = DialoguePanel {
             selected: true,
@@ -89,7 +95,7 @@ fn terminal_refusal_survives_the_servers_closed_update() {
         assert!(panel.request(npc, "hi").is_some());
         panel.result(refusal);
         panel.apply(Default::default());
-        assert!(panel.text().contains(&format!("{refusal:?}")));
+        assert_eq!(panel.text(), format!("\nTalk refused: {expected}"));
         assert!(panel.visible());
         assert!(!panel.open);
         assert!(panel.target.is_none());

@@ -439,7 +439,8 @@ async fn shop(row: &mut Row, client: &mut DevClientSession, actor: EntityRef) ->
         .read_gated_delta(wire::STATE_DOMAIN_NPC_TRADE_WINDOW, 1)
         .await?;
     let window =
-        wire::decode_npc_trade_window(&delta.payload).map_err(|e| format!("shop window: {e:?}"))?;
+        qualification_npc_trade_window(&delta.payload, client.selected_capabilities())
+            .map_err(|e| format!("shop window: {e:?}"))?;
     let (index, offer) = window
         .offers
         .iter()
@@ -710,7 +711,11 @@ async fn trade(
     let command = ui::request(&mut panel, ui::Intent::Cancel).ok_or("trade cancel input")?;
     let reply = runtime::send(client.session_mut(), &command).await?;
     ui::apply_result(&mut panel, &reply);
-    if reply.state.trade_id.is_some() {
+    let state = reply
+        .state
+        .as_ref()
+        .ok_or("idle cancel omitted trade state")?;
+    if state.trade_id.is_some() {
         return Err("cancel retained open trade".into());
     }
     // Cancelling no active trade does not qualify the row's cancellation action.
@@ -738,14 +743,16 @@ async fn trade(
         })
         .ok_or("trade look encoding")?;
         let reply = runtime::send(client.session_mut(), &command).await?;
-        if reply.state.look.is_empty() {
+        let state = reply.state.as_ref().ok_or("look omitted trade state")?;
+        if state.look.is_empty() {
             return Err("offered leaf look was empty".into());
         }
         row.pass("look", "offered-leaf-description");
         let command = runtime::PlayerTradeCommand::new(runtime::player_trade::Intent::Cancel)
             .ok_or("trade cancel encoding")?;
         let reply = runtime::send(client.session_mut(), &command).await?;
-        if reply.result != runtime::player_trade::ResultCode::Cancelled || reply.state.phase != 4 {
+        let state = reply.state.as_ref().ok_or("active cancel omitted trade state")?;
+        if reply.result != runtime::player_trade::ResultCode::Cancelled || state.phase != 4 {
             return Err("active trade cancellation did not close escrow".into());
         }
         peer.session_mut()
@@ -771,11 +778,11 @@ async fn trade(
         let domain = runtime::player_trade::STATE_DOMAIN_PLAYER_TRADE;
         peer.session_mut().read_gated_delta(domain, 1).await?;
         let second = runtime::send(peer.session_mut(), &accept).await?;
-        if second.result != runtime::player_trade::ResultCode::Completed || second.state.phase != 4
-        {
+        let state = second.state.as_ref().ok_or("second accept omitted trade state")?;
+        if second.result != runtime::player_trade::ResultCode::Completed || state.phase != 4 {
             return Err(format!(
                 "accept: second result={:?} phase={}",
-                second.result, second.state.phase
+                second.result, state.phase
             )
             .into());
         }
@@ -892,13 +899,11 @@ async fn open_reciprocal_trade(
     })
     .ok_or("trade reopen encoding")?;
     let reopened = runtime::send(client.session_mut(), &command).await?;
-    if reopened.result != ResultCode::Offered
-        || reopened.state.phase != 1
-        || reopened.state.trade_id.is_some()
-    {
+    let state = reopened.state.as_ref().ok_or("offer omitted trade state")?;
+    if reopened.result != ResultCode::Offered || state.phase != 1 || state.trade_id.is_some() {
         return Err(format!(
             "offer: expected initial offer without pair ID, observed {:?}",
-            reopened.state
+            state
         )
         .into());
     }
@@ -911,15 +916,18 @@ async fn open_reciprocal_trade(
     })
     .ok_or("counter offer encoding")?;
     let ready = runtime::send(peer.session_mut(), &command).await?;
-    if ready.result != ResultCode::Offered || ready.state.phase != 2 {
+    let state = ready
+        .state
+        .as_ref()
+        .ok_or("counter offer omitted trade state")?;
+    if ready.result != ResultCode::Offered || state.phase != 2 {
         return Err(format!(
             "accept: peer counter offer did not ready the trade: {:?}",
             ready.result
         )
         .into());
     }
-    let id = ready
-        .state
+    let id = state
         .trade_id
         .ok_or("counter: READY did not supply a pair ID")?;
     let delta = client

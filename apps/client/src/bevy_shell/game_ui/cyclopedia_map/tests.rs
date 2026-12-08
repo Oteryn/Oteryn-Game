@@ -471,6 +471,102 @@ fn gold(app: &mut App) -> Result<String, Box<dyn std::error::Error>> {
         .to_string())
 }
 
+#[test]
+fn cyclopedia_map_renders_the_confirmed_discovery_speed_bonus()
+-> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_client_runtime::cyclopedia_map as map;
+
+    let (mut app, mut rx, outbox) = ready()?;
+    fn link(app: &App) -> Result<&crate::play::PlayLink, Box<dyn std::error::Error>> {
+        Ok(&app
+            .world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link)
+    }
+    let progress = map::encode_wire_result(&map::MapResult {
+        code: 0,
+        revision: 1,
+        discovered: true,
+        found: 7,
+        area_percent: 100,
+        pool: 0,
+        epoch: 1,
+        improved: false,
+        visible: vec![],
+    })
+    .map_err(|error| format!("{error:?}"))?;
+    let assert_unconfirmed = |app: &mut App| {
+        app.update();
+        assert!(!has_text(app, "Current discovery speed bonus:"));
+    };
+
+    link(&app)?.cyclopedia_map_edit(0, "100".into());
+    link(&app)?.cyclopedia_map_request(Intent::Donate);
+    reply(&outbox, &feature(&mut rx)?, progress.clone());
+    assert_unconfirmed(&mut app);
+
+    press(&mut app, Kind::Explore(Intent::Query))?;
+    let query = feature(&mut rx)?;
+    let (kind, payload) = map::request(0, 0).map_err(|error| format!("{error:?}"))?;
+    assert_eq!((query.kind, &query.payload), (kind, &payload));
+    let speed = feature(&mut rx)?;
+    assert_eq!(speed.kind, map::COMMAND_TYPE_CYCLOPEDIA_SPEED_QUERY);
+    reply(&outbox, &query, progress.clone());
+    reply(&outbox, &speed, 147u16.to_le_bytes().to_vec());
+    app.update();
+    assert!(has_text(&mut app, "Current discovery speed bonus: +147"));
+
+    link(&app)?.cyclopedia_atlas_close();
+    outbox.push(vec![oteryn_session::SessionEvent::WorldSpatial(
+        oteryn_session::AppliedDelta {
+            server_sequence: 2,
+            base_revision: 1,
+            new_revision: 2,
+            value: oteryn_session::WorldSpatialObservation {
+                content_generation: [1; 32],
+                actor_position: oteryn_session::ActorPosition {
+                    x: 110,
+                    y: 100,
+                    floor: 7,
+                },
+            },
+        },
+    )]);
+    link(&app)?.cyclopedia_atlas_open();
+    let atlas = feature(&mut rx)?;
+    assert_unconfirmed(&mut app);
+    reply(&outbox, &atlas, vec![]);
+    app.update();
+
+    for (status, payload) in [
+        (oteryn_client_runtime::CommandStatus::Rejected, Vec::new()),
+        (
+            oteryn_client_runtime::CommandStatus::Rejected,
+            147u16.to_le_bytes().to_vec(),
+        ),
+        (oteryn_client_runtime::CommandStatus::Accepted, vec![0]),
+    ] {
+        press(&mut app, Kind::Explore(Intent::Query))?;
+        reply(&outbox, &feature(&mut rx)?, progress.clone());
+        let speed = feature(&mut rx)?;
+        outbox.bevy_cyclopedia_map_reply(
+            &speed,
+            &oteryn_session::GatedCommandResult {
+                command_id: 3,
+                server_sequence: 3,
+                status,
+                payload,
+            },
+        );
+        assert_unconfirmed(&mut app);
+        assert!(has_text(&mut app, "Current discovery speed unavailable"));
+    }
+    Ok(())
+}
+
 include!("donation_cases.rs");
 
 #[test]

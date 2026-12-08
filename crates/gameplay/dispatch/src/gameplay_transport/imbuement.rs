@@ -35,6 +35,12 @@ use oteryn_protocol_oteryn::world_map::MapDefinition;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent, encode_item_use_intent};
 use sha2::{Digest, Sha256};
 use wire::{ImbuementAction, ImbuementResult};
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static IMBUEMENT_LOST_ACK: ();
+    pub(super) static IMBUEMENT_ITEM_LOST_ACK: ();
+}
 #[path = "imbuement_unlocks.rs"]
 mod unlocks;
 
@@ -444,18 +450,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             write,
             occurred_at_unix_ms: super::npc_trade_command::unix_ms_now(),
         };
-        Some(outcome(
-            match self
-                .root
-                .commit_imbuement_item_command(self.character, self.holder, current, durable)
-                .await
-            {
-                Ok(ImbuementResult::Ok) => UseDisposition::Committed,
-                Ok(ImbuementResult::SlotOccupied) => UseDisposition::Occupied,
-                Ok(_) => UseDisposition::StaleState,
-                Err(_) => UseDisposition::Rejected,
-            },
-        ))
+        if !self.bind_use_receipt_owner(
+            command,
+            Some(super::session_ingress::UseReceipt::ImbuementItem { binding }),
+        ) {
+            return Some(outcome(UseDisposition::Rejected));
+        }
+        let disposition = match self
+            .root
+            .commit_imbuement_item_command(self.character, self.holder, current, durable)
+            .await
+        {
+            Ok(ImbuementResult::Ok) => UseDisposition::Committed,
+            Ok(ImbuementResult::SlotOccupied) => UseDisposition::Occupied,
+            Ok(_) => UseDisposition::StaleState,
+            Err(_) => return None,
+        };
+        #[cfg(test)]
+        if IMBUEMENT_ITEM_LOST_ACK.try_with(|()| ()).is_ok() {
+            return None;
+        }
+        Some(outcome(disposition))
     }
 
     pub(super) async fn imbuement_wire(
@@ -503,6 +518,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // An accepted apply or clear replays before any handle or content resolution.
         let binding: [u8; 32] = Sha256::digest(payload).into();
         if request.action != ImbuementAction::Query {
+            if !self.bind_use_receipt_owner(
+                UseCommand {
+                    game_session_id: admitted.game_session_id,
+                    command_id: id,
+                    item_fence: admitted.item_fence,
+                },
+                Some(super::session_ingress::UseReceipt::Imbuement { binding }),
+            ) {
+                return ImbuementReply::Rejected;
+            }
             match self
                 .root
                 .read_imbuement_command(self.character, admitted.game_session_id, id, binding)
@@ -532,7 +557,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await
                 {
                     Ok(target) => target,
-                    Err(_) => return ImbuementReply::Unavailable,
+                    Err(_) => {
+                        // No write was issued. Release the speculative owner so the route
+                        // can sequence a refusal instead of treating this read failure as
+                        // an ambiguous COMMIT.
+                        self.mark_use_receipt(
+                            UseCommand {
+                                game_session_id: admitted.game_session_id,
+                                command_id: id,
+                                item_fence: admitted.item_fence,
+                            },
+                            None,
+                        );
+                        return ImbuementReply::Unavailable;
+                    }
                 };
                 let runtime = self.runtime.lock().await;
                 if runtime.content_pin().activation_sequence() != pin {
@@ -762,7 +800,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .commit_imbuement_command(self.character, self.holder, current, command)
             .await
         {
-            Ok(result) => encode(&reply(result)),
+            Ok(result) => {
+                #[cfg(test)]
+                if IMBUEMENT_LOST_ACK.try_with(|()| ()).is_ok() {
+                    return ImbuementReply::Unavailable;
+                }
+                encode(&reply(result))
+            }
             Err(ImbuementWriteError::Unavailable(_)) => ImbuementReply::Unavailable,
             Err(_) => ImbuementReply::Rejected,
         }

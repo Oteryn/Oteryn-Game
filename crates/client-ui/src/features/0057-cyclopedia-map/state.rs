@@ -40,7 +40,8 @@ pub struct Panel {
     pub open: bool,
     pub pending: bool,
     pub speed_pending: bool,
-    pub speed_bonus: u16,
+    pub speed_bonus: Option<u16>,
+    pub speed_unavailable: bool,
     pub pending_kind: u32,
     pub fields: [String; 1],
     pub feedback: String,
@@ -156,7 +157,8 @@ impl Panel {
         self.region_atlas = None;
         self.atlas = None;
         self.map = None;
-        self.speed_bonus = 0;
+        self.speed_bonus = None;
+        self.speed_unavailable = false;
         self.speed_pending = false;
         self.summary.clear();
     }

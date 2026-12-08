@@ -108,7 +108,10 @@ async fn acquire(
             if text == "hi" {
                 continue;
             }
-            let window = npc_service::decode_npc_trade_window(&delta.payload)
+            let window = qualification_npc_trade_window(
+                &delta.payload,
+                client.selected_capabilities(),
+            )
                 .map_err(|e| format!("trade window: {e:?}"))?;
             let Some((index, offer)) = window.offers.iter().enumerate().find(|(_, offer)| {
                 offer.side == npc_service::NpcTradeSide::Buy
