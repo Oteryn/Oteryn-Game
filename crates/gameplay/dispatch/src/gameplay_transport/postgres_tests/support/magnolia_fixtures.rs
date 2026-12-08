@@ -13,6 +13,7 @@ use crate::map::overlay::TilePos;
 use oteryn_gameplay_quests::quest::world_callbacks::{Offering, Position};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, decode_use_result};
 use oteryn_protocol_oteryn::world_spatial::StepDirection;
+use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
 const QUEST: &str = "oteryn:quest.authored.shards_of_a_broken_moon_quest";
 const STORY: &str = "oteryn:quest-progress/authored/shards-of-a-broken-moon/story";
@@ -140,13 +141,17 @@ pub(super) async fn exercise(
     owner
         .refresh_quest_session(admitted.game_session_id, false)
         .await;
-    finish(owner, admitted, h).await
+    let (bytes, _) = super::qc_pinned_world::artifact()?;
+    let npcs = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?.npcs;
+    let [nilavarna] = install_published(owner, admitted, ["oteryn:npc.nilavarna"], &npcs).await?;
+    finish(owner, admitted, h, nilavarna).await
 }
 
 pub(super) async fn finish(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     h: &Harness,
+    nilavarna: EntityRef,
 ) -> TestResult {
     let track = || {
         sqlx::query_scalar::<_, i64>(
@@ -284,9 +289,6 @@ pub(super) async fn finish(
     );
     assert_eq!(quantity(h, owner, 3003).await?, 1);
 
-    let (bytes, _) = super::qc_pinned_world::artifact()?;
-    let npcs = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?.npcs;
-    let [nilavarna] = install_published(owner, admitted, ["oteryn:npc.nilavarna"], &npcs).await?;
     travel(owner, admitted, NILAVARNA).await?;
     let command = admitted.continuity.next_command_id;
     talk(owner, admitted, nilavarna, command, "hi").await?;

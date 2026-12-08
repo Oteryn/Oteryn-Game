@@ -22,7 +22,7 @@ const KNIFE: u32 = 9598;
 const TIDE_VEIL: u32 = 53692;
 const WHISPER_REED: u32 = 53693;
 const CITADEL_KEY: u32 = 54262;
-const CONTACTS: [&str; 8] = [
+const CONTACTS: [&str; 9] = [
     "oteryn:npc.saraki",
     "oteryn:npc.sundara",
     "oteryn:npc.tarisu",
@@ -31,6 +31,7 @@ const CONTACTS: [&str; 8] = [
     "oteryn:npc.sharai",
     "oteryn:npc.javala",
     "oteryn:npc.niral",
+    "oteryn:npc.nilavarna",
 ];
 
 const fn at(x: u16, y: u16, floor: i8) -> Position {
@@ -333,16 +334,23 @@ pub(super) async fn exercise(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     h: &Harness,
+    carrying_level: u32,
+    finish_escape: bool,
 ) -> TestResult {
     super::fresh_session_fixtures::publish_open_world_policy(h).await?;
     enable_native_views(owner, admitted)?;
     let (bytes, _) = super::qc_pinned_world::artifact()?;
     let npcs = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?.npcs;
-    let [saraki, sundara, tarisu, dhira, udu, sharai, javala, niral] =
+    let [saraki, sundara, tarisu, dhira, udu, sharai, javala, niral, nilavarna] =
         install_published(owner, admitted, CONTACTS, &npcs).await?;
     let actor = admitted.runtime_actor.ok_or("Marapur player")?;
-    super::qengine_outfit_stories_fixtures::earn_level(owner, admitted, owner.character, 250)
-        .await?;
+    super::qengine_outfit_stories_fixtures::earn_level(
+        owner,
+        admitted,
+        owner.character,
+        carrying_level,
+    )
+    .await?;
     assert!(
         owner
             .session_premium_gate(admitted.game_session_id)
@@ -464,7 +472,11 @@ pub(super) async fn exercise(
     investigate_laboratory(owner, admitted, h, sharai).await?;
     defeat_rakesh(owner, admitted, h, niral).await?;
     collect_and_bless_lava(owner, admitted, h, niral).await?;
-    seal_moonsilver(owner, admitted, h).await
+    seal_moonsilver(owner, admitted, h).await?;
+    if finish_escape {
+        super::magnolia_fixtures::finish(owner, admitted, h, nilavarna).await?;
+    }
+    Ok(())
 }
 
 async fn visit_citadel(

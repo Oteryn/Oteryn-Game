@@ -17,6 +17,7 @@ authored.make_believe_quest	Slice	phosphorus_fight_journey::phosphorus_rivals_an
 authored.mastermind_potion_quest	Slice	questpc8_mastermind::questpc8_mastermind_two_native_caches_premium_and_exact_201_gold	Premium, payment and both native caches.
 authored.mystery_of_the_valley_quest	Slice	questpc8_mystery_geometry::questpc8_mystery_native_landmark_geometry_and_lai_receipts	Lai and native landmarks. Component assembly has a separate case.
 authored.radiant_expedition	Journey	radiant_expedition::radiant_expedition_talk_round_trip_gates_departure_without_achievement_credit	Founder briefing, level-gated departure and free return after a level reduction. The journey constructs its NPC table from committed placement shards.
+authored.shards_of_a_broken_moon_quest	Journey	shards_research_journey::shards_of_a_broken_moon_runs_from_sarakis_opening_to_amatis_echo	One character completes Saraki’s opening, laboratory research, Rakesh, four seals, Magnolia’s escape and Nilavarna’s reward.
 authored.small_sapphire_quest	Slice	qh_authored_cases::qh_small_sapphire_premium_chest_mints_bag_once_postgres	Premium chest and its once claim from the island approach.
 authored.top_of_the_city_quest	Journey	top_of_the_city_journey::top_of_the_city_earns_the_final_reward_once	Opening, pursuit, door, deaths, dig, rope, crate and final exchange in one character. Travel between sites uses fixture relocation.
 authored.venore_daily_tasks_quest	Journey	questpc8_venore::questpc8_venore_native_daily_circuit_and_exact_repeat_boundary	Selected daily circuit and repeat boundary.
@@ -85,7 +86,7 @@ the_secret_library_quest	Journey	questpc8_secret_library::questpc8_secret_librar
 the_shattered_isles_quest	Journey	shattered_isles_journey::shattered_isles_full_journey_earns_four_passages	Selected route and four earned passages.
 the_travelling_trader_quest	Journey	questpc8_remaining_routes::questpc8_remaining_trader_complete_native_journey	Native trader itinerary.
 the_white_raven_monastery_quest	Journey	qengine_rewards::questl2_passages::questl2_passage_batch_white_raven_full_journey	Brooch, paid passage, Costello, crypt and diary return.
-threatened_dreams_quest	Slice	threatened_dreams_journey::threatened_dreams_poacher_book_journey	Poacher's book, wolf and swan. Remaining goals and final rewards lack a continuous case.
+threatened_dreams_quest	Journey	threatened_dreams_journey::threatened_dreams_fresh_journey_earns_feyrist_access_and_claims_the_fairy_treasure	One character earns Feyrist access, recovers the fairy treasure once and reads the journal. Other Feyrist objectives have separate cases.
 tinder_box_quest_chyllfroest	Journey	questpc8_authored_programmes::questpc8_tinder_box_summit_and_once_reward	Native summit route and once reward.
 to_blind_the_enemy_quest	Journey	to_blind_the_enemy_journey::to_blind_the_enemy_full_journey_earns_eroth_reward	Eroth, scrying ball and source chests.
 tomes_of_knowledge_quest	Journey	m39_tomes_journey::m39a_tomes_twelve_source_books_and_incremental_handins	Twelve native books and incremental hand-ins.

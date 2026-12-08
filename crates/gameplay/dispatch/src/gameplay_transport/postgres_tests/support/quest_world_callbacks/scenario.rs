@@ -3058,13 +3058,8 @@ fn scenario_case(
         } else if shards_research {
             owner.admit_premium(id(40), admitted.game_session_id);
             pin_scenario_future!(super::super::shards_research_fixtures::exercise(
-                &mut owner, &mut admitted, &h,
+                &mut owner, &mut admitted, &h, initial_level.unwrap_or(250), full_shards,
             )).await?;
-            if full_shards {
-                pin_scenario_future!(super::super::magnolia_fixtures::finish(
-                    &mut owner, &mut admitted, &h,
-                )).await?;
-            }
         } else if cook_journey {
             owner.admit_premium(id(40), admitted.game_session_id);
             assert!(owner.session_premium_gate(admitted.game_session_id).await.premium_current());

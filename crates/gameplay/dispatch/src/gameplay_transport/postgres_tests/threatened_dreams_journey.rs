@@ -205,12 +205,16 @@ fn scenario(configured_admin: &str, claim_treasure: bool) -> TestResult {
             owner.active_generation = Some(generation);
             owner.movement_cells = (&cells).into();
             owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&room));
-            owner.quest_catalogue = Some(std::sync::Arc::new(
-                oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
-                    .map_err(debug)?
-                    .catalogue()
-                    .clone(),
-            ));
+            owner.quest_catalogue = Some(std::sync::Arc::new(loaded.catalogue().clone()));
+            if claim_treasure {
+                let journal = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(
+                    &loaded,
+                )?;
+                owner.quest_log_content = Some(
+                    crate::gameplay_transport::quest_log::QuestLogLines::new(journal.content)
+                        .ok_or("Feyrist journal line bounds")?,
+                );
+            }
             let mut admitted = deps.admitted;
             admitted.first_entry = FirstEntryOutcome::Positioned;
             admitted.continuity.selected_capabilities = SelectedCapabilities::select(

@@ -6,9 +6,9 @@ The 305 JSON documents under `content/quests` include 352
 indexed Quest definitions. The other documents include mission, reward,
 placement and callback inputs. Rows follow the canonical Quest keys.
 
-Server evidence covers 56 selected journeys, 36
+Server evidence covers 58 selected journeys, 35
 slices and 2 quests assigned to other lanes.
-The remaining 258 definitions have no mapped journey.
+The remaining 257 definitions have no mapped journey.
 A source hold describes definition data and may coexist with an admitted
 Oteryn route. Unmapped rows can have implementation or component tests.
 This census records test scope from source. PostgreSQL execution and
@@ -82,7 +82,7 @@ the indexed Quest definitions.
 | `oteryn:quest.authored.river_runs_deep_mini_world_change` | River Runs Deep Mini World Change | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.rootwalker_outfits_quest` | Rootwalker Outfits Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.royal_bounacean_advisor_outfits_quest` | Royal Bounacean Advisor Outfits Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
-| `oteryn:quest.authored.shards_of_a_broken_moon_quest` | Shards of a Broken Moon Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
+| `oteryn:quest.authored.shards_of_a_broken_moon_quest` | Shards of a Broken Moon Quest | Journey | [`shards_research_journey::shards_of_a_broken_moon_runs_from_sarakis_opening_to_amatis_echo`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/shards_research_journey.rs) | One character completes Saraki’s opening, laboratory research, Rakesh, four seals, Magnolia’s escape and Nilavarna’s reward. |
 | `oteryn:quest.authored.small_ruby_quest` | Small Ruby Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.small_sapphire_quest` | Small Sapphire Quest | Slice | [`qh_authored_cases::qh_small_sapphire_premium_chest_mints_bag_once_postgres`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qh_authored_cases.rs) | Premium chest and its once claim from the island approach. |
 | `oteryn:quest.authored.spider_nest_mini_world_change` | Spider Nest Mini World Change | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
@@ -344,7 +344,7 @@ the indexed Quest definitions.
 | `oteryn:quest.the_white_raven_monastery_quest` | The White Raven Monastery Quest | Journey | [`qengine_rewards::questl2_passages::questl2_passage_batch_white_raven_full_journey`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qengine_rewards/questl2_passages.rs) | Brooch, paid passage, Costello, crypt and diary return. |
 | `oteryn:quest.their_masters_voice` | Their Master's Voice World Change | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.thornfire_world_change` | Thornfire World Change | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
-| `oteryn:quest.threatened_dreams_quest` | Threatened Dreams Quest | Slice | [`threatened_dreams_journey::threatened_dreams_poacher_book_journey`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/threatened_dreams_journey.rs) | Poacher's book, wolf and swan. Remaining goals and final rewards lack a continuous case. |
+| `oteryn:quest.threatened_dreams_quest` | Threatened Dreams Quest | Journey | [`threatened_dreams_journey::threatened_dreams_fresh_journey_earns_feyrist_access_and_claims_the_fairy_treasure`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/threatened_dreams_journey.rs) | One character earns Feyrist access, recovers the fairy treasure once and reads the journal. Other Feyrist objectives have separate cases. |
 | `oteryn:quest.throwing_star_quest` | Throwing Star Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
 | `oteryn:quest.tibia_tales` | Tibia Tales | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.time_ring_quest` | Time Ring Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
