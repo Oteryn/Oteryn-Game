@@ -50,16 +50,19 @@ pub(super) fn project(tab: Tab, panel: &CyclopediaCharacterPanel) -> Vec<String>
             {
                 rows.push(name.clone());
             }
-            rows.push(format!(
+            rows.push(oteryn_client_ui::lfmt!(
                 "{} points | {} earned",
-                page.total_points, page.fact_count
+                page.total_points,
+                page.fact_count
             ));
-            let confirmed =
-                if panel.achievement_completion.is_none() && panel.achievements.catalog.ready {
-                    &panel.achievements.catalog.rows
-                } else {
-                    &page.rows
-                };
+            let confirmed = if panel.achievement_completion.is_none()
+                && panel.achievements.catalog.enabled
+                && panel.achievements.catalog.ready
+            {
+                &panel.achievements.catalog.rows
+            } else {
+                &page.rows
+            };
             rows.extend(confirmed.iter().map(|r| {
                 if panel.achievement_completion.is_some() && r.earned_at == 0 {
                     return oteryn_client_ui::lfmt!(
@@ -70,9 +73,13 @@ pub(super) fn project(tab: Tab, panel: &CyclopediaCharacterPanel) -> Vec<String>
                         r.description
                     );
                 }
-                format!(
+                oteryn_client_ui::lfmt!(
                     "{} | Grade {} | {} points | Earned: {} (server Unix ms)\n{}",
-                    r.name, r.grade, r.points, r.earned_at, r.description
+                    r.name,
+                    r.grade,
+                    r.points,
+                    r.earned_at,
+                    r.description
                 )
             }));
             rows

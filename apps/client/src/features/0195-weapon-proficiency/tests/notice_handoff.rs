@@ -230,3 +230,41 @@ fn proficiency_projected_notices_survive_readmission() -> TestResult {
     }
     Ok(())
 }
+
+#[cfg(bevy_shell)]
+#[test]
+fn proficiency_recovered_revision_change_renders_in_german() -> TestResult {
+    use oteryn_client_ui::localization::{Language, with_language};
+
+    proficiency_recovery_thread(|| {
+        with_language(Language::De, || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(async {
+                    let character = "german-recovered-revision-change";
+                    retain_paid_submission(character, WORLD_A).await?;
+                    let (queries, _) = proficiency_readmit_with(
+                        character,
+                        WORLD_A,
+                        2,
+                        LookupReply::Decoded(Reply::Modified(ModificationReply {
+                            result: ModificationResult::RevisionChanged,
+                            slot: None,
+                        })),
+                        false,
+                        |link| {
+                            let labels = link.bevy_item_details_link().test_proficiency_open_text()?;
+                            assert!(labels.iter().flat_map(|label| label.lines()).any(|line|
+                                line == "Die Formungsrevision hat sich geändert."
+                            ), "{labels:?}");
+                            Ok(())
+                        },
+                    )
+                    .await?;
+                    assert_eq!(queries.len(), 1);
+                    Ok(())
+                })
+        })
+    })
+}

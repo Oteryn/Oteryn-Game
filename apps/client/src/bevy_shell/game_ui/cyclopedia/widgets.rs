@@ -535,11 +535,11 @@ pub(super) fn render(
         .id();
     commands.entity(body).add_child(footer);
     for (kind, label) in [
-        (Kind::Encyclopedia, "Item encyclopedia"),
-        (Kind::Refresh, "Refresh"),
-        (Kind::Previous, "Previous"),
-        (Kind::Next, "Next"),
-        (Kind::Close, "Close"),
+        (Kind::Encyclopedia, tr!("Item encyclopedia")),
+        (Kind::Refresh, tr!("Refresh")),
+        (Kind::Previous, tr!("Previous")),
+        (Kind::Next, tr!("Next")),
+        (Kind::Close, tr!("Close")),
     ] {
         if tab == Tab::Character(CharacterTab::Achievements)
             && panel.achievement_completion.is_some()

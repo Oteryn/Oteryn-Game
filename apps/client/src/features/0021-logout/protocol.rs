@@ -22,6 +22,15 @@ impl PlayView {
     pub fn apply_logout_refusal(&mut self, result: Option<LogoutResult>) {
         self.inputs.clear();
         self.cancel_touch_controls();
+        self.cursor_spell = None;
+        self.cancel_logout_step();
         self.logout_line = Some(logout_refusal_text(result));
+    }
+
+    pub(in crate::play) fn cancel_logout_step(&mut self) {
+        self.in_flight = false;
+        if let Some((origin, _)) = self.prewalk.take() {
+            self.place(origin);
+        }
     }
 }

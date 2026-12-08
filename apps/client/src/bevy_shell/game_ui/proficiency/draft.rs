@@ -301,12 +301,15 @@ pub(super) fn render(
     commands.entity(parent).add_child(label);
     let actions = if ask_close {
         vec![
-            (Kind::SaveClose, "Save draft and close"),
-            (Kind::DiscardClose, "Discard draft and close"),
-            (Kind::CancelClose, "Keep editing"),
+            (Kind::SaveClose, tr!("Save draft and close")),
+            (Kind::DiscardClose, tr!("Discard draft and close")),
+            (Kind::CancelClose, tr!("Keep editing")),
         ]
     } else if dirty {
-        vec![(Kind::Apply, "Apply draft"), (Kind::Reset, "Reset draft")]
+        vec![
+            (Kind::Apply, tr!("Apply draft")),
+            (Kind::Reset, tr!("Reset draft")),
+        ]
     } else {
         Vec::new()
     };

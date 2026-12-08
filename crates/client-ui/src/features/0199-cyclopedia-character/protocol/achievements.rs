@@ -79,7 +79,7 @@ pub(super) fn apply(p: &mut CyclopediaCharacterPanel, r: &GatedCommandResult) ->
                 )
             });
     }
-    apply_reply(p, wanted, p.target, r)
+    apply_reply(p, wanted, p.target, r, false)
 }
 
 pub(super) fn apply_reply(
@@ -87,6 +87,7 @@ pub(super) fn apply_reply(
     wanted: u32,
     target: Option<[u8; 16]>,
     r: &GatedCommandResult,
+    browse: bool,
 ) -> bool {
     p.pending = false;
     p.achievement_pending = false;
@@ -113,6 +114,10 @@ pub(super) fn apply_reply(
         ));
         return false;
     };
+    if browse && page.page.page == wanted {
+        p.achievements.catalog.enabled = false;
+        p.achievements.catalog.collecting = false;
+    }
     p.achievement_profile = Some((page.character, page.name));
     browser::apply_page_result(
         &mut p.achievements,

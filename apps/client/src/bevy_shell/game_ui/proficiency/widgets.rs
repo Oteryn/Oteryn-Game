@@ -202,7 +202,7 @@ pub(super) fn render(
         status.push("Weapon proficiency is unavailable in this session");
     }
     if panel.pending {
-        status.push("Waiting for the server…");
+        status.push(tr!("Waiting for the server…"));
     }
     if let Some(feedback) = panel.feedback {
         status.push(feedback);
@@ -241,7 +241,7 @@ pub(super) fn render(
             key,
             kind: Kind::Refresh,
         },
-        "Refresh",
+        tr!("Refresh"),
         panel.selected && !panel.pending,
     );
     button(
@@ -252,7 +252,7 @@ pub(super) fn render(
             key,
             kind: Kind::Close,
         },
-        "Close",
+        tr!("Close"),
         true,
     );
     if recovery_notice.is_some() {
@@ -308,7 +308,7 @@ fn shaping(
                 commands,
                 skin,
                 parent,
-                "Shaping: waiting for the committed slot state",
+                tr!("Shaping: waiting for the committed slot state"),
             );
         }
         return;

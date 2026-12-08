@@ -124,6 +124,11 @@ pub struct UseReceipt {
 }
 
 impl<S: SessionStream> Session<S> {
+    /// Attach the shell's gate before the worker begins serving commands.
+    pub fn set_logout_gate(&mut self, gate: LogoutGate) {
+        self.logout_gate = gate;
+    }
+
     pub fn decode_use_receipt(&self, payload: &[u8]) -> Result<UseReceipt, SessionError> {
         self.use_receipt_with_detail(payload)
             .map(|(receipt, _)| receipt)
@@ -220,7 +225,9 @@ impl<S: SessionStream> Session<S> {
         if outcome.as_ref().is_err_and(|error| {
             !matches!(
                 error,
-                SessionError::ScopeChanged | SessionError::ActivityScopeChanged
+                SessionError::ScopeChanged
+                    | SessionError::ActivityScopeChanged
+                    | SessionError::LogoutInterrupted { .. }
             )
         }) {
             self.unusable = true;
@@ -409,25 +416,28 @@ impl<S: SessionStream> Session<S> {
             command_type,
             payload,
         })?;
-        if let Some(acquire) = acquire {
-            if !bounded(
-                self.deadline,
-                "ClientCommand write",
-                write_guarded_frame(&mut self.stream, &frame, acquire),
-            )
-            .await?
-            {
-                // A cancelled write made no bytes visible and did not reserve an ID.
-                self.next_command_id = command_id;
-                return Ok(None);
-            }
-        } else {
-            bounded(
-                self.deadline,
-                "ClientCommand write",
-                write_frame(&mut self.stream, &frame),
-            )
-            .await?;
+        let gate = self.logout_gate.clone();
+        if !bounded(
+            self.deadline,
+            "ClientCommand write",
+            write_guarded_frame(&mut self.stream, &frame, || {
+                // Keep the existing submission fence outermost. The logout lock only
+                // covers the first write poll, ordering it with the shell's activation.
+                let submission = match &acquire {
+                    Some(acquire) => Some(acquire()?),
+                    None => None,
+                };
+                Some((submission, gate.permit(command_type)?))
+            }),
+        )
+        .await?
+        {
+            self.next_command_id = command_id;
+            return if gate.permit(command_type).is_none() {
+                Err(SessionError::LogoutInterrupted { sent: false })
+            } else {
+                Ok(None)
+            };
         }
 
         loop {
@@ -478,6 +488,14 @@ impl<S: SessionStream> Session<S> {
                     actual: result.command_id,
                 });
             }
+            // Always consume the correlated frame to keep the stream sequenced.
+            // Authoritative pushes are separate from the retired command's reply.
+            // A committed House transfer still needs its destination snapshot.
+            if command_type != property_services::house_transfer::COMMAND_TYPE_HOUSE_TRANSFER
+                && gate.permit(command_type).is_none()
+            {
+                return Err(SessionError::LogoutInterrupted { sent: true });
+            }
             return Ok(Some(ReceivedResult {
                 command_id,
                 status: result.status,
@@ -502,6 +520,10 @@ impl<S: SessionStream> Session<S> {
                 .await?;
             let event = self.apply_pushed_delta(server_sequence, &payload).await?;
             if event.domain_id() == domain_id {
+                if self.logout_gate.is_closed() {
+                    self.queue_event(event)?;
+                    return Err(SessionError::LogoutInterrupted { sent: true });
+                }
                 return Ok(event);
             }
             if domain_id == actor_spell::STATE_DOMAIN_ACTOR_VITALS
@@ -509,6 +531,9 @@ impl<S: SessionStream> Session<S> {
             {
                 let claimed = vitals.clone();
                 self.queue_event(event)?;
+                if self.logout_gate.is_closed() {
+                    return Err(SessionError::LogoutInterrupted { sent: true });
+                }
                 return Ok(SessionEvent::ActorVitals(claimed));
             }
             self.queue_event(event)?;

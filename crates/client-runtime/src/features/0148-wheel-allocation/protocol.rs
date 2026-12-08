@@ -102,9 +102,11 @@ fn refresh_result<T>(
 ) -> Result<Option<T>, SessionError> {
     match result {
         Ok(result) => Ok(Some(project(result))),
-        Err(error @ (SessionError::ActivityScopeChanged | SessionError::ScopeChanged)) => {
-            Err(error)
-        }
+        Err(
+            error @ (SessionError::ActivityScopeChanged
+            | SessionError::ScopeChanged
+            | SessionError::LogoutInterrupted { .. }),
+        ) => Err(error),
         // A failed read cannot undo a received mutation. The session still owns
         // transport failure handling and rejects further traffic if poisoned.
         Err(_) if preserve_receipt => Ok(None),

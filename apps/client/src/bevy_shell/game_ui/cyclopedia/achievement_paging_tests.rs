@@ -1,11 +1,16 @@
 use super::*;
 use oteryn_client_runtime::{
     account_achievements::{AccountAchievementRow, AccountAchievementsResult},
-    cyclopedia_character::achievements::{AchievementPage, Completion, FilteredRequest},
+    cyclopedia_character::achievements::{
+        AchievementPage, AchievementRequest, Completion, FilteredRequest,
+    },
 };
 use oteryn_session::{Admission, Session, read_frame, test_support::wire, write_frame};
 use std::time::Duration;
 use tokio::io::DuplexStream;
+
+#[path = "legacy_achievement_tests.rs"]
+mod legacy;
 
 const CAPS: &[u32] = &[199, 738];
 const CHARACTER: &str = "01890a5d-ac96-774b-bcce-b302099a8058";
@@ -56,13 +61,8 @@ fn cyclopedia_coalesces_in_flight_achievement_controls() -> TestResult {
     Ok(())
 }
 
-async fn exercise_controls(
-    first: &str,
-    second: &str,
-    completion: Completion,
-    page: u8,
-) -> WireResult<(Option<String>, u32)> {
-    let (mut app, commands, outbox) = fixture()?;
+async fn start(caps: &'static [u32]) -> WireResult<(App, Peer, tokio::task::JoinHandle<()>)> {
+    let (app, commands, outbox) = fixture()?;
     let character =
         oteryn_platform_client::native_login::parse_uuid_v7(CHARACTER).ok_or("Character UUID")?;
     app.world()
@@ -82,11 +82,11 @@ async fn exercise_controls(
                 character_id: wire::CharacterId::decode(&character)?,
                 admission_material: b"grant",
                 client_build_id: "achievement-paging-test",
-                supported_capabilities: CAPS,
+                supported_capabilities: caps,
                 deadline: Duration::from_secs(3),
             }
         ),
-        accept(&mut peer, character)
+        accept(&mut peer, character, caps)
     );
     joined?;
     let worker = tokio::spawn(crate::play::run_session(session?, commands, outbox));
@@ -97,6 +97,16 @@ async fn exercise_controls(
     let (id, kind, _) = peer.command().await?;
     assert_eq!(kind, 388);
     peer.reply(id, wire::CommandStatus::Rejected, &[]).await?;
+    Ok((app, peer, worker))
+}
+
+async fn exercise_controls(
+    first: &str,
+    second: &str,
+    completion: Completion,
+    page: u8,
+) -> WireResult<(Option<String>, u32)> {
+    let (mut app, mut peer, worker) = start(CAPS).await?;
     activate(&mut app, "Achievements")?;
     peer.publish_page(&mut app, Completion::Completed, 0, "Completed page")
         .await?;
@@ -166,7 +176,7 @@ fn activate(app: &mut App, label: &str) -> TestResult {
     Ok(())
 }
 
-async fn accept(peer: &mut DuplexStream, character: [u8; 16]) -> TestResult {
+async fn accept(peer: &mut DuplexStream, character: [u8; 16], capabilities: &[u32]) -> TestResult {
     read_frame(peer).await?;
     write_frame(
         peer,
@@ -178,7 +188,7 @@ async fn accept(peer: &mut DuplexStream, character: [u8; 16]) -> TestResult {
             current_server_sequence: 0,
             next_command_id: 1,
             schema_revision: 1,
-            selected_capabilities: CAPS,
+            selected_capabilities: capabilities,
         })?,
     )
     .await?;
@@ -298,4 +308,66 @@ impl Peer {
             tokio::task::yield_now().await;
         }
     }
+}
+
+#[test]
+fn completed_character_achievements_render_in_german() -> TestResult {
+    german_achievements(Completion::Completed)
+}
+
+#[test]
+fn all_character_achievements_render_in_german() -> TestResult {
+    german_achievements(Completion::All)
+}
+
+fn german_achievements(completion: Completion) -> TestResult {
+    use oteryn_client_ui::localization::{Language, with_language};
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            with_language(Language::De, || {
+                let scenario = || -> TestResult {
+                    tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()?
+                        .block_on(async {
+                            tokio::time::timeout(Duration::from_secs(5), async {
+                                let (mut app, mut peer, worker) = start(CAPS).await?;
+                                activate(&mut app, "Achievements")?;
+                                peer.publish_page(&mut app, Completion::Completed, 0, "Entdecker")
+                                    .await?;
+                                if completion == Completion::All {
+                                    activate(&mut app, "Alle")?;
+                                    peer.publish_page(&mut app, completion, 0, "Abenteurer")
+                                        .await?;
+                                }
+                                let labels = texts(&mut app);
+                                let missing: Vec<_> = [
+                                    "Erfolge",
+                                    "192 Punkte | 192 erreicht",
+                                    "Stufe 1 | 1 Punkte | Erreicht: 1 (Server-Unixzeit in ms)",
+                                    "Gegenstandslexikon",
+                                    "Aktualisieren",
+                                    "Schließen",
+                                ]
+                                .into_iter()
+                                .filter(|expected| {
+                                    !labels.iter().any(|label| label.contains(expected))
+                                })
+                                .collect();
+                                assert!(missing.is_empty(), "Missing German text: {missing:?}");
+                                drop(peer);
+                                worker.await?;
+                                Ok(())
+                            })
+                            .await?
+                        })
+                };
+                scenario().map_err(|error| error.to_string())
+            })
+        })?
+        .join()
+        .map_err(|_| "German achievement rendering thread panicked")??;
+    Ok(())
 }

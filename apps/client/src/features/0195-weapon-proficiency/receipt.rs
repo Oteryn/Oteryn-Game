@@ -450,11 +450,13 @@ pub(in crate::play) async fn exchange<T: Stepper>(
             kind: STATE,
             payload: weapon.to_be_bytes().to_vec(),
         })
-        .await?;
+        .await
+        .map_err(|error| match error {
+            SessionError::LogoutInterrupted { .. } => SessionError::LogoutInterrupted { sent: false },
+            error => error,
+        })?;
     if admission.outbox.logout_pending() {
-        probe.status = CommandStatus::Rejected;
-        probe.payload.clear();
-        return Ok(probe);
+        return Err(SessionError::LogoutInterrupted { sent: false });
     }
     let key = (|| {
         let character = admission.character.as_ref()?;
@@ -505,7 +507,8 @@ pub(in crate::play) async fn exchange<T: Stepper>(
             result,
             Err(SessionError::CapabilityNotSelected { .. }
                 | SessionError::CommandIdExhausted
-                | SessionError::SessionUnusable)
+                | SessionError::SessionUnusable
+                | SessionError::LogoutInterrupted { sent: false })
         )
     {
         clear_outstanding(character, outstanding);

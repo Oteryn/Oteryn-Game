@@ -103,6 +103,7 @@ impl Outbox {
                 }
                 Ok(())
             }
+            Err(error @ oteryn_session::SessionError::LogoutInterrupted { .. }) => Err(error),
             Err(error) => {
                 mailbox
                     .world_context

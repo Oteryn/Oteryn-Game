@@ -30,6 +30,7 @@ pub struct FeatureForm {
     build: fn(&PlayLink) -> Form,
     tick: Option<Tick>,
     suspend: Option<fn(&Mailbox) -> bool>,
+    localized_captions: bool,
 }
 
 /// What a form window shows on this frame.
@@ -41,6 +42,7 @@ pub struct FormView {
     pub open: bool,
     /// Temporarily hidden while retaining the form's position in the window stack.
     pub suspended: bool,
+    pub localized_captions: bool,
     pub pending: bool,
     pub fields: Vec<String>,
     pub text: String,
@@ -58,6 +60,7 @@ const fn entry(build: fn(&PlayLink) -> Form, tick: Option<Tick>) -> FeatureForm 
         build,
         tick,
         suspend: None,
+        localized_captions: false,
     }
 }
 
@@ -173,10 +176,15 @@ const FORMS: &[FeatureForm] = &[
     entry(
         crate::play::feature_local_account_achievements::view::form,
         Some(crate::play::feature_local_account_achievements::view::tick),
-    ),
+    ).with_localized_captions(),
 ];
 
 impl FeatureForm {
+    const fn with_localized_captions(mut self) -> Self {
+        self.localized_captions = true;
+        self
+    }
+
     const fn suspend_while(mut self, predicate: fn(&Mailbox) -> bool) -> Self {
         self.suspend = Some(predicate);
         self
@@ -223,6 +231,7 @@ impl PlayLink {
             buttons: built.buttons,
             open: open && !suspended,
             suspended,
+            localized_captions: form.localized_captions,
             pending,
             fields,
             text,

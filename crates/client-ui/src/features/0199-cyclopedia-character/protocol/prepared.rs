@@ -57,7 +57,7 @@ enum CharacterReply {
     },
     Achievements {
         page: u32,
-        refresh: bool,
+        read: AchievementRead,
     },
     FilteredAchievements {
         completion: Completion,
@@ -67,6 +67,13 @@ enum CharacterReply {
     },
     KillCredits(PageRequest),
     Augments(oteryn_client_runtime::cyclopedia_character::offence::Query),
+}
+
+#[derive(Debug, Clone)]
+enum AchievementRead {
+    Refresh,
+    Collect,
+    Browse,
 }
 
 impl PreparedRequest {
@@ -95,18 +102,35 @@ impl PreparedRequest {
         let mut staged = idle(panel);
         // Capture an item summary before capability 199 is published. Dispatch checks support.
         staged.selected |= intent == Intent::Items;
-        let next_achievement = intent == Intent::Next && staged.tab == CharacterTab::Achievements;
-        let command = if next_achievement {
-            super::achievement_next_request(&mut staged)?
-        } else {
-            request(&mut staged, intent)?
+        let (command, read) = match (staged.tab, intent) {
+            (CharacterTab::Achievements, Intent::Next)
+                if staged.achievements.catalog.collecting =>
+            {
+                (
+                    super::achievement_next_request(&mut staged)?,
+                    AchievementRead::Collect,
+                )
+            }
+            (CharacterTab::Achievements, Intent::Next | Intent::Previous) => {
+                use crate::account_achievements::Intent as Page;
+                let page = if intent == Intent::Next {
+                    Page::Next
+                } else {
+                    Page::Previous
+                };
+                (
+                    super::achievement_request(&mut staged, page)?,
+                    AchievementRead::Browse,
+                )
+            }
+            _ => (request(&mut staged, intent)?, AchievementRead::Refresh),
         };
         let reply = match intent {
             Intent::OwnVocation => Reply::Vocation,
             Intent::Items | Intent::ItemsNext | Intent::ItemsPrevious => {
                 Self::holdings_reply(&staged, false, None)?
             }
-            _ => Reply::Character(Self::character_reply(&staged, intent, next_achievement)?),
+            _ => Reply::Character(Self::character_reply(&staged, intent, read)?),
         };
         Some(Self::new(panel, command, reply))
     }
@@ -114,7 +138,7 @@ impl PreparedRequest {
     fn character_reply(
         staged: &CyclopediaCharacterPanel,
         intent: Intent,
-        next_achievement: bool,
+        read: AchievementRead,
     ) -> Option<CharacterReply> {
         Some(match intent {
             Intent::ProfileBadges | Intent::ProfileInspection => CharacterReply::Profile {
@@ -142,7 +166,7 @@ impl PreparedRequest {
             }
             _ if staged.achievement_pending => CharacterReply::Achievements {
                 page: staged.achievements.pending?,
-                refresh: !next_achievement,
+                read,
             },
             _ => {
                 CharacterReply::Tab {
@@ -328,6 +352,13 @@ impl PreparedRequest {
         }
     }
 
+    pub fn is_legacy_achievement_read(&self) -> bool {
+        matches!(
+            self.reply,
+            Reply::Character(CharacterReply::Achievements { .. })
+        )
+    }
+
     /// A legacy achievement page contains account facts, even for a character target.
     pub fn achievement_format_matches(&self, panel: &CyclopediaCharacterPanel) -> bool {
         match &self.reply {
@@ -488,8 +519,14 @@ impl PreparedRequest {
                 CharacterReply::Gallery { offset, owned } => {
                     super::gallery::apply_reply(p, offset, owned, result, keep_gallery_on_refusal);
                 }
-                CharacterReply::Achievements { page, .. } => {
-                    super::achievements::apply_reply(p, page, self.target, result);
+                CharacterReply::Achievements { page, read } => {
+                    super::achievements::apply_reply(
+                        p,
+                        page,
+                        self.target,
+                        result,
+                        matches!(read, AchievementRead::Browse),
+                    );
                 }
                 CharacterReply::FilteredAchievements {
                     completion,
@@ -607,12 +644,12 @@ impl CharacterReply {
                 p.gallery.pending_offset = Some(offset);
                 p.gallery.pending_owned = owned;
             }
-            Self::Achievements { page, refresh } => {
+            Self::Achievements { page, read } => {
                 p.tab = CharacterTab::Achievements;
                 p.achievement_pending = true;
                 p.achievements.pending = Some(page);
                 p.achievements.error = None;
-                if refresh {
+                if matches!(read, AchievementRead::Refresh) {
                     p.achievement_profile = None;
                     p.achievements.selected = true;
                     p.achievements.catalog.enabled = true;

@@ -963,3 +963,6 @@ mod houses_world_tests;
 
 #[path = "notice_handoff_tests.rs"]
 mod notice_handoff_tests;
+
+#[path = "recovery_locale_tests.rs"]
+mod recovery_locale_tests;

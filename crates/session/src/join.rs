@@ -207,6 +207,7 @@ impl<S: SessionStream> Session<S> {
             world_object_overlay: snapshot.world_object_overlay.clone(),
             join_snapshot: snapshot,
             unusable: false,
+            logout_gate: LogoutGate::default(),
             last_refusal_detail: None,
             duplicates: Vec::new(),
             last_probe_id: 0,

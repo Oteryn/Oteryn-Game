@@ -57,6 +57,7 @@ struct Layout {
     title: &'static str,
     labels: &'static [&'static str],
     buttons: &'static [&'static str],
+    localized_captions: bool,
     fields: Vec<String>,
 }
 struct Shown {
@@ -182,6 +183,7 @@ fn project(
         title: view.title,
         labels: view.labels,
         buttons: view.buttons,
+        localized_captions: view.localized_captions,
         fields: view.fields,
     };
     if let Some(shown) = &mut state.shown
@@ -435,9 +437,12 @@ fn build(
         ))
         .id();
     commands.entity(content).add_child(summary);
-    let caption = |source: &'static str| match layout.host {
-        Host::TitlesTab(_) => oteryn_client_ui::localization::tr(source),
-        Host::Window(_) => source,
+    let caption = |source: &'static str| {
+        if layout.localized_captions || matches!(layout.host, Host::TitlesTab(_)) {
+            oteryn_client_ui::localization::tr(source)
+        } else {
+            source
+        }
     };
     for (index, prompt) in layout.labels.iter().enumerate() {
         let label = commands
