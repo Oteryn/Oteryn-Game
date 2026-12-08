@@ -13,15 +13,20 @@ use std::time::Duration;
 
 #[test]
 fn store_claim_lost_commit_ack_after_holder_wake_resumes_once_postgres() -> TestResult {
-    case(false)
+    case(false, false)
 }
 
 #[test]
 fn store_claim_read_failure_is_sequenced_and_stream_remains_usable_postgres() -> TestResult {
-    case(true)
+    case(true, false)
 }
 
-fn case(read_failure: bool) -> TestResult {
+#[test]
+fn store_claim_not_found_restore_race_lost_ack_replays_refusal_postgres() -> TestResult {
+    case(false, true)
+}
+
+fn case(read_failure: bool, restore_race: bool) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -111,7 +116,46 @@ fn case(read_failure: bool) -> TestResult {
             admitted.game_session_id,
             CommandId::new(admitted.continuity.next_command_id).map_err(debug)?,
         );
-        if read_failure {
+        if restore_race {
+            use crate::gameplay_transport::store::claim::{
+                CLAIM_RETRIEVAL_PROBE, ClaimRetrievalProbe,
+            };
+            let probe = Arc::new(ClaimRetrievalProbe::default());
+            let commands = [(wire::COMMAND_TYPE_STORE_INBOX_CLAIM, payload.clone())];
+            let replies = {
+                let mut serving = std::pin::pin!(CLAIM_RETRIEVAL_PROBE.scope(
+                    probe.clone(),
+                    LOSE_RETRIEVAL_ACK.scope((), serve(&owner, &mut admitted, &commands))
+                ));
+                tokio::select! {
+                    result = &mut serving => return Err(format!("claim ended before retrieval: {result:?}").into()),
+                    result = tokio::time::timeout(Duration::from_secs(10),probe.before_retrieval.notified()) => result?,
+                }
+                let delivery = bought.operation_id.ok_or("delivery")?;
+                sqlx::query("INSERT INTO game_store_restore_conflicts(operation_id,delivery_operation_id) VALUES(encode($1,'hex')::uuid,encode($1,'hex')::uuid)")
+                    .bind(delivery.as_slice()).execute(&h.pool).await?;
+                probe.continue_retrieval.notify_one();
+                tokio::time::timeout(Duration::from_secs(30), &mut serving).await??
+            };
+            assert!(replies.is_empty());
+            let receipt: (bool,i64) = sqlx::query_as("SELECT found,retrieved FROM game_depot_search_retrieve_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric")
+                .bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).fetch_one(&h.pool).await?;
+            assert_eq!(receipt, (false, 0));
+            super::maintain_authority_ready(&owner).await;
+            assert!(
+                super::store_fixtures::recover_store_result(&owner, &mut admitted, command)
+                    .await?
+                    .is_empty()
+            );
+            assert!(
+                owner
+                    .root
+                    .read_store_claim_source(bought.operation_id.ok_or("delivery")?)
+                    .await
+                    .map_err(debug)?
+                    .is_none()
+            );
+        } else if read_failure {
             // A statement error preserves the holder and connection. Exhausting
             // a pass deadline instead retires the holder, which tests node recovery.
             sqlx::query("ALTER TABLE game_store_claim_operations RENAME TO store_claim_operations_unavailable")
@@ -1446,6 +1490,15 @@ fn store_claim_committed_in_channel_replays_original_source_in_house_postgres() 
                 .await?;
         assert_eq!(inbox, 0);
         assert_eq!(ledger.lock().map_err(debug)?.debits, vec![25]);
+        let calls_before = ledger.lock().map_err(debug)?.purchases;
+        for (seed,key,price) in [(99,"store:exercise-sword",25),(100,"store:blessing:the_spiritual_shielding",15)] {
+            let fresh = purchase_request(seed,key,price)?;
+            let reply = store_house_serve(&owner,&mut admitted,&[fresh]).await?;
+            assert_eq!(reply.len(),1);
+            assert_eq!(wire::decode_purchase_result(&reply[0].1).map_err(debug)?.code,wire::StorePurchaseCode::OfferUnavailable);
+            assert_eq!(ledger.lock().map_err(debug)?.purchases,calls_before,"fresh House purchase must not send a Platform debit");
+            assert_eq!(ledger.lock().map_err(debug)?.debits,vec![25]);
+        }
         eprintln!("STORE_RECEIPT_OUTCOMES_POSTGRES_EXECUTED house_claim_committed_replay");
         drop(owner);
         drop(authority);

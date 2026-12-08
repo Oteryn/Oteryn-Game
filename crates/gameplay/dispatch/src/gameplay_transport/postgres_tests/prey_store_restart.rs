@@ -153,7 +153,9 @@ fn scenario(offer: &str, browse: bool) -> TestResult {
         if offer == SLOT {
             // Platform debits, but Game cannot retain the damaged response.
             let reply = serve(&owner, &mut admitted, &[command(&request)?]).await?;
-            assert_eq!(reply, [(CommandStatus::Rejected, Vec::new())]);
+            assert!(reply.is_empty(),
+                "uncertain purchase must withhold its result"
+            );
         } else {
             // Use the historical confirmation boundary because the active Store
             // no longer sells the offer. Retain the real reservation, then debit

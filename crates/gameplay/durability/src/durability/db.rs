@@ -2908,7 +2908,14 @@ pub async fn commit_semantic_transaction(
 ) -> Result<(), DurabilityError> {
     commit_semantic_transaction_by(deadline, || async {
         let _ = STORE_COMMAND_ISSUED.try_with(|(command, issued)| issued(*command));
-        commit_transaction(transaction).await
+        #[cfg(any(test, feature = "test-support"))]
+        let store_command = STORE_COMMAND_ISSUED.try_with(|_| ()).is_ok();
+        commit_transaction(transaction).await?;
+        #[cfg(any(test, feature = "test-support"))]
+        if store_command && LOSE_STORE_COMMIT_ACK.try_with(|armed| armed.swap(false, Ordering::AcqRel)) == Ok(true) {
+            return Err(sqlx::Error::Io(std::io::ErrorKind::ConnectionReset.into()));
+        }
+        Ok(())
     }).await
 }
 
@@ -2970,6 +2977,7 @@ pub(super) async fn commit_semantic_read(
 tokio::task_local! {
     static STALL_COMMIT_RESPONSE: std::cell::Cell<bool>;
     static LOSE_COMMIT_TRANSPORT: Arc<AtomicBool>;
+    static LOSE_STORE_COMMIT_ACK: Arc<AtomicBool>;
     static STALL_FOOD_MINT_RESPONSE: std::cell::Cell<bool>;
 }
 
@@ -3005,6 +3013,12 @@ pub async fn with_stalled_commit_response<F: Future>(operation: F) -> (F::Output
             (result, STALL_COMMIT_RESPONSE.with(std::cell::Cell::get))
         })
         .await
+}
+
+/// Lose the acknowledgement after an actual Store write COMMIT succeeds.
+#[cfg(any(test, feature = "test-support"))]
+pub async fn with_store_commit_ack_loss<F: Future>(armed: Arc<AtomicBool>, operation: F) -> F::Output {
+    LOSE_STORE_COMMIT_ACK.scope(armed, operation).await
 }
 
 /// Inject a transport failure at the next armed COMMIT write boundary.

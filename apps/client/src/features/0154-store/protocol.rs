@@ -17,6 +17,13 @@ impl Outbox {
     pub(in crate::play) fn store_initialize(&self, selected: bool, hireling_modal_selected: bool) {
         let mut mailbox = lock(&self.0);
         mailbox.store.selected = selected;
+        if mailbox.store.confirmed_purchase.is_none() {
+            mailbox.store.confirmed_purchase = mailbox
+                .connection
+                .store_receipt
+                .as_ref()
+                .and_then(|record| record.confirmation());
+        }
         mailbox.store_inbox_query_queued &= selected;
         mailbox.store_inbox_request_opening = None;
         #[cfg(bevy_shell)]
@@ -71,16 +78,23 @@ impl Outbox {
         mailbox.store.pending = false;
         let current_opening = inbox_opening_is_current(&mut mailbox);
         use oteryn_client_runtime::server_mechanic::CommandStatus;
-        if matches!(response.status, CommandStatus::Accepted | CommandStatus::DuplicateReplay)
-            && matches!(wire::decode_use_result(&response.payload), Ok(wire::UseDisposition::Committed))
-        {
+        if matches!(
+            response.status,
+            CommandStatus::Accepted | CommandStatus::DuplicateReplay
+        ) && matches!(
+            wire::decode_use_result(&response.payload),
+            Ok(wire::UseDisposition::Committed)
+        ) {
             if current_opening {
                 mailbox.store.inbox.lamp_definition = None;
             }
             mailbox.queue_hireling_management_refresh();
             mailbox.store_inbox_query_queued = mailbox.cyclopedia_character.inbox_items.open;
         } else if current_opening {
-            mailbox.store.feedback = Some("The Hireling could not be placed here. Stand on an interior tile in your House.".into());
+            mailbox.store.feedback = Some(
+                "The Hireling could not be placed here. Stand on an interior tile in your House."
+                    .into(),
+            );
         }
     }
 
@@ -90,15 +104,17 @@ impl Outbox {
     ) {
         use oteryn_client_runtime::cui3::store::{COMMAND_TYPE_STORE_INBOX_CLAIM, StoreClaimCode};
         let mut mailbox = lock(&self.0);
+        let confirmation = mailbox.store.confirmed_purchase.clone();
         let action = mailbox.store.pending_action;
         let coin_history = mailbox.store.coin_history.pending;
-        let inbox_claim = action == COMMAND_TYPE_STORE_INBOX_CLAIM
-            && mailbox.store.inbox_query_pending.is_none();
+        let inbox_claim =
+            action == COMMAND_TYPE_STORE_INBOX_CLAIM && mailbox.store.inbox_query_pending.is_none();
         let mut retired_claim;
         let panel = if inbox_opening_is_current(&mut mailbox) {
             #[cfg(bevy_shell)]
             if action == COMMAND_TYPE_STORE_INBOX_CLAIM {
-                mailbox.store_inbox_list_revision = mailbox.store_inbox_list_revision.wrapping_add(1);
+                mailbox.store_inbox_list_revision =
+                    mailbox.store_inbox_list_revision.wrapping_add(1);
             }
             &mut mailbox.store
         } else {
@@ -115,10 +131,14 @@ impl Outbox {
             &mut retired_claim
         };
         oteryn_client_ui::store::apply_result(panel, response);
+        let terminal_purchase = matches!(action, 185 | 6188) && panel.confirmed_purchase.is_none();
         let quantity_changed = inbox_claim
             && panel.feedback.is_none()
             && panel.claim.as_ref().is_some_and(|claim| {
-                matches!(claim.result, StoreClaimCode::Committed | StoreClaimCode::Revoked)
+                matches!(
+                    claim.result,
+                    StoreClaimCode::Committed | StoreClaimCode::Revoked
+                )
             });
         let text = if let Some(feedback) = &panel.feedback {
             feedback.clone()
@@ -144,6 +164,12 @@ impl Outbox {
         } else {
             return;
         };
+        if terminal_purchase
+            && let (Some(record), Some(confirmation)) =
+                (&mailbox.connection.store_receipt, confirmation)
+        {
+            record.clear_completed(&confirmation);
+        }
         if quantity_changed {
             refresh_inbox_summary_after_claim(&mut mailbox);
         }
@@ -152,7 +178,10 @@ impl Outbox {
             .unwrap_or_default()
             .as_secs();
         #[cfg(bevy_shell)]
-        mailbox.window_notice(crate::play::feature_local_text_messages::view::NoticeKind::Store, text.clone());
+        mailbox.window_notice(
+            crate::play::feature_local_text_messages::view::NoticeKind::Store,
+            text.clone(),
+        );
         mailbox.chat.console.push_notice(
             oteryn_client_ui::chat::NoticeClass::Store,
             &text,

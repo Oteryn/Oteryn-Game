@@ -1,5 +1,8 @@
 //! Bounded, non-blocking mailbox between the session task and the shell.
 
+#[path = "../features/0154-store/receipt.rs"]
+pub(crate) mod store_receipt;
+
 use super::{ServerMessageInbox, StepDir};
 use crate::combat_input::{CombatCommand, CombatReport, PlayCommand};
 use oteryn_platform_client::native_login::PublicClass;
@@ -38,6 +41,8 @@ pub(super) const MAX_PUSHED_MARKERS: usize = 1024;
 /// Admission inputs shared across activity scopes on this connection.
 #[derive(Debug, Default)]
 pub(super) struct ConnectionInputs {
+    pub(super) store_receipt_required: bool,
+    pub(super) store_receipt: Option<store_receipt::Record>,
     #[cfg(bevy_shell)]
     session_task: Option<tokio::task::AbortHandle>,
     #[cfg(bevy_shell)]

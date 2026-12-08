@@ -342,6 +342,23 @@ impl SessionCommands {
         Some(())
     }
 
+    pub(in crate::gameplay_transport) fn store_purchase_owner(
+        &self,
+        command: CommandRef,
+        fence: CurrentCharacterItemFence,
+        command_type: u32,
+        wire: &[u8],
+    ) -> Option<super::super::store::purchase_recovery::Recovery> {
+        let commands = self.0.lock().ok()?;
+        let state = commands.get(&command.game_session_id())?.lock().ok()?;
+        let pending = state.pending_use.as_ref()?;
+        let Some(UseReceipt::StorePurchase(original, recovery)) = &pending.receipt else {
+            return None;
+        };
+        (*original == fence && recovery.matches(command, fence, command_type, wire))
+            .then(|| recovery.clone())
+    }
+
     /// A parked Store command keeps the first receipt owner and its issuance facts.
     pub(in crate::gameplay_transport) fn bind_store_purchase(
         &self,

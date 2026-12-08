@@ -74,7 +74,7 @@ attempt ID per command and preserve the original Platform operation across retri
 
 ## StorePurchaseResultV1
 
-Command 185 has exactly six results: `ACCEPTED`, `STALE_QUOTE`, `OFFER_UNAVAILABLE`, `PURCHASE_DISABLED`, `INSUFFICIENT_BALANCE`, and `ACCOUNT_RESTRICTED`. Only `ACCEPTED` carries required Platform order and operation UUIDv7 values.
+Without capability 753, command 185 has exactly six results: `ACCEPTED`, `STALE_QUOTE`, `OFFER_UNAVAILABLE`, `PURCHASE_DISABLED`, `INSUFFICIENT_BALANCE`, and `ACCOUNT_RESTRICTED`. Only `ACCEPTED` carries required Platform order and operation UUIDv7 values.
 
 ## StoreInboxClaimRequestV1
 
@@ -165,3 +165,22 @@ oversize framing yields Rejected without a payload. This request neither
 reserves a name nor checks availability. It cannot debit the Wallet, rename
 a Character, or activate the offline Platform-issued rename service. The
 strict codecs and behaviour for command 185 remain unchanged.
+
+## Paid delivery refusal (capability 753)
+
+`STORE_PAID_AWAITING_DELIVERY_V1` (753, requires STORE_V1) adds
+`StorePurchaseCode::PaidAwaitingDelivery = 7`. This code carries no order or
+operation fields and is sent with a rejected command only after a paid delivery
+attempt is definitively refused. The paid purchase and its reservation remain.
+Clients without 753 receive the existing rejected command with an empty payload;
+all six legacy purchase result encodings are unchanged.
+
+The native client retains the exact confirmed purchase bytes across rejection,
+disconnect and fresh entry. It displays “Paid, awaiting delivery” for code 7.
+After freeing Store Inbox space, **Retry purchase** submits those same bytes and
+purchase request ID under a new real command. Platform is never debited again.
+The stable operation receives a native attempt derived from the complete new
+CommandRef; neither the rejected command nor its exhausted attempt is reissued.
+A committed local delivery receipt is replayed before live intent reads. A restore
+conflict is terminal for the command and its marker is retained for reconciliation.
+Store history has no pending-delivery field; this extension does not add one.

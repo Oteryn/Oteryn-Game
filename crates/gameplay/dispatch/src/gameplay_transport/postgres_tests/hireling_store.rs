@@ -2,6 +2,7 @@
 use super::hireling_store_fixtures::{FakePlatform, LAMP, Ledger, command, count, new_hire, purchase, serve, uuid};
 
 use super::fixture::{Harness,debug,id,run};
+use super::store_fixtures::{serve_uncertain, fresh_store_session};
 use super::{Dependencies,TestResult,prepare_current_session};
 use crate::foundation::{CommandStatus,MessageType,decode_wire_envelope};
 use crate::gameplay_transport::capabilities::{OfferedCapability,SelectedCapabilities};
@@ -19,7 +20,7 @@ fn exercise_sword(seed:u8)->TestResult<(u32,Vec<u8>)> {
 }
 
 #[derive(Debug,Clone,Copy)]
-enum Case{Hire,Skill,Outfit,Rename,Sex,Uncertain,Refusals,FullInbox,DeliveryRetry,Limit,LocalEncode,Modal,RetryLockOrder}
+enum Case{Hire,Skill,Outfit,Rename,Sex,Uncertain,Refusals,FullInbox,DeliveryRetry,Limit,LocalEncode,Modal,ModalRenameLost,RetryLockOrder}
 #[path="hireling_store/modal.rs"]
 mod modal;
 fn enabled()->bool {std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_some()}
@@ -74,7 +75,7 @@ fn scenario(case:Case)->TestResult {
             OfferedCapability{id:3,requires:&[]},OfferedCapability{id:51,requires:&[]},
             OfferedCapability{id:154,requires:&[]},OfferedCapability{id:165,requires:&[3,51]},OfferedCapability{id:250,requires:&[165]},
         ],&[3,51,154,165,250]).ok_or("capability selection")?;
-        if matches!(case,Case::Modal) {
+        if matches!(case,Case::Modal|Case::ModalRenameLost) {
             admitted.continuity.selected_capabilities=SelectedCapabilities::select(&[
                 OfferedCapability{id:3,requires:&[]},OfferedCapability{id:51,requires:&[]},OfferedCapability{id:92,requires:&[]},
                 OfferedCapability{id:154,requires:&[]},OfferedCapability{id:165,requires:&[3,51]},OfferedCapability{id:250,requires:&[165]},
@@ -96,11 +97,13 @@ fn scenario(case:Case)->TestResult {
         assert_eq!(lamps,1);
         let customize=|name:Option<&str>|wire::StoreHirelingCustomization{hireling_id:Some(hireling),name:name.map(str::to_owned),sex:None};
         match case {
-            Case::Modal=>modal::scenario(&harness,&owner,&mut admitted,&ledger).await?,
+            Case::Modal=>modal::scenario(&harness,&owner,&mut admitted,&ledger,false).await?,
+            Case::ModalRenameLost=>modal::scenario(&harness,&owner,&mut admitted,&ledger,true).await?,
             Case::RetryLockOrder => {
                 let command = command(52, 25440, 150, Some(new_hire("Taylor Moon")))?;
                 ledger.lock().expect("ledger").lose_next_answer = true;
-                assert_eq!(serve(&owner, &mut admitted, command.clone()).await?.0, CommandStatus::Rejected);
+                serve_uncertain(&owner, &mut admitted, command.clone()).await?;
+                admitted = fresh_store_session(&harness, &owner, admitted, 109).await?.0;
                 let buyer = *admitted.item_fence.ok_or("item fence")?.character_id.as_bytes();
                 let result = super::store_fixtures::assert_store_retry_lock_order(
                     &harness.pool, id(52), buyer, purchase(&owner, &mut admitted, command),
@@ -123,8 +126,8 @@ fn scenario(case:Case)->TestResult {
                 assert_eq!(count(&harness,"SELECT count(DISTINCT hireling_id) FROM game_house_hirelings WHERE name='Alex Moon'").await?,2);
                 // An uncertain reservation of that same display name must not lock it globally.
                 ledger.lock().expect("ledger").lose_next_answer=true;
-                let lost=serve(&owner,&mut admitted,command(65,25440,150,Some(new_hire("Alex Moon")))?).await?;
-                assert_ne!(lost.0,CommandStatus::Accepted);
+                serve_uncertain(&owner,&mut admitted,command(65,25440,150,Some(new_hire("Alex Moon")))?).await?;
+                admitted = fresh_store_session(&harness, &owner, admitted, 109).await?.0;
                 let independent=purchase(&owner,&mut admitted,command(66,25440,150,Some(new_hire("Alex Moon")))?).await?;
                 assert_eq!(independent.code,wire::StorePurchaseCode::Accepted);
                 let recovered=purchase(&owner,&mut admitted,command(65,25440,150,Some(new_hire("Alex Moon")))?).await?;
@@ -161,7 +164,8 @@ fn scenario(case:Case)->TestResult {
             }
             Case::Uncertain=>{
                 ledger.lock().expect("ledger").lose_next_answer=true;
-                let lost=serve(&owner,&mut admitted,command(58,1004,250,None)?).await?;assert_ne!(lost.0,CommandStatus::Accepted);
+                serve_uncertain(&owner,&mut admitted,command(58,1004,250,None)?).await?;
+                admitted = fresh_store_session(&harness, &owner, admitted, 109).await?.0;
                 assert_eq!(count(&harness,"SELECT count(*) FROM game_hireling_store_reservations WHERE state=1").await?,1);
                 let blocked=purchase(&owner,&mut admitted,command(59,1004,250,None)?).await?;assert_eq!(blocked.code,wire::StorePurchaseCode::OfferUnavailable);
                 let recovered=purchase(&owner,&mut admitted,command(58,1004,250,None)?).await?;assert_eq!(recovered.code,wire::StorePurchaseCode::Accepted);
@@ -214,7 +218,8 @@ fn scenario(case:Case)->TestResult {
                 assert_eq!(count(&harness,"SELECT count(*) FROM game_item_character_inbox_locations").await?,19);
                 ledger.lock().expect("ledger").lose_next_answer=true;
                 let request=command(90,25440,150,Some(new_hire("River")))?;
-                assert_eq!(serve(&owner,&mut admitted,request.clone()).await?.0,CommandStatus::Rejected);
+                serve_uncertain(&owner,&mut admitted,request.clone()).await?;
+                admitted = fresh_store_session(&harness, &owner, admitted, 109).await?.0;
                 assert_eq!(ledger.lock().expect("ledger").debits,20);
                 let refused = purchase(&owner, &mut admitted, exercise_sword(89)?).await?;
                 assert_eq!(refused.code, wire::StorePurchaseCode::OfferUnavailable);
@@ -284,8 +289,8 @@ fn scenario(case:Case)->TestResult {
                     assert_eq!(result.code,wire::StorePurchaseCode::Accepted);
                 }
                 ledger.lock().expect("ledger").lose_next_answer=true;
-                let lost=serve(&owner,&mut admitted,command(80,25440,150,Some(new_hire("Hana")))?).await?;
-                assert_ne!(lost.0,CommandStatus::Accepted);
+                serve_uncertain(&owner,&mut admitted,command(80,25440,150,Some(new_hire("Hana")))?).await?;
+                admitted = fresh_store_session(&harness, &owner, admitted, 109).await?.0;
                 assert_eq!(count(&harness,"SELECT count(*) FROM game_house_hirelings").await?,9);
                 let blocked=purchase(&owner,&mut admitted,command(81,25440,150,Some(new_hire("Iris")))?).await?;
                 assert_eq!(blocked.code,wire::StorePurchaseCode::OfferUnavailable);

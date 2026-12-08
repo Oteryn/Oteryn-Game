@@ -4,6 +4,9 @@ use std::fmt::Write;
 
 pub fn purchase_notice(code: StorePurchaseCode) -> &'static str {
     match code {
+        StorePurchaseCode::PaidAwaitingDelivery => {
+            "Paid, awaiting delivery. Clear space in the Store Inbox, then use Retry purchase. You will not be charged again."
+        }
         StorePurchaseCode::Accepted => "Purchase completed.",
         StorePurchaseCode::StaleQuote => {
             "The price quote expired or the catalogue changed. Refresh the Store and review the new price."

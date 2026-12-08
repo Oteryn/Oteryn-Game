@@ -175,6 +175,11 @@ pub(in crate::gameplay_transport) async fn execute(
                 ),
             ),
         );
+        #[cfg(test)]
+        if let Ok(probe) = CLAIM_RETRIEVAL_PROBE.try_with(std::sync::Arc::clone) {
+            probe.before_retrieval.notify_one();
+            probe.continue_retrieval.notified().await;
+        }
         let weights = NativeItemWeights(native).for_admission(owner);
         let outcome = crate::durability::observe_house_command_commit(
             super::super::command_write::record_house_commit_issue,
@@ -306,12 +311,19 @@ pub(in crate::gameplay_transport) async fn recover(
     if matches!(result, None | Some(DepotSearchRetrieval::Retrieved(0))) {
         return ingress.complete_reconciled(command, true, &[]);
     }
-    let (receipt, _) = owner
+    let source = owner
         .root
         .read_store_claim_source(recovery.delivery)
         .await
         .inspect_err(super::flag_claim_checkout)
-        .ok()??;
+        .ok()?;
+    let Some((receipt, _)) = source else {
+        return if !recovery.source_only && result == Some(DepotSearchRetrieval::NotFound) {
+            ingress.complete_reconciled(command, true, &[])
+        } else {
+            None
+        };
+    };
     let reply = wire::StoreClaimReceipt {
         operation_id: recovery.operation,
         fulfilment_unit_id: recovery.fulfilment.clone(),
@@ -337,4 +349,14 @@ pub(in crate::gameplay_transport) struct ClaimLookupProbe {
 tokio::task_local! {
     pub(in crate::gameplay_transport) static CLAIM_LOOKUP_PROBE: std::sync::Arc<ClaimLookupProbe>;
     pub(in crate::gameplay_transport) static LOSE_RETRIEVAL_ACK: ();
+}
+#[cfg(test)]
+#[derive(Default)]
+pub(in crate::gameplay_transport) struct ClaimRetrievalProbe {
+    pub before_retrieval: tokio::sync::Notify,
+    pub continue_retrieval: tokio::sync::Notify,
+}
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static CLAIM_RETRIEVAL_PROBE: std::sync::Arc<ClaimRetrievalProbe>;
 }

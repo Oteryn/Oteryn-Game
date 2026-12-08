@@ -96,7 +96,8 @@ pub(super) async fn answer(
     root: Root,
     command_id: u64,
     payload: &[u8],
-) -> Option<Option<Vec<u8>>> {
+    original_payload: &[u8],
+) -> Option<super::ServerModalOutcome> {
     let answer = Answer::decode(payload).ok()?;
     // The Hireling dialog asks for no input, so an answer carrying a value never reaches it.
     let (super::rules::Selection::HirelingStore(selection), None, _) =
@@ -104,7 +105,21 @@ pub(super) async fn answer(
     else {
         return None;
     };
-    Some(complete(owner, admitted, root, command_id, answer, selection).await)
+    Some(
+        complete(
+            owner,
+            admitted,
+            root,
+            command_id,
+            answer,
+            selection,
+            original_payload,
+        )
+        .await
+        .unwrap_or(super::ServerModalOutcome::Receipt(
+            super::super::ReceiptOutcome::Committed((CommandStatus::Rejected, Vec::new())),
+        )),
+    )
 }
 
 async fn complete(
@@ -114,12 +129,17 @@ async fn complete(
     command_id: u64,
     answer: Answer,
     selection: Selection,
-) -> Option<Vec<u8>> {
+    original_payload: &[u8],
+) -> Option<super::ServerModalOutcome> {
     if !selected(admitted) {
         return None;
     }
     if answer.button_id == 2 {
-        return owner.states.server_modals.finish_rule(root, answer);
+        return owner
+            .states
+            .server_modals
+            .finish_rule(root, answer)
+            .map(super::ServerModalOutcome::Reply);
     }
     let hireling = *selection
         .identities
@@ -128,40 +148,59 @@ async fn complete(
     customization.hireling_id = Some(hireling);
     let purchase =
         wire::encode_hireling_purchase_request(&selection.request, &customization).ok()?;
-    let (status, bytes) = super::super::store::execute(
-        owner,
-        admitted,
-        command_id,
-        wire::COMMAND_TYPE_STORE_PURCHASE,
-        &purchase,
-    )
-    .await;
-    if status != CommandStatus::Accepted {
-        return None;
-    }
-    let result = wire::decode_purchase_result(&bytes).ok()?;
-    let runtime = owner.runtime.lock().await;
-    if !super::super::battle_instinct_status::actor_is_current(&runtime, admitted)
-        || owner.states.server_messages.connection_root(
-            admitted.game_session_id,
-            admitted.continuity.connection_generation,
-        ) != Some(root)
-    {
-        return None;
-    }
     let reply = owner.states.server_modals.finish_rule(root, answer)?;
-    owner.states.server_modals.notify(
+    let completion = Completion {
+        purchase,
         root,
-        Dialog {
-            id: 1,
-            title: "Store purchase".into(),
-            message: format!("Purchase: {:?}", result.code),
-            choices: Vec::new(),
-            buttons: vec![(1, "Close".into())],
-            default_button: Some(1),
-            cancel_button: Some(1),
-            image: None,
-        },
-    )?;
-    Some(reply)
+        reply,
+    };
+    Some(super::ServerModalOutcome::Receipt(
+        super::super::store::purchase_recovery::execute(
+            owner,
+            admitted,
+            command_id,
+            oteryn_protocol_oteryn::server_modal::COMMAND_TYPE_SERVER_MODAL_ANSWER,
+            original_payload,
+            Some(completion),
+        )
+        .await,
+    ))
+}
+
+/// The selected identity and original modal reply survive connection teardown.
+#[derive(Clone)]
+pub(in crate::gameplay_transport) struct Completion {
+    pub(in crate::gameplay_transport) purchase: Vec<u8>,
+    root: Root,
+    reply: Vec<u8>,
+}
+impl Completion {
+    pub(in crate::gameplay_transport) fn finish(
+        &self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        result: (CommandStatus, Vec<u8>),
+    ) -> (CommandStatus, Vec<u8>) {
+        let (status, bytes) = result;
+        if status != CommandStatus::Accepted {
+            return (status, Vec::new());
+        }
+        let Ok(result) = wire::decode_purchase_result(&bytes) else {
+            return (CommandStatus::Rejected, Vec::new());
+        };
+        // Notification is presentation; a lost connection cannot erase a committed result.
+        let _ = owner.states.server_modals.notify(
+            self.root,
+            Dialog {
+                id: 1,
+                title: "Store purchase".into(),
+                message: format!("Purchase: {:?}", result.code),
+                choices: Vec::new(),
+                buttons: vec![(1, "Close".into())],
+                default_button: Some(1),
+                cancel_button: Some(1),
+                image: None,
+            },
+        );
+        (CommandStatus::Accepted, self.reply.clone())
+    }
 }

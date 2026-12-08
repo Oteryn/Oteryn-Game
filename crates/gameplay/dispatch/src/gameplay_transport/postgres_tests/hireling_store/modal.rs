@@ -1,7 +1,7 @@
-use tokio::io::AsyncReadExt;
-use tokio::io::AsyncWriteExt;
 use super::*;
 use oteryn_protocol_oteryn::server_modal::{Answer, Reply};
+use tokio::io::AsyncReadExt;
+use tokio::io::AsyncWriteExt;
 
 #[test]
 fn server_modal_hireling_store_selection_dispatches_cancel_rename_and_sex_once() -> TestResult {
@@ -13,11 +13,24 @@ fn server_modal_hireling_store_selection_dispatches_cancel_rename_and_sex_once()
     })
 }
 
+#[test]
+fn server_modal_hireling_rename_lost_debit_answer_recovers_original_command_postgres() -> TestResult
+{
+    if !enabled() {
+        return Ok(());
+    }
+    super::super::kill_reward_e2e_fixtures::scenario_thread::run(
+        "modal-hireling-rename-lost",
+        || super::scenario(Case::ModalRenameLost),
+    )
+}
+
 pub(super) async fn scenario(
     harness: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     ledger: &Arc<SyncMutex<Ledger>>,
+    rename_loss: bool,
 ) -> TestResult {
     // Store-only fixtures do not bind combat leases; modal admission proves the
     // same exact actor/character lease as the other current-player projections.
@@ -44,6 +57,7 @@ pub(super) async fn scenario(
     }
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let mut next = admitted.continuity.next_command_id;
+    let game_session = admitted.game_session_id;
     let serving = serve_admitted(&mut server, *admitted, owner, IDLE_LIVENESS);
     let playing = async move {
         for (seed, offer, price, name) in [(70, 25438, 250, Some("Morgan")), (71, 25437, 120, None)]
@@ -153,7 +167,20 @@ pub(super) async fn scenario(
             CommandStatus::Accepted
         );
         assert_eq!(ledger.lock().expect("ledger").debits, 3);
-        let (_, payload) = command(73, 25437, 120, None)?;
+        let (_, payload) = if rename_loss {
+            command(
+                73,
+                25438,
+                250,
+                Some(wire::StoreHirelingCustomization {
+                    hireling_id: None,
+                    name: Some("Riley".into()),
+                    sex: None,
+                }),
+            )?
+        } else {
+            command(73, 25437, 120, None)?
+        };
         let result = exchange(&mut client, &mut next, (6196, payload)).await?;
         let Reply::Dialog(dialog) = Reply::decode(&result.1).map_err(debug)? else {
             return Err("retry dialog".into());
@@ -164,51 +191,75 @@ pub(super) async fn scenario(
             choice_id: Some(dialog.choices[0].0),
         };
         ledger.lock().expect("ledger").lose_next_answer = true;
-        assert_eq!(
-            exchange(
-                &mut client,
-                &mut next,
-                (737, answer.encode().map_err(debug)?)
-            )
-            .await?
-            .0,
-            CommandStatus::Rejected
+        let reference = crate::foundation::CommandRef::new(
+            game_session,
+            crate::foundation::CommandId::new(next).map_err(debug)?,
         );
-        let cancel = Answer {
-            button_id: 2,
-            choice_id: None,
-            ..answer
-        };
-        assert_eq!(
-            exchange(
-                &mut client,
-                &mut next,
-                (737, cancel.encode().map_err(debug)?)
-            )
-            .await?
-            .0,
-            CommandStatus::Rejected
-        );
-        assert_eq!(
-            exchange(
-                &mut client,
-                &mut next,
-                (737, answer.encode().map_err(debug)?)
-            )
-            .await?
-            .0,
-            CommandStatus::Accepted
-        );
-        assert_eq!(ledger.lock().expect("ledger").debits, 4);
-        let sex: i16 = sqlx::query_scalar("SELECT sex FROM game_house_hirelings")
-            .fetch_one(&harness.pool)
+        let bytes = oteryn_protocol_oteryn::encode_client_command(
+            1,
+            &oteryn_protocol_oteryn::ClientCommandValue {
+                command_id: next,
+                command_type: 737,
+                payload: &answer.encode().map_err(debug)?,
+            },
+        )
+        .map_err(debug)?;
+        client
+            .write_all(&u32::try_from(bytes.len())?.to_be_bytes())
             .await?;
-        assert_eq!(sex, 1);
+        client.write_all(&bytes).await?;
         client.shutdown().await?;
-        Ok(())
+        let mut output = Vec::new();
+        client.read_to_end(&mut output).await?;
+        let mut cursor = 0;
+        while cursor < output.len() {
+            let length = u32::from_be_bytes(output[cursor..cursor + 4].try_into()?) as usize;
+            let envelope =
+                decode_wire_envelope(&output[cursor + 4..cursor + 4 + length]).map_err(debug)?;
+            assert_ne!(
+                envelope.message_type(),
+                MessageType::CommandResult,
+                "lost debit answer must withhold the modal result"
+            );
+            cursor += 4 + length;
+        }
+        Ok::<_, Box<dyn std::error::Error>>((reference, answer))
     };
-    let (_, result) = tokio::join!(serving, playing);
-    result
+    let (end, result) = tokio::join!(serving, playing);
+    let (reference, answer) = result?;
+    if let crate::gameplay_transport::connection::ConnectionEnd::AdmittedThenDisconnected(current)
+    | crate::gameplay_transport::connection::ConnectionEnd::AdmittedThenClosed(current, _) = end
+    {
+        *admitted = current;
+    }
+    let payload =
+        super::super::store_fixtures::recover_store_result(owner, admitted, reference).await?;
+    assert_eq!(
+        Reply::decode(&payload).map_err(debug)?,
+        Reply::Answered(answer)
+    );
+    let cancel = Answer {
+        button_id: 2,
+        choice_id: None,
+        ..answer
+    };
+    let refused = super::super::store_fixtures::serve(
+        owner,
+        admitted,
+        &[(737, cancel.encode().map_err(debug)?)],
+    )
+    .await?;
+    assert_eq!(refused, [(CommandStatus::Rejected, Vec::new())]);
+    assert_eq!(ledger.lock().expect("ledger").debits, 4);
+    let sex: i16 = sqlx::query_scalar("SELECT sex FROM game_house_hirelings")
+        .fetch_one(&harness.pool)
+        .await?;
+    assert_eq!(sex, if rename_loss { 2 } else { 1 });
+    let name: String = sqlx::query_scalar("SELECT name FROM game_house_hirelings")
+        .fetch_one(&harness.pool)
+        .await?;
+    assert_eq!(name, if rename_loss { "Riley" } else { "Morgan" });
+    Ok(())
 }
 
 async fn exchange(

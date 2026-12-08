@@ -111,7 +111,8 @@ async fn recover_pending(
             .inspect_err(purchase_recovery::flag)
             .ok()?;
     }
-    finish(owner, platform, admitted, &binding, journal, fence, product, state).await
+    finish(owner, platform, admitted, &binding, journal, fence, product, state,
+    ).await
 }
 
 pub(super) fn product(offer_key: &str) -> Option<PreyStoreProduct> {
@@ -153,16 +154,19 @@ pub(super) async fn resume(
         owner.character, owner.holder, fence, journal.clone(), product,
     ).await.inspect_err(purchase_recovery::flag).ok()? else {
         // A bare journal without a reservation is never enough to debit after restore.
-        let recovered = recover_pending(owner, platform, admitted, &request.offer_key, product, Some(journal)).await?;
+        let recovered = recover_pending(owner, platform, admitted, &request.offer_key, product, Some(journal),
+        ).await?;
         return Some(if matches!(recovered, Resume::Fresh)
             && owner.store_purchases == StorePurchaseMode::DisabledRestoredBackup
         {
             Resume::Completed(refusal(wire::StorePurchaseCode::PurchaseDisabled))
         } else {
             recovered
-        });
+        },
+        );
     };
-    finish(owner, platform, admitted, &binding, journal, fence, product, retained).await
+    finish(owner, platform, admitted, &binding, journal, fence, product, retained,
+    ).await
 }
 
 fn journal_for(binding: &rules::PurchaseStoreOffer) -> PurchaseRequest {
@@ -192,7 +196,8 @@ async fn finish(
             // The first answer may have been lost after Platform debited the purchase.
             // Reconcile its original request id and immutable quote, never create a new id.
             let unit_kind = platform_unit_kind(&binding.catalog_revision, &binding.offer_key)?;
-            purchase_recovery::platform(binding, &journal, *admitted.world_id.as_bytes(), "COINS", unit_kind);
+            purchase_recovery::platform(binding, &journal, *admitted.world_id.as_bytes(), "COINS", unit_kind,
+            );
             let mut client = platform.lock().await;
             purchase_recovery::platform_sent();
             let answer = purchase_answer(client.purchase(&PurchaseStoreOffer {
@@ -205,7 +210,9 @@ async fn finish(
                 world_id: uuid_text(admitted.world_id.as_bytes()),
                 quantity: 1,
                 currency: "COINS".into(),
-            }, unit_kind).await)?;
+            }, unit_kind,
+                    ).await,
+            )?;
             drop(client);
             retain_platform_answer(owner, binding, &journal, &answer, Some(fence)).await.ok()?
         }
@@ -213,14 +220,17 @@ async fn finish(
     let answer: RetainedAnswer = serde_json::from_slice(&saved).ok()?;
     let code = answer.code()?;
     if code != wire::StorePurchaseCode::Accepted {
-        owner.root.release_refused_prey_store_purchase(owner.character, owner.holder, fence, journal, product).await.inspect_err(purchase_recovery::flag).ok()?;
+        owner.root.release_refused_prey_store_purchase(owner.character, owner.holder, fence, journal, product,
+            ).await.inspect_err(purchase_recovery::flag).ok()?;
         return Some(Resume::Completed(refusal(code)));
     }
     purchase_recovery::platform(binding, &journal, *admitted.world_id.as_bytes(), "COINS",
-        platform_unit_kind(&binding.catalog_revision, &binding.offer_key)?);
+        platform_unit_kind(&binding.catalog_revision, &binding.offer_key)?,
+    );
     purchase_recovery::platform_sent();
     let (order_id, operation_id) = delivery_ids(&answer)?;
-    deliver(owner, platform, admitted, binding, &answer.operation_ids[0], product).await?;
+    deliver(owner, platform, admitted, binding, &answer.operation_ids[0], product,
+    ).await?;
     Some(Resume::Completed(wire::StorePurchaseResult {
         code,
         order_id: Some(order_id),
@@ -235,7 +245,8 @@ pub(super) fn delivery_ids(answer: &RetainedAnswer) -> Option<([u8; 16], [u8; 16
         let bytes = uuid_bytes(text)?;
         (bytes[6] >> 4 == 7 && bytes[8] & 0xc0 == 0x80 && uuid_text(&bytes) == text).then_some(bytes)
     };
-    Some((canonical(answer.order_id.as_deref()?)?, canonical(operation)?))
+    Some((canonical(answer.order_id.as_deref()?)?, canonical(operation)?,
+    ))
 }
 
 pub(super) async fn deliver(
@@ -247,10 +258,11 @@ pub(super) async fn deliver(
     product: PreyStoreProduct,
 ) -> Option<()> {
     let operation_id = uuid_bytes(operation)?;
-    if owner.root.has_store_restore_conflict(operation_id).await.inspect_err(purchase_recovery::flag).ok()? {
-        return None;
+    if super::retained_delivery(owner, binding, operation, *admitted.world_id.as_bytes()).await? {
+        return Some(());
     }
-    let intent = platform.lock().await.read_intent(crate::native_admission_source::store::OperationKind::Deliver, operation).await.ok()?;
+    let intent = platform.lock().await.read_intent(crate::native_admission_source::store::OperationKind::Deliver, operation,
+        ).await.ok()?;
     let account_id = *binding.account_id.as_bytes();
     let world_id = *admitted.world_id.as_bytes();
     if intent.quantity != Some(1)
@@ -270,7 +282,8 @@ pub(super) async fn deliver(
         .then_some(*binding.purchase_request_id.as_bytes());
     let receipt = owner.deliver_prey_store(admitted, crate::durability::prey::PreyStoreDelivery {
         operation_id, account_id, world_id, fulfilment_unit_id: intent.entitlement_id.clone(),
-    }, slot_purchase).await?;
+    }, slot_purchase,
+        ).await?;
     publish(owner, platform, operation_id, &intent, &receipt).await
 }
 

@@ -216,6 +216,19 @@ pub fn apply_result(panel: &mut StorePanel, result: &ServerMechanicResponse) {
     if panel.pending_action == store::cosmetic_tokens::BALANCE {
         panel.cosmetic_tokens = None;
     }
+    if matches!(
+        panel.pending_action,
+        COMMAND_TYPE_STORE_PURCHASE | store::cosmetic_tokens::PURCHASE
+    ) && store::decode_purchase_result_selected(
+        panel.paid_awaiting_delivery_supported,
+        &result.payload,
+    )
+    .is_ok_and(|result| result.code == StorePurchaseCode::PaidAwaitingDelivery)
+    {
+        panel.feedback =
+            Some(super::view::purchase_notice(StorePurchaseCode::PaidAwaitingDelivery).into());
+        return;
+    }
     if !matches!(
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay

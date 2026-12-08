@@ -1543,7 +1543,12 @@ async fn recover_cosmetic_purchase(
     command: crate::foundation::CommandRef,
 ) -> TestResult<wire::StorePurchaseResult> {
     use crate::gameplay_transport::session_ingress::{CommandAction, SessionCommandStream};
-    assert_eq!(owner.recover_pending_use_receipt_at_loss(admitted, None).await, Some(()));
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        if owner.recover_pending_use_receipt_at_loss(admitted, None).await == Some(()) { break; }
+        if tokio::time::Instant::now() >= deadline { return Err("cosmetic recovery did not complete".into()); }
+        tokio::task::yield_now().await;
+    }
     let ingress = &owner.states.command_ingress;
     assert!(!ingress.pending_reconciliation(command));
     ingress.recover_trade_continuity(admitted).ok_or("cosmetic continuity")?;
