@@ -420,7 +420,7 @@ fn house_acl_editor_loads_guild_selectors_and_saves_its_revision()
         });
     }
     link.house_request(13);
-    let PlayCommand::Feature(read) = receiver.try_recv()? else {
+    let Some(read) = outbox.fixture_feature_command(receiver.try_recv()?) else {
         return Err("read missing".into());
     };
     let selector = b"Officer@Explorers";
@@ -440,7 +440,7 @@ fn house_acl_editor_loads_guild_selectors_and_saves_its_revision()
     assert_eq!(link.house_panel().fields[7], "Officer@Explorers");
     link.house_edit(6, "CONFIRM".into());
     link.house_request(19);
-    let PlayCommand::Feature(save) = receiver.try_recv()? else {
+    let Some(save) = outbox.fixture_feature_command(receiver.try_recv()?) else {
         return Err("save missing".into());
     };
     let intent = wire::decode_house_intent_selected(&save.payload, true)
