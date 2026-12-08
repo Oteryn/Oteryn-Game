@@ -10,6 +10,7 @@ impl Mailbox {
             self.channel_probe_refreshed = None;
         }
         self.logout_requested = None;
+        self.logout_discarded_commands = false;
         #[cfg(bevy_shell)]
         self.training_logout_batch.clear();
         #[cfg(any(bevy_shell, test))]
@@ -18,8 +19,11 @@ impl Mailbox {
         }
         self.reset_wire_frame();
         self.chat.scope = self.chat.scope.wrapping_add(1);
-        // Every queued command belonged to the source namespace, including panel queries.
-        // Release their controls without inventing success or retrying a mutation.
+        self.cancel_queued_requests();
+    }
+
+    // Release controls for discarded commands without inventing success or retrying a mutation.
+    pub(super) fn cancel_queued_requests(&mut self) {
         self.bar_actions.item_cooldown_read = None;
         self.bar_actions.deferred_item_read = None;
         self.bar_actions.item_cooldowns.clear();

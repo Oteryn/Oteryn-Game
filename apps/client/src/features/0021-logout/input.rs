@@ -1,9 +1,10 @@
-use crate::play::{Input, PlayLink, PlayView, mailbox::lock};
+use crate::play::{PlayLink, PlayView};
 
 impl PlayView {
-    /// Cancel movement at activation, then queue at most one logout for the next tick.
+    /// Cancel buffered world input and enter the shared logout gate at activation.
     pub fn logout(&mut self, link: &PlayLink) {
-        lock(&link.mailbox).cancel_target_walk_for_logout();
-        self.queue(Input::Logout);
+        self.inputs.clear();
+        self.cancel_touch_controls();
+        link.request_logout();
     }
 }

@@ -248,6 +248,9 @@ pub(super) struct Mailbox {
     combat: VecDeque<CombatReport>,
     /// The latest refused logout not yet polled.
     logout_requested: Option<std::time::Instant>,
+    logout_discarded_commands: bool,
+    #[cfg(bevy_shell)]
+    logout_generation: u64,
     logout_refused: Option<Option<LogoutResult>>,
     ended: Option<PlayEvent>,
     pub(super) task_board: oteryn_client_ui::task_board::TaskBoardPanel,

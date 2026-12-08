@@ -11,6 +11,7 @@ use oteryn_client_runtime::weapon_proficiency_state::{
     CAPABILITY_WEAPON_PROFICIENCY_STATE_V1 as STATE_CAPABILITY,
     COMMAND_TYPE_WEAPON_PROFICIENCY_STATE as STATE,
 };
+use oteryn_client_ui::weapon_proficiency::{WeaponProficiencyPanel, apply_result};
 use oteryn_session::SessionError;
 use std::{
     collections::{BTreeMap, VecDeque, btree_map::Entry},
@@ -291,6 +292,7 @@ impl crate::play::PlayLink {
 }
 
 pub(in crate::play) struct Admission {
+    outbox: Outbox,
     character: Option<Character>,
     lookup_sent: Option<[u8; 41]>,
 }
@@ -299,6 +301,7 @@ impl Admission {
     pub(in crate::play) fn new(outbox: &Outbox) -> Self {
         let character = character(&lock(&outbox.0));
         Self {
+            outbox: outbox.clone(),
             character,
             lookup_sent: None,
         }
@@ -406,6 +409,11 @@ pub(in crate::play) async fn exchange<T: Stepper>(
             payload: weapon.to_be_bytes().to_vec(),
         })
         .await?;
+    if admission.outbox.logout_pending() {
+        probe.status = CommandStatus::Rejected;
+        probe.payload.clear();
+        return Ok(probe);
+    }
     let key = (|| {
         let character = admission.character.as_ref()?;
         let actor_placement = if accepted(&probe) {
@@ -489,10 +497,6 @@ pub(in crate::play) async fn recover<T: Stepper>(
             return Ok(false);
         }
         panel.pending = true;
-        if outstanding.kind != COMMAND_TYPE_PROFICIENCY_SELECT_PERK {
-            panel.command_kind = outstanding.kind;
-            panel.weapon = outstanding.weapon;
-        }
         // A later handoff can interrupt a fresh mutation on the same admission.
         admission.lookup_sent = Some(outstanding.key);
         (outstanding, device_generation(&retained))
@@ -516,7 +520,6 @@ pub(in crate::play) async fn recover<T: Stepper>(
         return Ok(true);
     }
 
-    lock(&outbox.0).weapon_proficiency.pending = false;
     let mut retained = pending();
     if lookup_generation == device_generation(&retained)
         && let Entry::Occupied(mut entry) = retained.keys.entry(character.clone())
@@ -526,19 +529,30 @@ pub(in crate::play) async fn recover<T: Stepper>(
         if entry.get().attempts == MAX_NON_DEFINITIVE_REPLIES {
             entry.remove();
             retained.record_recovery(character, outstanding, unknown_outcome());
-            reset_observation(outbox);
+            finish_recovery(outbox, outstanding, true);
+            return Ok(true);
         }
     }
+    lock(&outbox.0).weapon_proficiency.pending = false;
     Ok(true)
 }
 
-fn reset_observation(outbox: &Outbox) {
+fn finish_recovery(outbox: &Outbox, outstanding: Outstanding, outcome_unknown: bool) {
     let mut mailbox = lock(&outbox.0);
     let panel = &mut mailbox.weapon_proficiency;
     panel.pending = false;
     panel.mutation_uncertain = false;
     panel.recovery_guidance = None;
-    panel.invalidate_observation();
+    if outstanding.kind == COMMAND_TYPE_PROFICIENCY_SELECT_PERK {
+        if outcome_unknown {
+            panel.invalidate_observation();
+        }
+    } else if panel.weapon == outstanding.weapon {
+        panel.clear_confirmation = None;
+        panel.shaping = None;
+        panel.revision = 0;
+        panel.state_refresh_needed = panel.state_selected;
+    }
 }
 
 fn complete(
@@ -564,7 +578,7 @@ fn complete(
     if result.proficiency_receipt_not_found() {
         entry.remove();
         retained.record_recovery(character, outstanding, unknown_outcome());
-        reset_observation(outbox);
+        finish_recovery(outbox, outstanding, true);
         return true;
     }
     let submission = result
@@ -573,31 +587,17 @@ fn complete(
     if !accepted(&submission) {
         return false;
     }
-    let mut outcome = None;
-    if outstanding.kind == COMMAND_TYPE_PROFICIENCY_SELECT_PERK {
-        use oteryn_client_ui::weapon_proficiency::{WeaponProficiencyPanel, apply_result};
-        // A receipt describes the old submission. Only a live Select reply owns the catalogue.
-        let mut historical = WeaponProficiencyPanel {
-            command_kind: outstanding.kind,
-            ..Default::default()
-        };
-        if !apply_result(&mut historical, &submission) {
-            return false;
-        }
-        outcome = historical.result;
-        let mut mailbox = lock(&outbox.0);
-        mailbox.weapon_proficiency.pending = false;
-        mailbox.weapon_proficiency.mutation_uncertain = false;
-        mailbox.weapon_proficiency.recovery_guidance = None;
-    } else if !outbox.apply_weapon_proficiency_result(&submission, |panel| {
-        panel.mutation_uncertain = false;
-        panel.recovery_guidance = None;
-        outcome = panel.result.take();
-    }) {
+    // A recovered reply supplies notice text. The live panel owns its selection.
+    let mut historical = WeaponProficiencyPanel {
+        command_kind: outstanding.kind,
+        ..Default::default()
+    };
+    if !apply_result(&mut historical, &submission) {
         return false;
     }
+    finish_recovery(outbox, outstanding, false);
     entry.remove();
-    if let Some(outcome) = outcome {
+    if let Some(outcome) = historical.result {
         retained.record_recovery(character, outstanding, outcome);
     }
     true

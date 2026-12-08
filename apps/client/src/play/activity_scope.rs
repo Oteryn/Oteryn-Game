@@ -10,11 +10,14 @@ use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::mpsc::{UnboundedReceiver, error::TryRecvError};
 
 type Receiver = Arc<Mutex<UnboundedReceiver<PlayCommand>>>;
-fn discard_commands(mailbox: &mailbox::Mailbox) {
-    if let Some(receiver) = mailbox.command_receiver.upgrade() {
-        let mut receiver = receiver.lock().unwrap_or_else(PoisonError::into_inner);
-        while receiver.try_recv().is_ok() {}
-    }
+pub(super) fn discard_commands(mailbox: &mailbox::Mailbox) -> bool {
+    let Some(receiver) = mailbox.command_receiver.upgrade() else {
+        return false;
+    };
+    let mut receiver = receiver.lock().unwrap_or_else(PoisonError::into_inner);
+    let discarded = receiver.try_recv().is_ok();
+    while receiver.try_recv().is_ok() {}
+    discarded
 }
 impl Outbox {
     pub(super) fn scope_receiver(&self, receiver: &Receiver) {
@@ -31,6 +34,9 @@ impl Outbox {
                     Err(error) => return Err(error),
                 }
             }
+        }
+        if mailbox.logout_pending() {
+            return mailbox.receive_logout(&mut receiver);
         }
         if !mailbox.activity_reset_commands
             && let Some(refresh) = mailbox.take_hireling_management_refresh()

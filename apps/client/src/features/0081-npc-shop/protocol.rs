@@ -62,7 +62,7 @@ impl Outbox {
         &self,
         session: &mut T,
     ) -> Result<(), oteryn_session::SessionError> {
-        if session.feature_selected(272) {
+        if !self.logout_pending() && session.feature_selected(272) {
             let balances = session.npc_resources().await?;
             lock(&self.0).npc_shop.live.balances = balances;
         }
@@ -73,6 +73,9 @@ impl Outbox {
         session: &mut T,
         npc: oteryn_session::EntityRef,
     ) -> Result<(), oteryn_session::SessionError> {
+        if self.logout_pending() {
+            return Ok(());
+        }
         let refreshed = session
             .npc_talk(&npc_service::NpcTalkIntent {
                 npc_actor: npc,

@@ -1,0 +1,535 @@
+diff --git a/apps/client/src/bevy_shell/game_ui/proficiency/notice_handoff_tests.rs b/apps/client/src/bevy_shell/game_ui/proficiency/notice_handoff_tests.rs
+index d443ff706..9f8183046 100644
+--- a/apps/client/src/bevy_shell/game_ui/proficiency/notice_handoff_tests.rs
++++ b/apps/client/src/bevy_shell/game_ui/proficiency/notice_handoff_tests.rs
+@@ -1,6 +1,66 @@
+ use super::*;
++use oteryn_protocol_oteryn::weapon_proficiency_receipt::Submission;
+ 
+ impl crate::play::PlayLink {
++    pub(crate) async fn test_proficiency_submit_from_panel(
++        &self,
++        submission: Submission,
++        perk: u8,
++    ) -> std::result::Result<(), String> {
++        let mut app = shell(self.bevy_item_details_link()).map_err(|error| error.to_string())?;
++        open(self).map_err(|error| error.to_string())?;
++        tokio::time::timeout(std::time::Duration::from_secs(2), async {
++            while self.weapon_proficiency_panel().catalogue.is_none() {
++                tokio::task::yield_now().await;
++            }
++        })
++        .await
++        .map_err(|_| "waiting for catalogue reply")?;
++        app.update();
++        click(&mut app, |kind| matches!(kind, Kind::Weapon(0)))
++            .map_err(|error| error.to_string())?;
++        tokio::time::timeout(std::time::Duration::from_secs(2), async {
++            while self.weapon_proficiency_panel().shaping.is_none() {
++                tokio::task::yield_now().await;
++            }
++        })
++        .await
++        .map_err(|_| "waiting for shaping state reply")?;
++        app.update();
++        let is_submit: fn(Kind) -> bool = match submission {
++            Submission::Select => {
++                click(
++                    &mut app,
++                    |kind| matches!(kind, Kind::Perk(0, index) if index == usize::from(perk)),
++                )
++                .map_err(|error| error.to_string())?;
++                app.update();
++                |kind| matches!(kind, Kind::Apply)
++            }
++            Submission::Modify => {
++                click(&mut app, |kind| matches!(kind, Kind::Slot(1)))
++                    .map_err(|error| error.to_string())?;
++                app.update();
++                |kind| matches!(kind, Kind::Modify(0))
++            }
++        };
++        click(&mut app, is_submit).map_err(|error| error.to_string())
++    }
++
++    pub(crate) fn test_proficiency_rendered_notice_key(
++        &self,
++    ) -> std::result::Result<Option<[u8; 41]>, String> {
++        let mut app = shell(self.bevy_item_details_link()).map_err(|error| error.to_string())?;
++        open(self).map_err(|error| error.to_string())?;
++        app.update();
++        Ok(app
++            .world()
++            .resource::<State>()
++            .recovery_notice
++            .as_ref()
++            .map(RecoveryPresentation::receipt_key))
++    }
++
+     pub(crate) async fn test_proficiency_notice_after_room_return(
+         self,
+         handoff: impl AsyncFnOnce(&Self) -> std::result::Result<(), String>,
+diff --git a/apps/client/src/features/0195-weapon-proficiency/receipt.rs b/apps/client/src/features/0195-weapon-proficiency/receipt.rs
+index 24d9f6716..1187a2d74 100644
+--- a/apps/client/src/features/0195-weapon-proficiency/receipt.rs
++++ b/apps/client/src/features/0195-weapon-proficiency/receipt.rs
+@@ -18,6 +18,8 @@ use std::{
+ };
+ 
+ const MAX_NON_DEFINITIVE_REPLIES: u8 = 3;
++const MAX_NOTICES_PER_CHARACTER: usize = 8;
++const MAX_RETAINED_NOTICES: usize = 128;
+ pub(in crate::play) type Character = ([u8; 16], String);
+ 
+ #[derive(Clone, Copy)]
+@@ -49,6 +51,9 @@ pub(crate) struct RecoveryGuidance {
+ #[derive(Clone, PartialEq, Eq)]
+ pub(crate) struct RecoveryPresentation {
+     generation: SubmissionStamp,
++    weapon: u32,
++    // The validated lookup payload, or None when the outcome is unknown.
++    outcome: Option<Arc<[u8]>>,
+     key: [u8; 41],
+     pub(crate) text: Arc<str>,
+ }
+@@ -64,7 +69,7 @@ impl RecoveryPresentation {
+ struct Retained {
+     device_generation: u64,
+     keys: BTreeMap<Character, Outstanding>,
+-    presentations: BTreeMap<Character, VecDeque<RecoveryPresentation>>,
++    presentations: VecDeque<(Character, RecoveryPresentation)>,
+ }
+ 
+ impl Retained {
+@@ -72,37 +77,59 @@ impl Retained {
+         &mut self,
+         character: &Character,
+         outstanding: Outstanding,
++        outcome: Option<&[u8]>,
+         text: impl Into<Arc<str>>,
+     ) {
+         let generation = SubmissionStamp(device_generation(self));
+-        let queue = self.presentations.entry(character.clone()).or_default();
+-        queue.retain(|record| record.generation == generation);
+-        if !queue.iter().any(|record| record.key == outstanding.key) {
+-            queue.push_back(RecoveryPresentation {
++        let queue = &mut self.presentations;
++        queue.retain(|(owner, record)| owner != character || record.generation == generation);
++        let mut notices = queue.iter().enumerate().filter(|(_, (owner, _))| owner == character);
++        if notices.clone().any(|(_, (_, record))| {
++            record.weapon == outstanding.weapon && record.outcome.as_deref() == outcome
++        }) {
++            return;
++        }
++        // Preserve the newest outcomes, even when older notices go unacknowledged.
++        if let Some((oldest, _)) = notices.next()
++            && notices.count() >= MAX_NOTICES_PER_CHARACTER - 1
++        {
++            queue.remove(oldest);
++        }
++        if queue.len() == MAX_RETAINED_NOTICES {
++            queue.pop_front();
++        }
++        queue.push_back((
++            character.clone(),
++            RecoveryPresentation {
+                 generation,
++                weapon: outstanding.weapon,
++                outcome: outcome.map(Arc::from),
+                 key: outstanding.key,
+                 text: text.into(),
+-            });
+-        }
++            },
++        ));
+     }
+ 
+     #[cfg(any(test, bevy_shell))]
+-    fn presentation(&self, character: &Character) -> Option<&RecoveryPresentation> {
++    fn presentation_index(&self, character: &Character) -> Option<usize> {
++        let generation = SubmissionStamp(device_generation(self));
+         self.presentations
+-            .get(character)
+-            .and_then(VecDeque::front)
+-            .filter(|record| record.generation.0 == device_generation(self))
++            .iter()
++            .position(|(owner, record)| owner == character && record.generation == generation)
++    }
++
++    #[cfg(any(test, bevy_shell))]
++    fn presentation(&self, character: &Character) -> Option<&RecoveryPresentation> {
++        self.presentation_index(character)
++            .map(|index| &self.presentations[index].1)
+     }
+ 
+     #[cfg(bevy_shell)]
+     fn acknowledge(&mut self, character: Character, observed: &RecoveryPresentation) {
+-        if self.presentation(&character) == Some(observed)
+-            && let Entry::Occupied(mut entry) = self.presentations.entry(character)
++        if let Some(index) = self.presentation_index(&character)
++            && &self.presentations[index].1 == observed
+         {
+-            entry.get_mut().pop_front();
+-            if entry.get().is_empty() {
+-                entry.remove();
+-            }
++            self.presentations.remove(index);
+         }
+     }
+ }
+@@ -189,7 +216,7 @@ pub(crate) fn device_receipt_retirement() -> impl FnOnce() + Send {
+         if let Some(character) = fixture {
+             generation.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+             retained.keys.remove(&character);
+-            retained.presentations.remove(&character);
++            retained.presentations.retain(|(owner, _)| owner != &character);
+         }
+     }
+ }
+@@ -228,6 +255,21 @@ pub(in crate::play) fn panel(
+     mailbox.weapon_proficiency.clone()
+ }
+ 
++#[cfg(all(test, bevy_shell))]
++impl crate::play::PlayLink {
++    pub(in crate::play) fn test_proficiency_retained_notice_keys(&self) -> Vec<[u8; 41]> {
++        let Some(character) = character(&lock(&self.mailbox)) else {
++            return Vec::new();
++        };
++        let retained = pending();
++        let generation = SubmissionStamp(device_generation(&retained));
++        retained.presentations.iter()
++            .filter(|(owner, record)| owner == &character && record.generation == generation)
++            .map(|(_, record)| record.key)
++            .collect()
++    }
++}
++
+ #[cfg(bevy_shell)]
+ impl crate::play::PlayLink {
+     pub(crate) fn weapon_proficiency_presentation(
+@@ -525,7 +567,7 @@ pub(in crate::play) async fn recover<T: Stepper>(
+         entry.get_mut().attempts += 1;
+         if entry.get().attempts == MAX_NON_DEFINITIVE_REPLIES {
+             entry.remove();
+-            retained.record_recovery(character, outstanding, unknown_outcome());
++            retained.record_recovery(character, outstanding, None, unknown_outcome());
+             reset_observation(outbox);
+         }
+     }
+@@ -563,7 +605,7 @@ fn complete(
+     }
+     if result.proficiency_receipt_not_found() {
+         entry.remove();
+-        retained.record_recovery(character, outstanding, unknown_outcome());
++        retained.record_recovery(character, outstanding, None, unknown_outcome());
+         reset_observation(outbox);
+         return true;
+     }
+@@ -598,7 +640,7 @@ fn complete(
+     }
+     entry.remove();
+     if let Some(outcome) = outcome {
+-        retained.record_recovery(character, outstanding, outcome);
++        retained.record_recovery(character, outstanding, Some(&result.payload), outcome);
+     }
+     true
+ }
+diff --git a/apps/client/src/features/0195-weapon-proficiency/tests/live_state.rs b/apps/client/src/features/0195-weapon-proficiency/tests/live_state.rs
+index 1a7c313b1..e6db66f26 100644
+--- a/apps/client/src/features/0195-weapon-proficiency/tests/live_state.rs
++++ b/apps/client/src/features/0195-weapon-proficiency/tests/live_state.rs
+@@ -56,6 +56,8 @@ enum LookupReply {
+     Malformed,
+     Handoff,
+     #[cfg(bevy_shell)]
++    LoseMutationReply { weapon: u32, previously_selected: u8 },
++    #[cfg(bevy_shell)]
+     AutomaticReturn(tokio::sync::oneshot::Receiver<()>),
+     Timeout,
+ }
+@@ -98,18 +100,24 @@ impl Stepper for Peer {
+             server_sequence: 1,
+             payload,
+         };
++        let (weapon, previously_selected) = self.lost_mutation_fixture();
+         let payload = match (command.capability, command.kind) {
+             (195, 660) => {
+                 assert_eq!(command.payload, 0u32.to_be_bytes());
+-                catalogue().encode().ok_or(SessionError::SessionUnusable)?
++                let mut page = catalogue();
++                if let Some(previously_selected) = previously_selected {
++                    page.entries[0].definition = weapon;
++                    page.entries[0].levels[0].selected = Some(previously_selected);
++                }
++                page.encode().ok_or(SessionError::SessionUnusable)?
+             }
+             (448, 732) => {
+                 if let Some(probes) = self.receipt.as_ref().and_then(|peer| peer.probes.as_ref()) {
+                     probes.fetch_add(1, Ordering::Relaxed);
+                 }
+-                assert_eq!(command.payload, 258u32.to_be_bytes());
++                assert_eq!(command.payload, weapon.to_be_bytes());
+                 let mut payload = State {
+-                    definition: 258,
++                    definition: weapon,
+                     revision: 123,
+                     slots: [None, None],
+                     modify_dust: [250, 1000],
+@@ -157,18 +165,24 @@ impl Stepper for Peer {
+                     Some(LookupReply::AutomaticReturn(_)) => {
+                         return Err(SessionError::SessionUnusable);
+                     }
++                    #[cfg(bevy_shell)]
++                    Some(LookupReply::LoseMutationReply { .. }) => {
++                        return Err(SessionError::SessionUnusable);
++                    }
+                     None => return Err(SessionError::SessionUnusable),
+                 }
+             }
+             #[cfg(bevy_shell)]
+             (195, 378) if self.receipt.is_some() => {
+-                assert_eq!(command.payload, [0, 0, 1, 2, 0, 0]);
++                let perk = previously_selected.map_or(0, |previous| 1 - previous);
++                assert_eq!(command.payload[..4], weapon.to_be_bytes());
++                assert_eq!(command.payload[4..], [0, perk]);
+                 return Err(std::io::Error::from(std::io::ErrorKind::ConnectionReset).into());
+             }
+             (195, 379) => {
+                 let paid = ModificationRequest::decode(command.kind, &command.payload)
+                     .ok_or(SessionError::SessionUnusable)?;
+-                assert_eq!(paid.definition.get(), 258);
++                assert_eq!(paid.definition.get(), weapon);
+                 assert_eq!(paid.slot, 1);
+                 assert_eq!(paid.operation, ModificationOperation::Modify { level: 0 });
+                 assert_eq!(paid.expected_revision, 123);
+@@ -223,6 +237,18 @@ impl Stepper for Peer {
+     }
+ }
+ 
++impl Peer {
++    fn lost_mutation_fixture(&self) -> (u32, Option<u8>) {
++        #[cfg(bevy_shell)]
++        if let Some(LookupReply::LoseMutationReply { weapon, previously_selected }) =
++            self.receipt.as_ref().and_then(|peer| peer.response.as_ref())
++        {
++            return (*weapon, Some(*previously_selected));
++        }
++        (258, None)
++    }
++}
++
+ #[test]
+ fn proficiency_session_routes_state_from_native_selection_into_exact_paid_revision()
+ -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+diff --git a/apps/client/src/features/0195-weapon-proficiency/tests/matched_outcome.rs b/apps/client/src/features/0195-weapon-proficiency/tests/matched_outcome.rs
+index d76fd0639..937bcdf8f 100644
+--- a/apps/client/src/features/0195-weapon-proficiency/tests/matched_outcome.rs
++++ b/apps/client/src/features/0195-weapon-proficiency/tests/matched_outcome.rs
+@@ -311,12 +311,6 @@ fn check_recovered_outcome_pair(close: bool, deferred: Option<&'static str>) ->
+             "The server refused the proficiency action",
+         ),
+     };
+-    let modify = ModificationRequest {
+-        definition: std::num::NonZeroU32::new(258).ok_or("weapon definition")?,
+-        slot: 1,
+-        operation: ModificationOperation::Modify { level: 0 },
+-        expected_revision: 123,
+-    };
+     proficiency_recovery_thread(move || {
+         tokio::runtime::Builder::new_current_thread()
+             .build()?
+@@ -332,7 +326,13 @@ fn check_recovered_outcome_pair(close: bool, deferred: Option<&'static str>) ->
+                             || crate::play::PlayLink::admitted_play_channel(WORLD_A, &character);
+                         let mut session = 1;
+                         let mut expected = Vec::new();
+-                        for kind in [first, second] {
++                        // Equal outcomes on different weapons must still produce two notices.
++                        let second_weapon = if outcome(first).1 == outcome(second).1 {
++                            259
++                        } else {
++                            258
++                        };
++                        for (weapon, kind) in [(258u32, first), (second_weapon, second)] {
+                             let (_, _, outbox) = admit();
+                             let queries = Arc::new(Mutex::new(Vec::new()));
+                             let mut peer = Peer {
+@@ -341,16 +341,27 @@ fn check_recovered_outcome_pair(close: bool, deferred: Option<&'static str>) ->
+                                     probes: None,
+                                     session,
+                                     next_command_id: 31,
+-                                    response: None,
++                                    response: Some(LookupReply::LoseMutationReply {
++                                        weapon,
++                                        previously_selected: 1,
++                                    }),
+                                     selected: true,
+                                     queries: Arc::clone(&queries),
+                                     ready: None,
+                                 }),
+                             };
+                             let (kind_id, payload) = if kind == 0 {
+-                                (378, vec![0, 0, 1, 2, 0, 0])
++                                let mut payload = weapon.to_be_bytes().to_vec();
++                                payload.extend([0, 0]);
++                                (378, payload)
+                             } else {
+-                                (379, modify.encode())
++                                (379, ModificationRequest {
++                                    definition: std::num::NonZeroU32::new(weapon)
++                                        .ok_or("weapon definition")?,
++                                    slot: 1,
++                                    operation: ModificationOperation::Modify { level: 0 },
++                                    expected_revision: 123,
++                                }.encode())
+                             };
+                             assert!(matches!(
+                                 receipt::exchange(
+diff --git a/apps/client/src/features/0195-weapon-proficiency/tests/notice_handoff.rs b/apps/client/src/features/0195-weapon-proficiency/tests/notice_handoff.rs
+index 967f4a0dc..b9346053f 100644
+--- a/apps/client/src/features/0195-weapon-proficiency/tests/notice_handoff.rs
++++ b/apps/client/src/features/0195-weapon-proficiency/tests/notice_handoff.rs
+@@ -1,4 +1,143 @@
+ use super::*;
++use oteryn_client_runtime::weapon_proficiency::{ModifiedSlot, SelectPerkReply, SelectPerkResult};
++
++#[test]
++fn proficiency_distinct_notices_are_bounded_across_readmissions() -> TestResult {
++    check_notices("bounded-distinct-notices", Submission::Modify, 4..12, |cycle, _| {
++        Some(Reply::Modified(ModificationReply {
++            result: ModificationResult::Accepted,
++            slot: Some(ModifiedSlot {
++                level: 0,
++                entry_index: cycle,
++                rank: 1,
++                pending_offer: None,
++            }),
++        }))
++    })
++}
++
++#[test]
++fn proficiency_recovered_select_notices_deduplicate_across_readmissions() -> TestResult {
++    check_notices("deduplicated-select-notices", Submission::Select, 0..2, |_, perk| {
++        Some(Reply::Selected(SelectPerkReply {
++            result: SelectPerkResult::Accepted,
++            selections: vec![Some(perk)],
++        }))
++    })
++}
++
++#[test]
++fn proficiency_revision_changed_notices_deduplicate_across_readmissions() -> TestResult {
++    check_notices("deduplicated-shaping-notices", Submission::Modify, 0..1, |_, _| {
++        Some(Reply::Modified(ModificationReply {
++            result: ModificationResult::RevisionChanged,
++            slot: None,
++        }))
++    })
++}
++
++#[test]
++fn proficiency_not_found_notices_deduplicate_across_readmissions() -> TestResult {
++    check_notices("deduplicated-missing-notices", Submission::Select, 0..1, |_, _| {
++        Some(Reply::NotFound)
++    })
++}
++
++#[test]
++fn proficiency_exhaustion_notices_deduplicate_across_readmissions() -> TestResult {
++    check_notices("deduplicated-exhaustion-notices", Submission::Select, 0..1, |_, _| None)
++}
++
++fn check_notices(
++    character: &'static str,
++    submission: Submission,
++    retained_cycles: std::ops::Range<usize>,
++    lookup_reply: impl Fn(u8, u8) -> Option<Reply> + Send + 'static,
++) -> TestResult {
++    const CYCLES: u8 = 12;
++
++    proficiency_recovery_thread(move || {
++        tokio::runtime::Builder::new_current_thread()
++            .enable_all()
++            .build()?
++            .block_on(async {
++                let mut expected = Vec::new();
++                let mut observed = Vec::new();
++                let mut rendered_head = None;
++                let mut previous_perk = 0;
++                for cycle in 0..CYCLES {
++                    let session = 1 + cycle * 4;
++                    let (link, commands, outbox) =
++                        crate::play::PlayLink::admitted_play_channel(WORLD_A, character);
++                    let (ready, settled) = tokio::sync::oneshot::channel();
++                    let task = tokio::spawn(run_session(
++                        Peer {
++                            paid: Arc::default(),
++                            receipt: Some(ReceiptPeer {
++                                probes: None,
++                                session,
++                                next_command_id: 31,
++                                response: Some(LookupReply::LoseMutationReply {
++                                    weapon: 258,
++                                    previously_selected: previous_perk,
++                                }),
++                                selected: true,
++                                queries: Arc::default(),
++                                ready: Some(ready),
++                            }),
++                        },
++                        commands,
++                        outbox,
++                    ));
++                    tokio::time::timeout(Duration::from_secs(2), settled).await??;
++                    let perk = 1 - previous_perk;
++                    link.test_proficiency_submit_from_panel(submission, perk).await?;
++                    // ConnectionReset on the mutation ends this worker with the key retained.
++                    tokio::time::timeout(Duration::from_secs(2), task).await??;
++                    assert_eq!(link.weapon_proficiency_panel(), Default::default());
++                    drop(link);
++
++                    let response = match lookup_reply(cycle, perk) {
++                        Some(reply) => {
++                            if matches!(reply, Reply::Selected(_)) {
++                                previous_perk = perk;
++                            }
++                            LookupReply::Decoded(reply)
++                        }
++                        None => {
++                            for retry in [session + 1, session + 2] {
++                                let (queries, _) = proficiency_readmit(
++                                    character, WORLD_A, retry, LookupReply::Rejected,
++                                ).await?;
++                                assert_eq!(queries.len(), 1);
++                            }
++                            LookupReply::Rejected
++                        }
++                    };
++                    let (queries, _) = proficiency_readmit_with(
++                        character, WORLD_A, session + 3, response, false,
++                        |link| {
++                            if cycle == CYCLES - 1 {
++                                observed = link.test_proficiency_retained_notice_keys();
++                                rendered_head = link.test_proficiency_rendered_notice_key()?;
++                            }
++                            Ok(())
++                        },
++                    ).await?;
++                    let [query] = queries.as_slice() else {
++                        return Err(format!("one recovery lookup expected, got {queries:?}").into());
++                    };
++                    assert_eq!(query.submission, submission);
++                    assert_eq!(query.original_session.as_bytes(), &receipt_session(session));
++                    expected.push(query.encode());
++                }
++                assert_eq!(observed.len(), retained_cycles.len(), "retained recovery notice count");
++                assert_eq!(observed, expected[retained_cycles]);
++                assert_eq!(rendered_head.as_ref(), observed.first());
++                Ok(())
++            })
++    })
++}
+ 
+ #[test]
+ fn proficiency_recovery_notice_survives_automatic_room_return() -> TestResult {

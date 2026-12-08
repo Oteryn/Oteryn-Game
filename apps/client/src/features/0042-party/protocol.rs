@@ -101,10 +101,15 @@ impl Outbox {
             let outcome = session
                 .chat_public(&oteryn_client_runtime::party::shared_intent(enabled))
                 .await?;
-            let view = session
-                .party(&oteryn_client_runtime::party::PartyCommand::query())
-                .await?;
-            oteryn_client_runtime::party::shared_response(&outcome, view.view)
+            let view = if self.logout_pending() {
+                None
+            } else {
+                session
+                    .party(&oteryn_client_runtime::party::PartyCommand::query())
+                    .await?
+                    .view
+            };
+            oteryn_client_runtime::party::shared_response(&outcome, view)
         } else {
             let started = Instant::now();
             let result = session.party(request).await;

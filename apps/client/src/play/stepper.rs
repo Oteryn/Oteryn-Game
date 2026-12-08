@@ -59,6 +59,15 @@ super::feature_0014_container_tree::protocol::session_trait! {
     > + Send {
         async { Err(SessionError::CapabilityNotSelected { capability: 148 }) }
     }
+    fn wheel_with_refresh(
+        &mut self,
+        request: &oteryn_client_runtime::wheel_allocation::WheelCommand,
+        _refresh_allowed: impl Fn() -> bool + Send,
+    ) -> impl Future<
+        Output = Result<oteryn_client_runtime::wheel_allocation::WheelResponse, SessionError>,
+    > + Send {
+        self.wheel(request)
+    }
     fn exiva_selected(&self) -> bool {
         false
     }

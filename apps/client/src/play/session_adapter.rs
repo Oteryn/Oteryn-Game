@@ -136,6 +136,14 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
     ) -> Result<oteryn_client_runtime::wheel_allocation::WheelResponse, SessionError> {
         oteryn_client_runtime::wheel_allocation::send(self, request).await
     }
+    async fn wheel_with_refresh(
+        &mut self,
+        request: &oteryn_client_runtime::wheel_allocation::WheelCommand,
+        refresh_allowed: impl Fn() -> bool + Send,
+    ) -> Result<oteryn_client_runtime::wheel_allocation::WheelResponse, SessionError> {
+        oteryn_client_runtime::wheel_allocation::send_with_refresh(self, request, refresh_allowed)
+            .await
+    }
     fn exiva_selected(&self) -> bool {
         self.is_selected(147)
     }

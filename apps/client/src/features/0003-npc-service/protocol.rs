@@ -14,7 +14,7 @@ impl Outbox {
     ) -> Result<(), oteryn_session::SessionError> {
         if intent.text.eq_ignore_ascii_case("trade") {
             let greeting = self.npc_shop_greet(session, intent.npc_actor).await?;
-            if greeting != oteryn_session::NpcIntentDisposition::Ok {
+            if greeting != oteryn_session::NpcIntentDisposition::Ok || self.logout_pending() {
                 lock(&self.0).dialogue.result(greeting);
                 return Ok(());
             }

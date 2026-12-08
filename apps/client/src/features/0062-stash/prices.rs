@@ -85,7 +85,9 @@ impl Outbox {
         };
         let result = prices(session, &browse, handle, || {
             let mailbox = lock(&self.0);
-            mailbox.stash_price_serial == serial && mailbox.stash_price == Some((handle, None))
+            !mailbox.logout_pending()
+                && mailbox.stash_price_serial == serial
+                && mailbox.stash_price == Some((handle, None))
         })
         .await?;
         let mut mailbox = lock(&self.0);
@@ -114,7 +116,7 @@ async fn prices(
     session: &mut impl Stepper,
     browse: &StashCommand,
     row: [u8; 16],
-    current: impl FnOnce() -> bool,
+    current: impl Fn() -> bool,
 ) -> Result<String, SessionError> {
     if !session.feature_selected(stash::CAPABILITY_STASH_ACTIONS_V1) {
         return Ok("Stash price lookup is unavailable in this session".into());
@@ -141,7 +143,8 @@ async fn prices(
     };
     let definition = definition.get();
     let mut npc_value = "unavailable".to_owned();
-    if session.feature_selected(oteryn_session::analyser_transport::CAPABILITY_ANALYSER_V1)
+    if current()
+        && session.feature_selected(oteryn_session::analyser_transport::CAPABILITY_ANALYSER_V1)
         && session.feature_selected(npc::CAPABILITY_ANALYSER_NPC_PRICES_V1)
     {
         let reply = session
@@ -162,7 +165,7 @@ async fn prices(
         }
     }
     let mut market_value = "unavailable".to_owned();
-    if session.feature_selected(market::CAPABILITY_MARKET_V1) {
+    if current() && session.feature_selected(market::CAPABILITY_MARKET_V1) {
         let reply = session
             .feature(&FeatureCommand {
                 capability: market::CAPABILITY_MARKET_V1,

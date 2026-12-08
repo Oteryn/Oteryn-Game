@@ -31,7 +31,7 @@ impl PlayLink {
         rune: bool,
     ) -> bool {
         let mut mailbox = lock(shared);
-        if mailbox.inventory_shutdown || mailbox.world_context.pending {
+        if mailbox.inventory_shutdown || mailbox.logout_pending() || mailbox.world_context.pending {
             return false;
         }
         if !mailbox.world_context.use_with {
@@ -76,6 +76,9 @@ impl PlayLink {
         target: Target,
         selection: Option<Selection>,
     ) -> bool {
+        if mailbox.logout_pending() {
+            return false;
+        }
         mailbox.world_context.clear_targeting();
         let command = Command {
             target,

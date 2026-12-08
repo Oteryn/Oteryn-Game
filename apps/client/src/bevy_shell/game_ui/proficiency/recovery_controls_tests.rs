@@ -601,3 +601,292 @@ impl crate::play::PlayLink {
         scenario().await.map_err(|error| error.to_string())
     }
 }
+
+fn open_recovery_logout(app: &mut App, outbox: &crate::play::Outbox, character: &str) -> Result {
+    outbox.bevy_proficiency_initialize();
+    outbox
+        .test_proficiency_set_recovery_guidance(character)
+        .map_err(|error| error.to_string())?;
+    open_toolbar_proficiency(app)?;
+    app.update();
+    Ok(())
+}
+
+fn activate_recovery_logout(app: &mut App, confirm: bool) -> Result {
+    click(app, |kind| matches!(kind, Kind::LogoutToReconnect))?;
+    if confirm {
+        app.update();
+        let dialog = logout_dialog(app).ok_or("logout confirmation dialog")?;
+        confirm_logout(app, dialog)?;
+    }
+    Ok(())
+}
+
+fn recovery_shell(
+    character: &str,
+    confirm: bool,
+) -> std::result::Result<Fixture, Box<dyn std::error::Error>> {
+    let (link, commands, outbox) = recovery_channel(character);
+    let mut app = shell(link)?;
+    app.add_systems(
+        Startup,
+        super::super::super::setup.after(crate::bevy_shell::ui::setup),
+    )
+    .add_systems(Update, super::super::super::project);
+    crate::bevy_shell::gameplay_dialogs::install(&mut app);
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .settings
+        .preferences
+        .miscellaneous
+        .confirm_logout = confirm;
+    Ok((app, commands, outbox))
+}
+
+#[test]
+fn proficiency_recovery_logout_discards_direct_cooldown_activation() -> Result {
+    recovery_logout_discards_cooldown_activation(None)
+}
+
+#[test]
+fn proficiency_recovery_logout_discards_promoted_cooldown_preview() -> Result {
+    recovery_logout_discards_cooldown_activation(Some(0))
+}
+
+#[test]
+fn proficiency_recovery_logout_discards_activation_deferred_behind_preview() -> Result {
+    recovery_logout_discards_cooldown_activation(Some(1))
+}
+
+fn recovery_logout_discards_cooldown_activation(preview_slot: Option<usize>) -> Result {
+    use crate::play::{BarAction, ItemUseMode};
+    use std::num::NonZeroU32;
+
+    for confirm in [false, true] {
+        for reply_before_tick in [false, true] {
+            let character = format!("recovery-bar-{preview_slot:?}-{confirm}-{reply_before_tick}");
+            let (mut app, mut commands, outbox) = recovery_shell(&character, confirm)?;
+            super::super::super::actions::install(&mut app);
+            outbox.bevy_logout_cooldown_fixture();
+            let definition = NonZeroU32::new(256).ok_or("item definition")?;
+            let action = BarAction::Multi {
+                actions: vec![BarAction::Use {
+                    definition,
+                    sub_type: None,
+                    mode: ItemUseMode::Use,
+                }],
+            };
+            {
+                let owner = app.world().non_send::<HostOwner>();
+                let link = &owner.play.as_ref().ok_or("play")?.link;
+                assert!(link.assign_bar_action(0, action.clone()));
+                assert!(link.assign_bar_action(1, action));
+            }
+            app.update();
+            if preview_slot.is_some() {
+                tick_play(&mut app)?;
+                assert_eq!(command(&mut commands)?.kind, 6147);
+            }
+            let slot = super::super::super::actions::tests::slot(
+                &mut app,
+                preview_slot.unwrap_or_default(),
+            )?;
+            app.world_mut().trigger(Activate { entity: slot });
+            if preview_slot.is_none() {
+                assert_eq!(command(&mut commands)?.kind, 6147);
+            }
+            open_recovery_logout(&mut app, &outbox, &character)?;
+            assert_eq!(command(&mut commands)?.kind, 660);
+            publish(&outbox, &catalogue(150))?;
+            activate_recovery_logout(&mut app, confirm)?;
+            if reply_before_tick {
+                outbox.bevy_logout_cooldown_reply()?;
+            }
+            tick_play(&mut app)?;
+            let sent: Vec<_> = std::iter::from_fn(|| commands.try_recv().ok()).collect();
+            assert_eq!(sent, [PlayCommand::Logout]);
+            if !reply_before_tick {
+                outbox.bevy_logout_cooldown_reply()?;
+            }
+            outbox.test_proficiency_logout_refused();
+            tick_play(&mut app)?;
+            assert!(commands.try_recv().is_err(), "cooldown activation replayed");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn proficiency_recovery_logout_refusal_discards_pending_world_input() -> Result {
+    recovery_logout_discards_world_input(WorldInput::Arrow)
+}
+
+#[test]
+fn proficiency_recovery_logout_refusal_discards_empty_tile_click() -> Result {
+    recovery_logout_discards_world_input(WorldInput::Walk)
+}
+
+#[test]
+fn proficiency_recovery_logout_refusal_discards_creature_click() -> Result {
+    recovery_logout_discards_world_input(WorldInput::Attack)
+}
+
+#[test]
+fn proficiency_recovery_logout_blocks_ctrl_f_follow() -> Result {
+    recovery_logout_discards_world_input(WorldInput::Follow)
+}
+
+#[derive(Clone, Copy, Debug)]
+enum WorldInput {
+    Arrow,
+    Walk,
+    Attack,
+    Follow,
+}
+
+fn recovery_logout_discards_world_input(input: WorldInput) -> Result {
+    use crate::input::StepDir;
+    use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
+    use oteryn_renderer::TileCoord;
+    use oteryn_session::{ActorPosition, EntityDetail, EntityKind, EntityRef, WorldSpatialEntity};
+
+    let character = format!("recovery-pending-{input:?}");
+    let (mut app, mut commands, outbox) = recovery_shell(&character, false)?;
+    outbox.bevy_target_walk_selected();
+    let tile = TileCoord::new(104, 100);
+    if matches!(input, WorldInput::Attack | WorldInput::Follow) {
+        let mut view = PlayView::new(TileCoord::new(100, 100), 7, &[])?.with_entities(vec![
+            WorldSpatialEntity {
+                motion: None,
+                display_name: None,
+                entity: EntityRef {
+                    identity: [3; 16],
+                    generation: 1,
+                },
+                kind: if matches!(input, WorldInput::Attack) {
+                    EntityKind::Creature
+                } else {
+                    EntityKind::Player
+                },
+                position: ActorPosition {
+                    x: tile.x,
+                    y: tile.y,
+                    floor: 7,
+                },
+                detail: EntityDetail::Actor {
+                    direction: oteryn_session::StepDirection::South,
+                    appearance_ref: 1,
+                    health_percent: 100,
+                },
+            },
+        ])?;
+        view.use_shared_frontend();
+        if matches!(input, WorldInput::Follow) {
+            view.click(tile)?;
+        }
+        app.world_mut()
+            .non_send_mut::<HostOwner>()
+            .play
+            .as_mut()
+            .ok_or("play")?
+            .view = view;
+    }
+    app.update();
+    open_recovery_logout(&mut app, &outbox, &character)?;
+    assert_eq!(command(&mut commands)?.kind, 660);
+    publish(&outbox, &catalogue(150))?;
+    activate_recovery_logout(&mut app, false)?;
+    tick_play(&mut app)?;
+    assert_eq!(commands.try_recv()?, PlayCommand::Logout);
+    click(&mut app, |kind| matches!(kind, Kind::Close))?;
+    app.update();
+    {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        match input {
+            WorldInput::Arrow | WorldInput::Follow => {
+                let (code, modifiers) = match input {
+                    WorldInput::Follow => (KeyCode::KEY_F, Modifiers::one(Modifier::Control)),
+                    _ => (KeyCode::ARROW_RIGHT, Modifiers::NONE),
+                };
+                owner.route_input(
+                    &[NormalizedInputEvent::Key {
+                        code,
+                        state: ButtonState::Pressed,
+                        modifiers,
+                        repeat: false,
+                    }],
+                    false,
+                );
+            }
+            WorldInput::Walk | WorldInput::Attack => {
+                owner.play.as_mut().ok_or("play")?.view.click(tile)?;
+            }
+        }
+    }
+    assert!(
+        commands.try_recv().is_err(),
+        "{input:?} queued during logout"
+    );
+    outbox.test_proficiency_logout_refused();
+    tick_play(&mut app)?;
+    assert!(
+        commands.try_recv().is_err(),
+        "{input:?} replayed on refusal"
+    );
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .play
+        .as_mut()
+        .ok_or("play")?
+        .view
+        .arrow(StepDir::West);
+    tick_play(&mut app)?;
+    assert_eq!(commands.try_recv()?, PlayCommand::Step(StepDir::West));
+    Ok(())
+}
+
+#[test]
+fn proficiency_recovery_logout_refusal_is_visible_with_cursor_spell_armed() -> Result {
+    use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
+
+    for confirm in [false, true] {
+        let character = format!("recovery-cursor-spell-{confirm}");
+        let (mut app, mut commands, outbox) = recovery_shell(&character, confirm)?;
+        app.insert_resource(super::super::super::hud::DevOverlay(true));
+        super::super::super::hud::install(&mut app);
+        app.update();
+        app.world_mut()
+            .non_send_mut::<HostOwner>()
+            .play
+            .as_mut()
+            .ok_or("play")?
+            .view
+            .cursor_spell_input(&[NormalizedInputEvent::Key {
+                code: KeyCode::new(30)?,
+                state: ButtonState::Pressed,
+                modifiers: Modifiers::one(Modifier::Shift),
+                repeat: false,
+            }]);
+        app.update();
+        assert!(
+            texts(&mut app)
+                .iter()
+                .any(|text| text.contains("Spell 1: Click a tile"))
+        );
+        open_recovery_logout(&mut app, &outbox, &character)?;
+        assert_eq!(command(&mut commands)?.kind, 660);
+        publish(&outbox, &catalogue(150))?;
+        activate_recovery_logout(&mut app, confirm)?;
+        tick_play(&mut app)?;
+        assert_eq!(commands.try_recv()?, PlayCommand::Logout);
+        outbox.test_proficiency_logout_refused();
+        tick_play(&mut app)?;
+        app.update();
+        assert!(
+            texts(&mut app)
+                .iter()
+                .any(|text| text.contains("You may not logout during a fight (3 s)"))
+        );
+    }
+    Ok(())
+}

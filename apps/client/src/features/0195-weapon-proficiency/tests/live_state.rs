@@ -376,7 +376,8 @@ fn proficiency_receipt_reconnect(
                                     .as_deref()
                                     .is_some_and(|v| v.contains("Accepted"))
                             );
-                            assert!(panel.state_refresh_needed);
+                            assert_eq!(panel.weapon, 0);
+                            assert!(!panel.state_refresh_needed);
                             assert!(panel.result.is_none());
                         }
                         Some(Reply::NotFound) => {
@@ -936,5 +937,12 @@ mod notice_handoff {
     include!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/src/features/0195-weapon-proficiency/tests/notice_handoff.rs"
+    ));
+}
+
+mod shaping_recovery {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/src/features/0195-weapon-proficiency/tests/shaping_recovery.rs"
     ));
 }
