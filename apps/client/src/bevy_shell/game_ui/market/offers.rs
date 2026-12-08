@@ -3,7 +3,6 @@ mod widgets;
 use super::widgets::{FilterApply, FilterDepot, FilterEditor, FilterKind};
 use super::*;
 use bevy::ui::InteractionDisabled;
-use oteryn_client_ui::market::details::DepotCount;
 use oteryn_client_ui::market::market::{self, MarketRow};
 pub(super) use widgets::{editor, list, select_button};
 #[derive(Clone, Copy, Component)]
@@ -76,10 +75,7 @@ pub(super) fn current(owner: &HostOwner, state: &State, key: Key) -> Option<Mark
     .then_some(panel)
 }
 fn selectable(panel: &MarketPanel, row: &MarketRow) -> bool {
-    row.state == 1
-        && (panel.view != MarketView::Browse
-            || row.side != 1
-            || panel.details.depot_count(row.definition) != DepotCount::Known(0))
+    row.state == 1 && (panel.view != MarketView::Browse || row.side != 1 || limit(panel, row) > 0)
 }
 fn selected<'a>(state: &State, panel: &'a MarketPanel) -> Option<&'a MarketRow> {
     panel.rows.get(state.offer?).filter(|row| {
@@ -89,10 +85,7 @@ fn selected<'a>(state: &State, panel: &'a MarketPanel) -> Option<&'a MarketRow> 
 fn limit(panel: &MarketPanel, row: &MarketRow) -> u32 {
     let maximum = row.amount.min(64_000);
     if row.side == 1 {
-        match panel.details.depot_count(row.definition) {
-            DepotCount::Known(units) => units.min(maximum),
-            DepotCount::Unknown => maximum,
-        }
+        panel.details.depot_sale_limit(row.definition, maximum)
     } else {
         maximum
     }

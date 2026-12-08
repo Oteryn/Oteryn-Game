@@ -578,28 +578,33 @@ fn other_blade_catalogue() -> wire::Reply {
     }
 }
 
-fn assert_full_buy_order_sale(app: &mut App, commands: &mut CommandsReceiver) -> TestResult {
-    assert_market_text(app, "In depot: Unknown");
+fn assert_buy_order_sale(
+    app: &mut App,
+    commands: &mut CommandsReceiver,
+    quantity: u32,
+) -> TestResult {
     let panel = live_market(app)?.1;
     let order = panel.rows.first().ok_or("buy order")?;
     assert_eq!(order.side, 1);
-    for name in ["market.offer.select.0", "market.offer.accept"] {
-        let entity = find(app, name)?;
-        assert!(
-            app.world()
-                .get::<bevy::ui::InteractionDisabled>(entity)
-                .is_none(),
-            "{name}"
-        );
-        if name == "market.offer.accept" {
-            edit(app, "market.offer.quantity", "10")?;
-        }
-        click(app, name)?;
-    }
+    let select = find(app, "market.offer.select.0")?;
+    assert!(
+        app.world()
+            .get::<bevy::ui::InteractionDisabled>(select)
+            .is_none()
+    );
+    click(app, "market.offer.select.0")?;
+    edit(app, "market.offer.quantity", &quantity.to_string())?;
+    let accept = find(app, "market.offer.accept")?;
+    assert!(
+        app.world()
+            .get::<bevy::ui::InteractionDisabled>(accept)
+            .is_none()
+    );
+    click(app, "market.offer.accept")?;
     let sale = command(commands)?;
     assert_eq!(
         (sale.action, sale.offer, sale.amount),
-        (8, order.offer, order.amount)
+        (8, order.offer, quantity.min(order.amount))
     );
     assert!(commands.try_recv().is_err());
     Ok(())
@@ -670,7 +675,82 @@ fn depot_move(
 }
 
 #[test]
-fn market_depot_count_r58e_nonempty_depot_page_preserves_count() -> TestResult {
+fn market_depot_count_r58f_same_row_reselect_keeps_sale_debit() -> TestResult {
+    use oteryn_client_ui::market::details::DepotCount;
+    let (mut app, mut commands, outbox, root) = buy_order_book(1)?;
+    click(&mut app, "market.offer.select.0")?;
+    click(&mut app, "market.offer.accept")?;
+    let sale = command(&mut commands)?;
+    assert_eq!((sale.action, sale.amount), (8, 1));
+    outbox
+        .bevy_execute_market_trade(&oteryn_client_ui::market::MarketCommand(sale))
+        .map_err(|error| error.to_string())?;
+    app.update();
+    assert_depot_count(&app, DepotCount::Known(0))?;
+
+    let item = button(&mut app, root, Kind::Item(0))?;
+    app.world_mut().trigger(Activate { entity: item });
+    let book = feature(&mut commands)?;
+    assert_eq!(
+        wire::decode_query(&book.payload).map_err(|err| format!("{err:?}"))?,
+        MarketQuery::Book {
+            definition: 42,
+            page: 0,
+        }
+    );
+    buy_order_reply(&outbox, &book)?;
+    app.update();
+    assert_depot_count(&app, DepotCount::Known(0))?;
+    assert_zero_stock_blocks_sale(&mut app, &mut commands)
+}
+
+#[test]
+fn market_depot_count_r58f_toolbar_reopen_reads_stock_before_sale() -> TestResult {
+    use crate::bevy_shell::ui::{Control, toolbar::open_toolbar};
+    use oteryn_client_ui::market::details::DepotCount;
+    let (mut app, mut commands, outbox, root) = buy_order_book(0)?;
+    assert_depot_count(&app, DepotCount::Known(0))?;
+    close_market(&mut app, root)?;
+    assert!(open_toolbar(
+        &mut app.world_mut().non_send_mut::<HostOwner>(),
+        Control::Market
+    ));
+    app.update();
+    let query =
+        feature(&mut commands).map_err(|err| format!("missing reopen stock read: {err}"))?;
+    assert_eq!(
+        wire::decode_query(&query.payload).map_err(|err| format!("{err:?}"))?,
+        MarketQuery::Catalogue {
+            filter: Filter::default(),
+            page: 0,
+        }
+    );
+    assert_depot_count(&app, DepotCount::Unknown)?;
+    for name in ["market.offer.select.0", "market.offer.accept"] {
+        let entity = find(&mut app, name)?;
+        assert!(
+            app.world()
+                .get::<bevy::ui::InteractionDisabled>(entity)
+                .is_some(),
+            "{name}"
+        );
+        click(&mut app, name)?;
+    }
+    assert!(commands.try_recv().is_err());
+
+    let mut catalogue = catalogue();
+    let wire::Reply::Catalogue { items, .. } = &mut catalogue else {
+        return Err("catalogue".into());
+    };
+    items[0].depot_units = 0;
+    outbox.bevy_market_reply(&query, &result(&catalogue)?);
+    app.update();
+    assert_depot_count(&app, DepotCount::Known(0))?;
+    assert_zero_stock_blocks_sale(&mut app, &mut commands)
+}
+
+#[test]
+fn market_depot_count_r58f_complete_nonempty_depot_page_sets_zero() -> TestResult {
     use oteryn_client_ui::market::details::DepotCount;
     let (mut app, mut commands, outbox, _) = buy_order_book(2)?;
     apply_depot_filter(&mut app)?;
@@ -687,9 +767,8 @@ fn market_depot_count_r58e_nonempty_depot_page_preserves_count() -> TestResult {
     );
     outbox.bevy_market_reply(&query, &result(&other_blade_catalogue())?);
     app.update();
-    assert_depot_count(&app, DepotCount::Known(2))?;
-    assert_market_text(&mut app, "In depot: 2");
-    Ok(())
+    assert_depot_count(&app, DepotCount::Known(0))?;
+    assert_zero_stock_blocks_sale(&mut app, &mut commands)
 }
 
 #[test]
@@ -724,7 +803,8 @@ fn market_depot_count_r58e_depot_and_name_search_allows_sale() -> TestResult {
     );
     app.update();
     assert_depot_count(&app, DepotCount::Unknown)?;
-    assert_full_buy_order_sale(&mut app, &mut commands)?;
+    assert_market_text(&mut app, "In depot: Unknown");
+    assert_buy_order_sale(&mut app, &mut commands, 10)?;
     reply(&outbox, 8, vec![]);
     assert_depot_count(&app, DepotCount::Unknown)
 }
@@ -771,11 +851,20 @@ fn market_depot_count_r58e_search_close_deposit_task_board_reopen_allows_sale() 
     assert!(panel.open);
     assert_eq!(panel.details.items[0].definition, 43);
     assert_depot_count(&app, DepotCount::Unknown)?;
-    assert_full_buy_order_sale(&mut app, &mut commands)
+    let query = feature(&mut commands)?;
+    assert!(matches!(
+        wire::decode_query(&query.payload).map_err(|err| format!("{err:?}"))?,
+        MarketQuery::Catalogue { filter, page: 0 } if filter.search == "Other blade"
+    ));
+    outbox.bevy_market_reply(&query, &result(&other_blade_catalogue())?);
+    app.update();
+    assert_depot_count(&app, DepotCount::Unknown)?;
+    assert_market_text(&mut app, "In depot: Unknown");
+    assert_buy_order_sale(&mut app, &mut commands, 1)
 }
 
 #[test]
-fn market_depot_count_r58e_sale_close_deposit_toolbar_reopens_unknown() -> TestResult {
+fn market_depot_count_r58e_sale_close_deposit_toolbar_reloads_stock() -> TestResult {
     use crate::bevy_shell::ui::{Control, toolbar::open_toolbar};
     use oteryn_client_ui::market::details::DepotCount;
     let (mut app, mut commands, outbox, root) = buy_order_book(1)?;
@@ -798,7 +887,16 @@ fn market_depot_count_r58e_sale_close_deposit_toolbar_reopens_unknown() -> TestR
     app.update();
     assert!(live_market(&app)?.1.open);
     assert_depot_count(&app, DepotCount::Unknown)?;
-    assert_full_buy_order_sale(&mut app, &mut commands)
+    let query = feature(&mut commands)?;
+    let mut catalogue = catalogue();
+    let wire::Reply::Catalogue { items, .. } = &mut catalogue else {
+        return Err("catalogue".into());
+    };
+    items[0].depot_units = 1;
+    outbox.bevy_market_reply(&query, &result(&catalogue)?);
+    app.update();
+    assert_depot_count(&app, DepotCount::Known(1))?;
+    assert_buy_order_sale(&mut app, &mut commands, 1)
 }
 
 #[test]
@@ -820,18 +918,10 @@ fn market_depot_count_r58e_catalogue_only_refreshes_from_current_reply() -> Test
     app.update();
     assert_depot_count(&app, DepotCount::Unknown)?;
 
+    let fresh_query = feature(&mut commands)?;
     let item = button(&mut app, root, Kind::Item(0))?;
     app.world_mut().trigger(Activate { entity: item });
-    let book = feature(&mut commands)?;
-    buy_order_reply(&outbox, &book)?;
-    app.update();
-    assert_depot_count(&app, DepotCount::Unknown)?;
-
-    assert!(live_market(&app)?.0.market_query(MarketQuery::Catalogue {
-        filter: Filter::default(),
-        page: 0,
-    }));
-    let fresh_query = feature(&mut commands)?;
+    assert!(commands.try_recv().is_err());
     outbox.bevy_market_reply(&fresh_query, &result(&catalogue())?);
     app.update();
     assert_depot_count(&app, DepotCount::Known(4))?;

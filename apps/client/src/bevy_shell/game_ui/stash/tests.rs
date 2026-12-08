@@ -928,10 +928,6 @@ fn stash_row_context_sends_market_and_loot_actions() -> TestResult {
                 "cached Market: {cached_market}"
             );
             assert!(labels.contains(&"500"), "cached Market: {cached_market}");
-            if cached_market {
-                assert!(commands.try_recv().is_err());
-                continue;
-            }
             let PlayCommand::Feature(catalogue) = commands
                 .try_recv()
                 .map_err(|error| format!("Market catalogue query: {error}"))?

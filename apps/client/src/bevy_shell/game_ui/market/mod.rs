@@ -115,11 +115,10 @@ fn project(
         return;
     };
     let generation = owner.generation();
-    let mut shortcut_waiting = false;
     let panel = owner.play.as_ref().and_then(|play| {
         play.link.market_request_hand();
-        shortcut_waiting = play.link.market_shortcut_waiting();
-        if let Some(present) = shortcut.resolve(generation, focus.get(), shortcut_waiting)
+        if let Some(present) =
+            shortcut.resolve(generation, focus.get(), play.link.market_shortcut_waiting())
             && play.link.market_finish_open_book(present)
         {
             focus.set(overlay, FocusCause::Navigated);
@@ -127,7 +126,7 @@ fn project(
         let panel = play.link.market_panel();
         panel.open.then_some(panel)
     });
-    let Some(panel) = panel else {
+    let Some(mut panel) = panel else {
         node.display = Display::None;
         if let Some(root) = state.root.take() {
             commands.entity(root).despawn();
@@ -140,14 +139,32 @@ fn project(
     };
     node.display = Display::Flex;
     actions::finish_character_filter(&owner, &mut state);
-    if state.key.is_some_and(|key| key.generation == generation)
-        && state.seen.as_ref() == Some(&panel)
-        && !state.dirty
-        && (!state.bootstrap_catalogue || shortcut_waiting)
+    let same_session = state.key.is_some_and(|key| key.generation == generation);
+    if !same_session {
+        state.bootstrap_catalogue = true;
+    }
+    if panel.selected
+        && panel.details.pending.is_none()
+        && let Some(play) = &owner.play
+        && !play.link.market_shortcut_busy()
     {
+        if !panel.details.catalogue_stock_current()
+            && (state.bootstrap_catalogue
+                || (panel.view == MarketView::Browse
+                    && panel.details.book_stock_unknown(panel.definition)
+                    && panel.details.feedback.is_none()))
+        {
+            play.link.market_query(MarketQuery::Catalogue {
+                filter: panel.details.filter.clone(),
+                page: panel.details.page,
+            });
+            panel = play.link.market_panel();
+        }
+        state.bootstrap_catalogue = false;
+    }
+    if same_session && state.seen.as_ref() == Some(&panel) && !state.dirty {
         return;
     }
-    let same_session = state.key.is_some_and(|key| key.generation == generation);
     let mut drafts = Drafts(previous.iter().filter(|_| same_session).collect());
     if state.seen.as_ref() != Some(&panel) {
         state.offer = None;
@@ -165,30 +182,21 @@ fn project(
             .iter()
             .find(|ware| ware.definition == panel.definition)
             .cloned();
-        state.bootstrap_catalogue = panel.details.pending.is_none();
     }
-    if state.bootstrap_catalogue && panel.details.pending.is_none() && !shortcut_waiting {
-        state.bootstrap_catalogue = false;
-        if panel.selected
-            && panel.details.items.is_empty()
-            && panel.details.feedback.is_none()
-            && let Some(play) = &owner.play
+    if !matches!(panel.details.pending, Some(MarketQuery::Book { .. })) {
+        let shortcut = shortcut_book(&panel);
+        if let Some(definition) =
+            shortcut.or_else(|| state.selected.as_ref().map(|ware| ware.definition))
         {
-            play.link.market_query(MarketQuery::Catalogue {
-                filter: panel.details.filter.clone(),
-                page: panel.details.page,
-            });
+            let ware = panel
+                .details
+                .items
+                .iter()
+                .find(|ware| ware.definition == definition);
+            if shortcut.is_some() || ware.is_some() {
+                state.selected = ware.cloned();
+            }
         }
-    }
-    if let Some(definition) = shortcut_book(&panel)
-        && panel.details.pending.is_none()
-    {
-        state.selected = panel
-            .details
-            .items
-            .iter()
-            .find(|ware| ware.definition == definition)
-            .cloned();
     }
     let key = Key {
         generation,
