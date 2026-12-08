@@ -10,9 +10,9 @@ use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
 use crate::domain::CharacterRevision;
 use oteryn_gameplay_progression::atelier::{
-    AtelierAction, AtelierState, FragmentKind, Gem, GemQuality,
+    AtelierAction, AtelierRefusal, AtelierState, FragmentKind, Gem, GemQuality,
 };
-use oteryn_gameplay_progression::wheel::base_vocation;
+use oteryn_gameplay_progression::wheel::{WheelIneligibility, base_vocation};
 use oteryn_gameplay_progression::wheel_gem_data::WheelGemData;
 use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
@@ -93,7 +93,21 @@ pub enum AtelierOutcome {
         revision: CharacterRevision,
         state: AtelierState,
     },
-    Refused,
+    Refused(AtelierDenial),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AtelierDenial {
+    Exhausted,
+    Ineligible(WheelIneligibility),
+    Uninitialized,
+    Rule(AtelierRefusal),
+    ContentChanged,
+    ResolvePendingChoice,
+    InvalidChoice,
+    ChoiceChanged,
+    MaterialsUnavailable,
+    InsufficientFunds,
 }
 
 impl DurabilityRoot {
@@ -228,7 +242,7 @@ impl DurabilityRoot {
                 let receipt_occurrence = if resolve {
                     let Some(occurrence) = sqlx::query_scalar::<_, String>("SELECT resolution_id::text FROM game_atelier_reshape_offers WHERE character_id=encode($1,'hex')::uuid AND offer_id=encode($2,'hex')::uuid")
                         .bind(fence.character_id.as_bytes().as_slice()).bind(request.occurrence.as_slice()).fetch_optional(&mut **tx).await?
-                    else { return Ok(Ok(AtelierOutcome::Refused)); };
+                    else { return Ok(Ok(AtelierOutcome::Refused(AtelierDenial::InvalidChoice))); };
                     uuid_text(&occurrence)?
                 } else {
                     request.occurrence
@@ -253,8 +267,9 @@ impl DurabilityRoot {
                     tx.commit(deadline).await?;
                     return Ok(Ok(AtelierOutcome::AlreadyCommitted { revision, state }));
                 }
+                let refuse = |reason| Ok(Ok(AtelierOutcome::Refused(reason)));
                 if !initialize && !resolve && !admit() {
-                    return Ok(Ok(AtelierOutcome::Refused));
+                    return refuse(AtelierDenial::Exhausted);
                 }
                 // Premium latch precedes the Character root, matching the Wheel writer.
                 let Some(account) = sqlx::query_scalar::<_, String>("SELECT account_id::text FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
@@ -285,44 +300,46 @@ impl DurabilityRoot {
                     .bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut **tx).await?.unwrap_or_default();
                 let level = u32::try_from(progression.try_get::<i64,_>("level")?).map_err(|_| DurabilityError::InvalidStoredState)?;
                 let promoted = super::character_promotion::read_durable_promotion(&mut tx, fence.character_id).await?;
-                if !resolve && eligibility(&ruleset, &vocation, level, promoted, permitted).is_err() {
-                    return Ok(Ok(AtelierOutcome::Refused));
+                if !resolve
+                    && let Err(reason) = eligibility(&ruleset, &vocation, level, promoted, permitted)
+                {
+                    return refuse(AtelierDenial::Ineligible(reason));
                 }
                 let stored: Option<serde_json::Value> = sqlx::query_scalar("SELECT state_json FROM game_character_atelier_state WHERE character_id=encode($1,'hex')::uuid FOR UPDATE")
                     .bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
                 let mut state = match (initialize, stored) {
                     (true, None) => AtelierState { vocation, ..AtelierState::default() },
                     (false, Some(json)) => decode_state(json)?,
-                    (false, None) => return Ok(Ok(AtelierOutcome::Refused)),
+                    (false, None) => return refuse(AtelierDenial::Uninitialized),
                     _ => return Err(DurabilityError::InvalidStoredState),
                 };
                 let data = WheelGemData::embedded().map_err(|_|DurabilityError::InvalidStoredState)?;
                 if !resolve && ruleset.revision() != data.revision() {
-                    return Ok(Ok(AtelierOutcome::Refused));
+                    return refuse(AtelierDenial::ContentChanged);
                 }
                 if !resolve && state.revision != request.expected_atelier_revision {
-                    return Ok(Ok(AtelierOutcome::Refused));
+                    return refuse(AtelierDenial::Rule(AtelierRefusal::StaleRevision));
                 }
                 let before_revision = state.revision;
                 if matches!(binding_mutation, AtelierMutation::Reshape { .. }) {
                     let pending: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_atelier_reshape_offers WHERE character_id=encode($1,'hex')::uuid AND NOT resolved)")
                         .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
                     if pending {
-                        return Ok(Ok(AtelierOutcome::Refused));
+                        return refuse(AtelierDenial::ResolvePendingChoice);
                     }
                 }
                 if let AtelierMutation::ResolveReshape { take } = request.mutation {
-                    if !actions::resolve(&mut tx, &fence, request.occurrence, take, &mut state).await? {
-                        return Ok(Ok(AtelierOutcome::Refused));
+                    if let Err(reason) =
+                        actions::resolve(&mut tx, &fence, request.occurrence, take, &mut state).await?
+                    {
+                        return refuse(reason);
                     }
                 } else if initialize {
                     let secret: Vec<u8> = sqlx::query_scalar("SELECT secret FROM game_atelier_decision_root WHERE singleton=true")
                         .fetch_one(&mut **tx).await?;
                     initialize_gems(&mut state, fence.character_id.as_bytes(), request.occurrence, &secret)?;
-                } else {
-                    if !actions::apply(&mut tx, &fence, &request, &mut state).await? {
-                        return Ok(Ok(AtelierOutcome::Refused));
-                    }
+                } else if let Err(reason) = actions::apply(&mut tx, &fence, &request, &mut state).await? {
+                    return refuse(reason);
                 }
                 let next = root.revision.checked_add(1).ok_or(DurabilityError::InvalidStoredState)?;
                 let json = serde_json::to_value(&state).map_err(|_| DurabilityError::InvalidStoredState)?;
