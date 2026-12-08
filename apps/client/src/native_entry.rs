@@ -188,7 +188,19 @@ pub(crate) async fn enter_observed(
         roster,
         config,
     };
-    oteryn_client_runtime::connection::enter(&mut attempt, config.retry_unit, cancellation).await
+    let admitted =
+        oteryn_client_runtime::connection::enter(&mut attempt, config.retry_unit, cancellation)
+            .await?;
+    let (world, channel) = admitted
+        .session
+        .admission_route()
+        .ok_or(GameplayEntryError::TopologyUnavailable)?;
+    if parse_uuid_v7(&pair.world_id) != Some(world)
+        || parse_uuid_v7(&pair.channel_id) != Some(channel)
+    {
+        return Err(GameplayEntryError::TopologyUnavailable);
+    }
+    Ok(admitted)
 }
 
 async fn initial_gateway_login(

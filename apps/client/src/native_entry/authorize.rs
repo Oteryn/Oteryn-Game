@@ -120,6 +120,7 @@ pub(super) async fn authorize(
         .as_ref()
         .map(|target| target.pair.clone())
         .or_else(|| queued.clone());
+    let mut quick = !config.require_character_picker;
     'authorize: loop {
         let directory = directory_client
             .fetch_directory(cancellation.clone())
@@ -179,7 +180,6 @@ pub(super) async fn authorize(
             Some(bearer)
         };
 
-        let mut quick = !config.require_character_picker;
         loop {
             check_cancel(&cancellation)?;
             let characters = if let Some(token) = &token {

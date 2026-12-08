@@ -12,7 +12,7 @@ use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
 
 const CHARACTER: &str = "01890a5d-ac96-774b-bcce-b302099a8058";
-const WORLD: &str = "01890a5d-ac96-774b-bcce-b302099a8059";
+pub(super) const WORLD: &str = "01890a5d-ac96-774b-bcce-b302099a8059";
 pub(super) const CHANNEL: &str = "01890a5d-ac96-774b-bcce-b302099a805a";
 type LoginRefusal = Option<(u16, &'static str)>;
 const JWS: &str = "eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl";

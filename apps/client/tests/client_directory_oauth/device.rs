@@ -36,6 +36,47 @@ fn remembered_success_revalidates_without_browser() -> TestResult {
 }
 
 #[test]
+fn return_from_manage_account_waits_for_character_choice() -> TestResult {
+    with_tls(|| {
+        let mut initial = device_response('E', Some(false))?;
+        let mut body: Value = serde_json::from_slice(&initial.body)?;
+        body["characters"][0]["character_id"] = "019a5f4a-3000-7000-8000-000000000009".into();
+        initial.body = serde_json::to_vec(&body)?;
+        let mut steps = vec![
+            Step::Http(PUBLIC, public()?),
+            Step::Http(DEVICE_ROSTER, initial),
+            Step::Http(PUBLIC, public()?),
+            Step::Select(vec!["Roster Knight"], SelectionAction::AccountServices),
+            Step::Browser("browser game:account-services", true),
+            Step::Http(
+                EXCHANGE,
+                Response::json(json!({
+                    "token_type": "Bearer", "access_token": TOKEN,
+                    "expires_in": 300, "scope": "game:account-services",
+                })),
+            ),
+            Step::Http(
+                "GET /api/v1/native-account/bazaar/auctions?view=all&limit=50 bearer",
+                Response::json(json!({
+                    "version": 1, "view": "all", "auctions": [], "owned_characters": [],
+                    "worlds": [], "balance": 0, "next_cursor": null, "recent_operations": [],
+                })),
+            ),
+            Step::Http(PUBLIC, public()?),
+            Step::Browser(BROWSER, true),
+            Step::Http(EXCHANGE, token()),
+            Step::Http(REVOKE, refused(401)),
+            Step::Http(ENROLL, device_response('I', None)?),
+            Step::Http(ROSTER, roster(WORLD)),
+            Step::Http(OWNER, owner()?),
+        ];
+        steps.push(Step::Select(vec!["Roster Knight"], SelectionAction::Cancel));
+        run_with(ANTICA, vec![steps], DeviceMode::Quick, None)?;
+        Ok(())
+    })
+}
+
+#[test]
 fn device_roster_failure_rechecks_before_oauth() -> TestResult {
     with_tls(|| {
         run_device(vec![

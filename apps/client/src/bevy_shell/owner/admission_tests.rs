@@ -440,6 +440,76 @@ fn in_world_training_validates_batch_before_requesting_logout() -> TestResult {
     })
 }
 
+#[test]
+fn training_marked_in_the_character_picker_admits_the_confirmed_batch() -> TestResult {
+    use crate::character_selection::{SelectionAction, TrainingSelection};
+
+    test_thread(|| {
+        let stack = Stack::start_two_channels()?;
+        stack.set_training_roster(true);
+        let mut config = stack.config();
+        let confirmed = config.channel_ref.clone();
+        let (mut picker, callback) = crate::bevy_shell::selection::SelectionBridge::new();
+        config.select_character = callback;
+        let queue = config.training_queue.clone();
+        let mut entry = Reentry::new(ClientBootstrap::new()?.with_native_login(config));
+        assert!(entry.request());
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let request = loop {
+            picker.poll();
+            if let Some(request) = picker.pending() {
+                break request;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "character picker was not reached"
+            );
+            std::thread::yield_now();
+        };
+        let id = request.id;
+        let characters = request
+            .rows
+            .iter()
+            .take(2)
+            .map(|row| TrainingSelection {
+                character_id: row.character.character_id.clone(),
+                channel_id: row.channels.last().map(|channel| channel.id.clone()),
+            })
+            .collect();
+        assert!(picker.respond(id, SelectionAction::TrainMany { characters }));
+        let result = loop {
+            if let Some(result) = entry.poll_with_admission(|session| session.training_requested())
+            {
+                break result;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "training admission did not finish"
+            );
+            std::thread::yield_now();
+        };
+        assert!(
+            result.is_ok(),
+            "marked training was refused: {:?}",
+            result.as_ref().err()
+        );
+        let (_, _, training_requested) = result?;
+        assert!(training_requested);
+        assert_eq!(
+            queue.remaining(),
+            1,
+            "the remaining marked character was discarded"
+        );
+        assert_eq!(
+            *stack.node.login_channel.lock().map_err(|_| "channel")?,
+            confirmed
+        );
+        entry.shutdown();
+        stack.finish();
+        Ok(())
+    })
+}
+
 fn sign_in_with_explicit_character(stack: &Stack) -> Result<HostOwner, Box<dyn std::error::Error>> {
     let mut config = stack.config();
     config.character_id = EXPLICIT_CHARACTER.into();
