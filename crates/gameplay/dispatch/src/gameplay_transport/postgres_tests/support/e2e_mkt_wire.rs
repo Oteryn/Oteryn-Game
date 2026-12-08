@@ -392,6 +392,8 @@ pub(super) async fn assert_fresh_view(
                 tier: 0,
                 count: inbox_quantity
             }],
+            locations: Vec::new(),
+            locations_truncated: false,
         }],
     );
 
