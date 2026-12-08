@@ -221,8 +221,7 @@
         "every_response_headers": "Cache-Control: no-store, private; Pragma: no-cache; Vary: Authorization"
       },
       "fixtures_path": "docs/contracts/fixtures/client-directory-v1",
-      "channel_fixtures_path": "docs/contracts/fixtures/client-directory-v1-channels",
-      "fixture_pin_predicates": "The requested staging base pins four original Platform vectors and two Game-side channel vectors. Game PR #3862 pins all seven Platform vectors in the base set. Vectors omit trailing newlines and every 200 case carries Cache-Control no-store, private, Pragma no-cache and Vary Authorization.",
+      "fixture_pin_predicates": "Exact copy of the seven vectors, manifest and README from Oteryn/Oteryn-Platform@15fde6555d7c2e8b5a272b4992652f7cc0cc74f3 (PR #2126). Each body matches its manifest length and SHA-256 and omits a trailing newline.",
       "accepted_for_fnd02": false,
       "production_enabled": false,
       "decided_by_accepted_platform_contract": "Oteryn/Oteryn-Platform@944759d5c40bacf6a7710727ba7b3c1e444331b2 docs/contracts/OTERYN_V2_CLIENT_DIRECTORY_CONTRACT.md (#1473 revision), with the seven vectors in docs/contracts/fixtures/client-directory-v1 verified against Platform PRs #2126 and #2129.",
@@ -235,9 +234,8 @@
       "consumers": [
         {
           "repository": "Oteryn/Oteryn-Game",
-          "status": "NATIVE_ENTRY_CONSUMER_CANDIDATE",
-          "source_pull_request": 3862,
-          "source_exact_head": "697c8ea6bda4c5054c358bf2632950d871b97b5d"
+          "status": "NATIVE_ENTRY_CONSUMER_IMPLEMENTED",
+          "staging_parser_commit": "41f5be0f455e22e0fb81771bcf54dc4a52235837"
         }
       ],
       "rollout_order": [
