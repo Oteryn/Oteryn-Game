@@ -10,6 +10,12 @@
       },
       "tracks": [
         {
+          "key": "oteryn:quest-progress/make-believe/castle-entered",
+          "minimum": 0,
+          "maximum": 1,
+          "initial": 0
+        },
+        {
           "key": "oteryn:quest-progress/make-believe/departed-at",
           "initial": 0,
           "minimum": 0,
@@ -44,6 +50,30 @@
           "initial": 0,
           "minimum": 0,
           "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/make-believe/marrow-cell-entered",
+          "minimum": 0,
+          "maximum": 1,
+          "initial": 0
+        },
+        {
+          "key": "oteryn:quest-progress/make-believe/mimar-defeated",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/make-believe/mimar-fight",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/make-believe/mimar-floor-at",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 9999999999
         },
         {
           "key": "oteryn:quest-progress/make-believe/storehouse",
@@ -1601,6 +1631,1768 @@
                 }
               },
               "actor_kind": "player"
+            }
+          }
+        },
+        {
+          "key": "marrow-castle-entry",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/marrow-castle-entry",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 34054,
+                  "y": 32655,
+                  "floor": -6
+                },
+                "native": {
+                  "position": {
+                    "x": 34054,
+                    "y": 32655,
+                    "floor": -6
+                  },
+                  "ordinal": 2,
+                  "appearance": 36973
+                }
+              },
+              "reversible": false,
+              "passages": [],
+              "teleport": {
+                "x": 33988,
+                "y": 32640,
+                "floor": -6
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 7,
+                  "maximum": 18,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/castle-entered",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?title=Doctor_Marrow_(NPC)&oldid=440529",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Find_Doctor_Marrow",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doctor_marrow.lua:54-95",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33988,
+                      "y": 32640,
+                      "floor": -6
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "marrow-castle-exit",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/marrow-castle-exit",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33988,
+                  "y": 32639,
+                  "floor": -6
+                },
+                "native": {
+                  "position": {
+                    "x": 33988,
+                    "y": 32639,
+                    "floor": -6
+                  },
+                  "ordinal": 2,
+                  "appearance": 36973
+                }
+              },
+              "reversible": false,
+              "passages": [],
+              "teleport": {
+                "x": 34054,
+                "y": 32656,
+                "floor": -6
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/castle-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "read_only": true
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": false,
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?title=Doctor_Marrow_(NPC)&oldid=440529",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Find_Doctor_Marrow",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doctor_marrow.lua:54-95",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 34054,
+                      "y": 32656,
+                      "floor": -6
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "marrow-prison-portal",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/marrow-prison-portal",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33993,
+                  "y": 32662,
+                  "floor": -6
+                },
+                "native": {
+                  "position": {
+                    "x": 33993,
+                    "y": 32662,
+                    "floor": -6
+                  },
+                  "ordinal": 2,
+                  "appearance": 36973
+                }
+              },
+              "reversible": false,
+              "passages": [],
+              "teleport": {
+                "x": 34006,
+                "y": 32640,
+                "floor": -6
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 7,
+                  "maximum": 18,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/castle-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/marrow-cell-entered",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?title=Doctor_Marrow_(NPC)&oldid=440529",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Find_Doctor_Marrow",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doctor_marrow.lua:54-95",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 34006,
+                      "y": 32640,
+                      "floor": -6
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "marrow-capable",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/marrow-capable",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.doctor_marrow",
+              "keywords": [
+                "capable"
+              ],
+              "topic": 0,
+              "next_topic": 1,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/castle-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/marrow-cell-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "npc_area": {
+                "minimum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                }
+              },
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?title=Doctor_Marrow_(NPC)&oldid=440529",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Find_Doctor_Marrow",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doctor_marrow.lua:54-95",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "reply": [
+                "Now that you have arrived: Welcome to my rather opulent {prison}, my reluctant allies. You may wonder what all of this is about."
+              ]
+            }
+          }
+        },
+        {
+          "key": "marrow-prison",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/marrow-prison",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.doctor_marrow",
+              "keywords": [
+                "prison"
+              ],
+              "topic": 1,
+              "next_topic": 2,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/castle-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/marrow-cell-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "npc_area": {
+                "minimum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                }
+              },
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?title=Doctor_Marrow_(NPC)&oldid=440529",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Find_Doctor_Marrow",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doctor_marrow.lua:54-95",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "reply": [
+                "A pity you cannot reach me. I imagine that would be tempting. I suppose I cannot deny that I had a hand in the mess we are currently facing. Unfortunate, really. But let me {explain}."
+              ]
+            }
+          }
+        },
+        {
+          "key": "marrow-explain",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/marrow-explain",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.doctor_marrow",
+              "keywords": [
+                "explain"
+              ],
+              "topic": 2,
+              "next_topic": 3,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/castle-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/marrow-cell-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "npc_area": {
+                "minimum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                }
+              },
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?title=Doctor_Marrow_(NPC)&oldid=440529",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Find_Doctor_Marrow",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doctor_marrow.lua:54-95",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "reply": [
+                "Before that delightful chunk of moonrock graced Thalassara with its presence, smaller fragments had already fallen. I managed to acquire a few {samples} before the less capable minds even took interest."
+              ]
+            }
+          }
+        },
+        {
+          "key": "marrow-samples",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/marrow-samples",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.doctor_marrow",
+              "keywords": [
+                "samples"
+              ],
+              "topic": 3,
+              "next_topic": 4,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/castle-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/marrow-cell-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "npc_area": {
+                "minimum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                }
+              },
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?title=Doctor_Marrow_(NPC)&oldid=440529",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Find_Doctor_Marrow",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doctor_marrow.lua:54-95",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "reply": [
+                "Fascinating material. Truly fascinating. The properties of moonsilver are... extensive. I have only begun to scratch the surface. Yet one aspect stood out above all: its {interaction} with the mind."
+              ]
+            }
+          }
+        },
+        {
+          "key": "marrow-interaction",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/marrow-interaction",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.doctor_marrow",
+              "keywords": [
+                "interaction"
+              ],
+              "topic": 4,
+              "next_topic": 5,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/castle-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/marrow-cell-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "npc_area": {
+                "minimum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                }
+              },
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?title=Doctor_Marrow_(NPC)&oldid=440529",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Find_Doctor_Marrow",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doctor_marrow.lua:54-95",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "reply": [
+                "Moonsilver does not respond to just anyone. It requires focus. Simplicity. A certain... purity of purpose. Something most people sorely lack. I found it, however, in the minds of devoted {believers}."
+              ]
+            }
+          }
+        },
+        {
+          "key": "marrow-believers",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/marrow-believers",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.doctor_marrow",
+              "keywords": [
+                "believers"
+              ],
+              "topic": 5,
+              "next_topic": 6,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/castle-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/marrow-cell-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "npc_area": {
+                "minimum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                }
+              },
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?title=Doctor_Marrow_(NPC)&oldid=440529",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Find_Doctor_Marrow",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doctor_marrow.lua:54-95",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "reply": [
+                "So I located a most convenient cult. Infiltrated it. Improved it. Elevated it. In time, I became its prophet and guided it toward a more useful {purpose}."
+              ]
+            }
+          }
+        },
+        {
+          "key": "marrow-purpose",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/marrow-purpose",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.doctor_marrow",
+              "keywords": [
+                "purpose"
+              ],
+              "topic": 6,
+              "next_topic": 7,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/castle-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/marrow-cell-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "npc_area": {
+                "minimum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                }
+              },
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?title=Doctor_Marrow_(NPC)&oldid=440529",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Find_Doctor_Marrow",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doctor_marrow.lua:54-95",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "reply": [
+                "When the larger fragment fell upon Thalassara, I was, naturally, among the first to act. I led my followers there, secured the site, and began to harvest the moonsilver. What followed was CREATION!"
+              ]
+            }
+          }
+        },
+        {
+          "key": "marrow-creation",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/marrow-creation",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.doctor_marrow",
+              "keywords": [
+                "creation"
+              ],
+              "topic": 7,
+              "next_topic": 8,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/castle-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/marrow-cell-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "npc_area": {
+                "minimum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                }
+              },
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?title=Doctor_Marrow_(NPC)&oldid=440529",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Find_Doctor_Marrow",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doctor_marrow.lua:54-95",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "reply": [
+                "Marvels. Wonders. This palace of air, moonsilver and belief you see around you was merely the beginning. I was on the verge of something truly extraordinary, until {failure} struck."
+              ]
+            }
+          }
+        },
+        {
+          "key": "marrow-failure",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/marrow-failure",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.doctor_marrow",
+              "keywords": [
+                "failure"
+              ],
+              "topic": 8,
+              "next_topic": 9,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/castle-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/marrow-cell-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "npc_area": {
+                "minimum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                }
+              },
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?title=Doctor_Marrow_(NPC)&oldid=440529",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Find_Doctor_Marrow",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doctor_marrow.lua:54-95",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "reply": [
+                "I miscalculated one variable. The devotion of my followers. Their belief was not merely useful, it was absolute. And in that blind certainty, they achieved something I had not intended. They gave form to their very own {god}."
+              ]
+            }
+          }
+        },
+        {
+          "key": "marrow-god",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/marrow-god",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.doctor_marrow",
+              "keywords": [
+                "god"
+              ],
+              "topic": 9,
+              "next_topic": 10,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/castle-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/marrow-cell-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "npc_area": {
+                "minimum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                }
+              },
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?title=Doctor_Marrow_(NPC)&oldid=440529",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Find_Doctor_Marrow",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doctor_marrow.lua:54-95",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "reply": [
+                "Yes. An actual manifestation of a being that was never meant to exist. A construct of belief, now very real, and utterly convinced that all of Tibia belongs to it. Its ambitions can only be described as {unpleasant} at best."
+              ]
+            }
+          }
+        },
+        {
+          "key": "marrow-unpleasant",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/marrow-unpleasant",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.doctor_marrow",
+              "keywords": [
+                "unpleasant"
+              ],
+              "topic": 10,
+              "next_topic": 11,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/castle-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/marrow-cell-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "npc_area": {
+                "minimum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                }
+              },
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?title=Doctor_Marrow_(NPC)&oldid=440529",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Find_Doctor_Marrow",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doctor_marrow.lua:54-95",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "reply": [
+                "It has imprisoned me, deeming me 'useful'. The audacity of that insolent construct. But this is no longer about me. If this entity is not {stopped}, its influence will spread far beyond this place. It must be stopped."
+              ]
+            }
+          }
+        },
+        {
+          "key": "marrow-stopped",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/marrow-stopped",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.doctor_marrow",
+              "keywords": [
+                "stopped"
+              ],
+              "topic": 11,
+              "next_topic": 12,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/castle-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/marrow-cell-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "npc_area": {
+                "minimum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                }
+              },
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?title=Doctor_Marrow_(NPC)&oldid=440529",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Find_Doctor_Marrow",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doctor_marrow.lua:54-95",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "reply": [
+                "I can guide you. Its defences are not impenetrable. You must confront its most devoted servant, the majordomo. A {traitor} of the highest order towards my cause."
+              ]
+            }
+          }
+        },
+        {
+          "key": "marrow-traitor",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/marrow-traitor",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.doctor_marrow",
+              "keywords": [
+                "traitor"
+              ],
+              "topic": 12,
+              "next_topic": 13,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/castle-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/marrow-cell-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "npc_area": {
+                "minimum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                }
+              },
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?title=Doctor_Marrow_(NPC)&oldid=440529",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Find_Doctor_Marrow",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doctor_marrow.lua:54-95",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "reply": [
+                "He holds the spiritual key to the inner sanctum. Slay him, and you will gain access to the heart of this {abomination}. There, you may face the so-called god itself."
+              ]
+            }
+          }
+        },
+        {
+          "key": "marrow-abomination",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/marrow-abomination",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.doctor_marrow",
+              "keywords": [
+                "abomination"
+              ],
+              "topic": 13,
+              "next_topic": 14,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/castle-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/marrow-cell-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "npc_area": {
+                "minimum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                }
+              },
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?title=Doctor_Marrow_(NPC)&oldid=440529",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Find_Doctor_Marrow",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doctor_marrow.lua:54-95",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "reply": [
+                "Do not {hesitate}. This is a perversion of will and reality alike. End it, and perhaps we can still salvage what remains of this unfortunate... experiment."
+              ]
+            }
+          }
+        },
+        {
+          "key": "marrow-hesitate",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/marrow-hesitate",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.doctor_marrow",
+              "keywords": [
+                "hesitate"
+              ],
+              "topic": 14,
+              "next_topic": 15,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/castle-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/marrow-cell-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "npc_area": {
+                "minimum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                }
+              },
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?title=Doctor_Marrow_(NPC)&oldid=440529",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Find_Doctor_Marrow",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doctor_marrow.lua:54-95",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "reply": [
+                "Fear not, as I blinded his perception towards your intrusion, I will shield you from his supposedly all seeing eye while you venture through his palace. God or not, he is no match for my scientific genius. ...",
+                "As you see, we will be {helping} each other for our mutual benefit."
+              ]
+            }
+          }
+        },
+        {
+          "key": "marrow-helping",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/marrow-helping",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.doctor_marrow",
+              "keywords": [
+                "helping"
+              ],
+              "topic": 15,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 8
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/castle-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/marrow-cell-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "npc_area": {
+                "minimum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                }
+              },
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?title=Doctor_Marrow_(NPC)&oldid=440529",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Find_Doctor_Marrow",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doctor_marrow.lua:54-95",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "reply": [
+                "Let us not confuse this situation with a plea. You need me just as much as I require your mobility and your talent for savage destructiveness. Our cooperation is simply the most efficient outcome."
+              ]
+            }
+          }
+        },
+        {
+          "key": "mimar-lobby",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/mimar-lobby",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 34144,
+                  "y": 32672,
+                  "floor": -6
+                },
+                "native": {
+                  "position": {
+                    "x": 34144,
+                    "y": 32672,
+                    "floor": -6
+                  },
+                  "ordinal": 1,
+                  "appearance": 36973
+                }
+              },
+              "requires_world_admission": false,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 6,
+                  "maximum": 7,
+                  "set": 6,
+                  "read_only": true
+                }
+              ],
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Boss:_Mimar_Haffar",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/mimar_haffar_33086_32689_15_1530.otbm"
+              ],
+              "teleport": {
+                "x": 33805,
+                "y": 32685,
+                "floor": -15
+              },
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33805,
+                      "y": 32685,
+                      "floor": -15
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "mimar-ascend",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/mimar-ascend",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33872,
+                  "y": 32696,
+                  "floor": -15
+                },
+                "native": {
+                  "position": {
+                    "x": 33872,
+                    "y": 32696,
+                    "floor": -15
+                  },
+                  "ordinal": 1,
+                  "appearance": 25056
+                }
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 6,
+                  "maximum": 7,
+                  "set": 6,
+                  "preserve": true
+                }
+              ],
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Boss:_Mimar_Haffar",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/mimar_haffar_33086_32689_15_1530.otbm"
+              ],
+              "teleport": {
+                "x": 33871,
+                "y": 32695,
+                "floor": -14
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/mimar-floor-at",
+                  "from": {
+                    "kind": "elapsed_at_least",
+                    "seconds": 30
+                  },
+                  "effect": {
+                    "kind": "set_now"
+                  }
+                }
+              ],
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33871,
+                      "y": 32695,
+                      "floor": -14
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "mimar-descend-south",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/mimar-descend-south",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33871,
+                  "y": 32696,
+                  "floor": -14
+                },
+                "native": {
+                  "position": {
+                    "x": 33871,
+                    "y": 32696,
+                    "floor": -14
+                  },
+                  "ordinal": 1,
+                  "appearance": 25056
+                }
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 6,
+                  "maximum": 7,
+                  "set": 6,
+                  "preserve": true
+                }
+              ],
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Boss:_Mimar_Haffar",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/mimar_haffar_33086_32689_15_1530.otbm"
+              ],
+              "teleport": {
+                "x": 33872,
+                "y": 32695,
+                "floor": -15
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/mimar-floor-at",
+                  "from": {
+                    "kind": "elapsed_at_least",
+                    "seconds": 30
+                  },
+                  "effect": {
+                    "kind": "set_now"
+                  }
+                }
+              ],
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33872,
+                      "y": 32695,
+                      "floor": -15
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "mimar-descend-north",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/mimar-descend-north",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33871,
+                  "y": 32679,
+                  "floor": -14
+                },
+                "native": {
+                  "position": {
+                    "x": 33871,
+                    "y": 32679,
+                    "floor": -14
+                  },
+                  "ordinal": 1,
+                  "appearance": 25056
+                }
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 6,
+                  "maximum": 7,
+                  "set": 6,
+                  "preserve": true
+                }
+              ],
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Boss:_Mimar_Haffar",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/mimar_haffar_33086_32689_15_1530.otbm"
+              ],
+              "teleport": {
+                "x": 33871,
+                "y": 32683,
+                "floor": -15
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/mimar-floor-at",
+                  "from": {
+                    "kind": "elapsed_at_least",
+                    "seconds": 30
+                  },
+                  "effect": {
+                    "kind": "set_now"
+                  }
+                }
+              ],
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33871,
+                      "y": 32683,
+                      "floor": -15
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "mimar-fight",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/mimar-fight",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "use",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33810,
+                  "y": 32690,
+                  "floor": -15
+                },
+                "native": {
+                  "position": {
+                    "x": 33810,
+                    "y": 32690,
+                    "floor": -15
+                  },
+                  "ordinal": 1,
+                  "appearance": 8911
+                }
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Boss:_Mimar_Haffar",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/mimar_haffar_33086_32689_15_1530.otbm"
+              ],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 6,
+                  "maximum": 6,
+                  "set": 6,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/mimar-fight",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": false
+                }
+              ],
+              "effects": {
+                "encounter": {
+                  "minimum_level": 300,
+                  "players": [
+                    {
+                      "to": {
+                        "x": 33869,
+                        "y": 32693,
+                        "floor": -15
+                      },
+                      "from": {
+                        "x": 33806,
+                        "y": 32689,
+                        "floor": -15
+                      }
+                    },
+                    {
+                      "to": {
+                        "x": 33870,
+                        "y": 32693,
+                        "floor": -15
+                      },
+                      "from": {
+                        "x": 33807,
+                        "y": 32689,
+                        "floor": -15
+                      }
+                    },
+                    {
+                      "to": {
+                        "x": 33871,
+                        "y": 32693,
+                        "floor": -15
+                      },
+                      "from": {
+                        "x": 33808,
+                        "y": 32689,
+                        "floor": -15
+                      }
+                    },
+                    {
+                      "to": {
+                        "x": 33872,
+                        "y": 32693,
+                        "floor": -15
+                      },
+                      "from": {
+                        "x": 33809,
+                        "y": 32689,
+                        "floor": -15
+                      }
+                    },
+                    {
+                      "to": {
+                        "x": 33873,
+                        "y": 32693,
+                        "floor": -15
+                      },
+                      "from": {
+                        "x": 33810,
+                        "y": 32689,
+                        "floor": -15
+                      }
+                    }
+                  ],
+                  "monsters": [
+                    {
+                      "creature": "oteryn:creature.mimar_haffar",
+                      "position": {
+                        "x": 33871,
+                        "y": 32688,
+                        "floor": -15
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.energy_cannon",
+                      "position": {
+                        "x": 33864,
+                        "y": 32689,
+                        "floor": -15
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.energy_cannon_right",
+                      "position": {
+                        "x": 33878,
+                        "y": 32689,
+                        "floor": -15
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.trapped_soul",
+                      "position": {
+                        "x": 33870,
+                        "y": 32682,
+                        "floor": -15
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.trapped_soul",
+                      "position": {
+                        "x": 33872,
+                        "y": 32682,
+                        "floor": -15
+                      }
+                    }
+                  ],
+                  "room_min": {
+                    "x": 33858,
+                    "y": 32675,
+                    "floor": -15
+                  },
+                  "room_max": {
+                    "x": 33884,
+                    "y": 32698,
+                    "floor": -15
+                  },
+                  "return_after_ms": 900000,
+                  "return_position": {
+                    "x": 33805,
+                    "y": 32685,
+                    "floor": -15
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "mimar-defeated",
+          "completes": false,
+          "trigger": {
+            "kind": "kill",
+            "counter": {
+              "key": "oteryn:quest-transition/native-kills/make-believe-mimar",
+              "creature": "oteryn:creature.mimar_haffar",
+              "track": "oteryn:quest-progress/make-believe/mimar-defeated",
+              "gate": "oteryn:quest-progress/make-believe/thalassara",
+              "gate_value": 6,
+              "minimum": 0,
+              "maximum": 1,
+              "encounter_source": "oteryn:quest-callback/authored-make-believe/mimar-fight",
+              "advance_gate_to": 7
             }
           }
         }

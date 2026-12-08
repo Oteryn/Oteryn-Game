@@ -36,7 +36,7 @@ def profile(definition, binding, facts):
     stackable = facts['stackable']
     pickupable = facts['pickupable']
     movable = facts['movable']
-    return {
+    result = {
         'authoring': {'item': definition['identity']},
         'production_definition': {
             'family': 'Item', 'production_key': definition['identity']['key'],
@@ -70,6 +70,16 @@ def profile(definition, binding, facts):
             'temporal': NOT_APPLICABLE,
         },
     }
+
+    if slot := facts.get('equipment_slot'):
+        equipment = definition['semantics']['equipment']
+        pattern, = equipment['value']['patterns']['value']
+        if equipment['state'] != 'KNOWN' or pattern['primary_slot'] != known(slot):
+            raise ValueError(f"CRYSTAL_ORDINARY_ITEM_EQUIPMENT:{definition['identity']['key']}")
+        result['semantics']['equipment'] = equipment
+    if facts.get('charges_absent'):
+        result['semantics']['charges'] = NOT_APPLICABLE
+    return result
 
 
 def source_records(root):

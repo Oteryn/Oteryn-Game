@@ -73,8 +73,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .find_map(|(_, entry)| (entry.item.item_instance_id == source_id).then_some(entry))
         })?;
         let key = &source_entry.item.definition.production_key;
-        if oteryn_gameplay_items::item_cosmetics::rule(key)
-            .is_some_and(|rule| rule.target_item_id.is_some())
+        if oteryn_gameplay_items::talisman::recipe(key).is_some()
+            || oteryn_gameplay_items::item_cosmetics::rule(key)
+                .is_some_and(|rule| rule.target_item_id.is_some())
         {
             request.source = source_id;
             request.target = Some(target_id);
@@ -121,8 +122,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             && result.disposition == UseDisposition::Committed
             && let Some(feedback) = result
                 .effects
-                .get("cosmetic")
-                .and_then(|effect| effect.get("feedback"))
+                .get("talisman_feedback")
+                .or_else(|| {
+                    result
+                        .effects
+                        .get("cosmetic")
+                        .and_then(|effect| effect.get("feedback"))
+                })
                 .and_then(serde_json::Value::as_str)
         {
             self.states

@@ -233,16 +233,48 @@ pub(super) async fn use_sewer(
     command_id: u64,
     position: TilePos,
 ) -> TestResult<(Vec<u8>, Vec<u8>)> {
+    use_visible_map_item(owner, admitted, command_id, position, 435, false).await
+}
+
+pub(super) async fn use_visible_map_item(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    command_id: u64,
+    position: TilePos,
+    appearance: u16,
+    require_handle: bool,
+) -> TestResult<(Vec<u8>, Vec<u8>)> {
+    use_visible_map_target(
+        owner, admitted, command_id,
+        VisibleMapUse { position, appearance, require_handle, tool: None },
+    ).await
+}
+
+pub(super) struct VisibleMapUse {
+    pub position: TilePos,
+    pub appearance: u16,
+    pub require_handle: bool,
+    pub tool: Option<std::num::NonZeroU32>,
+}
+
+pub(super) async fn use_visible_map_target(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    command_id: u64,
+    request: VisibleMapUse,
+) -> TestResult<(Vec<u8>, Vec<u8>)> {
+    let VisibleMapUse { position, appearance, require_handle, tool } = request;
     use crate::foundation::{MessageType, decode_wire_envelope};
     use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
     use oteryn_protocol_oteryn::world_map::{
         MapOrigin, STATE_DOMAIN_WORLD_MAP_VIEW, decode_world_map_snapshot,
     };
     use oteryn_protocol_oteryn::world_object::{
-        UseIntent, UseTarget, WorldObjectTarget, encode_item_use_intent,
+        MapUseTarget, UseIntent, UseTarget, WorldObjectTarget, encode_item_use_intent,
     };
     use tokio::io::AsyncWriteExt;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let generation = admitted.continuity.connection_generation;
     let receiving = async move {
         let mut target = None;
         loop {
@@ -268,7 +300,7 @@ pub(super) async fn use_sewer(
                             continue;
                         }
                         for item in tile.items {
-                            if item.appearance_id != 435 {
+                            if item.appearance_id != appearance {
                                 continue;
                             }
                             target = Some(match item.origin {
@@ -276,7 +308,7 @@ pub(super) async fn use_sewer(
                                 MapOrigin::BaseOrdinal {
                                     ordinal,
                                     object_revision,
-                                } => {
+                                } if !require_handle => {
                                     let mut placement = snapshot.header.bundle_digest.to_vec();
                                     placement.extend_from_slice(
                                         &crate::map::view::placement_key(position, ordinal)
@@ -288,8 +320,10 @@ pub(super) async fn use_sewer(
                                         expected_revision: object_revision,
                                     })
                                 }
-                                MapOrigin::DisplayOnly => {
-                                    return Err("sewer is display-only".into());
+                                _ => {
+                                    return Err(
+                                        "wrong target origin for the visible map item".into()
+                                    );
                                 }
                             });
                         }
@@ -300,15 +334,26 @@ pub(super) async fn use_sewer(
                 break;
             }
         }
+        let target = target.ok_or("server did not publish the expected map item")?;
+        let (target, use_with_map_item) = if let Some(tool) = tool {
+            let target = match target {
+                UseTarget::Item(handle) => MapUseTarget::Item(handle),
+                UseTarget::WorldObject(object) => MapUseTarget::Object(object),
+                _ => return Err("expected an interactive item".into()),
+            };
+            (UseTarget::ItemByDefinition(tool), Some(target))
+        } else {
+            (target, None)
+        };
         let payload = encode_item_use_intent(&UseIntent {
-            target: target.ok_or("visible sewer")?,
+            target,
             use_with: None,
-            use_with_map_item: None,
+            use_with_map_item,
             use_with_position: None,
         })
         .map_err(debug)?;
         let frame = oteryn_protocol_oteryn::encode_client_command(
-            1,
+            generation,
             &oteryn_protocol_oteryn::ClientCommandValue {
                 command_id,
                 command_type: 2,

@@ -15,25 +15,27 @@ pub(super) async fn satisfied(
     {
         return Ok(false);
     }
-    if let Some(item) = &requirements.equipped_extra {
-        // The quest writer holds the Character root. Slot 10 is the native Extra slot.
-        let equipped: Option<bool> = sqlx::query_scalar(
-            "SELECT true FROM game_character_equipment_slots s
-             JOIN game_item_instances i USING(item_instance_id)
-             WHERE s.character_id=encode($1,'hex')::uuid
-               AND s.world_id=encode($2,'hex')::uuid
-               AND i.world_id=s.world_id AND s.slot=10 AND i.lifecycle=1
-               AND i.definition_family='Item' AND i.definition_production_key=$3
-             FOR UPDATE OF i",
+    if let Some(item) = &requirements.equipped_extra
+        && !wears(tx, character, world, 10, &[item.as_str()]).await?
+    {
+        return Ok(false);
+    }
+    if requirements.diving_helmet
+        && !wears(
+            tx,
+            character,
+            world,
+            1,
+            &[
+                "oteryn:item.tibia.i5460",
+                "oteryn:item.tibia.i11585",
+                "oteryn:item.tibia.i13995",
+                "oteryn:item.tibia.i14258",
+            ],
         )
-        .bind(character.as_bytes().as_slice())
-        .bind(world.as_slice())
-        .bind(item)
-        .fetch_optional(&mut **tx)
-        .await?;
-        if equipped.is_none() {
-            return Ok(false);
-        }
+        .await?
+    {
+        return Ok(false);
     }
     let held: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_blessings WHERE character_id=encode($1,'hex')::uuid AND blessing_key=ANY($2::text[])")
         .bind(character.as_bytes().as_slice())
@@ -41,6 +43,32 @@ pub(super) async fn satisfied(
         .fetch_one(&mut **tx)
         .await?;
     Ok(usize::try_from(held).ok() == Some(requirements.blessings.len()))
+}
+
+// The quest writer holds the Character root while checking the Head or Extra slot.
+async fn wears(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character: CharacterId,
+    world: &[u8; 16],
+    slot: i16,
+    items: &[&str],
+) -> Result<bool, DurabilityError> {
+    Ok(sqlx::query_scalar::<_, bool>(
+        "SELECT true FROM game_character_equipment_slots s
+         JOIN game_item_instances i USING(item_instance_id)
+         WHERE s.character_id=encode($1,'hex')::uuid
+           AND s.world_id=encode($2,'hex')::uuid
+           AND i.world_id=s.world_id AND s.slot=$3 AND i.lifecycle=1
+           AND i.definition_family='Item' AND i.definition_production_key=ANY($4::text[])
+         FOR UPDATE OF i",
+    )
+    .bind(character.as_bytes().as_slice())
+    .bind(world.as_slice())
+    .bind(slot)
+    .bind(items)
+    .fetch_optional(&mut **tx)
+    .await?
+    .is_some())
 }
 
 /// The existing Premium owner evaluates its native account fence inside this transaction.
@@ -140,7 +168,7 @@ mod tests {
                     .bind(character.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
                 let world = harness::id(harness::WORLD);
                 let mut requirements = CharacterRequirements {
-                    premium: false, promoted: true, blessings: vec![], equipped_extra: None,
+                    premium: false, promoted: true, blessings: vec![], equipped_extra: None, diving_helmet: false,
                 };
                 assert!(!satisfied(&mut tx, character, &world, &requirements).await?);
                 // A deferred purchase FK is deliberately never committed: this fixture

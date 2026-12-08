@@ -33,6 +33,10 @@ impl<T> QuestScheduler<T> {
         self.pending.iter().map(|entry| &entry.event)
     }
 
+    pub(super) fn iter_mut(&mut self) -> impl Iterator<Item = &mut T> {
+        self.pending.iter_mut().map(|entry| &mut entry.event)
+    }
+
     /// Reserve before committing the source interaction.
     pub(super) fn try_reserve_one(&mut self) -> Result<(), std::collections::TryReserveError> {
         self.pending.try_reserve(1)

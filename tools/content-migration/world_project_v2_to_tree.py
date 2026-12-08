@@ -528,6 +528,9 @@ def materialize_item_tree(
     from cook_quest_items import extend_references as extend_cook_references
 
     extend_cook_references(item_records, ROOT)
+    from magnolia_torch import extend_references as extend_magnolia_torch
+
+    extend_magnolia_torch(item_records, ROOT)
     from cake_bridge_reference import extend_records as extend_cake_bridge_reference
 
     extend_cake_bridge_reference(item_records, ROOT)

@@ -90,6 +90,8 @@ mod damage_ledger;
 mod controlled_companion_native_tests;
 #[path = "carrier/echo_warden.rs"]
 pub mod echo_warden;
+mod mimar;
+pub mod moonsnow;
 pub mod native_source_death;
 pub mod native_translation_events;
 mod primal;

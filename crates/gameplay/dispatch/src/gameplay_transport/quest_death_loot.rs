@@ -9,6 +9,8 @@ use std::sync::OnceLock;
 #[serde(deny_unknown_fields)]
 struct Rule {
     objective: String,
+    #[serde(default)]
+    encounter_source: Option<String>,
     item_source_id: u32,
     sources: Vec<String>,
 }
@@ -34,9 +36,7 @@ fn rules() -> Result<&'static [Rule], ()> {
                 || document.rules.len() > 48
                 || document.rules.iter().any(|rule| {
                     !seen.insert(&rule.objective)
-                        || !objectives
-                            .iter()
-                            .any(|objective| objective.key == rule.objective)
+                        || !known_objective(rule, objectives)
                         || rule.item_source_id == 0
                         || rule.item_source_id > u32::from(u16::MAX)
                         || rule.sources.is_empty()
@@ -56,6 +56,24 @@ fn rules() -> Result<&'static [Rule], ()> {
         .map_err(|_| ())
 }
 
+fn known_objective(
+    rule: &Rule,
+    objectives: &[oteryn_gameplay_quests::quest::death_objectives::DeathObjective],
+) -> bool {
+    let Some(source) = &rule.encounter_source else {
+        return objectives
+            .iter()
+            .any(|objective| objective.key == rule.objective);
+    };
+    // Authored phases are scoped to the active catalogue. Their locked native
+    // capture below proves the exact transition and encounter owner together.
+    rule.objective
+        .starts_with("oteryn:quest-transition/native-kills/")
+        && source.starts_with("oteryn:quest-callback/")
+        && rule.objective.len() <= 192
+        && source.len() <= 192
+}
+
 /// The same retained capture is reused after duplicate lethal notifications and requeues.
 /// No quest snapshot or roster is reselected while settling an accepted death.
 pub(super) fn capture(entry: &mut PendingKillSettlement) {
@@ -69,13 +87,23 @@ fn selected(entry: &PendingKillSettlement) -> Vec<u32> {
     let (Some(captured), Ok(rules)) = (&entry.grizzly, rules()) else {
         return Vec::new();
     };
-    let keys = captured.loot_objectives(entry.facts.principal.character.as_bytes());
+    use crate::durability::quest_state::native_kills::NativeDeathSource;
+
+    let principal = entry.facts.principal.character.as_bytes();
+    let keys = captured.loot_objectives(principal);
     let mut seen = BTreeSet::new();
     rules
         .iter()
         .filter_map(|rule| {
-            (keys.contains(&rule.objective.as_str()) && seen.insert(rule.item_source_id))
-                .then_some(rule.item_source_id)
+            let qualified = match &rule.encounter_source {
+                None => keys.contains(&rule.objective.as_str()),
+                Some(source) => captured.native.iter().any(|recipient| {
+                    &recipient.character == principal
+                        && recipient.death.transition == rule.objective
+                        && matches!(&recipient.death.source, NativeDeathSource::Encounter(capture) if &capture.source == source)
+                }),
+            };
+            (qualified && seen.insert(rule.item_source_id)).then_some(rule.item_source_id)
         })
         .collect()
 }

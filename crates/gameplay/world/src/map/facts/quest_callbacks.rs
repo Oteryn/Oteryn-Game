@@ -196,6 +196,7 @@ pub(super) struct CallbackStates {
     timed_base_items: BTreeMap<u64, u64>,
     portals: BTreeMap<TilePos, DynamicPortal>,
     solid_items: BTreeSet<TilePos>,
+    light_period_solids: BTreeSet<(TilePos, u64)>,
     paid_scene_items: BTreeMap<CommandRef, (TilePos, u64, u16)>,
     scene_items: BTreeMap<(TilePos, u64, u16), (EntryId, bool)>,
     merchant_barricades: BTreeMap<u64, (TilePos, EntryId)>,
@@ -667,6 +668,11 @@ impl CallbackStates {
 
     pub(super) fn phase_has_dynamic_blocker(&self, pos: TilePos) -> bool {
         self.solid_items.contains(&pos)
+            || self
+                .light_period_solids
+                .range((pos, 0)..=(pos, u64::MAX))
+                .next()
+                .is_some()
             || self.scene_blocks(pos)
             || self.batch_blockers.contains(&pos)
             || self.merchant_barricades.values().any(|(at, _)| *at == pos)
@@ -684,6 +690,7 @@ impl CallbackStates {
         };
         self.movement_items.retain(|p, _| !cleared(p));
         self.solid_items.retain(|p| !cleared(p));
+        self.light_period_solids.retain(|(p, _)| !cleared(p));
         self.scene_items.retain(|(p, _, _), _| !cleared(p));
         self.paid_scene_items.retain(|_, (p, _, _)| !cleared(p));
         self.merchant_barricades.retain(|_, (pos, _)| !cleared(pos));
@@ -727,6 +734,7 @@ impl CallbackStates {
             + self.movement_speech.len()
             + self.portals.len()
             + self.solid_items.len()
+            + self.light_period_solids.len()
             + self.scene_items.len()
             + self.paid_scene_items.len()
             + self.merchant_barricades.len()
@@ -1764,7 +1772,9 @@ impl BundleFacts {
             };
             let key = id.get();
             let previous = states.changed.get(&key);
-            let additional = 1 + usize::from(previous.is_none());
+            let solid = matches!(facts.definition, MapDefinition::Terrain(_))
+                && self.movement_solidities.get(&appearance) == Some(&true);
+            let additional = 1 + usize::from(previous.is_none()) + usize::from(solid);
             let Some(revision) = previous.map_or(0, |(revision, _)| *revision).checked_add(1)
             else {
                 return false;
@@ -1780,11 +1790,15 @@ impl BundleFacts {
                 .entry(pos)
                 .or_default()
                 .push(view::ComposedEntry { source, facts });
+            if solid {
+                states.light_period_solids.insert((pos, key));
+            }
         } else if let Some(entries) = states.movement_items.get_mut(&pos) {
             entries.retain(|entry| entry.source != source);
             if entries.is_empty() {
                 states.movement_items.remove(&pos);
             }
+            states.light_period_solids.remove(&(pos, id.get()));
         }
         states.emit_effect(None, pos, effect);
         true

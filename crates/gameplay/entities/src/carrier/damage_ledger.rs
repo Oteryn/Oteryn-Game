@@ -990,6 +990,17 @@ impl ChannelActorCarrier {
                 },
             }
         }
+        let revival = match &self.slots[index] {
+            Slot::CreatureOccupied { spell_combat, .. } => spell_combat
+                .moonsnow
+                .cancel_damage(effective_damage >= original_health, original_health),
+            _ => None,
+        };
+        if let Some((_, restored)) = revival {
+            damage_phase_health = restored;
+            actual_damage = 0;
+            source_damage_canceled = true;
+        }
         let next = damage_phase_health
             .checked_sub(actual_damage)
             .ok_or(CarrierError::DamageOverflow)?
@@ -1098,6 +1109,10 @@ impl ChannelActorCarrier {
                 .map_err(|_| CarrierError::CommitAllocationFailed)?;
         }
         spell_combat.arbaziloth_shields = arbaziloth_shields;
+        if let Some((stage, _)) = revival {
+            spell_combat.moonsnow = stage;
+        }
+
         if let Some(successor) = prepared_w01_conditions {
             committed.conditions = successor;
         }

@@ -275,6 +275,99 @@ fn within_the_tides_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest
                 .map(|(stage, text)| (stage, JournalText::Text(text.into())))
                 .collect(),
             ),
+        }, QuestLogMission {
+            name: "Of Feathers and Flowers".into(),
+            track: track.key.clone(),
+            start_value: 4,
+            end_value: 5,
+            journal: QuestJournal::PerStage(
+                [
+                    (4, "Follow the three feathers to the secret chambers. Join the silver and golden hands, then add the bronze hand."),
+                    (5, "You reached Marapur through the portal in the Kha'zeel Mountains with the Asuri Talisman."),
+                ]
+                .into_iter()
+                .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                .collect(),
+            ),
+        }, QuestLogMission {
+            name: "Coastal Concerns".into(),
+            track: track.key.clone(),
+            start_value: 6,
+            end_value: 9,
+            journal: QuestJournal::PerStage(
+                [
+                    (6, "Pick Moon Mint on the Fading Isles and bring Coral from the Great Pearl Fan Reef. Grind the coral and add it to the moon mint distillate in Silvertides."),
+                    (7, "The Giant Beavers have their cure. Ask Nilavarna what you can do for the coast."),
+                    (8, "Defeat 300 Foam Stalkers or Two-Headed Turtles at the Great Pearl Fan Reef, then report to Nilavarna."),
+                    (9, "Nilavarna asked you to find Timira beneath the Emerald Gardens."),
+                ]
+                .into_iter()
+                .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                .collect(),
+            ),
+        }, QuestLogMission {
+            name: "Timira the Many-Headed".into(),
+            track: track.key.clone(),
+            start_value: 9,
+            end_value: 11,
+            journal: QuestJournal::PerStage(
+                [
+                    (9, "Collect sparkling water and pour it into the shattered crystal. In the next chamber, charge yourself at the dark crystal before facing Timira."),
+                    (10, "Timira has returned to her senses. Tell Nilavarna what happened."),
+                    (11, "Nilavarna thanked you for saving Timira and gave you a Colourful Water Lily."),
+                ]
+                .into_iter()
+                .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                .collect(),
+            ),
+        }, QuestLogMission {
+            name: "The Moonfall Observatory".into(),
+            track: "oteryn:quest-progress/authored/within-the-tides/observatory".into(),
+            start_value: 1,
+            end_value: 8,
+            journal: QuestJournal::PerStage(
+                [
+                    (1, "Vrisaki asked you to speak to Udu about the observatory."),
+                    (2, "Use the lever beneath the observatory to slow the water wheel."),
+                    (3, "Use a hammer on the slowed water wheel."),
+                    (4, "Tell Udu you repaired the wheel."),
+                    (5, "Find the telescope lens in a Jungle Moa Nest west of the observatory."),
+                    (6, "Return the glass lens to Udu."),
+                    (7, "Use Udu's chart at night at the Moonfall watchtower, in the Murmuring Wilderness and at the Sparkling Lagoon."),
+                    (8, "Udu has the completed chart and the Moonfall Observatory is working again."),
+                ]
+                .into_iter()
+                .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                .collect(),
+            ),
+        }, QuestLogMission {
+            name: "The Moonlight Aster".into(),
+            track: "oteryn:quest-progress/authored/within-the-tides/aster-won".into(),
+            start_value: 0,
+            end_value: 1,
+            journal: QuestJournal::PerStage(
+                [
+                    (0, "Defeat two Vicious Liches and two Vile Destroyers in their palace rooms before opening the Moonlight Aster's door."),
+                    (1, "The Moonlight Aster's corpse holds a Peacock Feather. It will reveal the secret chamber beneath Stonehome."),
+                ]
+                .into_iter()
+                .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                .collect(),
+            ),
+        }, QuestLogMission {
+            name: "The Winter Bloom".into(),
+            track: "oteryn:quest-progress/authored/within-the-tides/winter-won".into(),
+            start_value: 0,
+            end_value: 1,
+            journal: QuestJournal::PerStage(
+                [
+                    (0, "Defeat the Solitary Frost Dragon and both Greater Energy Elementals to enter the Winter Bloom's chamber."),
+                    (1, "The Winter Bloom's corpse holds a Swan Feather. Watch for the Frost Flowers on Folda."),
+                ]
+                .into_iter()
+                .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                .collect(),
+            ),
         }],
     })
 }
@@ -702,6 +795,33 @@ fn make_believe_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
             ),
         });
     }
+    if lowered
+        .catalogue()
+        .transition("oteryn:quest-reward/make-believe/marrow-helping")
+        .is_some()
+    {
+        missions.push(QuestLogMission {
+            name: "Find Doctor Marrow".into(),
+            track: super::super::make_believe::THALASSARA.into(),
+            start_value: 7,
+            end_value: 8,
+            journal: QuestJournal::PerStage(
+                [
+                    (
+                        7,
+                        "Enter the cult's castle and speak to Doctor Marrow in his prison cell.",
+                    ),
+                    (
+                        8,
+                        "Doctor Marrow asked you to defeat Maior Domus and open the inner sanctum.",
+                    ),
+                ]
+                .into_iter()
+                .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                .collect(),
+            ),
+        });
+    }
     Some(QuestLogQuest {
         key: track.quest.clone(),
         title: "Make Believe".into(),
@@ -1007,6 +1127,52 @@ fn marapur_research_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest
                     [
                         (16, "Use the blessed blue lava on the four plates one tile south of the large crystal apparatus."),
                         (17, "The runes sealed the moonsilver. Beyond the eastern portal, you can confront the princess."),
+                    ]
+                    .into_iter()
+                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                    .collect(),
+                ),
+            },
+            QuestLogMission {
+                name: "Defeat the Princess".into(),
+                track: track.key.clone(),
+                start_value: 17,
+                end_value: 18,
+                journal: QuestJournal::PerStage(
+                    [
+                        (17, "Enter the eastern chamber and defeat the Moonsnow Magnolia."),
+                        (18, "The princess has fallen and the entrance has collapsed. Recover the lit torch and the icicle chisel."),
+                    ]
+                    .into_iter()
+                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                    .collect(),
+                ),
+            },
+            QuestLogMission {
+                name: "Escape".into(),
+                track: track.key.clone(),
+                start_value: 18,
+                end_value: 20,
+                journal: QuestJournal::PerStage(
+                    [
+                        (18, "Take the lit torch from the skeleton and an icicle to use as a chisel. Warm the north wall with the torch."),
+                        (19, "Use the icicle chisel on the warmed wall."),
+                        (20, "Follow the north corridor to the rope spot, then return to Nilavarna."),
+                    ]
+                    .into_iter()
+                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                    .collect(),
+                ),
+            },
+            QuestLogMission {
+                name: "A Danger Averted".into(),
+                track: track.key.clone(),
+                start_value: 20,
+                end_value: 21,
+                journal: QuestJournal::PerStage(
+                    [
+                        (20, "Tell Nilavarna in Marapur that the moonsilver is sealed."),
+                        (21, "Nilavarna awarded you a Skewered Fish and Amati’s Echo."),
                     ]
                     .into_iter()
                     .map(|(stage, text)| (stage, JournalText::Text(text.into())))

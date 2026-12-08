@@ -383,6 +383,28 @@ fn unique_eligible_at<'a>(
             return Some(native);
         }
     }
+    // The original east door also serves the earlier palace route. An admitted
+    // Tides hunter on the Aster staging side may enter the current fight.
+    const ASTER: &str = "oteryn:quest-callback/authored-within-the-tides/aster-entry";
+    const PALACE_DOOR: &str = "oteryn:quest-callback/engenc/asura/s4/door";
+    for (aster, palace) in [(selected, alternative), (alternative, selected)] {
+        if aster.key == ASTER && palace.key == PALACE_DOOR {
+            return Some(
+                if actor_at.is_some_and(|at| {
+                    aster.effects.encounter.as_ref().is_some_and(|encounter| {
+                        encounter
+                            .players
+                            .iter()
+                            .any(|player| local(player.from) == at)
+                    })
+                }) {
+                    aster
+                } else {
+                    palace
+                },
+            );
+        }
+    }
     // The fire door and Orchid share a placement. Only the Orchid staging
     // tile can start that encounter; the chamber side still opens the door.
     const FIRE_DOOR: &str = "oteryn:quest-callback/engenc/asura/s3/door";
@@ -536,6 +558,33 @@ fn shared_added_source(
                 .iter()
                 .any(|expected| expected == callback)
             || super::world_respawns::raven_herb::matches_source(
+                callback,
+                Position {
+                    x,
+                    y,
+                    floor: pos.floor,
+                },
+                appearance,
+            )
+            || super::world_respawns::secret_chamber_blooms::matches_source(
+                callback,
+                Position {
+                    x,
+                    y,
+                    floor: pos.floor,
+                },
+                appearance,
+            )
+            || super::world_respawns::timira_water::matches_source(
+                callback,
+                Position {
+                    x,
+                    y,
+                    floor: pos.floor,
+                },
+                appearance,
+            )
+            || encounter::escape_sources::matches_source(
                 callback,
                 Position {
                     x,
@@ -702,6 +751,12 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
                                     id,
                                     binding.appearance,
                                 )
+                        }
+                        Some(StepInTransition::Teleport { .. })
+                            if callback.effects.scripted_teleport =>
+                        {
+                            map.facts
+                                .quest_callback_native_object(key, id, binding.appearance)
                         }
                         Some(StepInTransition::Teleport { destination }) => {
                             map.floors.teleport(pos) == Some(tile(destination))

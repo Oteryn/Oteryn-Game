@@ -328,7 +328,7 @@ def apply_wiki_br_cells(candidates: dict, scope: dict) -> None:
                 continue
             name = next(
                 (field["value"]["value"] for field in declaration.get("fields", [])
-                 if field["field_path"] == "oteryn:source.npc.display_name"),
+                 if field["field_path"] in ("oteryn:source.npc.display_name", "oteryn:source.npc.bulk.name")),
                 None,
             )
             if not isinstance(name, str) or not name:

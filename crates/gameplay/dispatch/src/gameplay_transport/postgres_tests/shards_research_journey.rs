@@ -53,3 +53,177 @@ fn only_the_fourth_distinct_citadel_rune_empties_the_blessed_flask() -> TestResu
         },
     )
 }
+
+#[test]
+fn only_both_native_palace_hunts_open_aster_and_its_corpse_contains_the_peacock_feather()
+-> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "within-the-tides-aster",
+        256 << 20,
+        || {
+            let name = format!(
+                "{}#{}",
+                shards_research_fixtures::WITHIN_TIDES,
+                shards_research_fixtures::ASTER_VARIANT
+            );
+            quest_world_callbacks_fixtures::scenario(
+                &name,
+                shards_research_fixtures::ASTER_APPROACH,
+                false,
+            )
+        },
+    )
+}
+
+#[test]
+fn the_two_native_hand_combinations_open_marapur_and_keep_the_asuri_talisman() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "within-the-tides-marapur",
+        256 << 20,
+        || {
+            let name = format!(
+                "{}#{}",
+                shards_research_fixtures::WITHIN_TIDES,
+                shards_research_fixtures::MARAPUR_VARIANT
+            );
+            quest_world_callbacks_fixtures::scenario(
+                &name,
+                shards_research_fixtures::MARAPUR_APPROACH,
+                false,
+            )
+        },
+    )
+}
+
+#[test]
+fn the_coastal_cure_and_three_hundred_reef_kills_unlock_timira() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "within-the-tides-coastal",
+        256 << 20,
+        || {
+            let name = format!(
+                "{}#{}",
+                shards_research_fixtures::WITHIN_TIDES,
+                shards_research_fixtures::COASTAL_VARIANT
+            );
+            quest_world_callbacks_fixtures::scenario(
+                &name,
+                shards_research_fixtures::COASTAL_APPROACH,
+                false,
+            )
+        },
+    )
+}
+
+#[test]
+fn all_three_feathers_open_the_secret_chambers_and_the_note_unlocks_valorcrest() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "within-the-tides-secret-chambers",
+        256 << 20,
+        || {
+            let name = format!(
+                "{}#{}",
+                shards_research_fixtures::WITHIN_TIDES,
+                shards_research_fixtures::SECRET_VARIANT,
+            );
+            quest_world_callbacks_fixtures::scenario(
+                &name,
+                shards_research_fixtures::SECRET_APPROACH,
+                false,
+            )
+        },
+    )
+}
+
+#[test]
+fn the_dragon_and_both_elementals_open_winter_bloom_and_the_swan_feather() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "within-the-tides-winter-bloom",
+        256 << 20,
+        || {
+            let name = format!(
+                "{}#{}",
+                shards_research_fixtures::WITHIN_TIDES,
+                shards_research_fixtures::WINTER_VARIANT
+            );
+            quest_world_callbacks_fixtures::scenario(
+                &name,
+                shards_research_fixtures::WINTER_APPROACH,
+                false,
+            )
+        },
+    )
+}
+
+#[test]
+fn only_sparkling_water_and_five_separated_dark_charges_open_timira_and_earn_the_lily()
+-> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "within-the-tides-timira",
+        256 << 20,
+        || {
+            let name = format!(
+                "{}#{}",
+                shards_research_fixtures::WITHIN_TIDES,
+                super::timira_fixtures::VARIANT,
+            );
+            quest_world_callbacks_fixtures::scenario(
+                &name,
+                super::timira_fixtures::ENTRY_APPROACH,
+                false,
+            )
+        },
+    )
+}
+
+#[test]
+fn magnolia_revives_once_then_the_native_escape_earns_amatis_echo() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "moonsnow-magnolia-escape",
+        256 << 20,
+        || {
+            let name = format!(
+                "{}#{}",
+                shards_research_fixtures::NAME,
+                super::magnolia_fixtures::VARIANT,
+            );
+            quest_world_callbacks_fixtures::scenario(
+                &name,
+                super::magnolia_fixtures::START,
+                false,
+            )
+        },
+    )
+}
+
+#[test]
+fn the_repaired_observatory_accepts_three_distinct_night_constellations() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack("within-the-tides-observatory", 256 << 20, || {
+        let name = format!("{}#{}", shards_research_fixtures::WITHIN_TIDES, super::observatory_fixtures::VARIANT);
+        quest_world_callbacks_fixtures::scenario(&name, super::observatory_fixtures::START, false)
+    })
+}

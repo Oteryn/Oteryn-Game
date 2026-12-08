@@ -53,7 +53,7 @@ fn engenc_postgres_native_energy_chamber_admission() -> TestResult {
 }
 
 #[test]
-fn engenc_postgres_orchid_death_and_treasure() -> TestResult {
+fn flaming_orchid_leaves_the_feather_and_opens_the_palace_treasure() -> TestResult {
     run(
         "engenc-asura-native-orchid",
         Position {

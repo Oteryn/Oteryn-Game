@@ -20,78 +20,6 @@
       },
       "tracks": [
         {
-          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
-          "initial": 0,
-          "minimum": 0,
-          "maximum": 17
-        },
-        {
-          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/yukti",
-          "initial": 0,
-          "minimum": 0,
-          "maximum": 1
-        },
-        {
-          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/gauge",
-          "initial": 0,
-          "minimum": 0,
-          "maximum": 1
-        },
-        {
-          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/tide-lagoon",
-          "initial": 0,
-          "minimum": 0,
-          "maximum": 1
-        },
-        {
-          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/tide-south-garden",
-          "initial": 0,
-          "minimum": 0,
-          "maximum": 1
-        },
-        {
-          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/tide-north-garden",
-          "initial": 0,
-          "minimum": 0,
-          "maximum": 1
-        },
-        {
-          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/dhira",
-          "initial": 0,
-          "minimum": 0,
-          "maximum": 1
-        },
-        {
-          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/tide-veil-collected",
-          "initial": 0,
-          "minimum": 0,
-          "maximum": 1
-        },
-        {
-          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/whisper-reed-collected",
-          "initial": 0,
-          "minimum": 0,
-          "maximum": 1
-        },
-        {
-          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/tide-veil-tested",
-          "initial": 0,
-          "minimum": 0,
-          "maximum": 1
-        },
-        {
-          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/whisper-reed-tested",
-          "initial": 0,
-          "minimum": 0,
-          "maximum": 1
-        },
-        {
-          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/replacement-keys",
-          "initial": 0,
-          "minimum": 0,
-          "maximum": 10000
-        },
-        {
           "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/crystal-day",
           "initial": -1,
           "minimum": -1,
@@ -104,13 +32,25 @@
           "maximum": 3
         },
         {
-          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/laboratory-entered",
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/dhira",
           "initial": 0,
           "minimum": 0,
           "maximum": 1
         },
         {
-          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/small-apparatus",
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/fallen-star",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/gauge",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/laboratory-entered",
           "initial": 0,
           "minimum": 0,
           "maximum": 1
@@ -122,7 +62,25 @@
           "maximum": 1
         },
         {
-          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/rakesh-lair",
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/magnolia-attempt",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/magnolia-icicle-taken",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/magnolia-room",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/magnolia-torch-taken",
           "initial": 0,
           "minimum": 0,
           "maximum": 1
@@ -132,6 +90,18 @@
           "initial": 0,
           "minimum": 0,
           "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/rakesh-lair",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/replacement-keys",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 10000
         },
         {
           "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/seal-count",
@@ -152,13 +122,67 @@
           "maximum": 1
         },
         {
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/small-apparatus",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 21
+        },
+        {
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/tide-lagoon",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/tide-north-garden",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/tide-south-garden",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/tide-veil-collected",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/tide-veil-tested",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
           "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/veiled-night",
           "initial": 0,
           "minimum": 0,
           "maximum": 1
         },
         {
-          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/fallen-star",
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/whisper-reed-collected",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/whisper-reed-tested",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/yukti",
           "initial": 0,
           "minimum": 0,
           "maximum": 1
@@ -3713,6 +3737,702 @@
                   "appearance": 54575
                 }
               }
+            }
+          }
+        },
+        {
+          "key": "magnolia-entry",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/magnolia-entry",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33901,
+                  "y": 32718,
+                  "floor": -9
+                },
+                "appearance": null,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33901,
+                    "y": 32718,
+                    "floor": -9
+                  },
+                  "ordinal": 1,
+                  "appearance": 35500
+                }
+              },
+              "teleport": {
+                "x": 33929,
+                "y": 32764,
+                "floor": -9
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 17,
+                  "maximum": 17,
+                  "set": 17,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/magnolia-room",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": false
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": true,
+              "success_message": "You enter the chamber of The Moonsnow Magnolia.",
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Shards_of_a_Broken_Moon_Quest#Defeat_the_Princess",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/asura_sanctuary_boss_33901_32720_9_1530.otbm",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/summer_update_2026/bosses/the_moonsnow_magnolia.lua:1-60"
+              ],
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33929,
+                      "y": 32764,
+                      "floor": -9
+                    }
+                  }
+                },
+                "encounter": {
+                  "minimum_level": 250,
+                  "players": [
+                    {
+                      "from": {
+                        "x": 33901,
+                        "y": 32718,
+                        "floor": -9
+                      },
+                      "to": {
+                        "x": 33929,
+                        "y": 32764,
+                        "floor": -9
+                      }
+                    }
+                  ],
+                  "monsters": [
+                    {
+                      "position": {
+                        "x": 33929,
+                        "y": 32758,
+                        "floor": -9
+                      },
+                      "creature": "oteryn:creature.the_moonsnow_magnolia"
+                    },
+                    {
+                      "position": {
+                        "x": 33928,
+                        "y": 32761,
+                        "floor": -9
+                      },
+                      "creature": "oteryn:creature.furious_jaracal"
+                    },
+                    {
+                      "position": {
+                        "x": 33930,
+                        "y": 32761,
+                        "floor": -9
+                      },
+                      "creature": "oteryn:creature.furious_jaracal"
+                    }
+                  ],
+                  "room_min": {
+                    "x": 33924,
+                    "y": 32749,
+                    "floor": -9
+                  },
+                  "room_max": {
+                    "x": 33934,
+                    "y": 32765,
+                    "floor": -9
+                  },
+                  "return_after_ms": 1200000,
+                  "return_position": {
+                    "x": 33901,
+                    "y": 32717,
+                    "floor": -9
+                  },
+                  "timing": null
+                }
+              },
+              "requires_world_admission": true,
+              "failure_message": "The four sealing runes must be drawn before you can enter."
+            }
+          }
+        },
+        {
+          "key": "magnolia-retreat",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/magnolia-retreat",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33929,
+                  "y": 32765,
+                  "floor": -9
+                },
+                "appearance": null,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33929,
+                    "y": 32765,
+                    "floor": -9
+                  },
+                  "ordinal": 1,
+                  "appearance": 35500
+                }
+              },
+              "teleport": {
+                "x": 33901,
+                "y": 32717,
+                "floor": -9
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 17,
+                  "maximum": 17,
+                  "set": 17,
+                  "preserve": false,
+                  "read_only": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/magnolia-room",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": false,
+                  "read_only": true
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": true,
+              "success_message": "You return to the eastern Citadel hall.",
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Shards_of_a_Broken_Moon_Quest#Defeat_the_Princess",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/asura_sanctuary_boss_33901_32720_9_1530.otbm",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/summer_update_2026/bosses/the_moonsnow_magnolia.lua:1-60"
+              ],
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33901,
+                      "y": 32717,
+                      "floor": -9
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "magnolia-defeat",
+          "completes": false,
+          "trigger": {
+            "kind": "kill",
+            "counter": {
+              "key": "oteryn:quest-transition/native-kills/shards-magnolia-defeat",
+              "creature": "oteryn:creature.the_moonsnow_magnolia",
+              "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/magnolia-attempt",
+              "gate": "oteryn:quest-progress/authored/shards-of-a-broken-moon/magnolia-room",
+              "gate_value": 1,
+              "minimum": 0,
+              "maximum": 1,
+              "encounter_source": "oteryn:quest-callback/authored-shards/magnolia-entry",
+              "on_defeat": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "from": {
+                    "kind": "between",
+                    "minimum": 17,
+                    "maximum": 17
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": 1
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "magnolia-torch",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/magnolia-torch",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "use",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33934,
+                  "y": 32757,
+                  "floor": -9
+                },
+                "native": {
+                  "position": {
+                    "x": 33934,
+                    "y": 32757,
+                    "floor": -9
+                  },
+                  "ordinal": 0,
+                  "appearance": 216
+                },
+                "appearance": 216
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 18,
+                  "maximum": 18,
+                  "set": 18,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/magnolia-torch-taken",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Shards_of_a_Broken_Moon_Quest#Escape",
+                "https://www.tibiawiki.com.br/wiki/Arquivo:Escape_Moon.jpg",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/asura_sanctuary_boss_33901_32720_9_1530.otbm"
+              ],
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i54610",
+                  "count": 1
+                }
+              },
+              "success_message": "You take the lit torch from the skeleton."
+            }
+          }
+        },
+        {
+          "key": "magnolia-icicles",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/magnolia-icicles",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "use",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33925,
+                  "y": 32758,
+                  "floor": -9
+                },
+                "native": {
+                  "position": {
+                    "x": 33925,
+                    "y": 32758,
+                    "floor": -9
+                  },
+                  "ordinal": 0,
+                  "appearance": 6966
+                },
+                "appearance": 6966
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 18,
+                  "maximum": 18,
+                  "set": 18,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/magnolia-icicle-taken",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Shards_of_a_Broken_Moon_Quest#Escape",
+                "https://www.tibiawiki.com.br/wiki/Arquivo:Escape_Moon.jpg",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/asura_sanctuary_boss_33901_32720_9_1530.otbm"
+              ],
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i39578",
+                  "count": 1
+                }
+              },
+              "success_message": "You break off an icicle sharp enough to use as a chisel."
+            }
+          }
+        },
+        {
+          "key": "magnolia-warm-wall",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/magnolia-warm-wall",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "use",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33929,
+                  "y": 32749,
+                  "floor": -9
+                },
+                "native": {
+                  "position": {
+                    "x": 33929,
+                    "y": 32749,
+                    "floor": -9
+                  },
+                  "ordinal": 1,
+                  "appearance": 17469
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 18,
+                  "maximum": 18,
+                  "set": 19
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/magnolia-torch-taken",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/magnolia-icicle-taken",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Shards_of_a_Broken_Moon_Quest#Escape",
+                "https://www.tibiawiki.com.br/wiki/Arquivo:Escape_Moon.jpg",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/asura_sanctuary_boss_33901_32720_9_1530.otbm"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i54610",
+                "count": 1,
+                "selected_instance": true
+              },
+              "success_message": "The sudden heat causes the cold stone to expand unevenly. The crack widens visibly. With the right tool, you could probably break through the wall now."
+            }
+          }
+        },
+        {
+          "key": "magnolia-break-wall",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/magnolia-break-wall",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "use",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33929,
+                  "y": 32749,
+                  "floor": -9
+                },
+                "native": {
+                  "position": {
+                    "x": 33929,
+                    "y": 32749,
+                    "floor": -9
+                  },
+                  "ordinal": 1,
+                  "appearance": 17469
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 19,
+                  "maximum": 19,
+                  "set": 20
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Shards_of_a_Broken_Moon_Quest#Escape",
+                "https://www.tibiawiki.com.br/wiki/Arquivo:Escape_Moon.jpg",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/asura_sanctuary_boss_33901_32720_9_1530.otbm"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i39578",
+                "count": 1,
+                "selected_instance": true
+              },
+              "teleport": {
+                "x": 33929,
+                "y": 32748,
+                "floor": -9
+              },
+              "effects": {
+                "scripted_teleport": true
+              },
+              "success_message": "You use the icicle to knock down the rest of the crumbling wall. Now you can squeeze through the gap, but the wall collapses behind you."
+            }
+          }
+        },
+        {
+          "key": "magnolia-rope",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-shards/magnolia-rope",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "trigger": "use",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33929,
+                  "y": 32745,
+                  "floor": -9
+                },
+                "native": {
+                  "position": {
+                    "x": 33929,
+                    "y": 32745,
+                    "floor": -9
+                  },
+                  "ordinal": 0,
+                  "appearance": 12935
+                },
+                "appearance": 12935
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 20,
+                  "maximum": 20,
+                  "set": 20,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/magnolia-room",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 0
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Shards_of_a_Broken_Moon_Quest#Escape",
+                "https://www.tibiawiki.com.br/wiki/Arquivo:Escape_Moon.jpg",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/asura_sanctuary_boss_33901_32720_9_1530.otbm"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i3003",
+                "count": 1,
+                "selected_instance": true,
+                "alternatives": [
+                  "oteryn:item.tibia.i646"
+                ],
+                "reusable": true
+              },
+              "teleport": {
+                "x": 33901,
+                "y": 32717,
+                "floor": -9
+              },
+              "effects": {
+                "scripted_teleport": true
+              },
+              "success_message": "You pull yourself out of the collapsed chamber."
+            }
+          }
+        },
+        {
+          "key": "nilavarna-magnolia-report",
+          "completes": true,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/shards/nilavarna-magnolia-report",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "npc": "oteryn:npc.nilavarna",
+              "keywords": [
+                "moon"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 20,
+                  "maximum": 20,
+                  "set": 21
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/magnolia-room",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 0,
+                  "preserve": true
+                }
+              ],
+              "take": [],
+              "give": {
+                "item": "oteryn:item.tibia.i54638",
+                "count": 1
+              },
+              "outfit": null,
+              "achievement": "oteryn:achievement/amati_s_echo",
+              "requires_premium": true,
+              "npc_area": {
+                "minimum": {
+                  "x": 33729,
+                  "y": 32824,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 33729,
+                  "y": 32824,
+                  "floor": -6
+                }
+              },
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Shards_of_a_Broken_Moon_Quest#Escape",
+                "https://www.tibiawiki.com.br/wiki/Arquivo:Escape_Moon.jpg",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/asura_sanctuary_boss_33901_32720_9_1530.otbm",
+                "https://www.tibiawiki.com.br/wiki/Shards_of_a_Broken_Moon_Quest#A_Danger_Averted"
+              ],
+              "reply": [
+                "You have done more than to end a threat. You have restored the balance between sea, moon and land. For that, you have my gratitude and that of all nagas of Silvertides.",
+                "Take this. It's a simple gift but it will serve you well on these shores. The jaracals of Marapur love those fish. If you feed one, it might come to trust you enough to serve as a mount."
+              ]
+            }
+          }
+        },
+        {
+          "key": "saraki-magnolia-report",
+          "completes": true,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/shards/saraki-magnolia-report",
+              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+              "npc": "oteryn:npc.saraki",
+              "keywords": [
+                "moon"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                  "minimum": 20,
+                  "maximum": 20,
+                  "set": 21
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/magnolia-room",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 0,
+                  "preserve": true
+                }
+              ],
+              "take": [],
+              "give": {
+                "item": "oteryn:item.tibia.i54638",
+                "count": 1
+              },
+              "outfit": null,
+              "achievement": "oteryn:achievement/amati_s_echo",
+              "requires_premium": true,
+              "npc_area": {
+                "minimum": {
+                  "x": 33722,
+                  "y": 32764,
+                  "floor": -4
+                },
+                "maximum": {
+                  "x": 33722,
+                  "y": 32764,
+                  "floor": -4
+                }
+              },
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Shards_of_a_Broken_Moon_Quest#Escape",
+                "https://www.tibiawiki.com.br/wiki/Arquivo:Escape_Moon.jpg",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/asura_sanctuary_boss_33901_32720_9_1530.otbm",
+                "https://www.tibiawiki.com.br/wiki/Shards_of_a_Broken_Moon_Quest#A_Danger_Averted"
+              ],
+              "reply": [
+                "You have done more than to end a threat. You have restored the balance between sea, moon and land. For that, you have my gratitude and that of all nagas of Silvertides.",
+                "Take this. It's a simple gift but it will serve you well on these shores. The jaracals of Marapur love those fish. If you feed one, it might come to trust you enough to serve as a mount."
+              ]
             }
           }
         }

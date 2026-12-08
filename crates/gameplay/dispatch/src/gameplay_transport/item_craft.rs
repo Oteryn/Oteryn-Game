@@ -183,6 +183,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(None) => {}
             Err(()) => return None,
         }
+        if matches!(target, Some(ItemKey::MapAdded(_))) {
+            match self
+                .use_quest_tool_object(actor, command, &intent, source, target)
+                .await
+            {
+                Ok(Some(outcome)) => return Some(outcome),
+                Ok(None) => {}
+                Err(()) => return None,
+            }
+        }
         if let Some(outcome) = self
             .use_shared_callback_handle(actor, command, source, target)
             .await

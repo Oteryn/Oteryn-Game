@@ -39,6 +39,7 @@ MAX_RULES, MAX_ROOTS, MAX_CHAIN, MAX_ITEMS = 32, 74, 8, 256
 MAX_AUTHORED_DROP_RULES = 48
 # Classic quests qualify eight additional roots and 26 additional stages.
 CLASSIC_ROOTS, CLASSIC_STAGES = 8, 26
+FROST_FLOWER_DECAY_STAGES = {28807, 28808, 28809}
 RAT_DEATH_BODY = 5964
 # Global Dead Rat documents the movable appearances in order. Animate Dead
 # Rune documents the initial ten-second window. The pinned XML binds the IDs
@@ -64,9 +65,9 @@ def item_id(reference):
     return int(tail)
 
 
-def required(root=ROOT, creatures=None):
+def required(root=ROOT, creatures=None, *, defer_authored=False):
     """Only joined active rule/objective requests admit a corpse, never a name guess."""
-    roots, _ = required_with_loot_scope(root, creatures)
+    roots, _ = required_with_loot_scope(root, creatures, defer_authored=defer_authored)
     return roots
 
 
@@ -96,7 +97,31 @@ def validate_native_drop_corpses(mapping, native):
         raise ValueError(f"QUEST_CORPSE_NATIVE_DROP_MISSING:{sorted(expected)}")
 
 
-def required_with_loot_scope(root, creatures):
+def authored_encounter_creature(root, key, source):
+    matches = []
+    for path in sorted((root / "content/quests/authored-bindings").glob("*.json")):
+        for quest in json.loads(path.read_bytes())["quests"]:
+            counters = [
+                stage["trigger"]["counter"]
+                for stage in quest["stages"]
+                if stage["trigger"]["kind"] == "kill"
+                and stage["trigger"]["counter"]["key"] == key
+                and stage["trigger"]["counter"].get("encounter_source") == source
+            ]
+            defenders = {
+                member["creature"]
+                for stage in quest["stages"]
+                if stage["trigger"]["kind"] in ("map_use", "step_in")
+                and stage["trigger"]["callback"]["key"] == source
+                for member in stage["trigger"]["callback"]["effects"]["encounter"]["monsters"]
+            } if counters else set()
+            matches.extend(counter["creature"] for counter in counters if counter["creature"] in defenders)
+    if len(matches) != 1:
+        raise ValueError("QUEST_CORPSE_AUTHORED_ENCOUNTER_BINDING")
+    return matches[0]
+
+
+def required_with_loot_scope(root, creatures, *, defer_authored=False):
     rules = json.loads((root / RULES).read_bytes())
     objectives = json.loads((root / OBJECTIVES).read_bytes())
     if rules.get("schema") != 1 or objectives.get("schema") != 1 or len(rules["rules"]) > MAX_AUTHORED_DROP_RULES:
@@ -119,6 +144,7 @@ def required_with_loot_scope(root, creatures):
             "capacity_projections",
             "loot_creatures",
             "native_drop_corpses",
+            "authored_drop_corpses",
             "source_loot_probabilities_ppm",
         }
         or ordinary.get("schema") != 1
@@ -138,11 +164,15 @@ def required_with_loot_scope(root, creatures):
     ):
         raise ValueError("QUEST_CORPSE_ORDINARY_REQUIREMENTS")
     native_drops = ordinary.get("native_drop_corpses", {})
+    authored_drops = ordinary.get("authored_drop_corpses", {})
     if (
         not isinstance(native_drops, dict)
-        or not native_drops.keys() <= {rule["objective"] for rule in rules["rules"]}
-        or len(rules["rules"]) - len(native_drops) > MAX_RULES
-        or any(type(value) is not int or not 1 <= value <= 65535 for value in native_drops.values())
+        or not isinstance(authored_drops, dict)
+        or not native_drops.keys().isdisjoint(authored_drops)
+        or not (native_drops.keys() | authored_drops.keys()) <= {rule["objective"] for rule in rules["rules"]}
+        or len(rules["rules"]) - len(native_drops) - len(authored_drops) > MAX_RULES
+        or any(type(value) is not int or not 1 <= value <= 65535
+               for value in [*native_drops.values(), *authored_drops.values()])
     ):
         raise ValueError("QUEST_CORPSE_NATIVE_DROP_REQUIREMENTS")
     if native_drops:
@@ -150,14 +180,28 @@ def required_with_loot_scope(root, creatures):
     roots, seen = set(), set()
     for rule in rules["rules"]:
         key = rule["objective"]
-        if key in seen or key not in by_objective:
+        if key in seen:
             raise ValueError("QUEST_CORPSE_RULE_OBJECTIVE_BINDING")
         seen.add(key)
-        objective = by_objective[key]
-        profile = by_creature.get(objective["creature"])
+        source = rule.get("encounter_source")
+        if source:
+            creature = authored_encounter_creature(root, key, source)
+        elif key in by_objective:
+            if key in authored_drops:
+                raise ValueError("QUEST_CORPSE_AUTHORED_ENCOUNTER_BINDING")
+            creature = by_objective[key]["creature"]
+        else:
+            raise ValueError("QUEST_CORPSE_RULE_OBJECTIVE_BINDING")
+        profile = by_creature.get(creature)
+        if key in authored_drops:
+            roots.add(authored_drops[key])
+        # Authored encounter actors may enter the native provider after the
+        # ordinary corpse closure. Their existing body is checked again once it is present.
+        if defer_authored and profile is None and source and (key in native_drops or key in authored_drops):
+            continue
         if profile is None or profile["target"] != {
             "family": "Creature",
-            "key": objective["creature"],
+            "key": creature,
             "revision": "definition-r1",
         }:
             raise ValueError("QUEST_CORPSE_RULE_CREATURE_BINDING")
@@ -165,8 +209,8 @@ def required_with_loot_scope(root, creatures):
         if corpse is None:
             raise ValueError("QUEST_CORPSE_REQUIRED_SOURCE_ABSENT")
         number = item_id(corpse)
-        if key in native_drops:
-            if native_drops[key] != number:
+        if key in native_drops or key in authored_drops:
+            if native_drops.get(key, authored_drops.get(key)) != number:
                 raise ValueError("QUEST_CORPSE_NATIVE_DROP_BODY_CHANGED")
         else:
             roots.add(number)
@@ -226,7 +270,8 @@ def required_with_loot_scope(root, creatures):
         roots.add(6017)
     required_roots = roots | loot_roots
     renegade_orc_root = int(6001 in required_roots)
-    if len(required_roots) > MAX_ROOTS + CLASSIC_ROOTS + renegade_orc_root:
+    qualified_authored_roots = set(authored_drops.values()) & required_roots
+    if len(required_roots - qualified_authored_roots) > MAX_ROOTS + CLASSIC_ROOTS + renegade_orc_root:
         raise ValueError("QUEST_CORPSE_ROOT_BOUNDS")
     return required_roots, loot_roots - roots
 
@@ -281,7 +326,13 @@ def decay_closure(roots, xml):
     koshei_stages = 5 if 7535 in roots else 0
     # The Renegade Orc adds the four-stage dead orc chain.
     renegade_orc_stages = 4 if 6001 in roots else 0
-    if len(selected) > MAX_ITEMS + CLASSIC_STAGES + koshei_stages + renegade_orc_stages:
+    # The Winter Bloom uses the exact three-stage Frost Flower Asura chain.
+    frost_flower_stages = 0
+    if 28807 in roots:
+        if not FROST_FLOWER_DECAY_STAGES <= selected:
+            raise ValueError("QUEST_CORPSE_FROST_FLOWER_DECAY")
+        frost_flower_stages = len(FROST_FLOWER_DECAY_STAGES)
+    if len(selected) > MAX_ITEMS + CLASSIC_STAGES + koshei_stages + renegade_orc_stages + frost_flower_stages:
         raise ValueError("QUEST_CORPSE_CLOSURE_BOUNDS")
     return selected
 
@@ -519,7 +570,7 @@ def rat_stage_inputs(number, node, definition):
 
 
 def qualifications(root=ROOT, creatures=None, *, include_rat=False):
-    roots, ordinary_loot_roots = required_with_loot_scope(root, creatures)
+    roots, ordinary_loot_roots = required_with_loot_scope(root, creatures, defer_authored=True)
     raw = (root / XML).read_bytes()
     if hashlib.sha256(raw).hexdigest() != XML_SHA:
         raise ValueError("QUEST_CORPSE_XML_PIN")

@@ -1000,7 +1000,10 @@ impl ChannelRuntimeV1 {
         if let Some(tag) = self.soulpit_variant(actor) {
             return tag.outgoing_damage(raw, critical_roll);
         }
-        let scaled = u128::from(raw) * u128::from(self.echo_attack_percent(actor)) / 100;
+        let scaled = u128::from(raw)
+            * u128::from(self.echo_attack_percent(actor))
+            * u128::from(self.mimar_attack_percent(actor))
+            / 10_000;
         Ok((
             u64::try_from(scaled).map_err(|_| CarrierError::DamageOverflow)?,
             false,

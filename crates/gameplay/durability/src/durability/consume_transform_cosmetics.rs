@@ -1,7 +1,7 @@
 //! Source cosmetic effects inside the existing fenced consume/transform transaction.
 //! The active canonical catalogue and explicit grant mappings are required before any spend.
 use super::DurabilityError;
-use super::consume_transform::{ActionPlan, ConsumeTransformRequest, ExtraInput};
+use super::consume_transform::{ActionPlan, ConsumeTransformRequest, lock_carried_component};
 use super::item_mint::TypedDefinitionRef;
 use super::item_mint_audit::Type2Transaction;
 use super::item_transfer::CurrentCharacterItemFence;
@@ -11,7 +11,6 @@ use oteryn_gameplay_items::item_cosmetics::{self as rules, Progress, ResolvedGra
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sqlx::Row;
 use std::collections::BTreeMap;
 
 /// A live view of the existing Premium owner, not a request bit or durable snapshot.
@@ -192,32 +191,20 @@ async fn prepare_with_custody(
         if !policy.record().admission.materializable {
             return Ok(Preparation::Refused(UseDisposition::NotPossible));
         }
-        // Crystal getItemCount/removeItem include nested carried bags. Use the same
-        // bounded root proof as ordinary item USE; neither depot nor Ground is eligible.
-        let row = sqlx::query(
-            "SELECT uuid_send(i.item_instance_id) AS item,to_jsonb(i) AS before_item,uuid_send(coalesce(e.parent_item_instance_id,n.parent_item_instance_id)) AS parent,coalesce(e.placement_ordinal,n.placement_ordinal)::text AS ordinal,CASE WHEN n.item_instance_id IS NULL THEN 1 ELSE 4 END AS source_kind FROM game_item_instances i LEFT JOIN game_item_container_entries e ON e.item_instance_id=i.item_instance_id AND e.character_id=encode($1,'hex')::uuid LEFT JOIN game_item_container_slots b ON b.character_id=e.character_id AND b.item_instance_id=e.parent_item_instance_id LEFT JOIN game_item_nested_entries n ON n.item_instance_id=i.item_instance_id LEFT JOIN LATERAL game_item_loop_owner(n.parent_item_instance_id) owner ON n.item_instance_id IS NOT NULL WHERE i.world_id=encode($4,'hex')::uuid AND ((e.world_id=i.world_id AND b.world_id=i.world_id) OR (n.world_id=i.world_id AND owner.owner_character=encode($1,'hex')::uuid AND owner.depth BETWEEN 0 AND 7)) AND i.definition_family='Item' AND i.definition_production_key=$2 AND i.definition_revision_ref=$3 AND i.lifecycle=1 AND i.quantity>0 AND ($5::uuid IS NULL OR i.item_instance_id=$5) ORDER BY i.item_instance_id LIMIT 1 FOR UPDATE OF i",
-        ).bind(fence.character_id.as_bytes().as_slice()).bind(&key)
-            .bind(&policy.record().production_definition.revision_ref)
-            .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
-            .bind(rule.target_item_id.filter(|target| *target == *item).and(selected))
-            .fetch_optional(&mut ***tx).await?;
-        let Some(row) = row else {
+        let Some(part) = lock_carried_component(
+            tx,
+            fence,
+            &key,
+            &policy.record().production_definition.revision_ref,
+            rule.target_item_id
+                .filter(|target| *target == *item)
+                .and(selected),
+        )
+        .await?
+        else {
             return Ok(Preparation::Refused(UseDisposition::RequirementNotMet));
         };
-        extra_inputs.push(ExtraInput {
-            item: row
-                .try_get::<Vec<u8>, _>("item")?
-                .try_into()
-                .map_err(|_| DurabilityError::InvalidStoredState)?,
-            before: row.try_get("before_item")?,
-            parent: row
-                .try_get::<Vec<u8>, _>("parent")?
-                .try_into()
-                .map_err(|_| DurabilityError::InvalidStoredState)?,
-            ordinal: row.try_get("ordinal")?,
-            count: 1,
-            source_kind: row.try_get("source_kind")?,
-        });
+        extra_inputs.push(part);
     }
     let effect = CosmeticEffect {
         source_item_id: rule.item_id,

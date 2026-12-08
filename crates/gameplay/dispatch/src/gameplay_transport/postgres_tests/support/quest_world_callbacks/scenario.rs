@@ -131,8 +131,19 @@ fn scenario_case(
     let pirate_torch = name == super::super::pirate_torch_journey_fixtures::NAME;
     let cook_journey = name == super::super::cook_journey_fixtures::NAME;
     let recifar = name == super::super::recifar_fixtures::NAME;
+    let mimar = name == super::super::mimar_encounter_fixtures::NAME;
     let recifar_gong = recifar && variant == super::super::recifar_fixtures::GONG_VARIANT;
+    let doctor_marrow = recifar && variant == super::super::recifar_fixtures::MARROW_VARIANT;
     let within_tides = name == super::super::shards_research_fixtures::WITHIN_TIDES;
+    let within_aster = within_tides && variant == super::super::shards_research_fixtures::ASTER_VARIANT;
+    let within_marapur = within_tides && variant == super::super::shards_research_fixtures::MARAPUR_VARIANT;
+    let within_coastal = within_tides && variant == super::super::shards_research_fixtures::COASTAL_VARIANT;
+    let within_secret = within_tides && variant == super::super::shards_research_fixtures::SECRET_VARIANT;
+    let within_winter = within_tides && variant == super::super::shards_research_fixtures::WINTER_VARIANT;
+    let within_timira = within_tides && variant == super::super::timira_fixtures::VARIANT;
+    let within_observatory = within_tides && variant == super::super::observatory_fixtures::VARIANT;
+    let magnolia = name == super::super::shards_research_fixtures::NAME
+        && variant == super::super::magnolia_fixtures::VARIANT;
     let seal_chapter = name == super::super::shards_research_fixtures::SEALING;
     let shards_research = within_tides || seal_chapter || name == super::super::shards_research_fixtures::NAME;
     let carrot = name.starts_with("m07-carrot-");
@@ -272,7 +283,7 @@ fn scenario_case(
         || qd_world
         || engenc_asura
         || cook_journey
-        || shards_research || recifar
+        || shards_research || recifar || mimar
         || full_bewitched
         || annual_vintage
         || pirate_torch
@@ -393,12 +404,32 @@ fn scenario_case(
         super::super::qd_world_fixtures::start(name)?
     } else if koshei {
         super::super::koshei_the_deathless_journey_fixtures::STAGING
+    } else if magnolia {
+        super::super::magnolia_fixtures::START
+    } else if doctor_marrow {
+        super::super::recifar_fixtures::MARROW_APPROACH
     } else if recifar_gong {
         super::super::recifar_fixtures::GONG_APPROACH
     } else if recifar {
         super::super::recifar_fixtures::START
+    } else if mimar {
+        super::super::mimar_encounter_fixtures::START
     } else if seal_chapter {
         super::super::shards_research_fixtures::SEAL_APPROACH
+    } else if within_marapur {
+        super::super::shards_research_fixtures::MARAPUR_APPROACH
+    } else if within_coastal {
+        super::super::shards_research_fixtures::COASTAL_APPROACH
+    } else if within_secret {
+        super::super::shards_research_fixtures::SECRET_APPROACH
+    } else if within_timira {
+        super::super::timira_fixtures::ENTRY_APPROACH
+    } else if within_observatory {
+        super::super::observatory_fixtures::START
+    } else if within_winter {
+        super::super::shards_research_fixtures::WINTER_APPROACH
+    } else if within_aster {
+        super::super::shards_research_fixtures::ASTER_APPROACH
     } else if within_tides {
         super::super::shards_research_fixtures::TARUN_APPROACH
     } else if shards_research {
@@ -667,7 +698,7 @@ fn scenario_case(
         super::super::qd_world_fixtures::callback(name)?
     } else if koshei {
         super::super::koshei_the_deathless_journey_fixtures::callback()?
-    } else if annual_vintage || full_bewitched || pirate_torch || cook_journey || shards_research || recifar {
+    } else if annual_vintage || full_bewitched || pirate_torch || cook_journey || shards_research || recifar || mimar {
         // These journeys replace the starter crop with their packed World cells.
         callback("qready1-bewitched-contribution")?
     } else if engenc_asura {
@@ -1508,10 +1539,28 @@ fn scenario_case(
                 name,
                 generation.native_gameplay().ok_or("qd native policies")?,
             )?
+        } else if mimar {
+            super::super::mimar_encounter_fixtures::world(
+                generation.native_gameplay().ok_or("native Mimar source")?,
+            )?
         } else if recifar {
             super::super::recifar_fixtures::world(
                 generation.native_gameplay().ok_or("native Recifar source")?,
                 start,
+            )?
+        } else if magnolia {
+            super::super::magnolia_fixtures::world(
+                generation.native_gameplay().ok_or("native Magnolia source")?,
+                start,
+            )?
+        } else if within_timira {
+            super::super::timira_fixtures::world(
+                generation.native_gameplay().ok_or("native Timira source")?,
+                start,
+            )?
+        } else if within_observatory {
+            super::super::observatory_fixtures::world(
+                generation.native_gameplay().ok_or("native observatory source")?,
             )?
         } else if shards_research {
             super::super::shards_research_fixtures::world(
@@ -2255,7 +2304,7 @@ fn scenario_case(
                 || annual_vintage
                 || pirate_torch
                 || cook_journey
-                || shards_research || recifar
+                || shards_research || recifar || mimar
                 || callback.effects.encounter.is_some()
             {
                 16
@@ -2444,7 +2493,7 @@ fn scenario_case(
             || annual_vintage
             || pirate_torch
             || cook_journey
-            || shards_research || recifar
+            || shards_research || recifar || mimar
         {
             let journal =
                 oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
@@ -2807,6 +2856,16 @@ fn scenario_case(
                 &callback,
             ))
             .await?;
+        } else if mimar {
+            owner.admit_premium(id(40), admitted.game_session_id);
+            pin_scenario_future!(super::super::mimar_encounter_fixtures::exercise(
+                &mut owner, &mut admitted, &h,
+            )).await?;
+        } else if doctor_marrow {
+            owner.admit_premium(id(40), admitted.game_session_id);
+            pin_scenario_future!(super::super::recifar_fixtures::exercise_marrow(
+                &mut owner, &mut admitted, &h,
+            )).await?;
         } else if recifar_gong {
             owner.admit_premium(id(40), admitted.game_session_id);
             pin_scenario_future!(super::super::recifar_fixtures::exercise_gong(
@@ -2817,9 +2876,49 @@ fn scenario_case(
             pin_scenario_future!(super::super::recifar_fixtures::exercise(
                 &mut owner, &mut admitted, &h,
             )).await?;
+        } else if magnolia {
+            owner.admit_premium(id(40), admitted.game_session_id);
+            pin_scenario_future!(super::super::magnolia_fixtures::exercise(
+                &mut owner, &mut admitted, &h,
+            )).await?;
         } else if seal_chapter {
             owner.admit_premium(id(40), admitted.game_session_id);
             pin_scenario_future!(super::super::shards_research_fixtures::seal_with_saved_blessed_flask(
+                &mut owner, &mut admitted, &h,
+            )).await?;
+        } else if within_marapur {
+            owner.admit_premium(id(40), admitted.game_session_id);
+            pin_scenario_future!(super::super::shards_research_fixtures::assemble_the_asuri_talisman_and_enter_marapur(
+                &mut owner, &mut admitted, &h,
+            )).await?;
+        } else if within_coastal {
+            owner.admit_premium(id(40), admitted.game_session_id);
+            pin_scenario_future!(super::super::shards_research_fixtures::brew_the_beaver_cure(
+                &mut owner, &mut admitted, &h,
+            )).await?;
+        } else if within_secret {
+            owner.admit_premium(id(40), admitted.game_session_id);
+            pin_scenario_future!(super::super::shards_research_fixtures::uncover_three_secret_chambers(
+                &mut owner, &mut admitted, &h,
+            )).await?;
+        } else if within_winter {
+            owner.admit_premium(id(40), admitted.game_session_id);
+            pin_scenario_future!(super::super::shards_research_fixtures::hunt_the_winter_bloom(
+                &mut owner, &mut admitted, &h,
+            )).await?;
+        } else if within_aster {
+            owner.admit_premium(id(40), admitted.game_session_id);
+            pin_scenario_future!(super::super::shards_research_fixtures::hunt_the_moonlight_aster(
+                &mut owner, &mut admitted, &h,
+            )).await?;
+        } else if within_timira {
+            owner.admit_premium(id(40), admitted.game_session_id);
+            pin_scenario_future!(super::super::timira_fixtures::exercise(
+                &mut owner, &mut admitted, &h,
+            )).await?;
+        } else if within_observatory {
+            owner.admit_premium(id(40), admitted.game_session_id);
+            pin_scenario_future!(super::super::observatory_fixtures::exercise(
                 &mut owner, &mut admitted, &h,
             )).await?;
         } else if within_tides {

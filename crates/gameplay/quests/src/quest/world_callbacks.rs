@@ -1726,6 +1726,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                     !requirements.valid()
                         || !callback.requires_world_admission
                         || callback.actor_kind != ActorKind::Player
+                        || (requirements.diving_helmet && !character_requirements::reef_dive(callback))
                 })
             || callback.present.len() > MAX_EFFECTS
             || callback

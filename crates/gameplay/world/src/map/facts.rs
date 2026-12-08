@@ -448,12 +448,12 @@ impl BundleFacts {
         // 25797: the free fairy appears until the source's thirty-second reset.
         let mut movement_solidities = BTreeMap::new();
         let mut movement_definitions: BTreeMap<_, _> = [
-            167, 188, 430, 435, 1025, 1841, 1949, 3145, 3146, 3682, 4851, 4996, 5022, 5858, 6473,
-            6474, 7175, 7177, 7181, 7252, 7845, 9125, 9126, 9929, 9933, 9934, 9935, 9936, 9937,
-            9938, 9939, 10186, 10187, 12187, 12189, 12369, 13842, 13843, 13976, 14018, 14020,
-            14053, 14055, 14064, 14074, 14076, 14077, 14163, 14164, 14255, 15800, 17678, 17680,
-            17939, 19212, 19213, 19379, 21804, 21805, 21812, 22059, 22074, 25783, 25797, 26077,
-            26087, 26100, 49362,
+            167, 188, 216, 430, 435, 1025, 1841, 1949, 3145, 3146, 3682, 4851, 4996, 5022, 5858,
+            6473, 6474, 6966, 7175, 7177, 7181, 7252, 7845, 9125, 9126, 9929, 9933, 9934, 9935,
+            9936, 9937, 9938, 9939, 10186, 10187, 12187, 12189, 12369, 12935, 13842, 13843, 13976,
+            14018, 14020, 14053, 14055, 14064, 14074, 14076, 14077, 14163, 14164, 14255, 15800,
+            17678, 17680, 17939, 19212, 19213, 19379, 21804, 21805, 21812, 22059, 22074, 25783,
+            25797, 26077, 26087, 26100, 49362,
         ]
         .into_iter()
         .chain(6594..=6608)
@@ -477,7 +477,9 @@ impl BundleFacts {
         .collect();
         // These fixed projections appear only after their World callbacks.
         // Use the same source record as the native bundle palette.
-        for appearance in [44598, 54572, 54573, 54574, 54575] {
+        for appearance in [
+            1722, 1723, 38644, 38648, 38850, 44598, 54572, 54573, 54574, 54575,
+        ] {
             let key = format!("oteryn:world-object.tibia.i{appearance}");
             let surface = crate::content::qualified_static_surface(&key)
                 .ok_or(FactsRefusal::ItemReference)?;
@@ -529,9 +531,11 @@ impl BundleFacts {
     /// Terrain layer or a solid Item. An index
     /// outside the palette blocks.
     pub fn blocks(&self, index: u32) -> bool {
-        self.palette
-            .get(index as usize)
-            .is_none_or(|entry| entry.facts.terrain_kind == Some(TerrainKind::Wall) || entry.solid)
+        self.palette.get(index as usize).is_none_or(|entry| {
+            entry.solid
+                || (entry.facts.terrain_kind == Some(TerrainKind::Wall)
+                    && entry.facts.appearance_id != ASTER_CRACKS)
+        })
     }
 
     /// Collision of a transformed entry whose exact definition and appearance
@@ -1227,6 +1231,10 @@ fn bound_without_action(attrs: &Attrs) -> bool {
 /// (ascending Tibia appearance ids; kept equal to the JSON by a test). Every other floor-change
 /// record is walkable or has no collision fact (Terrain).
 const SOLID_FLOOR_CHANGE: &[u16] = &[17230, 24806, 24810, 24812, 28655];
+
+// Crystal items.xml:43657–43660 names these floor-changing cracks. The
+// pinned official appearance has no unpass flag despite the Wall classification.
+const ASTER_CRACKS: u16 = 21973;
 
 // The WorldObject catalogue marks the Cursed Crystal stair decoration as non-solid.
 // Its floor changes are action callbacks, so the ordinary floor mask has no entry.

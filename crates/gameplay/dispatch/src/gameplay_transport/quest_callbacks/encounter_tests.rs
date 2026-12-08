@@ -150,6 +150,7 @@ impl RoomFixture {
             timer: RoomReturn {
                 exit: local(self.room.players[0].from),
                 entrant: (self.actor, self.session),
+                party: Vec::new(),
                 lease_generation: 1,
                 scope: self.runtime.encounter_owner_scope(),
             },
@@ -159,6 +160,8 @@ impl RoomFixture {
                 participants: vec![(self.actor, self.session)],
                 creatures,
                 native_claim: None,
+                moonsnow: None,
+                mimar: None,
             },
         }
     }

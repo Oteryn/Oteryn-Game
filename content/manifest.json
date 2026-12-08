@@ -892,6 +892,9 @@
       "path": "tools/content-schema/native-gameplay/pegasus-feather-item-profile.json"
     },
     {
+      "path": "tools/content-schema/native-gameplay/prey-model-results.json"
+    },
+    {
       "path": "tools/content-schema/native-gameplay/qengine-reward-item-profiles.json"
     },
     {
@@ -1008,7 +1011,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#CreatureProfilesDocument"
           },
-          "sha256": "ccec5a81251fdeef359aea2cb9542350e14631dac78053363ebaf7e0fa2f23da"
+          "sha256": "9737d8b27fff2dcaecf9fd076a9e2b9f34f1ae9cbc9ccea77a8de413e29f48ad"
         },
         {
           "creates_canonical_identities": false,
@@ -1079,7 +1082,7 @@
         {
           "creates_canonical_identities": false,
           "path": "content/items/definitions/spell-native-profiles.json",
-          "record_count": 12008,
+          "record_count": 12010,
           "representation": "native_profile_overlay",
           "runtime_activation": false,
           "schema": "OTERYN_NATIVE_ITEM_PROFILES/v1",
@@ -1087,7 +1090,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#ItemProfilesDocument"
           },
-          "sha256": "add1230b7bf507dd619be671b3747c83bb9d44e9009bc474cba15c54ef58b11c"
+          "sha256": "fddcd7fdda0ff04cd8074363d0ac8679d80576c994462e986b7539b0e0681c70"
         },
         {
           "creates_canonical_identities": false,
@@ -1128,7 +1131,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_spell_appearances.rs#SpellAppearancesDocument"
           },
-          "sha256": "dc70abe472d3788b96f89a46840019c0fe6fc841d27f515855005caa6c5176ec"
+          "sha256": "a9d2d85f8f0ef6c3d0f91f01848ee75267fed3b5c5ff3068ed01f1f310839432"
         },
         {
           "creates_canonical_identities": false,

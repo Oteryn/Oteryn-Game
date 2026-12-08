@@ -1,0 +1,391 @@
+//! Source-bound cannon use and recurring vulnerability in the excavation room.
+use super::cannon_window::{Battery, Charge};
+use super::*;
+use crate::durability::{
+    DurabilityError,
+    consume_transform::{ConsumeTransformFences, ConsumeTransformRequest},
+};
+use crate::gameplay_transport::{item_ref_admission::NativeItemWeights, item_view::ItemKey};
+use oteryn_gameplay_encounters::bosses::phase_controller::gates;
+use oteryn_gameplay_quests::quest::make_believe;
+use oteryn_protocol_oteryn::world_object::{UseIntent, UseTarget, encode_item_use_intent};
+
+const MINER: &str = "oteryn:creature.moonstone_miner";
+const MINER_WAVE_US: u64 = 12_000_000;
+const MINER_CELLS: [(i32, i32); 6] = [
+    (33869, 32684),
+    (33870, 32684),
+    (33871, 32684),
+    (33869, 32688),
+    (33870, 32688),
+    (33871, 32688),
+];
+const CRYSTAL: &str = "oteryn:item.tibia.i54267";
+
+pub(super) fn upper_floor(at: MovementLocalPosition) -> bool {
+    at.floor == 14 && (33855..=33883).contains(&at.x) && (32677..=32699).contains(&at.y)
+}
+
+pub(super) struct Attempt {
+    boss: ExactActorRef,
+    battery: Battery,
+    pending: Option<Pending>,
+    roster_clock: u64,
+    miners: Vec<ExactActorRef>,
+    souls: super::mimar_souls::Roster,
+}
+
+struct Pending {
+    cause: CommandRef,
+    target: ExactActorRef,
+    source: [u8; 16],
+    wire: Vec<u8>,
+}
+
+impl Attempt {
+    pub(super) fn arm(
+        runtime: &mut ChannelRuntimeV1,
+        actors: &[ExactActorRef],
+        now: u64,
+    ) -> Result<Self, crate::foundation::CarrierError> {
+        let [boss, left, right, first_soul, second_soul] = *actors else {
+            return Err(crate::foundation::CarrierError::PlanConflict);
+        };
+        if !runtime.matches_live_creature_identity(boss, make_believe::MIMAR.as_bytes())
+            || ![first_soul, second_soul].into_iter().all(|soul| {
+                runtime.matches_live_creature_identity(soul, make_believe::TRAPPED_SOUL.as_bytes())
+            })
+        {
+            return Err(crate::foundation::CarrierError::CreatureTargetMismatch);
+        }
+        runtime.set_mimar_cannon_charge(left, 0)?;
+        runtime.set_mimar_cannon_charge(right, 0)?;
+        gates::protect(runtime, &[boss])?;
+        Ok(Self {
+            boss,
+            battery: Battery::new([left, right]),
+            pending: None,
+            roster_clock: now,
+            miners: Vec::new(),
+            souls: super::mimar_souls::Roster::new([first_soul, second_soul], now),
+        })
+    }
+
+    pub(super) fn next_due_us(&self) -> Option<u64> {
+        [
+            self.battery.deadline(),
+            Some(self.roster_clock),
+            Some(self.souls.next_due()),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
+    }
+
+    pub(super) fn tick_souls(
+        &mut self,
+        runtime: &mut ChannelRuntimeV1,
+        creatures: &mut Vec<ExactActorRef>,
+        cells: &crate::content::NativeEntryMovementCells,
+        map: &BundleMap,
+        now: u64,
+    ) {
+        self.souls
+            .tick(runtime, self.boss, creatures, cells, map, now);
+    }
+
+    pub(super) fn refresh_miners(
+        &mut self,
+        runtime: &mut ChannelRuntimeV1,
+        creatures: &mut Vec<ExactActorRef>,
+        now: u64,
+    ) {
+        if self.roster_clock > now {
+            return;
+        }
+        self.roster_clock = now.saturating_add(MINER_WAVE_US);
+        if !runtime.contains_live_creature(self.boss) {
+            self.battery.reset();
+            return;
+        }
+        self.miners
+            .retain(|actor| runtime.contains_live_creature(*actor));
+        creatures.retain(|actor| runtime.contains_live_creature(*actor));
+        let Ok(policy) = runtime.companion_policy(MINER) else {
+            return;
+        };
+        let health = policy.maximum_health;
+        for (x, y) in MINER_CELLS {
+            if self.miners.len() == MINER_CELLS.len() {
+                break;
+            }
+            let at = MovementLocalPosition { x, y, floor: 14 };
+            if runtime.native_summon_cell_free(at)
+                && let Ok(actor) = runtime.admit_encounter_actor(MINER, health, at)
+            {
+                if runtime.install_creature_policy(actor, MINER).is_ok() {
+                    self.miners.push(actor);
+                    creatures.push(actor);
+                } else {
+                    let _ = runtime.remove_encounter_actor(actor);
+                }
+            }
+        }
+    }
+
+    pub(super) fn tick(&mut self, runtime: &mut ChannelRuntimeV1, now: u64) {
+        if self.pending.is_none()
+            && self.battery.reset_due(now)
+            && gates::protect(runtime, &[self.boss]).is_ok()
+            && self
+                .battery
+                .cannons()
+                .into_iter()
+                .all(|cannon| runtime.set_mimar_cannon_charge(cannon, 0).is_ok())
+        {
+            self.battery.reset();
+        }
+    }
+
+    fn load(
+        &mut self,
+        runtime: &mut ChannelRuntimeV1,
+        cannon: ExactActorRef,
+        command: CommandRef,
+        now: u64,
+    ) -> Result<Charge, crate::foundation::CarrierError> {
+        let mut charged = self.battery.clone();
+        let charge = charged
+            .load(cannon, command, now)
+            .ok_or(crate::foundation::CarrierError::PlanConflict)?;
+        match charge {
+            Charge::Loading(value) => runtime.set_mimar_cannon_charge(cannon, value)?,
+            Charge::Firing => {
+                runtime.set_mimar_cannon_charge(cannon, 100)?;
+                gates::unprotect(runtime, self.boss)?;
+                self.souls.open_custodian_gate();
+            }
+        }
+        self.battery = charged;
+        Ok(charge)
+    }
+}
+
+impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(in crate::gameplay_transport) async fn use_mimar_crystal(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        intent: &UseIntent,
+        selected: Option<ItemKey>,
+    ) -> Result<Option<UseOutcome>, ()> {
+        let Some(target) = intent.use_with else {
+            return Ok(None);
+        };
+        let Some(native) = self
+            .active_generation
+            .and_then(|active| active.native_gameplay())
+        else {
+            return Ok(None);
+        };
+        let Some(item_fence) = command.item_fence else {
+            return Ok(None);
+        };
+        let wire = encode_item_use_intent(intent).map_err(|_| ())?;
+        let cause = CommandRef::new(
+            command.game_session_id,
+            CommandId::new(command.command_id).map_err(|_| ())?,
+        );
+        let reject = |disposition| {
+            Ok(Some(UseOutcome {
+                disposition,
+                ..UseOutcome::rejected()
+            }))
+        };
+        let in_arena = |runtime: &ChannelRuntimeV1| {
+            runtime.read_actor_position(actor).ok().filter(|origin| {
+                origin.position().floor == 15
+                    && (33858..=33884).contains(&origin.position().x)
+                    && (32675..=32698).contains(&origin.position().y)
+            })
+        };
+        if in_arena(&*self.runtime.lock().await).is_none() {
+            return Ok(None);
+        }
+        let Some(permit) = self.optional_spell_lane_permit().await else {
+            return Err(());
+        };
+        let mut runtime = self.runtime.lock().await;
+        let Some(origin) = in_arena(&runtime) else {
+            return Ok(None);
+        };
+        if self.states.spell_states.lock().await.is_dead(actor) {
+            return reject(UseDisposition::Rejected);
+        }
+        let Some(cannon) = runtime
+            .visible_entities()
+            .creatures
+            .iter()
+            .find(|entry| {
+                entry.actor.placement_identity() == target.identity
+                    && entry.generation == target.generation
+                    && [make_believe::LEFT_CANNON, make_believe::RIGHT_CANNON]
+                        .iter()
+                        .any(|key| {
+                            runtime.matches_live_creature_identity(entry.actor, key.as_bytes())
+                        })
+            })
+            .map(|entry| entry.actor)
+        else {
+            return Ok(None);
+        };
+        let Ok(at) = runtime.read_actor_position(cannon) else {
+            return Ok(None);
+        };
+        if origin.position().x.abs_diff(at.position().x) > 1
+            || origin.position().y.abs_diff(at.position().y) > 1
+        {
+            return reject(UseDisposition::TooFar);
+        }
+        let read_attempt = |check: &mut dyn FnMut(&mut Attempt) -> Option<[u8; 16]>| {
+            let mut visits = self.states.quest_callbacks.encounters.lock().ok()?;
+            let entry = visits
+                .returns
+                .iter_mut()
+                .map(|pending| &mut pending.visit)
+                .find(|visit| {
+                    visit
+                        .participants
+                        .contains(&(actor, command.game_session_id))
+                        && visit
+                            .mimar
+                            .as_ref()
+                            .is_some_and(|attempt| attempt.battery.cannons().contains(&cannon))
+                })?;
+            check(entry.mimar.as_mut()?)
+        };
+        let mut retry = false;
+        let existing = read_attempt(&mut |attempt| {
+            if let Some(pending) = &attempt.pending {
+                retry = true;
+                (pending.cause == cause && pending.target == cannon && pending.wire == wire)
+                    .then_some(pending.source)
+            } else {
+                None
+            }
+        });
+        if retry && existing.is_none() {
+            return reject(UseDisposition::StaleState);
+        }
+        let source = if let Some(item) = existing {
+            item
+        } else {
+            let inventory = self
+                .root
+                .read_item_use_inventory(self.character, self.holder, item_fence)
+                .await
+                .map_err(|_| ())?;
+            let definition = native
+                .item_index()
+                .and_then(|index| index.definition_ref("Item", CRYSTAL, "definition-r1"))
+                .ok_or(())?;
+            let wanted = inventory
+                .backpack
+                .iter()
+                .flat_map(|container| &container.entries)
+                .chain(inventory.nested.iter().map(|(_, entry)| entry))
+                .map(|entry| &entry.item)
+                .find(|item| {
+                    item.definition.production_key == CRYSTAL
+                        && match intent.target {
+                            UseTarget::Item(_) => {
+                                selected == Some(ItemKey::Instance(item.item_instance_id))
+                            }
+                            UseTarget::ItemByDefinition(candidate) => candidate == definition,
+                            _ => false,
+                        }
+                });
+            let Some(item) = wanted else { return Ok(None) };
+            let item = item.item_instance_id;
+            if !self
+                .states
+                .player_trades
+                .physical(command.game_session_id, Some(item))
+                || read_attempt(&mut |attempt| {
+                    attempt.tick(&mut runtime, self.owner_now().get());
+                    if attempt.pending.is_some()
+                        || !attempt.battery.can_load(cannon)
+                        || !runtime.contains_live_creature(attempt.boss)
+                    {
+                        return None;
+                    }
+                    attempt.pending = Some(Pending {
+                        cause,
+                        target: cannon,
+                        source: item,
+                        wire: wire.clone(),
+                    });
+                    Some(item)
+                })
+                .is_none()
+            {
+                return reject(UseDisposition::Rejected);
+            }
+            item
+        };
+        let result = self
+            .root
+            .charge_mimar_cannon(
+                ConsumeTransformFences {
+                    permit: &permit,
+                    recovery: self.character,
+                    node: self.holder,
+                    item: item_fence,
+                },
+                ConsumeTransformRequest {
+                    command: cause,
+                    source,
+                    target: None,
+                    intent: wire,
+                },
+                target,
+                native,
+                &NativeItemWeights(native).for_admission(self),
+            )
+            .await;
+        let result = match result {
+            Ok(Some(result)) => result,
+            Err(DurabilityError::CommitOutcomeUnknown) => return Err(()),
+            result => {
+                let _ = read_attempt(&mut |attempt| {
+                    attempt.pending = None;
+                    Some(source)
+                });
+                return result
+                    .map_err(|_| ())
+                    .and_then(|_| reject(UseDisposition::Rejected));
+            }
+        };
+        let mut fired = false;
+        let completed = read_attempt(&mut |attempt| {
+            if result.disposition == UseDisposition::Committed {
+                let charge = attempt
+                    .load(&mut runtime, cannon, cause, self.owner_now().get())
+                    .ok()?;
+                fired = charge == Charge::Firing;
+            }
+            attempt.pending = None;
+            Some(source)
+        });
+        if completed.is_none() {
+            return Err(());
+        }
+        if fired {
+            self.states.chat.push_quest_feedback(
+                command.game_session_id,
+                "Both Energy Cannons fired. Mimar Haffar's shield is down.",
+            );
+        }
+        reject(result.disposition)
+    }
+}

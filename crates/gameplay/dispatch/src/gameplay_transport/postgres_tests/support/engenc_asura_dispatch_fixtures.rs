@@ -771,6 +771,18 @@ async fn exercise_orchid(
         stage(h, "oteryn:quest-progress/engenc/asura/orchid/count").await?,
         Some(1)
     );
+    let feathers: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_item_corpse_container_entries entry
+         JOIN game_item_instances feather USING(item_instance_id)
+         JOIN game_item_instances corpse ON corpse.item_instance_id=entry.parent_item_instance_id
+         JOIN game_item_mint_receipts body ON body.item_instance_id=corpse.item_instance_id
+         WHERE feather.definition_production_key='oteryn:item.tibia.i38634' AND feather.lifecycle=1
+           AND corpse.definition_production_key='oteryn:item.tibia.i21987'
+           AND body.loot_purpose_key='CORPSE_MATERIALIZATION'",
+    )
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(feathers, 1, "the Orchid deposits the Flamingo Feather in its corpse");
     assert!(
         !quest_completed().await?,
         "defeat alone leaves the quest open"

@@ -4,6 +4,9 @@
     "oteryn:quest-death/authored-venore-coryms",
     "oteryn:quest-death/authored-winterlight-queen"
   ],
+  "authored_drop_corpses": {
+    "oteryn:quest-transition/native-kills/within-the-tides-winter-death": 28807
+  },
   "native_drop_corpses": {
     "oteryn:quest-death/authored-annual-vintage-azure_frog": 6079,
     "oteryn:quest-death/authored-annual-vintage-badger": 6034,
@@ -43,7 +46,9 @@
     "oteryn:quest-death/authored-annual-vintage-thornback_tortoise": 6073,
     "oteryn:quest-death/authored-annual-vintage-tortoise": 6072,
     "oteryn:quest-death/authored-annual-vintage-winter_wolf": 5997,
-    "oteryn:quest-death/authored-annual-vintage-yeti": 6038
+    "oteryn:quest-death/authored-annual-vintage-yeti": 6038,
+    "oteryn:quest-transition/native-kills/engenc-asura-orchid": 21987,
+    "oteryn:quest-transition/native-kills/within-the-tides-aster-death": 21988
   },
   "sources": [
     "content/creatures/definitions/spell-native-profiles.json#oteryn:creature.little_corym_charlatan",

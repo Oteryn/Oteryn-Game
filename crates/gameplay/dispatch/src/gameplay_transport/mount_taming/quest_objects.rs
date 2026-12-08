@@ -23,6 +23,9 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                     || crate::gameplay_transport::quest_callbacks::threatened_dreams::is_light_use(
                         callback,
                     )
+                    || crate::gameplay_transport::world_respawns::timira_water::accepts_tool(
+                        callback,
+                    )
                     || callback
                         .effects
                         .item_presence
@@ -54,6 +57,9 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                             | "oteryn:quest-callback/authored-venore-machine-7"
                             | "oteryn:quest-callback/authored-venore-machine-8"
                             | "oteryn:quest-callback/authored-venore-machine-9"
+                            | "oteryn:quest-callback/authored-within-the-tides/coastal-cure"
+                            | "oteryn:quest-callback/authored-within-the-tides/coastal-moon-mint-distillate"
+                            | "oteryn:quest-callback/authored-within-the-tides/coastal-mortar"
                             | "oteryn:quest-callback/qc-lizard-sanctuary-altar-1"
                             | "oteryn:quest-callback/qc-lizard-sanctuary-altar-2"
                             | "oteryn:quest-callback/alawars-vault-folda-shaft"
@@ -80,6 +86,9 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                             | "oteryn:quest-callback/authored-shards/cut-whisper-reed"
                             | "oteryn:quest-callback/authored-shards/examine-tide-veil"
                             | "oteryn:quest-callback/authored-shards/examine-whisper-reed"
+                            | "oteryn:quest-callback/authored-shards/magnolia-break-wall"
+                            | "oteryn:quest-callback/authored-shards/magnolia-rope"
+                            | "oteryn:quest-callback/authored-shards/magnolia-warm-wall"
                             | "oteryn:quest-callback/authored-shards/tide-lagoon"
                             | "oteryn:quest-callback/authored-shards/tide-north-garden"
                             | "oteryn:quest-callback/authored-shards/tide-south-garden"

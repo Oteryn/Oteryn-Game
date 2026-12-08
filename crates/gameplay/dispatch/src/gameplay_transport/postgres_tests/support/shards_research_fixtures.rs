@@ -1,4 +1,4 @@
-use super::classic_quests_fixtures::{install_published, talk, talk_expecting, travel};
+use super::classic_quests_fixtures::{install_published, talk, talk_expecting};
 use super::fixture::{Harness, debug, id};
 use super::quest_world_callbacks_fixtures::{input_item, native_journal_description_and_resume, wire};
 use super::questpc8_authored_programmes_fixtures::{object_target, step, use_target};
@@ -39,7 +39,8 @@ const fn at(x: u16, y: u16, floor: i8) -> Position {
 pub(super) const START: Position = at(33721, 32764, -4);
 const SUNDARA: Position = at(33823, 32773, -4);
 const TARISU: Position = at(33798, 32860, -6);
-const DHIRA: Position = at(33727, 32861, -7);
+const DHIRA: Position = at(33726, 32861, -7);
+const DHIRA_APPROACH: Position = at(33726, 32860, -7);
 const UDU: Position = at(33848, 32788, -2);
 const LAGOON: Position = at(33901, 32839, -7);
 const SOUTH_GARDEN: Position = at(33907, 32784, -7);
@@ -47,6 +48,7 @@ const NORTH_GARDEN: Position = at(33900, 32765, -7);
 const VEIL: Position = at(33862, 32838, -7);
 const REED: Position = at(33882, 32823, -7);
 const REFINER: Position = at(33775, 32853, -7);
+const REFINER_APPROACH: Position = at(33775, 32854, -7);
 const CRATER_APPROACH: Position = at(33878, 32679, -7);
 const SHARAI: Position = at(33875, 32661, -5);
 const ROCKS: Position = at(33894, 32713, -7);
@@ -70,6 +72,8 @@ const RAKESH_LAIR: Position = at(33045, 32988, -8);
 const FLASK_PILE: Position = at(32971, 32981, -7);
 const FLASK_APPROACH: Position = at(32971, 32982, -7);
 const LAVA_POOL: Position = at(33098, 32947, -6);
+pub(super) const ASTER_VARIANT: &str = "aster";
+pub(super) const ASTER_APPROACH: Position = at(32946, 32679, -2);
 pub(super) const TARUN_APPROACH: Position = at(32976, 32716, -7);
 const ORNATE_CASE: Position = at(32956, 32673, -3);
 pub(super) const SEAL_APPROACH: Position = at(33881, 32676, -9);
@@ -88,6 +92,42 @@ pub(super) fn world(
     start: Position,
 ) -> TestResult<crate::map::boot::BundleWorld> {
 
+    if start == MARAPUR_APPROACH {
+        return super::qc_pinned_world::crop(native, start, &[MARAPUR_LANDING]);
+    }
+    if start == COASTAL_APPROACH {
+        return super::qc_pinned_world::crop(
+            native, start, &[DHIRA, at(33637, 32732, -7), REFINER_APPROACH, REEF_APPROACH, REEF_LANDING],
+        );
+    }
+    if start == SECRET_APPROACH {
+        let sector_sites = [
+            SECRET_CHAMBERS[0].landing,
+            SECRET_CHAMBERS[0].chest,
+            SECRET_CHAMBERS[1].approach,
+            SECRET_CHAMBERS[1].landing,
+            SECRET_CHAMBERS[1].chest,
+            SECRET_CHAMBERS[2].approach,
+            SECRET_CHAMBERS[2].landing,
+            SECRET_CHAMBERS[2].chest,
+            at(33266, 31768, -10),
+        ];
+        return super::qc_pinned_world::crop(native, start, &sector_sites);
+    }
+    if start == WINTER_APPROACH {
+        return super::qc_pinned_world::crop(
+            native,
+            start,
+            &[at(32939, 32659, -8), at(32964, 32671, -6), at(32964, 32672, -7)],
+        );
+    }
+    if start == ASTER_APPROACH {
+        return super::qc_pinned_world::crop(
+            native,
+            start,
+            &[at(32926, 32680, -7), at(32936, 32683, -4), at(32937, 32685, -5)],
+        );
+    }
     if start == TARUN_APPROACH {
         return super::qc_pinned_world::crop(native, start, &[ORNATE_CASE, GILMAK_APPROACH]);
     }
@@ -130,7 +170,7 @@ pub(super) fn world(
     )
 }
 
-async fn quantity(
+pub(super) async fn quantity(
     h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     item: u32,
@@ -148,6 +188,16 @@ async fn quantity(
     .await?)
 }
 
+async fn travel(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    destination: Position,
+) -> TestResult {
+    super::classic_quests_fixtures::travel(owner, admitted, destination)
+        .await
+        .map_err(|error| format!("Marapur journey travel to {destination:?}: {error}").into())
+}
+
 async fn interact(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -159,7 +209,7 @@ async fn interact(
         .await
 }
 
-async fn interact_from(
+pub(super) async fn interact_from(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     tool: u32,
@@ -310,7 +360,7 @@ pub(super) async fn exercise(
         );
     }
 
-    travel(owner, admitted, DHIRA).await?;
+    travel(owner, admitted, DHIRA_APPROACH).await?;
     talk(owner, admitted, dhira, 3508, "hi").await?;
     talk(owner, admitted, dhira, 3509, "plants").await?;
     let fence = owner
@@ -337,7 +387,7 @@ pub(super) async fn exercise(
         );
         assert_eq!(quantity(h, owner, sample).await?, 1);
         assert_eq!(
-            interact(owner, admitted, sample, REFINER, 2).await?,
+            interact_from(owner, admitted, sample, REFINER_APPROACH, REFINER, 2).await?,
             UseDisposition::Committed
         );
         assert_eq!(quantity(h, owner, sample).await?, 0);
@@ -922,3 +972,1151 @@ async fn seal_moonsilver(
     assert!(journal.contains("the princess"), "{journal}");
     Ok(())
 }
+
+/// The palace hunt begins after Gilmak's handoff. The three published rooms supply every kill.
+type Hunt = (
+    Position,
+    StepDirection,
+    Position,
+    &'static [Position],
+    &'static str,
+    &'static str,
+);
+
+pub(super) async fn hunt_the_moonlight_aster(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    use super::quest_world_callbacks_fixtures::local;
+    use crate::foundation::ExactActorRef;
+    const QUEST: &str = "oteryn:quest.within_the_tides_quest";
+    const STORY: &str = "oteryn:quest-progress/authored/within-the-tides/story";
+    const ASTER_DOOR: Position = at(32947, 32679, -2);
+    const ASTER_ROOM: Position = at(32948, 32679, -2);
+    const ASTER_SPAWN: Position = at(32949, 32678, -2);
+    const ASTER: &str = "oteryn:creature.the_moonlight_aster";
+    const CAVES: [Hunt; 2] = [
+        (
+            at(32926, 32680, -7),
+            StepDirection::East,
+            at(32925, 32680, -7),
+            &[at(32925, 32678, -7), at(32927, 32679, -7)],
+            "oteryn:creature.vicious_lich",
+            "aster-lich-defeated",
+        ),
+        (
+            at(32936, 32683, -4),
+            StepDirection::South,
+            at(32937, 32685, -5),
+            &[at(32934, 32686, -5), at(32937, 32686, -5)],
+            "oteryn:creature.vile_destroyer",
+            "aster-destroyer-defeated",
+        ),
+    ];
+
+    super::fresh_session_fixtures::publish_open_world_policy(h).await?;
+    enable_native_views(owner, admitted)?;
+    super::qengine_outfit_stories_fixtures::earn_level(owner, admitted, owner.character, 250)
+        .await?;
+    let hash = owner
+        .quest_catalogue
+        .as_ref()
+        .and_then(|cat| cat.definition_hash(QUEST))
+        .ok_or("pinned Within the Tides")?;
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h,
+        owner,
+        admitted,
+        &[(STORY.into(), 4)],
+        123,
+    )
+    .await?;
+    super::qc_pinned_world::seed_unfinished_state(h, QUEST, &oteryn_world_bundle::npc::hex(&hash))
+        .await?;
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
+    let actor = admitted.runtime_actor.ok_or("Asuri hunter")?;
+    super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, admitted).await?;
+    let creatures = |runtime: &crate::foundation::ChannelRuntimeV1,
+                     species: &str,
+                     cells: &[Position]|
+     -> TestResult<Vec<ExactActorRef>> {
+        Ok(runtime
+            .positioned_melee_census()
+            .map_err(debug)?
+            .into_iter()
+            .filter_map(|(candidate, position, session)| {
+                (session.is_none()
+                    && cells.iter().any(|&cell| local(cell) == position.position())
+                    && runtime.matches_live_creature_identity(candidate, species.as_bytes()))
+                .then_some(candidate)
+            })
+            .collect())
+    };
+    let count = |suffix: &str| {
+        let key = format!("oteryn:quest-progress/authored/within-the-tides/{suffix}");
+        async move {
+            sqlx::query_scalar::<_,i64>("SELECT coalesce((SELECT value FROM game_character_quest_tracks WHERE track_key=$1), 0)")
+                .bind(key).fetch_one(&h.pool).await
+        }
+    };
+    travel(owner, admitted, ASTER_APPROACH).await?;
+    let target = object_target(
+        owner,
+        TilePos {
+            x: ASTER_DOOR.x,
+            y: ASTER_DOOR.y,
+            floor: ASTER_DOOR.floor,
+        },
+        1,
+    )?;
+    let command = admitted.continuity.next_command_id;
+    assert_eq!(
+        use_target(owner, admitted, command, &target).await?,
+        UseDisposition::Rejected
+    );
+    {
+        let runtime = owner.runtime.lock().await;
+        assert!(creatures(&runtime, ASTER, &[ASTER_SPAWN])?.is_empty());
+    }
+
+    for (index, (from, direction, landing, spawns, species, storage)) in
+        CAVES.into_iter().enumerate()
+    {
+        travel(owner, admitted, from).await?;
+        let command = admitted.continuity.next_command_id;
+        step(owner, admitted, command, direction).await?;
+        let roster = {
+            let runtime = owner.runtime.lock().await;
+            assert_eq!(
+                runtime
+                    .read_actor_position(actor)
+                    .map_err(debug)?
+                    .position(),
+                local(landing)
+            );
+            creatures(&runtime, species, spawns)?
+        };
+        assert_eq!(roster.len(), 2);
+        for (member, target) in roster.into_iter().enumerate() {
+            let command = 9120 + u64::try_from(index * 2 + member)?;
+            super::questpc7_native_deaths_fixtures::lethal_creature(
+                owner, admitted, target, command, species,
+            )
+            .await?;
+            assert_eq!(count(storage).await?, i64::try_from(member + 1)?);
+        }
+        travel(owner, admitted, ASTER_APPROACH).await?;
+        let command = admitted.continuity.next_command_id;
+        let verdict = use_target(owner, admitted, command, &target).await?;
+        if index == 0 {
+            assert_eq!(
+                verdict,
+                UseDisposition::Rejected,
+                "the two liches cannot replace the destroyers"
+            );
+        } else {
+            assert_eq!(verdict, UseDisposition::Committed);
+        }
+    }
+    let aster = {
+        let runtime = owner.runtime.lock().await;
+        assert_eq!(
+            runtime
+                .read_actor_position(actor)
+                .map_err(debug)?
+                .position(),
+            local(ASTER_ROOM)
+        );
+        let [boss] = creatures(&runtime, ASTER, &[ASTER_SPAWN])?
+            .try_into()
+            .map_err(|_: Vec<_>| "exact Moonlight Aster actor")?;
+        boss
+    };
+    super::questpc7_native_deaths_fixtures::lethal_creature(owner, admitted, aster, 9124, ASTER)
+        .await?;
+    assert_eq!(count("aster-won").await?, 1);
+    assert_eq!(count("aster-lich-defeated").await?, 0);
+    assert_eq!(count("aster-destroyer-defeated").await?, 0);
+    assert!(count("aster-defeated-at").await? > 0);
+    assert_eq!(corpse_item_quantity(h, 38633, 21988).await?, 1);
+    let journal = native_journal_description_and_resume(
+        owner,
+        admitted,
+        "Within the Tides Quest",
+        "The Moonlight Aster",
+        true,
+    )
+    .await?;
+    assert!(journal.contains("Peacock Feather"), "{journal}");
+    Ok(())
+}
+
+pub(super) const MARAPUR_VARIANT: &str = "marapur";
+pub(super) const MARAPUR_APPROACH: Position = at(33036, 32738, -2);
+const MARAPUR_LANDING: Position = at(33842, 32853, -7);
+
+/// Read the live native inventory handles before sending USE with both selected operands.
+async fn combine_palace_relics(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    source_id: u32,
+    target_id: u32,
+) -> TestResult<UseDisposition> {
+    use crate::foundation::{MessageType, decode_wire_envelope};
+    use crate::gameplay_transport::connection::ConnectionEnd;
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, decode_command_result, decode_snapshot_chunk, encode_client_command,
+        item_view,
+    };
+    use tokio::io::AsyncWriteExt;
+
+    let index = owner
+        .active_generation
+        .and_then(|g| g.native_gameplay())
+        .and_then(|native| native.item_index())
+        .ok_or("Asuri inventory definitions")?;
+    let definition = |source_id| {
+        index
+            .definition_ref(
+                "Item",
+                &format!("oteryn:item.tibia.i{source_id}"),
+                "definition-r1",
+            )
+            .ok_or("Asuri relic definition")
+    };
+    let source = definition(source_id)?;
+    let target = definition(target_id)?;
+    let current = *admitted;
+    let command = admitted.continuity.next_command_id;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let client_task = Box::pin(async move {
+        let read_inventory = async {
+            let mut inventory = None;
+            loop {
+                let bytes = super::item_look_fixtures::read_frame(&mut client).await?;
+                let frame = decode_wire_envelope(&bytes).map_err(debug)?;
+                if frame.message_type() == MessageType::SnapshotChunk {
+                    for domain in decode_snapshot_chunk(frame.payload()).map_err(debug)?.1 {
+                        if domain.domain_id == item_view::STATE_DOMAIN_CHARACTER_INVENTORY {
+                            inventory = Some(
+                                item_view::decode_character_inventory(domain.payload)
+                                    .map_err(debug)?,
+                            );
+                        }
+                    }
+                }
+                if frame.message_type() == MessageType::SnapshotCommit {
+                    break;
+                }
+            }
+            inventory.ok_or_else(|| "Asuri inventory snapshot".into())
+        };
+        let result: TestResult<item_view::CharacterInventory> = read_inventory.await;
+        let inventory = result?;
+        let handle = |definition| {
+            inventory
+                .entries
+                .iter()
+                .find(|entry| entry.item_definition_ref == definition)
+                .map(|entry| entry.handle)
+                .ok_or("Asuri relic handle")
+        };
+        let payload = encode_item_use_intent(&UseIntent {
+            target: UseTarget::Item(handle(source)?),
+            use_with: None,
+            use_with_map_item: Some(MapUseTarget::Item(handle(target)?)),
+            use_with_position: None,
+        })
+        .map_err(debug)?;
+        let command_frame = encode_client_command(
+            current.continuity.connection_generation,
+            &ClientCommandValue {
+                command_id: command,
+                command_type: COMMAND_TYPE_USE_INTENT,
+                payload: &payload,
+            },
+        )
+        .map_err(debug)?;
+        client
+            .write_u32(u32::try_from(command_frame.len())?)
+            .await?;
+        client.write_all(&command_frame).await?;
+        loop {
+            let bytes = super::item_look_fixtures::read_frame(&mut client).await?;
+            let frame = decode_wire_envelope(&bytes).map_err(debug)?;
+            if frame.message_type() == MessageType::CommandResult {
+                let reply = decode_command_result(frame.payload()).map_err(debug)?;
+                assert_eq!(reply.command_id, command);
+                client.shutdown().await?;
+                return decode_use_result(reply.payload).map_err(debug);
+            }
+        }
+    });
+    let server_task =
+        super::quest_world_callbacks_fixtures::boxed_quest_connection(&mut server, current, owner);
+    let (end, result) = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        tokio::join!(server_task, client_task)
+    })
+    .await?;
+    match end {
+        ConnectionEnd::AdmittedThenDisconnected(next)
+        | ConnectionEnd::AdmittedThenClosed(next, _) => *admitted = next,
+        _ => return Err("Asuri USE disconnected outside admission".into()),
+    }
+    result
+}
+
+pub(super) async fn assemble_the_asuri_talisman_and_enter_marapur(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    use super::quest_world_callbacks_fixtures::local;
+    const QUEST: &str = "oteryn:quest.within_the_tides_quest";
+    const TRACK: &str = "oteryn:quest-progress/authored/within-the-tides/story";
+    const SILVER: u32 = 38649;
+    const GOLD: u32 = 38650;
+    const BRONZE: u32 = 38651;
+    const JOINED: u32 = 38843;
+    const TALISMAN: u32 = 38844;
+
+    super::fresh_session_fixtures::publish_open_world_policy(h).await?;
+    enable_native_views(owner, admitted)?;
+    let catalogue = owner
+        .quest_catalogue
+        .as_ref()
+        .ok_or("Asuri quest catalogue")?;
+    let hash = catalogue
+        .definition_hash(QUEST)
+        .ok_or("Within the Tides definition")?;
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h,
+        owner,
+        admitted,
+        &[(TRACK.into(), 4)],
+        124,
+    )
+    .await?;
+    super::qc_pinned_world::seed_unfinished_state(h, QUEST, &oteryn_world_bundle::npc::hex(&hash))
+        .await?;
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
+    let actor = admitted.runtime_actor.ok_or("Marapur traveller")?;
+    macro_rules! position {
+        () => {
+            owner
+                .runtime
+                .lock()
+                .await
+                .read_actor_position(actor)
+                .map_err(debug)?
+                .position()
+        };
+    }
+    let story = || {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT value FROM game_character_quest_tracks WHERE track_key=$1",
+        )
+        .bind(TRACK)
+        .fetch_one(&h.pool)
+    };
+
+    let command = admitted.continuity.next_command_id;
+    step(owner, admitted, command, StepDirection::North).await?;
+    assert_eq!(position!(), local(MARAPUR_APPROACH));
+    assert_eq!(story().await?, 4);
+
+    for (ordinal, id) in [(801, SILVER), (802, GOLD), (803, BRONZE)] {
+        let fence = owner
+            .current_quest_fence(admitted.game_session_id)
+            .await
+            .map_err(|()| "relic item fence")?
+            .ok_or("relic item fence")?;
+        input_item(
+            owner,
+            fence.item_fence(),
+            &Offering {
+                position: MARAPUR_APPROACH,
+                count: 1,
+                item: format!("oteryn:item.tibia.i{id}"),
+            },
+            ordinal,
+            true,
+        )
+        .await?;
+    }
+    let failed = Box::pin(combine_palace_relics(owner, admitted, SILVER, BRONZE)).await?;
+    assert_eq!(
+        failed,
+        UseDisposition::NothingToUse,
+        "Silver and Bronze do not form the first pair"
+    );
+    for item in [SILVER, GOLD, BRONZE] {
+        assert_eq!(quantity(h, owner, item).await?, 1);
+    }
+    assert_eq!(
+        Box::pin(combine_palace_relics(owner, admitted, SILVER, GOLD)).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(quantity(h, owner, JOINED).await?, 1);
+    assert_eq!(quantity(h, owner, SILVER).await?, 0);
+    assert_eq!(quantity(h, owner, GOLD).await?, 0);
+    let command = admitted.continuity.next_command_id;
+    step(owner, admitted, command, StepDirection::North).await?;
+    assert_eq!(position!(), local(MARAPUR_APPROACH));
+    assert_eq!(story().await?, 4);
+
+    assert_eq!(
+        Box::pin(combine_palace_relics(owner, admitted, BRONZE, JOINED)).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(quantity(h, owner, BRONZE).await?, 0);
+    assert_eq!(quantity(h, owner, JOINED).await?, 0);
+    assert_eq!(quantity(h, owner, TALISMAN).await?, 1);
+    let command = admitted.continuity.next_command_id;
+    step(owner, admitted, command, StepDirection::North).await?;
+    assert_eq!(position!(), local(MARAPUR_LANDING));
+    assert_eq!(story().await?, 5);
+    assert_eq!(quantity(h, owner, TALISMAN).await?, 1);
+    let journal = native_journal_description_and_resume(
+        owner,
+        admitted,
+        "Within the Tides Quest",
+        "Of Feathers and Flowers",
+        true,
+    )
+    .await?;
+    assert!(journal.contains("reached Marapur"), "{journal}");
+    let command = admitted.continuity.next_command_id;
+    step(owner, admitted, command, StepDirection::North).await?;
+    assert_eq!(position!(), local(MARAPUR_APPROACH));
+    assert_eq!(story().await?, 5);
+    Ok(())
+}
+
+pub(super) const COASTAL_VARIANT: &str = "coastal";
+pub(super) const COASTAL_APPROACH: Position = at(33729, 32823, -6);
+const REEF_APPROACH: Position = at(33743, 32779, -7);
+const REEF_LANDING: Position = at(33742, 32775, -8);
+const REEF_GEYSER: Position = at(33739, 32779, -8);
+const REEF_SURFACE: Position = at(33739, 32780, -7);
+
+/// The actual plants and laboratory consume the player's selected ingredients in order.
+pub(super) async fn brew_the_beaver_cure(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    const QUEST: &str = "oteryn:quest.within_the_tides_quest";
+    const ROOT: &str = "oteryn:quest-progress/authored/within-the-tides/";
+    const MINT: u32 = 39132;
+    const CORAL: u32 = 39406;
+    const POWDER: u32 = 39397;
+    const CURE: u32 = 39398;
+    const MINT_PLANT: Position = at(33637, 32732, -7);
+    const MINT_APPROACH: Position = at(33637, 32731, -7);
+    const MORTAR: Position = at(33768, 32854, -7);
+    const MORTAR_APPROACH: Position = at(33769, 32855, -7);
+
+    super::fresh_session_fixtures::publish_open_world_policy(h).await?;
+    enable_native_views(owner, admitted)?;
+    let catalogue = owner
+        .quest_catalogue
+        .as_ref()
+        .ok_or("Within the Tides catalogue")?;
+    let pin = catalogue
+        .definition_hash(QUEST)
+        .ok_or("Within the Tides definition")?;
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h,
+        owner,
+        admitted,
+        &[(format!("{ROOT}story"), 5)],
+        125,
+    )
+    .await?;
+    super::qc_pinned_world::seed_unfinished_state(h, QUEST, &oteryn_world_bundle::npc::hex(&pin))
+        .await?;
+    let (bundle, _) = super::qc_pinned_world::artifact()?;
+    let npc_defs = oteryn_world_bundle::bundle::visit(&bundle, |_, _| Ok(()))?.npcs;
+    let [nilavarna, dhira] = install_published(
+        owner,
+        admitted,
+        ["oteryn:npc.nilavarna", "oteryn:npc.dhira"],
+        &npc_defs,
+    )
+    .await?;
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
+    let track =
+        |suffix: &str| {
+            sqlx::query_scalar::<_, i64>(
+        "SELECT coalesce((SELECT value FROM game_character_quest_tracks WHERE track_key=$1),0)",
+    ).bind(format!("{ROOT}{suffix}")).fetch_one(&h.pool)
+        };
+    travel(owner, admitted, COASTAL_APPROACH).await?;
+    let command = admitted.continuity.next_command_id;
+    talk(owner, admitted, nilavarna, command, "hi").await?;
+    let command = admitted.continuity.next_command_id;
+    talk(owner, admitted, nilavarna, command, "mission").await?;
+    let command = admitted.continuity.next_command_id;
+    talk(owner, admitted, nilavarna, command, "yes").await?;
+    assert_eq!(track("coastal-referral").await?, 1);
+    travel(owner, admitted, DHIRA_APPROACH).await?;
+    let command = admitted.continuity.next_command_id;
+    talk(owner, admitted, dhira, command, "hi").await?;
+    let command = admitted.continuity.next_command_id;
+    let lines = talk_expecting(
+        owner,
+        admitted,
+        dhira,
+        command,
+        "mission",
+        NpcIntentDisposition::Ok,
+    )
+    .await?;
+    assert!(
+        lines.iter().any(|line| line.contains("Moon Mint")),
+        "{lines:?}"
+    );
+    assert_eq!(track("story").await?, 6);
+
+    travel(owner, admitted, MINT_APPROACH).await?;
+    let plant = object_target(
+        owner,
+        TilePos {
+            x: MINT_PLANT.x,
+            y: MINT_PLANT.y,
+            floor: MINT_PLANT.floor,
+        },
+        2,
+    )?;
+    let command = admitted.continuity.next_command_id;
+    assert_eq!(
+        use_target(owner, admitted, command, &plant).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(quantity(h, owner, MINT).await?, 1);
+    let command = admitted.continuity.next_command_id;
+    assert_eq!(
+        use_target(owner, admitted, command, &plant).await?,
+        UseDisposition::Rejected
+    );
+    assert_eq!(quantity(h, owner, MINT).await?, 1);
+
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|()| "ingredient fence")?
+        .ok_or("ingredient fence")?;
+    input_item(
+        owner,
+        fence.item_fence(),
+        &Offering {
+            position: REFINER_APPROACH,
+            count: 1,
+            item: format!("oteryn:item.tibia.i{CORAL}"),
+        },
+        806,
+        true,
+    )
+    .await?;
+    assert_eq!(
+        interact_from(owner, admitted, CORAL, MORTAR_APPROACH, MORTAR, 2).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(quantity(h, owner, CORAL).await?, 0);
+    assert_eq!(quantity(h, owner, POWDER).await?, 1);
+    assert_eq!(
+        interact_from(owner, admitted, POWDER, REFINER_APPROACH, REFINER, 2).await?,
+        UseDisposition::Rejected
+    );
+    assert_eq!(quantity(h, owner, POWDER).await?, 1);
+    assert_eq!(quantity(h, owner, CURE).await?, 0);
+    assert_eq!(track("coastal-cure-brewed").await?, 0);
+    assert_eq!(
+        interact_from(owner, admitted, MINT, REFINER_APPROACH, REFINER, 2).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(quantity(h, owner, MINT).await?, 0);
+    assert_eq!(track("coastal-mint-in-refiner").await?, 1);
+    assert_eq!(
+        interact_from(owner, admitted, POWDER, REFINER_APPROACH, REFINER, 2).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(quantity(h, owner, POWDER).await?, 0);
+    assert_eq!(quantity(h, owner, CURE).await?, 1);
+    assert_eq!(track("coastal-cure-brewed").await?, 1);
+    travel(owner, admitted, DHIRA_APPROACH).await?;
+    let command = admitted.continuity.next_command_id;
+    talk(owner, admitted, dhira, command, "hi").await?;
+    let command = admitted.continuity.next_command_id;
+    let response = talk_expecting(
+        owner,
+        admitted,
+        dhira,
+        command,
+        "mission",
+        NpcIntentDisposition::Ok,
+    )
+    .await?;
+    assert!(
+        response.iter().any(|line| line.contains("elixir")),
+        "{response:?}"
+    );
+    assert_eq!(track("story").await?, 7);
+    assert_eq!(quantity(h, owner, CURE).await?, 0);
+    let journal = native_journal_description_and_resume(
+        owner,
+        admitted,
+        "Within the Tides Quest",
+        "Coastal Concerns",
+        false,
+    )
+    .await?;
+    assert!(journal.contains("Giant Beavers"), "{journal}");
+    travel(owner, admitted, COASTAL_APPROACH).await?;
+    let command = admitted.continuity.next_command_id;
+    talk(owner, admitted, nilavarna, command, "hi").await?;
+    let command = admitted.continuity.next_command_id;
+    talk(owner, admitted, nilavarna, command, "mission").await?;
+    assert_eq!(track("story").await?, 8);
+    exercise_reef(owner, admitted, h).await?;
+    travel(owner, admitted, COASTAL_APPROACH).await?;
+    for keyword in ["hi", "mission", "yes"] {
+        let command = admitted.continuity.next_command_id;
+        talk(owner, admitted, nilavarna, command, keyword).await?;
+    }
+    assert_eq!(track("story").await?, 9);
+    let journal = native_journal_description_and_resume(
+        owner, admitted, "Within the Tides Quest", "Coastal Concerns", false,
+    ).await?;
+    assert!(journal.contains("Timira"), "{journal}");
+    Ok(())
+}
+
+async fn exercise_reef(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    use super::quest_world_callbacks_fixtures::local;
+    use super::questpc7_native_deaths_fixtures::{lethal_creature, prepare_native_hunter};
+    use crate::foundation::{ExactActorRef, MovementLocalPosition};
+    use crate::gameplay_transport::connection::UseCommand;
+    use crate::gameplay_transport::item_move::{EquipmentMove, EquipmentMoveResult};
+    use crate::gameplay_transport::item_view::ItemKey;
+    use oteryn_protocol_oteryn::item_view::EquipmentSlot;
+
+    async fn position(
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        actor: ExactActorRef,
+    ) -> TestResult<MovementLocalPosition> {
+        owner
+            .runtime
+            .lock()
+            .await
+            .read_actor_position(actor)
+            .map(|snapshot| snapshot.position())
+            .map_err(debug)
+    }
+
+    let actor = admitted.runtime_actor.ok_or("reef diver")?;
+    prepare_native_hunter(owner, admitted).await?;
+    travel(owner, admitted, REEF_APPROACH).await?;
+    let command = admitted.continuity.next_command_id;
+    step(owner, admitted, command, StepDirection::North).await?;
+    assert_eq!(position(owner, actor).await?, local(REEF_APPROACH));
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|()| "diving helmet fence")?
+        .ok_or("diving helmet fence")?;
+    input_item(
+        owner,
+        fence.item_fence(),
+        &Offering {
+            position: REEF_APPROACH,
+            count: 1,
+            item: "oteryn:item.tibia.i5460".into(),
+        },
+        807,
+        true,
+    )
+    .await?;
+    let helmet: Vec<u8> = sqlx::query_scalar(
+        "SELECT uuid_send(item_instance_id) FROM game_item_instances WHERE definition_production_key='oteryn:item.tibia.i5460' AND lifecycle=1",
+    ).fetch_one(&h.pool).await?;
+    let command = admitted.continuity.next_command_id;
+    step(owner, admitted, command, StepDirection::North).await?;
+    assert_eq!(
+        position(owner, actor).await?,
+        local(REEF_APPROACH),
+        "the backpack does not admit a dive"
+    );
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|()| "head equipment fence")?
+        .ok_or("head equipment fence")?;
+    let equipped = crate::gameplay_transport::equipment_move::move_equipment(
+        owner,
+        actor,
+        UseCommand {
+            game_session_id: admitted.game_session_id,
+            command_id: 3543,
+            item_fence: Some(fence.item_fence()),
+        },
+        EquipmentMove::Equip {
+            item: ItemKey::Instance(helmet.try_into().map_err(|_| "diving helmet instance")?),
+            to: EquipmentSlot::Head,
+        },
+    )
+    .await;
+    assert!(matches!(equipped, EquipmentMoveResult::Committed));
+    let command = admitted.continuity.next_command_id;
+    step(owner, admitted, command, StepDirection::North).await?;
+    assert_eq!(position(owner, actor).await?, local(REEF_LANDING));
+
+    for kill in 0..=300 {
+        let species = if kill % 2 == 0 {
+            "oteryn:creature.foam_stalker"
+        } else {
+            "oteryn:creature.two_headed_turtle"
+        };
+        let victim = {
+            let mut runtime = owner.runtime.lock().await;
+            let hp = runtime
+                .companion_policy(species)
+                .map_err(debug)?
+                .maximum_health;
+            let victim = runtime
+                .admit_encounter_actor(species, hp, local(at(33741, 32775, -8)))
+                .map_err(debug)?;
+            runtime
+                .install_creature_policy(victim, species)
+                .map_err(debug)?;
+            victim
+        };
+        lethal_creature(
+            owner,
+            admitted,
+            victim,
+            92_000 + u64::try_from(kill)?,
+            species,
+        )
+        .await?;
+        if matches!(kill, 0 | 1 | 298 | 299 | 300) {
+            let count: i64 = sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE track_key='oteryn:quest-progress/authored/within-the-tides/reef-defeated'")
+                .fetch_one(&h.pool).await?;
+            assert_eq!(count, i64::from((kill + 1).min(300)));
+        }
+    }
+    travel(owner, admitted, at(33740, 32779, -8)).await?;
+    let geyser = object_target(
+        owner,
+        TilePos {
+            x: REEF_GEYSER.x,
+            y: REEF_GEYSER.y,
+            floor: REEF_GEYSER.floor,
+        },
+        1,
+    )?;
+    let command = admitted.continuity.next_command_id;
+    assert_eq!(
+        use_target(owner, admitted, command, &geyser).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(position(owner, actor).await?, local(REEF_SURFACE));
+    Ok(())
+}
+
+pub(super) const SECRET_VARIANT: &str = "secret-chambers";
+pub(super) const SECRET_APPROACH: Position = at(33279, 32784, -7);
+
+struct SecretChamber {
+    flower: Position,
+    appearance: u16,
+    feather: u32,
+    approach: Position,
+    landing: Position,
+    door: Position,
+    chest: Position,
+    prize: u32,
+}
+
+const SECRET_CHAMBERS: [SecretChamber; 3] = [
+    SecretChamber {
+        flower: at(33279, 32785, -7),
+        appearance: 38644,
+        feather: 38634,
+        approach: SECRET_APPROACH,
+        landing: at(33279, 32785, -8),
+        door: at(33282, 32787, -8),
+        chest: at(33287, 32785, -8),
+        prize: 38649,
+    },
+    SecretChamber {
+        flower: at(32082, 31527, -7),
+        appearance: 38648,
+        feather: 38635,
+        approach: at(32082, 31526, -7),
+        landing: at(32082, 31527, -8),
+        door: at(32080, 31527, -8),
+        chest: at(32076, 31524, -8),
+        prize: 38650,
+    },
+    SecretChamber {
+        flower: at(33262, 31735, -10),
+        appearance: 38850,
+        feather: 38633,
+        approach: at(33262, 31734, -10),
+        landing: at(33268, 31733, -11),
+        door: at(33267, 31732, -11),
+        chest: at(33262, 31726, -11),
+        prize: 38934,
+    },
+];
+
+pub(super) async fn uncover_three_secret_chambers(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    use super::quest_world_callbacks_fixtures::local;
+    use crate::gameplay_transport::world_respawns::secret_chamber_blooms;
+    const QUEST: &str = "oteryn:quest.within_the_tides_quest";
+    const STORY: &str = "oteryn:quest-progress/authored/within-the-tides/story";
+    let source_pos = |pos: Position| TilePos {
+        x: pos.x,
+        y: pos.y,
+        floor: pos.floor,
+    };
+    super::fresh_session_fixtures::publish_open_world_policy(h).await?;
+    enable_native_views(owner, admitted)?;
+    let pin = owner
+        .quest_catalogue
+        .as_ref()
+        .and_then(|cat| cat.definition_hash(QUEST))
+        .ok_or("Within the Tides definition")?;
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h,
+        owner,
+        admitted,
+        &[(STORY.into(), 4)],
+        127,
+    )
+    .await?;
+    super::qc_pinned_world::seed_unfinished_state(h, QUEST, &oteryn_world_bundle::npc::hex(&pin))
+        .await?;
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
+    let actor = admitted.runtime_actor.ok_or("secret chamber explorer")?;
+    let coffin = object_target(owner, source_pos(at(33266, 31768, -10)), 2)?;
+    travel(owner, admitted, at(33265, 31768, -10)).await?;
+    let command = admitted.continuity.next_command_id;
+    assert_eq!(
+        use_target(owner, admitted, command, &coffin).await?,
+        UseDisposition::Rejected
+    );
+    for (index, chamber) in SECRET_CHAMBERS.iter().enumerate() {
+        travel(owner, admitted, chamber.approach).await?;
+        let map = owner.bundle_map().ok_or("secret chambers World")?;
+        secret_chamber_blooms::sync(map, Some(8000));
+        assert_eq!(
+            use_secret_bloom(owner, admitted, chamber).await?,
+            UseDisposition::Rejected
+        );
+        let fence =
+            super::death_ml_loss_composed_fixtures::current_fence(owner, admitted.game_session_id)
+                .await?;
+        input_item(
+            owner,
+            fence.item_fence(),
+            &Offering {
+                position: chamber.approach,
+                item: format!("oteryn:item.tibia.i{}", chamber.feather),
+                count: 1,
+            },
+            820 + u64::try_from(index)?,
+            true,
+        )
+        .await?;
+        assert_eq!(
+            use_secret_bloom(owner, admitted, chamber).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(
+            owner
+                .runtime
+                .lock()
+                .await
+                .read_actor_position(actor)
+                .map_err(debug)?
+                .position(),
+            local(chamber.landing)
+        );
+        assert_eq!(quantity(h, owner, chamber.feather).await?, 1);
+        if index == 0 {
+            travel(owner, admitted, at(33281, 32787, -8)).await?;
+        } else if index == 1 {
+            travel(owner, admitted, at(32081, 31527, -8)).await?;
+        }
+        let door = object_target(owner, source_pos(chamber.door), 1)?;
+        let command = admitted.continuity.next_command_id;
+        assert_eq!(
+            use_target(owner, admitted, command, &door).await?,
+            UseDisposition::Committed
+        );
+        travel(
+            owner,
+            admitted,
+            at(chamber.chest.x - 1, chamber.chest.y, chamber.chest.floor),
+        )
+        .await?;
+        let chest = object_target(owner, source_pos(chamber.chest), 1)?;
+        let command = admitted.continuity.next_command_id;
+        assert_eq!(
+            use_target(owner, admitted, command, &chest).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(quantity(h, owner, chamber.prize).await?, 1);
+        assert_eq!(
+            owner
+                .runtime
+                .lock()
+                .await
+                .read_actor_position(actor)
+                .map_err(debug)?
+                .position(),
+            local(chamber.approach)
+        );
+    }
+    travel(owner, admitted, at(33265, 31768, -10)).await?;
+    let command = admitted.continuity.next_command_id;
+    assert_eq!(
+        use_target(owner, admitted, command, &coffin).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(quantity(h, owner, 38651).await?, 1);
+    let coffin = object_target(owner, source_pos(at(33266, 31768, -10)), 2)?;
+    let command = admitted.continuity.next_command_id;
+    assert_eq!(
+        use_target(owner, admitted, command, &coffin).await?,
+        UseDisposition::Rejected
+    );
+    assert_eq!(quantity(h, owner, 38651).await?, 1);
+    Ok(())
+}
+
+async fn use_secret_bloom(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    chamber: &SecretChamber,
+) -> TestResult<UseDisposition> {
+    let command = admitted.continuity.next_command_id;
+    let at = chamber.flower;
+    let (reply, _) = super::pressure_plate_sewer_fixtures::use_visible_map_item(
+        owner,
+        admitted,
+        command,
+        TilePos {
+            x: at.x,
+            y: at.y,
+            floor: at.floor,
+        },
+        chamber.appearance,
+        true,
+    )
+    .await?;
+    decode_use_result(&reply).map_err(debug)
+}
+
+async fn corpse_item_quantity(h: &Harness, drop: u32, body: u32) -> TestResult<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT coalesce(sum(loot.quantity), 0)::bigint
+         FROM game_item_corpse_container_entries entry
+         JOIN game_item_instances loot USING(item_instance_id)
+         JOIN game_item_instances corpse ON corpse.item_instance_id=entry.parent_item_instance_id
+         JOIN game_item_mint_receipts receipt ON receipt.item_instance_id=corpse.item_instance_id
+         WHERE loot.definition_production_key=$1 AND loot.lifecycle=1
+           AND corpse.definition_production_key=$2 AND receipt.loot_purpose_key='CORPSE_MATERIALIZATION'",
+    )
+    .bind(format!("oteryn:item.tibia.i{drop}"))
+    .bind(format!("oteryn:item.tibia.i{body}"))
+    .fetch_one(&h.pool)
+    .await?)
+}
+
+/// The Winter Bloom admits one player for ten minutes after the two distinct hunts.
+pub(super) async fn hunt_the_winter_bloom(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    use super::quest_world_callbacks_fixtures::local;
+    const QUEST: &str = "oteryn:quest.within_the_tides_quest";
+    const QUEST_TRACK: &str = "oteryn:quest-progress/authored/within-the-tides/story";
+    const DOOR: Position = at(32925, 32660, -8);
+    const BLOOM_LANDING: Position = at(32924, 32660, -8);
+    const BLOOM_SPAWN: Position = at(32920, 32660, -8);
+    const BLOOM: &str = "oteryn:creature.the_winter_bloom";
+    const HUNTS: [Hunt; 2] = [
+        (
+            at(32939, 32659, -8),
+            StepDirection::South,
+            at(32942, 32660, -8),
+            &[at(32944, 32660, -8)],
+            "oteryn:creature.solitary_frost_dragon",
+            "winter-dragon-defeated",
+        ),
+        (
+            at(32963, 32671, -6),
+            StepDirection::East,
+            at(32964, 32672, -7),
+            &[at(32961, 32672, -7), at(32964, 32673, -7)],
+            "oteryn:creature.greater_energy_elemental",
+            "winter-energy-defeated",
+        ),
+    ];
+
+    super::fresh_session_fixtures::publish_open_world_policy(h).await?;
+    enable_native_views(owner, admitted)?;
+    super::qengine_outfit_stories_fixtures::earn_level(owner, admitted, owner.character, 250)
+        .await?;
+    let hash = owner
+        .quest_catalogue
+        .as_ref()
+        .and_then(|catalogue| catalogue.definition_hash(QUEST))
+        .ok_or("pinned Within the Tides")?;
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h,
+        owner,
+        admitted,
+        &[(QUEST_TRACK.into(), 4)],
+        126,
+    )
+    .await?;
+    super::qc_pinned_world::seed_unfinished_state(h, QUEST, &oteryn_world_bundle::npc::hex(&hash))
+        .await?;
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
+    super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, admitted).await?;
+    let actor = admitted.runtime_actor.ok_or("Winter Bloom hunter")?;
+    let count = |suffix: &str| {
+        sqlx::query_scalar::<_, i64>(
+        "SELECT coalesce((SELECT value FROM game_character_quest_tracks WHERE track_key=$1), 0)"
+    ).bind(format!("oteryn:quest-progress/authored/within-the-tides/{suffix}")).fetch_one(&h.pool)
+    };
+
+    let door = object_target(
+        owner,
+        TilePos {
+            x: DOOR.x,
+            y: DOOR.y,
+            floor: DOOR.floor,
+        },
+        1,
+    )?;
+    let command = admitted.continuity.next_command_id;
+    assert_eq!(
+        use_target(owner, admitted, command, &door).await?,
+        UseDisposition::Rejected
+    );
+    for (origin, direction, landing, spawns, species, counter) in HUNTS {
+        travel(owner, admitted, origin).await?;
+        let command = admitted.continuity.next_command_id;
+        step(owner, admitted, command, direction).await?;
+        let roster = {
+            let runtime = owner.runtime.lock().await;
+            assert_eq!(
+                runtime
+                    .read_actor_position(actor)
+                    .map_err(debug)?
+                    .position(),
+                local(landing)
+            );
+            let census = runtime.positioned_melee_census().map_err(debug)?;
+            census
+                .into_iter()
+                .filter_map(|(candidate, covered, session)| {
+                    (session.is_none()
+                        && spawns.iter().any(|pos| local(*pos) == covered.position())
+                        && runtime.matches_live_creature_identity(candidate, species.as_bytes()))
+                    .then_some(candidate)
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(roster.len(), spawns.len());
+        for (index, defender) in roster.into_iter().enumerate() {
+            let command = admitted.continuity.next_command_id + 100 + u64::try_from(index)?;
+            super::questpc7_native_deaths_fixtures::lethal_creature(
+                owner, admitted, defender, command, species,
+            )
+            .await?;
+            let tally = i64::try_from(index + 1)?;
+            assert_eq!(count(counter).await?, tally);
+            if species == "oteryn:creature.solitary_frost_dragon" {
+                travel(owner, admitted, WINTER_APPROACH).await?;
+                let command = admitted.continuity.next_command_id;
+                assert_eq!(
+                    use_target(owner, admitted, command, &door).await?,
+                    UseDisposition::Rejected
+                );
+            }
+        }
+    }
+    travel(owner, admitted, WINTER_APPROACH).await?;
+    let command = admitted.continuity.next_command_id;
+    assert_eq!(
+        use_target(owner, admitted, command, &door).await?,
+        UseDisposition::Committed
+    );
+    let bloom = {
+        let runtime = owner.runtime.lock().await;
+        assert_eq!(
+            runtime
+                .read_actor_position(actor)
+                .map_err(debug)?
+                .position(),
+            local(BLOOM_LANDING)
+        );
+        runtime
+            .positioned_melee_census()
+            .map_err(debug)?
+            .into_iter()
+            .find_map(|(candidate, at, _)| {
+                (at.position() == local(BLOOM_SPAWN)
+                    && runtime.matches_live_creature_identity(candidate, BLOOM.as_bytes()))
+                .then_some(candidate)
+            })
+            .ok_or("Winter Bloom encounter actor")?
+    };
+    let command = admitted.continuity.next_command_id + 200;
+    super::questpc7_native_deaths_fixtures::lethal_creature(owner, admitted, bloom, command, BLOOM)
+        .await?;
+    assert_eq!(count("winter-won").await?, 1);
+    assert_eq!(count("winter-dragon-defeated").await?, 0);
+    assert_eq!(count("winter-energy-defeated").await?, 0);
+    assert_eq!(corpse_item_quantity(h, 38635, 28807).await?, 1);
+    let journal = native_journal_description_and_resume(
+        owner,
+        admitted,
+        "Within the Tides Quest",
+        "The Winter Bloom",
+        true,
+    )
+    .await?;
+    assert!(journal.contains("Swan Feather"), "{journal}");
+    Ok(())
+}
+
+pub(super) const WINTER_VARIANT: &str = "winter";
+pub(super) const WINTER_APPROACH: Position = at(32926, 32660, -8);

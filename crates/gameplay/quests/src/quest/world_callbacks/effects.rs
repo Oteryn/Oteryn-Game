@@ -631,8 +631,11 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 }
                 StepInTransition::Teleport { destination } => {
                     !(-15..=0).contains(&destination.floor)
+                        || (effects.scripted_teleport && callback.teleport != Some(destination))
                         || (!callback.is_read_only()
                             && !personal_portal
+                            && !effects.scripted_teleport
+                            && !super::character_requirements::reef_dive(callback)
                             && callback.key != super::super::make_believe::CULT_PORTAL)
                         || !callback.return_on_failure
                 }
@@ -1149,6 +1152,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
             return false;
         }
     }
+    let mimar_encounter = super::super::make_believe::mimar_encounter(callback);
     let personal_encounter = effects.encounter.as_ref().is_some_and(|encounter| {
         callback.has_personal_state()
             && callback.requires_world_admission
@@ -1172,6 +1176,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
     if operations > 1
         || (operations > 0
             && ((!personal_encounter
+                && !mimar_encounter
                 && !super::personal_trial::admitted(callback)
                 && super::spike_mound::chances(callback).is_none()
                 && !super::court_warlock::exact(callback)
@@ -1242,7 +1247,9 @@ pub(super) fn valid(callback: &Callback) -> bool {
         if encounter.return_after_ms.is_some_and(|delay| {
             !(1..=3_600_000).contains(&delay)
                 || source_party
-                || callback.personal_room_entry().is_none()
+                || (callback.personal_room_entry().is_none()
+                    && !((personal_encounter || mimar_encounter)
+                        && encounter.return_position.is_some()))
         }) || encounter.return_position.is_some_and(|destination| {
             encounter.return_after_ms.is_none() || !pos(destination) || in_room(destination)
         }) || (delayed && !super::court_warlock::exact(callback))

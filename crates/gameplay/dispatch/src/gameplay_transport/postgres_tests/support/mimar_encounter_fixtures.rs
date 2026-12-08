@@ -1,0 +1,317 @@
+use super::classic_quests_fixtures::travel;
+use super::fixture::{Harness, debug};
+use super::qengine_outfit_stories_fixtures::{earn_level, seed_quest_prerequisites};
+use super::quest_world_callbacks_fixtures::{local, wire};
+use super::questpc7_native_deaths_fixtures::{lethal_creature, prepare_native_hunter};
+use super::questpc8_authored_programmes_fixtures::{object_target, step, use_target};
+use super::shards_research_fixtures::enable_native_views;
+use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
+use crate::durability::item_loop_move::QuickLootInput;
+use crate::foundation::{CommandId, CommandRef, CommandStatus, ExactActorRef, OwnerDamageCommand};
+use crate::gameplay_transport::connection::UseCommand;
+use crate::map::overlay::TilePos;
+use oteryn_gameplay_quests::quest::make_believe::{
+    LEFT_CANNON, MIMAR, QUEST, RIGHT_CANNON, THALASSARA,
+};
+use oteryn_gameplay_quests::quest::world_callbacks::Position;
+use oteryn_protocol_oteryn::quick_loot::{
+    QuickLootAction, QuickLootItemResult, QuickLootRequest, decode_quick_loot_result,
+};
+use oteryn_protocol_oteryn::world_object::{
+    COMMAND_TYPE_USE_INTENT, UseDisposition, UseIntent, UseTarget, decode_use_result,
+    encode_item_use_intent,
+};
+use oteryn_protocol_oteryn::world_spatial::StepDirection;
+use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
+
+pub(super) const NAME: &str = "authored-make-believe-mimar-cannons";
+pub(super) const START: Position = at(34144, 32671, -6);
+const LOBBY: Position = at(33805, 32685, -15);
+const SWITCH: Position = at(33810, 32690, -15);
+const STAND: Position = at(33810, 32689, -15);
+const LOWER_SOUTH: Position = at(33872, 32695, -15);
+const UPPER_SOUTH: Position = at(33871, 32695, -14);
+const UPPER_NORTH: Position = at(33871, 32680, -14);
+const LOWER_NORTH: Position = at(33871, 32683, -15);
+const MINER: &str = "oteryn:creature.moonstone_miner";
+const CRYSTAL: &str = "oteryn:item.tibia.i54267";
+
+const fn at(x: u16, y: u16, floor: i8) -> Position {
+    Position { x, y, floor }
+}
+
+pub(super) fn world(
+    native: &crate::content::native_gameplay::NativeGameplayState,
+) -> TestResult<crate::map::boot::BundleWorld> {
+    super::qc_pinned_world::crop(
+        native,
+        START,
+        &[LOBBY, LOWER_SOUTH, UPPER_SOUTH, LOWER_NORTH, UPPER_NORTH],
+    )
+}
+
+async fn step_to(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    direction: StepDirection,
+    destination: Position,
+) -> TestResult {
+    let command = admitted.continuity.next_command_id;
+    step(owner, admitted, command, direction).await?;
+    let position = owner
+        .runtime
+        .lock()
+        .await
+        .read_actor_position(admitted.runtime_actor.ok_or("excavation entrant")?)
+        .map_err(debug)?;
+    assert_eq!(position.position(), local(destination));
+    Ok(())
+}
+
+async fn creature(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    key: &str,
+) -> TestResult<(ExactActorRef, EntityRef)> {
+    let runtime = owner.runtime.lock().await;
+    let seen = runtime.visible_entities();
+    let record = seen
+        .creatures
+        .iter()
+        .find(|entry| runtime.matches_live_creature_identity(entry.actor, key.as_bytes()))
+        .ok_or_else(|| format!("live excavation actor {key}"))?;
+    Ok((
+        record.actor,
+        EntityRef {
+            identity: record.actor.placement_identity(),
+            generation: record.generation,
+        },
+    ))
+}
+
+async fn loot_crystal(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    occurrence: u64,
+) -> TestResult {
+    use crate::content::{CollisionClass, LogicalCell};
+    let (miner, _) = creature(owner, MINER).await?;
+    let approach = {
+        let runtime = owner.runtime.lock().await;
+        let at = runtime
+            .read_actor_position(miner)
+            .map_err(debug)?
+            .position();
+        let cells = owner.movement_cells();
+        [(0, -1), (-1, 0), (1, 0), (0, 1)]
+            .into_iter()
+            .map(|(dx, dy)| crate::foundation::MovementLocalPosition {
+                x: at.x + dx,
+                y: at.y + dy,
+                ..at
+            })
+            .find(|&cell| {
+                runtime.native_summon_cell_free(cell)
+                    && matches!(
+                        cells.index().lookup(
+                            cells.scope(),
+                            LogicalCell {
+                                x: cell.x,
+                                y: cell.y,
+                                z: i32::from(cell.floor),
+                            }
+                        ),
+                        Ok(CollisionClass::Walkable)
+                    )
+            })
+            .ok_or("walkable Moonstone Miner approach")?
+    };
+    travel(
+        owner,
+        admitted,
+        at(u16::try_from(approach.x)?, u16::try_from(approach.y)?, -14),
+    )
+    .await?;
+    lethal_creature(owner, admitted, miner, 93_000 + occurrence, MINER).await?;
+    let (crystal, corpse): (sqlx::types::Uuid, sqlx::types::Uuid) = sqlx::query_as(
+        "SELECT item_instance_id, parent_item_instance_id FROM game_item_corpse_container_entries
+         JOIN game_item_instances USING(item_instance_id)
+         WHERE definition_production_key=$1 AND lifecycle=1",
+    )
+    .bind(CRYSTAL)
+    .fetch_one(&h.pool)
+    .await?;
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|()| "miners loot fence")?
+        .ok_or("miners loot fence")?;
+    let (status, response) = owner
+        .execute_quick_loot(
+            *admitted,
+            UseCommand {
+                game_session_id: admitted.game_session_id,
+                command_id: 94_000 + occurrence,
+                item_fence: Some(fence.item_fence()),
+            },
+            QuickLootInput::Legacy(QuickLootRequest {
+                action: QuickLootAction::Click,
+                corpse: Some(*corpse.as_bytes()),
+                category: None,
+                recipient: None,
+                recipient_id: None,
+                fallback_to_main: false,
+                filter_mode: None,
+                filter_definition_ref: None,
+            }),
+        )
+        .await
+        .ok_or("native crystal loot response")?;
+    assert_eq!(status, CommandStatus::Accepted);
+    assert_eq!(
+        decode_quick_loot_result(&response).map_err(debug)?.items,
+        [QuickLootItemResult {
+            item: *crystal.as_bytes(),
+            accepted: true
+        }]
+    );
+    Ok(())
+}
+
+async fn fill_cannon(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    key: &str,
+    from: Position,
+) -> TestResult {
+    travel(owner, admitted, from).await?;
+    let (actor, target) = creature(owner, key).await?;
+    let crystal = owner
+        .active_generation
+        .and_then(|active| active.native_gameplay())
+        .and_then(|native| native.item_index())
+        .and_then(|index| index.definition_ref("Item", CRYSTAL, "definition-r1"))
+        .ok_or("native Moonsilver Crystal")?;
+    let payload = encode_item_use_intent(&UseIntent {
+        target: UseTarget::ItemByDefinition(crystal),
+        use_with: Some(target),
+        use_with_map_item: None,
+        use_with_position: None,
+    })
+    .map_err(debug)?;
+    for expected in (10..=100).step_by(10) {
+        let command = admitted.continuity.next_command_id;
+        let reply = wire(
+            owner,
+            admitted,
+            command,
+            COMMAND_TYPE_USE_INTENT,
+            payload.clone(),
+        )
+        .await?;
+        assert_eq!(
+            decode_use_result(&reply).map_err(debug)?,
+            UseDisposition::Committed
+        );
+        assert_eq!(
+            owner.runtime.lock().await.live_creature_health(actor),
+            Some(expected)
+        );
+    }
+    Ok(())
+}
+
+pub(super) async fn exercise(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    super::fresh_session_fixtures::publish_open_world_policy(h).await?;
+    enable_native_views(owner, admitted)?;
+    earn_level(owner, admitted, owner.character, 350).await?;
+    prepare_native_hunter(owner, admitted).await?;
+    let pin = owner
+        .quest_catalogue
+        .as_ref()
+        .and_then(|cat| cat.definition_hash(QUEST))
+        .ok_or("Mimar quest pin")?;
+    seed_quest_prerequisites(h, owner, admitted, &[(THALASSARA.into(), 6)], 129).await?;
+    super::qc_pinned_world::seed_unfinished_state(h, QUEST, &oteryn_world_bundle::npc::hex(&pin))
+        .await?;
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
+    step_to(owner, admitted, StepDirection::South, LOBBY).await?;
+    travel(owner, admitted, STAND).await?;
+    let target = object_target(
+        owner,
+        TilePos {
+            x: SWITCH.x,
+            y: SWITCH.y,
+            floor: SWITCH.floor,
+        },
+        1,
+    )?;
+    let command = admitted.continuity.next_command_id;
+    assert_eq!(
+        use_target(owner, admitted, command, &target).await?,
+        UseDisposition::Committed
+    );
+    let (boss, _) = creature(owner, MIMAR).await?;
+    let attacker = admitted.runtime_actor.ok_or("native Mimar challenger")?;
+    let session = admitted.game_session_id;
+    let protected = |runtime: &mut crate::foundation::ChannelRuntimeV1, command| -> TestResult {
+        let before = runtime
+            .live_creature_health(boss)
+            .ok_or("Mimar health before the shot")?;
+        let damage = runtime
+            .borrow_exact_actor_commit_at(1)
+            .commit_swing_damage_for_bound_attacker(
+                boss,
+                attacker,
+                CommandRef::new(session, CommandId::new(command).map_err(debug)?),
+                1,
+                OwnerDamageCommand {
+                    target: MIMAR.as_bytes(),
+                    occurrence: session.as_bytes(),
+                    binding: b"mimar-native-cannon-test",
+                    damage: i64::try_from(before)?,
+                },
+            );
+        assert_eq!(
+            damage.err(),
+            Some(crate::foundation::CarrierError::PlanConflict)
+        );
+        assert_eq!(runtime.live_creature_health(boss), Some(before));
+        Ok(())
+    };
+    protected(&mut *owner.runtime.lock().await, 95_000)?;
+    travel(owner, admitted, LOWER_SOUTH).await?;
+    step_to(owner, admitted, StepDirection::South, UPPER_SOUTH).await?;
+    travel(owner, admitted, UPPER_NORTH).await?;
+    step_to(owner, admitted, StepDirection::North, UPPER_NORTH).await?;
+    for occurrence in 0..20 {
+        owner.clock_origin = owner
+            .clock_origin
+            .checked_sub(std::time::Duration::from_secs(12))
+            .ok_or("miner wave clock")?;
+        owner.drain_quest_encounter_deadlines().await;
+        loot_crystal(owner, admitted, h, occurrence).await?;
+    }
+    travel(owner, admitted, UPPER_NORTH).await?;
+    step_to(owner, admitted, StepDirection::North, LOWER_NORTH).await?;
+    fill_cannon(owner, admitted, LEFT_CANNON, at(33865, 32689, -15)).await?;
+    protected(&mut *owner.runtime.lock().await, 95_001)?;
+    fill_cannon(owner, admitted, RIGHT_CANNON, at(33877, 32689, -15)).await?;
+    let unspent: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_instances WHERE definition_production_key=$1 AND lifecycle=1")
+        .bind(CRYSTAL).fetch_one(&h.pool).await?;
+    assert_eq!(unspent, 0);
+    lethal_creature(owner, admitted, boss, 95_002, MIMAR).await?;
+    let finished: i64 =
+        sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE track_key=$1")
+            .bind(THALASSARA)
+            .fetch_one(&h.pool)
+            .await?;
+    assert_eq!(finished, 7);
+    Ok(())
+}

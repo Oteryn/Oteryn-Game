@@ -387,6 +387,34 @@
         "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
         "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
       ]
+    },
+    {
+      "objective": "oteryn:quest-transition/native-kills/engenc-asura-orchid",
+      "encounter_source": "oteryn:quest-callback/engenc/asura/orchid/entry",
+      "item_source_id": 38634,
+      "sources": [
+        "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Of_Feathers_and_Flowers",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:71347-71350"
+      ]
+    },
+    {
+      "objective": "oteryn:quest-transition/native-kills/within-the-tides-aster-death",
+      "encounter_source": "oteryn:quest-callback/authored-within-the-tides/aster-entry",
+      "item_source_id": 38633,
+      "sources": [
+        "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Of_Feathers_and_Flowers",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:71343-71355"
+      ]
+    },
+    {
+      "objective": "oteryn:quest-transition/native-kills/within-the-tides-winter-death",
+      "encounter_source": "oteryn:quest-callback/authored-within-the-tides/winter-entry",
+      "item_source_id": 38635,
+      "sources": [
+        "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Of_Feathers_and_Flowers",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/demons/frost_flower_asura.lua:32",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:54820-54837,71351-71354"
+      ]
     }
   ]
 }

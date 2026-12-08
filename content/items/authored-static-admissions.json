@@ -105,6 +105,21 @@
         "disposition": "EXACT"
       },
       "profile_sha256": "839e47d0a9c3f482472c2dac7b2ecbd8057adf07b32588040194ffd4719fa2ee"
+    },
+    {
+      "binding": {
+        "source_key": "oteryn:source.oteryn_authored",
+        "source_revision": "ecb6b7850c238c1e5bd09e998fb42dca609ac36362ee1a1cd7ebea08245162ac",
+        "identity_namespace": "oteryn/static_item_constructor",
+        "external_id": "54610",
+        "target": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i54610",
+          "revision": "definition-r1"
+        },
+        "disposition": "EXACT"
+      },
+      "profile_sha256": "8b53d8be698a30bddd0b707953796a1e922b2fed313ac823d0a2bec0270e20e1"
     }
   ]
 }

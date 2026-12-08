@@ -12,6 +12,12 @@ use oteryn_gameplay_entities::carrier::encounter_access::{
 use oteryn_gameplay_quests::quest::koshei_amulet::TOMB_ENTRY;
 use std::sync::Arc;
 
+mod cannon_window;
+pub(in crate::gameplay_transport) mod escape_sources;
+mod mimar;
+mod mimar_souls;
+mod moonsnow;
+
 const CRADLE_BATTLE_LEVER: &str = "oteryn:quest-callback/cradle-of-monsters-battle-lever";
 const PIRATE_LOWER_DECK: &str = "oteryn:quest-callback/authored-pirate-voyage/lower-deck";
 
@@ -19,6 +25,8 @@ pub(super) struct PreparedPhase {
     phase: Option<super::super::encounter_phases::ActivePhase>,
     actors: Vec<ExactActorRef>,
     roster: Option<EncounterDefenders>,
+    moonsnow: Option<moonsnow::Attempt>,
+    mimar: Option<mimar::Attempt>,
 }
 
 type EncounterPlayer = (ExactActorRef, GameSessionId, MovementPositionSnapshot);
@@ -99,6 +107,7 @@ type EncounterScope = (
 struct RoomReturn {
     exit: MovementLocalPosition,
     entrant: (ExactActorRef, GameSessionId),
+    party: Vec<(ExactActorRef, GameSessionId, u64)>,
     lease_generation: u64,
     scope: EncounterScope,
 }
@@ -109,6 +118,8 @@ struct EncounterVisit {
     participants: Vec<(ExactActorRef, GameSessionId)>,
     creatures: Vec<ExactActorRef>,
     native_claim: Option<Arc<KosheiVisitClaim>>,
+    moonsnow: Option<moonsnow::Attempt>,
+    mimar: Option<mimar::Attempt>,
 }
 
 struct ReturningVisit {
@@ -130,7 +141,15 @@ impl EncounterVisits {
     }
 
     pub(super) fn next_due_us(&self) -> Option<u64> {
-        self.returns.next_due_us()
+        self.returns
+            .next_due_us()
+            .into_iter()
+            .chain(
+                self.returns
+                    .iter()
+                    .filter_map(|entry| entry.visit.mimar.as_ref()?.next_due_us()),
+            )
+            .min()
     }
 
     fn expire_returns(
@@ -162,6 +181,15 @@ impl EncounterVisit {
                 .any(|actor| runtime.contains_live_creature(*actor))
     }
 
+    fn contains_position(&self, at: MovementLocalPosition) -> bool {
+        room_contains(&self.room, at)
+            || (self.mimar.is_some() && mimar::upper_floor(at))
+            || self
+                .moonsnow
+                .as_ref()
+                .is_some_and(|attempt| attempt.contains_escape_corridor(at))
+    }
+
     fn same_room(&self, encounter: &world_callbacks::Encounter) -> bool {
         self.room.room_min == encounter.room_min && self.room.room_max == encounter.room_max
     }
@@ -191,7 +219,7 @@ impl EncounterVisit {
                 !states.is_dead(*actor)
                     && runtime
                         .read_actor_position(*actor)
-                        .is_ok_and(|at| room_contains(&self.room, at.position()))
+                        .is_ok_and(|at| self.contains_position(at.position()))
             })
         {
             return true;
@@ -212,20 +240,30 @@ impl ReturningVisit {
             return true;
         };
         let mut needs_retry = !self.visit.creatures.is_empty();
-        let (actor, session) = self.timer.entrant;
-        if let Some((_, before, _)) = census.into_iter().find(|(who, before, occupant)| {
-            *who == actor
-                && *occupant == Some(session)
-                && room_contains(&self.visit.room, before.position())
-        }) {
-            match runtime.present_player_lease(actor) {
-                Ok((current, lease))
-                    if current == session && lease.generation() == self.timer.lease_generation =>
-                {
-                    needs_retry |= !eject(runtime, (actor, session, before), self.timer.exit);
+        let entrants = if self.timer.party.is_empty() {
+            vec![(
+                self.timer.entrant.0,
+                self.timer.entrant.1,
+                self.timer.lease_generation,
+            )]
+        } else {
+            self.timer.party.clone()
+        };
+        for (actor, session, lease_generation) in entrants {
+            if let Some((_, before, _)) = census.iter().find(|(who, before, occupant)| {
+                *who == actor
+                    && *occupant == Some(session)
+                    && self.visit.contains_position(before.position())
+            }) {
+                match runtime.present_player_lease(actor) {
+                    Ok((current, lease))
+                        if current == session && lease.generation() == lease_generation =>
+                    {
+                        needs_retry |= !eject(runtime, (actor, session, *before), self.timer.exit);
+                    }
+                    Ok(_) => {}
+                    Err(_) => needs_retry = true,
                 }
-                Ok(_) => {}
-                Err(_) => needs_retry = true,
             }
         }
         needs_retry
@@ -309,7 +347,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if callbacks.encounters.lock().map_or(true, |visits| {
             visits.iter().any(|visit| {
                 visit.participants.contains(&(actor, session))
-                    && room_contains(&visit.room, position)
+                    && visit.contains_position(position)
                     && visit.active(runtime)
             })
         }) {
@@ -725,7 +763,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 projection,
             );
         }
-        let room_return = if let Some(delay) = encounter.return_after_ms {
+        let mut room_return = if let Some(delay) = encounter.return_after_ms {
             let Some(exit) = encounter
                 .return_position
                 .map(local)
@@ -747,6 +785,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 RoomReturn {
                     exit,
                     entrant: (actor, session),
+                    party: Vec::new(),
                     lease_generation: lease.generation(),
                     scope: runtime.encounter_owner_scope(),
                 },
@@ -755,7 +794,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             None
         };
         let cradle = callback.key == CRADLE_BATTLE_LEVER;
+        let mimar_room = oteryn_gameplay_quests::quest::make_believe::mimar_encounter(callback);
         let retire_abandoned_visit = cradle
+            || mimar_room
+            || callback.key == moonsnow::ENTRY
             || callback.key == PIRATE_LOWER_DECK
             || super::cook_quest::recycles_visit(&callback.key);
         if preflight && retire_abandoned_visit {
@@ -830,7 +872,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             });
             let Some(&(who, expected, Some(member_session))) = occupants.next() else {
                 // Crystal party levers collect whoever stands on their staging tiles.
-                if encounter.phase.is_some() {
+                if encounter.phase.is_some() || mimar_room {
                     continue;
                 }
                 return UseDisposition::Rejected;
@@ -1024,6 +1066,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         if counter.encounter_source.as_deref() == Some(callback.key.as_str()))))
                 .and_then(|quest| catalogue.definition_hash(&quest.quest))
         });
+        if mimar_room && let Some((_, timer)) = room_return.as_mut() {
+            for &(actor, session) in &party {
+                let Ok(lease) = runtime.bound_attacker_lease(actor, session) else {
+                    return UseDisposition::Rejected;
+                };
+                timer.party.push((actor, session, lease.generation()));
+            }
+        }
         let attack = if scoped_hash.is_some() {
             match self.states.attack.try_lock() {
                 Ok(attack) => Some(attack),
@@ -1121,6 +1171,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 None
             };
+            let moonsnow = (callback.key == moonsnow::ENTRY)
+                .then(|| moonsnow::Attempt::new(runtime, actors, self.owner_now().get()))
+                .transpose()?;
+            let mimar = mimar_room
+                .then(|| mimar::Attempt::arm(runtime, actors, self.owner_now().get()))
+                .transpose()?;
             credits
                 .map(|credits| {
                     super::super::encounter_phases::bind(
@@ -1139,6 +1195,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     phase,
                     actors: actors.to_vec(),
                     roster,
+                    moonsnow,
+                    mimar,
                 })
         };
         let paid = staged_source_boss.is_some();
@@ -1203,6 +1261,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 phase,
                 actors,
                 roster,
+                moonsnow,
+                mimar,
             },
         )) = result
         else {
@@ -1223,6 +1283,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 participants: party,
                 creatures: actors.clone(),
                 native_claim,
+                moonsnow,
+                mimar,
             };
             if let Some((deadline, timer)) = room_return {
                 // A hunter can enter again before the old return fires.
@@ -1262,7 +1324,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Ok(mut visits) = self.states.quest_callbacks.encounters.lock() else {
             return;
         };
+        self.tick_moonsnow(runtime, states, &mut visits, map);
         let now = self.owner_now().get();
+        let scope = runtime.encounter_owner_scope();
+        for entry in visits.returns.iter_mut() {
+            if entry.visit.abandonment_scope == Some(scope)
+                && let Some(attempt) = &mut entry.visit.mimar
+            {
+                attempt.tick(runtime, now);
+                attempt.refresh_miners(runtime, &mut entry.visit.creatures, now);
+                attempt.tick_souls(
+                    runtime,
+                    &mut entry.visit.creatures,
+                    self.movement_cells(),
+                    map,
+                    now,
+                );
+            }
+        }
         visits
             .live
             .retain_mut(|visit| visit.retain_after_departure(runtime, states));
@@ -1304,8 +1383,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if let Ok(mut visits) = self.states.quest_callbacks.encounters.lock() {
             visits.live.retain_mut(|visit| {
                 if visit.participants.contains(&(actor, session))
-                    && room_contains(&visit.room, origin.position())
-                    && !room_contains(&visit.room, destination.position())
+                    && visit.contains_position(origin.position())
+                    && !visit.contains_position(destination.position())
                 {
                     return visit.retain_after_departure(&mut runtime, &states);
                 }
@@ -1415,6 +1494,8 @@ mod departure_tests {
             participants: Vec::new(),
             creatures: vec![defender],
             native_claim: None,
+            moonsnow: None,
+            mimar: None,
         };
 
         assert!(runtime.contains_live_creature(defender));

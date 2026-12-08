@@ -24,6 +24,11 @@ const DIG_SITE: Position = at(34093, 32372, -8);
 pub(super) const GONG_APPROACH: Position = at(34091, 32366, -8);
 const EXCAVATION_APPROACH: Position = at(34138, 32633, -7);
 const EXCAVATION: Position = at(34138, 32647, -7);
+pub(super) const MARROW_VARIANT: &str = "marrow";
+pub(super) const MARROW_APPROACH: Position = at(34054, 32656, -6);
+const CASTLE_LANDING: Position = at(33988, 32640, -6);
+const PRISON_APPROACH: Position = at(33992, 32662, -6);
+const PRISON_LANDING: Position = at(34006, 32640, -6);
 
 const fn at(x: u16, y: u16, floor: i8) -> Position {
     Position { x, y, floor }
@@ -33,6 +38,13 @@ pub(super) fn world(
     native: &crate::content::native_gameplay::NativeGameplayState,
     start: Position,
 ) -> TestResult<crate::map::boot::BundleWorld> {
+    if start == MARROW_APPROACH {
+        return super::qc_pinned_world::crop(
+            native,
+            start,
+            &[CASTLE_LANDING, PRISON_APPROACH, PRISON_LANDING],
+        );
+    }
     super::qc_pinned_world::crop(
         native,
         start,
@@ -606,5 +618,108 @@ async fn assert_native_guard_target(
         actual, expected,
         "the guard uses the live Recifar disguise when choosing its target"
     );
+    Ok(())
+}
+
+pub(super) async fn exercise_marrow(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    use super::classic_quests_fixtures::{install_published, talk, travel};
+
+    const TOPICS: [&str; 16] = [
+        "capable",
+        "prison",
+        "explain",
+        "samples",
+        "interaction",
+        "believers",
+        "purpose",
+        "creation",
+        "failure",
+        "god",
+        "unpleasant",
+        "stopped",
+        "traitor",
+        "abomination",
+        "hesitate",
+        "helping",
+    ];
+    prepare_quest_stage(owner, admitted, h, 6).await?;
+    let actor = admitted.runtime_actor.ok_or("castle explorer")?;
+    async fn read_position(
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        actor: crate::foundation::ExactActorRef,
+    ) -> TestResult<crate::foundation::MovementPositionSnapshot> {
+        owner
+            .runtime
+            .lock()
+            .await
+            .read_actor_position(actor)
+            .map_err(debug)
+    }
+
+    step_to_gate(owner, admitted, StepDirection::North).await?;
+    assert_eq!(
+        read_position(owner, actor).await?.position(),
+        local(MARROW_APPROACH)
+    );
+    assert_eq!(stage(owner, admitted).await?, 6);
+
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h,
+        owner,
+        admitted,
+        &[(THALASSARA.into(), 7)],
+        120,
+    )
+    .await?;
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
+    step_to_gate(owner, admitted, StepDirection::North).await?;
+    assert_eq!(
+        read_position(owner, actor).await?.position(),
+        local(CASTLE_LANDING)
+    );
+    travel(owner, admitted, PRISON_APPROACH).await?;
+    step_to_gate(owner, admitted, StepDirection::East).await?;
+    assert_eq!(
+        read_position(owner, actor).await?.position(),
+        local(PRISON_LANDING)
+    );
+
+    let (bytes, _) = super::qc_pinned_world::artifact()?;
+    let native_npcs = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?.npcs;
+    let [marrow] =
+        install_published(owner, admitted, ["oteryn:npc.doctor_marrow"], &native_npcs).await?;
+    let command = admitted.continuity.next_command_id;
+    talk(owner, admitted, marrow, command, "hi").await?;
+    let command = admitted.continuity.next_command_id;
+    talk(owner, admitted, marrow, command, "helping").await?;
+    assert_eq!(
+        stage(owner, admitted).await?,
+        7,
+        "the last word cannot skip his explanation"
+    );
+
+    for topic in TOPICS {
+        let command = admitted.continuity.next_command_id;
+        talk(owner, admitted, marrow, command, topic).await?;
+        assert_eq!(
+            stage(owner, admitted).await?,
+            if topic == "helping" { 8 } else { 7 }
+        );
+    }
+    let journal = native_journal_description_and_resume(
+        owner,
+        admitted,
+        "Make Believe",
+        "Find Doctor Marrow",
+        true,
+    )
+    .await?;
+    assert!(journal.contains("Maior Domus"), "{journal}");
     Ok(())
 }

@@ -1978,6 +1978,13 @@ def _outputs(
 
     apply_ctgap_creatures(root, generated)
 
+    import quest_shared_boss_corpses
+
+    creatures = json.loads(generated[creature_path])
+    quest_shared_boss_corpses.bind_asuri_princess_corpses(creatures)
+    quest_corpse_profiles.required(root, creatures)
+    generated[creature_path] = spell_import.canonical_bytes(creatures)
+
     generated = bind_definitions(root, generated)
     presentation_path = spell_import.PROVIDER_DESTINATIONS["presentation_profiles"]
     manifest = json.loads(generated[NATIVE_MANIFEST])

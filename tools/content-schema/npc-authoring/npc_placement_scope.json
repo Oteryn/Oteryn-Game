@@ -165,6 +165,7 @@
     "oteryn:npc.busty_bonecrusher",
     "oteryn:npc.cael",
     "oteryn:npc.cameron",
+    "oteryn:npc.candra",
     "oteryn:npc.captain_bluebear",
     "oteryn:npc.captain_breezelda",
     "oteryn:npc.captain_chelop",
@@ -857,6 +858,7 @@
     "oteryn:npc.viola",
     "oteryn:npc.virgil",
     "oteryn:npc.vladruc",
+    "oteryn:npc.vrisaki",
     "oteryn:npc.vulturenose",
     "oteryn:npc.wally",
     "oteryn:npc.walter_jaeger",
@@ -10721,6 +10723,11 @@
     }
   },
   "wiki_br_cells": {
+    "oteryn:npc.candra": {
+      "x": 33729,
+      "y": 32828,
+      "z": 4
+    },
     "oteryn:npc.doctor_marrow": {
       "x": 34008,
       "y": 32640,
@@ -10730,6 +10737,11 @@
       "x": 33193,
       "y": 31644,
       "z": 7
+    },
+    "oteryn:npc.vrisaki": {
+      "x": 33780,
+      "y": 32734,
+      "z": 2
     }
   },
   "new_placement_overrides": [

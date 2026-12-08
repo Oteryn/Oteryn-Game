@@ -11,6 +11,22 @@ use crate::durability::reward_claim_mint::quest_creature::{
 use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent};
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static CELESTIAL_CHART_UTC_MS: u64;
+}
+
+pub(super) fn matches_carried_site(
+    callback: &oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback,
+    position: Option<crate::foundation::MovementLocalPosition>,
+) -> bool {
+    callback
+        .survey
+        .as_ref()
+        .and_then(oteryn_gameplay_quests::quest::reward_callbacks::Survey::constellation_site)
+        .is_none_or(|site| position.is_some_and(|at| site.contains(at.x, at.y, at.floor)))
+}
+
 pub(super) struct CreatureTurn<'a, 'lane> {
     runtime: &'a tokio::sync::Mutex<ChannelRuntimeV1>,
     cancelled: &'a std::sync::Mutex<Vec<ExactActorRef>>,
@@ -150,6 +166,30 @@ pub(super) struct CarriedQuestUseRead<'a> {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) async fn carried_survey_position(
+        &self,
+        actor: ExactActorRef,
+        candidates: &[&oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback],
+    ) -> Result<Option<crate::foundation::MovementLocalPosition>, ()> {
+        if candidates.iter().all(|callback| {
+            callback
+                .survey
+                .as_ref()
+                .and_then(
+                    oteryn_gameplay_quests::quest::reward_callbacks::Survey::constellation_site,
+                )
+                .is_none()
+        }) {
+            return Ok(None);
+        }
+        self.runtime
+            .lock()
+            .await
+            .read_actor_position(actor)
+            .map(|at| Some(at.position()))
+            .map_err(|_| ())
+    }
+
     pub(super) async fn quest_hotkey_source(
         &self,
         actor: ExactActorRef,
@@ -202,6 +242,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .read_actor_position(actor)
             .map_err(|_| ())?
             .position();
+        if let Some(site) = survey.constellation_site() {
+            use crate::world_clock::{
+                DEFAULT_WORLD_CLOCK_EPOCH_UTC_MS, SUNRISE_START, WorldClockSource, in_world_time,
+            };
+            let utc = super::connection::FreshAdmissionAuthority::world_clock_utc_ms(self);
+            #[cfg(test)]
+            let utc = CELESTIAL_CHART_UTC_MS.try_with(|clock| *clock).ok().or(utc);
+            let night = utc
+                .and_then(|now| {
+                    WorldClockSource::new(DEFAULT_WORLD_CLOCK_EPOCH_UTC_MS).tibian_minute(now)
+                })
+                .is_some_and(|minute| in_world_time(minute, 18 * 60, SUNRISE_START));
+            if !night {
+                self.states.chat.push_quest_feedback(
+                    command.game_session_id,
+                    "You can only see the constellations at night.",
+                );
+            }
+            return Ok(night && site.contains(position.x, position.y, position.floor));
+        }
         let reported_at = self
             .states
             .quest_sessions
@@ -407,6 +467,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(catalogue) = self.quest_catalogue.as_ref() else {
             return Ok(Some(outcome(UseDisposition::Rejected)));
         };
+        let survey_position = self.carried_survey_position(actor, &bound).await?;
         let callback = {
             let sessions = self.states.quest_sessions.lock().map_err(|_| ())?;
             let tracks = sessions
@@ -432,7 +493,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         || c.creature_target.is_some()
                         || c.self_target.is_some())
                         == intent.use_with.is_some()
-                }) && reward_callbacks::fresh_carried_source(c, catalogue, tracks)
+                }) && matches_carried_site(c, survey_position)
+                    && reward_callbacks::fresh_carried_source(c, catalogue, tracks)
                     && eligible(&c.storage)
                     && c.requires.iter().all(|r| r.holds(catalogue, tracks))
                     && c.state_ops

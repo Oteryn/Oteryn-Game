@@ -19,6 +19,8 @@ pub struct CharacterRequirements {
     /// A currently equipped native Item in the Extra slot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub equipped_extra: Option<String>,
+    #[serde(default, skip_serializing_if = "super::is_false")]
+    pub diving_helmet: bool,
 }
 
 impl CharacterRequirements {
@@ -26,7 +28,8 @@ impl CharacterRequirements {
         (self.premium
             || self.promoted
             || !self.blessings.is_empty()
-            || self.equipped_extra.is_some())
+            || self.equipped_extra.is_some()
+            || self.diving_helmet)
             && self.equipped_extra.as_ref().is_none_or(|item| {
                 item.starts_with("oteryn:item.") && super::super::valid_quest_key(item)
             })
@@ -42,6 +45,46 @@ impl CharacterRequirements {
             })
             && self.blessings.iter().collect::<BTreeSet<_>>().len() == self.blessings.len()
     }
+}
+
+/// Global's reef entrance checks a worn diver's helmet on the native vortex.
+pub(super) fn reef_dive(callback: &super::Callback) -> bool {
+    use super::{ActorKind, Position, StepInTransition, Trigger};
+    let entrance = Position {
+        x: 33743,
+        y: 32778,
+        floor: -7,
+    };
+    let destination = Position {
+        x: 33742,
+        y: 32775,
+        floor: -8,
+    };
+    callback.key == "oteryn:quest-callback/authored-within-the-tides/reef-dive"
+        && callback.quest == "oteryn:quest.within_the_tides_quest"
+        && callback.trigger == Trigger::StepIn
+        && callback.actor_kind == ActorKind::Player
+        && callback.requires_world_admission
+        && callback.return_on_failure
+        && callback.selector.native.as_ref().is_some_and(|source| {
+            (source.position, source.ordinal, source.appearance) == (entrance, 1, 21739)
+        })
+        && callback.teleport == Some(destination)
+        && *callback.effects
+            == super::CallbackEffects {
+                step_in_transition: Some(StepInTransition::Teleport { destination }),
+                ..Default::default()
+            }
+        && callback
+            .character_requirements
+            .as_ref()
+            .is_some_and(|requirements| {
+                requirements.diving_helmet
+                    && !requirements.premium
+                    && !requirements.promoted
+                    && requirements.blessings.is_empty()
+                    && requirements.equipped_extra.is_none()
+            })
 }
 
 /// Closed chosen-entry profile; source provenance is not broadened to arbitrary URLs.

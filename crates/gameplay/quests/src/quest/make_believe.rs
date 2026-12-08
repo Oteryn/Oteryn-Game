@@ -26,3 +26,49 @@ pub(super) fn qualifies_corpse_use(callback: &Callback) -> bool {
         && callback.use_range == 1
         && !callback.is_read_only()
 }
+
+pub const MIMAR_FIGHT: &str = "oteryn:quest-callback/authored-make-believe/mimar-fight";
+pub const MIMAR: &str = "oteryn:creature.mimar_haffar";
+pub const LEFT_CANNON: &str = "oteryn:creature.energy_cannon";
+pub const RIGHT_CANNON: &str = "oteryn:creature.energy_cannon_right";
+pub const TRAPPED_SOUL: &str = "oteryn:creature.trapped_soul";
+
+/// The published excavation switch admits a party of one to five onto the
+/// native arena floor. Only this source uses the cannon encounter owner.
+pub fn mimar_encounter(callback: &Callback) -> bool {
+    use super::world_callbacks::{ActorKind, Position, Trigger};
+    if callback.key != MIMAR_FIGHT
+        || callback.quest != QUEST
+        || callback.trigger != Trigger::Use
+        || callback.actor_kind != ActorKind::Player
+        || !callback.requires_world_admission
+        || !callback.has_personal_state()
+        || callback.reversible
+        || callback.lever.is_some()
+        || callback.item_on_target.is_some()
+        || !callback.offerings.is_empty()
+        || callback.selector.native.as_ref().is_none_or(|source| {
+            source.position
+                != (Position {
+                    x: 33810,
+                    y: 32690,
+                    floor: -15,
+                })
+                || source.ordinal != 1
+                || source.appearance != 8911
+        })
+    {
+        return false;
+    }
+    callback.effects.encounter.as_ref().is_some_and(|room| {
+        room.minimum_level == 300
+            && room.players.len() == 5
+            && room.phase.is_none()
+            && room.timing.is_none()
+            && room
+                .monsters
+                .iter()
+                .map(|monster| monster.creature.as_str())
+                .eq([MIMAR, LEFT_CANNON, RIGHT_CANNON, TRAPPED_SOUL, TRAPPED_SOUL])
+    })
+}
