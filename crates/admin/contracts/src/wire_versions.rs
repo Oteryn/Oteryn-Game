@@ -103,12 +103,23 @@ impl ResultSchemaRevision {
         if Self::from_envelope(&body)? != Self::V1 {
             return Err("expected a v1 receipt".into());
         }
-        if self == Self::V2 {
+        let code = body
+            .pointer("/error/code")
+            .cloned()
+            .map(serde_json::from_value::<crate::ErrorCode>)
+            .transpose()?;
+        let legacy_code = code.map(crate::ErrorCode::legacy_result_code);
+        let downgrade = self == Self::V1 && code != legacy_code;
+        if self == Self::V2 || downgrade {
             let signature = body["signature"]
                 .as_str()
                 .ok_or("missing result signature")?;
             verify_signature(&body, signature, &key.verifying_key())?;
-            body[Self::FIELD] = json!(self.number());
+            if self == Self::V2 {
+                body[Self::FIELD] = json!(self.number());
+            } else if let Some(code) = legacy_code {
+                body["error"] = json!({"code": code, "message": format!("{code:?}"), "retryable": code.retryable()});
+            }
             body["signature"] = json!(sign(&body, key)?);
         }
         Ok(body)

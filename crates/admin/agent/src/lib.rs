@@ -4,6 +4,7 @@ pub mod config;
 #[cfg(target_os = "linux")]
 pub mod host_lifecycle;
 mod node_admin;
+pub mod placement_settlement;
 pub mod policy;
 mod read;
 pub mod startup;

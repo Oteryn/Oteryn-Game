@@ -518,6 +518,8 @@ type CommandTransportMaterial = (
     String,
     crate::durability::character_command::account_deletion::Config,
     bool,
+    bool,
+    bool,
     Option<ServiceProjectionMaterial>,
 );
 
@@ -997,6 +999,8 @@ fn load(config_path: &Path) -> Result<Material, BootError> {
                 commands.source_authority.clone(),
                 commands.account_deletion.clone(),
                 platform.services_v2_enabled,
+                platform.world_transfer_receipts_enabled,
+                platform.world_transfer_recovery_enabled,
                 services,
             ))
         }
@@ -1758,6 +1762,24 @@ pub async fn decide_character_service_for_node(
 }
 
 impl Decider for CommandDecider<'_, '_, '_> {
+    async fn reconcile_paid_world_transfer_receipt(
+        &mut self,
+        key: &crate::native_admission_source::character_commands::Key,
+        input: Input<'_>,
+        recover: bool,
+    ) -> crate::native_admission_source::transfer_placement::WorldTransferReceiptEvidence {
+        self.root
+            .reconcile_paid_world_transfer_receipt(
+                self.authority,
+                self.proof,
+                &self.source_authority,
+                key,
+                input,
+                recover,
+            )
+            .await
+    }
+
     async fn sendable_create(
         &mut self,
         operation_id: &str,
@@ -1993,7 +2015,15 @@ async fn character_commands_loop(
     commands: Option<CommandTransportMaterial>,
     stop: &CancellationToken,
 ) {
-    let Some((descriptor, source_authority, deletion, services_enabled, services)) = commands
+    let Some((
+        descriptor,
+        source_authority,
+        deletion,
+        services_enabled,
+        world_transfer_receipts_enabled,
+        world_transfer_recovery_enabled,
+        services,
+    )) = commands
     else {
         return;
     };
@@ -2036,7 +2066,9 @@ async fn character_commands_loop(
         source_authority.clone(),
         event,
     )
-    .with_services(services_enabled);
+    .with_services(services_enabled)
+    .with_world_transfer_receipts(world_transfer_receipts_enabled)
+    .with_world_transfer_recovery(world_transfer_recovery_enabled);
     let delivery = async {
         if let Some((descriptor, source, fence)) = services {
             crate::native_admission_source::character_services_projection::Publisher::new(
@@ -2657,7 +2689,7 @@ pub(crate) use super::quest_log_content::load_quest_catalogue;
 /// #935 activation issuer: before the Channel runtime, listener or control socket exists, activate
 /// the scope's current control-plane issuance of the committed native entry room. A missing,
 /// stale or mismatching issuance refuses readiness; nothing is guessed or reset.
-async fn activate_content(
+pub(super) async fn activate_content(
     root: &DurabilityRoot,
     world: WorldId,
     channel: ChannelId,

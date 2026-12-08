@@ -625,7 +625,7 @@ fn c2d_picker_cancel_persists_opt_out_after_lock_timeout() -> TestResult {
     let picker_config = config.clone();
     config.select_character = Arc::new(move |_, _, _| {
         assert!(cancel.send(()).is_ok());
-        assert!(picker_config.record_picker_opt_out().is_ok());
+        assert!(picker_config.record_picker_opt_out(|| ()).is_ok());
         SelectionAction::Cancel
     });
     assert_eq!(

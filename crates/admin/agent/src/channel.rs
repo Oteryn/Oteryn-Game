@@ -23,6 +23,7 @@ use tokio::sync::mpsc;
 #[path = "tests/channel/http_fixture.rs"]
 pub(crate) mod http_fixture;
 
+mod adm_g18_migrations;
 mod incident;
 
 pub const PREFIX: &str = "/internal/v1/admin-control";
@@ -178,15 +179,6 @@ pub fn advertised() -> BTreeSet<String> {
         .collect()
 }
 
-/// The first implemented version is the one sent in the legacy hello.
-fn executor_versions(operation: &str) -> &'static [u32] {
-    if operation == Operation::PlayerKick.name() {
-        &[2]
-    } else {
-        &[1]
-    }
-}
-
 #[derive(Clone)]
 pub struct Agent<T, S, C> {
     pub config: Config,
@@ -223,6 +215,10 @@ impl<T, S, C> Agent<T, S, C> {
     }
 }
 impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> Agent<T, S, C> {
+    fn clock_time(&self) -> Result<OffsetDateTime, E> {
+        OffsetDateTime::from_unix_timestamp(self.clock.now()).map_err(|_| E::AdmInternal)
+    }
+
     fn check_environment_trust(&self) -> Result<(), E> {
         match &self.config.environment_trust {
             None if self.policy.environment.is_none() => Ok(()),
@@ -240,10 +236,6 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             }
             _ => Err(E::AdmSignerUntrusted),
         }
-    }
-
-    fn clock_time(&self) -> Result<OffsetDateTime, E> {
-        OffsetDateTime::from_unix_timestamp(self.clock.now()).map_err(|_| E::AdmInternal)
     }
 
     fn clock_text(&self) -> Result<String, E> {
@@ -295,15 +287,27 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         {
             operations.insert(incident::OP.name().into());
         }
+        if self.config.adm_g18_migrations.is_some()
+            && self.config.environment_trust.is_some()
+            && self
+                .policy
+                .operations
+                .contains_key(Operation::DbMigrationsApply.name())
+        {
+            operations.insert(Operation::DbMigrationsApply.name().into());
+        }
         if let Some(route) = &self.config.node_admin {
             operations.extend(
                 ACTIVE_NODE_OPERATIONS
                     .iter()
                     .filter(|op| {
-                        self.policy
-                            .operations
-                            .get(op.name())
-                            .is_some_and(|rule| rule.worlds.contains(&route.world_id))
+                        (!matches!(op, Operation::PlayerGmGrant | Operation::PlayerStatsSet)
+                            || self.config.environment_trust.is_some())
+                            && self
+                                .policy
+                                .operations
+                                .get(op.name())
+                                .is_some_and(|rule| rule.worlds.contains(&route.world_id))
                     })
                     .map(|op| op.name().into()),
             );
@@ -314,17 +318,13 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     pub async fn hello(&mut self) -> Result<(), E> {
         self.negotiated = None;
         self.check_environment_trust()?;
-        let mut operations = self.operations();
-        // Remove this gate when the Game ships its rescue authorization adapter.
-        operations.remove(Operation::CharacterRescueTeleport.name());
+        // Keep rescue out of Platform discovery until the Game ships its authorization adapter.
+        let advertised_pairs = || {
+            self.operation_pairs()
+                .filter(|pair| pair.operation != Operation::CharacterRescueTeleport.name())
+        };
         let legacy = WireVersions {
-            operations: operations
-                .iter()
-                .map(|operation| OperationVersion {
-                    operation: operation.clone(),
-                    version: executor_versions(operation)[0],
-                })
-                .collect(),
+            operations: advertised_pairs().filter(Self::legacy_pair).collect(),
             result_schema_revisions: [ResultSchemaRevision::V1.number()].into(),
         };
         let mut body = json!({
@@ -339,17 +339,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         }
 
         let offer = WireVersions {
-            operations: operations
-                .iter()
-                .flat_map(|operation| {
-                    executor_versions(operation)
-                        .iter()
-                        .map(|&version| OperationVersion {
-                            operation: operation.clone(),
-                            version,
-                        })
-                })
-                .collect(),
+            operations: advertised_pairs().collect(),
             result_schema_revisions: ResultSchemaRevision::ALL
                 .iter()
                 .map(|r| r.number())
@@ -429,20 +419,13 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         response.signature = sign(&response, &self.signing_key).map_err(|_| E::AdmInternal)?;
         Ok(response)
     }
-    async fn process_inner(
+    async fn authorize_delivery(
         &mut self,
         r: &Request,
+        op: Operation,
+        now: i64,
         delivery_evidence: &mut DeliveryEvidence,
-    ) -> Result<Response, FinishError> {
-        let now = self.clock.now();
-        let op = verifier::authenticate(r, &self.policy, &self.operations(), now).inspect_err(
-            |code| {
-                if *code == E::AdmBadSignature {
-                    *delivery_evidence = DeliveryEvidence::BadSignature;
-                }
-            },
-        )?;
-        self.require_operation_version(op, r.operation_version)?;
+    ) -> Result<String, FinishError> {
         // Step 4 is atomic across agents/restarts; a failed later check still burns the nonce.
         let nonce_seen =
             !tokio::time::timeout(DATABASE_REPLY_BUDGET, self.store.claim_nonce(&r.nonce, now))
@@ -466,7 +449,89 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             preview_digest,
             ..Evidence::default()
         };
-        let params_digest = verifier::authorize(r, &self.policy, op, &evidence, now)?;
+        match verifier::authorize(r, &self.policy, op, &evidence, now) {
+            Err(error) if op == Operation::DbMigrationsApply && !nonce_seen => {
+                if let Some(journaled) = self.journal_migration_refusal(r, error).await? {
+                    *delivery_evidence = journaled;
+                    return Err(FinishError::NotIssued(error));
+                }
+                Err(error.into())
+            }
+            authorized => authorized.map_err(Into::into),
+        }
+    }
+
+    /// Verify and register a signed delivery for the local offline owner.
+    pub async fn register_offline_character(
+        &mut self,
+        request: Request,
+    ) -> Result<NodeAdminRequest, E> {
+        self.check_environment_trust()?;
+        if self.config.environment_trust.is_none() {
+            return Err(E::AdmSignerUntrusted);
+        }
+        let operations = oteryn_admin_contracts::OFFLINE_CHARACTER_OPERATIONS
+            .iter()
+            .map(|op| op.name().to_owned())
+            .collect();
+        let now = self.clock.now();
+        let op = verifier::authenticate(&request, &self.policy, &operations, now)?;
+        if request
+            .target
+            .world_id
+            .as_ref()
+            .is_none_or(|world| !self.config.worlds.contains(world))
+            || request.target.node_id.is_some()
+        {
+            return Err(E::AdmTargetNotFound);
+        }
+        if op.is_item_correction() && request.dry_run && !request.approvals.is_empty() {
+            return Err(E::AdmControlMissing);
+        }
+        if matches!(
+            self.reconcile_local_effect(&request, None).await?,
+            StoredEffect::Evidence(_)
+        ) {
+            return Ok(NodeAdminRequest {
+                agent_id: self.config.agent_id.clone(),
+                request,
+            });
+        }
+        let offline_error = |error| match error {
+            FinishError::Rejected(code) | FinishError::NotIssued(code) => code,
+            _ => E::AdmTargetUnavailable,
+        };
+        self.authorize_delivery(&request, op, now, &mut DeliveryEvidence::BeforeNonce)
+            .await
+            .map_err(offline_error)?;
+        let expires = crate::policy::timestamp(&request.expires_at).ok_or(E::AdmExpired)?;
+        let binding = node_command_binding(&request).map_err(|_| E::AdmInvalidParams)?;
+        self.journal(
+            &request,
+            &binding,
+            tokio::time::Instant::now() + self.clock.until(expires),
+        )
+        .await
+        .map_err(offline_error)?;
+        Ok(NodeAdminRequest {
+            agent_id: self.config.agent_id.clone(),
+            request,
+        })
+    }
+
+    async fn process_inner(
+        &mut self,
+        r: &Request,
+        op: Operation,
+        now: i64,
+        delivery_evidence: &mut DeliveryEvidence,
+    ) -> Result<Response, FinishError> {
+        let params_digest = self
+            .authorize_delivery(r, op, now, delivery_evidence)
+            .await?;
+        if op == Operation::PlayerInventoryGet && r.operation_version == 2 {
+            crate::read::item_correction::check_request_scope(&self.config, &self.policy, r)?;
+        }
         if op == Operation::CharacterDeletionStatusGet {
             crate::read::character_deletion_status::validate(r)?;
         }
@@ -540,6 +605,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             } else {
                 DeliveryEvidence::EffectJournal
             };
+            if op.is_item_correction() && r.dry_run && !r.approvals.is_empty() {
+                return Err(FinishError::NotIssued(E::AdmControlMissing));
+            }
         }
         let retained = tokio::time::timeout_at(
             deadline,
@@ -631,10 +699,17 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 now,
                 deadline,
             };
-            if op.is_sanction_write() {
-                self.store.finish_sanction(commit).await
-            } else {
-                self.store.finish_ack(commit).await
+            match op {
+                Operation::DbMigrationsApply => {
+                    let route = self
+                        .config
+                        .adm_g18_migrations
+                        .as_ref()
+                        .ok_or(E::AdmForbidden)?;
+                    self.store.finish_g18_migrations(route, commit).await
+                }
+                Operation::OpsAlertsAck => self.store.finish_ack(commit).await,
+                _ => self.store.finish_sanction(commit).await,
             }
         } else {
             self.store
@@ -747,13 +822,15 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         request: &Request,
         receipt: NodeReceipt,
     ) -> Result<Response, FinishError> {
-        let result = (!request.dry_run).then(|| receipt.result.into());
+        let metadata = oteryn_admin_contracts::adm_g10::result_metadata(&receipt.result)
+            .map(|(event, revision)| (event.to_owned(), revision.to_owned()));
+        let result = (!request.dry_run || op.is_item_correction()).then(|| receipt.result.into());
         let mut response = self.response(request, Ok(result))?;
         response.request_id = receipt.request_id;
         response.game_ledger_id = Some(receipt.ledger_id);
         response.completed_at = Some(receipt.completed_at);
         if let Some(preview) = receipt.preview {
-            if op == Operation::WorldStateSet {
+            if matches!(op, Operation::WorldStateSet | Operation::PlayerKick) {
                 // Receipts retained before preview_revision carried the observation
                 // in the World admission effect.
                 let revision = receipt
@@ -762,7 +839,10 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                         preview
                             .effects
                             .iter()
-                            .find(|effect| effect.aggregate == "world_admission")
+                            .find(|effect| match op {
+                                Operation::WorldStateSet => effect.aggregate == "world_admission",
+                                _ => effect.aggregate == "session_fence",
+                            })
                             .map(|effect| {
                                 effect.before_revision.clone().unwrap_or_else(|| "0".into())
                             })
@@ -772,6 +852,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             } else {
                 response.dry_run_preview = Some(preview);
             }
+        } else if let Some((event, revision)) = metadata {
+            response.audit_event_ids.push(event);
+            response.effective_revision = Some(revision);
         } else if op == Operation::WorldStateSet {
             response.effective_revision = Some(receipt.operation_id);
         }
@@ -793,7 +876,20 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         self.check_environment_trust()?;
         self.result_schema_revision()?;
         let mut evidence = DeliveryEvidence::BeforeNonce;
-        match self.process_inner(request, &mut evidence).await {
+        let now = self.clock.now();
+        let authenticated = verifier::authenticate(request, &self.policy, &self.operations(), now)
+            .inspect_err(|code| {
+                if *code == E::AdmBadSignature {
+                    evidence = DeliveryEvidence::BadSignature;
+                }
+            });
+        let outcome = match authenticated
+            .and_then(|op| self.require_operation_version(op, request.operation_version))
+        {
+            Ok(op) => self.process_inner(request, op, now, &mut evidence).await,
+            Err(code) => Err(code.into()),
+        };
+        match outcome {
             Ok(response) => Ok((response, evidence == DeliveryEvidence::LegacyJournal)),
             // Leave delivery unresolved unless durable evidence establishes the outcome.
             Err(
@@ -888,65 +984,140 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             }
         }
     }
+
+    fn executor_versions(&self, operation: &str) -> &'static [u32] {
+        match Operation::parse(operation) {
+            Some(Operation::PlayerKick) => &[2],
+            Some(Operation::AdminLedgerQuery) => &[1, 2],
+            Some(Operation::PlayerInventoryGet)
+                if self.config.environment_trust.is_some()
+                    && self.config.node_admin.as_ref().is_some_and(|route| {
+                        [COMPENSATE_OPERATION, CONFISCATE_OPERATION]
+                            .iter()
+                            .any(|operation| {
+                                self.policy
+                                    .operations
+                                    .get(*operation)
+                                    .is_some_and(|policy| policy.worlds.contains(&route.world_id))
+                            })
+                    }) =>
+            {
+                &[1, 2]
+            }
+            _ => &[1],
+        }
+    }
+
+    fn operation_pairs(&self) -> impl Iterator<Item = OperationVersion> {
+        self.operations().into_iter().flat_map(|operation| {
+            self.executor_versions(&operation)
+                .iter()
+                .map(move |&version| OperationVersion {
+                    operation: operation.clone(),
+                    version,
+                })
+        })
+    }
+
+    fn legacy_pair(pair: &OperationVersion) -> bool {
+        match Operation::parse(&pair.operation) {
+            Some(Operation::AdminLedgerQuery | Operation::PlayerInventoryGet) => pair.version == 1,
+            Some(
+                Operation::CharacterItemCompensate
+                | Operation::CharacterItemConfiscate
+                | Operation::CharacterTransferPlacement
+                | Operation::PlayerGmGrant
+                | Operation::PlayerStatsSet
+                | Operation::DbMigrationsApply,
+            ) => false,
+            Some(_) => true,
+            None => false,
+        }
+    }
+
     fn require_operation_version(&self, op: Operation, version: u32) -> Result<Operation, E> {
+        if op == Operation::AdminLedgerQuery
+            && version == 2
+            && self.result_schema_revision()? != ResultSchemaRevision::V2
+        {
+            return Err(E::AdmUnknownOperation);
+        }
         match &self.negotiated {
             Some(versions) if versions.allows_operation(op.name(), version) => Ok(op),
-            None if Some(&version) == executor_versions(op.name()).first() => Ok(op),
+            None if self
+                .operation_pairs()
+                .filter(Self::legacy_pair)
+                .any(|pair| pair.operation == op.name() && pair.version == version) =>
+            {
+                Ok(op)
+            }
             None if op == Operation::PlayerKick => Err(E::AdmPreconditionFailed),
             _ => Err(E::AdmUnknownOperation),
         }
     }
 
     pub async fn deliver(&mut self, batch: Value) -> Result<(), E> {
-        self.deliver_batch(batch, None).await
-    }
-
-    async fn deliver_batch(
-        &mut self,
-        batch: Value,
-        channel_retry: Option<&mpsc::Sender<ResultRetry>>,
-    ) -> Result<(), E> {
-        let requests = batch.as_array().ok_or(E::AdmInvalidParams)?;
-        if requests.len() > 32 {
-            return Err(E::AdmLimitExceeded);
-        }
-        for value in requests {
-            let request: Request =
-                serde_json::from_value(value.clone()).map_err(|_| E::AdmInvalidParams)?;
-            let (response, publish_without_writer) = match self
-                .process_delivery(&request, channel_retry.is_some())
-                .await
-            {
-                Ok(result) => result,
-                Err(E::AdmTargetUnavailable) => continue,
-                Err(error) => return Err(error),
-            };
-            if request.kind == Kind::Query
-                && response
-                    .error
-                    .as_ref()
-                    .is_some_and(|error| error.code == E::AdmReplay)
-            {
-                // Reconciliation owns recovery of the original query result.
-                continue;
-            }
-            if request.operation == incident::OP.name() && response.status == Status::Succeeded {
-                let body = serde_json::to_value(response).map_err(|_| E::AdmInternal)?;
-                self.incident_publish_page(&request, body).await?;
-                continue;
-            }
-            if let Ok(body) = self.wire(&request, response).await
-                && let Some(body) = self.publish(&request, body, publish_without_writer).await
-                && let Some(retry) = channel_retry
-            {
-                retry
-                    .send((request, body, publish_without_writer))
-                    .await
-                    .map_err(|_| E::AdmTargetUnavailable)?;
-            }
+        for value in Self::batch_entries(batch)? {
+            let request = serde_json::from_value(value).map_err(|_| E::AdmInvalidParams)?;
+            self.deliver_request(request, None).await?;
         }
         Ok(())
     }
+
+    fn batch_entries(batch: Value) -> Result<Vec<Value>, E> {
+        let Value::Array(requests) = batch else {
+            return Err(E::AdmInvalidParams);
+        };
+        if requests.len() > 32 {
+            return Err(E::AdmLimitExceeded);
+        }
+        Ok(requests)
+    }
+
+    async fn deliver_request(
+        &mut self,
+        request: Request,
+        channel_retry: Option<&mpsc::Sender<ResultRetry>>,
+    ) -> Result<(), E> {
+        let (response, publish_without_writer) = match self
+            .process_delivery(&request, channel_retry.is_some())
+            .await
+        {
+            Ok(result) => result,
+            Err(E::AdmTargetUnavailable) => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        if request.kind == Kind::Query
+            && response
+                .error
+                .as_ref()
+                .is_some_and(|error| error.code == E::AdmReplay)
+        {
+            // Reconciliation owns recovery of the original query result.
+            return Ok(());
+        }
+        if request.operation == incident::OP.name() && response.status == Status::Succeeded {
+            let body = serde_json::to_value(response).map_err(|_| E::AdmInternal)?;
+            return self.incident_publish_page(&request, body).await;
+        }
+        if let Ok(body) = self.wire(&request, response).await
+            && let Some(body) = self.publish(&request, body, publish_without_writer).await
+            && let Some(retry) = channel_retry
+        {
+            retry
+                .send((request, body, publish_without_writer))
+                .await
+                .map_err(|_| E::AdmTargetUnavailable)?;
+        }
+        Ok(())
+    }
+
+    fn is_strict_adm4_delivery(&self, request: &Request, op: Option<Operation>) -> bool {
+        self.config.environment_trust.is_some()
+            && request.kind == Kind::Command
+            && op.is_some_and(retains_adm4_result)
+    }
+
     /// Build a signed pending delivery for an admitted account command.
     /// The executor owns its delivery and terminal receipt lifecycle.
     pub fn pending_account_result(
@@ -980,12 +1151,6 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         }
     }
 
-    fn is_strict_adm4_delivery(&self, request: &Request, op: Option<Operation>) -> bool {
-        self.config.environment_trust.is_some()
-            && request.kind == Kind::Command
-            && op.is_some_and(retains_adm4_result)
-    }
-
     async fn wire(&self, request: &Request, response: Response) -> Result<Value, E> {
         let op = Operation::parse(&request.operation);
         if self.is_strict_adm4_delivery(request, op) {
@@ -1007,12 +1172,10 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 refusal.game_ledger_id = None;
                 refusal.signature =
                     sign(&refusal, &self.signing_key).map_err(|_| E::AdmInternal)?;
+                let body = serde_json::to_value(refusal).map_err(|_| E::AdmInternal)?;
                 return self
                     .result_schema_revision()?
-                    .encode(
-                        serde_json::to_value(refusal).map_err(|_| E::AdmInternal)?,
-                        &self.signing_key,
-                    )
+                    .encode(body, &self.signing_key)
                     .map_err(|_| E::AdmInvalidParams);
             }
         }
@@ -1104,15 +1267,16 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             && delivery_ids_match(request, &body);
         let completed_preview =
             request.kind == Kind::Command && request.dry_run && body["dry_run_preview"].is_object();
+        let completed_query = request.kind == Kind::Query && body["status"] == "succeeded";
         let (mut stored, durable, retry_save) = if has_delivery_id {
             match self.save_delivery(request, &body).await {
                 Ok(DeliverySave::Exact(stored)) => (stored, true, false),
                 Ok(DeliverySave::Absent) if !completed_preview => (body, false, false),
-                Err(error) if completed_preview => {
-                    // Confirm the original open preview if only its body write failed.
+                Err(error) if completed_preview || completed_query => {
+                    // Confirm the original open delivery if only its body write failed.
                     match tokio::time::timeout(
                         DATABASE_REPLY_BUDGET,
-                        self.store.bound_preview_body(
+                        self.store.bound_delivery_body(
                             &self.config.agent_id,
                             self.config.owner_epoch,
                             request,
@@ -1121,7 +1285,11 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                     )
                     .await
                     {
-                        Ok(Ok(Some(stored))) => (stored, false, true),
+                        Ok(Ok(Some(stored)))
+                            if !completed_query || delivery_ids_match(request, &stored) =>
+                        {
+                            (stored, false, true)
+                        }
                         Err(_) | Ok(Err(E::AdmTargetUnavailable))
                             if bound_fallback && error == E::AdmTargetUnavailable =>
                         {
@@ -1147,19 +1315,24 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         if !self.result_can_be_published(request, &stored) {
             return None;
         }
-        // A same-epoch replacement may have rotated the signing key.
-        let signature = sign(&stored, &self.signing_key).ok()?;
-        let fields = stored.as_object_mut()?;
-        fields.insert("signature".into(), json!(signature));
-        if !self.result_can_be_published(request, &stored) {
-            return None;
+        // A same-epoch legacy replacement may have rotated the signing key.
+        // Negotiated and environment-bound envelopes keep their verified signature.
+        if self.config.environment_trust.is_none()
+            && matches!(
+                ResultSchemaRevision::from_envelope(&stored),
+                Ok(ResultSchemaRevision::V1)
+            )
+        {
+            let signature = sign(&stored, &self.signing_key).ok()?;
+            stored
+                .as_object_mut()?
+                .insert("signature".into(), json!(signature));
         }
-        let mut needs_retry = false;
+        let bound_fallback = bound_fallback
+            && stored["agent_id"] == self.config.agent_id
+            && delivery_ids_match(request, &stored);
+        let needs_retry = has_delivery_id && bound_fallback && !durable;
         if has_delivery_id && request.kind == Kind::Command {
-            let bound_fallback = bound_fallback
-                && stored["agent_id"] == self.config.agent_id
-                && delivery_ids_match(request, &stored);
-            needs_retry = bound_fallback && !durable;
             match tokio::time::timeout(
                 DATABASE_REPLY_BUDGET,
                 self.store.can_publish_attempt(
@@ -1197,7 +1370,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 Ok(DeliverySave::Exact(_))
             )
         {
-            // Hand an unacknowledged preview to durable reconciliation if the writer recovered.
+            // Hand an unacknowledged result to durable reconciliation if the writer recovered.
             return None;
         }
         if close { None } else { retry }
@@ -1587,12 +1760,36 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 }
             }
         };
+        let mut migrations = self.clone();
+        let (migration_queue, mut pending_migrations) = mpsc::channel::<Request>(32);
+        let migration_retry = retry_tx.clone();
+        let migration_worker = async {
+            while let Some(request) = pending_migrations.recv().await {
+                migrations
+                    .deliver_request(request, Some(&migration_retry))
+                    .await?;
+            }
+            Ok(())
+        };
         let worker = async {
             loop {
                 self.check_environment_trust()?;
                 let body = json!({"agent_id":self.config.agent_id,"owner_epoch":self.config.owner_epoch,"wait_seconds":25,"limit":32});
                 match self.transport.post("channel", body).await {
-                    Ok(batch) => self.deliver_batch(batch, Some(&retry_tx)).await?,
+                    Ok(batch) => {
+                        for value in Self::batch_entries(batch)? {
+                            let request: Request =
+                                serde_json::from_value(value).map_err(|_| E::AdmInvalidParams)?;
+                            if request.operation == Operation::DbMigrationsApply.name()
+                                && self.config.adm_g18_migrations.is_some()
+                            {
+                                // A full queue leaves the delivery unacknowledged with Platform.
+                                let _ = migration_queue.try_send(request);
+                            } else {
+                                self.deliver_request(request, Some(&retry_tx)).await?;
+                            }
+                        }
+                    }
                     Err(E::AdmTargetUnavailable | E::AdmBusy) => {
                         tokio::time::sleep(Duration::from_secs(1)).await;
                     }
@@ -1605,12 +1802,13 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             result = heartbeat => result,
             result = reconciliation => result,
             result = retry_results => result,
+            result = migration_worker => result,
         }
     }
 }
 
 fn retains_adm4_result(op: Operation) -> bool {
-    op == Operation::OpsAlertsAck || op.is_sanction_write()
+    matches!(op, Operation::DbMigrationsApply | Operation::OpsAlertsAck) || op.is_sanction_write()
 }
 
 fn delivery_ids_match(request: &Request, body: &Value) -> bool {

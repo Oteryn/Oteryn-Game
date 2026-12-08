@@ -1,9 +1,12 @@
+use crate::adm_g10::{GmGrantParams, GmGrantResult, StatsSetParams, StatsSetResult};
 use crate::node_identity::valid_node_identity_target;
 use crate::{
     BroadcastPublishParams, BroadcastPublishResult, CharacterDisconnectParams,
-    CharacterDisconnectResult, CharacterRescueParams, CharacterRescueResult, DbQueryReadParams,
+    CharacterDisconnectResult, CharacterRescueParams, CharacterRescueResult, CompensationParams,
+    CompensationResult, ConfiscationParams, ConfiscationResult, DbQueryReadParams,
     DbQueryReadResult, EnforcementId as CanonicalId, NodeEnrollResult, NodeIdentityParams,
-    NodeRemoveResult, RiskClass, StaffRenameParams, StaffRenameResult, WireError,
+    NodeRemoveResult, PlacementParams, PlacementResult, RiskClass, StaffRenameParams,
+    StaffRenameResult, WireError,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -31,6 +34,9 @@ pub use adm_g14::*;
 pub use adm_g14_house::*;
 pub use bazaar_custody::*;
 pub use phase2::*;
+#[path = "restore_lifecycle.rs"]
+mod restore_lifecycle;
+pub use restore_lifecycle::*;
 
 closed!(CharacterDeletionStatusParams {
     #[schemars(regex(
@@ -197,7 +203,8 @@ macro_rules! operations {
         #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
         #[serde(untagged)]
         pub enum OperationResult {
-            $($variant($result)),+
+            $($variant($result)),+,
+            PlayerInventoryV2(crate::ItemCorrectionCandidate),
         }
     };
 }
@@ -210,12 +217,17 @@ operations! {
     AnalyticsQuery => ("analytics.query", 2, Query, R0, "game.analytics.read", AnalyticsQueryParams, AnalyticsQueryResult),
     BazaarCustodyStatusGet => ("bazaar.custody.status.get", 3, Query, R1, "game.bazaar.custody.read", BazaarCustodyParams, BazaarCustodyStatus),
     CharacterDeletionStatusGet => ("character.deletion.status.get", 1, Query, R1, "game.player.deletion.status.read", CharacterDeletionStatusParams, CharacterDeletionStatus),
+    CharacterItemCompensate => ("character.item.compensate", 3, Command, R3, "game.player.item.compensate", CompensationParams, CompensationResult),
+    CharacterItemConfiscate => ("character.item.confiscate", 3, Command, R4, "game.player.item.confiscate", ConfiscationParams, ConfiscationResult),
     CharacterRenameStaff => ("character.rename.staff", 3, Command, R3, "game.player.rename.staff", StaffRenameParams, StaffRenameResult),
     CharacterRescueTeleport => ("character.rescue.teleport", 3, Command, R3, "game.player.rescue", CharacterRescueParams, CharacterRescueResult),
     CharacterSessionDisconnect => ("character.session.disconnect", 3, Command, R3, "game.player.session.disconnect", CharacterDisconnectParams, CharacterDisconnectResult),
+    CharacterTransferPlacement => ("character.transfer.placement", 2, Command, R4, "game.player.transfer.placement", PlacementParams, PlacementResult),
     DbBackupList => ("db.backup.list", 2, Query, R0, "game.db.read", BackupListParams, BackupListResult),
+    DbMigrationsApply => ("db.migrations.apply", 4, Command, R4, "game.db.admin", ApplyMigrationsParams, ApplyMigrationsResult),
     DbMigrationsList => ("db.migrations.list", 1, Query, R0, "game.db.read", Page, MigrationPage),
     DbQueryRead => ("db.query.read", 3, Query, R1, "game.db.query", DbQueryReadParams, DbQueryReadResult),
+    DbRestore => ("db.restore", 4, Command, R4, "game.db.admin", DatabaseRestoreParams, DatabaseRestoreResult),
     DbStatus => ("db.status", 1, Query, R0, "game.db.read", ReadParams, DatabaseStatus),
     IncidentEvidenceTimelineList => ("incident.evidence.timeline.list", 1, Query, R1, "game.incident.evidence.read", IncidentTimelineParams, IncidentTimelinePage),
     NodeDrain => ("node.drain", 2, Command, R2, "game.node.ops", ReadParams, DrainResult),
@@ -229,10 +241,13 @@ operations! {
     OpsMetricsSeries => ("ops.metrics.series", 2, Query, R0, "game.ops.read", MetricsParams, MetricsResult),
     OpsOverviewGet => ("ops.overview.get", 1, Query, R0, "game.ops.read", ReadParams, Overview),
     PlayerCharacterGet => ("player.character.get", 1, Query, R1, "game.player.read", ReadParams, Character),
+    PlayerCharacterRestore => ("player.character.restore", 4, Command, R4, "game.player.value.write", CharacterRestoreParams, CharacterRestoreResult),
+    PlayerGmGrant => ("player.gm.grant", 3, Command, R3, "game.staff.admin", GmGrantParams, GmGrantResult),
     PlayerInventoryGet => ("player.inventory.get", 1, Query, R1, "game.player.read", Page, Inventory),
     PlayerKick => ("player.kick", 2, Command, R2, "game.player.moderate", KickParams, KickResult),
     PlayerMessage => ("player.message", 2, Command, R2, "game.player.moderate", MessageParams, MessageResult),
     PlayerSearch => ("player.search", 1, Query, R1, "game.player.read", PlayerSearch, PlayerPage),
+    PlayerStatsSet => ("player.stats.set", 3, Command, R3, "game.player.value.write", StatsSetParams, Box<StatsSetResult>),
     PlayerTeleport => ("player.teleport", 2, Command, R2, "game.player.moderate", TeleportParams, TeleportResult),
     SanctionBanAccount => ("sanction.ban.account", 2, Command, R3, "game.sanction.ban", BanParams, BanAccountResult),
     SanctionBanCharacter => ("sanction.ban.character", 2, Command, R3, "game.sanction.ban", BanParams, BanCharacterResult),
@@ -266,6 +281,11 @@ impl Operation {
         if self == Self::AnalyticsQuery {
             return Ok(serde_json::from_value::<AnalyticsQueryParams>(params.clone())?.minimum());
         }
+        if self == Self::CharacterItemCompensate {
+            return Ok(
+                serde_json::from_value::<CompensationParams>(params.clone())?.minimum_risk(),
+            );
+        }
         Ok(self.minimum())
     }
 
@@ -273,6 +293,13 @@ impl Operation {
         matches!(
             self,
             Self::AdminPolicyGet | Self::DbBackupList | Self::DbMigrationsList | Self::DbStatus
+        )
+    }
+
+    pub fn is_item_correction(self) -> bool {
+        matches!(
+            self,
+            Self::CharacterItemCompensate | Self::CharacterItemConfiscate
         )
     }
 
@@ -318,6 +345,11 @@ impl Operation {
                             .is_some_and(|s| EnforcementId::try_from(s.clone()).is_ok())
                     })
             }
+            Self::PlayerGmGrant | Self::PlayerStatsSet => {
+                present(&target.account_ref)
+                    && present(&target.character_id)
+                    && present(&target.world_id)
+            }
             Self::AnalyticsQuery
             | Self::DbQueryRead
             | Self::WorldGet
@@ -330,9 +362,20 @@ impl Operation {
                     && present(&target.account_ref)
                     && present(&target.character_id)
             }
+            Self::CharacterTransferPlacement => {
+                present(&target.world_id)
+                    && present(&target.character_id)
+                    && present(&target.account_ref)
+            }
+            op if op.is_item_correction() => {
+                present(&target.account_ref)
+                    && present(&target.character_id)
+                    && present(&target.world_id)
+            }
             Self::NodeDrain | Self::NodeGet => present(&target.node_id),
             Self::NodeEnroll | Self::NodeRemove => valid_node_identity_target(target),
             Self::PlayerCharacterGet
+            | Self::PlayerCharacterRestore
             | Self::PlayerInventoryGet
             | Self::PlayerKick
             | Self::PlayerMessage
@@ -350,13 +393,16 @@ impl Operation {
             return Err("required operation target missing".into());
         }
         let incompatible = match self {
-            op if op.is_sanction_write() => target.node_id.is_some(),
+            Self::PlayerGmGrant | Self::PlayerStatsSet => target.node_id.is_some(),
+            op if op.is_sanction_write() || op.is_item_correction() => target.node_id.is_some(),
             Self::WorldBroadcastPublish => {
                 target.node_id.is_some()
                     || target.character_id.is_some()
                     || target.account_ref.is_some()
             }
-            op if op.is_global_read() => {
+            op if op.is_global_read()
+                || matches!(op, Self::DbMigrationsApply | Self::DbRestore) =>
+            {
                 target.world_id.is_some()
                     || target.node_id.is_some()
                     || target.character_id.is_some()
@@ -377,6 +423,9 @@ impl Operation {
                     || (matches!(self, Self::WorldGet | Self::WorldList)
                         && target.node_id.is_some())
             }
+            Self::PlayerCharacterRestore => {
+                target.node_id.is_some() || target.account_ref.is_some()
+            }
             Self::CharacterDeletionStatusGet
             | Self::PlayerCharacterGet
             | Self::PlayerInventoryGet
@@ -393,7 +442,7 @@ impl Operation {
     /// Payload schemas in the contract catalog. Executor support is advertised separately.
     pub fn versions(self) -> &'static [u32] {
         match self {
-            Self::PlayerKick => &[1, 2],
+            Self::AdminLedgerQuery | Self::PlayerInventoryGet | Self::PlayerKick => &[1, 2],
             _ => &[1],
         }
     }
@@ -406,6 +455,9 @@ impl Operation {
         if !self.supports_version(version) {
             return Err("unknown operation version".into());
         }
+        if self == Self::PlayerInventoryGet && version == 2 {
+            return decode::<crate::ItemCorrectionLookup>(value);
+        }
         if self == Self::PlayerKick && version == 2 {
             return decode::<KickV2Params>(value);
         }
@@ -416,6 +468,20 @@ impl Operation {
         if !self.supports_version(version) {
             return Err("unknown operation version".into());
         }
+        if self == Self::PlayerInventoryGet && version == 2 {
+            return decode::<crate::ItemCorrectionCandidate>(value);
+        }
+        if self == Self::AdminLedgerQuery && version == 1 {
+            let page: LedgerPage = serde_json::from_value(value.clone())?;
+            if page
+                .entries
+                .iter()
+                .filter_map(|entry| entry.error_code)
+                .any(|code| code != code.legacy_result_code())
+            {
+                return Err("ledger result requires operation version 2".into());
+            }
+        }
         self.validate_result(value)
     }
 
@@ -423,7 +489,15 @@ impl Operation {
         if self == Self::CharacterRenameStaff {
             return serde_json::from_value::<StaffRenameParams>(value.clone())?.validate();
         }
-        self.decode_params(value)?;
+        match self {
+            Self::PlayerGmGrant => GmGrantParams::decode(value.clone())
+                .map(|_| ())
+                .map_err(|_| "invalid GM grant params")?,
+            Self::PlayerStatsSet => StatsSetParams::decode(value.clone())
+                .map(|_| ())
+                .map_err(|_| "invalid stats params")?,
+            _ => self.decode_params(value)?,
+        }
         let integer = |key| value.get(key).and_then(Value::as_u64);
         if integer("effective_at_ms")
             .zip(integer("expires_at_ms"))

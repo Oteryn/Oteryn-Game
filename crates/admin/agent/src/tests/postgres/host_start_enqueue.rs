@@ -161,13 +161,17 @@ async fn with_supervisor(
     let login = format!("host_test_{}", Uuid::now_v7().simple());
     let password = Uuid::now_v7().simple().to_string();
     let options = pool.connect_options();
-    let database = options.get_database().ok_or("missing isolated test database")?;
-    // The node boot migration revokes PUBLIC CONNECT. Provision the temporary
-    // login for this database while keeping its assigned supervisor role separate.
+    let database = options.get_database().ok_or("missing test database")?;
+    if !database
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+    {
+        return Err("invalid test database name".into());
+    }
     pool.execute(sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
         "CREATE ROLE {login} LOGIN PASSWORD '{password}';
-         GRANT CONNECT ON DATABASE {database} TO {login};
-         GRANT oteryn_game_host_supervisor TO {login} WITH SET TRUE, INHERIT FALSE"
+         GRANT oteryn_game_host_supervisor TO {login} WITH SET TRUE, INHERIT FALSE;
+         GRANT CONNECT ON DATABASE {database} TO {login}"
     ))))
     .await?;
     let result = async {

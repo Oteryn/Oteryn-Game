@@ -16,7 +16,7 @@ use oteryn_admin_contracts::{Effect, StaffRenameParams, StaffRenameResult};
 use sqlx::Acquire;
 
 /// Execute through the same GameNode route as the private socket.
-pub struct StaffRenameRoute(Scope);
+pub struct StaffRenameRoute(Scope<'static>);
 
 impl StaffRenameRoute {
     pub fn new(
@@ -33,11 +33,18 @@ impl StaffRenameRoute {
             registration: node.fact(),
             generation,
             staff_rename_recovery: StaffRenameRecovery::capture(root, authority),
+            value_changes: None,
         })
     }
 
-    pub(in crate::node) fn into_scope(self) -> Scope {
-        self.0
+    pub(in crate::node) fn into_scope<'a>(
+        self,
+        value_changes: Option<super::adm_g10::Owner<'a>>,
+    ) -> Scope<'a> {
+        Scope {
+            value_changes,
+            ..self.0
+        }
     }
 
     pub async fn execute(&self, root: &DurabilityRoot, request: NodeAdminRequest) -> Reply {
@@ -52,7 +59,7 @@ impl StaffRenameRoute {
 
 pub(super) async fn prepare<'a>(
     holder: &'a mut PgConnection,
-    scope: &Scope,
+    scope: &Scope<'_>,
     input: &Validated,
     params: &StaffRenameParams,
 ) -> Result<Prepared<'a>, Reply> {

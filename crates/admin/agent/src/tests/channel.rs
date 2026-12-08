@@ -1,11 +1,12 @@
 mod abuse;
+#[path = "adm_g10.rs"]
+mod adm_g10;
+mod adm_g18_migrations;
 #[path = "adm_g4r.rs"]
 mod adm_g4r;
-
 #[path = "character_deletion_status.rs"]
 mod character_deletion_status;
 mod character_rescue;
-
 mod gpo_3;
 
 use super::*;
@@ -53,6 +54,7 @@ pub struct MemoryStore {
     original_wire: Option<serde_json::Value>,
     pending: Arc<Mutex<BTreeMap<String, PendingDelivery>>>,
     fail_save_delivery: bool,
+    fail_bound_delivery_read: bool,
     writer_offline: Arc<AtomicBool>,
     deny_publication: bool,
     sanction_preview: Option<Preview>,
@@ -65,8 +67,20 @@ pub struct MemoryStore {
     receipt_read_clock: Option<Arc<AtomicI64>>,
     stall_nonce: bool,
     stall_audit: bool,
+    migration_started: Option<Arc<tokio::sync::Notify>>,
     effect_reconciliation: bool,
     trusted_preview: Option<EffectPreview>,
+}
+impl MemoryStore {
+    fn make_due(&self, request: &Request) -> Result<(), WireError> {
+        self.pending
+            .lock()
+            .map_err(|_| "poisoned")?
+            .get_mut(&request.request_id)
+            .ok_or("missing delivery")?
+            .retry_at = tokio::time::Instant::now();
+        Ok(())
+    }
 }
 impl NonceStore for MemoryStore {
     async fn claim_nonce(&mut self, nonce: &str, now: i64) -> Result<bool, E> {
@@ -111,6 +125,19 @@ impl IdempotencyStore for MemoryStore {
             });
         }
         Ok(StoredEffect::Legacy(binding))
+    }
+
+    async fn finish_g18_migrations(
+        &mut self,
+        _route: &crate::store::MigrationRoute,
+        _commit: crate::store::CommandCommit<'_>,
+    ) -> Result<Response, crate::store::FinishError> {
+        if let Some(started) = &self.migration_started {
+            started.notify_one();
+            std::future::pending().await
+        } else {
+            Err(E::AdmTargetUnavailable.into())
+        }
     }
 
     async fn finish_ack(
@@ -238,14 +265,14 @@ impl IdempotencyStore for MemoryStore {
             item.row.body.get_or_insert_with(|| body.clone()).clone(),
         ))
     }
-    async fn bound_preview_body(
+    async fn bound_delivery_body(
         &self,
         _: &str,
         epoch: u64,
         request: &Request,
         body: &serde_json::Value,
     ) -> Result<Option<serde_json::Value>, E> {
-        if self.writer_offline.load(Ordering::Relaxed) {
+        if self.fail_bound_delivery_read || self.writer_offline.load(Ordering::Relaxed) {
             return Err(E::AdmTargetUnavailable);
         }
         let epoch = i64::try_from(epoch).map_err(|_| E::AdmInvalidParams)?;
@@ -1102,6 +1129,46 @@ async fn known_precommit_error_still_sends_one_rejection() -> Result<(), WireErr
     Ok(())
 }
 
+#[tokio::test]
+async fn prejournal_query_refusal_retries_the_same_signed_body() -> Result<(), WireError> {
+    let mut agent = agent()?;
+    let mut request = request()?;
+    request.params["unexpected"] = json!(true);
+    resign(&mut request)?;
+    let refusal = agent
+        .process(&request)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    assert_eq!(refusal.status, Status::Rejected);
+    assert!(refusal.result.is_none());
+    assert!(
+        agent
+            .store
+            .pending
+            .lock()
+            .map_err(|_| "poisoned")?
+            .is_empty()
+    );
+    let body = serde_json::to_value(refusal)?;
+    agent.transport.reject_first_result = true;
+
+    let retry = agent.publish(&request, body.clone(), true).await;
+    assert_eq!(
+        retry.as_ref(),
+        Some(&body),
+        "first POST must leave the refusal queued"
+    );
+    let retry = retry.ok_or("missing query refusal retry")?;
+    assert_eq!(agent.publish(&request, retry, true).await, None);
+    let posts = agent
+        .transport
+        .take_results()
+        .map_err(|e| format!("{e:?}"))?;
+    assert_eq!(posts, vec![body.clone(), body.clone()]);
+    ResultSchemaRevision::V1.decode(body, &agent.signing_key.verifying_key())?;
+    Ok(())
+}
+
 #[tokio::test(start_paused = true)]
 async fn stalled_commit_reply_is_bounded_and_indeterminate() {
     let result = tokio::time::timeout(
@@ -1608,6 +1675,70 @@ async fn delivery_preserves_retained_signed_world_json() -> Result<(), WireError
 }
 
 #[tokio::test(start_paused = true)]
+async fn migration_staging_does_not_block_ordinary_delivery() -> Result<(), WireError> {
+    let mut agent = agent()?;
+    let result_key = ed25519_dalek::SigningKey::from_bytes(&[8; 32]);
+    enable_environment_trust(&mut agent, "staging", &result_key, NOW - 1, NOW + 1800)?;
+    let op = Operation::DbMigrationsApply;
+    agent.config.adm_g18_migrations = Some(crate::store::MigrationRoute {
+        database_id: "game-eu1".into(),
+        credential_file: "/unused".into(),
+    });
+    agent.config.negotiate_wire_versions = true;
+    let ordinary = request()?;
+    agent.transport.hello_reply = json!({
+        "operations": [{"operation": op.name(),"version":1}, {"operation":ordinary.operation,"version":1}],
+        "result_schema_revisions":[1,2],
+    });
+    agent.policy.operations.insert(
+        op.name().into(),
+        crate::policy::OperationPolicy {
+            min_risk_class: op.minimum(),
+            allowed_permissions: [op.permission().into()].into(),
+            worlds: agent.config.worlds.iter().cloned().collect(),
+        },
+    );
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../docs/contracts/admin-control/v1/fixtures/adm-g18/db.migrations.apply.json"
+    ))?;
+    let mut migration = ordinary.clone();
+    migration.operation = op.name().into();
+    migration.request_id = uuid::Uuid::now_v7().to_string();
+    migration.admin_operation_id = uuid::Uuid::now_v7().to_string();
+    migration.nonce = URL_SAFE_NO_PAD.encode([11; 16]);
+    migration.kind = Kind::Command;
+    migration.dry_run = true;
+    migration.risk_class = RiskClass::R4;
+    migration.params = fixture["dry_run_request"]["params"].clone();
+    migration.reason = serde_json::from_value(fixture["dry_run_request"]["reason"].clone())?;
+    migration.actor.permission = op.permission().into();
+    migration.actor.step_up_at = Some(migration.issued_at.clone());
+    resign(&mut migration)?;
+    let started = Arc::new(tokio::sync::Notify::new());
+    agent.store.migration_started = Some(started.clone());
+    agent
+        .transport
+        .batches
+        .lock()
+        .map_err(|_| "poisoned")?
+        .push_back(json!([migration, ordinary]));
+    let ordinary_id = ordinary.request_id.clone();
+    let (run, observed) = tokio::join!(
+        tokio::time::timeout(std::time::Duration::from_secs(3), agent.run()),
+        tokio::time::timeout(std::time::Duration::from_secs(2), started.notified()),
+    );
+    observed?;
+    assert!(run.is_err());
+    let calls = agent.transport.calls.lock().map_err(|_| "poisoned")?;
+    assert!(
+        calls
+            .iter()
+            .any(|(path, body)| path == "results" && body["request_id"] == ordinary_id)
+    );
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
 async fn reconciles_store_commit_without_platform_redelivery() -> Result<(), WireError> {
     let mut agent = agent()?;
     let request = request()?;
@@ -1668,6 +1799,132 @@ async fn generation_only_v1_kick_is_refused_before_socket_dispatch() -> Result<(
     let calls = agent.transport.calls.lock().map_err(|_| "poisoned")?;
     let (_, body) = calls.first().ok_or("missing refusal")?;
     assert_eq!(body["error"]["code"], "ADM_PRECONDITION_FAILED");
+    assert!(agent.store.nonces.is_empty());
+    Ok(())
+}
+
+#[test]
+fn negotiated_versions_gate_dispatch_and_sign_the_result_revision() -> Result<(), WireError> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(async {
+                    check_negotiated_dispatch_and_retry().await?;
+                    check_result_revision_default_and_incompatible_hello().await
+                })
+        })?
+        .join()
+        .map_err(|_| "negotiated agent channel worker failed")?
+}
+
+async fn check_negotiated_dispatch_and_retry() -> Result<(), WireError> {
+    let mut a = agent()?;
+    a.config = Config::parse(&format!("{AGENT_CONFIG}\nnegotiate_wire_versions = true"))?;
+    a.transport.hello_reply = json!({
+        "operations": [
+            {"operation": "admin.policy.get", "version": 2},
+            {"operation": "sanction.ban.account", "version": 1}
+        ],
+        "result_schema_revisions": [1, 2]
+    });
+    let r = request()?;
+    assert_eq!(a.hello().await, Ok(()));
+    assert_eq!(a.deliver(json!([&r])).await, Ok(()));
+    assert!(a.store.nonces.is_empty());
+    {
+        let calls = a.transport.calls.lock().map_err(|_| "poisoned")?;
+        assert_eq!(calls[0].1["result_schema_revisions"], json!([1, 2]));
+        assert!(
+            calls[0].1["operations"]
+                .as_array()
+                .ok_or("operations")?
+                .contains(&json!({"operation": "admin.policy.get", "version": 1}))
+        );
+        assert_eq!(calls[1].1["error"]["code"], "ADM_UNKNOWN_OPERATION");
+    }
+
+    a.transport.hello_reply["operations"][0]["version"] = json!(1);
+    a.transport.result_ack = Some(json!({"status":"retry"}));
+    assert_eq!(a.hello().await, Ok(()));
+    assert_eq!(a.deliver(json!([&r])).await, Ok(()));
+    let body = a.store.pending.lock().map_err(|_| "poisoned")?[&r.request_id]
+        .row
+        .body
+        .clone()
+        .ok_or("pending body")?;
+    assert_eq!(body["status"], "succeeded");
+    assert_eq!(body["result_schema_revision"], 2);
+    verify_signature(
+        &body,
+        body["signature"].as_str().ok_or("signature")?,
+        &a.signing_key.verifying_key(),
+    )?;
+
+    a.transport.hello_reply["result_schema_revisions"] = json!([1]);
+    assert_eq!(a.hello().await, Ok(()));
+    a.store.make_due(&r)?;
+    assert_eq!(a.reconcile().await, Ok(()));
+    assert_eq!(a.transport.calls.lock().map_err(|_| "poisoned")?.len(), 5);
+
+    a.transport.hello_reply["result_schema_revisions"] = json!([1, 2]);
+    a.transport.result_ack = None;
+    assert_eq!(a.hello().await, Ok(()));
+    a.store.make_due(&r)?;
+    assert_eq!(a.reconcile().await, Ok(()));
+    assert!(a.store.pending.lock().map_err(|_| "poisoned")?.is_empty());
+    {
+        let calls = a.transport.calls.lock().map_err(|_| "poisoned")?;
+        assert_eq!(calls.last(), Some(&("results".into(), body)));
+    }
+
+    let vector = parse_json(include_bytes!(
+        "../../../../../docs/contracts/admin-control/v1/vectors/phase-2/sanction.ban.account-valid.json"
+    ))?;
+    let account_request = serde_json::from_value(vector["request"].clone())?;
+    let pending = a
+        .pending_account_result(&account_request, PendingAccountResult::Accepted, None)
+        .map_err(|e| format!("{e:?}"))?;
+    let response = ResultSchemaRevision::V2.decode(pending, &a.signing_key.verifying_key())?;
+    assert_eq!(response.status, Status::Accepted);
+    assert!(response.result.is_none());
+    Ok(())
+}
+
+async fn check_result_revision_default_and_incompatible_hello() -> Result<(), WireError> {
+    let mut a = agent()?;
+    a.transport.hello_reply = json!({
+        "operations": [{"operation": "admin.policy.get", "version": 1}],
+        "result_schema_revisions": [1, 2]
+    });
+    assert_eq!(a.hello().await, Ok(()));
+    let r = request()?;
+    assert_eq!(a.deliver(json!([&r])).await, Ok(()));
+    {
+        let calls = a.transport.calls.lock().map_err(|_| "poisoned")?;
+        assert!(calls[0].1.get("result_schema_revisions").is_none());
+        assert!(calls[1].1.get("result_schema_revision").is_none());
+        assert_eq!(calls[1].1["status"], "succeeded");
+    }
+
+    let mut a = agent()?;
+    a.config = Config::parse(&format!("{AGENT_CONFIG}\nnegotiate_wire_versions = true"))?;
+    a.transport.hello_reply = json!({
+        "operations": [{"operation": "admin.policy.get", "version": 1}],
+        "result_schema_revisions": [3]
+    });
+    assert_eq!(a.hello().await, Err(E::AdmInvalidParams));
+    assert_eq!(a.process(&r).await.err(), Some(E::AdmTargetUnavailable));
+    assert!(a.store.nonces.is_empty());
+
+    a.transport.hello_reply = serde_json::Value::Null;
+    assert_eq!(a.hello().await, Ok(()));
+    assert_eq!(a.deliver(json!([&r])).await, Ok(()));
+    let calls = a.transport.calls.lock().map_err(|_| "poisoned")?;
+    assert!(calls[2].1.get("result_schema_revision").is_none());
+    assert_eq!(calls[2].1["status"], "succeeded");
     Ok(())
 }
 
@@ -1992,9 +2249,32 @@ async fn stalled_journal_queries_allow_later_passes_to_deliver() -> Result<(), W
 }
 
 #[tokio::test]
+async fn definitive_result_is_posted_when_the_journal_save_fails() -> Result<(), WireError> {
+    let mut agent = agent()?;
+    agent.store.fail_save_delivery = true;
+    let r = request()?;
+    agent
+        .deliver(json!([r]))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let calls = agent.transport.calls.lock().map_err(|_| "poisoned")?;
+    let (endpoint, body) = calls.first().ok_or("definitive result was dropped")?;
+    assert_eq!(endpoint, "results");
+    assert_eq!(body["request_id"], r.request_id);
+    assert_eq!(body["status"], "succeeded");
+    verify_signature(
+        body,
+        body["signature"].as_str().ok_or("missing signature")?,
+        &key().verifying_key(),
+    )?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn definitive_result_waits_for_a_confirmed_journal_binding() -> Result<(), WireError> {
     let mut agent = agent()?;
     agent.store.fail_save_delivery = true;
+    agent.store.fail_bound_delivery_read = true;
     let r = request()?;
     agent
         .deliver(json!([r]))
@@ -2009,6 +2289,7 @@ async fn definitive_result_waits_for_a_confirmed_journal_binding() -> Result<(),
     );
 
     agent.store.fail_save_delivery = false;
+    agent.store.fail_bound_delivery_read = false;
     agent.reconcile().await.map_err(|e| format!("{e:?}"))?;
     let posts = agent
         .transport
@@ -2391,152 +2672,6 @@ async fn writer_outage_retries_rollback_only_sanction_previews_without_redeliver
     Ok(())
 }
 
-#[test]
-fn r4_dispatch_requires_a_trusted_preview_for_the_exact_effect_intent() -> Result<(), WireError> {
-    std::thread::Builder::new()
-        .stack_size(64 << 20)
-        .spawn(|| {
-            tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()?
-                .block_on(check_r4_preview_dispatch())
-        })?
-        .join()
-        .map_err(|_| "R4 agent channel worker failed")?
-}
-
-async fn check_r4_preview_dispatch() -> Result<(), WireError> {
-    use tokio::{
-        io::{AsyncReadExt, AsyncWriteExt},
-        net::{UnixListener, UnixStream},
-    };
-    struct SocketPath(std::path::PathBuf);
-    impl Drop for SocketPath {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_file(&self.0);
-        }
-    }
-    let path =
-        SocketPath(std::env::temp_dir().join(format!("adm-r4-{}.sock", uuid::Uuid::now_v7())));
-    let listener = UnixListener::bind(&path.0)?;
-    let (peer, _other) = UnixStream::pair()?;
-    let node = "019a5620-0000-7000-8000-000000000012".to_owned();
-    let world = "019a5620-0000-7000-8000-000000000011".to_owned();
-    let op = Operation::WorldStateSet;
-    let mut a = agent()?;
-    a.config.worlds = vec![world.clone()];
-    a.config.nodes = vec![node.clone()];
-    a.config.node_admin = Some(crate::config::NodeAdminConfig {
-        socket_path: path.0.clone(),
-        world_id: world.clone(),
-        node_id: node.clone(),
-        node_uid: peer.peer_cred()?.uid(),
-    });
-    a.policy.operations.insert(
-        op.name().into(),
-        crate::policy::OperationPolicy {
-            min_risk_class: RiskClass::R4,
-            allowed_permissions: [op.permission().into()].into(),
-            worlds: [world.clone()].into(),
-        },
-    );
-    let mut r = request()?;
-    r.operation = op.name().into();
-    r.kind = Kind::Command;
-    r.risk_class = RiskClass::R4;
-    r.actor.permission = op.permission().into();
-    r.actor.step_up_at = Some(r.issued_at.clone());
-    r.reason = Some(Reason {
-        code: "TEST".into(),
-        text: "world maintenance".into(),
-        ticket_ref: Some("case-1".into()),
-    });
-    r.approvals = vec![Approval {
-        admin_id: "second-admin".into(),
-        approval_id: "approval-1".into(),
-        approved_at: r.issued_at.clone(),
-    }];
-    r.target.world_id = Some(world.clone());
-    r.target.node_id = Some(node);
-    r.params = json!({"state":"maintenance"});
-    let preview = EffectPreview::new(
-        &r,
-        PreviewImpact::WorldState {
-            world_id: world,
-            previous_revision: None,
-            previous_state: WorldState::Open,
-            state: WorldState::Maintenance,
-            sessions: Vec::new(),
-        },
-    )?;
-    let signed = SignedEffectPreview::issue(preview.clone(), &key())?;
-    signed.verify(&key().verifying_key())?;
-    let pinned = parse_json(include_bytes!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../../docs/contracts/fixtures/adm-gpo-0-mutations/world-state-r4-preview.json"
-    )))?;
-    assert_eq!(serde_json::to_value(&signed)?, pinned);
-    r.params["preview_digest"] = json!(signed.preview_digest);
-    resign(&mut r)?;
-    let absent = a.process(&r).await.map_err(|e| format!("{e:?}"))?;
-    assert_eq!(
-        absent.error.map(|error| error.code),
-        Some(E::AdmPreviewStale)
-    );
-
-    a.store.trusted_preview = Some(preview);
-    r.nonce = URL_SAFE_NO_PAD.encode([3; 16]);
-    r.params["state"] = json!("closed");
-    resign(&mut r)?;
-    let stale = a.process(&r).await.map_err(|e| format!("{e:?}"))?;
-    assert_eq!(
-        stale.error.map(|error| error.code),
-        Some(E::AdmPreviewStale)
-    );
-
-    r.nonce = URL_SAFE_NO_PAD.encode([4; 16]);
-    r.params["state"] = json!("maintenance");
-    resign(&mut r)?;
-    let deliver = async {
-        let result = a.process(&r).await.map_err(|e| format!("{e:?}"))?;
-        assert_eq!(result.status, Status::Succeeded);
-        Ok::<_, WireError>(())
-    };
-    let owner = async {
-        let (mut stream, _) = listener.accept().await?;
-        let size = stream.read_u32().await? as usize;
-        assert!(size <= NODE_ADMIN_MAX_FRAME);
-        let mut bytes = vec![0; size];
-        stream.read_exact(&mut bytes).await?;
-        let sent: NodeAdminRequest = serde_json::from_slice(&bytes)?;
-        assert_eq!(sent.request.signature, r.signature);
-        let response = NodeAdminReply::Completed {
-            receipt: Box::new(NodeReceipt {
-                ledger_id: "019a5620-0000-7000-8000-000000000005".into(),
-                request_id: sent.request.request_id,
-                operation_id: sent.request.admin_operation_id,
-                completed_at: r.issued_at.clone(),
-                preview: None,
-                preview_revision: None,
-                result: NodeResult::WorldStateSet(WorldStateResult {
-                    previous_state: WorldState::Open,
-                    state: WorldState::Maintenance,
-                    sessions_kicked: 0,
-                }),
-            }),
-        };
-        let bytes = serde_json::to_vec(&response)?;
-        stream.write_u32(u32::try_from(bytes.len())?).await?;
-        stream.write_all(&bytes).await?;
-        Ok::<_, WireError>(())
-    };
-    tokio::time::timeout(std::time::Duration::from_secs(3), async {
-        tokio::try_join!(deliver, owner)
-    })
-    .await??;
-    Ok(())
-}
-
 #[tokio::test]
 async fn malformed_delivery_id_posts_a_signed_refusal_without_a_ledger() -> Result<(), WireError> {
     let mut agent = agent()?;
@@ -2813,128 +2948,457 @@ async fn channel_refusal_does_not_replace_occupied_or_replayed_query() -> Result
 }
 
 #[test]
-fn negotiated_versions_gate_dispatch_and_sign_the_result_revision() -> Result<(), WireError> {
+fn r4_dispatch_requires_a_trusted_preview_for_the_exact_effect_intent() -> Result<(), WireError> {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(|| {
             tokio::runtime::Builder::new_current_thread()
                 .enable_all()
-                .start_paused(true)
                 .build()?
-                .block_on(async {
-                    check_negotiated_dispatch_and_retry().await?;
-                    check_result_revision_default_and_incompatible_hello().await
-                })
+                .block_on(check_r4_preview_dispatch())
         })?
         .join()
-        .map_err(|_| "negotiated agent channel worker failed")?
+        .map_err(|_| "R4 agent channel worker failed")?
 }
 
-async fn check_negotiated_dispatch_and_retry() -> Result<(), WireError> {
+async fn check_r4_preview_dispatch() -> Result<(), WireError> {
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::{UnixListener, UnixStream},
+    };
+    struct SocketPath(std::path::PathBuf);
+    impl Drop for SocketPath {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+    let path =
+        SocketPath(std::env::temp_dir().join(format!("adm-r4-{}.sock", uuid::Uuid::now_v7())));
+    let listener = UnixListener::bind(&path.0)?;
+    let (peer, _other) = UnixStream::pair()?;
+    let node = "019a5620-0000-7000-8000-000000000012".to_owned();
+    let world = "019a5620-0000-7000-8000-000000000011".to_owned();
+    let op = Operation::WorldStateSet;
     let mut a = agent()?;
-    a.config = Config::parse(&format!("{AGENT_CONFIG}\nnegotiate_wire_versions = true"))?;
-    a.transport.hello_reply = json!({
-        "operations": [
-            {"operation": "admin.policy.get", "version": 2},
-            {"operation": "sanction.ban.account", "version": 1}
-        ],
-        "result_schema_revisions": [1, 2]
+    a.config.worlds = vec![world.clone()];
+    a.config.nodes = vec![node.clone()];
+    a.config.node_admin = Some(crate::config::NodeAdminConfig {
+        socket_path: path.0.clone(),
+        world_id: world.clone(),
+        node_id: node.clone(),
+        node_uid: peer.peer_cred()?.uid(),
     });
-    let r = request()?;
-    assert_eq!(a.hello().await, Ok(()));
-    assert_eq!(a.deliver(json!([&r])).await, Ok(()));
-    assert!(a.store.nonces.is_empty());
-    {
-        let calls = a.transport.calls.lock().map_err(|_| "poisoned")?;
-        assert_eq!(calls[0].1["result_schema_revisions"], json!([1, 2]));
-        assert!(
-            calls[0].1["operations"]
-                .as_array()
-                .ok_or("operations")?
-                .contains(&json!({"operation": "admin.policy.get", "version": 1}))
-        );
-        assert_eq!(calls[1].1["error"]["code"], "ADM_UNKNOWN_OPERATION");
-    }
-
-    a.transport.hello_reply["operations"][0]["version"] = json!(1);
-    a.transport.result_ack = Some(json!({"status":"retry"}));
-    assert_eq!(a.hello().await, Ok(()));
-    assert_eq!(a.deliver(json!([&r])).await, Ok(()));
-    let body = a.store.pending.lock().map_err(|_| "poisoned")?[&r.request_id]
-        .row
-        .body
-        .clone()
-        .ok_or("pending body")?;
-    assert_eq!(body["status"], "succeeded");
-    assert_eq!(body["result_schema_revision"], 2);
-    verify_signature(
-        &body,
-        body["signature"].as_str().ok_or("signature")?,
-        &a.signing_key.verifying_key(),
+    a.policy.operations.insert(
+        op.name().into(),
+        crate::policy::OperationPolicy {
+            min_risk_class: RiskClass::R4,
+            allowed_permissions: [op.permission().into()].into(),
+            worlds: [world.clone()].into(),
+        },
+    );
+    let mut r = request()?;
+    r.operation = op.name().into();
+    r.kind = Kind::Command;
+    r.risk_class = RiskClass::R4;
+    r.actor.permission = op.permission().into();
+    r.actor.step_up_at = Some(r.issued_at.clone());
+    r.reason = Some(Reason {
+        code: "TEST".into(),
+        text: "world maintenance".into(),
+        ticket_ref: Some("case-1".into()),
+    });
+    r.approvals = vec![Approval {
+        admin_id: "second-admin".into(),
+        approval_id: "approval-1".into(),
+        approved_at: r.issued_at.clone(),
+    }];
+    r.target.world_id = Some(world.clone());
+    r.target.node_id = Some(node);
+    r.params = json!({"state":"maintenance"});
+    let preview = EffectPreview::new(
+        &r,
+        PreviewImpact::WorldState {
+            world_id: world,
+            previous_revision: None,
+            previous_state: WorldState::Open,
+            state: WorldState::Maintenance,
+            sessions: Vec::new(),
+        },
     )?;
+    let signed = SignedEffectPreview::issue(preview.clone(), &key())?;
+    signed.verify(&key().verifying_key())?;
+    let pinned = parse_json(include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../docs/contracts/fixtures/adm-gpo-0-mutations/world-state-r4-preview.json"
+    )))?;
+    assert_eq!(serde_json::to_value(&signed)?, pinned);
+    r.params["preview_digest"] = json!(signed.preview_digest);
+    resign(&mut r)?;
+    let absent = a.process(&r).await.map_err(|e| format!("{e:?}"))?;
+    assert_eq!(
+        absent.error.map(|error| error.code),
+        Some(E::AdmPreviewStale)
+    );
 
-    a.transport.hello_reply["result_schema_revisions"] = json!([1]);
-    assert_eq!(a.hello().await, Ok(()));
-    tokio::time::advance(std::time::Duration::from_secs(10)).await;
-    assert_eq!(a.reconcile().await, Ok(()));
-    assert_eq!(a.transport.calls.lock().map_err(|_| "poisoned")?.len(), 5);
+    a.store.trusted_preview = Some(preview);
+    r.nonce = URL_SAFE_NO_PAD.encode([3; 16]);
+    r.params["state"] = json!("closed");
+    resign(&mut r)?;
+    let stale = a.process(&r).await.map_err(|e| format!("{e:?}"))?;
+    assert_eq!(
+        stale.error.map(|error| error.code),
+        Some(E::AdmPreviewStale)
+    );
 
-    a.transport.hello_reply["result_schema_revisions"] = json!([1, 2]);
-    a.transport.result_ack = None;
-    assert_eq!(a.hello().await, Ok(()));
-    tokio::time::advance(std::time::Duration::from_secs(10)).await;
-    assert_eq!(a.reconcile().await, Ok(()));
-    assert!(a.store.pending.lock().map_err(|_| "poisoned")?.is_empty());
-    {
-        let calls = a.transport.calls.lock().map_err(|_| "poisoned")?;
-        assert_eq!(calls.last(), Some(&("results".into(), body)));
-    }
-
-    let vector = parse_json(include_bytes!(
-        "../../../../../docs/contracts/admin-control/v1/vectors/phase-2/sanction.ban.account-valid.json"
-    ))?;
-    let account_request = serde_json::from_value(vector["request"].clone())?;
-    let pending = a
-        .pending_account_result(&account_request, PendingAccountResult::Accepted, None)
-        .map_err(|e| format!("{e:?}"))?;
-    let response = ResultSchemaRevision::V2.decode(pending, &a.signing_key.verifying_key())?;
-    assert_eq!(response.status, Status::Accepted);
-    assert!(response.result.is_none());
+    r.nonce = URL_SAFE_NO_PAD.encode([4; 16]);
+    r.params["state"] = json!("maintenance");
+    resign(&mut r)?;
+    let deliver = async {
+        let result = a.process(&r).await.map_err(|e| format!("{e:?}"))?;
+        assert_eq!(result.status, Status::Succeeded);
+        Ok::<_, WireError>(())
+    };
+    let owner = async {
+        let (mut stream, _) = listener.accept().await?;
+        let size = stream.read_u32().await? as usize;
+        assert!(size <= NODE_ADMIN_MAX_FRAME);
+        let mut bytes = vec![0; size];
+        stream.read_exact(&mut bytes).await?;
+        let sent: NodeAdminRequest = serde_json::from_slice(&bytes)?;
+        assert_eq!(sent.request.signature, r.signature);
+        let response = NodeAdminReply::Completed {
+            receipt: Box::new(NodeReceipt {
+                ledger_id: "019a5620-0000-7000-8000-000000000005".into(),
+                request_id: sent.request.request_id,
+                operation_id: sent.request.admin_operation_id,
+                completed_at: r.issued_at.clone(),
+                preview: None,
+                preview_revision: None,
+                result: NodeResult::WorldStateSet(WorldStateResult {
+                    previous_state: WorldState::Open,
+                    state: WorldState::Maintenance,
+                    sessions_kicked: 0,
+                }),
+            }),
+        };
+        let bytes = serde_json::to_vec(&response)?;
+        stream.write_u32(u32::try_from(bytes.len())?).await?;
+        stream.write_all(&bytes).await?;
+        Ok::<_, WireError>(())
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        tokio::try_join!(deliver, owner)
+    })
+    .await??;
     Ok(())
 }
 
-async fn check_result_revision_default_and_incompatible_hello() -> Result<(), WireError> {
-    let mut a = agent()?;
-    a.transport.hello_reply = json!({
-        "operations": [{"operation": "admin.policy.get", "version": 1}],
-        "result_schema_revisions": [1, 2]
-    });
-    assert_eq!(a.hello().await, Ok(()));
-    let r = request()?;
-    assert_eq!(a.deliver(json!([&r])).await, Ok(()));
+#[tokio::test]
+async fn item_correction_channel_advertises_the_lookup_only_in_a_configured_environment()
+-> Result<(), WireError> {
+    let mut agent = agent()?;
+    let op = Operation::CharacterItemConfiscate;
+    let lookup = json!({"operation": Operation::PlayerInventoryGet.name(), "version": 2});
+    agent.hello().await.map_err(|error| format!("{error:?}"))?;
     {
-        let calls = a.transport.calls.lock().map_err(|_| "poisoned")?;
-        assert!(calls[0].1.get("result_schema_revisions").is_none());
-        assert!(calls[1].1.get("result_schema_revision").is_none());
-        assert_eq!(calls[1].1["status"], "succeeded");
+        let calls = agent.transport.calls.lock().map_err(|_| "poisoned")?;
+        let baseline = calls.last().ok_or("missing hello")?.1["operations"]
+            .as_array()
+            .ok_or("missing operation list")?;
+        assert!(!baseline.contains(&lookup));
+        assert!(!baseline.contains(&json!({"operation": op.name(), "version": 1})));
+    }
+    let result_key = ed25519_dalek::SigningKey::from_bytes(&[8; 32]);
+    enable_environment_trust(&mut agent, "staging", &result_key, NOW - 1, NOW + 1)?;
+    let world_id = agent.config.worlds.first().ok_or("missing world")?.clone();
+    agent.config.node_admin = Some(crate::config::NodeAdminConfig {
+        socket_path: std::env::temp_dir().join(uuid::Uuid::now_v7().to_string()),
+        world_id: world_id.clone(),
+        node_id: uuid::Uuid::now_v7().to_string(),
+        node_uid: 0,
+    });
+    agent.policy.operations.insert(
+        op.name().into(),
+        crate::policy::OperationPolicy {
+            min_risk_class: op.minimum(),
+            allowed_permissions: [op.permission().into()].into(),
+            worlds: [world_id].into(),
+        },
+    );
+    agent.config.adm_g18_migrations = Some(crate::store::MigrationRoute {
+        database_id: "game-eu1".into(),
+        credential_file: "/unused".into(),
+    });
+    for operation in [Operation::PlayerGmGrant, Operation::DbMigrationsApply] {
+        agent.policy.operations.insert(
+            operation.name().into(),
+            crate::policy::OperationPolicy {
+                min_risk_class: operation.minimum(),
+                allowed_permissions: [operation.permission().into()].into(),
+                worlds: agent.config.worlds.iter().cloned().collect(),
+            },
+        );
+    }
+    for negotiate in [false, true] {
+        agent.config.negotiate_wire_versions = negotiate;
+        agent.transport.hello_reply = json!({
+            "operations": [&lookup],
+            "result_schema_revisions": [1, 2],
+        });
+        agent.hello().await.map_err(|error| format!("{error:?}"))?;
+        let calls = agent.transport.calls.lock().map_err(|_| "poisoned")?;
+        let active = calls.last().ok_or("missing hello")?.1["operations"]
+            .as_array()
+            .ok_or("missing operation list")?;
+        assert_eq!(active.contains(&lookup), negotiate);
+        for operation in [Operation::PlayerGmGrant, Operation::DbMigrationsApply] {
+            assert_eq!(
+                active.contains(&json!({"operation":operation.name(),"version":1})),
+                negotiate
+            );
+        }
+        if !negotiate {
+            // The pinned Platform rejects any non-phase-2 pair absent from its
+            // registered read and staff operation catalogs.
+            for pair in active {
+                let name = pair["operation"].as_str().ok_or("operation")?;
+                let operation = Operation::parse(name).ok_or("catalog entry")?;
+                assert!(
+                    operation.phase() == 2
+                        || operation.is_sanction_write()
+                        || matches!(
+                            name,
+                            "admin.ledger.query"
+                                | "admin.policy.get"
+                                | "db.migrations.list"
+                                | "db.status"
+                                | "node.get"
+                                | "node.list"
+                                | "ops.overview.get"
+                                | "player.character.get"
+                                | "player.inventory.get"
+                                | "player.search"
+                                | "sanction.list"
+                                | "world.get"
+                                | "world.list"
+                        ),
+                    "unsupported legacy operation {name}"
+                );
+            }
+        }
+        assert!(!active.contains(&json!({"operation": op.name(), "version": 1})));
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn item_correction_channel_refuses_approval_on_confiscation_dry_run() -> Result<(), WireError>
+{
+    let mut agent = agent()?;
+    let result_key = ed25519_dalek::SigningKey::from_bytes(&[8; 32]);
+    enable_environment_trust(&mut agent, "staging", &result_key, NOW - 1, NOW + 1)?;
+    let mut command: Request = serde_json::from_str(include_str!(
+        "../../../../../docs/contracts/admin-control/v1/fixtures/gpo-9/request.json"
+    ))?;
+    let baseline = request()?;
+    command.issued_at = baseline.issued_at.clone();
+    command.expires_at = baseline.expires_at;
+    command.actor.step_up_at = Some(baseline.issued_at.clone());
+    command.signer_key_id = baseline.signer_key_id;
+    command.approvals.push(Approval {
+        admin_id: "other-admin".into(),
+        approval_id: uuid::Uuid::now_v7().to_string(),
+        approved_at: baseline.issued_at,
+    });
+    let world_id = command.target.world_id.clone().ok_or("missing World")?;
+    agent.config.worlds = vec![world_id.clone()];
+    agent.config.node_admin = Some(crate::config::NodeAdminConfig {
+        socket_path: std::env::temp_dir().join(uuid::Uuid::now_v7().to_string()),
+        world_id: world_id.clone(),
+        node_id: uuid::Uuid::now_v7().to_string(),
+        node_uid: 0,
+    });
+    let op = Operation::CharacterItemConfiscate;
+    agent.policy.operations.insert(
+        op.name().into(),
+        crate::policy::OperationPolicy {
+            min_risk_class: op.minimum(),
+            allowed_permissions: [op.permission().into()].into(),
+            worlds: [world_id].into(),
+        },
+    );
+    resign(&mut command)?;
+    assert!(matches!(
+        agent.register_offline_character(command.clone()).await,
+        Err(E::AdmControlMissing)
+    ));
+    assert!(
+        !agent
+            .store
+            .pending
+            .lock()
+            .map_err(|_| "poisoned")?
+            .contains_key(&command.request_id)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn item_correction_channel_checks_current_lookup_scope_before_reading()
+-> Result<(), WireError> {
+    let mut agent = agent()?;
+    let result_key = ed25519_dalek::SigningKey::from_bytes(&[8; 32]);
+    enable_environment_trust(&mut agent, "staging", &result_key, NOW - 1, NOW + 1)?;
+    let correction: Request = serde_json::from_str(include_str!(
+        "../../../../../docs/contracts/admin-control/v1/fixtures/gpo-9/compensation.request.json"
+    ))?;
+    let mut lookup = request()?;
+    let op = Operation::PlayerInventoryGet;
+    lookup.operation = op.name().into();
+    lookup.operation_version = 2;
+    lookup.risk_class = RiskClass::R1;
+    lookup.actor.permission = op.permission().into();
+    lookup.target = correction.target;
+    lookup.params = json!({"kind": "compensation", "loss_id": correction.params["loss_id"]});
+    let world_id = lookup.target.world_id.clone().ok_or("missing World")?;
+    agent.config.worlds = vec![world_id.clone()];
+    agent.policy.operations.insert(
+        op.name().into(),
+        crate::policy::OperationPolicy {
+            min_risk_class: op.minimum(),
+            allowed_permissions: [op.permission().into()].into(),
+            worlds: [world_id.clone()].into(),
+        },
+    );
+    for correction in [
+        Operation::CharacterItemCompensate,
+        Operation::CharacterItemConfiscate,
+    ] {
+        agent.policy.operations.insert(
+            correction.name().into(),
+            crate::policy::OperationPolicy {
+                min_risk_class: correction.minimum(),
+                allowed_permissions: [correction.permission().into()].into(),
+                worlds: [world_id.clone()].into(),
+            },
+        );
+    }
+    resign(&mut lookup)?;
+    for params in [
+        lookup.params.clone(),
+        json!({"kind": "confiscation", "item_instance_id": uuid::Uuid::now_v7().to_string()}),
+    ] {
+        let mut unsupported = lookup.clone();
+        unsupported.params = params;
+        resign(&mut unsupported)?;
+        let response = agent
+            .process(&unsupported)
+            .await
+            .map_err(|error| format!("{error:?}"))?;
+        assert_eq!(
+            response.error.map(|error| error.code),
+            Some(E::AdmUnknownOperation)
+        );
     }
 
-    let mut a = agent()?;
-    a.config = Config::parse(&format!("{AGENT_CONFIG}\nnegotiate_wire_versions = true"))?;
-    a.transport.hello_reply = json!({
-        "operations": [{"operation": "admin.policy.get", "version": 1}],
-        "result_schema_revisions": [3]
+    agent.config.negotiate_wire_versions = true;
+    agent.config.node_admin = Some(crate::config::NodeAdminConfig {
+        socket_path: std::env::temp_dir().join(uuid::Uuid::now_v7().to_string()),
+        world_id: lookup.target.world_id.clone().ok_or("missing World")?,
+        node_id: uuid::Uuid::now_v7().to_string(),
+        node_uid: 0,
     });
-    assert_eq!(a.hello().await, Err(E::AdmInvalidParams));
-    assert_eq!(a.process(&r).await.err(), Some(E::AdmTargetUnavailable));
-    assert!(a.store.nonces.is_empty());
+    agent.transport.hello_reply = json!({
+        "operations": [{"operation": Operation::PlayerInventoryGet.name(), "version": 2}],
+        "result_schema_revisions": [1, 2],
+    });
+    agent.hello().await.map_err(|error| format!("{error:?}"))?;
+    let enabled = agent
+        .process(&lookup)
+        .await
+        .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(
+        enabled.error.map(|error| error.code),
+        Some(E::AdmTargetUnavailable)
+    );
 
-    a.transport.hello_reply = serde_json::Value::Null;
-    assert_eq!(a.hello().await, Ok(()));
-    assert_eq!(a.deliver(json!([&r])).await, Ok(()));
-    let calls = a.transport.calls.lock().map_err(|_| "poisoned")?;
-    assert!(calls[2].1.get("result_schema_revision").is_none());
-    assert_eq!(calls[2].1["status"], "succeeded");
+    let mut confiscation = lookup.clone();
+    confiscation.params =
+        json!({"kind":"confiscation", "item_instance_id":uuid::Uuid::now_v7().to_string()});
+    confiscation.nonce = URL_SAFE_NO_PAD.encode([18; 16]);
+    resign(&mut confiscation)?;
+    let enabled = agent
+        .process(&confiscation)
+        .await
+        .map_err(|code| format!("{code:?}"))?;
+    assert_eq!(
+        enabled.error.map(|error| error.code),
+        Some(E::AdmTargetUnavailable)
+    );
+
+    agent
+        .policy
+        .operations
+        .remove(Operation::CharacterItemCompensate.name());
+    lookup.nonce = URL_SAFE_NO_PAD.encode([17; 16]);
+    resign(&mut lookup)?;
+    let disabled = agent
+        .process(&lookup)
+        .await
+        .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(
+        disabled.error.map(|error| error.code),
+        Some(E::AdmForbidden)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn item_correction_channel_registers_only_through_the_offline_entry() -> Result<(), WireError>
+{
+    let mut agent = agent()?;
+    let mut command: Request = serde_json::from_str(include_str!(
+        "../../../../../docs/contracts/admin-control/v1/fixtures/gpo-9/compensation.request.json"
+    ))?;
+    let baseline = request()?;
+    command.issued_at = baseline.issued_at.clone();
+    command.expires_at = baseline.expires_at;
+    command.actor.step_up_at = Some(baseline.issued_at);
+    command.signer_key_id = baseline.signer_key_id;
+    let world = command
+        .target
+        .world_id
+        .clone()
+        .ok_or("missing item World")?;
+    let result_key = ed25519_dalek::SigningKey::from_bytes(&[8; 32]);
+    enable_environment_trust(&mut agent, "staging", &result_key, NOW - 1, NOW + 1)?;
+    agent.config.worlds = vec![world.clone()];
+    let op = Operation::CharacterItemCompensate;
+    agent.policy.operations.insert(
+        op.name().into(),
+        crate::policy::OperationPolicy {
+            min_risk_class: op.minimum(),
+            allowed_permissions: [op.permission().into()].into(),
+            worlds: [world].into(),
+        },
+    );
+    resign(&mut command)?;
+    let normal = agent
+        .process(&command)
+        .await
+        .map_err(|code| format!("{code:?}"))?;
+    assert_eq!(
+        normal.error.map(|error| error.code),
+        Some(E::AdmUnknownOperation)
+    );
+    let registered = agent
+        .register_offline_character(command.clone())
+        .await
+        .map_err(|code| format!("{code:?}"))?;
+    assert_eq!(registered.request.signature, command.signature);
+    let journal = agent.store.pending.lock().map_err(|_| "poisoned journal")?;
+    let pending = journal.get(&command.request_id).ok_or("missing attempt")?;
+    assert_eq!(pending.row.binding, node_command_binding(&command)?);
     Ok(())
 }
 

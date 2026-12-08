@@ -39,6 +39,16 @@ impl PlayLink {
         }
         progress
     }
+    #[cfg(test)]
+    pub(crate) fn weapon_proficiency_recovery_notice_pending(&self) -> bool {
+        self.weapon_proficiency_recovery_text().is_some()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn weapon_proficiency_recovery_text(&self) -> Option<std::sync::Arc<str>> {
+        let character = super::protocol::receipt::character(&lock(&self.mailbox))?;
+        super::protocol::receipt::recovery_presentation(&character).map(|record| record.text)
+    }
     pub fn weapon_proficiency_is_open(&self) -> bool {
         lock(&self.mailbox).weapon_proficiency.open
     }
@@ -47,7 +57,7 @@ impl PlayLink {
     }
     #[must_use]
     pub fn weapon_proficiency_panel(&self) -> WeaponProficiencyPanel {
-        lock(&self.mailbox).weapon_proficiency.clone()
+        super::protocol::receipt::panel(self)
     }
 }
 #[cfg(test)]

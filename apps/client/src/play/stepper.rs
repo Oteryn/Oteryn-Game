@@ -8,6 +8,7 @@ use oteryn_session::{
 };
 use std::{future::Future, time::Duration};
 super::feature_0014_container_tree::protocol::session_trait! {
+    fn set_logout_gate(&mut self, _gate: oteryn_session::LogoutGate) {}
     fn refusal_detail(&self) -> Option<oteryn_session::refusal_detail::RefusalDetail> { None }
     fn target_walk(
         &mut self,
@@ -58,6 +59,15 @@ super::feature_0014_container_tree::protocol::session_trait! {
         Output = Result<oteryn_client_runtime::wheel_allocation::WheelResponse, SessionError>,
     > + Send {
         async { Err(SessionError::CapabilityNotSelected { capability: 148 }) }
+    }
+    fn wheel_with_refresh(
+        &mut self,
+        request: &oteryn_client_runtime::wheel_allocation::WheelCommand,
+        _refresh_allowed: impl Fn() -> bool + Send,
+    ) -> impl Future<
+        Output = Result<oteryn_client_runtime::wheel_allocation::WheelResponse, SessionError>,
+    > + Send {
+        self.wheel(request)
     }
     fn exiva_selected(&self) -> bool {
         false
@@ -268,6 +278,23 @@ super::feature_0014_container_tree::protocol::session_trait! {
     ) -> impl Future<Output = Result<oteryn_session::GatedCommandResult, SessionError>> + Send
     {
         async { Err(SessionError::CapabilityNotSelected { capability: 0 }) }
+    }
+    fn proficiency_mutation(
+        &mut self,
+        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+        stamp: super::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp,
+    ) -> impl Future<Output = Result<oteryn_session::GatedCommandResult, SessionError>> + Send {
+        async move {
+            if stamp.acquire().is_none() {
+                return Ok(oteryn_session::GatedCommandResult {
+                    command_id: 0,
+                    status: oteryn_session::CommandStatus::Rejected,
+                    server_sequence: 0,
+                    payload: Vec::new(),
+                });
+            }
+            self.feature(command).await
+        }
     }
     fn actor_cooldown_snapshot(&self) -> Option<oteryn_session::ActorCooldownUpdate> {
         None

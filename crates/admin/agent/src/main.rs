@@ -5,7 +5,7 @@ use oteryn_admin_agent::{
 };
 use oteryn_admin_contracts::{ErrorCode, WireError};
 use oteryn_error_codes::{FieldValue, Level, Line, emit};
-use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use sqlx::postgres::PgPoolOptions;
 use std::process::ExitCode;
 
 const REFUSAL_STATUS: u8 = 3;
@@ -61,13 +61,39 @@ fn exit_status(outcome: Result<(), AgentFailure>) -> ExitCode {
 }
 
 async fn run() -> Result<(), AgentFailure> {
-    let (config, policy, signing_key) = startup::load_from_args().map_err(AgentFailure::startup)?;
+    let mut args = std::env::args_os().skip(1);
+    let path = args.next();
+    let mode = args.next();
+    let offline = if mode
+        .as_deref()
+        .is_some_and(|mode| mode == "register-offline")
+    {
+        match (args.next(), args.next(), args.next()) {
+            (Some(request), Some(delivery), None) => Some((request, delivery)),
+            _ => {
+                return Err(AgentFailure::startup(
+                    "usage: oteryn-admin-agent CONFIG.toml register-offline REQUEST.json DELIVERY.json",
+                ));
+            }
+        }
+    } else {
+        None
+    };
+    let (config, policy, signing_key) = if offline.is_some() {
+        let path = path
+            .as_deref()
+            .ok_or_else(|| AgentFailure::startup("missing agent configuration"))?;
+        startup::load(std::path::Path::new(path), None)
+    } else {
+        startup::load_from_args()
+    }
+    .map_err(AgentFailure::startup)?;
     let transport = HttpsTransport::new(&config).map_err(AgentFailure::startup)?;
     let url = std::env::var(&config.db_url_env_name)
         .map_err(|_| AgentFailure::startup("configured DB URL environment variable missing"))?;
-    let options = url
-        .parse::<PgConnectOptions>()
-        .map_err(|_| AgentFailure::startup("invalid DB connection configuration"))?;
+    let options = config
+        .database_options(&url)
+        .map_err(AgentFailure::startup)?;
     let read_pool = config
         .read_db_url_env_name
         .as_ref()
@@ -96,7 +122,46 @@ async fn run() -> Result<(), AgentFailure> {
         SystemClock,
         signing_key,
     );
+    if let Some((path, delivery)) = offline {
+        return register_offline(&mut agent, path, delivery)
+            .await
+            .map_err(AgentFailure::startup);
+    }
     agent.run().await.map_err(AgentFailure::Channel)
+}
+
+async fn register_offline(
+    agent: &mut Agent<HttpsTransport, PostgresStore, SystemClock>,
+    path: std::ffi::OsString,
+    delivery: std::ffi::OsString,
+) -> Result<(), WireError> {
+    use oteryn_gameplay_node_files::secure_file::{
+        create_exclusive, effective_uid, open_state_directory,
+    };
+    use std::{io::Read, path::Path};
+    let output = Path::new(&delivery);
+    let parent = output.parent().ok_or("missing delivery directory")?;
+    let name = output
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or("invalid delivery filename")?;
+    let directory = open_state_directory(parent, effective_uid())
+        .map_err(|error| format!("delivery directory: {error:?}"))?;
+    let mut input = Vec::new();
+    std::fs::File::open(path)?
+        .take(oteryn_admin_contracts::NODE_ADMIN_MAX_FRAME as u64 + 1)
+        .read_to_end(&mut input)?;
+    if input.len() > oteryn_admin_contracts::NODE_ADMIN_MAX_FRAME {
+        return Err("offline delivery exceeds maximum frame".into());
+    }
+    let request = serde_json::from_value(oteryn_admin_contracts::parse_json(&input)?)?;
+    let envelope = agent
+        .register_offline_character(request)
+        .await
+        .map_err(|code| format!("offline delivery refused: {code:?}"))?;
+    create_exclusive(&directory, name, None, &serde_json::to_vec(&envelope)?)
+        .map_err(|error| format!("delivery file: {error:?}"))?;
+    Ok(())
 }
 
 #[cfg(test)]

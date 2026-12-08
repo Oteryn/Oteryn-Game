@@ -9,6 +9,9 @@ impl Outbox {
         let result = session.exiva(payload).await?;
         if payload != [5] && accepted(&result) && result.payload == [1] {
             let refresh = session.exiva(&[5]).await;
+            if matches!(refresh, Err(oteryn_session::SessionError::LogoutInterrupted { .. })) {
+                return refresh.map(|_| ());
+            }
             let mut mailbox = lock(&self.0);
             let panel = &mut mailbox.exiva;
             panel.pending = false;

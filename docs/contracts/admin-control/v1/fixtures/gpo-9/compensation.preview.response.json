@@ -1,0 +1,58 @@
+{
+  "admin_operation_id": "38020304-0506-7008-800a-0b0c0d0e0f38",
+  "agent_build": "gpo-9-fixture",
+  "agent_id": "game-admin-staging",
+  "audit_event_ids": [],
+  "completed_at": "2026-11-28T12:00:06Z",
+  "dry_run_preview": {
+    "digest": "5mHUDMn7r7fE5aO-_nuueE6CVSCsBhT-nM-6S99TNQo",
+    "effects": [
+      {
+        "after_revision": null,
+        "aggregate": "character_inbox",
+        "before_revision": "267ebe407acc84979cecddc9036c2f82593e2635efe30f5d14f331233d11c5a6",
+        "id": "29020304-0506-7008-800a-0b0c0d0e0f29"
+      },
+      {
+        "after_revision": "2",
+        "aggregate": "item_loss_allowance",
+        "before_revision": "1",
+        "id": "35020304-0506-7008-800a-0b0c0d0e0f35"
+      }
+    ]
+  },
+  "effective_revision": null,
+  "error": null,
+  "game_ledger_id": "54020304-0506-7008-800a-0b0c0d0e0f54",
+  "progress": null,
+  "request_id": "37020304-0506-7008-800a-0b0c0d0e0f37",
+  "result": {
+    "definition_key": "oteryn:item.tibia.i3031",
+    "definition_revision": "tibia-i3031-r1",
+    "inventory_revision": "267ebe407acc84979cecddc9036c2f82593e2635efe30f5d14f331233d11c5a6",
+    "loss_id": "35020304-0506-7008-800a-0b0c0d0e0f35",
+    "loss_revision": "1",
+    "preview": {
+      "digest": "hEhQ9BSgnwLYTvIT2pOAiy5gEzIVZWXtLhV_mtJWruI",
+      "effects": [
+        {
+          "after_revision": null,
+          "aggregate": "character_inbox",
+          "before_revision": "267ebe407acc84979cecddc9036c2f82593e2635efe30f5d14f331233d11c5a6",
+          "id": "29020304-0506-7008-800a-0b0c0d0e0f29"
+        },
+        {
+          "after_revision": "2",
+          "aggregate": "item_loss_allowance",
+          "before_revision": "1",
+          "id": "35020304-0506-7008-800a-0b0c0d0e0f35"
+        }
+      ]
+    },
+    "provenance_ref": "33020304-0506-7008-800a-0b0c0d0e0f33",
+    "quantity": 20,
+    "remaining_quantity": 55
+  },
+  "signature": "AOKrOcUHm6BF6AmwatDB1lvzvoojAg9MGnBGGTIhVPx3k6U1WtTEll66_5WMhd4neTzV6yteTyjlBWhnOzazAw",
+  "status": "succeeded"
+}

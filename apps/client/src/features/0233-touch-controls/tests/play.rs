@@ -290,3 +290,30 @@ fn negotiated_touch_diagonals_submit_one_diagonal_step_per_receipt()
     }
     Ok(())
 }
+
+#[test]
+fn logout_discards_a_touch_step_held_until_refusal() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::combat_input::PlayCommand;
+    use oteryn_session::LogoutResult;
+
+    let (link, mut commands, outbox) = play_channel();
+    let mut view = view()?;
+    view.logout(&link);
+    view.tick(&link).map_err(|_| "logout tick")?;
+    assert_eq!(commands.try_recv()?, PlayCommand::Logout);
+    let layout = Layout::new(view.scene().view());
+    let [x, y] = layout.center;
+    let east = [x + 40. * layout.scale, y];
+    touch(&mut view, &link, 1, Phase::Started, east);
+    outbox.logout_refused(Some(LogoutResult::Busy));
+    view.tick(&link).map_err(|_| "refusal tick")?;
+    assert!(
+        commands.try_recv().is_err(),
+        "held touch replayed after refusal"
+    );
+
+    touch(&mut view, &link, 2, Phase::Started, east);
+    view.tick(&link).map_err(|_| "fresh touch tick")?;
+    assert_eq!(commands.try_recv()?, PlayCommand::Step(StepDir::East));
+    Ok(())
+}
