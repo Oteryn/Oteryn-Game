@@ -75,7 +75,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             }
             read_initial_features = true;
         }
-        if std::mem::take(&mut read_initial_features) {
+        if !outbox.logout_pending() && std::mem::take(&mut read_initial_features) {
             // An initial recovery receipt clears the admission mailbox. Wait for
             // the destination to be presented and initialized before querying.
             if query_initial_returner(
@@ -94,6 +94,11 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 else {
                     continue;
                 };
+                if outbox.logout_pending() {
+                    outbox.cancel_server_info_query(&query);
+                    read_initial_features = true;
+                    continue;
+                }
                 match session.feature(&command).await {
                     Ok(result) => outbox.server_info_result(&query, &result),
                     Err(error) => {
@@ -113,7 +118,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             }
         }
         let scope_waiting = outbox.scope_waiting();
-        if !scope_waiting && recover_proficiency {
+        if !scope_waiting && !outbox.logout_pending() && recover_proficiency {
             match receipt::recover(&mut session, &outbox, &mut proficiency_admission).await {
                 Ok(completed) => recover_proficiency = !completed,
                 Err(error) => {
@@ -131,7 +136,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 }
             }
         }
-        match if scope_waiting {
+        match if scope_waiting || outbox.logout_pending() {
             Ok(None)
         } else {
             modal.poll(&mut session).await
@@ -151,6 +156,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             }
         }
         if !scope_waiting
+            && !outbox.logout_pending()
             && session.feature_selected(451)
             && std::time::Instant::now() >= personal_marks_refresh
         {
@@ -181,7 +187,9 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             personal_marks_refresh = std::time::Instant::now() + Duration::from_secs(5);
         }
 
-        if let Some(command) = outbox.server_info_quest_observation_command() {
+        if !outbox.logout_pending()
+            && let Some(command) = outbox.server_info_quest_observation_command()
+        {
             match session.feature(&command).await {
                 Ok(result) => {
                     outbox.server_info_result(&oteryn_session::server_info::Query::Quests, &result)
@@ -202,7 +210,9 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             }
             publish(&mut session, &outbox, &mut held);
         }
-        if let Some(command) = outbox.highscores_continuation_command() {
+        if !outbox.logout_pending()
+            && let Some(command) = outbox.highscores_continuation_command()
+        {
             match session.server_mechanic(&command).await {
                 Ok(result) => outbox.highscores_result(&result),
                 Err(error) => {
@@ -295,6 +305,10 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                             outbox.spellbook_details_result(&result);
                             for info_command in outbox.server_info_spell_commands() {
                                 let query=oteryn_session::server_info::Query::decode(&info_command.payload);
+                                if outbox.logout_pending() {
+                                    if let Some(query) = query { outbox.cancel_server_info_query(&query); }
+                                    continue;
+                                }
                                 match session.feature(&info_command).await {
                                     Ok(info_result)=>if let Some(query)=query {outbox.server_info_result(&query,&info_result);},
                                     Err(error)=>{if publish_scope_transition(&error,&mut session,&outbox,&mut held,&mut modal) {break;}outbox.end(public_class(&error));return;}
@@ -387,7 +401,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 }
                 Err(error) => error,
             },
-            Ok(PlayCommand::Wheel(request)) => match session.wheel(&request).await {
+            Ok(PlayCommand::Wheel(request)) => match session.wheel_with_refresh(&request, || !outbox.logout_pending()).await {
                 Ok(response) => {
                     outbox.wheel_result(&response);
                     publish(&mut session, &outbox, &mut held);
@@ -406,7 +420,8 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 Ok(result) => {
                     outbox.quest_result(&result);
                     let query=oteryn_session::server_info::Query::Quests;
-                    if let Some(info_command)=outbox.server_info_command(query.clone()) {
+                    if !outbox.logout_pending()
+                        && let Some(info_command)=outbox.server_info_command(query.clone()) {
                         match session.feature(&info_command).await {
                             Ok(info_result)=>outbox.server_info_result(&query,&info_result),
                             Err(error)=>{if publish_scope_transition(&error,&mut session,&outbox,&mut held,&mut modal) {continue;}outbox.end(public_class(&error));return;}

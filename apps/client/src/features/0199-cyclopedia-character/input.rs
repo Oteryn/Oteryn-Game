@@ -350,6 +350,18 @@ fn enqueue_request(
         mailbox
             .cyclopedia_requests
             .retain(|previous| !entry.context.supersedes(&previous.context));
+        // The active read can also satisfy the latest selection after intervening queued reads.
+        if entry.context.kind == Kind::FilteredAchievements
+            && mailbox.cyclopedia_active.as_ref().is_some_and(|active| {
+                entry.context.supersedes(&active.entry.context)
+                    && active.entry.prepared.supported_by(panel)
+                    && entry.prepared.captured().is_some_and(|prepared| {
+                        prepared.command() == active.entry.prepared.command()
+                    })
+            })
+        {
+            return true;
+        }
         mailbox.cyclopedia_requests.push_back(entry);
         true
     } else {

@@ -67,7 +67,7 @@ pub(super) fn apply_reply(
     if r.status == CommandStatus::Rejected
         || (r.status == CommandStatus::DuplicateReplay && r.payload.is_empty())
     {
-        p.feedback = Some("You cannot view this character's achievements.");
+        p.feedback = Some(tr!("You cannot view this character's achievements."));
         return false;
     }
     if !matches!(

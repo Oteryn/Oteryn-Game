@@ -11,6 +11,7 @@ use oteryn_client_runtime::weapon_proficiency_state::{
     CAPABILITY_WEAPON_PROFICIENCY_STATE_V1 as STATE_CAPABILITY,
     COMMAND_TYPE_WEAPON_PROFICIENCY_STATE as STATE,
 };
+use oteryn_client_ui::weapon_proficiency::{WeaponProficiencyPanel, apply_result};
 use oteryn_session::SessionError;
 use std::{
     collections::{BTreeMap, VecDeque, btree_map::Entry},
@@ -18,6 +19,8 @@ use std::{
 };
 
 const MAX_NON_DEFINITIVE_REPLIES: u8 = 3;
+const MAX_NOTICES_PER_CHARACTER: usize = 8;
+const MAX_RETAINED_NOTICES: usize = 128;
 pub(in crate::play) type Character = ([u8; 16], String);
 
 #[derive(Clone, Copy)]
@@ -49,6 +52,9 @@ pub(crate) struct RecoveryGuidance {
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct RecoveryPresentation {
     generation: SubmissionStamp,
+    weapon: u32,
+    // The validated lookup payload, or None when the outcome is unknown.
+    outcome: Option<Arc<[u8]>>,
     key: [u8; 41],
     pub(crate) text: Arc<str>,
 }
@@ -64,7 +70,7 @@ impl RecoveryPresentation {
 struct Retained {
     device_generation: u64,
     keys: BTreeMap<Character, Outstanding>,
-    presentations: BTreeMap<Character, VecDeque<RecoveryPresentation>>,
+    presentations: VecDeque<(Character, RecoveryPresentation)>,
 }
 
 impl Retained {
@@ -72,37 +78,59 @@ impl Retained {
         &mut self,
         character: &Character,
         outstanding: Outstanding,
+        outcome: Option<&[u8]>,
         text: impl Into<Arc<str>>,
     ) {
         let generation = SubmissionStamp(device_generation(self));
-        let queue = self.presentations.entry(character.clone()).or_default();
-        queue.retain(|record| record.generation == generation);
-        if !queue.iter().any(|record| record.key == outstanding.key) {
-            queue.push_back(RecoveryPresentation {
+        let queue = &mut self.presentations;
+        queue.retain(|(owner, record)| owner != character || record.generation == generation);
+        let mut notices = queue.iter().enumerate().filter(|(_, (owner, _))| owner == character);
+        if notices.clone().any(|(_, (_, record))| {
+            record.weapon == outstanding.weapon && record.outcome.as_deref() == outcome
+        }) {
+            return;
+        }
+        // Preserve the newest outcomes, even when older notices go unacknowledged.
+        if let Some((oldest, _)) = notices.next()
+            && notices.count() >= MAX_NOTICES_PER_CHARACTER - 1
+        {
+            queue.remove(oldest);
+        }
+        if queue.len() == MAX_RETAINED_NOTICES {
+            queue.pop_front();
+        }
+        queue.push_back((
+            character.clone(),
+            RecoveryPresentation {
                 generation,
+                weapon: outstanding.weapon,
+                outcome: outcome.map(Arc::from),
                 key: outstanding.key,
                 text: text.into(),
-            });
-        }
+            },
+        ));
+    }
+
+    #[cfg(any(test, bevy_shell))]
+    fn presentation_index(&self, character: &Character) -> Option<usize> {
+        let generation = SubmissionStamp(device_generation(self));
+        self.presentations
+            .iter()
+            .position(|(owner, record)| owner == character && record.generation == generation)
     }
 
     #[cfg(any(test, bevy_shell))]
     fn presentation(&self, character: &Character) -> Option<&RecoveryPresentation> {
-        self.presentations
-            .get(character)
-            .and_then(VecDeque::front)
-            .filter(|record| record.generation.0 == device_generation(self))
+        self.presentation_index(character)
+            .map(|index| &self.presentations[index].1)
     }
 
     #[cfg(bevy_shell)]
     fn acknowledge(&mut self, character: Character, observed: &RecoveryPresentation) {
-        if self.presentation(&character) == Some(observed)
-            && let Entry::Occupied(mut entry) = self.presentations.entry(character)
+        if let Some(index) = self.presentation_index(&character)
+            && &self.presentations[index].1 == observed
         {
-            entry.get_mut().pop_front();
-            if entry.get().is_empty() {
-                entry.remove();
-            }
+            self.presentations.remove(index);
         }
     }
 }
@@ -189,7 +217,7 @@ pub(crate) fn device_receipt_retirement() -> impl FnOnce() + Send {
         if let Some(character) = fixture {
             generation.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             retained.keys.remove(&character);
-            retained.presentations.remove(&character);
+            retained.presentations.retain(|(owner, _)| owner != &character);
         }
     }
 }
@@ -226,6 +254,21 @@ pub(in crate::play) fn panel(
     let mut mailbox = lock(&link.mailbox);
     clear_stale_guidance(&retained, &mut mailbox);
     mailbox.weapon_proficiency.clone()
+}
+
+#[cfg(all(test, bevy_shell))]
+impl crate::play::PlayLink {
+    pub(in crate::play) fn test_proficiency_retained_notice_keys(&self) -> Vec<[u8; 41]> {
+        let Some(character) = character(&lock(&self.mailbox)) else {
+            return Vec::new();
+        };
+        let retained = pending();
+        let generation = SubmissionStamp(device_generation(&retained));
+        retained.presentations.iter()
+            .filter(|(owner, record)| owner == &character && record.generation == generation)
+            .map(|(_, record)| record.key)
+            .collect()
+    }
 }
 
 #[cfg(bevy_shell)]
@@ -291,6 +334,7 @@ impl crate::play::PlayLink {
 }
 
 pub(in crate::play) struct Admission {
+    outbox: Outbox,
     character: Option<Character>,
     lookup_sent: Option<[u8; 41]>,
 }
@@ -299,6 +343,7 @@ impl Admission {
     pub(in crate::play) fn new(outbox: &Outbox) -> Self {
         let character = character(&lock(&outbox.0));
         Self {
+            outbox: outbox.clone(),
             character,
             lookup_sent: None,
         }
@@ -349,9 +394,9 @@ pub(in crate::play) fn block_unresolved_mutation(
     };
     let mut mailbox = lock(&outbox.0);
     let panel = &mut mailbox.weapon_proficiency;
-    panel.recovery_guidance = blocked.then_some(
-        "A previous proficiency action is still unresolved. Log out and reconnect to check its outcome.",
-    );
+    panel.recovery_guidance = blocked.then(|| {
+        oteryn_client_ui::tr!("A previous proficiency action is still unresolved. Log out and reconnect to check its outcome.")
+    });
     if blocked {
         panel.pending = false;
         panel.clear_confirmation = None;
@@ -406,6 +451,11 @@ pub(in crate::play) async fn exchange<T: Stepper>(
             payload: weapon.to_be_bytes().to_vec(),
         })
         .await?;
+    if admission.outbox.logout_pending() {
+        probe.status = CommandStatus::Rejected;
+        probe.payload.clear();
+        return Ok(probe);
+    }
     let key = (|| {
         let character = admission.character.as_ref()?;
         let actor_placement = if accepted(&probe) {
@@ -489,10 +539,6 @@ pub(in crate::play) async fn recover<T: Stepper>(
             return Ok(false);
         }
         panel.pending = true;
-        if outstanding.kind != COMMAND_TYPE_PROFICIENCY_SELECT_PERK {
-            panel.command_kind = outstanding.kind;
-            panel.weapon = outstanding.weapon;
-        }
         // A later handoff can interrupt a fresh mutation on the same admission.
         admission.lookup_sent = Some(outstanding.key);
         (outstanding, device_generation(&retained))
@@ -516,7 +562,6 @@ pub(in crate::play) async fn recover<T: Stepper>(
         return Ok(true);
     }
 
-    lock(&outbox.0).weapon_proficiency.pending = false;
     let mut retained = pending();
     if lookup_generation == device_generation(&retained)
         && let Entry::Occupied(mut entry) = retained.keys.entry(character.clone())
@@ -525,20 +570,31 @@ pub(in crate::play) async fn recover<T: Stepper>(
         entry.get_mut().attempts += 1;
         if entry.get().attempts == MAX_NON_DEFINITIVE_REPLIES {
             entry.remove();
-            retained.record_recovery(character, outstanding, unknown_outcome());
-            reset_observation(outbox);
+            retained.record_recovery(character, outstanding, None, unknown_outcome());
+            finish_recovery(outbox, outstanding, true);
+            return Ok(true);
         }
     }
+    lock(&outbox.0).weapon_proficiency.pending = false;
     Ok(true)
 }
 
-fn reset_observation(outbox: &Outbox) {
+fn finish_recovery(outbox: &Outbox, outstanding: Outstanding, outcome_unknown: bool) {
     let mut mailbox = lock(&outbox.0);
     let panel = &mut mailbox.weapon_proficiency;
     panel.pending = false;
     panel.mutation_uncertain = false;
     panel.recovery_guidance = None;
-    panel.invalidate_observation();
+    if outstanding.kind == COMMAND_TYPE_PROFICIENCY_SELECT_PERK {
+        if outcome_unknown {
+            panel.invalidate_observation();
+        }
+    } else if panel.weapon == outstanding.weapon {
+        panel.clear_confirmation = None;
+        panel.shaping = None;
+        panel.revision = 0;
+        panel.state_refresh_needed = panel.state_selected;
+    }
 }
 
 fn complete(
@@ -563,8 +619,8 @@ fn complete(
     }
     if result.proficiency_receipt_not_found() {
         entry.remove();
-        retained.record_recovery(character, outstanding, unknown_outcome());
-        reset_observation(outbox);
+        retained.record_recovery(character, outstanding, None, unknown_outcome());
+        finish_recovery(outbox, outstanding, true);
         return true;
     }
     let submission = result
@@ -573,32 +629,18 @@ fn complete(
     if !accepted(&submission) {
         return false;
     }
-    let mut outcome = None;
-    if outstanding.kind == COMMAND_TYPE_PROFICIENCY_SELECT_PERK {
-        use oteryn_client_ui::weapon_proficiency::{WeaponProficiencyPanel, apply_result};
-        // A receipt describes the old submission. Only a live Select reply owns the catalogue.
-        let mut historical = WeaponProficiencyPanel {
-            command_kind: outstanding.kind,
-            ..Default::default()
-        };
-        if !apply_result(&mut historical, &submission) {
-            return false;
-        }
-        outcome = historical.result;
-        let mut mailbox = lock(&outbox.0);
-        mailbox.weapon_proficiency.pending = false;
-        mailbox.weapon_proficiency.mutation_uncertain = false;
-        mailbox.weapon_proficiency.recovery_guidance = None;
-    } else if !outbox.apply_weapon_proficiency_result(&submission, |panel| {
-        panel.mutation_uncertain = false;
-        panel.recovery_guidance = None;
-        outcome = panel.result.take();
-    }) {
+    // A recovered reply supplies notice text. The live panel owns its selection.
+    let mut historical = WeaponProficiencyPanel {
+        command_kind: outstanding.kind,
+        ..Default::default()
+    };
+    if !apply_result(&mut historical, &submission) {
         return false;
     }
+    finish_recovery(outbox, outstanding, false);
     entry.remove();
-    if let Some(outcome) = outcome {
-        retained.record_recovery(character, outstanding, outcome);
+    if let Some(outcome) = historical.result {
+        retained.record_recovery(character, outstanding, Some(&result.payload), outcome);
     }
     true
 }

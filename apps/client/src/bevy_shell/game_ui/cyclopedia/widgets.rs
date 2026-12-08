@@ -608,9 +608,9 @@ fn achievement_controls(
         .id();
     commands.entity(parent).add_child(controls);
     for (mode, label) in [
-        (Completion::All, "All"),
-        (Completion::Completed, "Completed"),
-        (Completion::Incomplete, "Not Completed"),
+        (Completion::All, tr!("All")),
+        (Completion::Completed, tr!("Completed")),
+        (Completion::Incomplete, tr!("Not Completed")),
     ] {
         let entity = plain_button(commands, skin, controls, label, !panel.selected, 140.);
         commands
@@ -628,10 +628,15 @@ fn achievement_controls(
         }
     }
     if let Some(page) = &panel.achievements.page {
-        text(commands, skin, controls, format!("Page {}", page.page + 1));
+        text(
+            commands,
+            skin,
+            controls,
+            oteryn_client_ui::lfmt!("Page {}", page.page + 1),
+        );
         let previous = page.page.checked_sub(1);
         let next = page.has_more.then_some(page.page + 1);
-        for (label, page) in [("Previous", previous), ("Next", next)] {
+        for (label, page) in [(tr!("Previous"), previous), (tr!("Next"), next)] {
             let page = page.and_then(|page| u8::try_from(page).ok());
             let entity = plain_button(commands, skin, controls, label, page.is_none(), 140.);
             if let Some(page) = page {

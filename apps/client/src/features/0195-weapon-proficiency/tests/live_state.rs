@@ -56,6 +56,8 @@ enum LookupReply {
     Malformed,
     Handoff,
     #[cfg(bevy_shell)]
+    LoseMutationReply { weapon: u32, previously_selected: u8 },
+    #[cfg(bevy_shell)]
     AutomaticReturn(tokio::sync::oneshot::Receiver<()>),
     Timeout,
 }
@@ -98,18 +100,24 @@ impl Stepper for Peer {
             server_sequence: 1,
             payload,
         };
+        let (weapon, previously_selected) = self.lost_mutation_fixture();
         let payload = match (command.capability, command.kind) {
             (195, 660) => {
                 assert_eq!(command.payload, 0u32.to_be_bytes());
-                catalogue().encode().ok_or(SessionError::SessionUnusable)?
+                let mut page = catalogue();
+                if let Some(previously_selected) = previously_selected {
+                    page.entries[0].definition = weapon;
+                    page.entries[0].levels[0].selected = Some(previously_selected);
+                }
+                page.encode().ok_or(SessionError::SessionUnusable)?
             }
             (448, 732) => {
                 if let Some(probes) = self.receipt.as_ref().and_then(|peer| peer.probes.as_ref()) {
                     probes.fetch_add(1, Ordering::Relaxed);
                 }
-                assert_eq!(command.payload, 258u32.to_be_bytes());
+                assert_eq!(command.payload, weapon.to_be_bytes());
                 let mut payload = State {
-                    definition: 258,
+                    definition: weapon,
                     revision: 123,
                     slots: [None, None],
                     modify_dust: [250, 1000],
@@ -157,18 +165,24 @@ impl Stepper for Peer {
                     Some(LookupReply::AutomaticReturn(_)) => {
                         return Err(SessionError::SessionUnusable);
                     }
+                    #[cfg(bevy_shell)]
+                    Some(LookupReply::LoseMutationReply { .. }) => {
+                        return Err(SessionError::SessionUnusable);
+                    }
                     None => return Err(SessionError::SessionUnusable),
                 }
             }
             #[cfg(bevy_shell)]
             (195, 378) if self.receipt.is_some() => {
-                assert_eq!(command.payload, [0, 0, 1, 2, 0, 0]);
+                let perk = previously_selected.map_or(0, |previous| 1 - previous);
+                assert_eq!(command.payload[..4], weapon.to_be_bytes());
+                assert_eq!(command.payload[4..], [0, perk]);
                 return Err(std::io::Error::from(std::io::ErrorKind::ConnectionReset).into());
             }
             (195, 379) => {
                 let paid = ModificationRequest::decode(command.kind, &command.payload)
                     .ok_or(SessionError::SessionUnusable)?;
-                assert_eq!(paid.definition.get(), 258);
+                assert_eq!(paid.definition.get(), weapon);
                 assert_eq!(paid.slot, 1);
                 assert_eq!(paid.operation, ModificationOperation::Modify { level: 0 });
                 assert_eq!(paid.expected_revision, 123);
@@ -220,6 +234,18 @@ impl Stepper for Peer {
     }
     async fn logout(&mut self) -> Result<Option<LogoutResult>, SessionError> {
         Ok(None)
+    }
+}
+
+impl Peer {
+    fn lost_mutation_fixture(&self) -> (u32, Option<u8>) {
+        #[cfg(bevy_shell)]
+        if let Some(LookupReply::LoseMutationReply { weapon, previously_selected }) =
+            self.receipt.as_ref().and_then(|peer| peer.response.as_ref())
+        {
+            return (*weapon, Some(*previously_selected));
+        }
+        (258, None)
     }
 }
 
@@ -376,7 +402,8 @@ fn proficiency_receipt_reconnect(
                                     .as_deref()
                                     .is_some_and(|v| v.contains("Accepted"))
                             );
-                            assert!(panel.state_refresh_needed);
+                            assert_eq!(panel.weapon, 0);
+                            assert!(!panel.state_refresh_needed);
                             assert!(panel.result.is_none());
                         }
                         Some(Reply::NotFound) => {
@@ -936,5 +963,12 @@ mod notice_handoff {
     include!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/src/features/0195-weapon-proficiency/tests/notice_handoff.rs"
+    ));
+}
+
+mod shaping_recovery {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/src/features/0195-weapon-proficiency/tests/shaping_recovery.rs"
     ));
 }

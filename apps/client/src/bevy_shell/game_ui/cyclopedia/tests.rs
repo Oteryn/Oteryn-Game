@@ -908,3 +908,6 @@ mod displayed_page_cases;
 
 #[path = "achievement_handoff_tests.rs"]
 mod achievement_handoff_tests;
+
+#[path = "achievement_paging_tests.rs"]
+mod achievement_paging_tests;

@@ -37,7 +37,7 @@ impl Outbox {
         let (next, book) = {
             let mut m = lock(&self.0);
             let applied = oteryn_client_ui::market::apply_result(&mut m.market, &response);
-            if changed && applied && !m.market_shortcut.is_busy() {
+            if changed && applied && !m.logout_pending() && !m.market_shortcut.is_busy() {
                 if m.market.view == oteryn_client_ui::market::MarketView::Browse
                     && m.market.details.statistics.is_some()
                 {

@@ -62,9 +62,12 @@ pub(super) fn project(tab: Tab, panel: &CyclopediaCharacterPanel) -> Vec<String>
                 };
             rows.extend(confirmed.iter().map(|r| {
                 if panel.achievement_completion.is_some() && r.earned_at == 0 {
-                    return format!(
+                    return oteryn_client_ui::lfmt!(
                         "{} | Grade {} | {} points | Not completed\n{}",
-                        r.name, r.grade, r.points, r.description
+                        r.name,
+                        r.grade,
+                        r.points,
+                        r.description
                     );
                 }
                 format!(

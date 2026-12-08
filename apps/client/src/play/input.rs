@@ -11,25 +11,20 @@ pub(super) enum Input {
     CastAt(NonZeroU32, oteryn_session::SpellTargetPosition),
     Attack(EntityRef),
     TargetWalk(oteryn_session::ActorPosition),
-    Logout,
 }
 
 const MAX_QUEUED_INPUTS: usize = 16;
 
 impl PlayView {
-    /// Coalesces consecutive repeats and reports saturation. A full queue yields to logout.
+    /// Coalesces consecutive repeats and reports saturation.
     pub(super) fn queue(&mut self, input: Input) {
-        if (self.death.dead || super::feature_0450_server_modal::view::active())
-            && !matches!(input, Input::Logout)
-        {
+        if self.death.dead || super::feature_0450_server_modal::view::active() {
             return;
         }
         if self.inputs.back() == Some(&input) {
             return;
         }
-        if matches!(input, Input::Logout) {
-            self.inputs.clear();
-        } else if self.inputs.len() >= MAX_QUEUED_INPUTS {
+        if self.inputs.len() >= MAX_QUEUED_INPUTS {
             self.action_line = Some(tr!(
                 "Resolve the pending operation before starting another."
             ));
@@ -75,8 +70,13 @@ mod tests {
         assert_eq!(view.inputs.len(), MAX_QUEUED_INPUTS);
         view.queue(Input::Arrow(StepDir::South));
         assert!(view.action_line.is_some());
-        view.queue(Input::Logout);
-        assert_eq!(view.inputs.front(), Some(&Input::Logout));
+        let (link, mut commands, _) = super::super::play_channel();
+        view.logout(&link);
+        assert!(view.inputs.is_empty());
+        assert_eq!(
+            commands.try_recv(),
+            Ok(crate::combat_input::PlayCommand::Logout)
+        );
         Ok(())
     }
 }

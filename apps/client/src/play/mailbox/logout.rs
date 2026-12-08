@@ -4,14 +4,38 @@ use crate::combat_input::PlayCommand;
 use oteryn_session::LogoutResult;
 
 impl Mailbox {
-    pub(in crate::play) fn cancel_target_walk_for_logout(&mut self) {
-        oteryn_client_ui::target_move::cancel(&mut self.target_walk);
+    pub(in crate::play) fn logout_pending(&self) -> bool {
+        self.logout_requested.is_some()
+    }
+
+    pub(in crate::play) fn receive_logout(
+        &mut self,
+        commands: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
+    ) -> Result<PlayCommand, tokio::sync::mpsc::error::TryRecvError> {
+        loop {
+            match commands.try_recv()? {
+                PlayCommand::Logout => return Ok(PlayCommand::Logout),
+                _ => self.logout_discarded_commands = true,
+            }
+        }
     }
 }
 
 impl Outbox {
+    pub(in crate::play) fn logout_pending(&self) -> bool {
+        lock(&self.0).logout_pending()
+    }
+
     pub(in crate::play) fn logout_refused(&self, result: Option<LogoutResult>) {
         let mut mailbox = lock(&self.0);
+        // Hold the gate through the drain. Direct enqueues and deferred reads must
+        // never become eligible for dispatch just because the server refused logout.
+        let discarded = crate::play::activity_scope::discard_commands(&mailbox);
+        if std::mem::take(&mut mailbox.logout_discarded_commands) || discarded {
+            mailbox.cancel_queued_requests();
+            mailbox.cancel_world_gameplay_requests();
+            mailbox.use_with_pending = false;
+        }
         mailbox.logout_requested = None;
         #[cfg(bevy_shell)]
         mailbox.training_logout_batch.clear();
@@ -100,7 +124,12 @@ impl Outbox {
 
 impl PlayLink {
     pub(in crate::play) fn logout_pending(&self) -> bool {
-        lock(&self.mailbox).logout_requested.is_some()
+        lock(&self.mailbox).logout_pending()
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn logout_generation(&self) -> u64 {
+        lock(&self.mailbox).logout_generation
     }
 
     pub fn request_logout(&self) {
@@ -115,18 +144,27 @@ impl PlayLink {
         #[cfg(bevy_shell)] batch: Vec<crate::character_selection::TrainingSelection>,
     ) {
         let mut mailbox = lock(&self.mailbox);
-        mailbox.cancel_target_walk_for_logout();
         #[cfg(bevy_shell)]
         if !batch.is_empty() && mailbox.world_input_blocked() {
             return;
         }
         if !mailbox.scope_pending
-            && mailbox.logout_requested.is_none()
+            && !mailbox.logout_pending()
             && self.commands.send(PlayCommand::Logout).is_ok()
         {
             mailbox.logout_requested = Some(std::time::Instant::now());
+            oteryn_client_ui::target_move::cancel(&mut mailbox.target_walk);
+            if let Some(read) = &mut mailbox.bar_actions.item_cooldown_read {
+                read.activate = false;
+            }
+            mailbox.bar_actions.deferred_item_read = None;
+            mailbox.world_context.clear_targeting();
+            mailbox.world_context.rune_targeting = false;
+            mailbox.item_movement.dragged = None;
+            mailbox.item_movement.prompt = None;
             #[cfg(bevy_shell)]
             {
+                mailbox.logout_generation = mailbox.logout_generation.wrapping_add(1);
                 mailbox.training_logout_batch = batch;
             }
         }

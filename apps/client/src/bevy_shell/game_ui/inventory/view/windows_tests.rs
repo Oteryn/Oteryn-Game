@@ -11,6 +11,8 @@ use tokio::io::DuplexStream;
 
 #[path = "windows_tests/racks.rs"]
 mod racks;
+#[path = "windows_tests/recovery_logout.rs"]
+mod recovery_logout;
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 const DEADLINE: Duration = Duration::from_secs(5);
@@ -52,6 +54,23 @@ async fn fixture(
     corpse: &wire::item_view::OpenContainer,
     views: &ContainerViews,
 ) -> Result<(App, DuplexStream, tokio::task::JoinHandle<()>), Error> {
+    let (app, peer, task, _) = fixture_for(extra, corpse, views, None).await?;
+    Ok((app, peer, task))
+}
+
+type RecoveryFixture = (
+    App,
+    DuplexStream,
+    tokio::task::JoinHandle<()>,
+    crate::play::Outbox,
+);
+
+async fn fixture_for(
+    extra: &[u32],
+    corpse: &wire::item_view::OpenContainer,
+    views: &ContainerViews,
+    recovery_character: Option<&str>,
+) -> Result<RecoveryFixture, Error> {
     let (client, mut peer) = tokio::io::duplex(64 * 1024);
     let caps = [4, 6, 12, 14]
         .into_iter()
@@ -96,7 +115,7 @@ async fn fixture(
     } else {
         tree_bytes(views)?
     };
-    let domains = [
+    let mut domains = [
         (1, &spatial),
         (2, &overlay),
         (9, &inventory),
@@ -112,7 +131,24 @@ async fn fixture(
             1
         },
         payload,
-    });
+    })
+    .to_vec();
+    let combat = oteryn_protocol_oteryn::attack::encode_actor_combat_state(
+        &oteryn_protocol_oteryn::attack::ActorCombatState {
+            target: None,
+            modes: oteryn_protocol_oteryn::attack::FightModes::DEFAULT,
+            in_fight: false,
+        },
+    )
+    .map_err(|error| format!("{error:?}"))?;
+    if extra.contains(&17) {
+        domains.push(DomainSnapshot {
+            domain_id: oteryn_protocol_oteryn::attack::STATE_DOMAIN_ACTOR_COMBAT_STATE,
+            revision: 1,
+            snapshot_type: oteryn_protocol_oteryn::attack::SNAPSHOT_TYPE_ACTOR_COMBAT_STATE_V1,
+            payload: &combat,
+        });
+    }
 
     let admit = Session::admit(
         client,
@@ -146,9 +182,21 @@ async fn fixture(
     };
     let (session, served) = tokio::join!(admit, serve);
     served?;
-    let (link, commands, outbox) = play_channel();
+    let (link, commands, outbox) = recovery_character.map_or_else(play_channel, |character| {
+        crate::play::PlayLink::admitted_play_channel(
+            "01890a5d-ac96-774b-bcce-b302099a8058",
+            character,
+        )
+    });
     let mut app = test_app(link)?;
-    let task = tokio::spawn(run_session(session?, commands, outbox));
+    if recovery_character.is_some() {
+        crate::bevy_shell::game_ui::proficiency::install(&mut app);
+        if extra.contains(&17) {
+            app.init_resource::<bevy::input_focus::InputFocus>();
+            crate::bevy_shell::game_ui::actions::install(&mut app);
+        }
+    }
+    let task = tokio::spawn(run_session(session?, commands, outbox.clone()));
     until(&mut app, |app| {
         let owner = app.world().non_send::<HostOwner>();
         owner
@@ -158,7 +206,7 @@ async fn fixture(
             .is_some()
     })
     .await?;
-    Ok((app, peer, task))
+    Ok((app, peer, task, outbox))
 }
 
 fn test_app(link: crate::play::PlayLink) -> Result<App, Error> {

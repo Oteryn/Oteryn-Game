@@ -311,12 +311,6 @@ fn check_recovered_outcome_pair(close: bool, deferred: Option<&'static str>) -> 
             "The server refused the proficiency action",
         ),
     };
-    let modify = ModificationRequest {
-        definition: std::num::NonZeroU32::new(258).ok_or("weapon definition")?,
-        slot: 1,
-        operation: ModificationOperation::Modify { level: 0 },
-        expected_revision: 123,
-    };
     proficiency_recovery_thread(move || {
         tokio::runtime::Builder::new_current_thread()
             .build()?
@@ -332,7 +326,13 @@ fn check_recovered_outcome_pair(close: bool, deferred: Option<&'static str>) -> 
                             || crate::play::PlayLink::admitted_play_channel(WORLD_A, &character);
                         let mut session = 1;
                         let mut expected = Vec::new();
-                        for kind in [first, second] {
+                        // Equal outcomes on different weapons must still produce two notices.
+                        let second_weapon = if outcome(first).1 == outcome(second).1 {
+                            259
+                        } else {
+                            258
+                        };
+                        for (weapon, kind) in [(258u32, first), (second_weapon, second)] {
                             let (_, _, outbox) = admit();
                             let queries = Arc::new(Mutex::new(Vec::new()));
                             let mut peer = Peer {
@@ -341,16 +341,27 @@ fn check_recovered_outcome_pair(close: bool, deferred: Option<&'static str>) -> 
                                     probes: None,
                                     session,
                                     next_command_id: 31,
-                                    response: None,
+                                    response: Some(LookupReply::LoseMutationReply {
+                                        weapon,
+                                        previously_selected: 1,
+                                    }),
                                     selected: true,
                                     queries: Arc::clone(&queries),
                                     ready: None,
                                 }),
                             };
                             let (kind_id, payload) = if kind == 0 {
-                                (378, vec![0, 0, 1, 2, 0, 0])
+                                let mut payload = weapon.to_be_bytes().to_vec();
+                                payload.extend([0, 0]);
+                                (378, payload)
                             } else {
-                                (379, modify.encode())
+                                (379, ModificationRequest {
+                                    definition: std::num::NonZeroU32::new(weapon)
+                                        .ok_or("weapon definition")?,
+                                    slot: 1,
+                                    operation: ModificationOperation::Modify { level: 0 },
+                                    expected_revision: 123,
+                                }.encode())
                             };
                             assert!(matches!(
                                 receipt::exchange(
@@ -423,6 +434,53 @@ fn check_recovered_outcome_pair(close: bool, deferred: Option<&'static str>) -> 
                 }
                 Ok(())
             })
+    })
+}
+
+#[cfg(bevy_shell)]
+#[test]
+fn proficiency_recovery_instruction_r60_german() -> TestResult {
+    use oteryn_client_ui::localization::{Language, with_language};
+
+    proficiency_recovery_thread(|| {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        with_language(Language::De, || {
+            runtime.block_on(async {
+                tokio::time::timeout(Duration::from_secs(5), async {
+                    let character = "recovery-instruction-german";
+                    retain_paid_submission(character, WORLD_A).await?;
+                    let (link, commands, outbox) =
+                        crate::play::PlayLink::admitted_play_channel(WORLD_A, character);
+                    let (ready, settled) = tokio::sync::oneshot::channel();
+                    let task = tokio::spawn(run_session(
+                        Peer {
+                            paid: Arc::default(),
+                            receipt: Some(ReceiptPeer {
+                                probes: None,
+                                session: 2,
+                                next_command_id: 31,
+                                response: Some(LookupReply::Rejected),
+                                selected: true,
+                                queries: Arc::default(),
+                                ready: Some(ready),
+                            }),
+                        },
+                        commands,
+                        outbox,
+                    ));
+                    settled.await?;
+                    while !link.weapon_proficiency_panel().state_selected {
+                        tokio::task::yield_now().await;
+                    }
+                    link.test_proficiency_render_reconnect_instruction().await?;
+                    task.await?;
+                    Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())
+                })
+                .await?
+            })
+        })
     })
 }
 

@@ -20,6 +20,8 @@ pub fn logout_refusal_text(result: Option<LogoutResult>) -> String {
 impl PlayView {
     /// Shows why the server refused a logout; the session keeps playing.
     pub fn apply_logout_refusal(&mut self, result: Option<LogoutResult>) {
+        self.inputs.clear();
+        self.cancel_touch_controls();
         self.logout_line = Some(logout_refusal_text(result));
     }
 }

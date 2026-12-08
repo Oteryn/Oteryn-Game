@@ -1,6 +1,66 @@
 use super::*;
+use oteryn_protocol_oteryn::weapon_proficiency_receipt::Submission;
 
 impl crate::play::PlayLink {
+    pub(crate) async fn test_proficiency_submit_from_panel(
+        &self,
+        submission: Submission,
+        perk: u8,
+    ) -> std::result::Result<(), String> {
+        let mut app = shell(self.bevy_item_details_link()).map_err(|error| error.to_string())?;
+        open(self).map_err(|error| error.to_string())?;
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            while self.weapon_proficiency_panel().catalogue.is_none() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .map_err(|_| "waiting for catalogue reply")?;
+        app.update();
+        click(&mut app, |kind| matches!(kind, Kind::Weapon(0)))
+            .map_err(|error| error.to_string())?;
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            while self.weapon_proficiency_panel().shaping.is_none() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .map_err(|_| "waiting for shaping state reply")?;
+        app.update();
+        let is_submit: fn(Kind) -> bool = match submission {
+            Submission::Select => {
+                click(
+                    &mut app,
+                    |kind| matches!(kind, Kind::Perk(0, index) if index == usize::from(perk)),
+                )
+                .map_err(|error| error.to_string())?;
+                app.update();
+                |kind| matches!(kind, Kind::Apply)
+            }
+            Submission::Modify => {
+                click(&mut app, |kind| matches!(kind, Kind::Slot(1)))
+                    .map_err(|error| error.to_string())?;
+                app.update();
+                |kind| matches!(kind, Kind::Modify(0))
+            }
+        };
+        click(&mut app, is_submit).map_err(|error| error.to_string())
+    }
+
+    pub(crate) fn test_proficiency_rendered_notice_key(
+        &self,
+    ) -> std::result::Result<Option<[u8; 41]>, String> {
+        let mut app = shell(self.bevy_item_details_link()).map_err(|error| error.to_string())?;
+        open(self).map_err(|error| error.to_string())?;
+        app.update();
+        Ok(app
+            .world()
+            .resource::<State>()
+            .recovery_notice
+            .as_ref()
+            .map(RecoveryPresentation::receipt_key))
+    }
+
     pub(crate) async fn test_proficiency_notice_after_room_return(
         self,
         handoff: impl AsyncFnOnce(&Self) -> std::result::Result<(), String>,

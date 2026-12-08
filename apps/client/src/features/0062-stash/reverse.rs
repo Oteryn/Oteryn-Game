@@ -59,7 +59,7 @@ impl Outbox {
                         .contains(&item)
                 }),
             };
-            if !opened || !current {
+            if !opened || !current || self.logout_pending() {
                 if opened {
                     page.reply.outcome = stash::StashOutcome::Stale;
                 }
@@ -89,7 +89,7 @@ impl Outbox {
                 let mut low = 0;
                 let mut high = None;
                 for _ in 0..32 {
-                    if !matches!(
+                    if self.logout_pending() || !matches!(
                         response.reply.outcome,
                         stash::StashOutcome::Opened | stash::StashOutcome::Committed
                     ) {
@@ -122,7 +122,7 @@ impl Outbox {
                         .await?;
                 }
                 let target = last.saturating_sub(logical);
-                if committed.is_some() && physical != target {
+                if !self.logout_pending() && committed.is_some() && physical != target {
                     physical = target;
                     response = session
                         .stash(&page_command(target, StashAction::Browse)?)

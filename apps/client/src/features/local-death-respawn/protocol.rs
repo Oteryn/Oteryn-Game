@@ -194,9 +194,10 @@ impl Mailbox {
             || self.death.awaiting_acknowledgement()
             || self.death_reset_commands
             || self.scope_pending
+            || self.logout_pending()
     }
 
-    fn cancel_death_gameplay_requests(&mut self) {
+    pub(in crate::play) fn cancel_world_gameplay_requests(&mut self) {
         self.battle.pending = false;
         self.battle.pending_command = None;
         self.reset_live_status();
@@ -231,7 +232,7 @@ impl Mailbox {
                 self.death.report_retried = false;
                 self.death.report_failure = None;
                 self.death_reset_commands = true;
-                self.cancel_death_gameplay_requests();
+                self.cancel_world_gameplay_requests();
                 self.daily_reward.pending = false;
                 self.target_walk.pending = false;
                 self.target_walk.response = None;
@@ -535,7 +536,7 @@ pub(in crate::play) fn receive_command(
         if matches!(command, PlayCommand::MovementSpeech(_)) {
             mailbox.chat_public.pending = false;
         }
-        mailbox.cancel_death_gameplay_requests();
+        mailbox.cancel_world_gameplay_requests();
     }
 }
 

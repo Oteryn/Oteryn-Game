@@ -91,7 +91,7 @@ impl PlayView {
             .or(self.action_line)
             .or(self.combat_line)
             .unwrap_or("");
-        let mut status = match self.cursor_spell {
+        let mut status = match self.cursor_spell.filter(|_| self.logout_line.is_none()) {
             Some(spell) => lfmt!("Spell {spell}: Click a tile; Escape cancels", spell = spell),
             None => lfmt!(
                 "spells 1-{SPELL_SLOTS} {line}",
