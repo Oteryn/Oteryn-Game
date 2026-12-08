@@ -34,7 +34,7 @@ pub(super) async fn exchange(h: &Harness, owner: &ComposedFreshAdmission<'_, '_,
                     }
                 }
             }
-            if envelope.message_type() == MessageType::SnapshotCommit { write_frame(&mut client, &frame).await?; break; }
+            if envelope.message_type() == MessageType::SnapshotCommit { break; }
         }
         let weapon_handle = weapon_handle.ok_or("snapshot destroy weapon")?;
         // A Channel-scoped view intentionally cannot project House interior furniture. Reusing a

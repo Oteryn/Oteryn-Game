@@ -96,7 +96,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
 fn target_key(case: Case) -> &'static str { match case { Case::ResidentLostAck(2296) => "oteryn:item.tibia.i2296", Case::ResidentLostAck(4995) => "oteryn:item.tibia.i4995", _ => "oteryn:item.tibia.i2295" } }
 async fn seed_other_character(h: &Harness) -> TestResult {
     let mut tx = h.pool.begin().await?; sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
-    sqlx::query("INSERT INTO game_character_roots(character_id,account_id,world_id,lifecycle,character_revision,profile_revision,ruleset_revision,content_revision,starter_template_revision,name,sex) SELECT encode($1,'hex')::uuid,r.account_id,r.world_id,r.lifecycle,r.character_revision,r.profile_revision,r.ruleset_revision,r.content_revision,r.starter_template_revision,'B1T Other Owner',r.sex FROM game_character_roots r WHERE r.character_id=encode($2,'hex')::uuid").bind(id(101).as_slice()).bind(id(41).as_slice()).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_character_roots(character_id,account_id,world_id,lifecycle,character_revision,profile_revision,ruleset_revision,content_revision,starter_template_revision,name,sex) SELECT encode($1,'hex')::uuid,r.account_id,r.world_id,r.lifecycle,r.character_revision,r.profile_revision,r.ruleset_revision,r.content_revision,r.starter_template_revision,'Bonded Other Owner',r.sex FROM game_character_roots r WHERE r.character_id=encode($2,'hex')::uuid").bind(id(101).as_slice()).bind(id(41).as_slice()).execute(&mut *tx).await?;
     tx.commit().await?; Ok(())
 }
 async fn place_target(h: &Harness, owner_id: [u8; 16]) -> TestResult {
