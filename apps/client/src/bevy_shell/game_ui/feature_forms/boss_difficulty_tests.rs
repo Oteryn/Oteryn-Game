@@ -206,6 +206,71 @@ fn boss_difficulty_start_retries_after_admission_refusal() -> TestResult {
     )
 }
 
+#[test]
+fn boss_difficulty_cancels_after_no_accepted_profile() -> TestResult {
+    use oteryn_client_runtime::boss_difficulty::{
+        Refusal, Reply, Request, decode_request, encode_reply,
+    };
+
+    let (mut app, mut commands, outbox) = capable()?;
+    open_from_bosstiary(&mut app)?;
+    drain(&mut commands);
+    let context = [1; 16];
+    let boss_key = "oteryn:boss.the_primal_menace";
+    set(&mut app, 0, boss_key);
+    for (action, request, reply, message) in [
+        (
+            0,
+            Request::OpenWithProgress {
+                boss_key: boss_key.into(),
+            },
+            Reply::Window {
+                context,
+                boss_key: boss_key.into(),
+                boss_creature_key: "oteryn:creature.the_primal_menace".into(),
+                content_revision: "r1".into(),
+                selected_difficulty: 0,
+                personal_highest: 0,
+                unlocked_max: 0,
+                maximum_difficulty: 25,
+            },
+            "Selected difficulty: 0",
+        ),
+        (
+            2,
+            Request::Start {
+                context,
+                difficulty: 0,
+            },
+            Reply::Refused {
+                context: Some(context),
+                reason: Refusal::NoAcceptedProfile,
+            },
+            "Your character has no accepted boss difficulty profile",
+        ),
+        (
+            3,
+            Request::Cancel { context },
+            Reply::Closed { context },
+            "Difficulty window closed by server",
+        ),
+    ] {
+        click(&mut app, Some(action))?;
+        let PlayCommand::Feature(command) = commands
+            .try_recv()
+            .map_err(|error| format!("native action {action} did not send {request:?}: {error}"))?
+        else {
+            return Err("expected a difficulty command".into());
+        };
+        assert_eq!(decode_request(&command.payload), Ok(request));
+        outbox.bevy_boss_difficulty_result(&accepted(
+            encode_reply(&reply).map_err(|error| format!("{error:?}"))?,
+        ));
+        assert!(summary(&mut app).contains(message));
+    }
+    Ok(())
+}
+
 fn retry_live_context(
     refused_difficulty: u16,
     reason: oteryn_client_runtime::boss_difficulty::Refusal,

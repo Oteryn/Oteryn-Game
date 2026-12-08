@@ -4,6 +4,7 @@ use oteryn_client_runtime::container_tree::{
     ContainerViewIntent, ContainerViewOutcome, ContainerViews,
 };
 use oteryn_client_runtime::raw_feature::FeatureCommand;
+use oteryn_client_ui::browse_field::FeedbackTarget;
 use oteryn_session::container_tree::{
     CAPABILITY_CONTAINER_PAGES_V1, COMMAND_TYPE_CONTAINER_VIEW_SEEK, ContainerSeek,
     decode_container_seek_result,
@@ -75,6 +76,7 @@ impl Outbox {
         let mut mailbox = lock(&self.0);
         if let (Some(ContainerViewIntent::Close { view_id }), Some(ContainerViewOutcome::Closed)) =
             (intent, outcome)
+            && mailbox.browse_field.feedback_target == Some(FeedbackTarget::View(view_id))
             && mailbox
                 .browse_field
                 .views
@@ -83,6 +85,7 @@ impl Outbox {
                 .any(|view| view.view_id == view_id && view.browse.is_some())
         {
             mailbox.browse_field.feedback = None;
+            mailbox.browse_field.feedback_target = None;
         }
         oteryn_client_ui::container_tree::protocol::apply_result(&mut mailbox.containers, outcome);
     }

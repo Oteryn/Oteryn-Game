@@ -33,7 +33,7 @@ impl super::PlayLink {
                 .and_then(|value| value.clone());
             if let (Some(mailbox), Some(text)) = (mailbox.upgrade(), text) {
                 use super::feature_local_text_messages::view::NoticeKind;
-                super::mailbox::lock(&mailbox).window_notice(NoticeKind::System, text);
+                super::mailbox::lock(&mailbox).window_notice(NoticeKind::WorldInfo, text);
             }
         }
     }

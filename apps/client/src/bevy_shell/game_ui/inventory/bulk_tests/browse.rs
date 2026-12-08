@@ -191,7 +191,7 @@ fn browse_field_close_removes_window_and_previous_status() -> Result {
             commands.try_recv()?,
             PlayCommand::ContainerView(ContainerViewIntent::Close { view_id: 0 })
         ));
-        outbox.bevy_container_closed();
+        outbox.bevy_container_closed(0);
         field.views.remove(0);
         push(4, field);
         app.update();
@@ -199,5 +199,82 @@ fn browse_field_close_removes_window_and_previous_status() -> Result {
         assert!(has_text(&mut app, "Closed"));
         assert!(!has_text(&mut app, message), "{message} survived close");
     }
+    Ok(())
+}
+
+#[test]
+fn browse_field_close_preserves_other_fields_stale_result() -> Result {
+    use oteryn_session::{
+        AppliedDelta, CommandStatus, GatedCommandResult, SessionEvent,
+        browse_field::{BrowseFieldIntent, BrowseFieldPage, decode_browse_field_intent},
+        container_tree::{ContainerViewIntent, ContainerViewOutcome, encode_container_view_result},
+        item_view::WorldTilePosition,
+    };
+    let (mut app, mut commands, outbox) = app()?;
+    let mut fields = views()?;
+    for view in &mut fields.views {
+        view.capacity = 30;
+        view.browse = Some(BrowseFieldPage {
+            position: WorldTilePosition {
+                x: 100 + i32::from(view.view_id),
+                y: 100,
+                floor: 7,
+            },
+            index: 30,
+            total: 61,
+        });
+    }
+    replace_views(&outbox, fields.clone());
+    outbox.push(vec![SessionEvent::ContainerViews(AppliedDelta {
+        server_sequence: 1,
+        base_revision: 0,
+        new_revision: 1,
+        value: fields.clone(),
+    })]);
+    app.update();
+
+    click(&mut app, "inventory.container.1.next")?;
+    let PlayCommand::ServerMechanic(seek) = commands.try_recv()? else {
+        return Err("page command".into());
+    };
+    assert_eq!(
+        decode_browse_field_intent(&seek.payload).map_err(|err| format!("{err:?}"))?,
+        BrowseFieldIntent::Seek {
+            view_id: 1,
+            index: 60
+        }
+    );
+    let close = app
+        .world_mut()
+        .query::<(Entity, &Control)>()
+        .iter(app.world())
+        .find_map(|(entity, control)| {
+            matches!(control, Control::Close { view: 0, .. }).then_some(entity)
+        })
+        .ok_or("other field Close")?;
+    app.world_mut().trigger(Activate { entity: close });
+    assert!(matches!(
+        commands.try_recv()?,
+        PlayCommand::ContainerView(ContainerViewIntent::Close { view_id: 0 })
+    ));
+
+    outbox.bevy_browse_field_result(&GatedCommandResult {
+        command_id: 1,
+        server_sequence: 2,
+        status: CommandStatus::Accepted,
+        payload: encode_container_view_result(ContainerViewOutcome::Stale),
+    });
+    outbox.bevy_container_closed(0);
+    fields.views.remove(0);
+    outbox.push(vec![SessionEvent::ContainerViews(AppliedDelta {
+        server_sequence: 3,
+        base_revision: 1,
+        new_revision: 2,
+        value: fields,
+    })]);
+    app.update();
+
+    assert!(has_text(&mut app, "Browse Field (0/61)"));
+    assert!(has_text(&mut app, "Container is no longer visible"));
     Ok(())
 }

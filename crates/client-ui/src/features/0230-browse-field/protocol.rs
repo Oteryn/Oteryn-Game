@@ -1,6 +1,9 @@
-use super::BrowseFieldPanel;
+use super::{BrowseFieldPanel, FeedbackTarget};
 use oteryn_client_runtime::cui3::{
     browse_field::{self, BrowseFieldIntent},
+    container_tree::{
+        CAPABILITY_CONTAINER_TREE_V1, ContainerViewIntent, decode_container_view_intent,
+    },
     item_view::WorldTilePosition,
 };
 use oteryn_client_runtime::server_mechanic::{
@@ -46,6 +49,19 @@ pub fn request(
     }
     p.pending = true;
     p.feedback = None;
+    p.feedback_target = if c.capability == browse_field::CAPABILITY_BROWSE_FIELD_V1 {
+        match browse_field::decode_browse_field_intent(&c.payload) {
+            Ok(BrowseFieldIntent::Open { position }) => Some(FeedbackTarget::Opening(position)),
+            Ok(BrowseFieldIntent::Seek { view_id, .. }) => Some(FeedbackTarget::View(view_id)),
+            Err(_) => None,
+        }
+    } else if c.capability == CAPABILITY_CONTAINER_TREE_V1
+        && let Ok(ContainerViewIntent::Up { view_id }) = decode_container_view_intent(&c.payload)
+    {
+        Some(FeedbackTarget::View(view_id))
+    } else {
+        None
+    };
     Some(c)
 }
 pub fn apply_result(p: &mut BrowseFieldPanel, r: &ServerMechanicResponse) {

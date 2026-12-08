@@ -73,8 +73,8 @@ fn otc_textmsg_setup_mounts_wrapping_noninteractive_areas_in_world() -> TestResu
     let (mut app, world) = screen_app();
     app.add_systems(Startup, setup);
     app.update();
-    let mut count = 0;
-    for (_, node, layout, pickable, parent) in app
+    let mut mounted_areas = Vec::new();
+    for (area, node, layout, pickable, parent) in app
         .world_mut()
         .query::<(&ScreenArea, &Node, &TextLayout, &Pickable, &ChildOf)>()
         .iter(app.world())
@@ -84,9 +84,10 @@ fn otc_textmsg_setup_mounts_wrapping_noninteractive_areas_in_world() -> TestResu
         assert_eq!(layout.justify, Justify::Center);
         assert_eq!(layout.linebreak, TextLayout::default().linebreak);
         assert_eq!(*pickable, Pickable::IGNORE);
-        count += 1;
+        mounted_areas.push(area.0);
     }
-    assert_eq!(count, 6);
+    assert_eq!(mounted_areas.len(), 7);
+    assert!(Area::ALL.iter().all(|area| mounted_areas.contains(area)));
     Ok(())
 }
 

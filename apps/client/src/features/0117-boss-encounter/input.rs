@@ -80,20 +80,17 @@ impl PlayLink {
         if !difficulty.selected {
             return;
         }
-        let key = &mailbox.boss_encounter.fields[0];
-        if oteryn_client_runtime::boss_difficulty::boss_maximum(key).is_some() {
-            let boss_key = boss_room_key(key);
-            if difficulty.boss_key != boss_key {
-                if difficulty.pending {
-                    return;
-                }
-                *difficulty = oteryn_client_ui::boss_difficulty::BossDifficultyPanel {
-                    selected: difficulty.selected,
-                    pity_selected: difficulty.pity_selected,
-                    boss_key,
-                    ..Default::default()
-                };
+        let boss_key = boss_room_key(&mailbox.boss_encounter.fields[0]);
+        if difficulty.boss_key != boss_key {
+            if difficulty.pending {
+                return;
             }
+            *difficulty = oteryn_client_ui::boss_difficulty::BossDifficultyPanel {
+                selected: difficulty.selected,
+                pity_selected: difficulty.pity_selected,
+                boss_key,
+                ..Default::default()
+            };
         }
         difficulty.open = true;
     }

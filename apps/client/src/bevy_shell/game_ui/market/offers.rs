@@ -74,23 +74,30 @@ pub(super) fn current(owner: &HostOwner, state: &State, key: Key) -> Option<Mark
         && state.seen.as_ref() == Some(&panel))
     .then_some(panel)
 }
+fn selectable(panel: &MarketPanel, row: &MarketRow) -> bool {
+    row.state == 1
+        && (panel.view != MarketView::Browse || row.side != 1 || depot_units(panel, row).is_some())
+}
 fn selected<'a>(state: &State, panel: &'a MarketPanel) -> Option<&'a MarketRow> {
     panel.rows.get(state.offer?).filter(|row| {
-        row.state == 1 && row.amount > 0 && row.price > 0 && matches!(row.side, 1 | 2)
+        selectable(panel, row) && row.amount > 0 && row.price > 0 && matches!(row.side, 1 | 2)
     })
 }
+fn depot_units(panel: &MarketPanel, row: &MarketRow) -> Option<u32> {
+    panel
+        .details
+        .items
+        .iter()
+        .find(|ware| ware.definition == row.definition)
+        .map(|ware| u32::try_from(ware.depot_units).unwrap_or(u32::MAX))
+}
 fn limit(panel: &MarketPanel, row: &MarketRow) -> u32 {
-    let mut maximum = row.amount.min(64_000);
-    if row.side == 1
-        && let Some(ware) = panel
-            .details
-            .items
-            .iter()
-            .find(|ware| ware.definition == row.definition)
-    {
-        maximum = maximum.min(u32::try_from(ware.depot_units).unwrap_or(u32::MAX));
+    let maximum = row.amount.min(64_000);
+    if row.side == 1 {
+        maximum.min(depot_units(panel, row).unwrap_or(0))
+    } else {
+        maximum
     }
-    maximum
 }
 fn amount(panel: &MarketPanel, row: &MarketRow, value: &str) -> Option<u32> {
     let maximum = limit(panel, row);
@@ -163,7 +170,10 @@ fn activate(
             };
             if state.offer != Some(index)
                 && panel.view != MarketView::History
-                && panel.rows.get(index).is_some_and(|row| row.state == 1)
+                && panel
+                    .rows
+                    .get(index)
+                    .is_some_and(|row| selectable(&panel, row))
             {
                 state.offer = Some(index);
                 state.dirty = true;
@@ -394,7 +404,10 @@ fn validate(
                     }
                     Operation::Select(index) => {
                         panel.view != MarketView::History
-                            && panel.rows.get(index).is_some_and(|row| row.state == 1)
+                            && panel
+                                .rows
+                                .get(index)
+                                .is_some_and(|row| selectable(panel, row))
                     }
                     Operation::Sell(_) => panel.view == MarketView::Browse,
                 }

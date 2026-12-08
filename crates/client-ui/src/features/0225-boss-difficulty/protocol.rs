@@ -73,9 +73,15 @@ pub fn apply_result(panel: &mut BossDifficultyPanel, result: &GatedCommandResult
             return false;
         }
     };
+    // These refusals leave a matching draft available, including for Cancel.
     if let Reply::Refused {
         context: Some(context),
-        reason: reason @ (Refusal::DifficultyLocked | Refusal::AdmissionRefused),
+        reason:
+            reason @ (Refusal::NoAcceptedProfile
+            | Refusal::ContentChanged
+            | Refusal::ReplayConflict
+            | Refusal::DifficultyLocked
+            | Refusal::AdmissionRefused),
     } = &reply
         && panel.context == Some(*context)
     {

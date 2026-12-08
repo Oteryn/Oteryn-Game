@@ -349,9 +349,9 @@ fn bulk_filter_can_read_mailbox_and_rejects_a_changed_source()
 
 #[cfg(bevy_shell)]
 impl Outbox {
-    pub(crate) fn bevy_container_closed(&self) {
+    pub(crate) fn bevy_container_closed(&self, view_id: u8) {
         self.container_view_result(
-            Some(oteryn_session::container_tree::ContainerViewIntent::Close { view_id: 0 }),
+            Some(oteryn_session::container_tree::ContainerViewIntent::Close { view_id }),
             Some(oteryn_session::container_tree::ContainerViewOutcome::Closed),
         );
     }

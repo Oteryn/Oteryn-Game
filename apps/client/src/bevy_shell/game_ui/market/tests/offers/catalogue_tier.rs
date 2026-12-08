@@ -229,3 +229,62 @@ fn unconfirmed_tier_page(app: &mut App) -> Result<bool, Box<dyn std::error::Erro
         .any(|action| matches!(action.kind, Kind::Item(_) | Kind::Category(1..)));
     Ok(tier_one && empty_first_page && !stale_button)
 }
+
+#[test]
+fn market_refused_filter_disables_unconfirmed_buy_order() -> TestResult {
+    let mut catalogue = catalogue();
+    let wire::Reply::Catalogue { items, .. } = &mut catalogue else {
+        return Err("catalogue".into());
+    };
+    items[0].depot_units = 0;
+    let (mut app, mut commands, outbox, root) = setup_with_catalogue(&catalogue)?;
+    let item = button(&mut app, root, Kind::Item(0))?;
+    app.world_mut().trigger(Activate { entity: item });
+    let book = feature(&mut commands)?;
+    outbox.bevy_market_reply(
+        &book,
+        &result(&wire::Reply::Book {
+            definition: 42,
+            page: 0,
+            rows: vec![market::MarketRow { side: 1, ..row() }],
+            statistics: wire::Statistics {
+                definition: 42,
+                as_of_us: 2592000000000,
+                ..default()
+            },
+            has_next: false,
+        })?,
+    );
+    app.update();
+    click(&mut app, "market.offer.select.0")?;
+    let accept = find(&mut app, "market.offer.accept")?;
+    assert!(
+        app.world()
+            .get::<bevy::ui::InteractionDisabled>(accept)
+            .is_some()
+    );
+
+    edit(&mut app, "market.filter.minimum", "10")?;
+    click(&mut app, "market.filter.apply")?;
+    let filter = feature(&mut commands)?;
+    assert!(matches!(
+        wire::decode_query(&filter.payload).map_err(|err| format!("{err:?}"))?,
+        MarketQuery::Catalogue { filter, page: 0 } if filter.minimum_level == Some(10)
+    ));
+    outbox.bevy_market_reply(&filter, &result(&wire::Reply::Refused { code: 15 })?);
+    app.update();
+
+    click(&mut app, "market.offer.select.0")?;
+    click(&mut app, "market.offer.accept")?;
+    assert!(
+        commands.try_recv().is_err(),
+        "zero-stock sale reached the session"
+    );
+    let select = find(&mut app, "market.offer.select.0")?;
+    assert!(
+        app.world()
+            .get::<bevy::ui::InteractionDisabled>(select)
+            .is_some()
+    );
+    Ok(())
+}

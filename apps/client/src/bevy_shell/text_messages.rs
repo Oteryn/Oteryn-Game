@@ -1,6 +1,9 @@
 //! OTClient screen areas over confirmed messages; chat retains its independent history.
 use super::{game_ui::GameRegions, owner::HostOwner, ui::Skins};
-use crate::play::{PlayView, feature_local_text_messages::view::LookMessage};
+use crate::play::{
+    PlayView,
+    feature_local_text_messages::view::{LookMessage, NoticeKind},
+};
 use bevy::prelude::*;
 use oteryn_session::ServerMessage;
 use std::time::Duration;
@@ -13,15 +16,17 @@ enum Area {
     Center,
     Bottom,
     Private,
+    WorldInfo,
 }
 impl Area {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::Top,
         Self::Look,
         Self::Center,
         Self::Bottom,
         Self::Private,
         Self::Loot,
+        Self::WorldInfo,
     ];
 }
 #[derive(Component)]
@@ -32,11 +37,11 @@ struct ScreenMessage {
     text: String,
     colour: [u8; 3],
     expires: Duration,
-    kind: Option<crate::play::feature_local_text_messages::view::NoticeKind>,
+    kind: Option<NoticeKind>,
 }
 #[derive(Resource, Default)]
 struct ScreenMessages {
-    slots: [Option<ScreenMessage>; 6],
+    slots: [Option<ScreenMessage>; Area::ALL.len()],
     tracked_drop: Option<(String, Duration)>,
     generation: Option<u64>,
     dismissals: u64,
@@ -162,6 +167,7 @@ fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<GameRegions>) {
         let top = match area {
             Area::Loot => percent(50.),
             Area::Top => percent(15.),
+            Area::WorldInfo => percent(6.),
             Area::Private => percent(27.),
             Area::Look => percent(40.),
             Area::Center => percent(60.),
@@ -205,10 +211,7 @@ fn project(
         if reset
             && state.slots[Area::Private as usize]
                 .as_ref()
-                .is_some_and(|slot| {
-                    slot.kind
-                        == Some(crate::play::feature_local_text_messages::view::NoticeKind::Private)
-                })
+                .is_some_and(|slot| slot.kind == Some(NoticeKind::Private))
         {
             state.slots[Area::Private as usize] = None;
         }
@@ -217,9 +220,8 @@ fn project(
                 continue;
             }
             let (area, colour) = match notice.kind {
-                crate::play::feature_local_text_messages::view::NoticeKind::Private => {
-                    (Area::Private, [95, 247, 247])
-                }
+                NoticeKind::Private => (Area::Private, [95, 247, 247]),
+                NoticeKind::WorldInfo => (Area::WorldInfo, [255; 3]),
                 _ => (Area::Bottom, [255; 3]),
             };
             state.show(area, &notice.text, colour, now);
@@ -267,7 +269,7 @@ fn project(
     for (area, mut text, mut colour) in &mut texts {
         let enabled = match area.0 {
             Area::Loot => continue,
-            Area::Top | Area::Bottom => banners,
+            Area::Top | Area::Bottom | Area::WorldInfo => banners,
             Area::Center => popups,
             Area::Look => true,
             Area::Private => owner.settings.preferences.game_window.private_messages,
