@@ -125,19 +125,10 @@ class QualificationPlacementTests(unittest.TestCase):
                 subprocess.run(["bash", "-c", script], env=env, check=True, capture_output=True)
                 self.assertEqual(output.read_text(), f"mode={expected}\n")
 
-    def test_rust_fast_runner_toggle_and_hosted_cache(self):
+    def test_pull_request_rust_execution_stays_hosted(self):
         job = self.pr.split("  rust_fast:\n", 1)[1].split("\n  rust_clippy:\n", 1)[0]
         clippy = self.pr.split("  rust_clippy:\n", 1)[1].split("\n  rust_supply_chain:\n", 1)[0]
-        # Pin the complete expression: unset/off defaults to hosted, only the
-        # Clippy leg uses the PC, and only same-repository, non-dependabot PRs
-        # may execute on the owner's PC.
-        expected = (
-            "${{ (needs.runner_route.outputs.rust_runner_mode == 'on' && "
-            "github.event.pull_request.head.repo.full_name == github.repository && "
-            "github.actor != 'dependabot[bot]') && "
-            "fromJSON('[\"self-hosted\",\"linux\",\"x64\",\"oteryn-molehill\"]') "
-            "|| 'ubuntu-24.04' }}"
-        )
+        client_ui = self.pr.split("  rust_client_ui:\n", 1)[1].split("\n  validate:\n", 1)[0]
         self.assertIn("    needs: [scope, lanes, runner_route]\n", clippy)
         self.assertIn("    steps: *rust_fast_steps\n", clippy)
         self.assertIn("    steps: &rust_fast_steps\n", job)
@@ -145,7 +136,8 @@ class QualificationPlacementTests(unittest.TestCase):
         self.assertNotIn("leg: clippy", job)
         self.assertEqual(job.count("kind: tests\n"), 5)
         self.assertEqual(clippy.count("kind: clippy\n"), 1)
-        self.assertEqual(re.findall(r"(?m)^    runs-on: (.+)$", clippy), [expected])
+        self.assertEqual(re.findall(r"(?m)^    runs-on: (.+)$", clippy), ["ubuntu-24.04"])
+        self.assertEqual(re.findall(r"(?m)^    runs-on: (.+)$", client_ui), ["ubuntu-24.04"])
         caller = self.pr.split("  rust_fast_build:\n", 1)[1].split("\n  rust_fast:\n", 1)[0]
         build = self.reusable.split("  build:\n", 1)[1].split("\n  tests:\n", 1)[0]
         worker = self.reusable.split("  tests:\n", 1)[1]

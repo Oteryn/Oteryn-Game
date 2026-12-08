@@ -1130,28 +1130,13 @@ print(json.dumps([{"jobs": run["jobs"]}]))
                 self.assertTrue((Path(temporary) / "pg-archives" / archive.name).is_file())
                 self.assertEqual((Path(temporary) / "pg-plan/pg-lib.json").read_text(), "{}")
 
-    def test_runner_and_service_have_identical_routing(self):
+    def test_pull_request_partitions_use_hosted_postgres(self):
         job = indented_yaml_mapping_block(PARTITIONS.read_text(), "durability_postgres", 2)
-        runner = re.search(r"^    runs-on: \$\{\{ (.*?) \}\}$", job, re.MULTILINE)[1]
-        image = re.search(r"^        image: \$\{\{ (.*?) \}\}$", job, re.MULTILINE)[1]
-        script = (
-            "const [inputs,github,matrix]=JSON.parse(process.argv[1]);const fromJSON=JSON.parse;"
-            "process.stdout.write(JSON.stringify([" + runner + "," + image + "]));"
+        self.assertEqual(re.findall(r"(?m)^    runs-on: (.+)$", job), ["ubuntu-24.04"])
+        self.assertRegex(
+            job,
+            r"(?m)^        image: postgres:18\.6-bookworm@sha256:[0-9a-f]{64}$",
         )
-        for mode in ("on", "split", "off", ""):
-            for partition in (1, 4, 5, 12):
-                for fork, bot in ((False, False), (True, False), (False, True)):
-                    github = {"repository": "repo", "actor": "dependabot[bot]" if bot else "owner",
-                              "event": {"pull_request": {"head": {"repo": {"full_name": "fork" if fork else "repo"}}}}}
-                    context = [{"pg_runner_mode": mode}, github, {"partition": partition}]
-                    output = subprocess.check_output(["node", "-e", script, json.dumps(context)], text=True)
-                    actual_runner, actual_image = json.loads(output)
-                    native = not fork and not bot and (mode == "on" or mode == "split" and partition <= 4)
-                    self.assertEqual(isinstance(actual_runner, list), native)
-                    self.assertEqual(actual_image == "", native)
-                    if not native:
-                        self.assertEqual(actual_runner, "ubuntu-24.04")
-                        self.assertTrue(actual_image.startswith("postgres:18.6-bookworm@sha256:"))
 
     def test_unrelated_label_keeps_a_separate_concurrency_group(self):
         concurrency = indented_yaml_mapping_block(self.text, "concurrency", 0)
