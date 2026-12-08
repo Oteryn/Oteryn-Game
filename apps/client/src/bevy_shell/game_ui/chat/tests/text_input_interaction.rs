@@ -14,6 +14,8 @@ fn sent_chat_history_recall_restores_the_unsent_draft() -> TestResult {
     assert!(
         matches!(sent(&mut commands), Some(ChatIntent::Say { text, .. }) if text == "sent message")
     );
+    super::answer_composer(&app, oteryn_session::ChatDisposition::Ok)?;
+    app.update();
     super::super::set_text(
         app.world_mut()
             .get_mut::<EditableText>(editor)
@@ -155,6 +157,8 @@ fn sent_history_shift_arrows_restore_the_unsent_draft() -> TestResult {
     key(&mut app, KeyCode::Enter, Key::Enter, None);
     app.update();
     assert!(sent(&mut commands).is_some());
+    super::answer_composer(&app, oteryn_session::ChatDisposition::Ok)?;
+    app.update();
     app.world_mut()
         .get_mut::<EditableText>(editor)
         .ok_or("editor")?
