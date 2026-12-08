@@ -255,7 +255,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             physical,
             player,
         };
-        self.retain_consumable(command, fence, super::ConsumableReceipt::ConditionPotion);
         let mut window = permit.open_commit_window(attempt, park);
         // The actual actor is reserved. Cancellation anywhere after this point retains the
         // whole immutable application; only the receipt resolver can prove it uncommitted.
@@ -308,13 +307,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     gate.settle(command.command_id, UseDisposition::Committed, &[]);
                     gate.last_utterance = Some(utterance(potion));
                 }
-                self.complete_consumable(command, UseDisposition::Committed);
                 Ok(UseDisposition::Committed)
             }
-            Err(ref error) if super::drome_cube::item_use_commit_unknown(error) => {
-                crate::gameplay_transport::command_write::record_unresolved();
-                Err(UseDisposition::Rejected)
-            }
+            Err(ItemUseError::Unavailable(_)) => Err(UseDisposition::Rejected),
             Err(error) => {
                 let disposition = if matches!(error, ItemUseError::StaleState) {
                     UseDisposition::StaleState
@@ -328,10 +323,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if let Some(gate) = states.item_uses.gate(&runtime, actor, session) {
                     gate.settle(command.command_id, disposition, &[]);
                 }
-                if let ItemUseError::Unavailable(error) = &error {
-                    crate::gameplay_transport::command_write::record_use_error(error);
-                }
-                self.complete_consumable(command, disposition);
                 Err(disposition)
             }
         }

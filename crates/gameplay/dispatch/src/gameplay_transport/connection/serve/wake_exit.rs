@@ -257,14 +257,8 @@ pub(super) fn finish(
         }
         // A redispatch can hit a stale source or a preflight refusal before it
         // can establish the pickup receipt. Keep the original reservation.
-        _ if (command.command_type == COMMAND_TYPE_ITEM_MOVE_INTENT
-            && matches!(write, WriteState::IssuedUnknown(_)))
-            || (command.command_type
-                == oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
-                && matches!(
-                    write,
-                    WriteState::IssuedUnknown(_) | WriteState::ReceiptReadFailed(_)
-                )) =>
+        _ if command.command_type == COMMAND_TYPE_ITEM_MOVE_INTENT
+            && matches!(write, WriteState::IssuedUnknown(_)) =>
         {
             resolve(admitted, command, write, false, item_view)
         }

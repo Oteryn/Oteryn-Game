@@ -100,6 +100,10 @@ pub(in crate::gameplay_transport) struct TerrainQuestController {
 }
 
 impl SessionCommands {
+    #[allow(
+        dead_code,
+        reason = "red demonstration preserves the pending-owner reader without its production caller"
+    )]
     pub(in crate::gameplay_transport) fn condition_potion_use_pending(
         &self,
         session: GameSessionId,

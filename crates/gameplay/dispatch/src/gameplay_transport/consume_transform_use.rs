@@ -49,10 +49,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             Ok(Some(result)) => return Some(outcome(result)),
             Ok(None) => {}
-            Err(_) => {
-                super::command_write::record_read_failed();
-                return Some(outcome(UseDisposition::Rejected));
-            }
+            Err(_) => return None,
         }
         // A receipt outlives both input instances and their session view handles.
         let (ItemKey::Instance(source_id), ItemKey::Instance(target_id)) = (source?, target?)
@@ -62,14 +59,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let inventory = self
             .root
             .read_item_use_inventory(self.character, self.holder, fence)
-            .await;
-        let inventory = match inventory {
-            Ok(value) => value,
-            Err(_) => {
-                super::command_write::record_read_failed();
-                return Some(outcome(UseDisposition::Rejected));
-            }
-        };
+            .await
+            .ok()?;
         let backpack = inventory.backpack.as_ref()?;
         let direct = backpack
             .entries
@@ -112,11 +103,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Some(outcome(UseDisposition::Rejected));
         }
-        self.retain_consumable(
-            command,
-            fence,
-            super::item_use::ConsumableReceipt::Transform(request.clone()),
-        );
         let result = self.root.consume_transform_detailed(
             &permit,
             self.character,
@@ -129,22 +115,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         );
         #[cfg(test)]
         let result = super::command_write::test_use_writer(result);
-        let result = result.await;
-        let result = match result {
-            Ok(Some(result)) => result,
-            Ok(None) => {
-                self.complete_consumable(command, UseDisposition::Rejected);
-                return Some(outcome(UseDisposition::Rejected));
-            }
-            Err(error) => {
-                let unknown = super::command_write::record_use_error(&error);
-                if !unknown {
-                    self.complete_consumable(command, UseDisposition::Rejected);
-                }
-                return Some(outcome(UseDisposition::Rejected));
-            }
-        };
-        self.complete_consumable(command, result.disposition);
+        let result = result.await.ok()??;
         if result.fresh
             && result.disposition == UseDisposition::Committed
             && let Some(feedback) = result

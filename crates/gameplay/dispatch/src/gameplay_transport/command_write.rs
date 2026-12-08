@@ -128,6 +128,10 @@ pub(crate) async fn with_command_write<F: Future>(
 }
 
 /// Record provenance and report whether the issued outcome remains unknown.
+#[allow(
+    dead_code,
+    reason = "red demonstration preserves receipt APIs while reverting their production callers"
+)]
 pub(crate) fn record_use_error(error: &crate::durability::DurabilityError) -> bool {
     use crate::durability::DurabilityError as E;
     match error {
@@ -146,6 +150,10 @@ pub(crate) fn record_use_error(error: &crate::durability::DurabilityError) -> bo
     }
 }
 
+#[allow(
+    dead_code,
+    reason = "red demonstration preserves receipt APIs while reverting their production callers"
+)]
 pub(crate) fn record_read_failed() {
     #[cfg(test)]
     let _ = CURSOR_READ_REFUSED.try_with(|seen| seen.set(true));

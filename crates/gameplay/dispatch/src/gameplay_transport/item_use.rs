@@ -17,7 +17,6 @@ pub(super) mod temple_scroll;
 
 use std::num::NonZeroU32;
 use std::sync::Arc;
-#[cfg(test)]
 use std::time::Duration;
 
 use oteryn_gameplay_items::hotkey_search::HotkeyRefusal;
@@ -227,6 +226,10 @@ pub(super) enum CooldownClass {
     Other,
 }
 impl ItemUseGates {
+    #[allow(
+        dead_code,
+        reason = "red demonstration preserves the receipt lookup API without its production caller"
+    )]
     pub(super) fn essence_pending(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
         self.0
             .iter()
@@ -440,6 +443,10 @@ pub(super) struct RetainedConsumable {
     pub(super) receipt: ConsumableReceipt,
 }
 
+#[allow(
+    dead_code,
+    reason = "red demonstration preserves recovery owner APIs without retaining new owners at issuance"
+)]
 pub(super) enum ConsumableReceipt {
     Fluid(ItemFluidRequest, Option<DrinkEffect>),
     WealthDuplex(ItemUseRequest),
@@ -1018,10 +1025,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .root
             .read_item_use_inventory(self.character, self.holder, fence)
             .await
-            .map_err(|_| {
-                super::command_write::record_read_failed();
-                UseDisposition::Rejected
-            })?;
+            .map_err(|_| UseDisposition::Rejected)?;
         let source = match source {
             UseSource::Handle(ItemKey::Instance(id)) => id,
             UseSource::Handle(_) => return Err(UseDisposition::NothingToUse),
@@ -1269,13 +1273,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             Vec::new()
         };
-        if !wealth && !scroll {
-            self.retain_consumable(
-                command,
-                fence,
-                ConsumableReceipt::ItemUse(request.clone(), effect.clone()),
-            );
-        }
         let reconcile_wire = wire.clone();
         let wealth_request = wealth.then(|| request.clone());
         if scroll {
@@ -1339,19 +1336,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         #[cfg(test)]
         let commit = super::command_write::test_use_writer(commit);
-        // Let the writer classify COMMIT before consulting its receipt.
-        let written = commit.await;
+        let written = if wealth {
+            // Let the durability pass finish or classify COMMIT before probing its receipt.
+            Ok(commit.await)
+        } else {
+            tokio::time::timeout(Duration::from_millis(ITEMUSE0_RL_04_AMBIGUOUS_MS), commit).await
+        };
         let (disposition, known_commit, ambiguous) = match written {
-            Ok((disposition, written)) => (disposition, written, false),
-            Err(ItemUseError::StaleState) => (UseDisposition::StaleState, false, false),
-            Err(ItemUseError::Cooldown) => (UseDisposition::Exhausted, false, false),
-            Err(ref error) if !drome_cube::item_use_commit_unknown(error) => {
-                if let ItemUseError::Unavailable(error) = error {
-                    super::command_write::record_use_error(error);
-                }
+            Ok(Ok((disposition, written))) => (disposition, written, false),
+            Ok(Err(ItemUseError::StaleState)) => (UseDisposition::StaleState, false, false),
+            Ok(Err(ItemUseError::Cooldown)) => (UseDisposition::Exhausted, false, false),
+            Ok(Err(ref error)) if wealth && !drome_cube::item_use_commit_unknown(error) => {
                 (UseDisposition::Rejected, false, false)
             }
-            Err(ItemUseError::Unavailable(_)) => {
+            Ok(Err(ItemUseError::Unavailable(_))) | Err(_) => {
                 if let Some(request) = wealth_request {
                     // An uncertain COMMIT can retire the holder. Its replacement
                     // must be awaited outside the spell lane.
@@ -1377,7 +1375,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         }
                         ConsumableSettlement::IssuedUnknown => {
                             // The serve loop closes with the retained USE still pending.
-                            super::command_write::record_unresolved();
                             return Err(UseDisposition::Rejected);
                         }
                     }
@@ -1385,12 +1382,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     (UseDisposition::Rejected, false, true)
                 }
             }
-            Err(_) => (UseDisposition::Rejected, false, false),
+            Ok(Err(_)) => (UseDisposition::Rejected, false, false),
         };
-        if ambiguous {
-            super::command_write::record_unresolved();
-        }
-        if ambiguous {
+        if scroll && ambiguous {
             // The live routes leave this command outstanding. Resume probes the
             // original transaction, even after the source handle has retired.
             return Err(UseDisposition::Rejected);
@@ -1434,7 +1428,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             gate.last_utterance = *utterance;
         }
-        if !scroll {
+        if wealth {
             self.complete_consumable(command, disposition);
         }
         if scroll {
@@ -1846,7 +1840,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         if effect.is_some() {
                             permit = self.optional_spell_lane_permit().await;
                             if permit.is_none() {
-                                super::command_write::record_unresolved();
                                 return Err(UseDisposition::Rejected);
                             }
                         }
@@ -1854,17 +1847,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     ConsumableSettlement::NotCommitted => (UseDisposition::Rejected, false),
                     ConsumableSettlement::IssuedUnknown => {
-                        super::command_write::record_unresolved();
                         return Err(UseDisposition::Rejected);
                     }
                 }
             }
-            Err(error) => {
-                if let ItemUseError::Unavailable(error) = error {
-                    super::command_write::record_use_error(&error);
-                }
-                (UseDisposition::Rejected, false)
-            }
+            Err(_) => (UseDisposition::Rejected, false),
         };
         let runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
@@ -1873,7 +1860,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .player_control_facts(actor, session)
                 .is_ok_and(|facts| facts.control_loss.is_none())
             {
-                super::command_write::record_unresolved();
                 return Err(UseDisposition::Rejected);
             }
             self.apply_drink_effect(

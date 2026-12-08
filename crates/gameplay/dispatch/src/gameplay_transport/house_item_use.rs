@@ -111,13 +111,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             && let Some(source) = source
             && let Some(outcome) = self.use_rotten_essence_item(actor, command, source).await
         {
-            let state = super::current_write();
-            if matches!(
-                state,
-                WriteState::IssuedUnknown(_) | WriteState::ReceiptReadFailed(_)
-            ) {
-                return Err(state);
-            }
             return Ok(Some(outcome));
         }
         let definition = if let UseTarget::ItemByDefinition(reference) = intent.target {
