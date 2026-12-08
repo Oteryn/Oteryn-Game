@@ -547,7 +547,13 @@ async fn exchange(
             }
         };
         let end = match mode {
-            ExchangeMode::LostAck => command_write::with_lost_use_ack(action).await,
+            ExchangeMode::LostAck => {
+                command_write::with_lost_use_ack(command_write::with_use_writer_pause(
+                    std::sync::Arc::clone(&pause),
+                    action,
+                ))
+                .await
+            }
             ExchangeMode::Terminal(
                 oteryn_protocol_oteryn::world_object::UseDisposition::NotPossible,
             ) => command_write::with_use_writer_pause(std::sync::Arc::clone(&pause), action).await,
@@ -637,6 +643,22 @@ async fn exchange(
                 std::time::Instant::now() + crate::durability::DB_PASS_DEADLINE,
             )
             .await;
+        if matches!(mode, ExchangeMode::LostAck) {
+            // A ready holder is not evidence that House USE entered its writer.
+            // Keep the socket open until the real lost-ack path closes the server.
+            tokio::time::timeout(std::time::Duration::from_secs(10), pause.ready.notified())
+                .await?;
+            let reference = crate::foundation::CommandRef::new(
+                admitted.game_session_id,
+                crate::foundation::CommandId::new(admitted.continuity.next_command_id)
+                    .map_err(debug)?,
+            );
+            assert!(
+                owner.states.command_ingress.awaiting_use_receipt(reference),
+                "the real writer must retain its USE owner before losing acknowledgement"
+            );
+            pause.resume.notify_one();
+        }
         if matches!(
             mode,
             ExchangeMode::Terminal(
@@ -726,9 +748,33 @@ async fn exchange(
             client.write_all(&next).await?;
             read_reply(&mut client, &mut output).await?;
         }
-        client.shutdown().await?;
         use tokio::io::AsyncReadExt;
-        client.read_to_end(&mut output).await?;
+        if matches!(mode, ExchangeMode::LostAck) {
+            tokio::time::timeout(std::time::Duration::from_secs(15), async {
+                loop {
+                    let first = match client.read_u8().await {
+                        Ok(first) => first,
+                        Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => break,
+                        Err(error) => return Err(error.into()),
+                    };
+                    let mut length = [first, 0, 0, 0];
+                    client.read_exact(&mut length[1..]).await?;
+                    let mut raw = vec![0; usize::try_from(u32::from_be_bytes(length))?];
+                    client.read_exact(&mut raw).await?;
+                    output.extend_from_slice(&length);
+                    output.extend_from_slice(&raw);
+                    assert!(
+                        results(&output)?.is_empty(),
+                        "uncertain USE must not send a terminal ordinary rejection"
+                    );
+                }
+                Ok::<_, Box<dyn std::error::Error>>(())
+            })
+            .await??;
+        } else {
+            client.shutdown().await?;
+            client.read_to_end(&mut output).await?;
+        }
         Ok::<_, Box<dyn std::error::Error>>((output, payload))
     };
     let (end, driven) = tokio::join!(serving, driving);
