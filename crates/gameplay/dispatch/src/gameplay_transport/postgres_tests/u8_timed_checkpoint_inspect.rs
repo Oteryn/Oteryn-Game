@@ -124,6 +124,30 @@ async fn case(admin: String) -> TestResult {
             .map_err(debug)?;
         let mut owner = dependencies.owner(&harness, &authority);
         owner.active_generation = Some(active);
+        sqlx::query(
+            "INSERT INTO game_control_scope_grants(control_role,world_id,channel_id,operation) \
+             VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)",
+        )
+        .bind(world.as_bytes().as_slice())
+        .bind(dependencies.admitted.channel_id.as_bytes().as_slice())
+        .execute(&harness.pool)
+        .await?;
+        assert!(
+            harness
+                .root
+                .record_content_activation(
+                    &crate::durability::content_activation::ContentActivationRequest {
+                        world_id: world,
+                        channel_id: dependencies.admitted.channel_id,
+                        activation_sequence: pin.activation_sequence(),
+                        previous_sequence: None,
+                        server_artifact_digest: pin.identity().server_artifact_digest(),
+                        client_artifact_digest: pin.identity().client_artifact_digest(),
+                        frame_binding_digest: pin.frame_binding().digest(),
+                    },
+                )
+                .await?
+        );
         super::item_look_fixtures::seed_main_backpack(&harness, &[("oteryn:item.tibia.i3052", 1)])
             .await?;
         dependencies.initialize(&owner).await;

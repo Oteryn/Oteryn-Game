@@ -189,7 +189,10 @@ async fn scenario(
     let base = Dependencies::new()?;
     let reconnects = matches!(
         fault,
-        WrapFault::CommitAckLost | WrapFault::CommittedBeforeAclEdit | WrapFault::PreflightRead
+        WrapFault::CommitAckLost
+            | WrapFault::CommittedBeforeAclEdit
+            | WrapFault::PreflightRead
+            | WrapFault::DispenserLostAck
     );
     let world = if handles || reconnects {
         super::house_wrap_fixtures::walkable_house_bundle(
