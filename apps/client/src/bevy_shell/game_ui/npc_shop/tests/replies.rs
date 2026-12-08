@@ -16,6 +16,9 @@ struct Peer {
     replies: std::collections::VecDeque<NpcIntentDisposition>,
     shop: Option<(NpcShopAction, tokio::sync::oneshot::Sender<()>)>,
     trades: tokio::sync::mpsc::UnboundedSender<npc_service::NpcTradeIntent>,
+    refresh: Option<npc_service::NpcTradeWindow>,
+    events: Vec<SessionEvent>,
+    refresh_delivered: bool,
 }
 
 impl Stepper for Peer {
@@ -64,16 +67,31 @@ impl Stepper for Peer {
                 .map_err(|_| SessionError::SessionUnusable)?;
             return Ok(NpcIntentDisposition::NotInRange);
         }
+        if let Some(value) = self.refresh.take() {
+            assert_eq!(intent.text, "trade");
+            self.refresh_delivered = false;
+            self.events.push(SessionEvent::NpcTradeWindow(AppliedDelta {
+                server_sequence: 8,
+                base_revision: 7,
+                new_revision: 8,
+                value,
+            }));
+        }
         Ok(NpcIntentDisposition::Ok)
     }
 
     async fn serve(&mut self, duration: Duration) -> std::result::Result<(), SessionError> {
         tokio::time::sleep(duration).await;
+        self.refresh_delivered = true;
         Ok(())
     }
 
     fn drain(&mut self) -> Vec<SessionEvent> {
-        Vec::new()
+        if self.refresh_delivered {
+            std::mem::take(&mut self.events)
+        } else {
+            Vec::new()
+        }
     }
 
     async fn step(&mut self, _: StepDirection) -> std::result::Result<StepOutcome, SessionError> {
@@ -104,6 +122,14 @@ fn npc_shop_native_trade_renders_every_server_disposition() -> Result {
 
 fn run() -> Result {
     let (host, commands, outbox) = fixture()?;
+    let refresh = host
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .npc_shop_panel()
+        .live
+        .window;
     let mut app = open_trade(host)?;
     let buy = app
         .world_mut()
@@ -136,6 +162,9 @@ fn run() -> Result {
             replies: NpcIntentDisposition::ALL.into(),
             shop: None,
             trades,
+            refresh: Some(refresh),
+            events: Vec::new(),
+            refresh_delivered: false,
         };
         let task = tokio::spawn(run_session(peer, commands, outbox.clone()));
         for label in labels {
@@ -250,6 +279,9 @@ fn run_stale_actions() -> Result {
                 replies: Default::default(),
                 shop: Some((action, refreshed)),
                 trades,
+                refresh: None,
+                events: Vec::new(),
+                refresh_delivered: false,
             };
             let task = tokio::spawn(run_session(peer, commands, outbox));
             tokio::time::timeout(Duration::from_secs(3), received).await??;

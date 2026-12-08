@@ -188,6 +188,7 @@ impl<S: SessionStream> Session<S> {
         Ok(Self {
             bulletin: None,
             admission_connection_trace: None,
+            admission_channel_id: None,
             stream,
             deadline,
             last_received: tokio::time::Instant::now(),

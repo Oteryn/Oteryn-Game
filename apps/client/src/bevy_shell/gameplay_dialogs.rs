@@ -137,8 +137,7 @@ impl HostOwner {
             self.dialogs.open(self.generation(), Content::ChannelSwitch);
         }
     }
-    /// Tibia Global offers Rotate and Wrap/Unwrap on a clicked item; the session's house
-    /// furniture lists (capabilities 445 and 207) then name the eligible furniture.
+    /// Gate the house furniture actions offered for the clicked object or item.
     fn furniture(&self, menu: Option<&Menu>) -> (bool, bool) {
         let Some(play) = self.play.as_ref().filter(|_| {
             menu.is_some_and(|menu| matches!(menu.target, Target::Item(_) | Target::Object(_)))
@@ -362,7 +361,31 @@ impl HostOwner {
                         return false;
                     }
                     match choice {
-                        Choice::Rotate if rotate => play.link.house_rotation_open(),
+                        Choice::Rotate if rotate => {
+                            let Some(menu) = menu else {
+                                return false;
+                            };
+                            if !menu.tile.is_some_and(|tile| {
+                                play.view
+                                    .world_context(tile, &play.link)
+                                    .is_some_and(|current| {
+                                        current.target == menu.target
+                                            && current.binding == menu.binding
+                                    })
+                            }) {
+                                return false;
+                            }
+                            match &menu.target {
+                                Target::Object(target) => {
+                                    return play.link.rotate_house_context(target);
+                                }
+                                Target::Item(handle) if play.link.item_rotate_available() => {
+                                    use oteryn_session::world_context::world_object::UseTarget;
+                                    return play.link.item_rotate(&UseTarget::Item(*handle));
+                                }
+                                _ => play.link.house_rotation_open(),
+                            }
+                        }
                         Choice::Wrap if wrap => {
                             play.link
                                 .open_house_furniture(menu.as_ref().map(|menu| &menu.target));
@@ -392,11 +415,65 @@ struct Skin {
     unchecked: Handle<Image>,
 }
 
+#[derive(Component)]
+pub(super) struct PremiumLootControl;
+
+fn project_quick_loot_premium(
+    owner: NonSend<HostOwner>,
+    time: Res<Time<Real>>,
+    mut refresh: Local<Option<(u64, std::time::Duration)>>,
+    mut controls: Query<&mut Node, With<PremiumLootControl>>,
+) {
+    let Some(play) = &owner.play else {
+        *refresh = None;
+        return;
+    };
+    if controls.is_empty() {
+        *refresh = None;
+        return;
+    }
+    let (selected, premium) = play.link.quick_loot_premium();
+    let now = time.elapsed();
+    if selected
+        && premium.is_none()
+        && refresh.is_none_or(|(generation, last)| {
+            generation != owner.generation()
+                || now.saturating_sub(last) >= std::time::Duration::from_secs(10)
+        })
+    {
+        play.link.premium_overview_refresh();
+        *refresh = Some((owner.generation(), now));
+    }
+    let display = if !selected || premium == Some(true) {
+        Display::Flex
+    } else {
+        Display::None
+    };
+    for mut control in &mut controls {
+        if control.display != display {
+            control.display = display;
+        }
+    }
+}
+
+fn refresh_house_auction(owner: NonSend<HostOwner>) {
+    if let Some(play) = &owner.play {
+        play.link.refresh_house_auction_after_bid();
+    }
+}
+
 const DIALOG_LAYER: i32 = 160;
 
 pub(super) fn install(app: &mut App) {
     app.add_systems(Startup, setup)
         .add_systems(Update, (escape.after(super::input::route), project).chain())
+        .add_systems(
+            PostUpdate,
+            (
+                project_quick_loot_premium.before(bevy::ui::UiSystems::Prepare),
+                refresh_house_auction,
+            ),
+        )
         .init_resource::<scale::ModuleScale>()
         .add_systems(Update, (art::project, popup::layout, scale::zoom))
         .add_systems(
@@ -511,3 +588,7 @@ mod tests;
 
 #[cfg(test)]
 mod party_tests;
+
+#[cfg(test)]
+#[path = "gameplay_dialogs/audit_lane02.rs"]
+mod audit_lane02;

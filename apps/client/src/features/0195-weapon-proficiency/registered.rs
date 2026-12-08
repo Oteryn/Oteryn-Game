@@ -405,15 +405,15 @@ impl RecoveryAdmission {
         let character = self.character.as_ref()?;
         let mut mailbox = lock(&outbox.0);
         let mut retained = pending();
-        if !mailbox.connection.proficiency_receipts_selected {
-            retained.keys.remove(character);
-            return None;
-        }
         let outstanding = retained.keys.get(character).copied()?;
         if mailbox.owns_exchange_slot(ExchangeSlot::Proficiency)
             || self.attempted
             || self.original != Some(outstanding.key)
         {
+            return None;
+        }
+        if !mailbox.connection.proficiency_receipts_selected {
+            retained.keys.remove(character);
             return None;
         }
         let stamp = SubmissionStamp(device_generation(&retained));

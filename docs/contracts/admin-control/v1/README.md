@@ -3,9 +3,11 @@
 Normative semantics: [ADM-01](../../../architecture/ADM-01_ADMIN_CONTROL_PLANE_CONTRACT.md).
 
 `oteryn-admin-contracts` owns the closed request/result structures and the
-operation schemas below. The agent advertises the implemented operations in
-its hello response. The catalog includes the Phase-2 schemas and signed
-vectors for form generation, including operations awaiting a live executor.
+operation schemas below. The agent sends its configured operation advertisements
+in `/hello`. Before enabling a profile, verify its advertised operation name
+and version against the target Platform receiver's hello catalogue. The Game
+catalog includes the Phase-2 schemas and signed vectors for form generation,
+including operations awaiting a live executor.
 Schemas are generated with schemars. JCS uses RFC 8785 via serde_jcs, and
 Ed25519 uses the workspace's ed25519-dalek. JSON integers
 are restricted to ±(2^53−1); counts/amounts above that range are decimal strings.
@@ -22,8 +24,9 @@ UPDATE_ADMIN_GOLDENS=1 cargo test -p oteryn-admin-contracts -p oteryn-admin-agen
 cargo test -p oteryn-admin-contracts -p oteryn-admin-agent
 ```
 
-The 107 schema goldens cover two envelopes, 41 operation pairs, nine
-named-query pairs, three local node socket schemas, and the kick v2 pair. Phase-1 envelope vectors live directly under `vectors/`.
+The catalog schema goldens cover the envelopes, operation and named-query pairs,
+and the local node socket. The negotiated revision 2 result envelope has a separate
+schema under `revisions/2/`. Phase-1 envelope vectors live directly under `vectors/`.
 The 52 signed Phase-2 vectors in `vectors/phase-2/` retain the signed-envelope fixture
 layout and add `result` and `expected_result_valid`. Their `expected_error`
 describes parameter validation with the operation available. The agent returns
@@ -71,7 +74,7 @@ with location and parent ids. ADM-G3 implements the Phase-1 reads below.
 | `db.migrations.list` | SQLx migration history compared with the Game migrations embedded in the agent build. |
 | `db.status` | PostgreSQL catalog and statistics, including the largest 50 tables. Bloat is unavailable. Lag is replica replay age when available. Oldest transaction age covers activity visible to the read role. |
 | `node.list`, `node.get` | Current node registrations, scope assignments, and matching readiness generations. Uptime measures time since registration. Host, build, and resource telemetry are unavailable (empty strings and zero CPU). |
-| `ops.alerts.ack` | Scoped agent-local alert acknowledgement, signed retained result, idempotency binding and ledger append commit in one Game PostgreSQL transaction. Identical operation retries replay the recorded response; changed bindings conflict. Dry runs are rejected without effects. |
+| `ops.alerts.ack` | Scoped agent-local alert acknowledgement, signed retained result, idempotency binding and ledger append commit in one Game PostgreSQL transaction. Dry runs are rejected without effects. |
 | `ops.alerts.list` | Agent-local `admin_diagnostic_alerts` through a security-barrier view; World and configured Node scope, bounded keyset pagination. Alert creation is outside this slice. |
 | `ops.logs.tail` | Configured regular diagnostic file, last 1 MiB, at most 2,000 redacted closed Lines. Token allowlist and unconditional bearer/Authorization/seed rejection precede buffering. Signed Node, World, time, channel and level filters apply. No journald adapter. |
 | `ops.metrics.series` | Configured loopback `/metrics` using existing reqwest; exact unlabelled allowlisted names, 10-second collection after first query, 360 samples per series, missing data null. A signed configured Node and policy-scoped source World are required. Windows are at most one hour, steps multiples of 10 seconds. Restart loses history. |
@@ -111,20 +114,29 @@ operation explicitly in the pinned policy.
 
 ### Sanction executors
 
-The agent advertises `sanction.ban.character`, `sanction.ban.account`,
-`sanction.mute`, `sanction.unmute`, `sanction.revoke` and
-`sanction.notation.add`. Enable each operation in the pinned policy. Mute,
-unmute, and notation use R2. Both bans and ban revocation use R3 and require an
+For new ADM sanctions, use `sanction.ban.character`, `sanction.mute`,
+`sanction.unmute`, `sanction.revoke` and `sanction.notation.add`.
+Enable each operation you need in the pinned policy.
+Restrict `sanction.revoke` issuance to the `ban_character` profile. Mute,
+unmute, and notation use R2. Character ban applies and lifts use R3 and require an
 unexpired step-up. R3 sanction dry runs use the intent's `params.operation_id`
 for the rolled-back decision and echo the preview's separate
 `admin_operation_id` in the envelope. The signed envelope carries
 `result: null` and the projected effects in `dry_run_preview`. Sanction
 commands reject Node selectors.
 
-Character bans bind the Character and its current account. Account bans and
-account-targeted notations require scope over every World in the live
-portfolio. Ban and mute decisions must be effective and unexpired at Game
-execution time. Bans may omit expiry. Mute and unmute bind the complete MUTE
+The pinned hello catalogue recognizes `sanction.ban.account` and
+`sanction.revoke`. The pinned command lookup refuses `sanction.ban.account`,
+and parameter validation refuses `sanction.revoke` with `profile: "ban_account"`.
+Recover historical ADM account-ban apply and lift receipts under the
+[delivery disposition rules](delivery-dispositions.md#replay-authorization-exactly-once-acceptance-and-successor-recovery).
+[Pinned hello catalogue][platform-sanction-catalogue] · [Pinned hello filter][platform-hello-filter] ·
+[Pinned apply refusal][platform-account-apply] · [Pinned lift refusal][platform-account-lift]
+
+Character bans bind the Character and its current account. Account-targeted
+notations require scope over every World in the live portfolio. Character ban
+and mute decisions must be effective and unexpired at Game execution time.
+Character bans may omit expiry. Mute and unmute bind the complete MUTE
 Enforcement Command and require its policy revision to be supported by Game.
 Mute duration uses the signed staff mute maximum.
 Revocation advances the same stream from the requested prior revision.
@@ -133,10 +145,9 @@ ID. Its text stays in the restricted canonical ledger request.
 
 The signed result, enforcement receipt and outbox, session fence, and ledger
 entry commit together. ADM results are retained for the ADM channel to deliver.
-The Platform A3 worker skips ADM-originated receipts. Identical operation
-retries replay the retained ADM response. Changes to the operation binding
-conflict, and reusing a request ID cannot issue a second sanction. Revoking a
-sanction does not restore a session that the fence already closed.
+The Platform A3 worker skips ADM-originated receipts. Reusing a request ID
+cannot issue a second sanction. Revoking a sanction does not restore a session
+that the fence already closed.
 
 ## Operations
 
@@ -169,11 +180,11 @@ Q denotes a query and C denotes a command. The table lists minimum risk tiers.
 | `player.kick` | C | R2 | `game.player.moderate` | 2 |
 | `player.message` | C | R2 | `game.player.moderate` | 2 |
 | `player.teleport` | C | R2 | `game.player.moderate` | 2 |
-| `sanction.ban.account` | C | R3 | `game.sanction.ban` | 2 |
+| `sanction.ban.account` (legacy receipt recovery) | C | R3 | `game.sanction.ban` | 2 |
 | `sanction.ban.character` | C | R3 | `game.sanction.ban` | 2 |
 | `sanction.mute` | C | R2 | `game.sanction.write` | 2 |
 | `sanction.notation.add` | C | R2 | `game.sanction.write` | 2 |
-| `sanction.revoke` | C | R3 | `game.sanction.ban` | 2 |
+| `sanction.revoke` (`ban_character` issuance, `ban_account` legacy receipt recovery) | C | R3 | `game.sanction.ban` | 2 |
 | `sanction.unmute` | C | R2 | `game.sanction.write` | 2 |
 | `world.broadcast` | C | R2 | `game.world.ops` | 2 |
 | `world.motd.set` | C | R2 | `game.world.ops` | 2 |
@@ -217,12 +228,14 @@ rules apply to the data returned by a future executor.
   countdown of 1–3,600 seconds and returns the restarted node IDs, save receipt,
   and final state. Drain and restart use envelope progress updates. World state
   takes an optional session-kick flag and expected revision.
-- Sanction decisions carry the enforcement operation ID, stream ID, and
+- Route new account-ban applies and lifts to Platform enforcement.
+  Use ADM for Character ban applies and lifts in the Game Enforcement store.
+- ADM sanction decisions carry the enforcement operation ID, stream ID, and
   decision revision. Lifts also carry the prior decision revision. The operation
   ID binds to the envelope's `admin_operation_id`. Mute expires, while an omitted
   or null ban expiry represents a permanent ban. Mute and unmute use the
-  existing Enforcement Command v1 MUTE payload. Ban and revoke use the
-  character and account ban profiles through ADM.
+  existing Enforcement Command v1 MUTE payload. Character ban applies use
+  `sanction.ban.character`, and lifts use `sanction.revoke` with `profile: "ban_character"`.
   The operations use the distinct IDs and permissions in ADM-01. Notations are staff
   notes of up to 1,024 characters. ADM decision summaries carry the profile,
   resulting state and runtime effect. The enforcement consumer owns ordering,
@@ -254,6 +267,11 @@ signer material. The outbound HTTP client enforces HTTPS, mTLS, no redirects,
 heartbeats run every 10 seconds during polling and request/result processing.
 Hello, channel and heartbeat failures terminate the process for supervision.
 Result delivery failures are handled per request. Request results and their ledger entry commit together.
+With environment trust enabled, retained alert acknowledgement and sanction
+responses remain bound to their original request IDs. A fresh delivery of the
+same logical operation receives a signed, nonretryable
+`ADM_IDEMPOTENCY_CONFLICT` under its own request ID with a null ledger ID.
+Changes to the operation binding also conflict.
 Rejected requests are audited without retaining an idempotent result. If the
 audit DB is unavailable or request identifiers are malformed, the signed
 failure carries no ledger id. Such failures never claim a persisted audit row.
@@ -261,9 +279,18 @@ failure carries no ledger id. Such failures never claim a persisted audit row.
 ADM-01 does not fix endpoint body framing. This client sends hello/heartbeat
 metadata objects, polls with `agent_id`, `owner_epoch`, `wait_seconds: 25` and
 `limit: 32`, consumes a JSON array of request envelopes, and posts each result
-as one result envelope. Empty successful responses are accepted. HTTP 409 is
-mapped to `ADM_AGENT_SUPERSEDED`; Platform must use that status for stale epochs.
-These wire choices must be matched by ADM-P1; no Platform code is changed here.
+as one result envelope. ADM-P1 must match this framing. Empty successful
+responses are accepted. For hello, channel and heartbeat, Game maps HTTP 409
+to `AdmAgentSuperseded`. For `/results`, that mapping requires a 409 with JSON
+`error.code` set to `ADM_AGENT_SUPERSEDED`. Game maps other `/results` 409
+responses to `AdmTargetUnavailable` and leaves the delivery pending for journal retry.
+[Game HTTP mapping][bare-result-http] · [Game journal publication][bare-result-journal]
+
+For example, a different qualified bare result that attempts to advance an already
+Rejected request returns `409 ADM_PRECONDITION_FAILED` with `retryable: false`
+at the Platform pin. [Pinned result retry][platform-result-retry] ·
+[Pinned transition check][platform-result-transition] ·
+[Pinned error mapping][platform-result-errors]
 
 PostgreSQL checks use an isolated local PostgreSQL 18.6 database, cleaned up
 afterward, with the repository test-admin environment route. To require actual
@@ -277,6 +304,18 @@ The explicit `ADMIN_PG_EXECUTED` marker is emitted only after real store,
 append-only trigger, transaction rollback and role privilege checks succeed.
 Migration 0956 retains ledger rows indefinitely (at least two years), includes
 legal-hold metadata, and grants the agent no gameplay table privileges.
+
+## Offline character commands
+
+For item compensation, confiscation, character placement, and stats correction,
+use `oteryn-admin-agent CONFIG.toml register-offline REQUEST.json /absolute/path/DELIVERY.json` to verify and
+register the signed preview or execution delivery. Supply its output as the
+request file in the operator state directory for `oteryn-game-ops --config
+OPS.toml character admin --request FILE --receipt RECEIPT.json --channel CHANNEL_ID`. Run the command
+with the provisioned Game effect owner database credential and the current
+Character Authority seal. Stats corrections also require the activated native
+gameplay manifest. A retry uses the same registered delivery and reads its
+retained receipt.
 
 ## Local GameNode socket
 
@@ -296,7 +335,9 @@ each prefixed by an unsigned four-byte big-endian length. The request
 envelope uses the existing ADM-01 parameters, which the socket decodes
 against the closed `node-admin.command.schema.json` operation union.
 
-- The agent advertises `player.kick` v2. Send the game session ID as
+- The agent advertises `player.kick` v2. The pinned Platform receiver skips
+  this advertisement because its phase-2 allowlist accepts only version 1.
+  Enable kick with a receiver that supports v2. Send the game session ID as
   `expected_game_session_id` and its connection generation as
   `expected_session_generation`. V1 kicks return `ADM_PRECONDITION_FAILED`.
   V2 previews carry the session ID and generation in a `session_fence`
@@ -332,12 +373,51 @@ against the closed `node-admin.command.schema.json` operation union.
   dispatch before issuance and re-reads unresolved outcomes by their
   original IDs and binding. Reconciliation runs on its own five-second
   interval and handles up to eight rows per pass. It lets each claimed row
-  finish recovery and delivery. Acknowledgement and definitive ownership
-  refusal close the delivery. The agent retires older-epoch rows without
-  posting them and closes any remaining current-epoch rows 24 hours
-  after request expiry. The local grace period bounds retries for Platform's
-  late acceptance of results completed within the original execution window.
+  finish recovery and delivery. A successful bare `/results` response closes
+  delivery only when its body is `{"status":"recorded"}`. Game also closes
+  delivery on `409 ADM_AGENT_SUPERSEDED`. Other `/results` 409 responses leave
+  the pending retry open, as do missing or invalid acknowledgements.
+  On a successful `close_delivery` write, Game sets `retry_at` to `infinity`
+  on the matching row. The closed row retains its delivery binding and is
+  excluded from publication. Hello, channel and heartbeat determine
+  agent-session ownership. Reconciliation retires open older-epoch rows
+  without posting them and prunes the remaining rows at 24 hours after
+  request expiry. During that grace period, Platform can accept late results
+  completed within the original execution window.
+  [Game journal publication][bare-result-journal] · [Game journal closure][bare-result-close] ·
+  [Game journal retry and retirement][bare-result-due]
+
+  At the Platform pin, a correctly signed bare `/results` POST that reaches
+  the delivery lookup returns `409 ADM_AGENT_SUPERSEDED` with `retryable: false`
+  whenever the lookup finds zero or multiple matching delivered audits with an
+  owner epoch for the request UUID and authenticated agent. Zero matches
+  include unknown requests and requests assigned to another agent. The lookup
+  returns before the ownership check in those cases. [Pinned result handler][platform-result-lookup] ·
+  [Pinned epoch lookup][platform-delivery-epoch] · [Pinned error mapping][platform-result-errors]
+
+  When the delivery audit is missing, bare `/results` returns
+  `409 ADM_AGENT_SUPERSEDED` with `retryable: false` and Game calls
+  `close_delivery` on the pending retry. Under the delivery-dispositions
+  amendment's negotiated HTTP rules, 409 requires positive evidence of a
+  newer epoch or a changed current owner on a dispatch already bound to the
+  authenticated claimant or recovery principal. Unknown or foreign references return
+  `404 ADM_TARGET_NOT_FOUND` and are held for dispatch reconciliation.
+  [Delivery dispositions, HTTP errors and retry](delivery-dispositions.md#http-errors-and-retry)
 - The live executor advertises kick and World admission state. The closed
   local adapter also defines teleport, private message, broadcast, MOTD,
   save, drain and restart for the gameplay owners that supply their effects.
   They stay disabled while this build lacks the corresponding runtime hooks.
+
+[bare-result-http]: https://github.com/Oteryn/Oteryn-Game/blob/2778d924ffdcf2ab39f28242f972ba676e074159/crates/admin/agent/src/channel.rs#L110-L143
+[bare-result-journal]: https://github.com/Oteryn/Oteryn-Game/blob/2778d924ffdcf2ab39f28242f972ba676e074159/crates/admin/agent/src/channel.rs#L1013-L1026
+[bare-result-close]: https://github.com/Oteryn/Oteryn-Game/blob/2778d924ffdcf2ab39f28242f972ba676e074159/crates/admin/agent/src/store/reconcile.rs#L165-L179
+[bare-result-due]: https://github.com/Oteryn/Oteryn-Game/blob/2778d924ffdcf2ab39f28242f972ba676e074159/crates/admin/agent/src/store/reconcile.rs#L77-L108
+[platform-result-retry]: https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/store.rs#L1138-L1166
+[platform-result-transition]: https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/store.rs#L1186-L1188
+[platform-result-errors]: https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/http.rs#L151-L174
+[platform-result-lookup]: https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/http.rs#L500-L522
+[platform-delivery-epoch]: https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/store.rs#L1594-L1604
+[platform-sanction-catalogue]: https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/catalog.rs#L229-L233
+[platform-hello-filter]: https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/http.rs#L340-L368
+[platform-account-apply]: https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/commands.rs#L1462-L1464
+[platform-account-lift]: https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/commands.rs#L1501-L1508

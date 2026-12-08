@@ -100,6 +100,9 @@ pub(crate) mod capture_test_support;
 mod end;
 #[path = "features/0233-touch-controls/mod.rs"]
 mod feature_0233_touch_controls;
+#[cfg(bevy_shell)]
+#[path = "features/0049-house/protocol.rs"]
+mod house_auction;
 mod hud_layout;
 mod input;
 mod mailbox;

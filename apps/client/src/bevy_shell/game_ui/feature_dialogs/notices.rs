@@ -71,7 +71,7 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
         ))
         .insert(TextLayout::default());
     let notices = overlay(&mut commands, 170, NoticeOverlay);
-    let panel = notice_panel(&mut commands, &skins, notices, "Compendium");
+    let panel = notice_panel(&mut commands, &skins, notices, tr!("Compendium"));
     let scroll = commands
         .spawn((
             ScrollArea,
@@ -154,7 +154,7 @@ fn close_button(commands: &mut Commands, skins: &Skins, parent: Entity, generati
         .observe(close)
         .id();
     let caption = commands
-        .spawn(source::button_caption("Close", skins.font.clone()))
+        .spawn(source::button_caption(tr!("Close"), skins.font.clone()))
         .id();
     commands.entity(button).add_child(caption);
     commands.entity(parent).add_child(button);
@@ -434,4 +434,37 @@ mod server_save_tests {
         );
         Ok(())
     }
+}
+
+#[cfg(test)]
+#[test]
+fn lane03_notices_dialog_localizes_heading_and_close() -> Result<(), Box<dyn std::error::Error>> {
+    use bevy::ecs::system::RunSystemOnce;
+
+    let mut app = App::new();
+    app.insert_resource(Skins {
+        buttons: source::ButtonImages {
+            up: default(),
+            down: default(),
+        },
+        checked: default(),
+        unchecked: default(),
+        frame: default(),
+        inset: default(),
+        font: default(),
+    });
+    oteryn_client_ui::localization::with_language(
+        oteryn_client_ui::localization::Language::Pl,
+        || app.world_mut().run_system_once(setup),
+    )
+    .map_err(|error| format!("notices setup: {error:?}"))?;
+    let labels: Vec<_> = app
+        .world_mut()
+        .query::<&Text>()
+        .iter(app.world())
+        .map(|text| text.0.as_str())
+        .collect();
+    assert!(labels.contains(&"Kompendium"));
+    assert!(labels.contains(&"Zamknij"));
+    Ok(())
 }

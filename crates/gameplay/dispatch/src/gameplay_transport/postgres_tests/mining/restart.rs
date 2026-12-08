@@ -23,6 +23,7 @@ pub(super) async fn runtime_role(root: &crate::durability::DurabilityRoot) -> Te
 pub(super) async fn reload(
     harness: &Harness,
     session: GameSessionId,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
     intent: &UseIntent,
 ) -> TestResult {
     let root = crate::durability::DurabilityRoot::connect_test_runtime(&harness.database.url)?;
@@ -39,13 +40,13 @@ pub(super) async fn reload(
         crate::foundation::CommandId::new(5).map_err(debug)?,
     );
     assert!(
-        root.read_pick_refining_receipt(&authority, item_fence()?, command, binding)
+        root.read_pick_refining_receipt(&authority, fence, command, binding)
             .await
             .map_err(debug)?
             .is_some()
     );
     let inventory = root
-        .read_item_use_inventory(&authority, &harness.node, item_fence()?)
+        .read_item_use_inventory(&authority, &harness.node, fence)
         .await
         .map_err(debug)?;
     let bag = inventory.backpack.expect("persisted backpack");

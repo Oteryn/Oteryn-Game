@@ -10,11 +10,16 @@ use crate::durability::runtime_scope_assignment::NodeRegistrationFact;
 use crate::durability::{CheckoutOutcome, DurabilityError, DurabilityRoot};
 use crate::foundation::WorldId;
 use oteryn_admin_contracts::{
-    Effect, ErrorCode as E, KickParams, KickResult, NODE_ADMIN_MAX_FRAME, NodeAdminReply as Reply,
-    NodeAdminRequest, NodeCommand, NodeReceipt, NodeResult, Operation, Preview, WorldStateParams,
-    WorldStateResult, digest, node_command_binding, parse_json, signed_bytes,
+    Effect, EffectPreview, ErrorCode as E, KickParams, KickResult, NODE_ADMIN_MAX_FRAME,
+    NodeAdminReply as Reply, NodeAdminRequest, NodeCommand, NodeReceipt, NodeResult, Operation,
+    Preview, PreviewImpact, PreviewSession, Request, WorldStateParams, WorldStateResult, digest,
+    node_command_binding, parse_json, signed_bytes,
 };
 use oteryn_foundation::CancellationToken;
+use oteryn_gameplay_durability::admin_effects::{
+    Attempt, AttemptError, AuthorityError, authority_deadline_elapsed, authorize_legacy_effect,
+    lock_effect_attempt, record_effect_attempt, store_effect_preview,
+};
 use serde_json::{Value, json};
 use sqlx::{Acquire, PgConnection, PgTransaction};
 use std::{
@@ -29,8 +34,15 @@ use tokio::{
     time::timeout,
 };
 
+pub(super) mod adm_g10;
 mod character_rescue;
+#[cfg(test)]
+pub(crate) mod conformance_socket;
 pub(super) mod gpo_3;
+#[path = "admin_item_corrections.rs"]
+mod item_corrections;
+#[path = "admin_placement.rs"]
+mod placement;
 pub(super) mod staff_rename;
 
 pub use character_rescue::{RescuePlacementMap, execute_character_rescue};
@@ -38,12 +50,13 @@ pub use character_rescue::{RescuePlacementMap, execute_character_rescue};
 const FRAME_TIMEOUT: Duration = Duration::from_secs(1);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(3);
 
-pub(super) struct Scope {
+pub(super) struct Scope<'a> {
     pub world: String,
     pub channel: String,
     pub registration: NodeRegistrationFact,
     pub generation: u64,
     pub staff_rename_recovery: Option<staff_rename::StaffRenameRecovery>,
+    pub value_changes: Option<adm_g10::Owner<'a>>,
 }
 
 struct Socket {
@@ -117,7 +130,7 @@ fn peer_allowed(node_uid: u32, agent_uid: u32, peer: u32) -> bool {
 pub(super) async fn serve(
     config: Option<&AdminConfig>,
     root: &DurabilityRoot,
-    scope: Scope,
+    scope: Scope<'_>,
     rescue_map: RescuePlacementMap<'_>,
     stop: &CancellationToken,
 ) -> io::Result<()> {
@@ -156,16 +169,20 @@ pub(super) async fn serve(
         };
         // After issuance the operation runs to its own bounded conclusion even
         // if the client closes the socket. A retry consults the durable receipt.
-        let reply = timeout(COMMAND_TIMEOUT, async {
-            match Operation::parse(&request.request.operation) {
-                Some(Operation::CharacterRescueTeleport) => {
-                    execute_character_rescue(root, &rescue_map, request).await
+        let reply = if socket_operation(&request.request.operation) {
+            timeout(COMMAND_TIMEOUT, async {
+                match Operation::parse(&request.request.operation) {
+                    Some(Operation::CharacterRescueTeleport) => {
+                        execute_character_rescue(root, &rescue_map, request).await
+                    }
+                    _ => execute(root, &scope, request).await,
                 }
-                _ => execute(root, &scope, request).await,
-            }
-        })
-        .await
-        .unwrap_or(Reply::IssuedUnknown);
+            })
+            .await
+            .unwrap_or(Reply::IssuedUnknown)
+        } else {
+            refused(E::AdmUnknownOperation)
+        };
         if let Ok(bytes) = serde_json::to_vec(&reply)
             && let Ok(length) = u32::try_from(bytes.len())
             && bytes.len() <= NODE_ADMIN_MAX_FRAME
@@ -177,6 +194,118 @@ pub(super) async fn serve(
             .await;
         }
     }
+}
+
+fn socket_operation(operation: &str) -> bool {
+    Operation::parse(operation)
+        .is_some_and(|op| oteryn_admin_contracts::ACTIVE_NODE_OPERATIONS.contains(&op))
+}
+
+/// Execute an operator-held delivery after matching its exact Game-registered
+/// envelope. Reuse the node owner's custody, preview, receipt and replay fences.
+pub async fn execute_offline_character_admin(
+    root: &DurabilityRoot,
+    envelope: NodeAdminRequest,
+    scope: crate::foundation::RuntimeScopeRefV1,
+    seal: &crate::character_recovery_fence::SealedCharacterRecoveryFence<'_>,
+) -> Reply {
+    use crate::durability::runtime_scope_assignment::AssignmentState;
+    use crate::foundation::RuntimeScopeRefV1;
+
+    let Some(op) = Operation::parse(&envelope.request.operation) else {
+        return refused(E::AdmUnknownOperation);
+    };
+    if !oteryn_admin_contracts::OFFLINE_CHARACTER_OPERATIONS.contains(&op) {
+        return refused(E::AdmUnknownOperation);
+    }
+    let RuntimeScopeRefV1::Channel {
+        world_id,
+        channel_id,
+    } = scope
+    else {
+        return refused(E::AdmInvalidParams);
+    };
+    if root.await_ready().await.is_err() {
+        return refused(E::AdmBusy);
+    }
+    let Ok(Some(assignment)) = root.read_runtime_scope_assignment(scope).await else {
+        return refused(E::AdmTargetUnavailable);
+    };
+    let Some(registration) = assignment
+        .holder
+        .filter(|_| assignment.state == AssignmentState::Assigned)
+    else {
+        return refused(E::AdmTargetUnavailable);
+    };
+    let config = adm_g10::Config {
+        stats_set: true,
+        ..adm_g10::Config::default()
+    };
+    let content;
+    let authority;
+    let value_changes = if op == Operation::PlayerStatsSet {
+        let Ok((controller, _)) =
+            super::serve::activate_content(root, world_id, channel_id, 0).await
+        else {
+            return refused(E::AdmTargetUnavailable);
+        };
+        content = controller;
+        let Ok(reconciled) = root.open_character_authority(seal).await else {
+            return refused(E::AdmTargetUnavailable);
+        };
+        authority = reconciled;
+        adm_g10::Owner::capture(
+            root,
+            &authority,
+            content.active().and_then(|active| active.native_gameplay()),
+            &config,
+        )
+    } else {
+        None
+    };
+    let scope = Scope {
+        world: uuid_text(world_id.as_bytes()),
+        channel: uuid_text(channel_id.as_bytes()),
+        registration,
+        generation: assignment.ownership_generation,
+        staff_rename_recovery: None,
+        value_changes,
+    };
+    if root.await_ready().await.is_err() {
+        return refused(E::AdmBusy);
+    }
+    timeout(
+        COMMAND_TIMEOUT,
+        DurabilityRoot::with_holder_owner(async {
+            let reply = execute(root, &scope, envelope.clone()).await;
+            if let Reply::NotIssued { code } = reply
+                && !code.retryable()
+                && root.await_ready().await.is_ok()
+                && let CheckoutOutcome::Acquired(mut holder) =
+                    root.checkout_ready().checkout_outcome()
+                && let (Ok(request), Ok(reason)) = (
+                    serde_json::to_value(&envelope.request),
+                    serde_json::to_value(code),
+                )
+            {
+                // The shared ledger owns the terminal close policy and independently
+                // matches the delivery and its current owner epoch before closing.
+                let _ = sqlx::query_scalar::<_, Option<Value>>(
+                    "SELECT game_admin_reconcile_local_effect($1,$2,a.owner_epoch,$3)
+                 FROM admin_effect_attempts a
+                 WHERE a.request_id=($1->>'request_id')::uuid AND a.agent_id=$2 AND a.envelope=$1",
+                )
+                .bind(&request)
+                .bind(&envelope.agent_id)
+                .bind(reason.as_str())
+                .fetch_optional(&mut *holder)
+                .await;
+            }
+            reply
+        }),
+    )
+    .await
+    .unwrap_or(Reply::IssuedUnknown)
 }
 
 async fn read_request(stream: &mut UnixStream) -> io::Result<NodeAdminRequest> {
@@ -198,12 +327,14 @@ struct Validated {
 }
 
 impl Validated {
-    fn new(scope: &Scope, envelope: NodeAdminRequest) -> Result<Self, E> {
+    fn new(scope: &Scope<'_>, envelope: NodeAdminRequest) -> Result<Self, E> {
         let request = &envelope.request;
         let command = NodeCommand::decode(request)?;
         let node = uuid_text(scope.registration.node_id().as_bytes());
         let op = Operation::parse(&request.operation).ok_or(E::AdmUnknownOperation)?;
-        if !oteryn_admin_contracts::ACTIVE_NODE_OPERATIONS.contains(&op) {
+        if !oteryn_admin_contracts::ACTIVE_NODE_OPERATIONS.contains(&op)
+            && !oteryn_admin_contracts::OFFLINE_CHARACTER_OPERATIONS.contains(&op)
+        {
             return Err(E::AdmUnknownOperation);
         }
         if request.target.world_id.as_deref() != Some(scope.world.as_str())
@@ -220,7 +351,12 @@ impl Validated {
         }
         if let NodeCommand::CharacterSessionDisconnect(params) = &command {
             gpo_3::validate(scope, request, params)?;
+        } else if adm_g10::handles(op) {
+            adm_g10::validate(scope, request, op)?;
+        } else if let NodeCommand::CharacterTransferPlacement(params) = &command {
+            placement::validate(request, params)?;
         } else if op != Operation::CharacterRenameStaff
+            && !op.is_item_correction()
             && (request.target.account_ref.is_some()
                 || (op != Operation::PlayerKick && request.target.character_id.is_some()))
         {
@@ -238,7 +374,7 @@ impl Validated {
     }
 }
 
-async fn execute(root: &DurabilityRoot, scope: &Scope, envelope: NodeAdminRequest) -> Reply {
+async fn execute(root: &DurabilityRoot, scope: &Scope<'_>, envelope: NodeAdminRequest) -> Reply {
     if envelope.request.operation == Operation::CharacterSessionDisconnect.name() {
         return gpo_3::execute_on_route(root, scope, envelope).await;
     }
@@ -260,12 +396,13 @@ async fn execute(root: &DurabilityRoot, scope: &Scope, envelope: NodeAdminReques
         NodeCommand::CharacterRenameStaff(ref params) => {
             staff_rename::prepare(&mut holder, scope, &input, params).await
         }
-        _ => prepare(&mut holder, scope, input).await,
+        _ => prepare(root, &mut holder, scope, input).await,
     };
     match prepared {
         Ok(Prepared::Replied(reply)) => reply,
         Ok(Prepared::Commit(tx, receipt)) => match tx.commit().await {
             Ok(()) => Reply::Completed { receipt },
+            Err(error) if authority_deadline_elapsed(&error) => refused(E::AdmExpired),
             Err(_) => Reply::IssuedUnknown,
         },
         Err(reply) => reply,
@@ -278,8 +415,9 @@ enum Prepared<'a> {
 }
 
 async fn prepare<'a>(
+    root: &DurabilityRoot,
     holder: &'a mut PgConnection,
-    scope: &Scope,
+    scope: &Scope<'_>,
     input: Validated,
 ) -> Result<Prepared<'a>, Reply> {
     let request = &input.envelope.request;
@@ -288,6 +426,16 @@ async fn prepare<'a>(
         .execute(&mut *tx)
         .await
         .map_err(read_error)?;
+    let request_json = serde_json::to_value(request).map_err(|_| refused(E::AdmInternal))?;
+    let attempt = lock_effect_attempt(&mut tx, &request_json, &input.envelope.agent_id)
+        .await
+        .map_err(attempt_error)?;
+    if Operation::parse(&request.operation)
+        .is_some_and(|op| oteryn_admin_contracts::OFFLINE_CHARACTER_OPERATIONS.contains(&op))
+        && attempt == Attempt::Legacy
+    {
+        return Err(refused(E::AdmForbidden));
+    }
     // Serialize both replay and conflicting world/character work. The
     // transaction-scoped lock is released on commit, refusal or cancellation.
     let locked: bool =
@@ -322,7 +470,7 @@ async fn prepare<'a>(
             Err(refused(E::AdmIdempotencyConflict))
         };
     }
-    if !retained.is_empty() {
+    if !retained.is_empty() || attempt == Attempt::Recorded {
         return Err(refused(E::AdmIdempotencyConflict));
     }
 
@@ -339,45 +487,115 @@ async fn prepare<'a>(
         return Err(refused(E::AdmIdempotencyConflict));
     }
 
-    let mut admission = AdmissionFence::lock(&mut tx).await.map_err(read_error)?;
-    check_custody(admission.connection(), scope).await?;
-    check_expiry(admission.connection(), &request.expires_at).await?;
-    let (result, planned_preview) = match input.command {
-        NodeCommand::PlayerKick(params) => {
-            let (session, result, preview) = resolve_kick(
-                admission.connection(),
-                scope,
-                request.target.character_id.as_deref(),
-                params,
-                request.dry_run,
-            )
-            .await?;
-            if let Some(preview) = preview {
-                check_expiry(&mut tx, &request.expires_at).await?;
-                tx.rollback().await.map_err(read_error)?;
-                return Ok(Prepared::Replied(Reply::KickPreview { result, preview }));
+    let canonical_preview = attempt != Attempt::Legacy;
+    let mut preview_revision = None;
+    let (result, preview) = if let NodeCommand::CharacterTransferPlacement(params) = input.command {
+        placement::execute(root, &mut tx, scope, request, &request_json, *params).await?
+    } else {
+        let mut admission = AdmissionFence::lock(&mut tx).await.map_err(read_error)?;
+        check_custody(admission.connection(), scope).await?;
+        check_expiry(admission.connection(), &request.expires_at).await?;
+        if !Operation::parse(&request.operation)
+            .is_some_and(|op| adm_g10::handles(op) || op.is_item_correction())
+        {
+            let mut target =
+                serde_json::to_value(&request.target).map_err(|_| refused(E::AdmInternal))?;
+            if matches!(input.command, NodeCommand::PlayerKick(_)) {
+                target["node_id"] = json!(uuid_text(scope.registration.node_id().as_bytes()));
+                target["channel_id"] = json!(scope.channel);
             }
-            fence_kick(admission.connection(), &session, &result).await?;
-            (NodeResult::PlayerKick(result), None)
+            authorize_legacy_effect(admission.connection(), &request_json, &[target])
+                .await
+                .map_err(|error| match error {
+                    AuthorityError::Forbidden => refused(E::AdmForbidden),
+                    AuthorityError::Expired => refused(E::AdmExpired),
+                    AuthorityError::Database(error) => read_error(error),
+                })?;
         }
-        NodeCommand::WorldStateSet(params) => {
-            set_world_state(
-                admission,
-                scope,
-                &request.admin_operation_id,
-                params,
-                request.dry_run,
-            )
-            .await?
+        match input.command {
+            NodeCommand::CharacterItemCompensate(_) => {
+                item_corrections::compensate(&mut tx, request, &input.envelope.agent_id, attempt)
+                    .await?
+            }
+            NodeCommand::CharacterItemConfiscate(_) => {
+                item_corrections::confiscate(&mut tx, request, &input.envelope.agent_id, attempt)
+                    .await?
+            }
+            command @ NodeCommand::PlayerGmGrant(_) => {
+                adm_g10::prepare(&mut tx, scope, request, &request_json, command, attempt).await?
+            }
+            NodeCommand::PlayerKick(mut params) => {
+                if canonical_preview {
+                    params.preview_digest = None;
+                }
+                let (session, result, mut preview) = resolve_kick(
+                    admission.connection(),
+                    scope,
+                    request.target.character_id.as_deref(),
+                    params,
+                    request.dry_run,
+                )
+                .await?;
+                if canonical_preview {
+                    let impact = PreviewImpact::PlayerKick {
+                        node_id: uuid_text(scope.registration.node_id().as_bytes()),
+                        channel_id: scope.channel.clone(),
+                        session: PreviewSession {
+                            game_session_id: session.clone(),
+                            generation: result.fenced_session_generation.as_str().into(),
+                        },
+                    };
+                    let digest =
+                        bind_effect_preview(admission.connection(), request, impact).await?;
+                    if let Some(preview) = &mut preview {
+                        preview.digest = digest;
+                    }
+                } else if let Some(preview) = preview {
+                    // The legacy kick projection only took locks. Commit its delivery
+                    // evidence before any socket reply can be lost.
+                    let retained: Option<sqlx::types::Json<Preview>> = sqlx::query_scalar(
+                        "SELECT public.game_admin_retain_kick_preview($1,$2,$3,$4,$5)",
+                    )
+                    .bind(&input.envelope.agent_id)
+                    .bind(&request_json)
+                    .bind(&input.binding)
+                    .bind(result.fenced_session_generation.as_str())
+                    .bind(sqlx::types::Json(preview))
+                    .fetch_one(admission.connection())
+                    .await
+                    .map_err(write_error)?;
+                    let Some(sqlx::types::Json(preview)) = retained else {
+                        check_expiry(admission.connection(), &request.expires_at).await?;
+                        return Err(refused(E::AdmIdempotencyConflict));
+                    };
+                    tx.commit().await.map_err(|_| Reply::IssuedUnknown)?;
+                    return Ok(Prepared::Replied(Reply::KickPreview { result, preview }));
+                }
+                if !request.dry_run {
+                    fence_kick(admission.connection(), &session, &result).await?;
+                }
+                preview_revision = preview
+                    .as_ref()
+                    .map(|_| result.fenced_session_generation.as_str().into());
+                (NodeResult::PlayerKick(result), preview)
+            }
+            command @ NodeCommand::PlayerStatsSet(_) => {
+                adm_g10::prepare(&mut tx, scope, request, &request_json, command, attempt).await?
+            }
+            NodeCommand::WorldStateSet(params) => {
+                let (result, planned) =
+                    set_world_state(admission, scope, request, params, canonical_preview).await?;
+                let preview = planned.map(|(revision, preview)| {
+                    preview_revision = Some(revision);
+                    preview
+                });
+                (result, preview)
+            }
+            _ => return Err(refused(E::AdmUnknownOperation)),
         }
-        _ => return Err(refused(E::AdmUnknownOperation)),
     };
 
     let (ledger_id, completed_at) = append_ledger(&mut tx, &input.envelope, &result).await?;
-    let (preview_revision, preview) = planned_preview
-        .map_or((None, None), |(revision, preview)| {
-            (Some(revision), Some(preview))
-        });
     let receipt = NodeReceipt {
         ledger_id,
         request_id: request.request_id.clone(),
@@ -398,11 +616,19 @@ async fn prepare<'a>(
     .execute(&mut *tx)
     .await
     .map_err(write_error)?;
+    record_effect_attempt(
+        &mut tx,
+        &request_json,
+        &input.envelope.agent_id,
+        &serde_json::to_value(&receipt).map_err(|_| refused(E::AdmInternal))?,
+    )
+    .await
+    .map_err(attempt_error)?;
     check_expiry(&mut tx, &request.expires_at).await?;
     Ok(Prepared::Commit(tx, Box::new(receipt)))
 }
 
-async fn check_custody(tx: &mut PgConnection, scope: &Scope) -> Result<(), Reply> {
+async fn check_custody(tx: &mut PgConnection, scope: &Scope<'_>) -> Result<(), Reply> {
     let owned: Option<bool> = sqlx::query_scalar(
         "SELECT true FROM game_runtime_scope_assignments a
          JOIN game_durability_admission_runtime_guards g USING (scope_key, ownership_generation)
@@ -465,7 +691,7 @@ const CURRENT_KICK_SESSIONS: &str =
 
 async fn resolve_kick(
     tx: &mut PgConnection,
-    scope: &Scope,
+    scope: &Scope<'_>,
     character: Option<&str>,
     params: KickParams,
     dry_run: bool,
@@ -551,24 +777,57 @@ async fn fence_kick(
     Ok(())
 }
 
+async fn bind_effect_preview(
+    tx: &mut PgConnection,
+    request: &Request,
+    impact: impl oteryn_admin_contracts::EffectPreviewImpact,
+) -> Result<String, Reply> {
+    let preview = EffectPreview::new(request, impact).map_err(|_| refused(E::AdmInternal))?;
+    let digest = preview.digest().map_err(|_| refused(E::AdmInternal))?;
+    if request.dry_run {
+        store_effect_preview(
+            tx,
+            &serde_json::to_value(request).map_err(|_| refused(E::AdmInternal))?,
+            &digest,
+            &serde_json::to_value(&preview).map_err(|_| refused(E::AdmInternal))?,
+        )
+        .await
+        .map_err(|error| match error {
+            AuthorityError::Forbidden => refused(E::AdmForbidden),
+            AuthorityError::Expired => refused(E::AdmExpired),
+            AuthorityError::Database(error) => read_error(error),
+        })?;
+    } else {
+        preview.require_match(request).map_err(refused)?;
+    }
+    Ok(digest)
+}
+
 async fn set_world_state(
     fence: AdmissionFence<'_, '_>,
-    scope: &Scope,
-    revision: &str,
+    scope: &Scope<'_>,
+    request: &Request,
     params: WorldStateParams,
-    dry_run: bool,
+    canonical_preview: bool,
 ) -> Result<(NodeResult, Option<(String, Preview)>), Reply> {
     let world = uuid_bytes(&scope.world)
         .and_then(|bytes| WorldId::decode(&bytes).ok())
         .ok_or(Reply::ReadFailed)?;
-    let admission = fence
+    let mut admission = fence
         .inspect(
             world,
             params.expected_revision.as_deref(),
             params.kick_sessions == Some(true),
         )
         .await
-        .map_err(admission_error)?;
+        .map_err(|error| match error {
+            AdmissionError::RevisionMismatch
+                if canonical_preview && params.preview_digest.is_some() =>
+            {
+                refused(E::AdmPreviewStale)
+            }
+            error => admission_error(error),
+        })?;
     let previous_revision = admission.previous_revision();
     let captured = admission.sessions();
     let result = NodeResult::WorldStateSet(WorldStateResult {
@@ -576,9 +835,28 @@ async fn set_world_state(
         state: params.state,
         sessions_kicked: captured.len() as u32,
     });
-    let preview_digest = digest(&(&scope.world, previous_revision, params.state, captured))
-        .map_err(|_| refused(E::AdmInternal))?;
-    if dry_run {
+    let preview_digest = if canonical_preview {
+        let impact = PreviewImpact::WorldState {
+            world_id: scope.world.clone(),
+            previous_revision: previous_revision.map(str::to_owned),
+            previous_state: admission.previous_state(),
+            state: params.state,
+            sessions: captured
+                .iter()
+                .map(|(session, generation)| PreviewSession {
+                    game_session_id: session.clone(),
+                    generation: generation.clone(),
+                })
+                .collect(),
+        };
+        bind_effect_preview(admission.connection(), request, impact).await?
+    } else {
+        digest(&(&scope.world, previous_revision, params.state, captured))
+            .map_err(|_| refused(E::AdmInternal))?
+    };
+    if request.dry_run {
+        let previous_revision = admission.previous_revision();
+        let captured = admission.sessions();
         let mut effects = vec![Effect {
             aggregate: "world_admission".into(),
             id: scope.world.clone(),
@@ -604,14 +882,15 @@ async fn set_world_state(
             )),
         ));
     }
-    if params
-        .preview_digest
-        .is_some_and(|expected| expected != preview_digest)
+    if !canonical_preview
+        && params
+            .preview_digest
+            .is_some_and(|expected| expected != preview_digest)
     {
         return Err(refused(E::AdmPreviewStale));
     }
 
-    set_world_admission(admission, params.state, revision)
+    set_world_admission(admission, params.state, &request.admin_operation_id)
         .await
         .map_err(admission_error)?;
     Ok((result, None))
@@ -688,6 +967,14 @@ fn read_error(error: sqlx::Error) -> Reply {
     }
 }
 
+fn attempt_error(error: AttemptError) -> Reply {
+    match error {
+        AttemptError::Conflict => refused(E::AdmIdempotencyConflict),
+        AttemptError::Superseded => refused(E::AdmAgentSuperseded),
+        AttemptError::Database(error) => read_error(error),
+    }
+}
+
 fn write_error(error: sqlx::Error) -> Reply {
     if busy(&error) {
         refused(E::AdmBusy)
@@ -715,6 +1002,19 @@ mod tests {
 
     const LOGGED_OUT: &str = "019a5620-0000-7000-8000-000000000032";
     const CURRENT: &str = "019a5620-0000-7000-8000-000000000033";
+
+    #[test]
+    fn offline_character_operations_are_excluded_from_the_socket() {
+        for operation in [
+            Operation::CharacterItemCompensate,
+            Operation::CharacterItemConfiscate,
+            Operation::CharacterTransferPlacement,
+            Operation::PlayerStatsSet,
+        ] {
+            assert!(!socket_operation(operation.name()));
+        }
+        assert!(socket_operation(Operation::PlayerGmGrant.name()));
+    }
 
     fn params(session: Option<&str>) -> serde_json::Result<KickParams> {
         serde_json::from_value(json!({
@@ -765,6 +1065,23 @@ mod tests {
     }
 
     #[test]
+    fn rollback_preview_evidence_precedes_kick_reply() -> Result<(), WireError> {
+        let source = include_str!("admin_socket.rs");
+        let branch = source
+            .split_once("} else if let Some(preview) = preview {")
+            .ok_or("missing legacy kick preview branch")?
+            .1
+            .split_once("return Ok(Prepared::Replied(Reply::KickPreview")
+            .ok_or("missing kick preview reply")?
+            .0;
+        assert!(
+            branch.contains("game_admin_retain_kick_preview"),
+            "kick preview returns after releasing the transaction without retaining its projection"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn postgres_kick_relogin_and_preview() -> crate::bestiary_postgres_harness::TestResult {
         use crate::bestiary_postgres_harness::{Harness, configured_admin, runtime};
         let Some(admin) = configured_admin() else {
@@ -797,6 +1114,7 @@ mod tests {
             registration: harness.node.fact(),
             generation: 1,
             staff_rename_recovery: None,
+            value_changes: None,
         };
         let character = uuid_text(&id(CHARACTER));
         let logged_out = uuid_text(&id(SESSION));
@@ -829,7 +1147,13 @@ mod tests {
                      WHERE game_session_id=$1::text::uuid")
             .bind(&logged_out).execute(&mut *connection).await?;
         assert!(matches!(
-            prepare(&mut connection, &scope, input(request.clone())?).await,
+            prepare(
+                &harness.root,
+                &mut connection,
+                &scope,
+                input(request.clone())?
+            )
+            .await,
             Err(Reply::NotIssued {
                 code: E::AdmTargetNotFound
             })
@@ -867,8 +1191,19 @@ mod tests {
         {
             let mut preview = request.clone();
             preview.dry_run = true;
+            let input = input(preview)?;
+            sqlx::query(
+                "INSERT INTO admin_result_delivery(agent_id,owner_epoch,request_id,request,binding)
+                         VALUES ($1,1,$2::uuid,$3,$4)",
+            )
+            .bind(&input.envelope.agent_id)
+            .bind(&input.envelope.request.request_id)
+            .bind(sqlx::types::Json(&input.envelope.request))
+            .bind(&input.binding)
+            .execute(&mut *connection)
+            .await?;
             let Prepared::Replied(Reply::KickPreview { preview, .. }) =
-                prepare(&mut connection, &scope, input(preview)?)
+                prepare(&harness.root, &mut connection, &scope, input)
                     .await
                     .map_err(|e| format!("{e:?}"))?
             else {
@@ -879,9 +1214,10 @@ mod tests {
                 .bind(CURRENT).fetch_one(&mut *connection).await?);
         }
 
-        let Prepared::Commit(tx, _) = prepare(&mut connection, &scope, input(request)?)
-            .await
-            .map_err(|e| format!("{e:?}"))?
+        let Prepared::Commit(tx, _) =
+            prepare(&harness.root, &mut connection, &scope, input(request)?)
+                .await
+                .map_err(|e| format!("{e:?}"))?
         else {
             return Err("expected a durable kick".into());
         };
@@ -927,14 +1263,21 @@ mod tests {
             registration: harness.node.fact(),
             generation: 1,
             staff_rename_recovery: None,
+            value_changes: None,
         };
         let mut connection = harness.pool.acquire().await?;
         let mut revision = "0".to_owned();
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../../../docs/contracts/admin-control/v1/vectors/phase-2/world.state.set-valid.json"
+        ))?;
+        let mut request: Request = serde_json::from_value(fixture["request"].clone())?;
         for (id_suffix, state, kicks) in [
             (80, WorldState::Maintenance, false),
             (81, WorldState::Closed, true),
         ] {
             let next = uuid_text(&id(id_suffix));
+            request.admin_operation_id.clone_from(&next);
+            request.dry_run = true;
             let mut params = WorldStateParams {
                 state,
                 kick_sessions: Some(kicks),
@@ -943,7 +1286,7 @@ mod tests {
             };
             let mut tx = connection.begin().await?;
             let fence = AdmissionFence::lock(&mut tx).await?;
-            let (result, preview) = set_world_state(fence, &scope, &next, params.clone(), true)
+            let (result, preview) = set_world_state(fence, &scope, &request, params.clone(), false)
                 .await
                 .map_err(|e| format!("{e:?}"))?;
             tx.rollback().await?;
@@ -954,8 +1297,9 @@ mod tests {
 
             let mut tx = connection.begin().await?;
             params.preview_digest = Some(preview.digest);
+            request.dry_run = false;
             let fence = AdmissionFence::lock(&mut tx).await?;
-            let (executed, projection) = set_world_state(fence, &scope, &next, params, false)
+            let (executed, projection) = set_world_state(fence, &scope, &request, params, false)
                 .await
                 .map_err(|e| format!("{e:?}"))?;
             assert!(projection.is_none());

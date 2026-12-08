@@ -53,6 +53,7 @@ pub struct Reentry {
     last_wait_text: Option<String>,
     pending: Option<Receiver<Result<AdmittedSession, GameplayEntryError>>>,
     revocations: Vec<device::Revocation>,
+    admitted_target: Option<crate::character_selection::TopologySelection>,
     training_completion: Option<Box<dyn Fn() -> bool + Send>>,
     #[cfg(bevy_shell)]
     training_roster: Vec<crate::character_selection::CharacterRow>,
@@ -90,6 +91,7 @@ impl Reentry {
             last_wait_text: None,
             pending: None,
             training_completion: None,
+            admitted_target: None,
             #[cfg(bevy_shell)]
             training_roster: Vec::new(),
             #[cfg(bevy_shell)]
@@ -221,10 +223,15 @@ impl Reentry {
         let Some(config) = self.client.native_login.as_mut() else {
             return false;
         };
+        config.switch_world = self
+            .admitted_target
+            .as_ref()
+            .map(|target| target.world_id.clone());
         config.channel_switch = Some((character_id, channel_id));
         let started = self.request();
         if let Some(config) = self.client.native_login.as_mut() {
             config.channel_switch = None;
+            config.switch_world = None;
         }
         started
     }
@@ -337,8 +344,13 @@ impl Reentry {
                 self.training_preselect = admitted.character_id().to_owned();
                 self.training_roster = admitted.roster.clone();
             }
+            let target = crate::character_selection::TopologySelection {
+                world_id: admitted.world_id().to_owned(),
+                channel_id: admitted.channel_id().to_owned(),
+            };
             let details = project(&admitted);
             let (view, link) = self.client.start_play(admitted)?;
+            self.admitted_target = Some(target);
             #[cfg(bevy_shell)]
             if self.world_info_text().is_none()
                 && let Some(updates) = self.world_info.take()
@@ -372,16 +384,34 @@ impl Reentry {
     }
 
     #[cfg(bevy_shell)]
+    pub(crate) fn accepts_training_batch(
+        &self,
+        batch: &[crate::character_selection::TrainingSelection],
+    ) -> bool {
+        self.state == EntryState::Playing
+            && self.admitted_target.as_ref().is_some_and(|target| {
+                crate::character_selection::TrainingQueue::valid_batch(
+                    &self.training_roster,
+                    batch,
+                    target,
+                )
+            })
+    }
+
+    #[cfg(bevy_shell)]
     pub(crate) fn start_statue_batch(
         &mut self,
         batch: Vec<crate::character_selection::TrainingSelection>,
     ) -> bool {
+        let Some(target) = self.admitted_target.clone() else {
+            return false;
+        };
         self.state == EntryState::Offline
-            && self
-                .client
-                .native_login
-                .as_ref()
-                .is_some_and(|config| config.training_queue.enqueue(&self.training_roster, batch))
+            && self.client.native_login.as_ref().is_some_and(|config| {
+                config
+                    .training_queue
+                    .enqueue(&self.training_roster, batch, target)
+            })
             && self.request()
     }
 

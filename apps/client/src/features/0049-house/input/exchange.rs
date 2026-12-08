@@ -6,7 +6,7 @@ use crate::play::mailbox::logout::{
 use oteryn_client_runtime::raw_feature::FeatureCommand;
 
 #[derive(Debug)]
-pub(super) enum Reservation {
+pub(in crate::play) enum Reservation {
     Catalogue(Box<Panel>),
     Ownership(Box<super::super::state::ownership::Ownership>),
 }
@@ -20,7 +20,7 @@ struct HouseExchange {
     ownership: bool,
 }
 
-pub(super) fn enqueue(
+pub(in crate::play) fn enqueue(
     mailbox: &mut Mailbox,
     commands: &UnboundedSender<PlayCommand>,
     command: FeatureCommand,

@@ -18,7 +18,7 @@ use serde::Serialize;
 use sqlx::Acquire;
 
 pub(super) fn validate(
-    scope: &Scope,
+    scope: &Scope<'_>,
     request: &Request,
     params: &CharacterDisconnectParams,
 ) -> Result<(), E> {
@@ -34,7 +34,7 @@ pub(super) fn validate(
 
 pub(super) async fn execute_on_route(
     root: &DurabilityRoot,
-    scope: &Scope,
+    scope: &Scope<'_>,
     envelope: NodeAdminRequest,
 ) -> Reply {
     let (Some(world), Some(channel)) = (
@@ -70,6 +70,7 @@ pub async fn execute_character_session_disconnect(
         registration,
         generation: scope_generation,
         staff_rename_recovery: None,
+        value_changes: None,
     };
     let input = match Validated::new(&scope, envelope) {
         Ok(input) => input,
@@ -93,7 +94,7 @@ pub async fn execute_character_session_disconnect(
 
 async fn prepare(
     holder: &mut PgConnection,
-    scope: &Scope,
+    scope: &Scope<'_>,
     input: Validated,
 ) -> Result<Reply, Reply> {
     let NodeCommand::CharacterSessionDisconnect(params) = input.command else {
@@ -191,7 +192,7 @@ async fn prepare(
 
 async fn recheck_disconnect_authority(
     tx: &mut PgConnection,
-    scope: &Scope,
+    scope: &Scope<'_>,
     request: &Request,
 ) -> Result<(), Reply> {
     check_expiry(tx, &request.expires_at).await?;
@@ -343,7 +344,7 @@ async fn load_session(
 
 fn snapshot_digest(
     request: &Request,
-    scope: &Scope,
+    scope: &Scope<'_>,
     session: &DisconnectedSession,
     facts: &SessionFacts,
 ) -> Result<String, Reply> {
@@ -366,8 +367,8 @@ async fn retained_preview(
     request: &Request,
     binding: &str,
 ) -> Result<Option<Preview>, Reply> {
-    let issued: Vec<(String, String, bool, sqlx::types::Json<Preview>)> = sqlx::query_as(
-        "SELECT operation_id::text, binding, expires_at > clock_timestamp(), preview
+    let issued: Vec<(String, String, String, bool, sqlx::types::Json<Preview>)> = sqlx::query_as(
+        "SELECT operation_id::text, request_id::text, binding, expires_at > clock_timestamp(), preview
            FROM game_admin_disconnect_previews
           WHERE operation_id = $1::text::uuid OR request_id = $2::text::uuid LIMIT 2",
     )
@@ -378,8 +379,11 @@ async fn retained_preview(
     .map_err(read_error)?;
     match issued.as_slice() {
         [] => Ok(None),
-        [(operation, prior, fresh, preview)]
-            if request.dry_run && operation == &request.admin_operation_id && prior == binding =>
+        [(operation, delivery, prior, fresh, preview)]
+            if request.dry_run
+                && operation == &request.admin_operation_id
+                && delivery == &request.request_id
+                && prior == binding =>
         {
             if !fresh {
                 return Err(refused(E::AdmPreviewStale));
@@ -404,12 +408,18 @@ async fn record_preview(
             .map_err(|_| refused(E::AdmInternal))?,
         effects,
     };
+    // Keep the projection through the delivery journal's 24-hour grace,
+    // including the request's allowed clock lead beyond the five-minute TTL.
     sqlx::query(
         "DELETE FROM game_admin_disconnect_previews WHERE operation_id IN (
-            SELECT operation_id FROM game_admin_disconnect_previews WHERE expires_at <= clock_timestamp()
+            SELECT operation_id FROM game_admin_disconnect_previews
+            WHERE expires_at <= clock_timestamp() - interval '24 hours 1 minute'
             ORDER BY expires_at LIMIT 32
         )",
-    ).execute(&mut *tx).await.map_err(write_error)?;
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(write_error)?;
     sqlx::query(
         "INSERT INTO game_admin_disconnect_previews
             (operation_id, request_id, binding, token, snapshot_digest, preview)

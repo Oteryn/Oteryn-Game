@@ -2,7 +2,14 @@ use super::*;
 
 #[test]
 fn a_step_error_ends_the_task_with_its_public_class() -> Result<(), String> {
-    let (link, _serves, runtime) = task(true, usize::MAX)?;
+    let (link, serves, runtime) = task(true, usize::MAX)?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    while serves.load(Ordering::SeqCst) == 0 {
+        if std::time::Instant::now() >= deadline {
+            return Err("session did not finish admission".into());
+        }
+        std::thread::yield_now();
+    }
     link.request(StepDir::North);
     assert!(matches!(
         wait_for(&link),

@@ -202,7 +202,7 @@ impl Mailbox {
             self.item_movement.pending = false;
             self.containers.bulk = Default::default();
         }
-        self.browse_field.pending = false;
+        crate::play::feature_0230_browse_field::protocol::cancel_pending(&mut self.browse_field);
         self.world_context.pending = false;
         self.world_context.clear_targeting();
         self.world_context.rune_targeting = false;

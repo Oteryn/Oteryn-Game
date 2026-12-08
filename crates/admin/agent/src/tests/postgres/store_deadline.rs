@@ -33,7 +33,7 @@ async fn blocked_retention(pool: &sqlx::PgPool) -> Result<(), WireError> {
     .await?;
     assert_eq!(
         result.err(),
-        Some(FinishError::Rejected(ErrorCode::AdmExpired))
+        Some(FinishError::NotIssued(ErrorCode::AdmExpired))
     );
     blocker.rollback().await?;
     assert!(

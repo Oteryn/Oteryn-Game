@@ -251,7 +251,16 @@ impl crate::play::Outbox {
             .enable_all()
             .build()?
             .block_on(async {
+                tokio::time::timeout(Duration::from_secs(2), async {
+                    while self.scope_waiting() {
+                        tokio::task::yield_now().await;
+                    }
+                })
+                .await?;
                 retain_paid_submission(character, WORLD_A).await?;
+                // Drive the synthetic receipt outside any live worker's dispatch queue.
+                let (_link, _commands, recovery) =
+                    crate::play::PlayLink::admitted_play_channel(WORLD_A, character);
                 let mut peer = Peer {
                     paid: Arc::default(),
                     receipt: Some(ReceiptPeer {
@@ -264,8 +273,9 @@ impl crate::play::Outbox {
                         ready: None,
                     }),
                 };
-                let mut admission = receipt::Admission::new(self);
-                assert!(receipt::recover(&mut peer, self, &mut admission).await?);
+                let mut recovery_admission = receipt::Admission::new(&recovery);
+                assert!(receipt::recover(&mut peer, &recovery, &mut recovery_admission).await?);
+                let admission = receipt::Admission::new(self);
                 assert!(receipt::block_unresolved_mutation(
                     self,
                     &admission,

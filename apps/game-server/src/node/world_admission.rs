@@ -107,6 +107,10 @@ pub(crate) struct WorldAdmission<'tx, 'db> {
 }
 
 impl WorldAdmission<'_, '_> {
+    pub(crate) fn connection(&mut self) -> &mut PgConnection {
+        self.tx
+    }
+
     pub(crate) fn previous_state(&self) -> WorldState {
         self.previous_state
     }

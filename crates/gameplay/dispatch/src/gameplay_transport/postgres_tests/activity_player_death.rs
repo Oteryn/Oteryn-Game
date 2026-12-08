@@ -15,7 +15,7 @@ use crate::durability::character_last_position::{
 };
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::character_revision_sequencer::CharacterRevisionSequencer;
-use crate::durability::fresh_admission::FreshAdmissionStore;
+use crate::durability::fresh_admission::{FreshAdmissionStore, OfflineSessionRelease};
 use crate::durability::item_decay_retire::ActivityGroundRetirement;
 use crate::durability::item_loop_move::{ItemLoopContent, LoopDestination, LoopMoveRequest};
 use crate::durability::item_mint::TypedDefinitionRef;
@@ -23,6 +23,7 @@ use crate::durability::item_transfer::{
     CurrentCharacterItemFence, ItemDefinitionFacts, ItemStackClass, ItemTransferDestination,
     ItemTransferError, ItemTransferRequest, ItemWeightLookup, ItemWeightRefused,
 };
+use crate::durability::offline_character::OfflineCharacterError;
 use crate::durability::player_death_items::{PlayerDeathDropCause, PlayerDeathItemRequest};
 use crate::durability::runtime_scope_assignment::{
     AssignmentCommand, AssignmentOutcome, AssignmentRequest, AssignmentState, ControlActor,
@@ -119,6 +120,94 @@ fn run_case_with_root_bounds_fault(case: Case, reject_root_bounds: bool) -> Test
     Ok(())
 }
 
+async fn assert_offline_release_preserves_activity_source(
+    h: &Harness,
+    source: CurrentCharacterItemFence,
+) -> TestResult {
+    let current = h.node.fact();
+    let store = FreshAdmissionStore::from_root(h.root.clone());
+    let deployment = format!("test:{}", crate::gameplay_transport::canonical_uuid(&id(96)));
+    let label: String = sqlx::query_scalar(
+        "SELECT format('ALTER DATABASE %I SET oteryn.offline_deployment = %L',
+                       current_database(), $1::text)",
+    )
+    .bind(&deployment)
+    .fetch_one(&h.pool)
+    .await?;
+    sqlx::query(sqlx::AssertSqlSafe(label)).execute(&h.pool).await?;
+    for require_kick in [false, true] {
+        // Roll back the temporary registration ending and optional kick fence
+        // so the fixture can still exercise its original recovery path.
+        let mut tx = h.pool.begin().await?;
+        if require_kick {
+            sqlx::query("UPDATE game_durability_reconnect_sessions SET security_revoked=true
+                         WHERE game_session_id=encode($1,'hex')::uuid")
+                .bind(source.game_session_id.as_bytes().as_slice())
+                .execute(&mut *tx)
+                .await?;
+        }
+        let ended: bool = sqlx::query_scalar(
+            "SELECT game_node_end_registration(encode($1,'hex')::uuid,
+                $2::text::numeric, 2::smallint, NULL)",
+        )
+        .bind(current.node_id().as_bytes().as_slice())
+        .bind(current.registration_revision().to_string())
+        .fetch_one(&mut *tx)
+        .await?;
+        assert!(ended);
+        sqlx::query("SET LOCAL transaction_timeout = '1s'")
+            .execute(&mut *tx)
+            .await?;
+        let actor: String = sqlx::query_scalar(
+            "INSERT INTO game_admin_offline_executor_actors
+             SELECT oid, $1, rolname FROM pg_roles WHERE rolname=session_user
+             RETURNING actor::text",
+        )
+        .bind(&deployment)
+        .fetch_one(&mut *tx)
+        .await?;
+        sqlx::query("SELECT public.game_admin_offline_lock_executor_slot()")
+            .execute(&mut *tx)
+            .await?;
+        let uuid = crate::gameplay_transport::canonical_uuid;
+        let canonical = serde_json::to_vec(&serde_json::json!({
+            "version": 1,
+            "operation_id": uuid(&id(97)),
+            "world_id": uuid(source.runtime_scope.world_id().as_bytes()),
+            "deployment": deployment,
+            "operator": actor,
+            "reason": "activity custody regression",
+            "action": {
+                "action": "logout",
+                "request": {
+                    "character": uuid(source.character_id.as_bytes()),
+                    "session": uuid(source.game_session_id.as_bytes()),
+                    "generation": source.connection_generation.get(),
+                    "require_kick": require_kick,
+                }
+            }
+        }))?;
+        let result = store
+            .release_offline_session(
+                &mut tx,
+                OfflineSessionRelease {
+                    world: source.runtime_scope.world_id(),
+                    character: crate::foundation::CharacterId::decode(source.character_id.as_bytes())
+                        .map_err(debug)?,
+                    session: source.game_session_id,
+                    connection_generation: source.connection_generation.get(),
+                    require_kick,
+                },
+                &canonical,
+            )
+            .await;
+        tx.rollback().await?;
+        assert!(matches!(result, Err(OfflineCharacterError::StaleTarget)),
+                "unreturned activity source, require_kick={require_kick}: {result:?}");
+    }
+    Ok(())
+}
+
 fn gameplay(
     item: CurrentCharacterItemFence,
     revision: CharacterRevision,
@@ -198,6 +287,9 @@ async fn scenario(h: &Harness, case: Case, reject_root_bounds: bool) -> TestResu
     let RuntimeScopeRefV1::Instance { instance_id, .. } = current.runtime_scope else {
         return Err("actual Instance required".into());
     };
+    if matches!(case, Case::DepartedProcessDrop) {
+        assert_offline_release_preserves_activity_source(h, current).await?;
+    }
     if matches!(case, Case::RedSkullDrop) {
         // Initial stock is flat. Only the real current Instance item owner creates
         // main70 -> bag71 -> coin72, with every custody/admission guard enabled.

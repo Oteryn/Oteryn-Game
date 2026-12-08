@@ -660,6 +660,7 @@ async fn items_flow_with_artifact(
         .execute(&h.pool)
         .await?;
     allow(&h.root, &h.node, 40).await?;
+    let confiscation = super::gpo_9_confiscation::request_for_item(&h.pool, whole).await?;
     let first = h
         .root
         .decide_bazaar_command(
@@ -672,6 +673,11 @@ async fn items_flow_with_artifact(
         )
         .await;
     let (whole_facts, whole_receipt) = facts(&first, "EscrowBazaarItem whole operation201")?;
+    super::gpo_9_confiscation::confiscation_preview_refuses_native_bazaar_custody(
+        &h.pool,
+        &confiscation,
+    )
+    .await?;
     publication_writer_order(h, &seal, &uuid(200)).await?;
     h.root
         .open_character_authority(&seal)

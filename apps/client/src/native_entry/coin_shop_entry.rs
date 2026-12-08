@@ -21,7 +21,7 @@ pub(crate) async fn open(
         &config.oauth_client_id,
         Some(character_id.to_owned()),
     );
-    let token = authorize::access_token(&client, config, cancel.clone(), true).await?;
+    let token = authorize::services_token(&client, config, cancel.clone()).await?;
     crate::coin_shop::run(
         &client,
         &token,

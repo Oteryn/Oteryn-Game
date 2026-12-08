@@ -4844,12 +4844,15 @@ name = "oteryn-admin-agent"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "cap-fs-ext",
+ "cap-std",
  "ed25519-dalek",
  "hmac",
  "httparse",
  "oteryn-admin-contracts",
  "oteryn-error-codes",
  "oteryn-gameplay-durability",
+ "oteryn-gameplay-node-files",
  "oteryn-task-supervisor",
  "reqwest",
  "serde",
@@ -5047,6 +5050,7 @@ dependencies = [
  "oteryn-dev-client",
  "oteryn-error-codes",
  "oteryn-foundation",
+ "oteryn-game-server",
  "oteryn-gameplay-admission-evidence",
  "oteryn-gameplay-character-recovery-fence",
  "oteryn-gameplay-characters",
@@ -5264,6 +5268,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
+ "oteryn-admin-contracts",
  "oteryn-error-codes",
  "oteryn-gameplay-admission-evidence",
  "oteryn-gameplay-character-recovery-fence",
@@ -5288,6 +5293,7 @@ dependencies = [
  "oteryn-world-bundle",
  "prost",
  "serde",
+ "serde_jcs",
  "serde_json",
  "sha2 0.11.3",
  "sqlx",
@@ -5455,6 +5461,7 @@ dependencies = [
 name = "oteryn-gameplay-progression"
 version = "0.1.0"
 dependencies = [
+ "oteryn-error-codes",
  "oteryn-gameplay-content",
  "oteryn-gameplay-domain",
  "oteryn-simulation-determinism",

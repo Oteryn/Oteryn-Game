@@ -749,3 +749,72 @@ fn shared_xp_reentry_uses_one_authoritative_snapshot_after_member_leaves_range()
     assert!(commands.try_recv().is_err());
     Ok(())
 }
+
+#[test]
+fn lane03_party_dock_shows_train_and_protect_countdowns() -> Result {
+    let (mut app, mut commands, outbox) = app()?;
+    app.world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .party_request(Intent::Refresh);
+    assert!(outbox.fixture_party_command(commands.try_recv()?).is_some());
+    let mut roster = state();
+    roster.members[0].party_spell_remaining_ms = Some([30_000, 20_000, 0, 0, 0]);
+    publish(&outbox, &roster, party::PartyDisposition::Ok)?;
+    app.update();
+    let labels: Vec<_> = app
+        .world_mut()
+        .query::<&Text>()
+        .iter(app.world())
+        .map(|text| text.0.as_str())
+        .collect();
+    assert!(
+        labels
+            .iter()
+            .any(|label| label.contains("Train Party: 30s"))
+    );
+    assert!(
+        labels
+            .iter()
+            .any(|label| label.contains("Protect Party: 20s"))
+    );
+    assert!(!labels.iter().any(|label| label.contains("Heal Party:")));
+    Ok(())
+}
+
+#[test]
+fn lane03_party_dock_names_all_active_spell_effects() -> Result {
+    let (mut app, mut commands, outbox) = app()?;
+    app.world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .party_request(Intent::Refresh);
+    assert!(outbox.fixture_party_command(commands.try_recv()?).is_some());
+    let mut roster = state();
+    roster.members[1].party_spell_remaining_ms = Some([0, 0, 10_000, 15_000, 25_000]);
+    publish(&outbox, &roster, party::PartyDisposition::Ok)?;
+    app.update();
+    let labels: Vec<_> = app
+        .world_mut()
+        .query::<&Text>()
+        .iter(app.world())
+        .map(|text| text.0.as_str())
+        .collect();
+    for expected in [
+        "Enchant Party: 10s",
+        "Heal Party: 15s",
+        "Enlighten Party: 25s",
+    ] {
+        assert!(
+            labels.iter().any(|label| label.contains(expected)),
+            "{expected}"
+        );
+    }
+    Ok(())
+}

@@ -56,6 +56,10 @@ impl PlayLink {
             ),
             ("Passive: Harmony", crate::play::PassiveAbility::Harmony),
             ("Passive: Serene", crate::play::PassiveAbility::Serene),
+            (
+                oteryn_client_ui::localization::tr("Passive: Gift of Life"),
+                crate::play::PassiveAbility::GiftOfLife,
+            ),
         ] {
             choices.push((label.into(), CustomAction::PassiveStatus { ability }));
         }
@@ -197,6 +201,12 @@ impl PlayLink {
                 mailbox.tracked_custom_passive = Some(*ability);
                 mailbox.tracked_custom_ability = None;
                 mailbox.custom_hotkey_feedback = None;
+                if *ability == crate::play::PassiveAbility::GiftOfLife {
+                    crate::play::feature_local_spell_action_bar::view::refresh_gift_status(
+                        &mut mailbox,
+                        &self.commands,
+                    );
+                }
                 true
             }
             CustomAction::ActionBar { slot } => {

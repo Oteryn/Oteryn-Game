@@ -384,6 +384,8 @@ mod lifecycle;
 mod offers;
 mod purchase;
 
+mod r59_navigation;
+mod r59_refusals;
 mod statistics;
 
 #[test]

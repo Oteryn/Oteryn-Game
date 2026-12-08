@@ -1,0 +1,23 @@
+{
+  "admin_operation_id": "52020304-0506-7008-800a-0b0c0d0e0f52",
+  "agent_build": "gpo-9-fixture",
+  "agent_id": "game-admin-staging",
+  "audit_event_ids": [],
+  "completed_at": "2026-11-28T12:00:06Z",
+  "dry_run_preview": null,
+  "effective_revision": null,
+  "error": null,
+  "game_ledger_id": "55020304-0506-7008-800a-0b0c0d0e0f55",
+  "progress": null,
+  "request_id": "51020304-0506-7008-800a-0b0c0d0e0f51",
+  "result": {
+    "custody_revision": "1",
+    "inventory_revision": "44a48517aa0aa1dcfae0dd9bcbc68f7a969602c57f2eaaa0dc7618d8cb1fdc02",
+    "item_instance_id": "39020304-0506-7008-800a-0b0c0d0e0f39",
+    "loss_revision": "2",
+    "quantity": 20,
+    "remaining_quantity": 55
+  },
+  "signature": "re_dESkbAftXom-gp75G7jQXOot_r1xNlWmAyzhxukWTY6z4otQYYvyBsGfaTFxeDWi4tVmXI-0vJGLr1hdCBg",
+  "status": "succeeded"
+}

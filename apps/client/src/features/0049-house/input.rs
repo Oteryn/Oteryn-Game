@@ -1,5 +1,5 @@
 #[path = "input/exchange.rs"]
-mod exchange;
+pub(in crate::play) mod exchange;
 #[path = "input/ownership.rs"]
 pub(in crate::play) mod ownership;
 use crate::combat_input::PlayCommand;

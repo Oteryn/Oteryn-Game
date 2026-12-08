@@ -71,6 +71,9 @@ fn migration_numbers_are_unique_and_match_embedded_migrator()
 /// scripts and this constant move together.
 pub const CANONICAL_POSTGRES_SERVER_VERSION_NUM: &str = "180006";
 
+pub mod adm_g18_cutover;
+pub mod adm_g18_migrations;
+pub mod admin_effects;
 pub mod character_bootstrap_intent;
 pub mod durability;
 

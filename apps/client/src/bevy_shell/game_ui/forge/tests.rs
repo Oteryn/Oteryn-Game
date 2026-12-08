@@ -834,3 +834,32 @@ fn paid_forge_reconnect_history_reconciles_dropped_terminal_receipt_once() -> Re
     assert!(sent.iter().filter(|c| matches!(c, PlayCommand::ServerMechanic(c) if Request::decode(&c.payload).is_some_and(|r| r.operation == Operation::QueryHistory))).count() <= 1);
     Ok(())
 }
+
+#[test]
+fn lane03_forge_effects_button_queries_selected_receiver() -> Result<(), Error> {
+    let (mut app, mut commands, _) = fixture(Panel {
+        open: true,
+        ..panel()?
+    })?;
+    let button = app
+        .world_mut()
+        .query::<(&Text, &ChildOf)>()
+        .iter(app.world())
+        .find_map(|(text, parent)| (text.0 == "Tier effects").then_some(parent.parent()));
+    assert!(
+        button.is_some(),
+        "selected receiver should have a Tier effects control"
+    );
+    app.world_mut().trigger(Activate {
+        entity: button.ok_or("effects button")?,
+    });
+    let PlayCommand::Feature(command) = commands.try_recv()? else {
+        return Err("expected Forge preview command".into());
+    };
+    let request = wire::Request::decode(&command.payload).ok_or("preview request")?;
+    assert_eq!(
+        request.selection,
+        wire::Selection::Effects(std::num::NonZeroU64::new(2).ok_or("handle")?)
+    );
+    Ok(())
+}

@@ -4,6 +4,10 @@ use oteryn_client_runtime::cui3::item_view::WorldTilePosition;
 pub enum FeedbackTarget {
     View(u8),
     Opening(WorldTilePosition),
+    Up(u8),
+    AwaitingOpen(WorldTilePosition),
+    AwaitingUp(u8),
+    Invalidated,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

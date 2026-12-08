@@ -6,6 +6,8 @@
 //! incarnation, and writes the complete request for every database or fence
 //! mutation durably under its validated state directory before submitting it.
 
+mod offline;
+
 use oteryn_game_server::character_recovery_fence::CharacterRecoveryStore;
 use oteryn_game_server::content::{
     qualify_native_entry_room, qualify_native_entry_room_from_gameplay_manifest,
@@ -506,6 +508,70 @@ fn decode_facts(text: &str) -> Result<Vec<u8>, Failure> {
 
 async fn character(operator: &Operator, mut arguments: Arguments) -> Outcome {
     match arguments.words.get(1).map(String::as_str) {
+        Some("admin") => {
+            use oteryn_admin_contracts::{NodeAdminReply, NodeAdminRequest};
+
+            let name = arguments.take("request")?;
+            let receipt_name = arguments.take("receipt")?;
+            let channel = arguments.take("channel")?;
+            arguments.finish()?;
+            let bytes = operator
+                .read_state_optional(&name)?
+                .ok_or_else(|| Failure::Input("missing registered admin delivery".into()))?;
+            let value = oteryn_admin_contracts::parse_json(&bytes)
+                .map_err(|_| Failure::Input("admin delivery".into()))?;
+            let envelope: NodeAdminRequest = serde_json::from_value(value)
+                .map_err(|_| Failure::Input("admin delivery".into()))?;
+            let world = envelope
+                .request
+                .target
+                .world_id
+                .as_deref()
+                .and_then(uuid_bytes)
+                .and_then(|id| WorldId::decode(&id).ok())
+                .ok_or_else(|| Failure::Input("admin delivery World".into()))?;
+            let channel = uuid_bytes(&channel)
+                .and_then(|id| ChannelId::decode(&id).ok())
+                .ok_or_else(|| Failure::Input("--channel".into()))?;
+            let fence = &operator.config.character;
+            let store = CharacterRecoveryStore::open_owned_by(
+                &fence.fence_directory,
+                fence.authority_scope_id.clone(),
+                fence.issuer_identity.clone(),
+                operator.config.operator.service_uid,
+            )
+            .map_err(|_| Failure::Input("character.fence_directory".into()))?;
+            let seal = store
+                .seal_current()
+                .map_err(|_| Failure::Unavailable("character recovery seal".into()))?;
+            let reply = oteryn_game_server::node::execute_offline_character_admin(
+                &operator.root,
+                envelope,
+                RuntimeScopeRefV1::Channel {
+                    world_id: world,
+                    channel_id: channel,
+                },
+                &seal,
+            )
+            .await;
+            match reply {
+                NodeAdminReply::Completed { receipt } => {
+                    let encoded = serde_json::to_vec(&receipt)
+                        .map_err(|_| Failure::Ambiguous("admin receipt encoding".into()))?;
+                    match operator.read_state_optional(&receipt_name)? {
+                        Some(existing) if existing == encoded => Ok(()),
+                        Some(_) => Err(Failure::Input(
+                            "receipt file contains a different response".into(),
+                        )),
+                        None => operator.create_state(&receipt_name, None, &encoded),
+                    }
+                }
+                NodeAdminReply::NotIssued { code } => Err(Failure::Rejected(format!("{code:?}"))),
+                _ => Err(Failure::Ambiguous(
+                    "re-run with the original registered delivery".into(),
+                )),
+            }
+        }
         Some("fresh-store") => {
             let name = arguments.take("request")?;
             arguments.finish()?;
@@ -1787,6 +1853,12 @@ async fn dispatch(
     arguments: Arguments,
     connect: impl AsyncFn(&DatabaseConfig) -> Result<DurabilityRoot, Failure>,
 ) -> Outcome {
+    if arguments.words.first().map(String::as_str) == Some("offline") {
+        return offline::dispatch(&config, invoking, arguments).await;
+    }
+    if arguments.words.first().map(String::as_str) == Some("offline-executor") {
+        return offline::worker::serve(&config, invoking, arguments).await;
+    }
     if arguments.words.first().map(String::as_str) == Some("projection") {
         return projection(&config, arguments, connect).await;
     }
@@ -1809,7 +1881,7 @@ async fn dispatch(
         Some("assignment") => assignment(&operator, arguments).await,
         Some("content") => content(&operator, arguments).await,
         _ => Err(Failure::Usage(
-            "oteryn-game-ops --config <path> authorization|registration|s2|character|assignment|content|projection|public-projection ...",
+            "oteryn-game-ops --config <path> assignment|authorization|character|content|offline|projection|public-projection|registration|s2 ...",
         )),
     }
 }
@@ -1853,14 +1925,15 @@ fn main() -> ExitCode {
         }
     };
     drop(startup);
-    let command = raw
-        .iter()
-        .find_map(|word| match word.as_str() {
-            "authorization" | "registration" | "s2" | "character" | "assignment" | "content"
-            | "projection" | "public-projection" => Some(word.as_str()),
-            _ => None,
-        })
-        .unwrap_or("unknown");
+    let command =
+        raw.iter()
+            .find_map(|word| match word.as_str() {
+                "assignment" | "authorization" | "character" | "content" | "offline"
+                | "offline-executor" | "projection" | "public-projection" | "registration"
+                | "s2" => Some(word.as_str()),
+                _ => None,
+            })
+            .unwrap_or("unknown");
     let mut span = oteryn_error_codes::Span::start(
         oteryn_error_codes::Level::Info,
         "ops",

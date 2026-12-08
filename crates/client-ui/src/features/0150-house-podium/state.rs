@@ -14,6 +14,8 @@ pub struct Panel {
     /// Capability 489 is selected: requests and projections carry the display flags.
     pub flagged: bool,
     pub full: bool,
+    /// Whether the loaded revision has an explicit Renown appearance.
+    pub loaded_appearance: bool,
     /// Outfit sex, addon bits, illumination and optional secondary mount key.
     pub appearance: [String; 4],
     /// The platform, outfit and mount switches of the draft display.

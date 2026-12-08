@@ -176,7 +176,7 @@ pub struct LoginForm {
 
 impl LoginForm {
     pub fn new(settings: LoginSettings) -> Self {
-        Self { settings, connected: false, pending: false, retry: false, gate: None, message: tr!("Enter connection settings, then choose Save and sign in. Sign-in opens your browser.").into(), alert: None }
+        Self { settings, connected: false, pending: false, retry: false, gate: None, message: tr!("Enter connection settings and choose Save and sign in to select your World and Channel.").into(), alert: None }
     }
     /// Action shown after a failed attempt starts a fresh browser admission.
     pub fn submit_caption(&self) -> &'static str {
@@ -248,7 +248,7 @@ impl LoginForm {
         }
         if self.pending {
             return Err(tr!(
-                "Sign-in is already running. Complete browser sign-in or wait for it to time out."
+                "Sign-in is already running. Follow the current prompt or wait for it to time out."
             )
             .into());
         }
@@ -262,7 +262,7 @@ impl LoginForm {
         })?;
         self.pending = true;
         self.alert = None;
-        self.message = tr!("Signing in: complete sign-in in your browser (up to five minutes). Please wait for gateway admission.").into();
+        self.message = tr!("Signing in. Choose your World and Channel when prompted, then complete browser sign-in if it opens.").into();
         Ok(config)
     }
     pub fn finish(&mut self, result: Result<(), GameplayEntryError>) {
