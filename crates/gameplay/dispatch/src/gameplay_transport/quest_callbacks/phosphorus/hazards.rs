@@ -18,14 +18,14 @@ const ROOT_CLOUD_EFFECT: u16 = 55;
 #[derive(Debug, Default)]
 pub(super) struct Hazards {
     next_curse: u64,
-    root_cloud: Option<(MovementLocalPosition, u64)>,
+    root_clouds: Vec<(MovementLocalPosition, u64)>,
 }
 
 impl Hazards {
     pub(super) fn new(now: u64) -> Self {
         Self {
             next_curse: now.saturating_add(CURSE_PERIOD),
-            root_cloud: None,
+            root_clouds: Vec::new(),
         }
     }
 
@@ -34,8 +34,9 @@ impl Hazards {
     }
 
     pub(super) fn root_at(&self, destination: MovementLocalPosition, now: u64) -> bool {
-        self.root_cloud
-            .is_some_and(|(at, until)| at == destination && now < until)
+        self.root_clouds
+            .iter()
+            .any(|&(at, until)| at == destination && now < until)
     }
 
     pub(super) fn publish_root_cloud(
@@ -45,7 +46,10 @@ impl Hazards {
         now: u64,
     ) {
         let Some(tile) = native(position) else { return };
-        self.root_cloud = Some((position, now.saturating_add(ROOT_WINDOW)));
+        self.root_clouds
+            .retain(|&(at, deadline)| deadline > now && at != position);
+        self.root_clouds
+            .push((position, now.saturating_add(ROOT_WINDOW)));
         // The current Global spoiler identifies a visible rooting cloud. Use
         // the existing Plant Attack effect where its native effect is unavailable.
         map.facts.emit_movement_effect(tile, ROOT_CLOUD_EFFECT);

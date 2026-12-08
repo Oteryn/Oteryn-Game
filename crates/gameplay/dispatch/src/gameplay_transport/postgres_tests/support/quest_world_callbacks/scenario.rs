@@ -133,7 +133,8 @@ fn scenario_case(
     let recifar = name == super::super::recifar_fixtures::NAME;
     let maior = name == super::super::maior_native_fixtures::NAME;
     let light = name == super::super::thalassara_light_fixtures::NAME;
-    let phosphorus_fight = name == super::super::phosphorus_fight_fixtures::NAME;
+    let phosphorus_difficulty = name == super::super::phosphorus_fight_fixtures::DIFFICULTY_NAME;
+    let phosphorus_fight = phosphorus_difficulty || name == super::super::phosphorus_fight_fixtures::NAME;
     let phosphorus_field = name == super::super::phosphorus_field_fixtures::NAME;
     let mimar = name == super::super::mimar_encounter_fixtures::NAME;
     let recifar_gong = recifar && variant == super::super::recifar_fixtures::GONG_VARIANT;
@@ -2922,7 +2923,11 @@ fn scenario_case(
             .await?;
         } else if phosphorus_fight {
             owner.admit_premium(id(40), admitted.game_session_id);
+            if phosphorus_difficulty {
+                pin_scenario_future!(super::super::phosphorus_fight_fixtures::exercise_selected(&mut owner, &mut admitted, &h)).await?;
+            } else {
             pin_scenario_future!(super::super::phosphorus_fight_fixtures::exercise(&mut owner, &mut admitted, &h)).await?;
+            }
         } else if phosphorus_field {
             pin_scenario_future!(super::super::phosphorus_field_fixtures::exercise(&mut owner, &mut admitted)).await?;
         } else if light {

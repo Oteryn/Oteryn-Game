@@ -54,6 +54,7 @@ pub(super) use shared_gate::TIMED_GATE_READ;
 #[cfg(test)]
 mod owner_tests;
 pub(super) mod phosphorus;
+mod phosphorus_selection;
 mod soul_war_reward;
 mod source_transforms;
 pub(super) mod threatened_dreams;
@@ -167,6 +168,12 @@ pub(super) struct PendingCallbacks {
     source_boss_parties: std::sync::Arc<court_warlock::PublishingParties>,
     timed: std::sync::Mutex<scheduler::QuestScheduler<timed_encounter::TimedEncounter>>,
     encounters: std::sync::Mutex<encounter::EncounterVisits>,
+    phosphorus_selections: std::sync::Mutex<
+        std::collections::HashMap<
+            CommandRef,
+            crate::durability::quest_world_callback::phosphorus_world::PhosphorusSelection,
+        >,
+    >,
     timira_bonus: std::sync::Mutex<Option<timira_bonus::Attempt>>,
     pub(super) cancelled_creature_uses: std::sync::Mutex<Vec<ExactActorRef>>,
     ground_use_cleanup: std::sync::Mutex<Vec<definition_target::GroundUseTurn>>,

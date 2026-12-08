@@ -1760,7 +1760,7 @@ async fn defeat_native_reef_creature(
     admitted: &AdmittedSession,
     species: &str,
     occurrence: u64,
-) -> TestResult {
+) -> TestResult<[u8; 16]> {
     use super::quest_world_callbacks_fixtures::local;
     use super::questpc7_native_deaths_fixtures::lethal_creature;
 
@@ -1773,7 +1773,13 @@ async fn defeat_native_reef_creature(
         runtime.install_creature_policy(victim, species).map_err(debug)?;
         victim
     };
-    lethal_creature(owner, admitted, victim, occurrence, species).await
+    lethal_creature(owner, admitted, victim, occurrence, species).await?;
+    let mut runtime = owner.runtime.lock().await;
+    let corpse = runtime.visible_corpses().into_iter()
+        .find(|corpse| corpse.identity == victim.corpse_identity())
+        .ok_or("the native reef creature's settled corpse")?;
+    runtime.remove_encounter_actor(victim).map_err(debug)?;
+    Ok(corpse.item.item_instance_id)
 }
 
 async fn loot_foam_stalker_coral(
@@ -1841,13 +1847,21 @@ async fn hunt_the_reef(
     admitted: &AdmittedSession,
     h: &Harness,
 ) -> TestResult {
+    // Let the actual corpse timer reclaim batches during the accelerated hunt.
+    let mut corpses = Vec::with_capacity(16);
     for kill in 0..=300 {
         let species = if kill % 2 == 0 {
             FOAM_STALKER
         } else {
             "oteryn:creature.two_headed_turtle"
         };
-        defeat_native_reef_creature(owner, admitted, species, 92_000 + u64::try_from(kill)?).await?;
+        corpses.push(defeat_native_reef_creature(
+            owner, admitted, species, 92_000 + u64::try_from(kill)?,
+        ).await?);
+        if corpses.len() == 16 || kill == 300 {
+            super::corpse_decay_fixtures::retire_hunted_corpses(owner, h, &corpses).await?;
+            corpses.clear();
+        }
         if matches!(kill, 0 | 1 | 298 | 299 | 300) {
             let count: i64 = sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE track_key='oteryn:quest-progress/authored/within-the-tides/reef-defeated'")
                 .fetch_one(&h.pool).await?;

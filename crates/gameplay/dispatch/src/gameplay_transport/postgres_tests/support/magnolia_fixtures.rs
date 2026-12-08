@@ -1,7 +1,7 @@
 use super::classic_quests_fixtures::{install_published, talk, travel};
 use super::fixture::{Harness, debug};
 use super::pressure_plate_sewer_fixtures::{VisibleMapUse, use_visible_map_target};
-use super::qengine_outfit_stories_fixtures::seed_quest_prerequisites;
+use super::qengine_outfit_stories_fixtures::seed_quest_prerequisites_and_completions;
 use super::quest_world_callbacks_fixtures::{
     input_item, local, native_journal_description_and_resume,
 };
@@ -113,7 +113,18 @@ pub(super) async fn exercise(
     super::fresh_session_fixtures::publish_open_world_policy(h).await?;
     enable_native_views(owner, admitted)?;
     super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, admitted).await?;
-    seed_quest_prerequisites(h, owner, admitted, &[(STORY.into(), 17)], 113).await?;
+    seed_quest_prerequisites_and_completions(
+        h,
+        owner,
+        admitted,
+        &[(STORY.into(), 17)],
+        &[
+            "oteryn:quest.grimvale_quest".into(),
+            "oteryn:quest.within_the_tides_quest".into(),
+        ],
+        113,
+    )
+    .await?;
     let digest = owner
         .quest_catalogue
         .as_ref()

@@ -59,19 +59,79 @@ impl ChannelRuntimeV1 {
         Ok(())
     }
 
+    /// Scale an exact hall or rematch actor at its committed arrival.
+    pub fn apply_phosphorus_difficulty(
+        &mut self,
+        actor: ExactActorRef,
+        selected: Option<([u8; 16], u8)>,
+    ) -> Result<(), CarrierError> {
+        let Some((context, difficulty)) = selected else {
+            return Ok(());
+        };
+        self.owner_fence()?;
+        let index = self.carrier.validate_ref(&self.continuity, actor.0)?;
+        self.carrier.assert_slot_spell_unreserved(index)?;
+        let Slot::CreatureOccupied {
+            health,
+            spell_combat,
+            ..
+        } = &mut self.carrier.slots[index]
+        else {
+            return Err(CarrierError::NotCreature);
+        };
+        if !(1..=28).contains(&difficulty)
+            || context == [0; 16]
+            || spell_combat.phosphorus_difficulty.is_some()
+            || *health <= 0
+            || *health != spell_combat.maximum_health
+        {
+            return Err(CarrierError::PlanConflict);
+        }
+        // Make Believe Quest, Modificadores por Dificuldade, levels 1–4.
+        let maximum = health
+            .checked_mul(100 + i64::from(difficulty) * 5)
+            .ok_or(CarrierError::InvalidCreatureHealth)?
+            / 100;
+        spell_combat.phosphorus_difficulty = selected;
+        spell_combat.maximum_health = maximum;
+        *health = maximum;
+        Ok(())
+    }
+
     pub(super) fn phosphorus_attack_percent(&self, actor: ExactActorRef) -> u16 {
-        let stacks = self
+        let (difficulty, failures) = self
             .carrier
             .validate_ref(&self.continuity, actor.0)
             .ok()
             .and_then(|index| match &self.carrier.slots[index] {
-                Slot::CreatureOccupied { spell_combat, .. } => {
-                    spell_combat.phosphorus_hall.map(|hall| hall.failures)
-                }
+                Slot::CreatureOccupied { spell_combat, .. } => Some((
+                    spell_combat
+                        .phosphorus_difficulty
+                        .map_or(0, |(_, level)| level),
+                    spell_combat.phosphorus_hall.map_or(0, |hall| hall.failures),
+                )),
                 _ => None,
             })
             .unwrap_or_default();
-        100 + u16::from(stacks) * 10
+        100 + (u16::from(difficulty) + u16::from(failures)) * 10
+    }
+
+    /// The loot owner reads this level from the exact dead final form before cleanup.
+    pub fn phosphorus_final_difficulty(&self, actor: ExactActorRef) -> Option<([u8; 16], u8)> {
+        let index = self.carrier.validate_ref(&self.continuity, actor.0).ok()?;
+        let Slot::CreatureOccupied {
+            health,
+            spell_combat,
+            target_identity,
+            ..
+        } = &self.carrier.slots[index]
+        else {
+            return None;
+        };
+        if *health != 0 || target_identity.as_ref() != b"oteryn:creature.phosphorus_final" {
+            return None;
+        }
+        spell_combat.phosphorus_difficulty
     }
 
     fn phosphorus_combat(

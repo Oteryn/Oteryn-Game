@@ -169,9 +169,13 @@ async fn take_native_bucket(
 }
 
 async fn fill_bucket(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
 ) -> TestResult<UseDisposition> {
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(Duration::from_secs(1))
+        .ok_or("Timira bucket use clock")?;
     let world = owner.bundle_map().ok_or("Timira World")?;
     let runtime = owner.runtime.lock().await;
     // The world owner's exact visibility edge, independent of test execution speed.

@@ -10,6 +10,8 @@ pub(crate) mod ground_stack;
 #[path = "quest_world_callback_npc_input.rs"]
 mod npc_input;
 pub mod paid_projection;
+#[path = "quest_world_callback/phosphorus_world.rs"]
+pub mod phosphorus_world;
 mod selected_tool;
 mod tool_reads;
 mod vampire_coffin;

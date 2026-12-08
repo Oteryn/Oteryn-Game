@@ -1021,6 +1021,35 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return UseDisposition::Rejected;
         }
+        let phosphorus_difficulty = if phosphorus_room && let QuestCause::Use(command) = cause {
+            let Ok(selections) = self.states.quest_callbacks.phosphorus_selections.lock() else {
+                return UseDisposition::Rejected;
+            };
+            if let Some(selection) = selections.get(&command) {
+                if selection.members.len() != players.len()
+                    || !players.iter().zip(&selection.members).all(
+                        |((actor, session, position), member)| {
+                            member.session == *session.as_bytes()
+                                && member.actor_placement == actor.placement_identity()
+                                && member.movement_revision == position.revision()
+                                && runtime.bound_attacker_lease(*actor, *session).is_ok_and(
+                                    |lease| {
+                                        lease.character_id().as_bytes() == &member.character
+                                            && lease.generation() == member.lease_generation
+                                    },
+                                )
+                        },
+                    )
+                {
+                    return UseDisposition::StaleState;
+                }
+                Some((selection.context, selection.difficulty))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
         let thalassara = oteryn_gameplay_quests::quest::make_believe::THALASSARA;
         if let Some((track, lower, upper)) = [
             (maior_room, thalassara, 8, 18),
@@ -1329,6 +1358,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         actors,
                         &party,
                         self.owner_now().get(),
+                        phosphorus_difficulty,
                     )
                 })
                 .transpose()?;

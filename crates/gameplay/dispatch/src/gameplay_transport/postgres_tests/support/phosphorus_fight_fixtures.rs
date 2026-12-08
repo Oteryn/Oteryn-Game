@@ -14,6 +14,7 @@ use oteryn_protocol_oteryn::world_spatial::StepDirection;
 use std::time::Duration;
 
 pub(super) const NAME: &str = "make-believe-phosphorus-journey";
+pub(super) const DIFFICULTY_NAME: &str = "make-believe-phosphorus-selected-level";
 pub(super) const START: Position = at(33679, 32750);
 const LEVER: Position = at(33679, 32749);
 const HALL: Position = at(33743, 32753);
@@ -146,10 +147,9 @@ async fn hit_phosphorus(
     command: u64,
 ) -> TestResult<(i64, i64)> {
     let player = admitted.runtime_actor.ok_or("Phosphorus adventurer")?;
-    let result = owner
-        .runtime
-        .lock()
-        .await
+    let mut runtime = owner.runtime.lock().await;
+    let damage = runtime.live_creature_health(boss).ok_or("live shielded Phosphorus")?;
+    let result = runtime
         .borrow_exact_actor_commit_at(owner.owner_now().get() / 1_000)
         .commit_swing_damage_for_bound_attacker(
             boss,
@@ -163,12 +163,92 @@ async fn hit_phosphorus(
                 target: FIRST.as_bytes(),
                 occurrence: admitted.game_session_id.as_bytes(),
                 binding: b"phosphorus-protection",
-                damage: 100_000,
+                damage,
             },
         )
         .map_err(debug)?;
     assert!(result.applied);
     Ok((result.health_before, result.health_after))
+}
+
+pub(super) async fn exercise_selected(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    use oteryn_protocol_oteryn::boss_difficulty::{self as wire, Reply, Request};
+    use super::quest_world_callbacks_fixtures::wire as serve_wire;
+
+    super::fresh_session_fixtures::publish_open_world_policy(h).await?;
+    enable_native_views(owner, admitted)?;
+    super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, admitted).await?;
+    use crate::gameplay_transport::{capabilities::SelectedCapabilities, connection::FreshAdmissionAuthority};
+    let mut capabilities = admitted.continuity.selected_capabilities.as_slice().to_vec();
+    capabilities.push(wire::CAPABILITY_BOSS_DIFFICULTY_V1);
+    capabilities.sort_unstable();
+    capabilities.dedup();
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(owner.offered_capabilities(), &capabilities)
+            .ok_or("native Phosphorus difficulty capability")?;
+    let pin = owner.quest_catalogue.as_ref().and_then(|cat| cat.definition_hash(QUEST))
+        .ok_or("Make Believe pin")?;
+    seed_quest_prerequisites(h, owner, admitted, &[(THALASSARA.into(), 10)], 176).await?;
+    super::qc_pinned_world::seed_unfinished_state(h, QUEST, &oteryn_world_bundle::npc::hex(&pin)).await?;
+    owner.refresh_quest_session(admitted.game_session_id, true).await;
+    travel(owner, admitted, START).await?;
+
+    let character = admitted.item_fence.ok_or("Phosphorus Character fence")?.character_id;
+    let key = crate::durability::quest_world_callback::phosphorus_world::KEY;
+    sqlx::query("INSERT INTO game_character_boss_difficulty_records(character_id,boss_key,highest_defeated)
+        VALUES(encode($1,'hex')::uuid,$2,14)")
+        .bind(character.as_bytes().as_slice()).bind(key).execute(&h.pool).await?;
+    let command = admitted.continuity.next_command_id;
+    let payload = serve_wire(owner, admitted, command, wire::COMMAND_TYPE_BOSS_DIFFICULTY,
+        wire::encode_request(&Request::OpenWithProgress { boss_key: key.into() }).map_err(debug)?,
+    ).await?;
+    let Reply::Window { context, personal_highest: 14, unlocked_max: 15, .. } =
+        wire::decode_reply(&payload).map_err(debug)?
+    else { return Err("published native Phosphorus progress window".into()); };
+    let command = admitted.continuity.next_command_id;
+    let payload = serve_wire(owner, admitted, command, wire::COMMAND_TYPE_BOSS_DIFFICULTY,
+        wire::encode_request(&Request::Start { context, difficulty: 15 }).map_err(debug)?,
+    ).await?;
+    assert_eq!(wire::decode_reply(&payload).map_err(debug)?, Reply::Closed { context });
+    let attempt: (i16, i64) = sqlx::query_as("SELECT a.difficulty,count(p.character_id)
+        FROM game_phosphorus_world_attempts a JOIN game_phosphorus_world_attempt_participants p USING(difficulty_context_id)
+        WHERE a.difficulty_context_id=encode($1,'hex')::uuid GROUP BY a.difficulty")
+        .bind(context.as_slice()).fetch_one(&h.pool).await?;
+    assert_eq!(attempt, (15, 1));
+
+    advance(owner, Duration::from_secs(1)).await?;
+    let boss = subject(owner, FIRST).await?;
+    let expected = {
+        let runtime = owner.runtime.lock().await;
+        runtime.companion_policy(FIRST).map_err(debug)?.maximum_health * 175 / 100
+    };
+    assert_eq!(owner.runtime.lock().await.live_creature_health(boss), Some(expected));
+    let augur = subject(owner, "oteryn:creature.moonsilver_augur").await?;
+    assert!(owner.runtime.lock().await.live_creature_health(augur).is_some());
+    let (before, after) = hit_phosphorus(owner, admitted, boss, 9920).await?;
+    assert_eq!(before, expected);
+    assert_eq!(after, before);
+    finish_trial(owner, admitted, h, boss, None).await?;
+    let outcome: (i16, bool, bool) = sqlx::query_as(
+        "SELECT record.highest_defeated, attempt.death_id IS NOT NULL,
+            EXISTS(SELECT 1 FROM game_boss_reward_deaths d WHERE d.death_id=attempt.death_id
+                AND d.boss_key='oteryn:creature.phosphorus_final')
+         FROM game_phosphorus_world_attempts attempt
+         JOIN game_character_boss_difficulty_records record ON record.character_id=encode($2,'hex')::uuid
+         WHERE attempt.difficulty_context_id=encode($1,'hex')::uuid AND record.boss_key=$3",
+    )
+    .bind(context.as_slice())
+    .bind(character.as_bytes().as_slice())
+    .bind(key)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(outcome, (15, true, true));
+
+    Ok(())
 }
 
 pub(super) async fn exercise(
@@ -227,6 +307,17 @@ pub(super) async fn exercise(
     assert_eq!(start, shielded);
     cross_a_draining_rift(owner, admitted).await?;
     clear_the_active_curse(owner, admitted).await?;
+    finish_trial(owner, admitted, h, boss, Some((&mut peer, peer_character))).await?;
+    complete_at_fate_forge(owner, admitted, h).await
+}
+
+async fn finish_trial(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    boss: ExactActorRef,
+    mut teammate: Option<(&mut AdmittedSession, crate::domain::CharacterId)>,
+) -> TestResult {
     let first = subject(owner, ROLES[0].0).await?;
     super::questpc7_native_deaths_fixtures::lethal_creature_with_quest_reactions(
         owner, admitted, first, 9921, ROLES[0].0,
@@ -267,10 +358,10 @@ pub(super) async fn exercise(
             local(arrival)
         );
         advance(owner, Duration::from_secs(1)).await?;
-        if index == 0 {
+        if index == 0 && let Some((peer, peer_character)) = &mut teammate {
             let (first_approach, direction, first_arrival, _) = ROUNDS[0];
             travel(owner, admitted, at(first_arrival.x, first_arrival.y + 1)).await?;
-            step_to(owner, &mut peer, first_approach, direction, first_arrival).await?;
+            step_to(owner, peer, first_approach, direction, first_arrival).await?;
             let value = character_stage(h, peer_character.as_bytes()).await?;
             assert_eq!(value, 12, "only the lever user previously held stage eleven");
         }
@@ -305,7 +396,7 @@ pub(super) async fn exercise(
     let character = admitted.item_fence.ok_or("Phosphorus victor fence")?.character_id;
     let value = character_stage(h, character.as_bytes()).await?;
     assert_eq!(value, 15);
-    complete_at_fate_forge(owner, admitted, h).await
+    Ok(())
 }
 
 async fn character_stage(h: &Harness, character: &[u8]) -> TestResult<i64> {

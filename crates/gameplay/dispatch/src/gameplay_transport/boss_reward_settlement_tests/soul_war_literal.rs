@@ -42,6 +42,7 @@ fn srx3_soul_war_personal_loot_keeps_literal_local_chance_for_every_recipient()
                 ],
                 reward,
                 died_at_unix_ms: 1_000_000,
+                phosphorus_difficulty: None,
             };
             let plan = |frozen: &FrozenBossDeath| {
                 plan_personal_death_with_slots(
@@ -164,6 +165,7 @@ fn pinned_private_reward_rows_have_active_item_policies() -> Result<(), Box<dyn 
                 participants: vec![participant(10, 100, 0, 0)],
                 reward,
                 died_at_unix_ms: 1_000_000,
+                phosphorus_difficulty: None,
             };
             let mut awarded = false;
             for seed in 32..=159 {

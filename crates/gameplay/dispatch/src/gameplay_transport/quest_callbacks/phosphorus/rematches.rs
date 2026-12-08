@@ -79,6 +79,7 @@ impl Rematch {
         runtime: &mut ChannelRuntimeV1,
         map: &BundleMap,
         cells: &NativeEntryMovementCells,
+        difficulty: Option<([u8; 16], u8)>,
     ) -> bool {
         if self.actor.is_some() || self.defeated {
             return false;
@@ -102,8 +103,18 @@ impl Rematch {
         let Ok(actors) = runtime.commit_quest_creature_spawn(&[(creature, health, at)]) else {
             return false;
         };
-        self.actor = actors.first().copied();
-        self.actor.is_some()
+        let Some(actor) = actors.first().copied() else {
+            return false;
+        };
+        if runtime
+            .apply_phosphorus_difficulty(actor, difficulty)
+            .is_err()
+        {
+            let _ = runtime.remove_encounter_actor(actor);
+            return false;
+        }
+        self.actor = Some(actor);
+        true
     }
 
     pub(super) fn note_death(

@@ -2,6 +2,7 @@
 //! death-time census and the original immutable table; the ordinary corpse has no reward loot.
 use super::*;
 use crate::domain::item_definition::ItemDefinitionFacts;
+use crate::domain::loot_data::{LootDefinitionRef, LootTableEntry};
 use crate::durability::boss_encounter::reward_chest::scoped_death_id;
 use crate::durability::boss_encounter::reward_chest::{
     BOSS_REWARD_CONTRIBUTORS_MAX, BOSS_REWARD_ITEMS_MAX, BOSS_REWARD_PARTICIPANTS_MAX,
@@ -218,6 +219,37 @@ fn pity_loot_table(
     Some(boosted)
 }
 
+fn phosphorus_loot_table(table: &LootTableDefinition, level: u8) -> Option<LootTableDefinition> {
+    if level < 5 {
+        return None;
+    }
+    let mut table = table.clone();
+    for (key, minimum, probability_ppm) in [
+        ("oteryn:item.tibia.i54640", 5, 200_000),
+        ("oteryn:item.tibia.i54651", 15, 3_000),
+    ] {
+        if level >= minimum {
+            table.entries.push(LootTableEntry {
+                item: LootDefinitionRef::new("Item", key, "definition-r1"),
+                min_count: 1,
+                max_count: 1,
+                probability_ppm: Some(probability_ppm),
+                details: Default::default(),
+            });
+        }
+    }
+    Some(table)
+}
+
+fn roll_phosphorus_sigil(death: [u8; 16], character: [u8; 16], level: u8) -> bool {
+    let chance = 12_500 + u64::from(level.saturating_sub(25)) * 500;
+    level >= 25
+        && oteryn_gameplay_items::reward_bag::reward_bag_bounded_draw(
+            death, 0, character, b'A', 1_000_000,
+        )
+        .is_some_and(|roll| roll < chance)
+}
+
 fn plan_personal_death_with_slots(
     death: [u8; 16],
     boss_key: &str,
@@ -278,6 +310,12 @@ fn plan_personal_death_with_slots(
     let death_second =
         i64::try_from(frozen.died_at_unix_ms / 1_000).map_err(|_| PlanError::Overflow)?;
     let scheduled_factor = f64::from(rates_at(death_second).boss_loot) / f64::from(NEUTRAL_RATE);
+    let level = frozen.phosphorus_difficulty.map_or(0, |(_, level)| level);
+    let difficulty_factor = f64::from(100 + u16::from(level) * 2) / 100.0;
+    let difficulty_table = phosphorus_loot_table(&frozen.reward.loot_table, level);
+    let base_loot = difficulty_table
+        .as_ref()
+        .unwrap_or(&frozen.reward.loot_table);
     let mut failure = None;
     // The existing personal-container owner freezes eligibility before invoking the loot
     // callback. A fallible roll rejects the entire death plan; its empty temporary result
@@ -299,7 +337,7 @@ fn plan_personal_death_with_slots(
                 .iter()
                 .find(|(c, _)| *c == character)
                 .map_or(0, |(_, b)| *b);
-            let boosted = pity_loot_table(&frozen.reward.loot_table, pity_bonus);
+            let boosted = pity_loot_table(base_loot, pity_bonus);
             let loot = plan_boss_loot_with_bonus(
                 death,
                 character,
@@ -308,14 +346,23 @@ fn plan_personal_death_with_slots(
                     .loot_table_ref
                     .as_ref()
                     .ok_or(PlanError::ContentUnavailable)?,
-                boosted.as_ref().unwrap_or(&frozen.reward.loot_table),
-                factors[index] * scheduled_factor,
+                boosted.as_ref().unwrap_or(base_loot),
+                factors[index] * scheduled_factor * difficulty_factor,
                 top == Some(character),
                 rolls,
                 &equipment,
             )
             .map_err(PlanError::Loot)?;
-            materialize_plan(loot, &facts)
+            let mut items = materialize_plan(loot, &facts)?;
+            if roll_phosphorus_sigil(death, character, level) {
+                let definition = TypedDefinitionRef {
+                    family: "Item".into(),
+                    production_key: "oteryn:item.tibia.i53225".into(),
+                    revision_ref: "definition-r1".into(),
+                };
+                append_reward_stacks(&mut items, (definition, 1), None, &facts)?;
+            }
+            Ok(items)
         })();
         match planned {
             Ok(items) => items,
@@ -478,6 +525,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     boss_key: entry.creature.clone(),
                     minted_at_unix_ms: entry.facts.died_at_unix_ms,
                     rewards: None,
+                    phosphorus_difficulty: None,
                 };
                 let _ = entry.boss_reward_plan.set(plan);
             }
@@ -517,11 +565,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // Use the authored boss identity when present, otherwise the qualified creature key.
         // reward_boss is the native classification; Bosstiary membership is not required.
-        let key = frozen
-            .reward
-            .boss
-            .as_ref()
-            .map_or(entry.creature.as_str(), |boss| boss.key.as_str());
+        let key = if frozen.phosphorus_difficulty.is_some() {
+            crate::durability::quest_world_callback::phosphorus_world::FINAL_CREATURE
+        } else {
+            frozen
+                .reward
+                .boss
+                .as_ref()
+                .map_or(entry.creature.as_str(), |boss| boss.key.as_str())
+        };
         // Capability 492: read each recipient's Moonsilver pity once, before the roll, so
         // a retry re-plans identical items; the settlement below records the victory.
         if entry.boss_pity.get().is_none() {
@@ -578,7 +630,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Err(DurabilityError::Unavailable);
             }
         };
-        let _ = entry.boss_reward_plan.set(plan.into());
+        let mut plan: crate::durability::boss_encounter::reward_chest::BossDeathAtomicPlan =
+            plan.into();
+        plan.phosphorus_difficulty = frozen.phosphorus_difficulty;
+        let _ = entry.boss_reward_plan.set(plan);
         Ok(())
     }
 }

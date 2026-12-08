@@ -68,9 +68,12 @@ pub(in crate::gameplay_transport) struct Trial {
     scope: (RuntimeScopeRefV1, ScopeOwnershipGeneration),
     participants: Vec<(ExactActorRef, GameSessionId)>,
     creatures: Vec<ExactActorRef>,
+    sentinel_fields: Vec<MovementLocalPosition>,
+    next_protector: u64,
     rematches: [Rematch; 3],
     arrivals: [Vec<(ExactActorRef, GameSessionId)>; 3],
     expires: u64,
+    difficulty: Option<([u8; 16], u8)>,
     next_rift: u64,
     hazards: hazards::Hazards,
     world: [u8; 32],
@@ -95,6 +98,7 @@ impl Trial {
         actors: &[ExactActorRef],
         participants: &[(ExactActorRef, GameSessionId)],
         now: u64,
+        difficulty: Option<([u8; 16], u8)>,
     ) -> Result<Self, CarrierError> {
         let mut boss = actors
             .iter()
@@ -107,6 +111,9 @@ impl Trial {
         if participants.is_empty() || !ROLES.iter().all(|role| native_pedestal(map, role)) {
             return Err(CarrierError::PlanConflict);
         }
+        for actor in actors.iter().copied() {
+            runtime.apply_phosphorus_difficulty(actor, difficulty)?;
+        }
         runtime.arm_phosphorus_hall(first)?;
         Ok(Self {
             scope: runtime.encounter_owner_scope(),
@@ -116,11 +123,14 @@ impl Trial {
                 .copied()
                 .filter(|actor| *actor != first)
                 .collect(),
+            sentinel_fields: Vec::new(),
+            next_protector: now,
             world: map.overlay.base().digest(),
             visible_passages: [false; 4],
             rematches: [Battle::Maior, Battle::Mimar, Battle::Phosphorus].map(Rematch::new),
             arrivals: std::array::from_fn(|_| Vec::new()),
             expires: now.saturating_add(1_200_000_000),
+            difficulty,
             next_rift: now.saturating_add(8_000_000),
             hazards: hazards::Hazards::new(now),
             boss: first,
@@ -134,6 +144,50 @@ impl Trial {
             .min(self.next_rift)
             .min(self.expires)
             .min(self.hazards.next_due())
+    }
+
+    fn level(&self) -> u8 {
+        self.difficulty.map_or(0, |(_, level)| level)
+    }
+
+    fn spawn_add(
+        &mut self,
+        runtime: &mut ChannelRuntimeV1,
+        map: &BundleMap,
+        cells: &NativeEntryMovementCells,
+        creature: &str,
+        at: MovementLocalPosition,
+    ) {
+        let Some(at) = [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)]
+            .into_iter()
+            .map(|(dx, dy)| MovementLocalPosition {
+                x: at.x + dx,
+                y: at.y + dy,
+                ..at
+            })
+            .find(|at| walkable(runtime, map, cells, *at))
+        else {
+            return;
+        };
+        let Ok(health) = runtime
+            .companion_policy(creature)
+            .map(|policy| policy.maximum_health)
+        else {
+            return;
+        };
+        let Ok(actors) = runtime.commit_quest_creature_spawn(&[(creature, health, at)]) else {
+            return;
+        };
+        if let [actor] = actors.as_slice() {
+            if runtime
+                .apply_phosphorus_difficulty(*actor, self.difficulty)
+                .is_ok()
+            {
+                self.creatures.push(*actor);
+            } else {
+                let _ = runtime.remove_encounter_actor(*actor);
+            }
+        }
     }
 
     fn retreated(&self) -> bool {
@@ -179,8 +233,19 @@ impl Trial {
                             .read_actor_position(*actor)
                             .is_ok_and(|at| battle.admits(at.position()))
                 })
+                && self.rematches[index].spawn(runtime, map, cells, self.difficulty)
+                && self.level() >= 10
+                && battle == Battle::Phosphorus
             {
-                self.rematches[index].spawn(runtime, map, cells);
+                for at in [(33737, 32750), (33749, 32752)] {
+                    self.spawn_add(
+                        runtime,
+                        map,
+                        cells,
+                        "oteryn:creature.moonsilver_sentinel",
+                        cell(at),
+                    );
+                }
             }
         }
     }
@@ -269,9 +334,24 @@ impl Trial {
                     && walkable(runtime, map, cells, candidate))
                 .then_some(candidate)
             });
-        if let Some(tile) = candidates.next().and_then(native) {
+        let final_active = self.rematches[Battle::Phosphorus.index()].actor.is_some()
+            && !self.rematches[Battle::Phosphorus.index()].defeated;
+        let extra = match (final_active, self.level()) {
+            (true, 15..) => 3,
+            (true, 10..) => 1,
+            _ => 0,
+        };
+        let field_count = 1 + extra;
+        for tile in candidates.by_ref().take(field_count).filter_map(native) {
             map.facts
                 .create_timed_movement_item(tile, 53682, now.saturating_add(8_000_000));
+        }
+        for at in self.sentinel_fields.drain(..) {
+            if let Some(tile) = native(at) {
+                map.facts
+                    .create_timed_movement_item(tile, 53682, now.saturating_add(16_000_000));
+                map.facts.emit_movement_effect(tile, 38);
+            }
         }
         if self.retreated()
             && self.rematches.iter().any(|round| {
@@ -289,6 +369,19 @@ impl Trial {
         if let Some(tile) = candidates.next().and_then(native) {
             // Native client presentation bindings: CONST_ME_ENERGYAREA.
             map.facts.emit_movement_effect(tile, 38);
+        }
+        if self.level() >= 15 {
+            for (actor, session) in &self.participants {
+                if runtime.player_control_facts(*actor, *session).is_ok()
+                    && let Ok(at) = runtime.read_actor_position(*actor)
+                    && admits_arena(at.position())
+                {
+                    self.hazards.publish_root_cloud(map, at.position(), now);
+                    if let Some(tile) = native(at.position()) {
+                        map.facts.emit_movement_effect(tile, 38);
+                    }
+                }
+            }
         }
     }
 
@@ -328,6 +421,16 @@ impl Trial {
         }
         match self.phase {
             Phase::Exposed(until) => {
+                if self.level() >= 10 && now < until && self.next_protector <= now {
+                    self.next_protector = now.saturating_add(8_000_000);
+                    self.spawn_add(
+                        runtime,
+                        map,
+                        cells,
+                        "oteryn:creature.moonsilver_protector",
+                        cell((33743, 32747)),
+                    );
+                }
                 if runtime.live_creature_health(self.boss) == Some(1)
                     && runtime.remove_encounter_actor(self.boss).is_ok()
                 {
@@ -377,10 +480,26 @@ impl Trial {
                     runtime.commit_quest_creature_spawn(&[(role_data.creature, health, spawn)])
                     && let [rival] = actors.as_slice()
                 {
+                    if runtime
+                        .apply_phosphorus_difficulty(*rival, self.difficulty)
+                        .is_err()
+                    {
+                        let _ = runtime.remove_encounter_actor(*rival);
+                        return;
+                    }
                     self.phase = Phase::Rival(role, *rival);
                     self.creatures
                         .retain(|actor| runtime.contains_live_creature(*actor));
                     self.creatures.push(*rival);
+                    if self.level() >= 10 {
+                        self.spawn_add(
+                            runtime,
+                            map,
+                            cells,
+                            "oteryn:creature.moonsilver_augur",
+                            retreat,
+                        );
+                    }
                 }
             }
             Phase::Rival(role, actor) => {
@@ -400,6 +519,19 @@ impl Trial {
         actor: ExactActorRef,
         now: u64,
     ) -> bool {
+        if self.level() >= 10
+            && self.creatures.contains(&actor)
+            && runtime
+                .borrow_combat_death()
+                .committed_lethal_receipt(actor)
+                .is_ok()
+            && let Ok(snapshot) = runtime.companion_snapshot_including_dead(actor)
+            && snapshot.state.policy.definition_key == "oteryn:creature.moonsilver_sentinel"
+        {
+            self.sentinel_fields.push(snapshot.position);
+            self.next_rift = now;
+            return true;
+        }
         for rematch in &mut self.rematches {
             if rematch.note_death(runtime, actor) {
                 self.next_due = now;

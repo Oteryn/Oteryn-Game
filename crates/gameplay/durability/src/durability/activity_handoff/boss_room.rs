@@ -699,6 +699,11 @@ pub(crate) async fn classify_and_record_defeat_in_transaction(
         instance_id,
     } = scope
     else {
+        use crate::durability::quest_world_callback::phosphorus_world;
+        if boss_key == phosphorus_world::FINAL_CREATURE {
+            let difficulty = phosphorus_world::defeated_difficulty(tx, scope, generation, death).await?;
+            return Ok(BossRoomDefeatDecision::Recorded { difficulty });
+        }
         return Ok(BossRoomDefeatDecision::Unrelated);
     };
     if death == [0; 16] || minted < 0 {

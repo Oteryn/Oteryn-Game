@@ -1964,6 +1964,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 context
             };
+            let mut context = context;
+            if oteryn_gameplay_quests::quest::make_believe::phosphorus_encounter(callback)
+                && let QuestCause::Use(command) = cause
+            {
+                let Ok(selections) = self.states.quest_callbacks.phosphorus_selections.lock()
+                else {
+                    return UseDisposition::Rejected;
+                };
+                if let Some(selection) = selections.get(&command) {
+                    context = context.with_phosphorus(selection.clone());
+                }
+            }
             let context = context.with_paid_arrivals(paid_arrivals);
             let reward_weights = self
                 .active_generation

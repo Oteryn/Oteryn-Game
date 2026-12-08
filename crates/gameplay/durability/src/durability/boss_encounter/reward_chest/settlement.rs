@@ -8,6 +8,7 @@ use crate::durability::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
 };
 use crate::durability::fresh_admission::FreshAdmissionStore;
+use crate::durability::quest_world_callback::phosphorus_world;
 use crate::durability::runtime_scope_assignment::NodeIncarnationProof;
 use crate::durability::{DurabilityError, DurabilityRoot};
 use crate::foundation::{RuntimeScopeRefV1, ScopeOwnershipGeneration};
@@ -95,7 +96,12 @@ impl DurabilityRoot {
         // A retained non-private death can be observed again at a later wall clock.
         // Its native occurrence is the identity; minted_at remains first-commit metadata.
         // Private rewards additionally bind their original frozen mint timestamp.
-        let intent = serde_json::to_vec(&json!({"world":scope.world_id().as_bytes(),"scope_kind":kind,"scope":id,"generation":generation.get(),"death":plan.death,"boss":plan.boss_key,"minted":plan.rewards.as_ref().map(|reward| reward.minted_at_unix_ms),"personal_rewards":plan.rewards.is_some()})).map_err(|_| DurabilityError::InvalidStoredState)?;
+        let mut intent = json!({"world":scope.world_id().as_bytes(),"scope_kind":kind,"scope":id,"generation":generation.get(),"death":plan.death,"boss":plan.boss_key,"minted":plan.rewards.as_ref().map(|reward| reward.minted_at_unix_ms),"personal_rewards":plan.rewards.is_some()});
+        if let Some(selection) = plan.phosphorus_difficulty {
+            intent["phosphorus_difficulty"] = json!(selection);
+        }
+        let intent =
+            serde_json::to_vec(&intent).map_err(|_| DurabilityError::InvalidStoredState)?;
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:boss-death-atomic:' || encode($1,'hex') || ':' || encode($2,'hex'),0))")
             .bind(scope.world_id().as_bytes().as_slice()).bind(plan.death.as_slice()).execute(&mut **tx).await?;
         let previous: Option<Vec<u8>> = sqlx::query_scalar("SELECT intent FROM game_boss_death_settlements WHERE world_id=encode($1,'hex')::uuid AND death_id=encode($2,'hex')::uuid")
@@ -116,6 +122,15 @@ impl DurabilityRoot {
             .fetch_one(&mut **tx)
             .await?;
             if minted > now {
+                return Ok(false);
+            }
+            if let Some(selection) = plan.phosphorus_difficulty
+                && (plan.boss_key != phosphorus_world::FINAL_CREATURE
+                    || !phosphorus_world::record_victory(
+                        tx, scope, generation, selection, plan.death, minted,
+                    )
+                    .await?)
+            {
                 return Ok(false);
             }
             sqlx::query("INSERT INTO game_boss_death_settlements(world_id,death_id,boss_key,minted_at,scope_kind,scope_id,scope_generation,personal_rewards,intent) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,$4,$5,encode($6,'hex')::uuid,$7::text::numeric,$8,$9) ON CONFLICT(world_id,death_id) DO NOTHING")
@@ -257,7 +272,19 @@ impl DurabilityRoot {
         // loot. Keep the frozen roll in the replay intent and preserve its
         // ordinals so a suppressed item cannot renumber other entitlements.
         let eligible_item = |item: &BossRewardItem| {
-            difficulty_allows_reward(&item.definition.production_key, difficulty)
+            let key = item.definition.production_key.as_str();
+            if death.boss_key == phosphorus_world::FINAL_CREATURE {
+                match key {
+                    "oteryn:item.tibia.i54651" => {
+                        return difficulty.is_some_and(|level| level >= 15);
+                    }
+                    "oteryn:item.tibia.i53225" => {
+                        return difficulty.is_some_and(|level| level >= 25);
+                    }
+                    _ => {}
+                }
+            }
+            difficulty_allows_reward(key, difficulty)
         };
         let earned_item_count = |chest: &BossRewardChestPlan| {
             chest
