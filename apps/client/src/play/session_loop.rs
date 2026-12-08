@@ -492,7 +492,6 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                         14 => outbox.browse_field_result(&response),
                         152 => outbox.item_forge_result(&response),
                         153 => outbox.depot_search_result(&response),
-                        154 if request.command_type==oteryn_client_runtime::coin_transfer::COMMAND => outbox.coin_gift_result(&response),
                         154 | 479 => outbox.store_result(&response),
                         15 if request.command_type == oteryn_client_runtime::world_interaction::world_object::COMMAND_TYPE_USE_INTENT =>
                             outbox.store_lamp_result(&response),

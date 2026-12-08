@@ -1196,7 +1196,19 @@ impl Outbox {
 
     #[cfg(test)]
     pub(in crate::play) fn next_exchange(&self) -> Option<WireExchange> {
-        let wire = self.next_registered_exchange()?;
+        Self::feature_for_test(self.next_registered_exchange()?)
+    }
+
+    #[cfg(test)]
+    pub(in crate::play) fn take_fifo_feature(&self, marker: PlayCommand) -> Option<WireExchange> {
+        let PlayCommand::RegisteredExchange { epoch, serial } = marker else {
+            return None;
+        };
+        Self::feature_for_test(self.take_ordered_exchange(epoch, serial)?)
+    }
+
+    #[cfg(test)]
+    fn feature_for_test(wire: WireExchange<ExchangeCommand>) -> Option<WireExchange> {
         let ExchangeCommand::Feature(command) = wire.command else {
             return None;
         };

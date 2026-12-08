@@ -278,9 +278,7 @@ pub(super) fn initialize<T: Stepper>(
     outbox.item_forge_initialize(session.server_mechanic_selected(152));
     let store_selected = session.server_mechanic_selected(154);
     let store_modal_selected = session.feature_selected(450);
-    outbox.initialize_exchange_panels(&[ExchangeSlot::Gift], |staged| {
-        staged.store_initialize(store_selected, store_modal_selected);
-    });
+    outbox.store_initialize(store_selected, store_modal_selected);
     {
         use oteryn_client_runtime::cui3::store::{
             CAPABILITY_NAME_INPUT_V1, browse::CAPABILITY_HOME_V1,
