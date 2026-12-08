@@ -12,8 +12,10 @@ from uuid import UUID
 
 CONTRACT = Path(__file__).resolve().parents[3] / "docs/contracts/admin-control/v1/delivery-dispositions.md"
 HTTP_FIXTURES = CONTRACT.parent / "fixtures/delivery-dispositions/http.json"
+DISPOSITION_SCHEMA = HTTP_FIXTURES.with_name("contract.schema.json")
 RESULT_WIRE_LIMIT = 1_048_576
 PUBLICATION_HEADER_LIMIT = 2048
+RETAINED_RECEIPT_LIMIT = 512 * 1024
 
 
 @cache
@@ -34,11 +36,14 @@ _STAGE_CODES = {
     "Authority/scope": "ADM_FORBIDDEN",
     "Dispatch visibility": "ADM_TARGET_NOT_FOUND",
     "Delivery ownership": "ADM_AGENT_SUPERSEDED",
+    "Authority unavailable": "ADM_TARGET_UNAVAILABLE",
     "Fingerprint/idempotency": "ADM_IDEMPOTENCY_CONFLICT",
     "Operation": "ADM_UNKNOWN_OPERATION",
     "Registration conflict": "ADM_AGENT_SUPERSEDED",
     "Params": "ADM_INVALID_PARAMS",
     "Store": "ADM_INVALID_PARAMS",
+    "Precondition": "ADM_PRECONDITION_FAILED",
+    "Legacy precondition": "legacy_mapped_progress",
 }
 
 
@@ -55,6 +60,34 @@ class ReceiverError(AssertionError):
 @cache
 def _response_fixture(code):
     return json.loads(HTTP_FIXTURES.read_text(encoding="utf-8"))[code]
+
+
+@cache
+def _disposition_schema():
+    return json.loads(DISPOSITION_SCHEMA.read_text(encoding="utf-8"))["$defs"]
+
+
+def decode_retained_receipt(encoded):
+    from tools.agents.tests.test_gpo0_disposition_fixtures import _unb64
+
+    try:
+        receipt = _unb64(encoded)
+    except ValueError as error:
+        raise ReceiverError("Params", "invalid retained receipt encoding") from error
+    if len(receipt) > RETAINED_RECEIPT_LIMIT:
+        raise ReceiverError("Ingress body limit", "decoded receipt exceeds 512 KiB")
+    return receipt
+
+
+def require_current_route_owner(owners, route, publisher):
+    owner = owners.get(route)
+    if owner is None:
+        raise ReceiverError("Authority unavailable", "publication authority: missing current route owner")
+    agent, epoch = publisher
+    if owner["agent_id"] != agent or owner["owner_epoch"] > epoch:
+        raise ReceiverError("Delivery ownership", "publication authority: current route owner superseded")
+    if owner["owner_epoch"] < epoch:
+        raise ReceiverError("Authority unavailable", "publication authority: inconsistent current route owner")
 
 
 @contextmanager
@@ -288,14 +321,14 @@ def visible_original_dispatch_refs(wire, bridge, publisher, world_scope):
 
 def receive_post(endpoint, wire_body, *, negotiated=False, publication=None, claimant=None,
                  dispatch=None, visible_dispatch_refs=(), publisher=None, publication_authority=None,
-                 dispatch_visibility=None,
+                 dispatch_visibility=None, disposition_authority=None,
                  signature_label=None, bare_result_policies=None, result_authority=None, result_params=None,
                  result_store=None, hello_scope=((), ()), phase2_allowlist=(), competing_owner=False,
                  registered_hello=None,
                  content_type="application/json", content_encoding=None, transfer_encoding=None,
                  content_length=None, ingress_only=False, guard_only=False):
     """Model authenticated POST validation in the pinned receiver and negotiated extension."""
-    from tools.agents.tests.test_gpo0_disposition_fixtures import _digest, _jcs, _unb64
+    from tools.agents.tests.test_gpo0_disposition_fixtures import _check_schema, _digest, _jcs, _unb64
     from tools.agents.tests.test_gpo0_publication_signatures import verify_signed_object
 
     # portal-rs/crates/admin/src/control/http.rs:225-253,290-299
@@ -393,6 +426,12 @@ def receive_post(endpoint, wire_body, *, negotiated=False, publication=None, cla
 
     purpose = "result" if endpoint == "results" else "disposition"
     public_key = None
+    if endpoint == "disposition":
+        definitions = _disposition_schema()
+        if not _check_schema(body, definitions["disposition_frame"], definitions):
+            raise ReceiverError("Params", "invalid typed disposition frame")
+        if body["kind"] == "historical_replay":
+            decode_retained_receipt(body["payload"]["receipt_base64url"])
     if endpoint == "results":
         # portal-rs/crates/admin/src/control/http.rs:310-318,500-504
         try:
@@ -459,30 +498,28 @@ def receive_post(endpoint, wire_body, *, negotiated=False, publication=None, cla
         if proof["dispatch_ref"] != dispatch["dispatch_ref"]:
             raise ReceiverError("Fingerprint/idempotency", f"{purpose} proof dispatch_ref mismatch")
 
-    # portal-rs/crates/admin/src/control/http.rs:514-534
-    # portal-rs/crates/admin/src/control/store.rs:1594-1612
-    if endpoint == "results":
-        dispatch, request, db_now, phase2 = result_authority(body)
-        if negotiated:
-            publisher = dispatch["original_agent_id"], dispatch["original_owner_epoch"]
-        else:
-            # portal-rs/crates/admin/src/control/http.rs:535-539
-            result_key(now=db_now)
     if proof is not None:
         # portal-rs/crates/admin/src/control/http.rs:244-268
         # Visible dispatch scope and fingerprint responses are revision-one contract rules.
-        for field, expected in zip(("publisher_agent_id", "publishing_epoch"), publisher, strict=True):
-            if proof[field] != expected:
-                raise ReceiverError("Authority/scope", f"{purpose} proof {field} mismatch")
         for field in ("dispatch_ref", "route", "request_fingerprint"):
             if proof[field] != dispatch[field] or (endpoint == "disposition" and body.get(field) != dispatch[field]):
                 raise ReceiverError("Fingerprint/idempotency", f"{purpose} proof {field} mismatch")
+        if endpoint == "results":
+            publisher = dispatch["original_agent_id"], dispatch["original_owner_epoch"]
+        for field, expected in zip(("publisher_agent_id", "publishing_epoch"), publisher, strict=True):
+            if proof[field] != expected:
+                raise ReceiverError("Authority/scope", f"{purpose} proof {field} mismatch")
         if proof["purpose"] != purpose:
             raise ReceiverError("Params", f"{purpose} proof purpose must be {purpose}")
         if proof["contract"] != "oteryn.admin-publication.v1":
             raise ReceiverError("Params", f"invalid {purpose} publication proof parameters")
 
     if endpoint == "results":
+        # portal-rs/crates/admin/src/control/http.rs:514-539
+        # portal-rs/crates/admin/src/control/store.rs:1594-1612
+        request, db_now, phase2 = result_authority(body)
+        if not negotiated:
+            result_key(now=db_now)
         # portal-rs/crates/admin/src/control/http.rs:541-549
         if negotiated or not phase2 or request["dry_run"]:
             result_params(body, request, db_now)
@@ -503,6 +540,8 @@ def receive_post(endpoint, wire_body, *, negotiated=False, publication=None, cla
         if not negotiated and phase2:
             result_params(body, request, db_now)
         return body, body_digest
+    if disposition_authority is not None:
+        disposition_authority(authenticated_publisher)
     return proof
 
 

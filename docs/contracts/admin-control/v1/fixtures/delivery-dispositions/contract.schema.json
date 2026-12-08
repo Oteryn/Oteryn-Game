@@ -1049,6 +1049,10 @@
     "attest_receipt_exchange": {
       "type": "object",
       "properties": {
+        "db_now": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+        },
         "request": {
           "type": "object",
           "properties": {
@@ -1084,6 +1088,7 @@
         }
       },
       "required": [
+        "db_now",
         "request",
         "response"
       ],
@@ -1092,6 +1097,10 @@
     "bridge_bare_delivery_exchange": {
       "type": "object",
       "properties": {
+        "db_now": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+        },
         "request": {
           "type": "object",
           "properties": {
@@ -1154,6 +1163,7 @@
         }
       },
       "required": [
+        "db_now",
         "request",
         "response"
       ],
