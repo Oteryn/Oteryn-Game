@@ -132,13 +132,24 @@ impl PlayLink {
         let Ok(payload) = encode_target_move_intent(intent) else {
             return false;
         };
-        self.commands
+        let sent = self
+            .commands
             .send(PlayCommand::ServerMechanic(ServerMechanicCommand {
                 capability: CAPABILITY_TARGET_MOVE_V1,
                 command_type: COMMAND_TYPE_TARGET_MOVE_INTENT,
                 payload,
             }))
-            .is_ok()
+            .is_ok();
+        #[cfg(bevy_shell)]
+        if sent
+            && (matches!(intent, TargetMoveIntent::Follow(_))
+                || (intent == TargetMoveIntent::Stop
+                    && mailbox.actor_live_state.follow_target().is_some()))
+        {
+            let mut mailbox = mailbox;
+            self.queue_follow_state(&mut mailbox);
+        }
+        sent
     }
 
     pub(in crate::play) fn request_target_walk(&self, position: ActorPosition) -> bool {

@@ -13,6 +13,17 @@ fn default_step_duration() -> Duration {
         .unwrap_or(Duration::from_millis(550))
 }
 
+/// Actual step replies observed by this view, never inferred from input or position.
+#[cfg(bevy_shell)]
+#[derive(Debug, Clone, Copy, serde::Serialize)]
+pub(crate) struct StepReceipt {
+    pub(in crate::play) reply_count: u64,
+    pub(in crate::play) command_id: u64,
+    pub(in crate::play) result_server_sequence: u64,
+    pub(in crate::play) accepted: bool,
+    pub(in crate::play) moved: bool,
+}
+
 pub(in crate::play) const fn step_direction(direction: StepDir) -> StepDirection {
     match direction {
         StepDir::North => StepDirection::North,

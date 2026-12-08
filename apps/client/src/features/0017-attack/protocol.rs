@@ -60,6 +60,10 @@ impl crate::play::Outbox {
         let wire = crate::play::mailbox::lock(&self.0).wire_combat(command);
         let report = session.combat(wire).await?;
         self.battle_result(report, session.battle_state(), panel_command);
+        #[cfg(bevy_shell)]
+        if report == CombatReport::Cast(oteryn_session::SpellCastDisposition::Cast) {
+            self.refresh_shield_after_cast(session).await?;
+        }
         Ok(report)
     }
 

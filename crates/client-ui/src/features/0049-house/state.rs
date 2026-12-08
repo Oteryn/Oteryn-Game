@@ -16,6 +16,9 @@ pub struct Panel {
     pub pending_acl_read: bool,
     pub acl_snapshot: Option<house::HouseAclSnapshot>,
     pub pending_index: usize,
+    /// An accepted mutation to reconcile through the existing catalogue.
+    pub committed_intent: Option<FeatureCommand>,
+    pub bid_refresh: Option<FeatureCommand>,
     pub world: [u8; 16],
     pub town: String,
     pub page: Page,
@@ -32,6 +35,7 @@ impl Panel {
             return;
         }
         self.pending = None;
+        let bid_refresh = self.bid_refresh.take().as_ref() == Some(command);
         let after = self.pending_after.take();
         let acl_write = std::mem::take(&mut self.pending_acl);
         let acl_read = std::mem::take(&mut self.pending_acl_read);
@@ -90,6 +94,14 @@ impl Panel {
                     }
                     self.page.rows.append(&mut page.rows);
                     self.page.cursor = page.cursor;
+                } else if bid_refresh {
+                    for row in page.rows {
+                        if let Some(existing) =
+                            self.page.rows.iter_mut().find(|old| old.house == row.house)
+                        {
+                            *existing = row;
+                        }
+                    }
                 } else {
                     self.auction_order = auction_order;
                     self.page_after = after;
@@ -116,6 +128,9 @@ impl Panel {
                         _ => tr!("The server refused the action"),
                     });
                 }
+                if d == 1 && command.kind == 56 && !acl_write {
+                    self.committed_intent = Some(command.clone());
+                }
                 if let Some(row) = self.page.rows.get_mut(self.pending_index)
                     && acl_write
                     && revision != 0
@@ -127,6 +142,8 @@ impl Panel {
         };
         if result.is_err() {
             self.collecting = false;
+        } else if bid_refresh {
+            return;
         }
         self.feedback = result.map_or_else(str::to_owned, |()| {
             if acl_read {
