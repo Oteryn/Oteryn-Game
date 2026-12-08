@@ -40,7 +40,6 @@ pub(in crate::play) use assignments::{activate as activate_extra, clear_extra};
 pub(crate) struct SlotSnapshot {
     action: Option<BarAction>,
     cast_index: Option<std::num::NonZeroU32>,
-    archive_edit: u64,
 }
 
 #[cfg(bevy_shell)]
@@ -55,7 +54,6 @@ impl crate::play::PlayLink {
         Some(SlotSnapshot {
             action: mailbox.bar_actions.saved.0.get(&slot).cloned(),
             cast_index: mailbox.spell_bar.bar.spell(index),
-            archive_edit: mailbox.spellbook_details.archive_edit,
         })
     }
 }

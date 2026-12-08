@@ -11,6 +11,7 @@ use std::{
 const FADE_IN: Duration = Duration::from_millis(400);
 const HOLD: Duration = Duration::from_millis(3000);
 const FADE_OUT: Duration = Duration::from_millis(300);
+const TITLE_REFRESH: Duration = Duration::from_secs(10);
 
 #[derive(Component)]
 struct Banner;
@@ -19,6 +20,7 @@ struct Queue {
     generation: Option<u64>,
     learned_spells: Option<BTreeSet<u32>>,
     earned_titles: Option<Vec<CharacterTitle>>,
+    next_title_refresh: Option<Duration>,
     task_board: Option<full::Reply>,
     pending: VecDeque<String>,
     current: Option<(String, Duration)>,
@@ -119,10 +121,19 @@ fn feed(mut owner: NonSendMut<HostOwner>, time: Res<Time>, mut queue: ResMut<Que
             owner.settings.preferences.game_window.banner && play.view.screen_message_controls().0;
         let existing_notices = notices.len();
         let titles = play.link.character_info_panel();
-        if titles.selected
-            && let Some(titles) = titles.own_titles
-        {
-            queue.observe_titles(titles.earned, &mut notices);
+        if titles.selected {
+            let now = time.elapsed();
+            if let Some(titles) = titles.own_titles {
+                queue.observe_titles(titles.earned, &mut notices);
+                queue.next_title_refresh.get_or_insert(now + TITLE_REFRESH);
+            }
+            if !titles.pending
+                && queue.next_title_refresh.is_none_or(|next| now >= next)
+                && !play.view.gameplay_input_blocked(&play.link)
+            {
+                play.link.request_own_character_title();
+                queue.next_title_refresh = Some(now + TITLE_REFRESH);
+            }
         }
         if let Some(board) = play
             .link
@@ -734,6 +745,56 @@ mod tests {
         );
         advance(&mut app, 3700);
         assert!(text(&mut app).is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn title_earned_before_opening_catalogue_reaches_banner_and_capture() -> Result {
+        use crate::combat_input::PlayCommand;
+        use oteryn_client_runtime::raw_feature::{CommandStatus, GatedCommandResult};
+
+        let (mut app, outbox, mut commands) = app_with_commands()?;
+        app.world_mut()
+            .non_send_mut::<HostOwner>()
+            .settings
+            .preferences
+            .screenshots
+            .on_achievement = true;
+        outbox.bevy_character_info_selected();
+        let [initial, unlocked, ..] = CharacterTitle::ALL;
+        for (sequence, titles) in [(1, vec![initial]), (2, vec![initial, unlocked])] {
+            advance(&mut app, 10_000);
+            let Ok(PlayCommand::Feature(query)) = commands.try_recv() else {
+                return Err("play must refresh own titles without opening the catalogue".into());
+            };
+            let mut payload = vec![0; 69];
+            payload.push(u8::try_from(titles.len())?);
+            payload.extend(titles.iter().map(|title| title.id()));
+            payload.push(0);
+            outbox.bevy_properties_result(
+                &query,
+                &GatedCommandResult {
+                    command_id: sequence,
+                    server_sequence: sequence,
+                    status: CommandStatus::Accepted,
+                    payload,
+                },
+            );
+            app.update();
+            if sequence == 1 {
+                assert!(text(&mut app).is_empty());
+            }
+        }
+        assert_eq!(
+            text(&mut app),
+            format!("Unlocked title: {}", unlocked.name())
+        );
+        assert!(
+            app.world()
+                .non_send::<HostOwner>()
+                .settings
+                .manual_capture_requested()
+        );
         Ok(())
     }
 

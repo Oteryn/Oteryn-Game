@@ -718,6 +718,19 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 publish(&mut session, &outbox, &mut held);
                 continue;
             }
+            Ok(PlayCommand::ChatComposer(intent, completion)) => {
+                match session.chat_public(&intent).await {
+                    Ok(outcome) => {
+                        outbox.chat_composer_result(&intent, &completion, &outcome);
+                        publish(&mut session, &outbox, &mut held);
+                        continue;
+                    }
+                    Err(error) => {
+                        completion.finish(false);
+                        error
+                    }
+                }
+            }
             Ok(PlayCommand::ChatPublic(intent)) => match session.chat_public(&intent).await {
                 Ok(outcome) => {
                     outbox.chat_result(&intent, &outcome);
