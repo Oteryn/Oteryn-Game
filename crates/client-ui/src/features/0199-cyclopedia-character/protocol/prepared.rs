@@ -328,9 +328,23 @@ impl PreparedRequest {
         }
     }
 
+    /// A legacy achievement page contains account facts, even for a character target.
+    pub fn achievement_format_matches(&self, panel: &CyclopediaCharacterPanel) -> bool {
+        match &self.reply {
+            Reply::Character(CharacterReply::Achievements { .. }) => {
+                panel.achievement_completion.is_none()
+            }
+            Reply::Character(CharacterReply::FilteredAchievements { .. }) => {
+                panel.achievement_completion.is_some()
+            }
+            _ => true,
+        }
+    }
+
     /// An activity destination can negotiate a different selection from the source.
     pub fn supported_by(&self, panel: &CyclopediaCharacterPanel) -> bool {
         panel.selected
+            && self.achievement_format_matches(panel)
             && match &self.reply {
                 Reply::Vocation => panel.extensions.vocation,
                 Reply::Blessings { details, holdings } => {
@@ -347,8 +361,7 @@ impl PreparedRequest {
                     generation,
                     ..
                 }) => {
-                    panel.achievement_completion.is_some()
-                        && Some(*character) == panel.target.or(panel.achievement_character)
+                    Some(*character) == panel.target.or(panel.achievement_character)
                         && *generation == panel.profile_generation
                 }
                 Reply::Character(_) => true,

@@ -180,6 +180,7 @@ impl crate::play::Outbox {
                                 peer: Peer {
                                     paid: Arc::default(),
                                     receipt: Some(ReceiptPeer {
+                                        probes: None,
                                         session: 1,
                                         next_command_id: 31,
                                         response: None,
@@ -486,6 +487,7 @@ async fn proficiency_stale_submission_stamp_never_reaches_wire() -> TestResult {
     let mut peer = Peer {
         paid: Arc::default(),
         receipt: Some(ReceiptPeer {
+            probes: None,
             session: 1,
             next_command_id: 31,
             response: None,

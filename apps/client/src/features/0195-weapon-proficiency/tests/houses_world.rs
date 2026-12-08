@@ -74,6 +74,7 @@ fn proficiency_houses_edit_before_startup_keeps_original_lookup_key() -> TestRes
                     Peer {
                         paid: Arc::default(),
                         receipt: Some(ReceiptPeer {
+                            probes: None,
                             session: 2,
                             next_command_id: 60,
                             response: Some(LookupReply::Decoded(Reply::NotFound)),

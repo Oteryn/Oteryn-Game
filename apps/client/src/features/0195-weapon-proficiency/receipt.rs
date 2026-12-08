@@ -13,7 +13,7 @@ use oteryn_client_runtime::weapon_proficiency_state::{
 };
 use oteryn_session::SessionError;
 use std::{
-    collections::{BTreeMap, btree_map::Entry},
+    collections::{BTreeMap, VecDeque, btree_map::Entry},
     sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError},
 };
 
@@ -38,11 +38,18 @@ pub(crate) struct RecoveryPresentation {
     pub(crate) text: Arc<str>,
 }
 
+#[cfg(all(test, bevy_shell))]
+impl RecoveryPresentation {
+    pub(crate) fn receipt_key(&self) -> [u8; 41] {
+        self.key
+    }
+}
+
 #[derive(Default)]
 struct Retained {
     device_generation: u64,
     keys: BTreeMap<Character, Outstanding>,
-    presentations: BTreeMap<Character, RecoveryPresentation>,
+    presentations: BTreeMap<Character, VecDeque<RecoveryPresentation>>,
 }
 
 impl Retained {
@@ -52,20 +59,23 @@ impl Retained {
         outstanding: Outstanding,
         text: impl Into<Arc<str>>,
     ) {
-        self.presentations.insert(
-            character.clone(),
-            RecoveryPresentation {
-                generation: SubmissionStamp(device_generation(self)),
+        let generation = SubmissionStamp(device_generation(self));
+        let queue = self.presentations.entry(character.clone()).or_default();
+        queue.retain(|record| record.generation == generation);
+        if !queue.iter().any(|record| record.key == outstanding.key) {
+            queue.push_back(RecoveryPresentation {
+                generation,
                 key: outstanding.key,
                 text: text.into(),
-            },
-        );
+            });
+        }
     }
 
     #[cfg(any(test, bevy_shell))]
     fn presentation(&self, character: &Character) -> Option<&RecoveryPresentation> {
         self.presentations
             .get(character)
+            .and_then(VecDeque::front)
             .filter(|record| record.generation.0 == device_generation(self))
     }
 }
@@ -195,8 +205,13 @@ impl crate::play::PlayLink {
             return;
         };
         let mut retained = pending();
-        if retained.presentation(&character) == Some(observed) {
-            retained.presentations.remove(&character);
+        if retained.presentation(&character) == Some(observed)
+            && let Entry::Occupied(mut entry) = retained.presentations.entry(character)
+        {
+            entry.get_mut().pop_front();
+            if entry.get().is_empty() {
+                entry.remove();
+            }
         }
     }
 
@@ -244,6 +259,37 @@ pub(in crate::play) fn handles<T: Stepper>(session: &T, command: &FeatureCommand
     session.feature_selected(GatedCommandResult::WEAPON_PROFICIENCY_RECEIPT_CAPABILITY)
         && (is_mutation(command)
             || (command.capability == STATE_CAPABILITY && command.kind == STATE))
+}
+
+/// A retained key still needs a definitive outcome before another mutation can be sent.
+pub(in crate::play) fn block_unresolved_mutation(
+    outbox: &Outbox,
+    admission: &Admission,
+    command: &FeatureCommand,
+    stamp: SubmissionStamp,
+) -> bool {
+    if !is_mutation(command) {
+        return false;
+    }
+    let retained = pending();
+    if stamp.0 != device_generation(&retained) {
+        return false;
+    }
+    let blocked = admission
+        .character
+        .as_ref()
+        .is_some_and(|character| retained.keys.contains_key(character));
+    let mut mailbox = lock(&outbox.0);
+    let panel = &mut mailbox.weapon_proficiency;
+    panel.recovery_guidance = blocked.then_some(
+        "A previous proficiency action is still unresolved. Log out and reconnect to check its outcome.",
+    );
+    if blocked {
+        panel.pending = false;
+        panel.clear_confirmation = None;
+        panel.result = None;
+    }
+    blocked
 }
 
 pub(in crate::play) async fn exchange<T: Stepper>(
@@ -420,6 +466,7 @@ fn reset_observation(outbox: &Outbox) {
     let panel = &mut mailbox.weapon_proficiency;
     panel.pending = false;
     panel.mutation_uncertain = false;
+    panel.recovery_guidance = None;
     panel.invalidate_observation();
 }
 
@@ -456,6 +503,7 @@ fn complete(
     if !accepted(&submission)
         || !outbox.apply_weapon_proficiency_result(&submission, |panel| {
             panel.mutation_uncertain = false;
+            panel.recovery_guidance = None;
             outcome = panel.result.take();
         })
     {
@@ -484,7 +532,6 @@ fn proficiency_matching_receipt_completes_once_for_each_submission_kind()
     let mut session = [0; 16];
     session[6] = 0x70;
     session[8] = 0x80;
-    let character = (session, "duplicate-receipt-completion".into());
     for (submission, kind, reply) in [
         (
             Submission::Select,
@@ -503,6 +550,7 @@ fn proficiency_matching_receipt_completes_once_for_each_submission_kind()
             }),
         ),
     ] {
+        let character = (session, format!("duplicate-receipt-completion-{kind}"));
         let (link, _, outbox) = crate::play::play_channel();
         let outstanding = Outstanding {
             key: Request {

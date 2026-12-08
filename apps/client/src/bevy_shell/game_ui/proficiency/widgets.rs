@@ -207,6 +207,9 @@ pub(super) fn render(
     if let Some(feedback) = panel.feedback {
         status.push(feedback);
     }
+    if let Some(guidance) = panel.recovery_guidance {
+        status.push(guidance);
+    }
     if let Some(notice) = recovery_notice
         && panel.feedback != Some(notice)
     {
@@ -221,7 +224,8 @@ pub(super) fn render(
             width: percent(100.),
             display: Display::Grid,
             grid_template_columns: vec![RepeatedGridTrack::flex(
-                if recovery_notice.is_some() { 3 } else { 2 },
+                2 + u16::from(recovery_notice.is_some())
+                    + u16::from(panel.recovery_guidance.is_some()),
                 1.,
             )],
             column_gap: px(8.),
@@ -261,6 +265,19 @@ pub(super) fn render(
                 kind: Kind::AcknowledgeNotice,
             },
             tr!("Dismiss"),
+            true,
+        );
+    }
+    if panel.recovery_guidance.is_some() {
+        button(
+            commands,
+            skin,
+            footer,
+            Control {
+                key,
+                kind: Kind::LogoutToReconnect,
+            },
+            tr!("Logout"),
             true,
         );
     }
@@ -537,6 +554,7 @@ fn control_identity(control: &Control) -> (u8, usize, usize) {
         Kind::ResetCommitted => (13, 0, 0),
         Kind::Filter(change) => (14, change as usize, 0),
         Kind::AcknowledgeNotice => (15, 0, 0),
+        Kind::LogoutToReconnect => (16, 0, 0),
     }
 }
 fn same_role(world: &World, target: Entity, source: Entity) -> bool {

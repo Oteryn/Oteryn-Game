@@ -72,6 +72,11 @@ pub(super) fn perform(
                 link.acknowledge_weapon_proficiency_recovery(record);
             }
         }
+        Kind::LogoutToReconnect => {
+            if panel.recovery_guidance.is_some() {
+                link.request_logout();
+            }
+        }
         Kind::Filter(change) => state.filters.change(change),
         Kind::Perk(level, perk) => {
             let Some(entry) = panel.weapon_entry() else {
@@ -229,6 +234,14 @@ pub(super) fn advance(
         return;
     }
     if panel.pending {
+        return;
+    }
+    if panel.recovery_guidance.is_some() && d.waiting.is_some() {
+        d.applying = false;
+        d.close = false;
+        d.waiting = None;
+        d.feedback.clear();
+        state.dirty = true;
         return;
     }
     if d.base

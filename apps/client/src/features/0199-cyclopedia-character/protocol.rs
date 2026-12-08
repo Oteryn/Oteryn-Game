@@ -1,5 +1,8 @@
-use super::input::{self, ReplyFor};
-use crate::play::{Outbox, mailbox::lock};
+use super::input::{Kind, ReplyFor, Window, drain_cyclopedia_intents};
+use crate::play::{
+    Outbox,
+    mailbox::{Mailbox, lock},
+};
 use oteryn_client_runtime::raw_feature::{FeatureCommand, GatedCommandResult};
 impl Outbox {
     pub(in crate::play) fn blessings_details_initialize(&self, selected: bool) {
@@ -21,12 +24,27 @@ impl Outbox {
         self.cyclopedia_character_initialize_with_gallery(selected, false);
     }
 
+    #[cfg(test)]
     pub(in crate::play) fn cyclopedia_character_initialize_with_gallery(
         &self,
         selected: bool,
         owned_selected: bool,
     ) {
+        self.cyclopedia_character_initialize_with_capabilities(selected, owned_selected, false);
+    }
+
+    pub(in crate::play) fn cyclopedia_character_initialize_with_capabilities(
+        &self,
+        selected: bool,
+        owned_selected: bool,
+        achievement_filter_selected: bool,
+    ) {
+        use oteryn_client_runtime::cyclopedia_character::achievements::Completion;
         let mut mailbox = lock(&self.0);
+        // The admitted Character UUID is captured by PlayLink::world_channels before the task starts.
+        let own_character = oteryn_platform_client::native_login::parse_uuid_v7(
+            &mailbox.connection.channel_character,
+        );
         // A bound scope carries its opening into destination initialization.
         let blessings_open =
             mailbox.scope_session.is_some() && mailbox.cyclopedia_character.blessings.open;
@@ -36,19 +54,14 @@ impl Outbox {
         panel.blessings.open = blessings_open;
         panel.gallery = Default::default();
         panel.gallery.owned_selected = owned_selected;
-    }
-    pub(in crate::play) fn cyclopedia_achievement_filter_initialize(&self, selected: bool) {
-        use oteryn_client_runtime::cyclopedia_character::achievements::Completion;
-        let mut mailbox = lock(&self.0);
-        // The admitted Character UUID is captured by PlayLink::world_channels before the task starts.
-        let own_character = oteryn_platform_client::native_login::parse_uuid_v7(
-            &mailbox.connection.channel_character,
-        );
-        let panel = &mut mailbox.cyclopedia_character;
         panel.achievement_character = own_character;
-        panel.achievement_completion =
-            selected.then_some(panel.achievement_completion.unwrap_or(Completion::Completed));
+        panel.achievement_completion = achievement_filter_selected.then_some(
+            panel
+                .achievement_completion
+                .unwrap_or(Completion::Completed),
+        );
     }
+
     /// Capabilities 487 and 488 append fields to the tab replies of a session that selected them.
     pub(in crate::play) fn cyclopedia_character_extensions(&self, vocation: bool, deaths: bool) {
         lock(&self.0).cyclopedia_character.extensions =
@@ -75,11 +88,11 @@ impl Outbox {
         &self,
         command: &FeatureCommand,
     ) -> Option<ReplyFor> {
-        input::start_exchange(&mut lock(&self.0), command)
+        start_exchange(&mut lock(&self.0), command)
     }
 
     pub(in crate::play) fn cyclopedia_reply(&self, reply: ReplyFor, result: &GatedCommandResult) {
-        input::resolve_reply(&mut lock(&self.0), reply, result);
+        resolve_reply(&mut lock(&self.0), reply, result);
     }
 
     // Fixtures that feed replies directly still advance the production dispatch phase.
@@ -88,13 +101,13 @@ impl Outbox {
         &self,
         commands: &mut tokio::sync::mpsc::UnboundedReceiver<crate::combat_input::PlayCommand>,
     ) -> Result<crate::combat_input::PlayCommand, tokio::sync::mpsc::error::TryRecvError> {
-        input::drain_cyclopedia_intents(&mut lock(&self.0));
+        drain_cyclopedia_intents(&mut lock(&self.0));
         commands.try_recv()
     }
 
     #[cfg(test)]
     pub(in crate::play) fn cyclopedia_character_result(&self, result: &GatedCommandResult) {
-        input::test_reply(&mut lock(&self.0), None, false, result);
+        test_reply(&mut lock(&self.0), None, false, result);
     }
 }
 impl Outbox {
@@ -129,7 +142,7 @@ impl Outbox {
         self.blessing_holdings_initialize(true);
     }
     pub(crate) fn bevy_blessing_holdings_result(&self, result: &GatedCommandResult) {
-        input::test_reply(&mut lock(&self.0), None, true, result);
+        test_reply(&mut lock(&self.0), None, true, result);
     }
     pub(crate) fn bevy_start_cyclopedia_exchange(&self, command: &FeatureCommand) -> bool {
         self.start_cyclopedia_exchange(command).is_some()
@@ -139,13 +152,167 @@ impl Outbox {
         self.cyclopedia_character_result(result);
     }
     pub(crate) fn bevy_own_statistics_request_id(&self, command: &FeatureCommand) -> Option<u64> {
-        input::test_request_id(&lock(&self.0), command)
+        test_request_id(&lock(&self.0), command)
     }
     pub(crate) fn bevy_cyclopedia_result_for_request(
         &self,
         request_id: u64,
         result: &GatedCommandResult,
     ) {
-        input::test_reply(&mut lock(&self.0), Some(request_id), false, result);
+        test_reply(&mut lock(&self.0), Some(request_id), false, result);
     }
+}
+
+fn start_exchange(
+    mailbox: &mut Mailbox,
+    command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+) -> Option<ReplyFor> {
+    let active = mailbox.cyclopedia_active.as_ref()?;
+    if active.started || active.holdings_started {
+        return None;
+    }
+    let entry = &active.entry;
+    if entry.prepared.command() == command
+        && (!entry
+            .prepared
+            .achievement_format_matches(&mailbox.cyclopedia_character)
+            || (entry.context.uses_window_queue()
+                && (entry
+                    .context
+                    .opening
+                    .is_some_and(|opening| !opening.is_current(mailbox))
+                    || mailbox
+                        .cyclopedia_requests
+                        .iter()
+                        .any(|queued| queued.context.supersedes(&entry.context)))))
+    {
+        let active = mailbox.cyclopedia_active.take()?;
+        active
+            .entry
+            .prepared
+            .retire(&mut mailbox.cyclopedia_character, active.statistics);
+        drain_cyclopedia_intents(mailbox);
+        return None;
+    }
+    let active = mailbox.cyclopedia_active.as_mut()?;
+
+    if active.entry.prepared.command() == command {
+        active
+            .entry
+            .prepared
+            .bind_reply_format(&mailbox.cyclopedia_character);
+        active.started = true;
+        Some(ReplyFor::Primary(active.id))
+    } else if active.entry.prepared.reads_blessing_holdings()
+        && *command == oteryn_client_ui::death_and_blessings::request_holdings()
+    {
+        active.holdings_started = true;
+        Some(ReplyFor::BlessingHoldings(active.id))
+    } else {
+        None
+    }
+}
+
+fn resolve_reply(
+    mailbox: &mut Mailbox,
+    reply: ReplyFor,
+    result: &oteryn_session::GatedCommandResult,
+) {
+    let Some(active) = mailbox.cyclopedia_active.as_mut() else {
+        return;
+    };
+    match reply {
+        ReplyFor::BlessingHoldings(id) if active.id == id && active.holdings_started => {
+            active.holdings_started = false;
+            let opening = active.entry.context.opening;
+            if opening.is_none_or(|opening| opening.is_current(mailbox))
+                && let Some(active) = mailbox.cyclopedia_active.as_ref()
+            {
+                active
+                    .entry
+                    .prepared
+                    .apply_blessing_holdings(&mut mailbox.cyclopedia_character, result);
+            }
+        }
+        ReplyFor::Primary(id) if active.id == id && active.started => {
+            let Some(active) = mailbox.cyclopedia_active.take() else {
+                return;
+            };
+            let superseded_achievement = active.entry.context.kind == Kind::FilteredAchievements
+                && mailbox
+                    .cyclopedia_requests
+                    .iter()
+                    .any(|queued| queued.context.supersedes(&active.entry.context));
+            if !superseded_achievement
+                && active
+                    .entry
+                    .context
+                    .opening
+                    .is_none_or(|opening| opening.is_current(mailbox))
+            {
+                active.entry.prepared.apply_reply(
+                    &mut mailbox.cyclopedia_character,
+                    active.statistics,
+                    result,
+                    active
+                        .entry
+                        .context
+                        .opening
+                        .is_some_and(|opening| opening.window == Window::Character),
+                );
+                #[cfg(bevy_shell)]
+                if let Some(tab) = active.entry.context.feedback_tab
+                    && mailbox.cyclopedia_character.feedback.is_some()
+                {
+                    mailbox.cyclopedia_character.feedback_tab = Some(tab);
+                }
+            } else {
+                active
+                    .entry
+                    .prepared
+                    .retire(&mut mailbox.cyclopedia_character, active.statistics);
+            }
+            drain_cyclopedia_intents(mailbox);
+        }
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+fn test_reply(
+    mailbox: &mut Mailbox,
+    id: Option<u64>,
+    holdings: bool,
+    result: &oteryn_session::GatedCommandResult,
+) {
+    let Some(active) = mailbox.cyclopedia_active.as_mut() else {
+        return;
+    };
+    if id.is_some_and(|id| id != active.id) {
+        return;
+    }
+    let reply = if holdings {
+        active.holdings_started = true;
+        ReplyFor::BlessingHoldings(active.id)
+    } else {
+        active
+            .entry
+            .prepared
+            .bind_reply_format(&mailbox.cyclopedia_character);
+        active.started = true;
+        ReplyFor::Primary(active.id)
+    };
+    resolve_reply(mailbox, reply, result);
+}
+
+#[cfg(all(test, bevy_shell))]
+fn test_request_id(
+    mailbox: &Mailbox,
+    command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+) -> Option<u64> {
+    mailbox
+        .cyclopedia_active
+        .as_ref()
+        .filter(|active| active.entry.prepared.command() == command && active.statistics.is_some())
+        .map(|active| active.id)
 }

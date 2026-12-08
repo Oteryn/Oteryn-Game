@@ -19,13 +19,16 @@ use std::mem::{Discriminant, discriminant};
 use tokio::sync::mpsc::UnboundedSender;
 
 #[derive(Debug, PartialEq, Eq)]
-enum Kind {
+pub(super) enum Kind {
     Vocation,
     HoldingsFilter,
     FilteredAchievements,
     StoreInbox(Discriminant<Intent>),
     Blessings,
-    HistoryPage { tab: CharacterTab, forward: bool },
+    HistoryPage {
+        tab: CharacterTab,
+        forward: bool,
+    },
     BadgeVisibility(u8),
     KillCredits(oteryn_client_ui::combat_occurrences::Page),
     SpellAugments(Discriminant<oteryn_client_ui::cyclopedia_character::AugmentIntent>),
@@ -62,7 +65,7 @@ pub(in crate::play) enum Window {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::play) struct Opening {
-    window: Window,
+    pub(super) window: Window,
     id: u64,
 }
 
@@ -103,38 +106,61 @@ impl Opening {
 }
 
 #[derive(Debug)]
-pub(in crate::play) struct PendingRequest {
-    kind: Kind,
-    target: Option<[u8; 16]>,
-    opening: Option<Opening>,
-    #[cfg(bevy_shell)]
-    feedback_tab: Option<FeedbackTab>,
-    prepared: PreparedRequest,
+pub(in crate::play) struct PendingRequest<P = QueuedRequest> {
+    pub(super) context: RequestContext,
+    pub(super) prepared: P,
 }
 
-impl PendingRequest {
-    fn uses_window_queue(&self) -> bool {
+#[derive(Debug)]
+pub(super) struct RequestContext {
+    pub(super) kind: Kind,
+    target: Option<[u8; 16]>,
+    pub(super) opening: Option<Opening>,
+    #[cfg(bevy_shell)]
+    pub(super) feedback_tab: Option<FeedbackTab>,
+    #[cfg(bevy_shell)]
+    is_gallery: bool,
+}
+
+#[derive(Debug)]
+pub(in crate::play) enum QueuedRequest {
+    Captured(PreparedRequest),
+    AchievementRefresh(Intent),
+}
+
+impl QueuedRequest {
+    fn captured(&self) -> Option<&PreparedRequest> {
+        match self {
+            Self::Captured(prepared) => Some(prepared),
+            Self::AchievementRefresh(_) => None,
+        }
+    }
+}
+
+impl RequestContext {
+    pub(super) fn uses_window_queue(&self) -> bool {
         self.opening.is_some_and(|opening| match opening.window {
             Window::Character | Window::Inbox => true,
             #[cfg(bevy_shell)]
-            Window::Outfit => self.prepared.gallery_query().is_some(),
+            Window::Outfit => self.is_gallery,
             _ => false,
         })
     }
 
     #[cfg(bevy_shell)]
     fn resets_outfit_gallery(&self) -> bool {
-        self.opening.is_some_and(|opening| opening.window == Window::Outfit)
+        self.opening
+            .is_some_and(|opening| opening.window == Window::Outfit)
             && !matches!(self.kind, Kind::OutfitGalleryPage(_))
-            && self.prepared.gallery_query().is_some()
+            && self.is_gallery
     }
 
-    fn supersedes(&self, previous: &Self) -> bool {
+    pub(super) fn supersedes(&self, previous: &Self) -> bool {
         if self.target != previous.target || self.opening != previous.opening {
             return false;
         }
         #[cfg(bevy_shell)]
-        if self.resets_outfit_gallery() && previous.prepared.gallery_query().is_some() {
+        if self.resets_outfit_gallery() && previous.is_gallery {
             return true;
         }
         self.kind == previous.kind
@@ -143,16 +169,17 @@ impl PendingRequest {
 
 #[derive(Debug)]
 pub(in crate::play) struct ActiveRequest {
-    id: u64,
-    entry: PendingRequest,
-    statistics: Option<u64>,
-    started: bool,
-    holdings_started: bool,
+    pub(super) id: u64,
+    pub(super) entry: PendingRequest<PreparedRequest>,
+    pub(super) statistics: Option<u64>,
+    pub(super) started: bool,
+    pub(super) holdings_started: bool,
 }
 
 impl ActiveRequest {
     fn matches_page(&self, opening: Opening, prepared: &PreparedRequest) -> bool {
-        self.entry.opening == Some(opening) && self.entry.prepared.command() == prepared.command()
+        self.entry.context.opening == Some(opening)
+            && self.entry.prepared.command() == prepared.command()
     }
 }
 
@@ -176,161 +203,34 @@ pub(in crate::play) fn is_cyclopedia_command(
     }
 }
 
-pub(in crate::play) fn start_exchange(
-    mailbox: &mut Mailbox,
-    command: &oteryn_client_runtime::raw_feature::FeatureCommand,
-) -> Option<ReplyFor> {
-    let active = mailbox.cyclopedia_active.as_ref()?;
-    if active.started || active.holdings_started {
-        return None;
-    }
-    let entry = &active.entry;
-    if entry.uses_window_queue()
-        && entry.prepared.command() == command
-        && (entry.opening.is_some_and(|opening| !opening.is_current(mailbox))
-            || mailbox.cyclopedia_requests.iter().any(|queued| queued.supersedes(entry)))
-    {
-        let active = mailbox.cyclopedia_active.take()?;
-        active.entry.prepared.retire(&mut mailbox.cyclopedia_character, active.statistics);
-        drain_cyclopedia_intents(mailbox);
-        return None;
-    }
-    let active = mailbox.cyclopedia_active.as_mut()?;
-
-    if active.entry.prepared.command() == command {
-        active
-            .entry
-            .prepared
-            .bind_reply_format(&mailbox.cyclopedia_character);
-        active.started = true;
-        Some(ReplyFor::Primary(active.id))
-    } else if active.entry.prepared.reads_blessing_holdings()
-        && *command == oteryn_client_ui::death_and_blessings::request_holdings()
-    {
-        active.holdings_started = true;
-        Some(ReplyFor::BlessingHoldings(active.id))
-    } else {
-        None
-    }
-}
-
-pub(in crate::play) fn resolve_reply(
-    mailbox: &mut Mailbox,
-    reply: ReplyFor,
-    result: &oteryn_session::GatedCommandResult,
-) {
-    let Some(active) = mailbox.cyclopedia_active.as_mut() else {
-        return;
-    };
-    match reply {
-        ReplyFor::BlessingHoldings(id) if active.id == id && active.holdings_started => {
-            active.holdings_started = false;
-            let opening = active.entry.opening;
-            if opening.is_none_or(|opening| opening.is_current(mailbox))
-                && let Some(active) = mailbox.cyclopedia_active.as_ref()
-            {
-                active
-                    .entry
-                    .prepared
-                    .apply_blessing_holdings(&mut mailbox.cyclopedia_character, result);
-            }
-        }
-        ReplyFor::Primary(id) if active.id == id && active.started => {
-            let Some(active) = mailbox.cyclopedia_active.take() else {
-                return;
-            };
-            let superseded_achievement = active.entry.kind == Kind::FilteredAchievements
-                && mailbox
-                    .cyclopedia_requests
-                    .iter()
-                    .any(|queued| queued.supersedes(&active.entry));
-            if !superseded_achievement
-                && active
-                    .entry
-                    .opening
-                    .is_none_or(|opening| opening.is_current(mailbox))
-            {
-                active.entry.prepared.apply_reply(
-                    &mut mailbox.cyclopedia_character,
-                    active.statistics,
-                    result,
-                    active.entry.opening.is_some_and(|opening| opening.window == Window::Character),
-                );
-                #[cfg(bevy_shell)]
-                if let Some(tab) = active.entry.feedback_tab
-                    && mailbox.cyclopedia_character.feedback.is_some()
-                {
-                    mailbox.cyclopedia_character.feedback_tab = Some(tab);
-                }
-            } else {
-                active
-                    .entry
-                    .prepared
-                    .retire(&mut mailbox.cyclopedia_character, active.statistics);
-            }
-            drain_cyclopedia_intents(mailbox);
-        }
-        _ => {}
-    }
-}
-
 pub(in crate::play) fn retire_scope(mailbox: &mut Mailbox) {
     let Some(active) = mailbox.cyclopedia_active.take() else {
         return;
     };
     let entry = active.entry;
-    if entry.uses_window_queue() {
-        if entry.opening.is_some_and(|opening| !opening.is_current(mailbox))
-            || mailbox.cyclopedia_requests.iter().any(|queued| queued.supersedes(&entry))
+    let replay = if entry.context.uses_window_queue() {
+        if entry
+            .context
+            .opening
+            .is_some_and(|opening| !opening.is_current(mailbox))
+            || mailbox
+                .cyclopedia_requests
+                .iter()
+                .any(|queued| queued.context.supersedes(&entry.context))
         {
             return;
         }
         // A handoff interrupts the read. Retain its captured input while the opening lives.
-        if !active.started || !matches!(entry.kind, Kind::BadgeVisibility(_)) {
-            mailbox.cyclopedia_requests.push_front(entry);
-        }
-    } else if !active.started || entry.kind == Kind::Vocation {
-        mailbox.cyclopedia_requests.push_front(entry);
-    }
-}
-
-#[cfg(test)]
-pub(in crate::play) fn test_reply(
-    mailbox: &mut Mailbox,
-    id: Option<u64>,
-    holdings: bool,
-    result: &oteryn_session::GatedCommandResult,
-) {
-    let Some(active) = mailbox.cyclopedia_active.as_mut() else {
-        return;
-    };
-    if id.is_some_and(|id| id != active.id) {
-        return;
-    }
-    let reply = if holdings {
-        active.holdings_started = true;
-        ReplyFor::BlessingHoldings(active.id)
+        !active.started || !matches!(entry.context.kind, Kind::BadgeVisibility(_))
     } else {
-        active
-            .entry
-            .prepared
-            .bind_reply_format(&mailbox.cyclopedia_character);
-        active.started = true;
-        ReplyFor::Primary(active.id)
+        !active.started || entry.context.kind == Kind::Vocation
     };
-    resolve_reply(mailbox, reply, result);
-}
-
-#[cfg(all(test, bevy_shell))]
-pub(in crate::play) fn test_request_id(
-    mailbox: &Mailbox,
-    command: &oteryn_client_runtime::raw_feature::FeatureCommand,
-) -> Option<u64> {
-    mailbox
-        .cyclopedia_active
-        .as_ref()
-        .filter(|active| active.entry.prepared.command() == command && active.statistics.is_some())
-        .map(|active| active.id)
+    if replay {
+        mailbox.cyclopedia_requests.push_front(PendingRequest {
+            context: entry.context,
+            prepared: QueuedRequest::Captured(entry.prepared),
+        });
+    }
 }
 
 pub(in crate::play) fn submit(
@@ -356,14 +256,29 @@ fn submit_from(
             return true;
         }
     }
-    let Some(prepared) = PreparedRequest::character(panel, intent) else {
-        return false;
-    };
     // The Journal's lookup supplies actor state and can finish after the Journal closes.
     let opening = if intent == Intent::OwnVocation {
         None
     } else {
         window.opening(mailbox)
+    };
+    if mailbox.scope_initialize
+        && window == Window::Character
+        && matches!(
+            intent,
+            Intent::Achievements | Intent::SelectTab(CharacterTab::Achievements)
+        )
+    {
+        return enqueue_request(
+            mailbox,
+            commands,
+            Kind::FilteredAchievements,
+            opening,
+            QueuedRequest::AchievementRefresh(intent),
+        );
+    }
+    let Some(prepared) = PreparedRequest::character(panel, intent) else {
+        return false;
     };
     submit_request(mailbox, commands, intent.into(), opening, prepared)
 }
@@ -375,32 +290,60 @@ fn submit_request(
     opening: Option<Opening>,
     prepared: PreparedRequest,
 ) -> bool {
-    let panel = &mailbox.cyclopedia_character;
     if prepared.command().kind == ACHIEVEMENT_FILTER_COMMAND {
         kind = Kind::FilteredAchievements;
     }
-    let entry = PendingRequest {
+    enqueue_request(
+        mailbox,
+        commands,
         kind,
-        target: panel.target,
         opening,
-        #[cfg(bevy_shell)]
-        feedback_tab: opening
-            .filter(|opening| opening.window == Window::Character)
-            .and(mailbox.cyclopedia_visible_tab),
+        QueuedRequest::Captured(prepared),
+    )
+}
+
+fn enqueue_request(
+    mailbox: &mut Mailbox,
+    commands: &UnboundedSender<PlayCommand>,
+    kind: Kind,
+    opening: Option<Opening>,
+    prepared: QueuedRequest,
+) -> bool {
+    let panel = &mailbox.cyclopedia_character;
+    let entry = PendingRequest {
+        context: RequestContext {
+            kind,
+            target: panel.target,
+            opening,
+            #[cfg(bevy_shell)]
+            feedback_tab: opening
+                .filter(|opening| opening.window == Window::Character)
+                .and(mailbox.cyclopedia_visible_tab),
+            #[cfg(bevy_shell)]
+            is_gallery: prepared
+                .captured()
+                .is_some_and(|prepared| prepared.gallery_query().is_some()),
+        },
         prepared,
     };
-    let defer_support = entry.uses_window_queue() && entry.prepared.is_item_summary();
-    if commands.is_closed() || (!defer_support && !entry.prepared.supported_by(panel)) {
+    if commands.is_closed()
+        || entry.prepared.captured().is_some_and(|prepared| {
+            !(entry.context.uses_window_queue() && prepared.is_item_summary())
+                && !prepared.supported_by(panel)
+        })
+    {
         return false;
     }
     mailbox.cyclopedia_commands = Some(commands.downgrade());
-    if entry.uses_window_queue()
+    if entry.context.uses_window_queue()
         || mailbox.cyclopedia_active.is_some()
         || mailbox.scope_pending
         || mailbox.scope_initialize
         || mailbox.activity_reset_commands
     {
-        mailbox.cyclopedia_requests.retain(|previous| !entry.supersedes(previous));
+        mailbox
+            .cyclopedia_requests
+            .retain(|previous| !entry.context.supersedes(&previous.context));
         mailbox.cyclopedia_requests.push_back(entry);
         true
     } else {
@@ -411,29 +354,52 @@ fn submit_request(
 fn dispatch(
     mailbox: &mut Mailbox,
     commands: &UnboundedSender<PlayCommand>,
-    mut entry: PendingRequest,
+    entry: PendingRequest,
 ) -> bool {
     if entry
+        .context
         .opening
         .is_some_and(|opening| !opening.is_current(mailbox))
     {
         return false;
     }
-    let window_request = entry.uses_window_queue();
     let panel = &mut mailbox.cyclopedia_character;
-    if window_request && entry.target == panel.target {
+    let (kind, prepared) = match entry.prepared {
+        QueuedRequest::Captured(prepared) => (entry.context.kind, prepared),
+        QueuedRequest::AchievementRefresh(intent) if entry.context.target == panel.target => {
+            let Some(prepared) = PreparedRequest::character(panel, intent) else {
+                return false;
+            };
+            let kind = if prepared.command().kind == ACHIEVEMENT_FILTER_COMMAND {
+                Kind::FilteredAchievements
+            } else {
+                intent.into()
+            };
+            (kind, prepared)
+        }
+        QueuedRequest::AchievementRefresh(_) => return false,
+    };
+    let mut entry = PendingRequest {
+        context: RequestContext {
+            kind,
+            ..entry.context
+        },
+        prepared,
+    };
+    let window_request = entry.context.uses_window_queue();
+    if window_request && entry.context.target == panel.target {
         entry.prepared.bind_holdings_format(panel);
     }
-    if entry.opening.is_some()
-        && entry.target == panel.target
+    if entry.context.opening.is_some()
+        && entry.context.target == panel.target
         && !entry.prepared.bind_gallery_format(panel)
     {
         let message = "Appearance source filtering is unavailable in this session.";
         panel.feedback = Some(message);
         #[cfg(bevy_shell)]
         {
-            panel.feedback_tab = entry.feedback_tab;
-            if entry.feedback_tab.is_none() {
+            panel.feedback_tab = entry.context.feedback_tab;
+            if entry.context.feedback_tab.is_none() {
                 use crate::play::feature_local_text_messages::view::NoticeKind;
                 mailbox.window_notice(NoticeKind::System, message.into());
             }
@@ -441,8 +407,9 @@ fn dispatch(
         return false;
     }
     if !entry.prepared.supported_by(panel)
-        || (!matches!(entry.kind, Kind::Vocation | Kind::Blessings) && entry.target != panel.target)
-        || (entry.kind == Kind::Vocation && panel.own_vocation_id.is_some())
+        || (!matches!(entry.context.kind, Kind::Vocation | Kind::Blessings)
+            && entry.context.target != panel.target)
+        || (entry.context.kind == Kind::Vocation && panel.own_vocation_id.is_some())
     {
         return false;
     }
@@ -536,7 +503,7 @@ pub(in crate::play) fn vocation_queued(mailbox: &Mailbox) -> bool {
     mailbox
         .cyclopedia_requests
         .iter()
-        .any(|entry| entry.kind == Kind::Vocation)
+        .any(|entry| entry.context.kind == Kind::Vocation)
 }
 
 fn submit_inbox(
@@ -585,7 +552,7 @@ pub(in crate::play) fn refresh_inbox_summary_after_claim(mailbox: &mut Mailbox) 
     if mailbox
         .cyclopedia_requests
         .iter()
-        .any(|entry| entry.opening == Some(opening) && entry.target == panel.target)
+        .any(|entry| entry.context.opening == Some(opening) && entry.context.target == panel.target)
     {
         return;
     }
@@ -593,7 +560,7 @@ pub(in crate::play) fn refresh_inbox_summary_after_claim(mailbox: &mut Mailbox) 
     let pending_offset = mailbox
         .cyclopedia_active
         .as_ref()
-        .filter(|active| active.entry.opening == Some(opening))
+        .filter(|active| active.entry.context.opening == Some(opening))
         .and(summary.pending_offset);
     let offset = pending_offset
         .or_else(|| summary.page.as_ref().map(|page| page.offset))
@@ -636,7 +603,9 @@ impl PlayLink {
     }
 
     #[cfg(bevy_shell)]
-    pub(crate) fn outfit_gallery(&self) -> (oteryn_client_ui::cyclopedia_character::Gallery, Option<u64>) {
+    pub(crate) fn outfit_gallery(
+        &self,
+    ) -> (oteryn_client_ui::cyclopedia_character::Gallery, Option<u64>) {
         let mailbox = lock(&self.mailbox);
         let opening = Window::Outfit.opening(&mailbox).map(|opening| opening.id);
         (mailbox.cyclopedia_character.gallery.clone(), opening)
@@ -653,20 +622,34 @@ impl PlayLink {
 
         let mut mailbox = lock(&self.mailbox);
         let live = &mailbox.cyclopedia_character;
-        let Some(opening) = Window::Outfit.opening(&mailbox) else { return; };
-        let Some(page) = displayed.page.as_ref() else { return; };
-        if mailbox.world_input_blocked() || mailbox.scope_initialize || mailbox.activity_reset_commands
+        let Some(opening) = Window::Outfit.opening(&mailbox) else {
+            return;
+        };
+        let Some(page) = displayed.page.as_ref() else {
+            return;
+        };
+        if mailbox.world_input_blocked()
+            || mailbox.scope_initialize
+            || mailbox.activity_reset_commands
             || opening.id != displayed_opening
             || live.gallery.owned_selected != displayed.owned_selected
             || live.gallery.outfit_source != displayed.outfit_source
-            || live.gallery.page.as_ref().is_none_or(|current| current.offset != page.offset)
-            || (intent == Intent::GalleryNext && usize::from(page.offset) + PAGE_SIZE >= usize::from(page.total))
+            || live
+                .gallery
+                .page
+                .as_ref()
+                .is_none_or(|current| current.offset != page.offset)
+            || (intent == Intent::GalleryNext
+                && usize::from(page.offset) + PAGE_SIZE >= usize::from(page.total))
         {
             return;
         }
-        let Some(prepared) = PreparedRequest::character(live, intent) else { return; };
+        let Some(prepared) = PreparedRequest::character(live, intent) else {
+            return;
+        };
         if mailbox.cyclopedia_active.as_ref().is_some_and(|active| {
-            active.entry.opening == Some(opening) && active.entry.prepared.command() == prepared.command()
+            active.entry.context.opening == Some(opening)
+                && active.entry.prepared.command() == prepared.command()
         }) {
             return;
         }
@@ -734,7 +717,7 @@ impl PlayLink {
         if !open {
             mailbox
                 .cyclopedia_requests
-                .retain(|entry| !matches!(entry.kind, Kind::StoreInbox(_)));
+                .retain(|entry| !matches!(entry.context.kind, Kind::StoreInbox(_)));
             mailbox.store_inbox_query_queued = false;
             return;
         }
@@ -834,12 +817,20 @@ impl PlayLink {
                 .cyclopedia_requests
                 .iter()
                 .rev()
-                .chain(mailbox.cyclopedia_active.iter().map(|active| &active.entry))
-                .filter(|entry| entry.opening == Some(opening))
-                .find_map(|entry| entry.prepared.gallery_query())
-                .map_or(mailbox.cyclopedia_character.gallery.outfit_source, |query| {
-                    query.outfit_source
-                });
+                .filter(|entry| entry.context.opening == Some(opening))
+                .filter_map(|entry| entry.prepared.captured())
+                .chain(
+                    mailbox
+                        .cyclopedia_active
+                        .iter()
+                        .filter(|active| active.entry.context.opening == Some(opening))
+                        .map(|active| &active.entry.prepared),
+                )
+                .find_map(PreparedRequest::gallery_query)
+                .map_or(
+                    mailbox.cyclopedia_character.gallery.outfit_source,
+                    |query| query.outfit_source,
+                );
             if source != displayed.gallery.outfit_source {
                 return;
             }
@@ -849,8 +840,10 @@ impl PlayLink {
         };
         if matches!(
             intent,
-            Intent::ItemsNext | Intent::ItemsPrevious
-                | Intent::GalleryNext | Intent::GalleryPrevious
+            Intent::ItemsNext
+                | Intent::ItemsPrevious
+                | Intent::GalleryNext
+                | Intent::GalleryPrevious
                 | Intent::HistoryPage { .. }
                 | Intent::SpellAugments(AugmentIntent::Next | AugmentIntent::Previous)
                 | Intent::KillCredits(Page::Next | Page::Previous)
@@ -861,7 +854,13 @@ impl PlayLink {
         {
             return;
         }
-        submit_request(&mut mailbox, &self.commands, intent.into(), Some(opening), prepared);
+        submit_request(
+            &mut mailbox,
+            &self.commands,
+            intent.into(),
+            Some(opening),
+            prepared,
+        );
     }
 
     #[cfg(bevy_shell)]
@@ -922,9 +921,21 @@ fn holdings_input(mailbox: &Mailbox) -> (String, Option<Location>) {
             .cyclopedia_requests
             .iter()
             .rev()
-            .chain(mailbox.cyclopedia_active.iter().map(|active| &active.entry))
-            .filter(|entry| entry.kind == Kind::HoldingsFilter && entry.opening == Some(opening))
-            .find_map(|entry| entry.prepared.holdings_input())
+            .filter(|entry| {
+                entry.context.kind == Kind::HoldingsFilter && entry.context.opening == Some(opening)
+            })
+            .filter_map(|entry| entry.prepared.captured())
+            .chain(
+                mailbox
+                    .cyclopedia_active
+                    .iter()
+                    .filter(|active| {
+                        active.entry.context.kind == Kind::HoldingsFilter
+                            && active.entry.context.opening == Some(opening)
+                    })
+                    .map(|active| &active.entry.prepared),
+            )
+            .find_map(PreparedRequest::holdings_input)
     });
     let (search, location) = input.unwrap_or((&items.search, items.location));
     (search.to_owned(), location)
@@ -938,7 +949,8 @@ pub(in crate::play) fn queued_model_tabs(mailbox: &Mailbox) -> Vec<u8> {
     mailbox
         .cyclopedia_requests
         .iter()
-        .filter(|entry| entry.opening == Some(opening))
-        .filter_map(|entry| entry.prepared.command().payload.first().copied())
+        .filter(|entry| entry.context.opening == Some(opening))
+        .filter_map(|entry| entry.prepared.captured())
+        .filter_map(|prepared| prepared.command().payload.first().copied())
         .collect()
 }

@@ -18,6 +18,7 @@ fn proficiency_recovery_notice_survives_automatic_room_return() -> TestResult {
                         Peer {
                             paid: Arc::default(),
                             receipt: Some(ReceiptPeer {
+                                probes: None,
                                 session: 6,
                                 next_command_id: 60,
                                 response: Some(LookupReply::AutomaticReturn(handoff)),

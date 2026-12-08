@@ -9,7 +9,10 @@ use oteryn_client_runtime::weapon_proficiency_state::State;
 use oteryn_client_ui::weapon_proficiency::Intent;
 use oteryn_protocol_oteryn::weapon_proficiency_receipt::{Reply, Request, Submission};
 use oteryn_session::{LogoutResult, SessionError, SessionEvent, StepDirection, StepOutcome};
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicUsize, Ordering},
+};
 use std::time::Duration;
 
 // A named catalogue wire fixture, delivered through the same Stepper boundary as the server.
@@ -37,6 +40,8 @@ struct Peer {
 }
 
 struct ReceiptPeer {
+    // A counting peer also accepts the fresh modification after recovery.
+    probes: Option<Arc<AtomicUsize>>,
     session: u8,
     next_command_id: u64,
     response: Option<LookupReply>,
@@ -99,6 +104,9 @@ impl Stepper for Peer {
                 catalogue().encode().ok_or(SessionError::SessionUnusable)?
             }
             (448, 732) => {
+                if let Some(probes) = self.receipt.as_ref().and_then(|peer| peer.probes.as_ref()) {
+                    probes.fetch_add(1, Ordering::Relaxed);
+                }
                 assert_eq!(command.payload, 258u32.to_be_bytes());
                 let mut payload = State {
                     definition: 258,
@@ -168,7 +176,11 @@ impl Stepper for Peer {
                     .paid
                     .lock()
                     .map_err(|_| SessionError::SessionUnusable)? = Some(paid);
-                if self.receipt.is_some() {
+                if self
+                    .receipt
+                    .as_ref()
+                    .is_some_and(|peer| peer.probes.is_none())
+                {
                     return Err(std::io::Error::from(std::io::ErrorKind::ConnectionReset).into());
                 }
                 ModificationReply {
@@ -330,6 +342,7 @@ fn proficiency_receipt_reconnect(
                         Peer {
                             paid,
                             receipt: Some(ReceiptPeer {
+                                probes: None,
                                 session: 2,
                                 next_command_id: 51,
                                 response: reply.clone().map(LookupReply::Decoded),
@@ -407,6 +420,7 @@ fn proficiency_receipt_reconnect(
                             Peer {
                                 paid: Arc::new(Mutex::new(None)),
                                 receipt: Some(ReceiptPeer {
+                                    probes: None,
                                     session: 3,
                                     next_command_id: 71,
                                     response: Some(LookupReply::Decoded(Reply::Modified(
@@ -464,6 +478,7 @@ async fn retain_paid_submission(character: &str, world: &str) -> TestResult {
         Peer {
             paid: paid.clone(),
             receipt: Some(ReceiptPeer {
+                probes: None,
                 session: 1,
                 next_command_id: 31,
                 response: None,
@@ -588,6 +603,7 @@ async fn proficiency_readmit_with(
         Peer {
             paid: Arc::default(),
             receipt: Some(ReceiptPeer {
+                probes: None,
                 session,
                 next_command_id: 60,
                 response: Some(response),
@@ -900,7 +916,6 @@ fn proficiency_exhausted_notice_survives_poll_and_readmission() -> TestResult {
     })
 }
 
-#[cfg(bevy_shell)]
 mod matched_outcome {
     include!(concat!(
         env!("CARGO_MANIFEST_DIR"),

@@ -271,6 +271,9 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 let (command, result) = match preflight {
                     Ok(true) if receipt::handles(&session, &command) => {
                         let stamp = stamp.unwrap_or_else(receipt::submission_stamp);
+                        if receipt::block_unresolved_mutation(&outbox, &proficiency_admission, &command, stamp) {
+                            continue;
+                        }
                         let result = receipt::exchange(&mut session, &proficiency_admission, &command, stamp).await;
                         (command, result)
                     }

@@ -20,6 +20,7 @@ use crate::play::feature_0195_weapon_proficiency::{
 enum Kind {
     Close,
     AcknowledgeNotice,
+    LogoutToReconnect,
     Refresh,
     Filter(filters::Change),
     Weapon(usize),
