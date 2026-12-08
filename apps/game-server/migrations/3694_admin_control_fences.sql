@@ -1,11 +1,9 @@
--- If the committed target has been revoked, a fresh admission into another
--- Channel may proceed through the ordinary Channel switch guard. Consumption
--- remains part of the same transaction as the successful admission.
+-- Admission consumes the committed routing choice only if the destination
+-- session is successfully admitted. The later switch trigger still applies
+-- ordinary live admission capacity, restrictions and cooldown.
 CREATE OR REPLACE FUNCTION game_channel_placement_admit() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
-DECLARE
-    placement record;
-    assignment_state smallint;
+DECLARE placement record;
 BEGIN
     SELECT p.operation_id,t.world_id,t.channel_id INTO placement
     FROM public.game_character_pending_channel_placements p
@@ -13,14 +11,7 @@ BEGIN
     WHERE p.character_id=NEW.character_id FOR UPDATE OF p;
     IF FOUND THEN
         IF (NEW.world_id,NEW.channel_id) IS DISTINCT FROM (placement.world_id,placement.channel_id) THEN
-            SELECT a.state INTO assignment_state
-            FROM public.game_runtime_scope_assignments a
-            WHERE a.scope_key = decode('01','hex') || uuid_send(placement.world_id) || uuid_send(placement.channel_id)
-              AND public.game_runtime_scope_assignment_observation_valid(a.scope_key)
-            FOR SHARE;
-            IF NEW.world_id IS DISTINCT FROM placement.world_id OR assignment_state IS DISTINCT FROM 2 THEN
-                RAISE EXCEPTION 'Admit through the committed Channel' USING ERRCODE='OTH02', DETAIL='TRANSITION';
-            END IF;
+            RAISE EXCEPTION 'Admit through the committed Channel' USING ERRCODE='OTH02', DETAIL='TRANSITION';
         END IF;
         DELETE FROM public.game_character_pending_channel_placements WHERE operation_id=placement.operation_id;
     END IF;
@@ -33,18 +24,75 @@ DO $migration$
 DECLARE
     body text := pg_get_functiondef('game_admin_world_placement_blocked(uuid,uuid,bigint)'::regprocedure);
     anchor constant text := 'SELECT game_character_service_has_house(p_character)';
+    patched constant text := anchor || '
+    OR EXISTS (SELECT FROM public.game_store_character_service_reservations
+                WHERE character_id=p_character AND state=1)';
 BEGIN
     IF length(body) - length(replace(body, anchor, '')) <> length(anchor) THEN
         RAISE EXCEPTION 'ADM World placement obligations anchor changed';
     END IF;
-    EXECUTE replace(body, anchor, anchor || '
-    OR EXISTS (SELECT FROM public.game_store_character_service_reservations
-                WHERE character_id=p_character AND state=1)');
+    IF position(patched IN body) = 0 THEN
+        EXECUTE replace(body, anchor, patched);
+    END IF;
 END $migration$;
+
+-- Independently prove capacity and paid-service refusals before sealing the attempt.
+CREATE OR REPLACE FUNCTION game_admin_reconcile_offline_refusal(p_request jsonb,p_agent text,p_reason text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+DECLARE
+    original record;
+    operation text := p_request->>'operation';
+    placement jsonb := p_request #> '{params,placement}';
+BEGIN
+    SELECT a.request_id,a.operation_id,a.state,a.receipt,c.issuer,c.intent_digest,c.route,o.agent_id,o.owner_epoch
+      INTO original
+      FROM admin_effect_attempts a JOIN admin_effect_commands c USING(operation_id)
+      JOIN admin_effect_owners o USING(route)
+     WHERE a.request_id=(p_request->>'request_id')::uuid AND a.envelope=p_request
+       AND a.agent_id=o.agent_id AND a.owner_epoch=o.owner_epoch AND o.agent_id=p_agent;
+    IF NOT FOUND THEN RETURN NULL; END IF;
+    IF original.state='no_effect' THEN RETURN original.receipt; END IF;
+    IF original.state<>'pending' OR p_reason IS NULL THEN RETURN NULL; END IF;
+
+    -- Serialize the proof with the owner and pending delivery. Expiry is
+    -- established by the database; other closures also fence admission.
+    PERFORM FROM admin_effect_owners WHERE route=original.route
+        AND agent_id=original.agent_id AND owner_epoch=original.owner_epoch FOR SHARE;
+    IF NOT FOUND THEN RETURN NULL; END IF;
+    PERFORM FROM admin_effect_commands WHERE operation_id=original.operation_id FOR UPDATE;
+    IF game_admin_lock_effect_attempt(p_request,original.agent_id)<>'registered' THEN RETURN NULL; END IF;
+    LOCK TABLE game_durability_admission_account_guards,game_durability_admission_character_guards,
+               game_durability_reconnect_sessions IN SHARE ROW EXCLUSIVE MODE NOWAIT;
+    IF NOT game_admin_confirm_offline_refusal(p_request,original.issuer,p_reason)
+        AND NOT (p_reason='ADM_PRECONDITION_FAILED' AND EXISTS (
+            SELECT FROM game_character_roots r
+            WHERE r.character_id=(p_request #>> '{target,character_id}')::uuid
+              AND r.account_id=(p_request #>> '{target,account_ref}')::uuid
+              AND r.world_id=(p_request #>> '{target,world_id}')::uuid
+              AND CASE
+                  WHEN operation='player.stats.set' OR (
+                      operation='character.transfer.placement' AND placement->>'command'='TransferCharacterWorld'
+                  ) THEN EXISTS (
+                      SELECT FROM game_store_character_service_reservations s
+                      WHERE s.character_id=r.character_id AND s.state=1
+                  )
+                  WHEN operation='character.transfer.placement' AND placement->>'command'='TransferCharacterChannel'
+                  THEN r.world_id=(placement->>'world_id')::uuid
+                       AND game_channel_full(r.character_id,r.world_id,(placement->>'target_channel_id')::uuid)
+                  ELSE false
+              END
+        ))
+    THEN RETURN NULL; END IF;
+    RETURN game_admin_resolve_effect_attempt(original.issuer,original.operation_id,original.intent_digest,
+        original.request_id,original.agent_id,original.owner_epoch,p_reason,false)->'receipt';
+END;
+$$;
+REVOKE ALL ON FUNCTION game_admin_reconcile_offline_refusal(jsonb,text,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION game_admin_reconcile_offline_refusal(jsonb,text,text) TO oteryn_game_control;
 
 -- The domain outbox retains provenance including the reason reference. Bind its
 -- ANL envelope to the exact ADM receipt and the checked authorization decision.
-CREATE TABLE game_adm_g10_anl_outbox (
+CREATE TABLE IF NOT EXISTS game_adm_g10_anl_outbox (
     event_id uuid PRIMARY KEY REFERENCES game_adm_g10_admin_outbox(event_id),
     request_id uuid NOT NULL UNIQUE REFERENCES admin_effect_authorization_audit(request_id),
     receipt_id uuid NOT NULL UNIQUE REFERENCES admin_command_ledger(ledger_id),
@@ -53,12 +101,12 @@ CREATE TABLE game_adm_g10_anl_outbox (
 REVOKE ALL ON game_adm_g10_anl_outbox FROM PUBLIC;
 GRANT SELECT ON game_adm_g10_anl_outbox TO oteryn_game_control;
 
-CREATE TRIGGER game_adm_g10_anl_outbox_immutable BEFORE UPDATE OR DELETE
+CREATE OR REPLACE TRIGGER game_adm_g10_anl_outbox_immutable BEFORE UPDATE OR DELETE
     ON game_adm_g10_anl_outbox FOR EACH ROW EXECUTE FUNCTION game_character_immutable();
-CREATE TRIGGER game_adm_g10_anl_outbox_no_truncate BEFORE TRUNCATE
+CREATE OR REPLACE TRIGGER game_adm_g10_anl_outbox_no_truncate BEFORE TRUNCATE
     ON game_adm_g10_anl_outbox EXECUTE FUNCTION game_character_reject_truncate();
 
-CREATE FUNCTION game_adm_g10_record_anl_event(
+CREATE OR REPLACE FUNCTION game_adm_g10_record_anl_event(
     p_request uuid, p_event uuid, p_receipt uuid, p_envelope bytea
 ) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
 BEGIN
