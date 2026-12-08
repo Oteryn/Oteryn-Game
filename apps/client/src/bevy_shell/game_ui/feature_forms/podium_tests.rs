@@ -145,3 +145,100 @@ fn podium_set_shows_each_typed_refusal_and_an_empty_rejection() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn podium_conflict_clears_full_projection_until_refresh() -> TestResult {
+    let mut fixture = capable()?;
+    fixture.2.bevy_enable_full_podium();
+    press(&mut fixture.0, 19, ctrl().with(Modifier::Alt))?;
+    assert!(form_open(&fixture.0, "House podium")?);
+    drain(&mut fixture.1);
+    set(&mut fixture.0, 0, "00000000-0000-7000-8000-000000000001");
+    let flags = podium_wire::DisplayFlags::default();
+    let appearance = podium_wire::RenownAppearance {
+        outfit_sex: Some(podium_wire::OutfitSex::Female),
+        addons: 2,
+        illuminated: true,
+        mount_key: Some("oteryn:mount.widow_queen".into()),
+    };
+    let projection = |revision, key: &str, renown| {
+        podium_wire::FullProjection::encode(Some(podium_wire::FullProjection {
+            display: podium_wire::Projection {
+                podium_kind: 1,
+                display_kind: 1,
+                direction: 1,
+                revision,
+                key: key.into(),
+            },
+            flags,
+            renown: Some(renown),
+        }))
+        .ok_or("full projection")
+    };
+    let old_key = "oteryn:outfit.citizen";
+    podium_reply(
+        &mut fixture,
+        0,
+        podium_wire::COMMAND_QUERY,
+        &PODIUM_ITEM,
+        accepted(projection(7, old_key, appearance.clone())?),
+    )?;
+    let shown = summary(&mut fixture.0);
+    assert!(
+        shown.contains("revision 7") && shown.contains("Addons 2"),
+        "{shown}"
+    );
+
+    let request = podium_wire::SetRequest {
+        item: PODIUM_ITEM,
+        expected_revision: 7,
+        display_kind: 1,
+        direction: 1,
+        key: old_key.into(),
+    }
+    .encode_full(flags, &appearance)
+    .ok_or("full set")?;
+    podium_reply(
+        &mut fixture,
+        2,
+        podium_wire::COMMAND_SET,
+        &request,
+        accepted(podium_wire::SetResult::Refused(podium_wire::SetRefusal::Changed).encode()),
+    )?;
+    let shown = summary(&mut fixture.0);
+    assert!(
+        shown.contains("The podium changed. Refresh before retrying"),
+        "{shown}"
+    );
+    assert!(!shown.contains("revision 7"), "{shown}");
+    assert!(
+        with_link(&fixture.0, |link| link.house_podium_panel().appearance)?
+            .iter()
+            .all(String::is_empty)
+    );
+    click(&mut fixture.0, Some(2))?;
+    assert!(fixture.1.try_recv().is_err());
+    assert!(summary(&mut fixture.0).contains("Refresh this podium before editing"));
+
+    podium_reply(
+        &mut fixture,
+        0,
+        podium_wire::COMMAND_QUERY,
+        &PODIUM_ITEM,
+        accepted(projection(
+            8,
+            "oteryn:outfit.knight",
+            podium_wire::RenownAppearance {
+                addons: 1,
+                ..appearance
+            },
+        )?),
+    )?;
+    let shown = summary(&mut fixture.0);
+    assert!(
+        shown.contains("revision 8") && shown.contains("Addons 1"),
+        "{shown}"
+    );
+    assert!(!shown.contains(old_key), "{shown}");
+    Ok(())
+}

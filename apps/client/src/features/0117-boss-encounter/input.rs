@@ -17,13 +17,11 @@ impl PlayLink {
         let mut candidate = panel.clone();
         candidate.hidden_stages = 0;
         candidate.hidden_rarities = 0;
-        let known = panel
-            .boss_names
-            .get(key)
+        let known = oteryn_client_ui::boss_encounter::catalogue_boss_name(panel, key)
             .filter(|name| name.len() <= 48)
-            .cloned()
             .unwrap_or_default();
-        browse(&mut candidate, &known, BossCategory::All, false);
+        browse(&mut candidate, known, BossCategory::All, false);
+        candidate.fields[0].clear();
         enqueue_panel(&mut candidate, &self.commands, Intent::Catalogue);
         if !candidate.pending {
             panel.feedback = candidate.feedback;
@@ -83,12 +81,19 @@ impl PlayLink {
             return;
         }
         let key = &mailbox.boss_encounter.fields[0];
-        if !difficulty.open
-            && !difficulty.pending
-            && difficulty.context.is_none()
-            && oteryn_client_runtime::boss_difficulty::boss_maximum(key).is_some()
-        {
-            difficulty.boss_key = boss_room_key(key);
+        if oteryn_client_runtime::boss_difficulty::boss_maximum(key).is_some() {
+            let boss_key = boss_room_key(key);
+            if difficulty.boss_key != boss_key {
+                if difficulty.pending {
+                    return;
+                }
+                *difficulty = oteryn_client_ui::boss_difficulty::BossDifficultyPanel {
+                    selected: difficulty.selected,
+                    pity_selected: difficulty.pity_selected,
+                    boss_key,
+                    ..Default::default()
+                };
+            }
         }
         difficulty.open = true;
     }

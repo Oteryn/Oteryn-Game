@@ -183,7 +183,12 @@ pub fn request(
     }
     panel.pending = true;
     panel.pending_action = command.command_type;
-    if command.command_type == store::cosmetic_tokens::PURCHASE {
+    if matches!(
+        command.command_type,
+        COMMAND_TYPE_STORE_PURCHASE
+            | store::cosmetic_tokens::PURCHASE
+            | COMMAND_TYPE_HIRELING_STORE_SELECTION
+    ) {
         panel.purchase = None;
     }
     panel.inbox_query_pending = if command.command_type != COMMAND_TYPE_STORE_INBOX_CLAIM {

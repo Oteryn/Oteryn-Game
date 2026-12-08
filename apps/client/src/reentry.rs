@@ -242,6 +242,15 @@ impl Reentry {
             tr!("Cancelling sign-in…").to_owned()
         } else {
             let wait = (*self.progress.as_mut()?.borrow_and_update())?;
+            // Keep the queue and World information together in the login form.
+            // Admission and its retries continue independently of this presentation.
+            if self
+                .world_info
+                .as_ref()
+                .is_some_and(|info| info.has_changed().is_ok() && info.borrow().is_none())
+            {
+                return None;
+            }
             if self
                 .waiting
                 .as_ref()
@@ -330,6 +339,12 @@ impl Reentry {
             }
             let details = project(&admitted);
             let (view, link) = self.client.start_play(admitted)?;
+            #[cfg(bevy_shell)]
+            if self.world_info_text().is_none()
+                && let Some(updates) = self.world_info.take()
+            {
+                let _ = self.client.runtime.spawn(link.receive_world_info(updates));
+            }
             self.bulletin = bulletin;
             Ok((view, link, details))
         });

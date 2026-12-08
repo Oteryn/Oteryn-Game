@@ -100,3 +100,104 @@ fn browse_pagination_uses_server_indexes_and_rejects_stale_page_buttons() -> Res
     );
     Ok(())
 }
+
+#[test]
+fn browse_field_close_removes_window_and_previous_status() -> Result {
+    use oteryn_session::{
+        AppliedDelta, CommandStatus, GatedCommandResult, SessionEvent,
+        browse_field::BrowseFieldPage,
+        container_tree::{ContainerViewIntent, ContainerViewOutcome, encode_container_view_result},
+    };
+
+    for message in [
+        "Opened",
+        "The server refused the field action.",
+        "Item moved",
+    ] {
+        let (mut app, mut commands, outbox) = app()?;
+        outbox.bevy_browse_field_supported();
+        app.update();
+        let up = ground_up(&mut app, 0).ok_or("ground Up")?;
+        app.world_mut().trigger(Activate { entity: up });
+        assert!(
+            matches!(commands.try_recv()?, PlayCommand::ServerMechanic(command) if command.command_type == 21)
+        );
+        outbox.bevy_browse_field_result(&GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: CommandStatus::Accepted,
+            payload: encode_container_view_result(ContainerViewOutcome::Opened),
+        });
+        let mut field = views()?;
+        let handle = field.views[0].container_handle;
+        field.views[0].capacity = 30;
+        field.views[0].browse = Some(BrowseFieldPage {
+            position: oteryn_session::item_view::WorldTilePosition {
+                x: 100,
+                y: 100,
+                floor: 7,
+            },
+            index: 0,
+            total: 31,
+        });
+        let push = |sequence, value| {
+            outbox.push(vec![SessionEvent::ContainerViews(AppliedDelta {
+                server_sequence: sequence,
+                base_revision: sequence - 1,
+                new_revision: sequence,
+                value,
+            })])
+        };
+        push(2, field.clone());
+        app.update();
+        assert!(has_text(&mut app, "Browse Field (2/31)"));
+        assert!(has_text(&mut app, "Opened"));
+        if message == "The server refused the field action." {
+            click(&mut app, "inventory.container.0.next")?;
+            assert!(
+                matches!(commands.try_recv()?, PlayCommand::ServerMechanic(command) if command.command_type == 440)
+            );
+            outbox.bevy_browse_field_result(&GatedCommandResult {
+                command_id: 2,
+                server_sequence: 3,
+                status: CommandStatus::Rejected,
+                payload: Vec::new(),
+            });
+        } else if message == "Item moved" {
+            let owner = app.world().non_send::<HostOwner>();
+            owner.play.as_ref().ok_or("play")?.link.browse_field_move(
+                field.views[0].entries[0].handle,
+                oteryn_session::ItemMoveDestination::MainBackpack,
+            );
+            assert!(matches!(
+                commands.try_recv()?,
+                PlayCommand::BrowseFieldMove(_)
+            ));
+            outbox.bevy_browse_field_moved();
+        }
+        app.update();
+        assert!(has_text(&mut app, message), "{message}");
+        let close = app
+            .world_mut()
+            .query::<(Entity, &Control)>()
+            .iter(app.world())
+            .find_map(|(entity, control)| {
+                matches!(control, Control::Close { view: 0, handle: bound, .. } if *bound == handle)
+                    .then_some(entity)
+            })
+            .ok_or("field Close")?;
+        app.world_mut().trigger(Activate { entity: close });
+        assert!(matches!(
+            commands.try_recv()?,
+            PlayCommand::ContainerView(ContainerViewIntent::Close { view_id: 0 })
+        ));
+        outbox.bevy_container_closed();
+        field.views.remove(0);
+        push(4, field);
+        app.update();
+        assert!(!has_text(&mut app, "Browse Field (2/31)"));
+        assert!(has_text(&mut app, "Closed"));
+        assert!(!has_text(&mut app, message), "{message} survived close");
+    }
+    Ok(())
+}

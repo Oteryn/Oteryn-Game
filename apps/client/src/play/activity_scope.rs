@@ -10,10 +10,25 @@ use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::mpsc::{UnboundedReceiver, error::TryRecvError};
 
 type Receiver = Arc<Mutex<UnboundedReceiver<PlayCommand>>>;
-fn discard_commands(mailbox: &mailbox::Mailbox) {
+fn discard_source_commands(
+    mailbox: &mut mailbox::Mailbox,
+    receiver: &mut UnboundedReceiver<PlayCommand>,
+) -> TryRecvError {
+    loop {
+        match receiver.try_recv() {
+            Ok(command @ PlayCommand::SupportDelivery(..)) => {
+                mailbox.deferred_support.push_back(command);
+            }
+            Ok(_) => {}
+            Err(error) => return error,
+        }
+    }
+}
+
+fn discard_commands(mailbox: &mut mailbox::Mailbox) {
     if let Some(receiver) = mailbox.command_receiver.upgrade() {
         let mut receiver = receiver.lock().unwrap_or_else(PoisonError::into_inner);
-        while receiver.try_recv().is_ok() {}
+        discard_source_commands(mailbox, &mut receiver);
     }
 }
 impl Outbox {
@@ -25,12 +40,14 @@ impl Outbox {
         let mut mailbox = lock(&self.0);
         let mut receiver = receiver.lock().unwrap_or_else(PoisonError::into_inner);
         if mailbox.scope_pending {
-            loop {
-                match receiver.try_recv() {
-                    Ok(_) => {}
-                    Err(error) => return Err(error),
-                }
-            }
+            return Err(discard_source_commands(&mut mailbox, &mut receiver));
+        }
+        if mailbox.activity_reset_commands {
+            discard_source_commands(&mut mailbox, &mut receiver);
+        } else if !mailbox.scope_initialize
+            && let Some(delivery) = mailbox.deferred_support.pop_front()
+        {
+            return Ok(delivery);
         }
         if !mailbox.activity_reset_commands
             && let Some(refresh) = mailbox.take_hireling_management_refresh()
@@ -216,7 +233,7 @@ impl PlayLink {
                 .or_else(|| mailbox.activity_scope.as_ref().map(|scope| scope.session))
                 == Some(session)
         {
-            discard_commands(&mailbox);
+            discard_commands(&mut mailbox);
             // This presentation already drained the retired namespace. A later
             // legacy drain would discard the first fresh destination command.
             mailbox.activity_reset_commands = false;

@@ -139,7 +139,8 @@ pub fn apply_result(panel: &mut PreyPanel, response: &PreyResponse) -> bool {
         panel.offered_slot = Some(*slot);
         panel.offered_today.clone_from(&reply.offered_today);
         panel.offered_next.clone_from(&reply.offered_next);
-    } else if !matches!(response.request, prey::Request::Query) {
+    } else {
+        // Slot refreshes carry no reset epoch that could validate the previous offer page.
         panel.offered_slot = None;
         panel.offered_today.clear();
         panel.offered_next.clear();

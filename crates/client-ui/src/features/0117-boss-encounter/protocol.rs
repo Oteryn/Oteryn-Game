@@ -212,12 +212,13 @@ pub fn apply_result(panel: &mut BossEncounterPanel, result: &GatedCommandResult)
         }
         panel.feedback = None;
         if let Some(key) = target {
-            if panel
+            if let Some(entry) = panel
                 .catalogue
-                .as_ref()
-                .is_some_and(|page| page.entries.iter().any(|e| e.key == key))
+                .iter()
+                .flat_map(|page| &page.entries)
+                .find(|entry| super::catalogue_view::matches_boss_key(&entry.key, &key))
             {
-                panel.fields[0] = key;
+                panel.fields[0].clone_from(&entry.key);
             } else if panel
                 .catalogue
                 .as_ref()

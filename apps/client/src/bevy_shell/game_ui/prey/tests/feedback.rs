@@ -158,3 +158,81 @@ fn prey_native_actions_show_typed_selection_and_difficulty_refusals() -> TestRes
     }
     Ok(())
 }
+
+#[test]
+fn prey_refresh_discards_previous_reset_offers_and_cursor() -> TestResult {
+    use crate::combat_input::PlayCommand;
+    use oteryn_client_ui::prey::{CommandStatus, PreyResponse, prey};
+
+    let (mut app, mut commands) = fixture()?;
+    let respond = |app: &mut App, request, reply| -> TestResult {
+        app.world()
+            .non_send::<crate::play::Outbox>()
+            .bevy_prey_result(&PreyResponse {
+                request,
+                status: CommandStatus::Accepted,
+                payload: prey::encode_reply(&reply).map_err(|error| format!("{error:?}"))?,
+                current: None,
+            });
+        app.update();
+        Ok(())
+    };
+    let request_offers = prey::Request::OfferedToday {
+        slot: 2,
+        after: String::new(),
+    };
+    let creature = "oteryn:creature.rat".to_owned();
+    let current = prey_reply(5, 0);
+    let mut yesterday = current.clone();
+    yesterday.offered_today.push(prey::OfferedCreature {
+        creature: creature.clone(),
+        price_gold: 45000,
+        occupied_slot: 0,
+    });
+    yesterday.offered_next = creature.clone();
+
+    observe_server_time(&app, 86_399)?;
+    click_caption(&mut app, "Offered today · Slot 2")?;
+    assert!(matches!(commands.try_recv()?, PlayCommand::Prey(sent) if sent == request_offers));
+    respond(&mut app, request_offers.clone(), yesterday)?;
+    assert!(
+        app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|text| text.0 == "More offered creatures")
+    );
+    click_caption(&mut app, "Pick rat again · 45000 gold")?;
+    app.update();
+    click(&mut app, Kind::Cancel)?;
+    app.update();
+
+    observe_server_time(&app, 86_400)?;
+    click(&mut app, Kind::Refresh)?;
+    assert!(matches!(
+        commands.try_recv()?,
+        PlayCommand::Prey(prey::Request::Query)
+    ));
+    respond(&mut app, prey::Request::Query, current.clone())?;
+    assert!(click_caption(&mut app, "Pick rat again · 45000 gold").is_err());
+    assert!(click_caption(&mut app, "More offered creatures").is_err());
+    assert!(commands.try_recv().is_err());
+
+    click_caption(&mut app, "Offered today · Slot 2")?;
+    assert!(matches!(commands.try_recv()?, PlayCommand::Prey(sent) if sent == request_offers));
+    let mut today = current;
+    today.offered_today.push(prey::OfferedCreature {
+        creature: creature.clone(),
+        price_gold: 46000,
+        occupied_slot: 0,
+    });
+    respond(&mut app, request_offers, today)?;
+    click_caption(&mut app, "Pick rat again · 46000 gold")?;
+    app.update();
+    click_caption(&mut app, "Confirm pick again")?;
+    assert!(matches!(
+        commands.try_recv()?,
+        PlayCommand::Prey(prey::Request::PickAgain { slot: 2, creature: key, expected_price_gold: 46000 })
+        if key == creature
+    ));
+    Ok(())
+}

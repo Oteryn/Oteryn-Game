@@ -81,7 +81,9 @@ impl Outbox {
             .await?;
         if refreshed != NpcIntentDisposition::Ok {
             let mut mailbox = lock(&self.0);
-            mailbox.npc_shop.live.feedback.push('\n');
+            if !mailbox.npc_shop.live.feedback.is_empty() {
+                mailbox.npc_shop.live.feedback.push('\n');
+            }
             mailbox.npc_shop.live.feedback.push_str(&lfmt!(
                 "Quote refresh refused: {}",
                 oteryn_client_ui::npc_dialogue::intent_feedback(refreshed)
@@ -138,7 +140,16 @@ impl Outbox {
         &self,
         result: &oteryn_client_runtime::npc_shop::NpcShopResponse,
     ) {
-        oteryn_client_ui::npc_shop::apply_result(&mut lock(&self.0).npc_shop, result);
+        let mut mailbox = lock(&self.0);
+        let panel = &mut mailbox.npc_shop;
+        oteryn_client_ui::npc_shop::apply_result(panel, result);
+        if result
+            .result
+            .as_ref()
+            .is_none_or(|result| result.disposition == NpcIntentDisposition::Stale)
+        {
+            panel.live.feedback.clear();
+        }
     }
 }
 

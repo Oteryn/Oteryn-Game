@@ -182,7 +182,9 @@ fn perform(owner: &mut HostOwner, state: &mut State, action: Action, amount: &st
                 let sent = play.link.npc_sell_all_request(first);
                 state.sale_inventory =
                     sent.then(|| (first.item, panel.live.sale_owned(first.item)));
-                if !sent {
+                if sent {
+                    state.feedback.clear();
+                } else {
                     state.sales.clear();
                 }
                 sent
@@ -517,7 +519,18 @@ fn project(
     } else if panel.selected
         && (panel.pending || panel.feedback.is_some() || panel.result.is_some())
     {
-        oteryn_client_ui::npc_shop::panel_text(&panel)
+        let mut status = oteryn_client_ui::npc_shop::panel_text(&panel);
+        if !panel.pending
+            && panel.feedback.is_some()
+            && panel.result.as_ref().is_some_and(|result| {
+                result.disposition == oteryn_session::NpcIntentDisposition::Stale
+            })
+            && !panel.live.feedback.is_empty()
+        {
+            status.push('\n');
+            status.push_str(&panel.live.feedback);
+        }
+        status
     } else if !panel.live.feedback.is_empty() {
         panel.live.feedback.clone()
     } else if panel.live.window.open.is_none() {

@@ -24,6 +24,13 @@ pub(super) use admitted::admitted_frames;
 #[path = "test_support/channel_node.rs"]
 pub(crate) mod channel_node;
 
+#[derive(Default)]
+pub(super) struct StalledWorldProbe {
+    expires: std::sync::OnceLock<Instant>,
+    pub(super) started: tokio::sync::Notify,
+    pub(super) release: tokio::sync::Notify,
+}
+
 /// A local Platform + Gateway (one response per connection) and a TLS game endpoint
 /// that answers with scripted refusals or joins and drops each admitted stream.
 pub(crate) struct Stack {
@@ -58,20 +65,50 @@ impl Stack {
         admitted_frames: Vec<Vec<u8>>,
         empty: bool,
     ) -> Result<Self, Box<dyn std::error::Error>> {
-        Self::start_variant(refusals, admitted_frames, empty, false, false, false)
+        Self::start_variant(refusals, admitted_frames, empty, false, false, false, None)
     }
 
     pub(super) fn start_with_challenge() -> Result<Self, Box<dyn std::error::Error>> {
-        Self::start_variant(Vec::new(), admitted_frames(), false, true, false, false)
+        Self::start_variant(
+            Vec::new(),
+            admitted_frames(),
+            false,
+            true,
+            false,
+            false,
+            None,
+        )
     }
 
     pub(crate) fn start_training() -> Result<Self, Box<dyn std::error::Error>> {
-        Self::start_variant(Vec::new(), admitted_frames(), false, false, true, false)
+        Self::start_variant(
+            Vec::new(),
+            admitted_frames(),
+            false,
+            false,
+            true,
+            false,
+            None,
+        )
     }
 
     /// chsw: one World with two Channels behind one Gateway and one scripted node.
     pub(crate) fn start_two_channels() -> Result<Self, Box<dyn std::error::Error>> {
-        Self::start_variant(Vec::new(), Vec::new(), false, false, false, true)
+        Self::start_variant(Vec::new(), Vec::new(), false, false, false, true, None)
+    }
+
+    pub(super) fn start_with_stalled_world_probe(
+        probe: Arc<StalledWorldProbe>,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        Self::start_variant(
+            Vec::new(),
+            admitted_frames(),
+            false,
+            false,
+            false,
+            false,
+            Some(probe),
+        )
     }
 
     fn start_variant(
@@ -81,6 +118,7 @@ impl Stack {
         challenge: bool,
         hold_joined: bool,
         two_channels: bool,
+        stalled_probe: Option<Arc<StalledWorldProbe>>,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let servers = ClientRuntime::new()?;
         let generated = rcgen::generate_simple_self_signed(vec!["localhost".into()])?;
@@ -105,6 +143,7 @@ impl Stack {
         let probes = Arc::clone(&world_probes);
         let node = Arc::new(channel_node::Node::default());
         let game_node = Arc::clone(&node);
+        let game_probe = stalled_probe.clone();
         servers.spawn(async move {
             while let Ok((tcp, _peer)) = game.accept().await {
                 let Ok(mut stream) = acceptor.accept(tcp).await else {
@@ -122,10 +161,21 @@ impl Stack {
                             boost: None,
                         }
                     });
-                    if let Some(reply) = probe::encode_reply(&probe::Reply { world_id, info }) {
-                        let _ = oteryn_session::write_frame(&mut stream, &reply).await;
+                    let probe_response = async move {
+                        if let Some(reply) = probe::encode_reply(&probe::Reply { world_id, info }) {
+                            let _ = oteryn_session::write_frame(&mut stream, &reply).await;
+                        }
+                        let _ = stream.shutdown().await;
+                    };
+                    if let Some(gate) = game_probe.clone() {
+                        gate.started.notify_one();
+                        tokio::spawn(async move {
+                            gate.release.notified().await;
+                            probe_response.await;
+                        });
+                    } else {
+                        probe_response.await;
                     }
-                    let _ = stream.shutdown().await;
                     continue;
                 }
                 let index = counter.fetch_add(1, Ordering::SeqCst);
@@ -140,7 +190,13 @@ impl Stack {
                     let _ = stream.shutdown().await;
                     continue;
                 }
-                if !admitted_frames.is_empty() {
+                let grant_valid = game_probe.as_ref().is_none_or(|probe| {
+                    probe
+                        .expires
+                        .get()
+                        .is_some_and(|expires| Instant::now() < *expires)
+                });
+                if grant_valid && !admitted_frames.is_empty() {
                     for frame in &admitted_frames {
                         let _ = oteryn_session::write_frame(&mut stream, frame).await;
                     }
@@ -178,7 +234,7 @@ impl Stack {
                     empty,
                     roster.load(Ordering::SeqCst),
                     verifier.as_mut(),
-                    (http_node.as_deref(), &refusal),
+                    (http_node.as_deref(), &refusal, stalled_probe.as_deref()),
                 )
                 .await;
             }
@@ -318,9 +374,13 @@ async fn serve_http(
     empty: bool,
     training: bool,
     verifier: Option<&mut MockChallengeVerifier>,
-    gateway: (Option<&channel_node::Node>, &Mutex<LoginRefusal>),
+    gateway: (
+        Option<&channel_node::Node>,
+        &Mutex<LoginRefusal>,
+        Option<&StalledWorldProbe>,
+    ),
 ) {
-    let (node, refusal) = gateway;
+    let (node, refusal, stalled_probe) = gateway;
     let mut request = Vec::new();
     let mut chunk = [0_u8; 4096];
     let (head, body) = loop {
@@ -397,12 +457,18 @@ async fn serve_http(
             r#"{"protocol_version":1,"ticket":"ticket-1","expires_in":60}"#.to_owned()
         }
         "POST /v1/login" => {
+            let valid_for = if let Some(probe) = stalled_probe {
+                let _ = probe.expires.set(Instant::now() + Duration::from_secs(1));
+                1
+            } else {
+                30
+            };
             let attempt_ref = body
                 .split_once(r#""attempt_ref":""#)
                 .and_then(|(_, rest)| rest.get(..36))
                 .unwrap_or_default();
             format!(
-                r#"{{"protocol_version":2,"attempt_ref":"{attempt_ref}","world_id":"{WORLD}","channel_id":"{channel}","endpoint":{{"host":"127.0.0.1","port":{game_port},"tls_server_name":"localhost","alpn":"oteryn-game/1","protocol_major":1,"transport_profile":1}},"grant":{{"profile":"oteryn-pre-admission-v1","token":"{JWS}","valid_for_seconds":30}}}}"#
+                r#"{{"protocol_version":2,"attempt_ref":"{attempt_ref}","world_id":"{WORLD}","channel_id":"{channel}","endpoint":{{"host":"127.0.0.1","port":{game_port},"tls_server_name":"localhost","alpn":"oteryn-game/1","protocol_major":1,"transport_profile":1}},"grant":{{"profile":"oteryn-pre-admission-v1","token":"{JWS}","valid_for_seconds":{valid_for}}}}}"#
             )
         }
         _ => String::new(),

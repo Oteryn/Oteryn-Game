@@ -276,8 +276,9 @@ fn boss_cooldown_controls_filter_sort_and_open_the_selected_boss() -> TestResult
             .ok_or("play")?
             .link
             .boss_encounter_panel()
-            .browser_search,
-        "b:b"
+            .tracker_target
+            .as_deref(),
+        Some("b:b")
     );
     Ok(())
 }

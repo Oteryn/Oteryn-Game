@@ -146,7 +146,18 @@ pub(crate) async fn enter_observed(
     if let Some(world_info) = world_info
         && config.channel_switch.is_none()
     {
-        world_info.send_replace(Some(world_info::probe(&grant, &root).await));
+        let (world, endpoint, probe_root) =
+            (grant.world_id.clone(), grant.endpoint.clone(), root.clone());
+        let cancelled = cancellation.clone();
+        tokio::spawn(async move {
+            tokio::select! {
+                () = cancelled.cancelled() => {}
+                () = world_info.closed() => {}
+                result = world_info::probe(&world, &endpoint, &probe_root) => {
+                    world_info.send_replace(Some(result));
+                }
+            }
+        });
     }
 
     let mut attempt = NativeAttempt {

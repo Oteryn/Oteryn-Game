@@ -21,6 +21,30 @@ struct Peer {
 }
 
 impl Stepper for Peer {
+    fn feature_selected(&self, capability: u32) -> bool {
+        capability == 64
+    }
+
+    async fn server_mechanic(
+        &mut self,
+        command: &oteryn_client_runtime::server_mechanic::ServerMechanicCommand,
+    ) -> Result<oteryn_client_runtime::server_mechanic::ServerMechanicResponse, SessionError> {
+        use oteryn_session::target_move::{TargetMoveIntent, decode_target_move_intent};
+        let payload = match decode_target_move_intent(&command.payload) {
+            Ok(TargetMoveIntent::Stop) => vec![8, 1],
+            Ok(TargetMoveIntent::Follow(_)) => vec![8, 2],
+            _ => return Err(SessionError::SessionUnusable),
+        };
+        Ok(
+            oteryn_client_runtime::server_mechanic::ServerMechanicResponse {
+                command_id: 1,
+                server_sequence: 1,
+                status: CommandStatus::Accepted,
+                payload,
+            },
+        )
+    }
+
     fn refusal_detail(&self) -> Option<RefusalDetail> {
         self.detail
     }
@@ -204,6 +228,107 @@ fn native_arrow_displays_step_refusals_without_server_detail() -> Result<(), Err
         })?
         .join()
         .map_err(|_| "step refusal driver thread failed")?
+}
+
+#[test]
+fn native_steps_replace_stop_and_follow_feedback_in_both_hud_layouts() -> Result<(), Error> {
+    use oteryn_input_actions::{ButtonState, KeyCode, Modifiers, NormalizedInputEvent};
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> Result<(), Error> {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?;
+            runtime.block_on(async {
+                let (link, commands, outbox) = play_channel();
+                let task = tokio::spawn(run_session(
+                    Peer {
+                        steps: [
+                            (StepDisposition::Blocked, None),
+                            (StepDisposition::Moved, None),
+                        ]
+                        .into(),
+                        uses: VecDeque::new(),
+                        detail: None,
+                    },
+                    commands,
+                    outbox,
+                ));
+                let mut view = crate::play::tests::view()?.with_entities(vec![
+                    oteryn_session::WorldSpatialEntity {
+                        entity: oteryn_session::EntityRef {
+                            identity: [3; 16],
+                            generation: 1,
+                        },
+                        kind: oteryn_session::EntityKind::Player,
+                        position: oteryn_session::ActorPosition {
+                            x: 101,
+                            y: 200,
+                            floor: 0,
+                        },
+                        detail: oteryn_session::EntityDetail::Actor {
+                            direction: StepDirection::South,
+                            appearance_ref: 1,
+                            health_percent: 100,
+                        },
+                        motion: None,
+                        display_name: None,
+                    },
+                ])?;
+                tokio::task::yield_now().await;
+                let arrow = NormalizedInputEvent::Key {
+                    code: KeyCode::ARROW_UP,
+                    modifiers: Modifiers::NONE,
+                    state: ButtonState::Pressed,
+                    repeat: false,
+                };
+                assert!(!view.target_move_input(&link, &[arrow]));
+                view.arrow(StepDir::North);
+                rendered(&mut view, &link, |view| {
+                    view.combat_status().contains("The way is blocked.")
+                })
+                .await?;
+                assert_eq!(link.movement_feedback(), None);
+                assert!(!view.compact_hud_status(None).contains("Movement accepted"));
+                assert!(view.hud_status().contains("The way is blocked."));
+
+                view.click(oteryn_renderer::TileCoord::new(101, 200))?;
+                assert!(view.target_move_input(
+                    &link,
+                    &[NormalizedInputEvent::Key {
+                        code: KeyCode::new(9)?,
+                        modifiers: Modifiers::one(oteryn_input_actions::Modifier::Control),
+                        state: ButtonState::Pressed,
+                        repeat: false,
+                    }]
+                ));
+                rendered(&mut view, &link, |view| {
+                    view.compact_hud_status(None).contains("No route")
+                })
+                .await?;
+                // A repeated arrow routes a step without another Stop.
+                let repeat = NormalizedInputEvent::Key {
+                    code: KeyCode::ARROW_UP,
+                    modifiers: Modifiers::NONE,
+                    state: ButtonState::Pressed,
+                    repeat: true,
+                };
+                assert!(!view.target_move_input(&link, &[repeat]));
+                view.arrow(StepDir::North);
+                rendered(&mut view, &link, |view| {
+                    !view.combat_status().contains("The way is blocked.")
+                })
+                .await?;
+                assert_eq!(link.movement_feedback(), None);
+                assert!(!view.compact_hud_status(None).contains("No route"));
+                link.request_logout();
+                tokio::time::timeout(Duration::from_secs(3), task).await??;
+                Ok(())
+            })
+        })?
+        .join()
+        .map_err(|_| "native movement test thread failed")?
 }
 
 #[test]

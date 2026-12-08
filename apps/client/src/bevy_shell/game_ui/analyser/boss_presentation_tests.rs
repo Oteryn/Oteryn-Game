@@ -161,3 +161,136 @@ fn load_boss_name(app: &mut App, outbox: &crate::play::Outbox) -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn cooldown_link_selects_exact_boss_without_cached_name() -> TestResult {
+    follow_cooldown_link(None)
+}
+
+#[test]
+fn cooldown_link_selects_exact_boss_with_overlong_name() -> TestResult {
+    follow_cooldown_link(Some(&"A".repeat(49)))
+}
+
+#[test]
+fn cooldown_link_selects_exact_boss_past_matching_decoy() -> TestResult {
+    follow_cooldown_link(Some("Target"))
+}
+
+fn follow_cooldown_link(cached_name: Option<&str>) -> TestResult {
+    use oteryn_client_runtime::boss_encounter::{
+        self as wire,
+        catalogue::{Entry, Page, Query},
+    };
+    let room = "oteryn:boss.target";
+    let creature = "oteryn:creature.target";
+    let entry = |key: &str, name: &str| Entry {
+        key: key.into(),
+        name: name.into(),
+        category: 1,
+        kills: 0,
+        thresholds: [5, 10, 20],
+        points: [10, 30, 60],
+        look: 1,
+        object: false,
+    };
+    let (mut app, outbox) = app()?;
+    super::super::super::cyclopedia_tracker::install(&mut app);
+    outbox.bevy_bosstiary_initialize();
+    if let Some(name) = cached_name {
+        ui::toolbar::open_toolbar(
+            &mut app.world_mut().non_send_mut::<HostOwner>(),
+            ui::Control::Panel("bosstiary"),
+        );
+        boss_command(&mut app, 133)?;
+        publish_boss_result(
+            &outbox,
+            1,
+            Page {
+                next: None,
+                points: 0,
+                entries: vec![entry(creature, name)],
+            }
+            .encode()
+            .ok_or("cached catalogue")?,
+        );
+    }
+    select(&mut app, Tool::Bosses)?;
+    boss_command(&mut app, 133)?;
+    publish_boss_result(
+        &outbox,
+        2,
+        wire::encode_cooldown_list(
+            100,
+            &[wire::BossCooldownEntry {
+                boss_key: room.into(),
+                available_at_unix_ms: 100,
+            }],
+            false,
+        )
+        .map_err(|error| format!("{error:?}"))?,
+    );
+    if cached_name == Some("Target") {
+        let owner = app.world().non_send::<HostOwner>();
+        owner
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link
+            .boss_visibility_toggle(true, 1);
+    }
+    app.update();
+    click_caption(
+        &mut app,
+        &format!("Bosstiary: {}", cached_name.unwrap_or("Target")),
+    )?;
+    let query = Query::decode(&boss_command(&mut app, 133)?.payload).ok_or("first query")?;
+    assert_eq!(query.after, 0);
+    assert_eq!(
+        query.search,
+        cached_name
+            .filter(|name| name.len() <= 48)
+            .unwrap_or_default()
+    );
+
+    let target = |app: &App| -> Result<String, Box<dyn std::error::Error>> {
+        let owner = app.world().non_send::<HostOwner>();
+        Ok(owner
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link
+            .boss_encounter_panel()
+            .fields[0]
+            .clone())
+    };
+    publish_boss_result(
+        &outbox,
+        3,
+        Page {
+            next: Some(1),
+            points: 0,
+            entries: vec![entry("oteryn:creature.decoy", "Target Decoy")],
+        }
+        .encode()
+        .ok_or("first page")?,
+    );
+    app.update();
+    assert!(target(&app)?.is_empty(), "decoy became the selected boss");
+    let next = Query::decode(&boss_command(&mut app, 133)?.payload).ok_or("next query")?;
+    assert_eq!(next, Query { after: 1, ..query });
+    publish_boss_result(
+        &outbox,
+        4,
+        Page {
+            next: None,
+            points: 0,
+            entries: vec![entry(creature, cached_name.unwrap_or("Target"))],
+        }
+        .encode()
+        .ok_or("target page")?,
+    );
+    app.update();
+    assert_eq!(target(&app)?, creature);
+    Ok(())
+}

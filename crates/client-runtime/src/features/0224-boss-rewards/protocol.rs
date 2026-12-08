@@ -162,13 +162,20 @@ async fn resolve_item_names<S: SessionStream>(
     for reference in references {
         let request = inspection::encode_request(inspection::Request::Catalogue(reference))
             .map_err(|_| SessionError::SessionUnusable)?;
-        let result = session
+        let result = match session
             .gated_command(
                 inspection::CAPABILITY_INSPECTION_V1,
                 inspection::COMMAND_TYPE_INSPECTION,
                 &request,
             )
-            .await?;
+            .await
+        {
+            Ok(result) => result,
+            // Publish the confirmed result with any names already resolved. The
+            // next play-loop exchange will observe the unusable session.
+            Err(_) if !session.is_usable() => break,
+            Err(error) => return Err(error),
+        };
         if matches!(
             result.status,
             CommandStatus::Accepted | CommandStatus::DuplicateReplay

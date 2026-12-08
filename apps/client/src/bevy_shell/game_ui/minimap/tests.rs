@@ -655,6 +655,11 @@ fn nearest_quest_mark_caption_is_inside_minimap_clip() -> TestResult {
 }
 
 struct AreaPeer {
+    pushes: Option<tokio::sync::mpsc::UnboundedReceiver<oteryn_session::SessionEvent>>,
+    atlas_gate: Option<(
+        std::sync::mpsc::Sender<()>,
+        tokio::sync::oneshot::Receiver<()>,
+    )>,
     ready: Option<std::sync::mpsc::Sender<()>>,
     replies: std::collections::VecDeque<(oteryn_session::CommandStatus, Vec<u8>)>,
 }
@@ -678,6 +683,12 @@ impl crate::play::Stepper for AreaPeer {
                     .ok_or(SessionError::SessionUnusable)?
             }
             (57, 72) => {
+                if let Some((started, release)) = self.atlas_gate.take() {
+                    started
+                        .send(())
+                        .map_err(|_| SessionError::SessionUnusable)?;
+                    release.await.map_err(|_| SessionError::SessionUnusable)?;
+                }
                 let request = atlas::decode_request(&command.payload)
                     .map_err(|_| SessionError::SessionUnusable)?;
                 assert_eq!(
@@ -725,7 +736,13 @@ impl crate::play::Stepper for AreaPeer {
     }
 
     fn drain(&mut self) -> Vec<oteryn_session::SessionEvent> {
-        Vec::new()
+        let mut events = Vec::new();
+        if let Some(pushes) = &mut self.pushes {
+            while let Ok(event) = pushes.try_recv() {
+                events.push(event);
+            }
+        }
+        events
     }
 
     async fn step(
@@ -788,6 +805,8 @@ fn current_subarea_minimap_action_sends_query_and_shows_reply() -> TestResult {
     ];
     let (ready, started) = std::sync::mpsc::channel();
     let peer = AreaPeer {
+        pushes: None,
+        atlas_gate: None,
         ready: Some(ready),
         replies: scenarios
             .iter()
@@ -838,4 +857,83 @@ fn current_subarea_minimap_hides_the_query_when_the_world_does_not_offer_it() ->
         Err(tokio::sync::mpsc::error::TryRecvError::Empty)
     ));
     Ok(())
+}
+
+#[test]
+fn current_subarea_minimap_discards_atlas_result_and_clears_completed_lookup_on_move() -> TestResult
+{
+    use oteryn_session::{
+        ActorPosition, AppliedDelta, CommandStatus::Accepted, SessionEvent, WorldSpatialObservation,
+    };
+    use std::time::Duration;
+
+    let (link, commands, outbox) = play_channel();
+    let mut app = fixture_with_link(link)?;
+    let (ready, started) = std::sync::mpsc::channel();
+    let (atlas_started, atlas_entered) = std::sync::mpsc::channel();
+    let (release, gate) = tokio::sync::oneshot::channel();
+    let (push, pushes) = tokio::sync::mpsc::unbounded_channel();
+    let spatial = |sequence, x| {
+        SessionEvent::WorldSpatial(AppliedDelta {
+            server_sequence: sequence,
+            base_revision: sequence,
+            new_revision: sequence + 1,
+            value: WorldSpatialObservation {
+                content_generation: [0; 32],
+                actor_position: ActorPosition {
+                    x,
+                    y: 200,
+                    floor: 0,
+                },
+            },
+        })
+    };
+    push.send(spatial(1, 100))?;
+    let runtime = oteryn_client_runtime::ClientRuntime::new()?;
+    let task = runtime.spawn(crate::play::run_session(
+        AreaPeer {
+            ready: Some(ready),
+            pushes: Some(pushes),
+            atlas_gate: Some((atlas_started, gate)),
+            replies: [
+                (Accepted, vec![1, 23, 0, 0, 0, 109, 0, 0, 0]),
+                (Accepted, vec![0; 9]),
+            ]
+            .into(),
+        },
+        commands,
+        outbox,
+    ))?;
+    started.recv_timeout(Duration::from_secs(5))?;
+    app.update();
+    activate(&mut app, "Current area")?;
+    atlas_entered.recv_timeout(Duration::from_secs(5))?;
+    push.send(spatial(2, 101))?;
+    release.send(()).map_err(|()| "atlas request ended")?;
+    wait_for_area_projection(&mut app, "")?;
+    activate(&mut app, "Current area")?;
+    wait_for_area_projection(&mut app, "You are outside the mapped subareas.")?;
+    push.send(spatial(3, 100))?;
+    wait_for_area_projection(&mut app, "")?;
+    task.abort();
+    Ok(())
+}
+
+fn wait_for_area_projection(app: &mut App, expected: &str) -> TestResult {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        app.update();
+        let world = app.world_mut();
+        let mut query = world.query_filtered::<&Text, With<super::subarea::AreaText>>();
+        let text = &query.single(world)?.0;
+        assert_ne!(text, "Nibelor");
+        if text == expected {
+            return Ok(());
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "expected {expected:?}, got {text:?}"
+        );
+        std::thread::yield_now();
+    }
 }

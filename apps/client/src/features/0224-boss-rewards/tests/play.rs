@@ -289,6 +289,95 @@ fn reward_browse_resolves_item_name_through_the_admitted_catalogue() -> Result<(
     )
 }
 
+#[test]
+fn reward_browse_survives_inspection_disconnect() -> Result<(), Error> {
+    reward_inspection_disconnect("Browse")
+}
+
+#[test]
+fn reward_next_page_survives_inspection_disconnect() -> Result<(), Error> {
+    reward_inspection_disconnect("Next")
+}
+
+#[test]
+fn reward_partial_collection_survives_inspection_disconnect() -> Result<(), Error> {
+    reward_inspection_disconnect("Collect group")?;
+    reward_inspection_disconnect("Collect all")
+}
+
+fn reward_inspection_disconnect(button: &'static str) -> Result<(), Error> {
+    use oteryn_session::inspection;
+
+    let inspection = |reference| -> Result<Exchange, Error> {
+        Ok(Exchange {
+            kind: inspection::COMMAND_TYPE_INSPECTION,
+            request: inspection::encode_request(inspection::Request::Catalogue(reference))
+                .map_err(|error| format!("{error:?}"))?,
+            reply: inspection::encode_reply(&inspection::Reply {
+                status: 1,
+                requests: vec![],
+                catalogue: None,
+                items: vec![],
+            })
+            .map_err(|error| format!("{error:?}"))?,
+        })
+    };
+    let collection = matches!(button, "Collect group" | "Collect all");
+    let seeded = matches!(button, "Next" | "Collect all");
+    let mut exchanges = Vec::new();
+    if seeded {
+        exchanges.extend([browse_exchange(0, &[(4, 700)], true)?, inspection(700)?]);
+    }
+    if collection {
+        exchanges.push(Exchange {
+            kind: boss_rewards::COMMAND_TYPE_BOSS_REWARD_COLLECT_ALL,
+            request: boss_rewards::encode_collect_all_request(&boss_rewards::CollectAllRequest {
+                death: (button == "Collect group").then_some(DEATH),
+            })
+            .map_err(|error| format!("{error:?}"))?,
+            reply: boss_rewards::encode_collect_reply(&boss_rewards::CollectReply {
+                status: boss_rewards::BossRewardStatus::Ok,
+                moved: 1,
+                remaining: 1,
+            })
+            .map_err(|error| format!("{error:?}"))?,
+        });
+    }
+    exchanges.extend([
+        browse_exchange(if button == "Next" { 4 } else { 0 }, &[(7, 701)], false)?,
+        inspection(701)?,
+    ]);
+    reward_session_with_disconnect(exchanges, true, async move |link, form| {
+        if seeded {
+            submit(link, form, "Browse").await?;
+        }
+        submit_button(link, form, button)?;
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                if matches!(link.poll(), Some(crate::play::PlayEvent::Ended(_))) {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await?;
+        let view = link.feature_form_view(form);
+        assert!(
+            !view.pending,
+            "{button}: terminal notice preceded the confirmed result"
+        );
+        assert!(
+            view.text.contains("#7: item 701 x1 (name unavailable)"),
+            "{}",
+            view.text
+        );
+        if collection {
+            assert!(view.text.contains("Moved 1. 1 remaining."), "{}", view.text);
+        }
+        Ok(())
+    })
+}
+
 struct Exchange {
     kind: u32,
     request: Vec<u8>,
@@ -317,7 +406,20 @@ fn browse_exchange(after_ordinal: u16, rows: &[(u16, u32)], more: bool) -> Resul
     })
 }
 
-async fn submit(link: &PlayLink, form: crate::play::FeatureForm, button: &str) -> Result<(), Error> {
+async fn submit(
+    link: &PlayLink,
+    form: crate::play::FeatureForm,
+    button: &str,
+) -> Result<(), Error> {
+    submit_button(link, form, button)?;
+    ready(link, false).await
+}
+
+fn submit_button(
+    link: &PlayLink,
+    form: crate::play::FeatureForm,
+    button: &str,
+) -> Result<(), Error> {
     let action = link
         .feature_form_view(form)
         .buttons
@@ -325,7 +427,7 @@ async fn submit(link: &PlayLink, form: crate::play::FeatureForm, button: &str) -
         .position(|label| *label == button)
         .ok_or_else(|| format!("missing {button} button"))?;
     link.feature_form_submit(form, action, vec!["09".repeat(16), "4".into()]);
-    ready(link, false).await
+    Ok(())
 }
 
 fn reward_session(
@@ -334,19 +436,34 @@ fn reward_session(
     + Send
     + 'static,
 ) -> Result<(), Error> {
+    reward_session_with_disconnect(exchanges, false, scenario)
+}
+
+fn reward_session_with_disconnect(
+    exchanges: Vec<Exchange>,
+    disconnect: bool,
+    scenario: impl AsyncFnOnce(&PlayLink, crate::play::FeatureForm) -> Result<(), Error>
+    + Send
+    + 'static,
+) -> Result<(), Error> {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
             oteryn_client_runtime::ClientRuntime::new()?.block_on(async {
-                use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
-                use oteryn_session::{Admission, CharacterId, Session, read_frame, test_support::wire, write_frame};
+                use oteryn_input_actions::{
+                    ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent,
+                };
+                use oteryn_session::{
+                    Admission, CharacterId, Session, read_frame, test_support::wire, write_frame,
+                };
 
                 const ID: [u8; 16] = [
                     1, 147, 79, 16, 124, 0, 112, 1, 128, 91, 59, 17, 34, 51, 68, 1,
                 ];
-                let capabilities = if exchanges.iter().any(|exchange| {
-                    exchange.kind == wire::inspection::COMMAND_TYPE_INSPECTION
-                }) {
+                let capabilities = if exchanges
+                    .iter()
+                    .any(|exchange| exchange.kind == wire::inspection::COMMAND_TYPE_INSPECTION)
+                {
                     &[4, 6, 117, 132, boss_rewards::CAPABILITY_BOSS_REWARDS_V1][..]
                 } else {
                     &[4, 6, 117, boss_rewards::CAPABILITY_BOSS_REWARDS_V1][..]
@@ -371,6 +488,7 @@ fn reward_session(
                     for frame in reward_join_snapshot(ID)? {
                         write_frame(&mut server, &frame).await?;
                     }
+                    let exchange_count = exchanges.len();
                     for (index, exchange) in exchanges.into_iter().enumerate() {
                         let frame = read_frame(&mut server).await?;
                         let command = wire::decode_wire_envelope(&frame)?.client_command(1)?;
@@ -378,6 +496,10 @@ fn reward_session(
                         assert_eq!(command.command_id, command_id);
                         assert_eq!(command.command_type, exchange.kind);
                         assert_eq!(command.payload, exchange.request);
+                        if disconnect && index + 1 == exchange_count {
+                            drop(server);
+                            return Ok::<_, Error>(None);
+                        }
                         write_frame(
                             &mut server,
                             &wire::encode_command_result(
@@ -390,7 +512,7 @@ fn reward_session(
                         )
                         .await?;
                     }
-                    Ok::<_, Error>(server)
+                    Ok::<_, Error>(Some(server))
                 });
                 let session = Session::admit(
                     client,

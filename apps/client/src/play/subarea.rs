@@ -9,7 +9,20 @@ use oteryn_session::{COMMAND_BUSY_REFUSAL, CommandStatus, GatedCommandResult, Se
 pub(super) struct State {
     selected: bool,
     pending: bool,
+    // None until an accepted area reply, Some(false) if it outlived its position.
+    sample_current: Option<bool>,
     text: String,
+}
+
+impl State {
+    pub(super) fn position_changed(&mut self) {
+        if self.sample_current == Some(true) {
+            self.sample_current = Some(false);
+            if !self.pending {
+                self.text.clear();
+            }
+        }
+    }
 }
 
 impl Outbox {
@@ -20,11 +33,19 @@ impl Outbox {
         };
     }
 
+    pub(super) fn subarea_sampled(&self) {
+        lock(&self.0).subarea.sample_current = Some(true);
+    }
+
     pub(crate) fn subarea_result(&self, text: String) {
         let mut mailbox = lock(&self.0);
         if mailbox.subarea.selected && mailbox.subarea.pending {
             mailbox.subarea.pending = false;
-            mailbox.subarea.text = text;
+            mailbox.subarea.text = if mailbox.subarea.sample_current == Some(false) {
+                String::new()
+            } else {
+                text
+            };
         }
     }
 }
@@ -57,6 +78,7 @@ impl PlayLink {
             .send(crate::combat_input::PlayCommand::Feature(command))
             .is_ok();
         mailbox.subarea.pending = sent;
+        mailbox.subarea.sample_current = None;
         mailbox.subarea.text = if sent {
             tr!("Looking up the current subarea…")
         } else {

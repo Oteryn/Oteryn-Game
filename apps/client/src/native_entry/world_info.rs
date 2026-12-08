@@ -1,12 +1,16 @@
-use oteryn_platform_client::native_login::{NativeLoginGrant, parse_uuid_v7};
+use oteryn_platform_client::native_login::{GameEndpoint, parse_uuid_v7};
 use oteryn_session::{daily_boost::login as wire, read_frame, write_frame};
 use rustls::pki_types::CertificateDer;
 use std::time::Duration;
 
 const TIMEOUT: Duration = Duration::from_secs(2);
 
-pub(super) async fn probe(grant: &NativeLoginGrant, root: &CertificateDer<'static>) -> String {
-    let result = tokio::time::timeout(TIMEOUT, exchange(grant, root)).await;
+pub(super) async fn probe(
+    world_id: &str,
+    endpoint: &GameEndpoint,
+    root: &CertificateDer<'static>,
+) -> String {
+    let result = tokio::time::timeout(TIMEOUT, exchange(world_id, endpoint, root)).await;
     match result {
         Ok(Ok(info)) => {
             let population = lfmt!("Players online: {}", info.players_online);
@@ -28,12 +32,12 @@ pub(super) async fn probe(grant: &NativeLoginGrant, root: &CertificateDer<'stati
 }
 
 async fn exchange(
-    grant: &NativeLoginGrant,
+    world_id: &str,
+    endpoint: &GameEndpoint,
     root: &CertificateDer<'static>,
 ) -> Result<wire::WorldInfo, &'static str> {
-    let world = parse_uuid_v7(&grant.world_id)
-        .ok_or(tr!("The Gateway returned an invalid World identifier."))?;
-    let endpoint = &grant.endpoint;
+    let world =
+        parse_uuid_v7(world_id).ok_or(tr!("The Gateway returned an invalid World identifier."))?;
     let addresses = tokio::net::lookup_host((endpoint.host.as_str(), endpoint.port))
         .await
         .map_err(|_| tr!("The selected World’s game endpoint could not be resolved."))?

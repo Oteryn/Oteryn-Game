@@ -1,7 +1,7 @@
 use super::BossDifficultyPanel;
 use oteryn_client_runtime::{
     CommandStatus,
-    boss_difficulty::{self, Reply, Request},
+    boss_difficulty::{self, Refusal, Reply, Request},
     raw_feature::{FeatureCommand, GatedCommandResult},
 };
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,6 +73,15 @@ pub fn apply_result(panel: &mut BossDifficultyPanel, result: &GatedCommandResult
             return false;
         }
     };
+    if let Reply::Refused {
+        context: Some(context),
+        reason: reason @ (Refusal::DifficultyLocked | Refusal::AdmissionRefused),
+    } = &reply
+        && panel.context == Some(*context)
+    {
+        panel.feedback = Some(super::view::refusal_text(*reason));
+        return true;
+    }
     panel.context = match &reply {
         Reply::Window {
             context,

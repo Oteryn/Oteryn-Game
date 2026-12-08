@@ -17,6 +17,28 @@ mod feature_result;
 mod scope_transition;
 use scope_transition::{publish_scope_transition, query_initial_returner, reset_modal};
 
+#[cfg(bevy_shell)]
+impl super::PlayLink {
+    /// Delivers optional login information to this session whenever the probe completes.
+    pub(crate) fn receive_world_info(
+        &self,
+        mut updates: tokio::sync::watch::Receiver<Option<String>>,
+    ) -> impl std::future::Future<Output = ()> + use<> {
+        let mailbox = std::sync::Arc::downgrade(&self.mailbox);
+        async move {
+            let text = updates
+                .wait_for(Option::is_some)
+                .await
+                .ok()
+                .and_then(|value| value.clone());
+            if let (Some(mailbox), Some(text)) = (mailbox.upgrade(), text) {
+                use super::feature_local_text_messages::view::NoticeKind;
+                super::mailbox::lock(&mailbox).window_notice(NoticeKind::System, text);
+            }
+        }
+    }
+}
+
 /// Initializes the live map, sends commands and services session liveness.
 pub async fn run_session<T: Stepper>(
     session: T,

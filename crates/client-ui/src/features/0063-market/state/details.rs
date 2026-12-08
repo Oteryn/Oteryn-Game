@@ -139,7 +139,14 @@ pub fn request(panel: &mut super::MarketPanel, mut query: Query) -> Option<Featu
     }
     let command = encode(&query)?;
     match &query {
-        Query::Catalogue { filter, .. } => panel.details.filter = filter.clone(),
+        Query::Catalogue { filter, .. } if *filter != panel.details.filter => {
+            panel.details.filter = filter.clone();
+            panel.details.items.clear();
+            panel.details.categories.clear();
+            panel.details.page = 0;
+            panel.details.has_next = false;
+        }
+        Query::Catalogue { .. } => {}
         Query::Book { .. } => {
             panel.selected_offer = None;
             panel.rows.clear();

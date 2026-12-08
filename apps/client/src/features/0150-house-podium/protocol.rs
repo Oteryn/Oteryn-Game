@@ -132,6 +132,9 @@ pub(in crate::play) fn apply(
     if let Some(wire::SetResult::Refused(reason)) = set_result {
         panel.artwork = None;
         panel.revision = None;
+        if reason == wire::SetRefusal::Changed {
+            clear_projection(panel);
+        }
         panel.feedback = refusal_feedback(reason).into();
         return;
     }
@@ -139,12 +142,7 @@ pub(in crate::play) fn apply(
         panel.artwork = None;
         panel.revision = None;
         if matches!(command.kind, wire::COMMAND_QUERY | wire::COMMAND_PROJECTION) {
-            panel.summary.clear();
-            panel.projection.clear();
-            panel.loaded_item.clear();
-            panel.fields[1..].fill(String::new());
-            panel.appearance.fill(String::new());
-            panel.flags = wire::DisplayFlags::default();
+            clear_projection(panel);
         }
         panel.feedback = if empty_refusal && command.kind == wire::COMMAND_QUERY {
             tr!("No path to that tile")
@@ -261,6 +259,15 @@ pub(in crate::play) fn apply(
     }
 }
 
+fn clear_projection(panel: &mut Panel) {
+    panel.summary.clear();
+    panel.projection.clear();
+    panel.loaded_item.clear();
+    panel.fields[1..].fill(String::new());
+    panel.appearance.fill(String::new());
+    panel.flags = wire::DisplayFlags::default();
+}
+
 fn refusal_feedback(reason: wire::SetRefusal) -> &'static str {
     match reason {
         wire::SetRefusal::StaleSession => tr!("The podium session expired. Sign in again"),
@@ -363,4 +370,13 @@ mod regression_tests {
         Ok(())
     }
 
+}
+
+#[cfg(all(test, bevy_shell))]
+impl crate::play::Outbox {
+    pub(crate) fn bevy_enable_full_podium(&self) {
+        let mut mailbox = crate::play::mailbox::lock(&self.0);
+        mailbox.properties.house_podium.full = true;
+        mailbox.properties.house_podium.flagged = true;
+    }
 }

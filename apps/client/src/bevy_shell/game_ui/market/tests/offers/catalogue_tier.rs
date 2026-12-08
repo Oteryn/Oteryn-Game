@@ -115,3 +115,117 @@ fn assert_market_text(app: &mut App, expected: &str) {
         "missing Market text: {expected}"
     );
 }
+
+#[test]
+fn market_catalogue_tier_busy_hides_unfiltered_page() -> TestResult {
+    assert_tier_refusal(15, "Market refused: order book busy")
+}
+
+#[test]
+fn market_catalogue_tier_trade_refusal_hides_unfiltered_page() -> TestResult {
+    assert_tier_refusal(
+        9,
+        "Tier-filtered catalogue unavailable. Close any active trade and try again.",
+    )
+}
+
+fn assert_tier_refusal(code: u8, feedback: &str) -> TestResult {
+    let (mut app, mut commands, outbox, _) = setup()?;
+    let next = |app: &mut App| -> TestResult {
+        let entity = app
+            .world_mut()
+            .query::<(Entity, &Action)>()
+            .iter(app.world())
+            .find_map(|(entity, action)| {
+                matches!(action.kind, Kind::Catalogue(1)).then_some(entity)
+            })
+            .ok_or("next catalogue button")?;
+        app.world_mut().trigger(Activate { entity });
+        app.update();
+        Ok(())
+    };
+    outbox.market_catalogue_presentation_initialize(true);
+    app.update();
+    next(&mut app)?;
+    let command = feature(&mut commands)?;
+    let wire::Reply::Catalogue {
+        mut items,
+        categories,
+        ..
+    } = catalogue()
+    else {
+        return Err("expected fixture catalogue".into());
+    };
+    items[0].name = "Tier one blade".into();
+    items[0].forge_class = Some(3);
+    let mut other = items[0].clone();
+    other.definition = 43;
+    other.name = "Tier two blade".into();
+    items.push(other);
+    outbox.bevy_market_reply(
+        &command,
+        &result(&wire::Reply::Catalogue {
+            items,
+            categories,
+            page: 1,
+            has_next: true,
+        })?,
+    );
+    app.update();
+    assert_market_text(&mut app, "Tier one blade");
+    assert_market_text(&mut app, "Tier two blade");
+    assert_market_text(&mut app, "Catalogue page 2");
+    edit(&mut app, "market.filter.tier", "1")?;
+    click(&mut app, "market.filter.apply")?;
+    let command = feature(&mut commands)?;
+    assert_eq!(
+        wire::decode_query(&command.payload).map_err(|e| format!("{e:?}"))?,
+        wire::Query::Catalogue {
+            filter: Filter {
+                forge_tier: Some(1),
+                ..Filter::default()
+            },
+            page: 0,
+        }
+    );
+    // Apply queues the query in PostUpdate. Render it before delivering the reply.
+    app.update();
+    let pending = unconfirmed_tier_page(&mut app)?;
+    outbox.bevy_market_reply(&command, &result(&wire::Reply::Refused { code })?);
+    app.update();
+    let refused = unconfirmed_tier_page(&mut app)?;
+    assert_market_text(&mut app, feedback);
+    next(&mut app)?;
+    assert!(
+        pending && refused && commands.try_recv().is_err(),
+        "old catalogue kept under tier 1 (pending consistent: {pending}, refusal consistent: {refused})"
+    );
+    Ok(())
+}
+
+fn unconfirmed_tier_page(app: &mut App) -> Result<bool, Box<dyn std::error::Error>> {
+    let tier = find(app, "market.filter.tier")?;
+    let tier_one = app
+        .world()
+        .get::<EditableText>(tier)
+        .ok_or("tier selector")?
+        .value()
+        == "1";
+    let details = &app
+        .world()
+        .resource::<State>()
+        .seen
+        .as_ref()
+        .ok_or("market panel")?
+        .details;
+    let empty_first_page = details.items.is_empty()
+        && details.categories.is_empty()
+        && details.page == 0
+        && !details.has_next;
+    let stale_button = app
+        .world_mut()
+        .query::<&Action>()
+        .iter(app.world())
+        .any(|action| matches!(action.kind, Kind::Item(_) | Kind::Category(1..)));
+    Ok(tier_one && empty_first_page && !stale_button)
+}

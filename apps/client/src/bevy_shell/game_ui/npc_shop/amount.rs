@@ -155,11 +155,13 @@ impl Projection<'_, '_> {
         let Ok((old_range, value)) = self.sliders.get(widgets.slider) else {
             return;
         };
-        let range = SliderRange::new(1., max.unwrap_or(1) as f32);
+        let amount = amount.unwrap_or(1) as f32;
+        let end = max.map_or_else(|| old_range.end().max(amount), |max| max as f32);
+        let range = SliderRange::new(1., end);
         if *old_range != range {
             commands.entity(widgets.slider).insert(range);
         }
-        let amount = range.clamp(amount.unwrap_or(1) as f32);
+        let amount = range.clamp(amount);
         if value.0 != amount {
             commands.entity(widgets.slider).insert(SliderValue(amount));
         }
@@ -188,6 +190,7 @@ impl Projection<'_, '_> {
 
 fn slide(
     event: On<ValueChange<f32>>,
+    mut commands: Commands,
     owner: NonSend<HostOwner>,
     mut state: ResMut<State>,
     guard: ModalGuard,
@@ -201,17 +204,17 @@ fn slide(
     {
         return;
     }
-    update(&owner, &mut state, &mut editors, |_, max| {
+    update(&owner, &mut state, &mut editors, &mut commands, |_, max| {
         event.value.round().clamp(1., max as f32) as u32
     });
 }
 
 fn step(
     event: On<Activate>,
+    (mut commands, mut editors): (Commands, submission::Editors),
     owner: NonSend<HostOwner>,
     mut state: ResMut<State>,
     guard: ModalGuard,
-    mut editors: submission::Editors,
     steps: Query<&Step, Without<InteractionDisabled>>,
     keys: Option<Res<ButtonInput<KeyCode>>>,
 ) {
@@ -233,19 +236,26 @@ fn step(
     } else {
         1
     };
-    update(&owner, &mut state, &mut editors, |amount, max| {
-        if *up {
-            amount.saturating_add(increment).min(max)
-        } else {
-            amount.saturating_sub(increment).max(1)
-        }
-    });
+    update(
+        &owner,
+        &mut state,
+        &mut editors,
+        &mut commands,
+        |amount, max| {
+            if *up {
+                amount.saturating_add(increment).min(max)
+            } else {
+                amount.saturating_sub(increment).max(1)
+            }
+        },
+    );
 }
 
 fn update(
     owner: &HostOwner,
     state: &mut State,
     editors: &mut submission::Editors,
+    commands: &mut Commands,
     quantity: impl FnOnce(u32, u32) -> u32,
 ) {
     let Some(play) = owner
@@ -267,9 +277,14 @@ fn update(
             .clamp(1, max);
         editor.pending_edits.clear();
         editor.pending_paste = None;
-        editor
-            .editor_mut()
-            .set_text(&quantity(amount, max).to_string());
+        let amount = quantity(amount, max);
+        editor.editor_mut().set_text(&amount.to_string());
+        // Bevy uses SliderValue as the starting point for the next focused key event.
+        if let Some(widgets) = state.widgets {
+            commands
+                .entity(widgets.amount.slider)
+                .insert(SliderValue(amount as f32));
+        }
         state.feedback.clear();
     }
 }
