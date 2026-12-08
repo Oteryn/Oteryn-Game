@@ -364,44 +364,42 @@ fn store_native_preview_remains_visible_after_catalogue_feedback() {
 #[test]
 fn coin_gift_real_caller_requires_server_review_and_retries_exact_confirmation()
 -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_session::{CommandStatus, coin_transfer};
     let (link, mut commands, outbox) = play_channel();
     outbox.store_initialize(true, false);
+    let mut gift = outbox.gift_test_driver()?;
     let fields = ["Alice".into(), "25".into()];
     assert!(!link.coin_gift_control(1, fields.clone()));
     assert!(commands.try_recv().is_err());
+    assert!(outbox.next_exchange().is_none());
     assert!(link.coin_gift_control(0, fields.clone()));
-    let crate::combat_input::PlayCommand::ServerMechanic(review) = commands.try_recv()? else {
-        return Err("review".into());
-    };
+    let review = gift.command()?;
     assert_eq!(
-        (review.capability, review.command_type),
-        (154, oteryn_protocol_oteryn::coin_transfer::COMMAND)
+        (review.capability, review.kind),
+        (154, coin_transfer::COMMAND)
     );
-    let wire = oteryn_protocol_oteryn::coin_transfer::decode(&review.payload)
-        .map_err(|_| "review wire")?;
+    let wire = coin_transfer::decode(&review.payload).map_err(|_| "review wire")?;
     assert_eq!(wire.amount, 25);
-    outbox.coin_gift_result(&oteryn_session::GatedCommandResult{command_id:1,server_sequence:1,status:oteryn_session::CommandStatus::Accepted,payload:oteryn_protocol_oteryn::coin_transfer::encode_reply(r#"{"result":"ok","quote":"019a65f0-0000-7000-8000-000000000001","recipient":"Alice","amount":"25","transferable":"100","non_transferable":"50"}"#).map_err(|_|"quote")?});
+    gift.reply(CommandStatus::Accepted, coin_transfer::encode_reply(
+        r#"{"result":"ok","quote":"019a65f0-0000-7000-8000-000000000001","recipient":"Alice","amount":"25","transferable":"100","non_transferable":"50"}"#,
+    ).map_err(|_| "quote")?)?;
     assert!(!link.coin_gift_control(1, ["Bob".into(), "25".into()]));
     assert!(commands.try_recv().is_err());
+    assert!(outbox.next_exchange().is_none());
     assert!(link.coin_gift_control(0, fields.clone()));
-    commands.try_recv()?;
-    outbox.coin_gift_result(&oteryn_session::GatedCommandResult{command_id:2,server_sequence:2,status:oteryn_session::CommandStatus::Accepted,payload:oteryn_protocol_oteryn::coin_transfer::encode_reply(r#"{"result":"ok","quote":"019a65f0-0000-7000-8000-000000000002","recipient":"Alice","amount":"25","transferable":"100","non_transferable":"50"}"#).map_err(|_|"quote")?});
+    gift.command()?;
+    gift.reply(CommandStatus::Accepted, coin_transfer::encode_reply(
+        r#"{"result":"ok","quote":"019a65f0-0000-7000-8000-000000000002","recipient":"Alice","amount":"25","transferable":"100","non_transferable":"50"}"#,
+    ).map_err(|_| "quote")?)?;
     assert!(link.coin_gift_control(1, fields.clone()));
-    let crate::combat_input::PlayCommand::ServerMechanic(first) = commands.try_recv()? else {
-        return Err("confirm".into());
-    };
-    outbox.coin_gift_result(&oteryn_session::GatedCommandResult {
-        command_id: 3,
-        server_sequence: 3,
-        status: oteryn_session::CommandStatus::Accepted,
-        payload: oteryn_protocol_oteryn::coin_transfer::encode_reply(r#"{"result":"unavailable"}"#)
-            .map_err(|_| "reply")?,
-    });
+    let first = gift.command()?;
+    gift.reply(
+        CommandStatus::Accepted,
+        coin_transfer::encode_reply(r#"{"result":"unavailable"}"#).map_err(|_| "reply")?,
+    )?;
     assert!(!link.coin_gift_control(1, fields.clone()));
     assert!(link.coin_gift_control(3, fields));
-    let crate::combat_input::PlayCommand::ServerMechanic(retry) = commands.try_recv()? else {
-        return Err("retry".into());
-    };
+    let retry = gift.command()?;
     assert_eq!(first, retry);
     assert!(link.store_panel().gift.receipt.is_empty());
     Ok(())

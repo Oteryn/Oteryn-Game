@@ -563,12 +563,6 @@ impl crate::play::Outbox {
     ) {
         self.store_result(response);
     }
-    pub(crate) fn bevy_coin_gift_reply(
-        &self,
-        response: &oteryn_client_runtime::server_mechanic::ServerMechanicResponse,
-    ) {
-        self.coin_gift_result(response);
-    }
     pub(crate) fn bevy_purchase_history_reply(
         &self,
         response: &oteryn_client_runtime::server_mechanic::ServerMechanicResponse,

@@ -31,10 +31,7 @@ impl Outbox {
         mailbox.store.token_supported = false;
         mailbox.store.token_balance_refresh = false;
         mailbox.store.hireling_modal_selected = hireling_modal_selected;
-        mailbox.store.gift_open = false;
-        mailbox.store.gift_fields = Default::default();
-        mailbox.store.gift_reviewed = None;
-        mailbox.store.gift = Default::default();
+        mailbox.initialize_store_gift();
     }
     pub(in crate::play) fn store_extensions_initialize(&self, home: bool, name: bool) {
         let mut mailbox = lock(&self.0);
