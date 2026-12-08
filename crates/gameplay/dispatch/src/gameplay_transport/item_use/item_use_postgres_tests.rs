@@ -90,6 +90,16 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
         // Capability 12 snapshots need both custody halves from the real readers.
         self.0.observe_character_equipment(actor, session).await
     }
+    async fn observe_world_map(
+        &self,
+        actor: ExactActorRef,
+        view: &mut super::super::world_map::SessionMapView,
+        items: &mut super::super::item_view::SessionItemView,
+    ) -> Option<
+        Result<Option<super::super::world_map::MapUpdate>, super::super::world_map::MapViewError>,
+    > {
+        self.0.observe_world_map(actor, view, items).await
+    }
     async fn use_imbuement_item(
         &self,
         actor: ExactActorRef,

@@ -34,6 +34,69 @@ pub(super) enum Case {
     CursorReadTimeout,
 }
 
+pub(super) fn select_capabilities(
+    targeted: bool,
+) -> Option<crate::gameplay_transport::capabilities::SelectedCapabilities> {
+    use crate::gameplay_transport::capabilities::{
+        BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
+    };
+    // World interaction (11) is removed unless its map-view dependency (18) survives.
+    let supported: &[u32] = if targeted {
+        &[4, 6, 11, 12, 14, 15, 18, 86]
+    } else {
+        &[4, 6, 12, 14, 15, 86]
+    };
+    SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, supported)
+}
+
+/// The same booted map and qualified frame used by the carried-conversion fixtures.
+fn targeted_room(
+    native: &crate::content::native_gameplay::NativeGameplayState,
+    room: &crate::content::QualifiedNativeEntryRoom,
+    world: crate::foundation::WorldId,
+) -> TestResult<crate::content::QualifiedNativeEntryRoom> {
+    let index = native.item_index().ok_or("targeted item index")?;
+    let reference = |key: &str| index.definition_ref("Item", key, "definition-r1");
+    let bag = "oteryn:item.tibia.i2854";
+    let oven = "oteryn:item.tibia.i2535";
+    let (bytes, pins) = crate::map::boot::tests::bundle_with_item_ids(
+        (bag, reference(bag).ok_or("map bag")?.get() - 1),
+        (oven, reference(oven).ok_or("map oven")?.get() - 1),
+    );
+    let base = crate::map::load(&bytes, &pins).map_err(debug)?;
+    let map = crate::map::boot::boot(
+        &bytes,
+        &crate::map::boot::BootPins {
+            map_revision: crate::map::overlay::map_revision(&base),
+            bundle: pins,
+            start: crate::map::overlay::TilePos {
+                x: 6,
+                y: 0,
+                floor: -7,
+            },
+        },
+        world,
+        crate::foundation::ChannelId::decode(&id(43)).map_err(debug)?,
+        |key| {
+            let policy = native.item_policy(key, "definition-r1")?.record();
+            let crate::content::ReferenceItemField::Known(physical) = &policy.semantics.physical
+            else {
+                return None;
+            };
+            Some(crate::map::facts::ItemDefinition {
+                reference: reference(key)?,
+                solid: policy.attributes.blocks_movement,
+                blocks_projectile: policy.attributes.blocks_projectile.unwrap_or(true),
+                pickupable: physical.pickupable == crate::content::ReferenceItemField::Known(true),
+                door: false,
+            })
+        },
+    )
+    .map_err(debug)?;
+    let cells = map.movement_cells(room.movement_cells()).map_err(debug)?;
+    super::rust_lottery_fixtures::bundle_action_room(room, &map, world, &cells)
+}
+
 pub(super) fn run(case: Case) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
@@ -69,15 +132,41 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         super::death_ml_loss_composed_fixtures::production_generation_with_pin(world, "content-1")?;
     let generation = controller.active().ok_or("active generation")?;
     let native = generation.native_gameplay().ok_or("native gameplay")?;
-    let frame = pin.frame_binding().digest();
-    let room = pin.qualified_room().clone();
+    let targeted = matches!(
+        case,
+        Case::Rust | Case::Terminal(TerminalOwner::Imbuement | TerminalOwner::Transform, _)
+    );
+    let room = if targeted {
+        targeted_room(native, pin.qualified_room(), world)?
+    } else {
+        pin.qualified_room().clone()
+    };
+    let frame = room.frame_binding().digest();
+    let channel_pin = if targeted {
+        let start = room.entry_start();
+        crate::foundation::ChannelContentPin::from_activation(
+            world,
+            pin.activation_sequence(),
+            pin.identity().server_artifact_digest(),
+            pin.identity().client_artifact_digest(),
+            frame,
+            room.map_revision_digest(),
+            (start.x, start.y, start.floor),
+        )
+    } else {
+        pin.into_channel_pin()
+    };
     let deps = Dependencies::with_content(
-        pin.into_channel_pin(),
-        room,
+        channel_pin,
+        room.clone(),
         crate::spell::cast::v1_spell_book().map_err(debug)?,
     )?;
     let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(generation);
+    if targeted {
+        owner.movement_cells = room.movement_cells().into();
+        owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&room));
+    }
     let quests = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
         .map_err(debug)?;
     owner.quest_catalogue = Some(std::sync::Arc::new(quests.catalogue().clone()));
@@ -91,11 +180,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
     admitted.first_entry = FirstEntryOutcome::Positioned;
     admitted.continuity.selected_capabilities =
-        crate::gameplay_transport::capabilities::SelectedCapabilities::select(
-            crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
-            &[4, 6, 11, 12, 14, 15, 86],
-        )
-        .ok_or("USE selection")?;
+        select_capabilities(targeted).ok_or("USE selection")?;
     {
         let mut runtime = deps.runtime.lock().await;
         if matches!(case, Case::Terminal(TerminalOwner::Temple, _)) {
@@ -485,13 +570,22 @@ async fn exchange(
                 break;
             }
         }
-        let payload = encode_item_use_intent(&UseIntent {
+        let intent = UseIntent {
             target: UseTarget::Item(source.ok_or("source snapshot handle")?),
             use_with: None,
             use_with_map_item: target.map(oteryn_protocol_oteryn::world_object::MapUseTarget::Item),
             use_with_position: None,
-        })
-        .map_err(debug)?;
+        };
+        let payload = encode_item_use_intent(&intent).map_err(debug)?;
+        assert_eq!(
+            oteryn_protocol_oteryn::world_object::decode_use_intent_target(
+                admitted.continuity.selected_capabilities.as_slice(),
+                &payload,
+            )
+            .map_err(debug)?,
+            intent,
+            "the negotiated USE codec must admit the fixture's complete intent"
+        );
         h.root.maintain_ready_once().await.map_err(debug)?;
         let mut holder =
             crate::gameplay_transport::fixture_checkout(h.root.checkout_ready()).map_err(debug)?;
@@ -527,14 +621,32 @@ async fn exchange(
         ) {
             tokio::time::timeout(std::time::Duration::from_secs(10), pause.ready.notified())
                 .await?;
-            sqlx::query("UPDATE game_spell_item_temporal_schedules SET expires_at_unix_ms=floor(extract(epoch FROM clock_timestamp())*1000)::bigint-1 WHERE item_instance_id=encode($1,'hex')::uuid")
-                .bind(id(71).as_slice()).execute(&h.pool).await?;
+            // Transplant only fixture state while the writer is paused. Schedules are
+            // immutable in production, so use the same local seeding scope as setup.
+            let mut tx = h.pool.begin().await?;
+            sqlx::query("SET LOCAL session_replication_role=replica")
+                .execute(&mut *tx)
+                .await?;
+            let updated = sqlx::query("UPDATE game_spell_item_temporal_schedules SET expires_at_unix_ms=floor(extract(epoch FROM clock_timestamp())*1000)::bigint-1 WHERE item_instance_id=encode($1,'hex')::uuid")
+                .bind(id(71).as_slice()).execute(&mut *tx).await?;
+            assert_eq!(
+                updated.rows_affected(),
+                1,
+                "expire exactly the prepared scroll"
+            );
+            tx.commit().await?;
             pause.resume.notify_one();
         }
         if !matches!(mode, ExchangeMode::LostAck) {
             let expected = match mode {
                 ExchangeMode::Terminal(value) => value,
-                _ => oteryn_protocol_oteryn::world_object::UseDisposition::Rejected,
+                // ReceiptReadFailed uses the shared sequenced USE read-refusal codec.
+                ExchangeMode::CursorReadTimeout => {
+                    oteryn_protocol_oteryn::world_object::UseDisposition::Exhausted
+                }
+                ExchangeMode::LostAck => {
+                    return Err("lost acknowledgement has no terminal reply".into());
+                }
             };
             let (status, disposition) = read_reply(&mut client, &mut output).await?;
             assert_eq!(
@@ -545,6 +657,9 @@ async fn exchange(
                 status,
                 oteryn_protocol_oteryn::CommandStatus::DuplicateReplay
             );
+            if matches!(mode, ExchangeMode::CursorReadTimeout) {
+                assert_eq!(status, oteryn_protocol_oteryn::CommandStatus::Accepted);
+            }
             h.root.request_ready();
             h.root.maintain_ready_once().await.map_err(debug)?;
             if matches!(mode, ExchangeMode::Terminal(_)) {

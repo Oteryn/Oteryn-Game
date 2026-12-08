@@ -24,6 +24,34 @@ fn receipt_all_rust_remover_lost_commit_ack_never_falls_through_postgres() -> Te
 }
 
 #[test]
+fn receipt_all_use_targeted_fixture_capabilities_admit_complete_intent() -> TestResult {
+    use oteryn_protocol_oteryn::world_object::{
+        MapUseTarget, UseIntent, UseTarget, decode_use_intent_target, encode_item_use_intent,
+    };
+    let selected = super::receipt_all_use_fixtures::select_capabilities(true)
+        .ok_or("targeted USE selection")?;
+    assert!(
+        selected
+            .contains(oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1)
+    );
+    assert!(selected.contains(oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1));
+    let intent = UseIntent {
+        target: UseTarget::Item(std::num::NonZeroU64::MIN),
+        use_with: None,
+        use_with_map_item: Some(MapUseTarget::Item(
+            std::num::NonZeroU64::new(2).ok_or("target handle")?,
+        )),
+        use_with_position: None,
+    };
+    let payload = encode_item_use_intent(&intent).map_err(super::fixture::debug)?;
+    assert_eq!(
+        decode_use_intent_target(selected.as_slice(), &payload).map_err(super::fixture::debug)?,
+        intent
+    );
+    Ok(())
+}
+
+#[test]
 fn receipt_all_use_writer_class_guard() -> TestResult {
     let transform = include_str!("../consume_transform_use.rs")
         .split("pub(super) async fn use_lottery_ticket")
