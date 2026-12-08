@@ -193,10 +193,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .and_then(|members| {
                                 let (_, _, session) =
                                     members.iter().find(|(actor, _, _)| *actor == entry.actor)?;
-                                sessions.get(&(*session)?)
+                                let session = (*session)?;
+                                let copy = sessions.get(&session)?.copy.as_ref()?;
+                                let shared =
+                                    self.states.quest_callbacks.timira_shared_charge_active(
+                                        &runtime,
+                                        entry.actor,
+                                        session,
+                                        now.get(),
+                                    );
+                                Some(timira_red_shield(copy.tracks(), unix_seconds, shared))
                             })
-                            .and_then(|session| session.copy.as_ref())
-                            .is_some_and(|copy| timira_red_shield(copy.tracks(), unix_seconds))
+                            .unwrap_or(false)
                 }),
             ),
             motion: runtime.actor_motion(entry.actor).map(
@@ -386,17 +394,22 @@ fn timira_charge_room(at: crate::foundation::MovementLocalPosition) -> bool {
 }
 
 // Crystal actions_boss_timira_fight.lua:14 and 345–366.
-fn timira_red_shield(tracks: &std::collections::BTreeMap<String, i64>, now: i64) -> bool {
+fn timira_red_shield(
+    tracks: &std::collections::BTreeMap<String, i64>,
+    now: i64,
+    shared: Option<bool>,
+) -> bool {
     const ROOM: &str = "oteryn:quest-progress/authored/within-the-tides/timira-room";
     const CHARGES: &str = "oteryn:quest-progress/authored/within-the-tides/timira-corruption";
     const AT: &str = "oteryn:quest-progress/authored/within-the-tides/timira-charge-at";
-    tracks.get(ROOM) == Some(&2)
-        && tracks
-            .get(CHARGES)
-            .is_some_and(|charges| (1..5).contains(charges))
-        && tracks
-            .get(AT)
-            .is_some_and(|at| *at > 0 && (0..8).contains(&now.saturating_sub(*at)))
+    shared.unwrap_or_else(|| {
+        tracks.get(ROOM) == Some(&2)
+            && tracks
+                .get(CHARGES)
+                .is_some_and(|charges| (1..5).contains(charges))
+    }) && tracks
+        .get(AT)
+        .is_some_and(|at| *at > 0 && (0..8).contains(&now.saturating_sub(*at)))
 }
 
 // All source keys must be combined before Creature's three-icon wire bound.

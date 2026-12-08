@@ -23,6 +23,7 @@ pub(super) const ENDING_VARIANT: &str = "timira-ending";
 pub(super) const SHORE_VARIANT: &str = "timira-shore";
 pub(super) const WAVES_VARIANT: &str = "timira-waves";
 pub(super) const BONUS_VARIANT: &str = "timira-bonus";
+pub(super) const PARTY_VARIANT: &str = "timira-party";
 
 const QUEST: &str = "oteryn:quest.within_the_tides_quest";
 const STORY: &str = "oteryn:quest-progress/authored/within-the-tides/story";
@@ -604,8 +605,159 @@ async fn collect_chest(
         }).await?;
         assert_eq!(decode_use_result(&reply).map_err(debug)?, outcome);
     }
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_quest_reward_sources WHERE transition_key=$1")
-        .bind(transition).fetch_one(&h.pool).await?;
+    let character = admitted
+        .item_fence
+        .ok_or("Timira chest claimant")?
+        .character_id;
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_quest_reward_sources
+         WHERE transition_key=$1 AND character_id=encode($2,'hex')::uuid",
+    )
+    .bind(transition)
+    .bind(character.as_bytes().as_slice())
+    .fetch_one(&h.pool)
+    .await?;
     assert_eq!(count, 1);
+    Ok(())
+}
+
+pub(super) async fn exercise_party(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    leader: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    use oteryn_gameplay_quests::quest::world_callbacks::timira_chest::Room;
+    const PEER_LEVER: Position = pos(33808, 32702, -8);
+    const PEER_WATER: Position = pos(33788, 32680, -10);
+    const DARK_STAND: [Position; 2] = [pos(33790, 32707, -9), pos(33789, 32706, -9)];
+    const BOSS_STAND: Position = pos(33811, 32705, -9);
+
+    prepare_trial(owner, leader, h, &[]).await?;
+    let _source = super::house_transfer_fixtures::RecoverySource::start(h).await?;
+    let mut peer = super::maior_native_fixtures::peer(owner, h, leader).await?;
+    let character = peer.item_fence.ok_or("Timira peer fence")?.character_id;
+    let pin = owner
+        .quest_catalogue
+        .as_ref()
+        .and_then(|cat| cat.definition_hash(QUEST))
+        .ok_or("Within the Tides progress pin")?;
+    seed_quest_prerequisites(h, owner, &peer, &[(STORY.into(), 9)], 127).await?;
+    super::qc_pinned_world::seed_unfinished_state_for(
+        h,
+        *character.as_bytes(),
+        QUEST,
+        &oteryn_world_bundle::npc::hex(&pin),
+    )
+    .await?;
+    super::nihaka_fixtures::carried_prerequisites(owner, &mut peer, PEER_LEVER, &[EMPTY_BUCKET])
+        .await?;
+    owner
+        .refresh_quest_session(peer.game_session_id, true)
+        .await;
+    travel(owner, &peer, PEER_LEVER).await?;
+    travel(owner, leader, LEVER_APPROACH).await?;
+    assert_eq!(
+        use_source(owner, leader, LEVER).await?,
+        UseDisposition::Committed
+    );
+    let peer_actor = peer.runtime_actor.ok_or("Timira peer actor")?;
+    assert_eq!(
+        owner
+            .runtime
+            .lock()
+            .await
+            .read_actor_position(peer_actor)
+            .map_err(debug)?
+            .position(),
+        local(PEER_WATER)
+    );
+    assert!(!chest_visible(owner, Room::Water)?);
+    take_native_bucket(owner, leader).await?;
+
+    for poured in 1..=15 {
+        let (player, stand) = if poured % 2 == 1 {
+            (&mut *leader, WATER_ROOM)
+        } else {
+            (&mut peer, PEER_WATER)
+        };
+        travel(owner, player, SPARKLE_APPROACH).await?;
+        assert_eq!(
+            fill_bucket(owner, player).await?,
+            UseDisposition::Committed,
+            "fill {poured}"
+        );
+        assert_eq!(
+            interact_from(owner, player, SPARKLING_BUCKET, SHARDS_APPROACH, SHARDS, 1).await?,
+            UseDisposition::Committed,
+            "pour {poured}"
+        );
+        travel(owner, player, stand).await?;
+        if poured == 14 {
+            assert!(!chest_visible(owner, Room::Water)?);
+            travel(owner, leader, FIRST_PASSAGE).await?;
+            do_step(owner, leader, StepDirection::South, FIRST_PASSAGE).await?;
+        }
+    }
+    collect_chest(owner, leader, h, Room::Water).await?;
+    travel(owner, leader, WATER_ROOM).await?;
+    collect_chest(owner, &mut peer, h, Room::Water).await?;
+    for (player, stand) in [(&mut *leader, DARK_STAND[0]), (&mut peer, DARK_STAND[1])] {
+        travel(owner, player, FIRST_PASSAGE).await?;
+        do_step(owner, player, StepDirection::South, DARK_ROOM).await?;
+        travel(owner, player, stand).await?;
+    }
+    assert!(!chest_visible(owner, Room::Corruption)?);
+
+    for round in 0..5 {
+        for (player, stand) in [(&mut *leader, DARK_STAND[0]), (&mut peer, DARK_STAND[1])] {
+            travel(owner, player, CRYSTAL_APPROACH).await?;
+            let final_charge = round == 4 && stand == DARK_STAND[1];
+            assert_eq!(
+                use_source(owner, player, DARK_CRYSTAL).await?,
+                UseDisposition::Committed
+            );
+            assert_eq!(has_red_shield(owner, player).await?, !final_charge);
+            if round == 0 {
+                assert_eq!(
+                    use_source(owner, player, DARK_CRYSTAL).await?,
+                    UseDisposition::Rejected
+                );
+            }
+            travel(owner, player, stand).await?;
+            if round == 4 && stand == DARK_STAND[0] {
+                assert!(!chest_visible(owner, Room::Corruption)?);
+                travel(owner, player, SECOND_PASSAGE).await?;
+                do_step(owner, player, StepDirection::North, SECOND_PASSAGE).await?;
+                travel(owner, player, stand).await?;
+            }
+        }
+        if round < 4 {
+            tokio::time::sleep(Duration::from_secs(8)).await;
+        }
+    }
+    collect_chest(owner, leader, h, Room::Corruption).await?;
+    travel(owner, leader, DARK_STAND[0]).await?;
+    collect_chest(owner, &mut peer, h, Room::Corruption).await?;
+    travel(owner, leader, SECOND_PASSAGE).await?;
+    do_step(owner, leader, StepDirection::North, BOSS_ROOM).await?;
+    let boss = admitted_timira(owner).await?;
+    travel(owner, leader, BOSS_STAND).await?;
+    travel(owner, &peer, SECOND_PASSAGE).await?;
+    do_step(owner, &mut peer, StepDirection::North, BOSS_ROOM).await?;
+    assert_eq!(admitted_timira(owner).await?, boss);
+    super::questpc7_native_deaths_fixtures::lethal_creature_with_quest_reactions(
+        owner, leader, boss, 9260, TIMIRA,
+    )
+    .await?;
+    owner.drain_quest_encounter_deadlines().await;
+    assert!(see_peaceful_timira(owner, leader).await?);
+    travel(owner, leader, EXIT_APPROACH).await?;
+    do_step(owner, leader, StepDirection::South, EXIT_LANDING).await?;
+    let (bytes, _) = super::qc_pinned_world::artifact()?;
+    let npcs = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?.npcs;
+    let [nilavarna] = install_published(owner, leader, ["oteryn:npc.nilavarna"], &npcs).await?;
+    travel(owner, leader, NILAVARNA_APPROACH).await?;
+    speak_quest_wire(owner, leader, nilavarna, &["hi", "mission"]).await?;
+    assert_eq!(quantity(h, owner, 39548).await?, 1);
     Ok(())
 }

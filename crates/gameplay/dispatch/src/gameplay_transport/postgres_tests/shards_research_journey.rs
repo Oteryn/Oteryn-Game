@@ -355,3 +355,26 @@ fn ordinary_timira_water_dirties_the_bucket_and_cannot_charge_the_shattered_crys
         },
     )
 }
+
+#[test]
+fn timiras_party_shares_fifteen_pours_ten_charges_both_chests_and_one_boss() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "within-the-tides-timira-party",
+        256 << 20,
+        || {
+            let name = format!(
+                "{}#{}",
+                shards_research_fixtures::WITHIN_TIDES,
+                super::timira_fixtures::PARTY_VARIANT
+            );
+            quest_world_callbacks_fixtures::scenario(
+                &name,
+                super::timira_fixtures::ENTRY_APPROACH,
+                false,
+            )
+        },
+    )
+}

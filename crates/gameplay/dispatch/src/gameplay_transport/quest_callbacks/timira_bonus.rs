@@ -1,9 +1,9 @@
 //! A live Timira attempt owns its two shared chest placements and eligible players.
 use super::*;
 use oteryn_gameplay_quests::quest::world_callbacks::timira_chest::{self, APPEARANCE, Room};
+use oteryn_gameplay_quests::quest::world_callbacks::timira_group::{Operation, Route, route};
 use std::sync::Mutex;
 
-pub(super) const LEVER: &str = "oteryn:quest-callback/authored-within-the-tides/timira-lever";
 type Player = (ExactActorRef, GameSessionId);
 type Scope = (
     crate::foundation::RuntimeScopeRefV1,
@@ -14,6 +14,9 @@ pub(super) struct Attempt {
     scope: Scope,
     party: Vec<Player>,
     opened: [bool; 2],
+    admission: CommandRef,
+    expires: u64,
+    group: GroupProgress,
 }
 
 impl Attempt {
@@ -34,12 +37,20 @@ pub(super) fn start(
     runtime: &ChannelRuntimeV1,
     map: &BundleMap,
     party: &[Player],
+    cause: QuestCause,
+    now: u64,
 ) {
+    let QuestCause::Use(admission) = cause else {
+        return;
+    };
     let Ok(mut owner) = owner.lock() else { return };
     *owner = Some(Attempt {
         scope: runtime.encounter_owner_scope(),
         party: party.to_vec(),
         opened: [false; 2],
+        admission,
+        expires: now.saturating_add(1_200_000_000),
+        group: GroupProgress::default(),
     });
     project(map, [false; 2]);
 }
@@ -56,7 +67,7 @@ pub(super) fn complete_room(
     };
     let Ok(mut owner) = owner.lock() else { return };
     if let Some(attempt) = owner.as_mut().filter(|attempt| {
-        attempt.scope == runtime.encounter_owner_scope() && attempt.party.contains(&player)
+        attempt.scope == runtime.encounter_owner_scope() && attempt.party == [player]
     }) {
         attempt.opened[room.index()] = true;
         project(map, attempt.opened);
@@ -68,26 +79,31 @@ pub(super) fn sync(
     runtime: &ChannelRuntimeV1,
     states: &ChannelSpellStates,
     map: &BundleMap,
+    now: u64,
 ) {
     let Ok(mut owner) = owner.lock() else { return };
-    let Some(attempt) = owner.as_ref() else {
+    let Some(attempt) = owner.as_mut() else {
         return;
     };
     let scope = runtime.encounter_owner_scope();
     if attempt.scope.0 != scope.0 {
         return;
     }
-    if attempt.scope != scope
-        || !attempt.party.iter().any(|(actor, _)| {
-            !states.is_dead(*actor)
-                && runtime
-                    .read_actor_position(*actor)
-                    .is_ok_and(|at| in_trial(at.position()))
-        })
-    {
+    if !attempt.live(runtime, states, now) {
+        if attempt.party.len() > 1 {
+            for room in Room::ALL
+                .into_iter()
+                .filter(|room| attempt.opened[room.index()])
+            {
+                project_passage(map, room, false);
+            }
+        }
         project(map, [false; 2]);
         *owner = None;
     } else {
+        for room in Room::ALL {
+            attempt.try_open(map, room);
+        }
         project(map, attempt.opened);
     }
 }
@@ -109,4 +125,311 @@ fn in_trial(at: MovementLocalPosition) -> bool {
         }
         _ => false,
     }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct GroupTurn {
+    admission: CommandRef,
+    operation: Operation,
+    joins_existing: bool,
+}
+
+impl GroupTurn {
+    pub(super) const fn admission(self) -> CommandRef {
+        self.admission
+    }
+
+    pub(super) const fn joins_existing(self) -> bool {
+        self.joins_existing
+    }
+}
+
+#[derive(Default)]
+struct GroupProgress {
+    charges: [Vec<CommandRef>; 2],
+    claims: [Vec<(Player, CommandRef)>; 2],
+    downstream_started: [bool; 2],
+}
+
+impl GroupProgress {
+    const fn minimum(room: Room) -> usize {
+        match room {
+            Room::Water => 15,
+            Room::Corruption => 10,
+        }
+    }
+}
+
+impl Attempt {
+    fn live(&self, runtime: &ChannelRuntimeV1, spells: &ChannelSpellStates, now: u64) -> bool {
+        self.scope == runtime.encounter_owner_scope()
+            && now < self.expires
+            && self.party.iter().any(|(actor, _)| {
+                !spells.is_dead(*actor)
+                    && runtime
+                        .read_actor_position(*actor)
+                        .is_ok_and(|at| in_trial(at.position()))
+            })
+    }
+
+    pub(super) fn group_member(&self, player: Player) -> bool {
+        self.party.len() > 1 && self.party.contains(&player)
+    }
+
+    fn try_open(&mut self, map: &BundleMap, room: Room) {
+        let index = room.index();
+        if !self.opened[index] && self.group.charges[index].len() == GroupProgress::minimum(room) {
+            self.opened[index] = project_passage(map, room, true);
+        }
+    }
+
+    fn prepare_group_turn(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        player: Player,
+        operation: Operation,
+        callback: &Callback,
+        cause: QuestCause,
+        pending: &Mutex<std::collections::HashMap<GameSessionId, Pending>>,
+    ) -> Option<GroupTurn> {
+        if !self.group_member(player) {
+            return None;
+        }
+        let at = runtime.read_actor_position(player.0).ok()?.position();
+        let command = command(cause)?;
+        let others = || -> Option<usize> {
+            Some(
+                pending
+                    .lock()
+                    .ok()?
+                    .values()
+                    .filter(|turn| {
+                        turn.callback == callback.key
+                            && turn.cause != cause
+                            && self.party.contains(&(turn.actor, turn.session))
+                    })
+                    .count(),
+            )
+        };
+        let joins_existing = matches!(operation, Operation::Passage(room) if self.group.downstream_started[room.index()]);
+        let admitted = match operation {
+            Operation::Bucket => in_chamber(at, Room::Water) && !self.opened[Room::Water.index()],
+            Operation::Charge(room) => {
+                let charges = &self.group.charges[room.index()];
+                in_chamber(at, room)
+                    && (charges.contains(&command)
+                        || charges.len() + others()? < GroupProgress::minimum(room))
+            }
+            Operation::Claim(room) => {
+                in_chamber(at, room)
+                    && self.opened[room.index()]
+                    && !self.group.claims[room.index()]
+                        .iter()
+                        .any(|(who, paid)| *who == player && *paid != command)
+            }
+            Operation::Passage(room) => {
+                in_chamber(at, room)
+                    && self.opened[room.index()]
+                    && (joins_existing || others()? == 0)
+            }
+            Operation::Exit => in_trial(at),
+        };
+        admitted.then_some(GroupTurn {
+            admission: self.admission,
+            operation,
+            joins_existing,
+        })
+    }
+}
+
+pub(super) fn holds_trial(
+    owner: &Mutex<Option<Attempt>>,
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    now: u64,
+) -> bool {
+    owner.lock().map_or(true, |active| {
+        active
+            .as_ref()
+            .is_some_and(|attempt| attempt.live(runtime, states, now))
+    })
+}
+
+pub(super) fn shared_charge_active(
+    owner: &Mutex<Option<Attempt>>,
+    runtime: &ChannelRuntimeV1,
+    player: Player,
+    now: u64,
+) -> Option<bool> {
+    let current = owner.lock().ok()?;
+    let attempt = current.as_ref().filter(|attempt| {
+        attempt.scope == runtime.encounter_owner_scope() && attempt.group_member(player)
+    })?;
+    Some(now < attempt.expires && !attempt.opened[Room::Corruption.index()])
+}
+
+pub(super) fn group_turn(
+    callbacks: &PendingCallbacks,
+    runtime: &ChannelRuntimeV1,
+    player: Player,
+    callback: &Callback,
+    cause: QuestCause,
+    now: u64,
+) -> Result<Option<GroupTurn>, ()> {
+    let Some(route) = route(callback) else {
+        return Ok(None);
+    };
+    let current = callbacks.timira_bonus.lock().map_err(|_| ())?;
+    let Some(attempt) = current.as_ref().filter(|attempt| {
+        attempt.scope == runtime.encounter_owner_scope()
+            && attempt.party.len() > 1
+            && now < attempt.expires
+    }) else {
+        return Ok(None);
+    };
+    let Route::Shared(operation) = route else {
+        return Err(());
+    };
+    attempt
+        .prepare_group_turn(
+            runtime,
+            player,
+            operation,
+            callback,
+            cause,
+            &callbacks.records,
+        )
+        .map(Some)
+        .ok_or(())
+}
+
+pub(super) fn group_settle(
+    owner: &Mutex<Option<Attempt>>,
+    runtime: &ChannelRuntimeV1,
+    map: &BundleMap,
+    turn: GroupTurn,
+    player: Player,
+    cause: QuestCause,
+) {
+    let Some(command) = command(cause) else {
+        return;
+    };
+    let Ok(mut owner) = owner.lock() else { return };
+    let Some(attempt) = owner.as_mut().filter(|attempt| {
+        attempt.scope == runtime.encounter_owner_scope()
+            && attempt.admission == turn.admission
+            && attempt.group_member(player)
+    }) else {
+        return;
+    };
+    match turn.operation {
+        Operation::Charge(room) => {
+            let charges = &mut attempt.group.charges[room.index()];
+            if charges.len() < GroupProgress::minimum(room) && !charges.contains(&command) {
+                charges.push(command);
+            }
+            attempt.try_open(map, room);
+            project(map, attempt.opened);
+        }
+        Operation::Claim(room) => {
+            let claims = &mut attempt.group.claims[room.index()];
+            if !claims.iter().any(|(who, _)| *who == player) {
+                claims.push((player, command));
+            }
+        }
+        Operation::Bucket | Operation::Passage(_) | Operation::Exit => {}
+    }
+}
+
+pub(super) fn passage_party(
+    owner: &Mutex<Option<Attempt>>,
+    runtime: &ChannelRuntimeV1,
+    player: Player,
+    callback: &Callback,
+) -> Option<(Room, Vec<Player>, u64)> {
+    let Route::Shared(Operation::Passage(room)) = route(callback)? else {
+        return None;
+    };
+    let owner = owner.lock().ok()?;
+    let attempt = owner.as_ref().filter(|attempt| {
+        attempt.scope == runtime.encounter_owner_scope() && attempt.group_member(player)
+    })?;
+    Some((room, attempt.party.clone(), attempt.expires))
+}
+
+pub(super) fn passage_started(
+    owner: &Mutex<Option<Attempt>>,
+    runtime: &ChannelRuntimeV1,
+    room: Room,
+    player: Player,
+) {
+    if let Ok(mut current) = owner.lock()
+        && let Some(attempt) = current.as_mut().filter(|attempt| {
+            attempt.scope == runtime.encounter_owner_scope() && attempt.group_member(player)
+        })
+    {
+        attempt.group.downstream_started[room.index()] = true;
+    }
+}
+
+fn command(cause: QuestCause) -> Option<CommandRef> {
+    match cause {
+        QuestCause::Use(command) | QuestCause::Step(command) => Some(command),
+        _ => None,
+    }
+}
+
+fn in_chamber(at: MovementLocalPosition, room: Room) -> bool {
+    match room {
+        Room::Water => {
+            at.floor == 10 && (33777..=33801).contains(&at.x) && (32673..=32700).contains(&at.y)
+        }
+        Room::Corruption => {
+            at.floor == 9 && (33784..=33805).contains(&at.x) && (32701..=32713).contains(&at.y)
+        }
+    }
+}
+
+fn project_passage(map: &BundleMap, room: Room, opened: bool) -> bool {
+    use crate::map::view::MapFacts;
+    let (x, y, floor) = match room {
+        Room::Water => (33787, 32699, -10),
+        Room::Corruption => (33804, 32704, -9),
+    };
+    let pos = TilePos { x, y, floor };
+    let Some(base) = map.overlay.base().tile(x, y, floor) else {
+        return false;
+    };
+    let Some((id, _)) = base
+        .ids()
+        .iter()
+        .zip(base.depths())
+        .filter(|(_, depth)| **depth == 0)
+        .nth(1)
+    else {
+        return false;
+    };
+    let Some(key) = placement_key(pos, 1) else {
+        return false;
+    };
+    let appearance = if opened { 35500 } else { 39238 };
+    if map
+        .facts
+        .base_entry(pos, 1, *id)
+        .is_some_and(|entry| entry.appearance_id == appearance)
+    {
+        return true;
+    }
+    let Some(after) = map.facts.movement_item_facts(appearance) else {
+        return false;
+    };
+    map.facts.apply_quest_callback(
+        key,
+        map.facts.object_revision(key),
+        after,
+        &[],
+        &[(key, after, opened)],
+        false,
+        None,
+    )
 }

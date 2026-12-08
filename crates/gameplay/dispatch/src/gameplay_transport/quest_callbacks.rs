@@ -90,6 +90,18 @@ type CallbackGuards<'a> = (
     tokio::sync::MutexGuard<'a, ChannelSpellStates>,
 );
 
+impl PendingCallbacks {
+    pub(super) fn timira_shared_charge_active(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        now: u64,
+    ) -> Option<bool> {
+        timira_bonus::shared_charge_active(&self.timira_bonus, runtime, (actor, session), now)
+    }
+}
+
 #[derive(Clone)]
 struct Pending {
     actor: ExactActorRef,
@@ -1897,11 +1909,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(UseOutcome::rejected());
         }
         let callbacks = self.callback_content();
+        use world_callbacks::timira_group::{self, Route};
+        let timira_group_member =
+            self.states
+                .quest_callbacks
+                .timira_bonus
+                .lock()
+                .is_ok_and(|slot| {
+                    slot.as_ref()
+                        .is_some_and(|run| run.group_member((actor, command.game_session_id)))
+                });
+        let shared_timira = |callback: &Callback| {
+            timira_group_member && matches!(timira_group::route(callback), Some(Route::Shared(_)))
+        };
         let mut candidates = callbacks
             .iter()
             .filter(|c| {
                 c.actor_kind == world_callbacks::ActorKind::Player
                     && c.trigger == Trigger::Use
+                    && !(timira_group_member && timira_group::route(c) == Some(Route::SoloOpens))
                     && tool_definition.is_none_or(|key| {
                         c.item_on_target.as_ref().is_some_and(|tool| {
                             super::mount_taming::quest_objects::is_required_tool(tool, key)
@@ -1913,25 +1939,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     && !superseded_chest(c, callbacks)
                     && !oteryn_gameplay_quests::quest::ice_seal_paint::historical_only(&c.key)
                     && matches(map, c, resolved.placement_key)
-                    && c.activation.as_ref().is_none_or(|activation| {
-                        self.states
-                            .quest_sessions
-                            .lock()
-                            .ok()
-                            .and_then(|sessions| {
-                                sessions
-                                    .get(&command.game_session_id)
-                                    .and_then(|s| s.copy.as_ref())
-                                    .and_then(|copy| {
-                                        copy.read_tracks(self.quest_catalogue.as_deref()?)?
-                                            .get(&activation.track)
-                                            .copied()
-                                    })
-                            })
-                            .is_some_and(|value| {
-                                (activation.minimum..=activation.maximum).contains(&value)
-                            })
-                    })
+                    && (shared_timira(c)
+                        || c.activation.as_ref().is_none_or(|activation| {
+                            self.states
+                                .quest_sessions
+                                .lock()
+                                .ok()
+                                .and_then(|sessions| {
+                                    sessions
+                                        .get(&command.game_session_id)
+                                        .and_then(|s| s.copy.as_ref())
+                                        .and_then(|copy| {
+                                            copy.read_tracks(self.quest_catalogue.as_deref()?)?
+                                                .get(&activation.track)
+                                                .copied()
+                                        })
+                                })
+                                .is_some_and(|value| {
+                                    (activation.minimum..=activation.maximum).contains(&value)
+                                })
+                        }))
                     && conditional_cells::matches(map, c)
                     && super::world_respawns::timira_water::shore_available(map, c)
             })
@@ -2038,6 +2065,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return false;
                 }
                 let mut failed = callback.storage.iter().filter(|guard| {
+                    if shared_timira(callback) && timira_group::shared_track(&guard.track) {
+                        return false;
+                    }
                     !snapshot
                         .tracks()
                         .get(&guard.track)

@@ -841,10 +841,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let maior_room = oteryn_gameplay_quests::quest::make_believe::maior_encounter(callback);
         let phosphorus_room =
             oteryn_gameplay_quests::quest::make_believe::phosphorus_encounter(callback);
-        let make_believe_party = mimar_room || maior_room || phosphorus_room;
+        let timira_lever = world_callbacks::timira_group::native_lever(callback);
+        if timira_lever
+            && super::timira_bonus::holds_trial(
+                &self.states.quest_callbacks.timira_bonus,
+                runtime,
+                states,
+                self.owner_now().get(),
+            )
+        {
+            return UseDisposition::Occupied;
+        }
+        let native_party_lever = mimar_room || maior_room || phosphorus_room || timira_lever;
         let timira_wave = timira_waves::Wave::for_callback(&callback.key, self.owner_now().get());
         let retire_abandoned_visit = cradle
-            || make_believe_party
+            || native_party_lever
             || callback.key == moonsnow::ENTRY
             || callback.key == PIRATE_LOWER_DECK
             || super::cook_quest::recycles_visit(&callback.key);
@@ -920,7 +931,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             });
             let Some(&(who, expected, Some(member_session))) = occupants.next() else {
                 // Crystal party levers collect whoever stands on their staging tiles.
-                if encounter.phase.is_some() || make_believe_party {
+                if encounter.phase.is_some() || native_party_lever {
                     continue;
                 }
                 return UseDisposition::Rejected;
@@ -1010,9 +1021,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return UseDisposition::Rejected;
         }
-        if let Some(minimum) = [(maior_room, 8), (phosphorus_room, 10)]
-            .into_iter()
-            .find_map(|(matches, minimum)| matches.then_some(minimum))
+        let thalassara = oteryn_gameplay_quests::quest::make_believe::THALASSARA;
+        if let Some((track, lower, upper)) = [
+            (maior_room, thalassara, 8, 18),
+            (phosphorus_room, thalassara, 10, 18),
+            (timira_lever, world_callbacks::timira_group::STORY, 9, 9),
+        ]
+        .into_iter()
+        .find_map(|(matches, track, lower, upper)| matches.then_some((track, lower, upper)))
         {
             let Ok(sessions) = self.states.quest_sessions.lock() else {
                 return UseDisposition::Rejected;
@@ -1021,11 +1037,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 sessions
                     .get(session)
                     .and_then(|session| session.copy.as_ref())
-                    .and_then(|copy| {
-                        copy.tracks()
-                            .get(oteryn_gameplay_quests::quest::make_believe::THALASSARA)
-                    })
-                    .is_some_and(|stage| *stage >= minimum)
+                    .and_then(|copy| copy.tracks().get(track))
+                    .is_some_and(|stage| (lower..=upper).contains(stage))
             }) {
                 return UseDisposition::Rejected;
             }
@@ -1119,10 +1132,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 UseDisposition::Occupied
             };
         }
-        let party: Vec<_> = players
-            .iter()
-            .map(|(actor, session, _)| (*actor, *session))
-            .collect();
+        let shared_passage = super::timira_bonus::passage_party(
+            &self.states.quest_callbacks.timira_bonus,
+            runtime,
+            (actor, session),
+            callback,
+        );
+        let party = shared_passage.as_ref().map_or_else(
+            || {
+                players
+                    .iter()
+                    .map(|(actor, session, _)| (*actor, *session))
+                    .collect()
+            },
+            |(_, participants, _)| participants.clone(),
+        );
         let scoped_hash = self.quest_catalogue.as_deref().and_then(|catalogue| {
             use oteryn_gameplay_quests::quest::authored_bindings::Trigger;
             let bindings = catalogue.authored_bindings()?;
@@ -1134,12 +1158,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         if counter.encounter_source.as_deref() == Some(callback.key.as_str()))))
                 .and_then(|quest| catalogue.definition_hash(&quest.quest))
         });
-        if make_believe_party && let Some((_, timer)) = room_return.as_mut() {
+        if (native_party_lever || shared_passage.is_some())
+            && let Some((deadline, timer)) = room_return.as_mut()
+        {
+            if let Some((_, _, expires)) = &shared_passage {
+                *deadline = *expires;
+            }
             for &(actor, session) in &party {
-                let Ok(lease) = runtime.bound_attacker_lease(actor, session) else {
+                if let Ok(lease) = runtime.bound_attacker_lease(actor, session) {
+                    timer.party.push((actor, session, lease.generation()));
+                } else if native_party_lever {
                     return UseDisposition::Rejected;
-                };
-                timer.party.push((actor, session, lease.generation()));
+                }
             }
         }
         let attack = if scoped_hash.is_some() {
@@ -1424,12 +1454,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if access.is_some() {
             thalassara_access::project_portal(map, false);
         }
-        if callback.key == super::timira_bonus::LEVER {
+        if timira_lever {
             super::timira_bonus::start(
                 &self.states.quest_callbacks.timira_bonus,
                 runtime,
                 map,
                 &party,
+                cause,
+                self.owner_now().get(),
+            );
+        } else if let Some((room, _, _)) = shared_passage {
+            super::timira_bonus::passage_started(
+                &self.states.quest_callbacks.timira_bonus,
+                runtime,
+                room,
+                (actor, session),
             );
         }
         if let Some(visits) = &mut visits {
@@ -1550,6 +1589,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             runtime,
             states,
             map,
+            now,
         );
         for entry in visits
             .returns

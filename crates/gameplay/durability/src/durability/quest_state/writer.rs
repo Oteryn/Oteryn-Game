@@ -2086,6 +2086,19 @@ impl DurabilityRoot {
                         })
                     });
                     let transition = legacy_spike.as_ref().unwrap_or(transition);
+                    let group_transition = match context.as_ref().and_then(|(_, context, _)| context.timira_group) {
+                        Some((session, command)) if session != [0; 16] && command != 0 => {
+                            let Some(transition) = callback.as_ref().and_then(|callback| {
+                                oteryn_gameplay_quests::quest::world_callbacks::timira_group::shared_transition(callback, transition)
+                            }) else {
+                                return Ok(Err(CharacterProgressionError::InvalidInput));
+                            };
+                            Some(transition)
+                        }
+                        Some(_) => return Ok(Err(CharacterProgressionError::InvalidInput)),
+                        None => None,
+                    };
+                    let transition = group_transition.as_ref().unwrap_or(transition);
                     // The principal settles first. Its immutable receipt fixes the value
                     // shared by this death, even if a peer settles on a later retry.
                     let shared_organisms = if let Some(Death(death)) = &native

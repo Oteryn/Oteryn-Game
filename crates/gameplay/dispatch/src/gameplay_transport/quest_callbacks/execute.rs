@@ -165,6 +165,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return UseDisposition::StaleState;
         }
+        let Ok(timira_group) = super::timira_bonus::group_turn(
+            &self.states.quest_callbacks,
+            runtime,
+            (actor, session),
+            callback,
+            cause,
+            self.owner_now().get(),
+        ) else {
+            return UseDisposition::Rejected;
+        };
+        let shared_entry = timira_group.filter(|turn| turn.joins_existing()).map(|_| {
+            let mut callback = callback.clone();
+            callback.effects.encounter = None;
+            callback
+        });
+        let callback = shared_entry.as_ref().unwrap_or(callback);
         if !crate::gameplay_transport::world_respawns::timira_water::shore_available(map, callback)
         {
             return UseDisposition::StaleState;
@@ -1939,6 +1955,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 context.into()
             };
+            let context = if let Some(turn) = timira_group {
+                let admission = turn.admission();
+                context.with_timira_group(
+                    *admission.game_session_id().as_bytes(),
+                    admission.command_id().get(),
+                )
+            } else {
+                context
+            };
             let context = context.with_paid_arrivals(paid_arrivals);
             let reward_weights = self
                 .active_generation
@@ -2105,6 +2130,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return UseDisposition::Rejected;
             };
             (runtime, states) = (&mut **current_runtime, &mut **current_states);
+            if let Some(turn) = timira_group
+                && matches!(
+                    &outcome,
+                    Ok(QuestTransitionOutcome::Committed(_)
+                        | QuestTransitionOutcome::AlreadyCommitted(_))
+                )
+            {
+                super::timira_bonus::group_settle(
+                    &self.states.quest_callbacks.timira_bonus,
+                    runtime,
+                    map,
+                    turn,
+                    (actor, session),
+                    cause,
+                );
+            }
             if let Some(ground_actors) = &ground_actors {
                 #[cfg(test)]
                 if matches!(&outcome, Ok(QuestTransitionOutcome::Committed(_)))

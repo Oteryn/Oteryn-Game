@@ -23,6 +23,8 @@ pub struct QuestWorldToolContext {
     pub(super) paid_arrivals: Vec<PaidArrival>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) selected_tool: Option<SelectedQuestTool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(in crate::durability) timira_group: Option<([u8; 16], u64)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,12 +48,19 @@ impl From<QuestWorldContext> for QuestWorldToolContext {
             world,
             paid_arrivals: Vec::new(),
             selected_tool: None,
+            timira_group: None,
         }
     }
 }
 impl QuestWorldToolContext {
     pub fn with_paid_arrivals(mut self, arrivals: Vec<PaidArrival>) -> Self {
         self.paid_arrivals = arrivals;
+        self
+    }
+
+    /// The shared attempt is retained from the exact native lever admission.
+    pub fn with_timira_group(mut self, session: [u8; 16], command: u64) -> Self {
+        self.timira_group = Some((session, command));
         self
     }
 
@@ -116,6 +125,7 @@ impl QuestWorldContext {
         Some(QuestWorldToolContext {
             world: self,
             paid_arrivals: Vec::new(),
+            timira_group: None,
             selected_tool: Some(SelectedQuestTool {
                 source,
                 intent,
@@ -159,6 +169,7 @@ impl QuestWorldContext {
         Some(QuestWorldToolContext {
             world: self,
             paid_arrivals: Vec::new(),
+            timira_group: None,
             selected_tool: Some(SelectedQuestTool {
                 source: target,
                 intent,
@@ -197,6 +208,7 @@ impl QuestWorldContext {
         Some(QuestWorldToolContext {
             world: self,
             paid_arrivals: Vec::new(),
+            timira_group: None,
             selected_tool: Some(SelectedQuestTool {
                 source,
                 intent,
