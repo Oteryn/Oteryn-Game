@@ -317,7 +317,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `fixtures/gpo-9/request.json` | `faae19eb70ba8234e6b4d0aa72c969a08ab33e5a62a900233a64e08223331a77` |
 | `fixtures/gpo-9/result-signer.json` | `2b5e6e7d997de2f016e8ba5b5eb6325946edfcf0e00323ec110b961bbaa4377d` |
 | `fixtures/gpo-9/snapshot.json` | `9e0e835e13e929678d28a3b361ba084977aaa37d90650b6e1cd76330143b062a` |
-| `gpo-0.md` | `1873cb529f3ca26ed3bd73e0fc84d212dbde081399140863fcc1cd27651e20bd` |
+| `gpo-0.md` | `81a056f0fff223e03757f701b4740d20ba79c885df851f267dc160c6edb98c3e` |
 | `gpo-10.md` | `76071c24b33d2e70bc41029b871ac112b13024eaab826c6822f5912502f409d9` |
 | `gpo-11.md` | `a6b2aa0559e8d8634461fac353c52efea492a92d6300be0728be07c0f97071bb` |
 | `gpo-13.md` | `840759d12eeefa55c822c2c7f071de4c150e4d2e315395f1c71090258e454ad1` |

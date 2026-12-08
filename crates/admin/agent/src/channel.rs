@@ -11,8 +11,9 @@ use ed25519_dalek::SigningKey;
 use oteryn_admin_contracts::{ErrorCode as E, *};
 use serde_json::{Value, json};
 use std::{
-    collections::{BTreeSet, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     future::Future,
+    sync::{Arc, Mutex},
     time::Duration,
 };
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
@@ -27,6 +28,26 @@ mod incident;
 
 pub const PREFIX: &str = "/internal/v1/admin-control";
 const RESULT_RETRY_CAPACITY: usize = 32;
+
+// The expiry bounds how long a retained delivery can be retried. The digest
+// binds the entire signed request, including both delivery and operation IDs.
+type AttemptKey = (i64, String, u64, String);
+type AttemptPublications =
+    Arc<Mutex<BTreeMap<AttemptKey, Arc<tokio::sync::Mutex<AttemptPublication>>>>>;
+type ResultRetry = (Request, Value, bool);
+
+#[derive(Default)]
+struct AttemptPublication {
+    confirmed_body: Option<Value>,
+    retired: bool,
+}
+
+impl AttemptPublication {
+    fn retire(&mut self) {
+        self.confirmed_body = None;
+        self.retired = true;
+    }
+}
 
 #[derive(PartialEq, Eq)]
 enum DeliveryEvidence {
@@ -168,6 +189,7 @@ pub struct Agent<T, S, C> {
     pub clock: C,
     pub signing_key: SigningKey,
     negotiated: Option<NegotiatedWireVersions>,
+    attempt_publications: AttemptPublications,
 }
 impl<T, S, C> Agent<T, S, C> {
     pub fn new(
@@ -188,6 +210,7 @@ impl<T, S, C> Agent<T, S, C> {
             clock,
             signing_key,
             negotiated: None,
+            attempt_publications: AttemptPublications::default(),
         }
     }
 }
@@ -517,9 +540,6 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         }
         if op == Operation::AnalyticsQuery {
             crate::read::adm_g14::check_request(r, &self.config)?;
-        }
-        if op == Operation::PlayerKick && r.operation_version != 2 {
-            return Err(E::AdmPreconditionFailed.into());
         }
         if op == incident::OP {
             return self.incident_execute(r).await;
@@ -854,10 +874,8 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         fresh_channel_delivery: bool,
     ) -> Result<(Response, bool), E> {
         self.check_environment_trust()?;
+        self.result_schema_revision()?;
         let mut evidence = DeliveryEvidence::BeforeNonce;
-        if self.config.negotiate_wire_versions && self.negotiated.is_none() {
-            return Err(E::AdmTargetUnavailable);
-        }
         let now = self.clock.now();
         let authenticated = verifier::authenticate(request, &self.policy, &self.operations(), now)
             .inspect_err(|code| {
@@ -1059,7 +1077,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     async fn deliver_request(
         &mut self,
         request: Request,
-        channel_retry: Option<&mpsc::Sender<(Request, Value)>>,
+        channel_retry: Option<&mpsc::Sender<ResultRetry>>,
     ) -> Result<(), E> {
         let (response, publish_without_writer) = match self
             .process_delivery(&request, channel_retry.is_some())
@@ -1087,7 +1105,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             && let Some(retry) = channel_retry
         {
             retry
-                .send((request, body))
+                .send((request, body, publish_without_writer))
                 .await
                 .map_err(|_| E::AdmTargetUnavailable)?;
         }
@@ -1241,6 +1259,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             return None;
         }
         let has_delivery_id = verifier::is_canonical_v7(&request.request_id);
+        if has_delivery_id && request.kind == Kind::Command && !publish_without_writer {
+            return self.publish_attempt(request, body).await;
+        }
         let bound_fallback = publish_without_writer
             && body["agent_id"] == self.config.agent_id
             && delivery_ids_match(request, &body);
@@ -1355,6 +1376,102 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         if close { None } else { retry }
     }
 
+    async fn publish_attempt(&mut self, request: &Request, body: Value) -> Option<Value> {
+        if !self.result_can_be_published(request, &body) {
+            return None;
+        }
+        let expiry = crate::policy::timestamp(&request.expires_at)?
+            .saturating_add(crate::store::JOURNAL_LATE_GRACE_SECONDS);
+        let now = self.clock.now();
+        if now >= expiry {
+            return None;
+        }
+        let key = (
+            expiry,
+            self.config.agent_id.clone(),
+            self.config.owner_epoch,
+            digest(request).ok()?,
+        );
+        let entry = {
+            let mut entries = self.attempt_publications.lock().ok()?;
+            entries.retain(|key, _| key.0 > now);
+            Arc::clone(entries.entry(key).or_default())
+        };
+        // The worker and reconciliation clones can compete for the same
+        // delivery. Serialize only that delivery, including its Platform ACK.
+        let mut state = entry.lock().await;
+        if state.retired {
+            return None;
+        }
+
+        let owner = tokio::time::timeout(
+            DATABASE_REPLY_BUDGET,
+            self.store
+                .can_publish_attempt(request, &self.config.agent_id, self.config.owner_epoch),
+        )
+        .await;
+        let (stored, confirmed_online) = match owner {
+            Ok(Ok(true)) => match self.save_delivery(request, &body).await {
+                Ok(DeliverySave::Exact(stored)) => (stored, true),
+                Ok(DeliverySave::Absent)
+                    if matches!(body["status"].as_str(), Some("rejected" | "expired")) =>
+                {
+                    (body, false)
+                }
+                Ok(DeliverySave::Occupied | DeliverySave::Closed | DeliverySave::Pending) => {
+                    state.confirmed_body = None;
+                    return None;
+                }
+                _ => return None,
+            },
+            Err(_) | Ok(Err(E::AdmTargetUnavailable)) => {
+                // Consume one previously confirmed exact binding. A new
+                // fallback requires another positive current-owner check.
+                (state.confirmed_body.take()?, false)
+            }
+            Ok(Ok(false)) => {
+                if state.confirmed_body.is_some() {
+                    state.retire();
+                }
+                return None;
+            }
+            Ok(Err(_)) => return None,
+        };
+        if !delivery_ids_match(request, &stored)
+            || stored["agent_id"] != self.config.agent_id
+            || !self.result_can_be_published(request, &stored)
+        {
+            state.confirmed_body = None;
+            return None;
+        }
+        if confirmed_online {
+            state.confirmed_body = Some(stored.clone());
+        }
+        match self.transport.post("results", stored).await {
+            Ok(ack) if ack == json!({"status":"recorded"}) => {
+                state.retire();
+                let _ = tokio::time::timeout(
+                    DATABASE_REPLY_BUDGET,
+                    self.store.close_delivery(
+                        &self.config.agent_id,
+                        self.config.owner_epoch,
+                        request,
+                    ),
+                )
+                .await;
+                None
+            }
+            Err(E::AdmAgentSuperseded) => {
+                state.retire();
+                // Keep the unacknowledged journal available for reconciliation.
+                // The Platform's fence does not prove that the effect failed.
+                let _ = self.reconcile_local_effect(request, None).await;
+                None
+            }
+            _ => state.confirmed_body.clone(),
+        }
+    }
+
     pub(crate) async fn reconcile(&mut self) -> Result<(), E> {
         self.check_environment_trust()?;
         let epoch = i64::try_from(self.config.owner_epoch).map_err(|_| E::AdmInvalidParams)?;
@@ -1385,7 +1502,12 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 !self.is_strict_adm4_delivery(&request, Operation::parse(&request.operation))
                     || delivery_ids_match(&request, body)
             }) {
-                (body, false)
+                let legacy = request.kind == Kind::Command
+                    && matches!(
+                        self.reconcile_local_effect(&request, None).await,
+                        Ok(StoredEffect::Legacy(Some(binding))) if binding == pending.binding
+                    );
+                (body, legacy)
             } else {
                 let Ok(Some((response, legacy_delivery))) = tokio::time::timeout(
                     DATABASE_REPLY_BUDGET,
@@ -1620,7 +1742,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         let (retry_tx, mut retry_rx) = mpsc::channel(RESULT_RETRY_CAPACITY);
         let mut publisher = self.clone();
         let retry_results = async move {
-            let mut pending = VecDeque::<(Request, Value)>::new();
+            let mut pending = VecDeque::<ResultRetry>::new();
             let mut interval = tokio::time::interval(Duration::from_secs(5));
             interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
@@ -1629,10 +1751,10 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                         pending.push_back(result);
                     }
                     _ = interval.tick() => {
-                        if let Some((request, body)) = pending.pop_front()
-                            && let Some(body) = publisher.publish(&request, body, true).await
+                        if let Some((request, body, legacy)) = pending.pop_front()
+                            && let Some(body) = publisher.publish(&request, body, legacy).await
                         {
-                            pending.push_back((request, body));
+                            pending.push_back((request, body, legacy));
                         }
                     }
                 }
