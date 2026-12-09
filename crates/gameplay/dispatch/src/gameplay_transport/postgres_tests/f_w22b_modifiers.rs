@@ -156,10 +156,39 @@ async fn exercise(h: &Harness, case: Scenario) -> TestResult {
     };
     let active = controller.active().ok_or("active generation")?;
     let native = active.native_gameplay().ok_or("native gameplay")?;
-    let room = pin.qualified_room().clone();
-    let frame_digest = pin.frame_binding().digest();
+    let room = pin.qualified_room();
+    let (room, channel_pin) = if wire_attack {
+        // Domain 17 requires a bundle-backed map. Reuse the movement arena used
+        // by the rat-corpse fixture so the kill and ground handle share a frame.
+        let map = crate::map::spell_tiles::tests::movement_arena::world();
+        let room = room
+            .bundle_view(
+                map.movement_cells(room.movement_cells()).map_err(debug)?,
+                map.frame_binding_digest(world),
+                map.map_revision_digest(),
+                crate::content::NativeEntryStart {
+                    x: 2,
+                    y: 11,
+                    floor: 7,
+                },
+            )
+            .ok_or("bundle-backed rat room")?;
+        let channel_pin = oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin::from_activation(
+            world,
+            pin.activation_sequence(),
+            pin.identity().server_artifact_digest(),
+            pin.identity().client_artifact_digest(),
+            room.frame_binding().digest(),
+            room.map_revision_digest(),
+            (2, 11, 7),
+        );
+        (room, channel_pin)
+    } else {
+        (room.clone(), pin.into_channel_pin())
+    };
+    let frame_digest = room.frame_binding().digest();
     let mut deps = Dependencies::with_content(
-        pin.into_channel_pin(),
+        channel_pin,
         room.clone(),
         crate::spell::cast::v1_spell_book().map_err(debug)?,
     )?;
@@ -216,7 +245,7 @@ async fn exercise(h: &Harness, case: Scenario) -> TestResult {
                     MovementLocalPosition {
                         x: 2,
                         y: 11,
-                        floor: -7,
+                        floor: 7,
                     },
                 )
                 .map_err(debug)?;
@@ -241,7 +270,7 @@ async fn exercise(h: &Harness, case: Scenario) -> TestResult {
                     MovementLocalPosition {
                         x: 1,
                         y: 11,
-                        floor: -7,
+                        floor: 7,
                     }
                 } else {
                     MovementLocalPosition {
@@ -370,10 +399,14 @@ async fn exercise(h: &Harness, case: Scenario) -> TestResult {
         assert_reservation_retry(&owner, h, session, fence.character_lease_generation).await?;
     }
     if !reconnect {
-        assert_eq!(
-            owner.drain_kill_rewards(session).await,
+        let expected = if matches!(case, Scenario::ObsoleteLease) {
+            // This pass discards the obsolete head. The ordered take then
+            // defers on that removed head before the next pass sees an empty queue.
+            DrainOutcome::Deferred
+        } else {
             DrainOutcome::Drained
-        );
+        };
+        assert_eq!(owner.drain_kill_rewards(session).await, expected);
     }
 
     if let Some(entry) = retained {
@@ -432,6 +465,10 @@ async fn exercise(h: &Harness, case: Scenario) -> TestResult {
             .await?;
             assert_eq!(burns, 1);
         } else {
+            assert_eq!(
+                owner.drain_kill_rewards(session).await,
+                DrainOutcome::Drained
+            );
             assert!(
                 mint_receipts(h).await?.is_empty(),
                 "obsolete lease writes no corpse or loot"
