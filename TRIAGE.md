@@ -2,7 +2,7 @@
 
 Base `bde1d5c5f6d22531482dc2eaa6ad156f3fe912a4` from `staging`. The live branch had advanced to `213933082b63` at checkout, so the requested SHA was used as the branch point.
 
-**10/40 triaged · 0 ENV · 10 REAL**
+**21/40 triaged · 5 ENV · 16 REAL**
 
 Each listed test ran alone with plain Cargo and its exact name. Integration targets use `cargo test --locked -p oteryn-game-server --test <target> <exact name> -- --exact`. Game-server unit cases use `--lib`. The premium PEM case uses `-p oteryn-gameplay-social --lib`, which owns the test on this base.
 
@@ -57,7 +57,54 @@ QM03 seeds its field policy under `world-policy-1` while the current Runtime gua
 
 ## REAL · Koshei equipment fixture and STEP deadline
 
-The shared catacomb STEP runs before the fixture initializes `game_character_equipment_state`. The missing row is rejected by the snapshot reader, remapped to `Unavailable`, then retried as holder contention until STEP logs `step_rejected_operation_deadline` and returns `Rejected` instead of `Moved`. [`apps/game-server/tests/support/authority_cases/koshei_amulet_caller.rs:401`](apps/game-server/tests/support/authority_cases/koshei_amulet_caller.rs#L401) [`apps/game-server/tests/support/authority_cases/koshei_amulet_caller.rs:615`](apps/game-server/tests/support/authority_cases/koshei_amulet_caller.rs#L615) [`crates/gameplay/durability/src/durability/character_equipment.rs:562`](crates/gameplay/durability/src/durability/character_equipment.rs#L562) [`crates/gameplay/durability/src/durability/character_equipment.rs:1490`](crates/gameplay/durability/src/durability/character_equipment.rs#L1490) [`crates/gameplay/dispatch/src/gameplay_transport/movement_equipment.rs:158`](crates/gameplay/dispatch/src/gameplay_transport/movement_equipment.rs#L158) [`crates/gameplay/dispatch/src/gameplay_transport/paced_movement.rs:425`](crates/gameplay/dispatch/src/gameplay_transport/paced_movement.rs#L425)
+The shared catacomb STEP has no `game_character_equipment_state` row. The fixture only seeds that row later, in the lost-ack branch. The missing row is rejected by the snapshot reader, remapped to `Unavailable`, then retried as holder contention until STEP logs `step_rejected_operation_deadline` and returns `Rejected` instead of `Moved`. [`apps/game-server/tests/support/authority_cases/koshei_amulet_caller.rs:401`](apps/game-server/tests/support/authority_cases/koshei_amulet_caller.rs#L401) [`apps/game-server/tests/support/authority_cases/koshei_amulet_caller.rs:615`](apps/game-server/tests/support/authority_cases/koshei_amulet_caller.rs#L615) [`crates/gameplay/durability/src/durability/character_equipment.rs:562`](crates/gameplay/durability/src/durability/character_equipment.rs#L562) [`crates/gameplay/durability/src/durability/character_equipment.rs:1490`](crates/gameplay/durability/src/durability/character_equipment.rs#L1490) [`crates/gameplay/dispatch/src/gameplay_transport/movement_equipment.rs:158`](crates/gameplay/dispatch/src/gameplay_transport/movement_equipment.rs#L158) [`crates/gameplay/dispatch/src/gameplay_transport/paced_movement.rs:425`](crates/gameplay/dispatch/src/gameplay_transport/paced_movement.rs#L425)
 
 - `character_authority_postgres` · `koshei_amulet_caller::koshei_current_ground_handles_real_use_with_refusals_door_and_replay` · FAIL
 - `character_authority_postgres` · `koshei_amulet_caller::koshei_ground_use_reconnects_after_commit_without_reply` · FAIL
+
+
+## REAL · Read-only COMMIT deadline classification
+
+`020eac0da3f3` changed `commit_semantic_read` to preserve the generic `CommitOutcomeUnknown` timeout result. An injected stalled acknowledgement on the read-only assignment takes that path, while the test expects retryable `RootNotReady`. [`crates/gameplay/durability/src/durability/runtime_scope_assignment.rs:768`](crates/gameplay/durability/src/durability/runtime_scope_assignment.rs#L768) [`crates/gameplay/durability/src/durability/db.rs:2978`](crates/gameplay/durability/src/durability/db.rs#L2978) [`crates/gameplay/durability/src/durability/db.rs:3073`](crates/gameplay/durability/src/durability/db.rs#L3073) [`apps/game-server/tests/support/authority_cases/semantic_commit_deadline.rs:92`](apps/game-server/tests/support/authority_cases/semantic_commit_deadline.rs#L92)
+
+- `character_authority_postgres` · `semantic_commit_deadline::read_only_assignment_commit_deadline_is_busy_and_retryable` · FAIL
+
+
+## REAL · Inbox custody function inventory
+
+The live `pg_proc` inventory contains three extra Inbox custody readers, namely `game_admin_item_compensation_complete`, `game_admin_world_placement_blocked`, and `game_house_rent_repair_reattached_warnings`. The exact allowlist assertion omits all three. [`apps/game-server/tests/support/character_inbox_postgres_cases.rs:755`](apps/game-server/tests/support/character_inbox_postgres_cases.rs#L755) [`apps/game-server/migrations/3645_admin_item_corrections.sql:323`](apps/game-server/migrations/3645_admin_item_corrections.sql#L323) [`apps/game-server/migrations/3692_admin_placement_role_grants.sql:321`](apps/game-server/migrations/3692_admin_placement_role_grants.sql#L321) [`apps/game-server/migrations/3611_house_rent_warning_text.sql:264`](apps/game-server/migrations/3611_house_rent_warning_text.sql#L264)
+
+- `character_inbox_postgres` · `character_inbox_postgres_cases::inbox_rows_are_immutable_and_no_other_writer_touches_them` · FAIL
+
+
+## REAL · Recipe catalogue count
+
+The embedded catalogue has 131 rows after `9b20374f3` added `oteryn:item-conversion.tainted-souls-sacred-antler-talisman`. The round-trip test still asserts 130. [`content/craft/recipes.json:1`](content/craft/recipes.json#L1) [`apps/game-server/tests/content_world_project_v2_craft.rs:70`](apps/game-server/tests/content_world_project_v2_craft.rs#L70)
+
+- `content_world_project_v2_craft` · `item_conversion_committed_family_round_trips_through_content_dispatch` · FAIL
+
+
+## REAL · Holder recovery timing
+
+`9316773dfb23` removed the immediate `request_ready()` when an ambiguous COMMIT retires a holder. Recovery is requested from the SQLx attachment when asynchronous retraction reaches pool size zero. The tests expect demand or a successful manual maintenance window immediately after the ambiguous return. [`crates/gameplay/durability/src/durability/db.rs:2681`](crates/gameplay/durability/src/durability/db.rs#L2681) [`crates/gameplay/durability/src/durability/db.rs:84`](crates/gameplay/durability/src/durability/db.rs#L84) [`crates/gameplay/durability/src/durability/db.rs:2151`](crates/gameplay/durability/src/durability/db.rs#L2151) [`apps/game-server/tests/support/item_mint_postgres_cases.rs:1232`](apps/game-server/tests/support/item_mint_postgres_cases.rs#L1232) [`apps/game-server/tests/durability_postgres.rs:1844`](apps/game-server/tests/durability_postgres.rs#L1844)
+
+- `item_mint_postgres` · `item_mint_postgres_cases::known_abort_ambiguous_commit_and_lost_ack_reconcile_to_one_result` · FAIL
+- `durability_postgres` · `wp3_commit_outcome_unknown_retires_holder_and_preserves_success_path` · FAIL
+
+
+## REAL · Activity Instance assignment fence
+
+Migration 3692 (`b316ab1af`) builds a Runtime guard wire key from the assignment key. Activity assignments use scope tag 3, while Runtime guard Instance keys use tag 2. The replacement fence’s wire-prefix comparison returns false, which the assignment writer converts from `InvalidStoredState` to `Ambiguous`. [`apps/game-server/migrations/3692_admin_placement_role_grants.sql:984`](apps/game-server/migrations/3692_admin_placement_role_grants.sql#L984) [`apps/game-server/migrations/3692_admin_placement_role_grants.sql:1005`](apps/game-server/migrations/3692_admin_placement_role_grants.sql#L1005) [`crates/gameplay/durability/src/durability/runtime_scope_assignment.rs:1946`](crates/gameplay/durability/src/durability/runtime_scope_assignment.rs#L1946) [`crates/gameplay/durability/src/durability/admission_authority_guards.rs:188`](crates/gameplay/durability/src/durability/admission_authority_guards.rs#L188) [`crates/gameplay/durability/src/durability/runtime_scope_assignment.rs:1704`](crates/gameplay/durability/src/durability/runtime_scope_assignment.rs#L1704) [`crates/gameplay/durability/src/durability/runtime_scope_assignment.rs:1356`](crates/gameplay/durability/src/durability/runtime_scope_assignment.rs#L1356)
+
+- `--lib` · `lifted_tests_auto::raid_schedule_postgres_cases::raids_global_postgres_active_instance_players_use_current_scope_generation` · FAIL
+
+
+## ENV · Cloud filesystem ownership
+
+These fixtures validate file ancestry. This sandbox runs as EUID 1000 and reports UID 65534 for both `/` and `/tmp`. The checked-file walk rejects `/` before reaching the fixture; parent ownership maps to `Parent`, and premium PEM config maps the read error to `Invalid`. The observed owner mismatch is sufficient to reproduce these failures under plain Cargo. [`crates/gameplay/node-files/src/secure_file.rs:303`](crates/gameplay/node-files/src/secure_file.rs#L303) [`crates/gameplay/node-files/src/secure_file.rs:346`](crates/gameplay/node-files/src/secure_file.rs#L346) [`crates/gameplay/node-files/src/secure_file.rs:88`](crates/gameplay/node-files/src/secure_file.rs#L88)
+
+- `--lib` · `node::serve::journal_worker::tests::journal_keeps_the_loaded_listener_chain_after_active_rotation` · FAIL
+- `--lib` · `node::serve::tests::identity_checks_skip_disabled_optional_transports` · FAIL
+- `--lib` · `node::serve::tests::prepared_security_streams_refuse_native_evidence_and_bootstrap_leaf_reuse` · FAIL
+- `--lib` · `world_clock_world_config_tests::checked_secret_is_retained_and_only_the_bound_world_can_read_it` · FAIL
+- `--lib` · `world_clock_world_config_tests::secret_shape_permissions_and_symlink_never_admit_a_fallback_seed` · FAIL
