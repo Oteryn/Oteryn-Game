@@ -68,11 +68,7 @@ fn run_cases(name: &'static str, cases: &'static [(Case, UseDisposition)]) -> Te
                     PinnedActivitySourceRoom::Soulpit,
                     MovementLocalPosition {
                         x: 32375,
-                        y: if matches!(case, Case::WrongTile) {
-                            31159
-                        } else {
-                            31158
-                        },
+                        y: 31158,
                         floor: 8,
                     },
                 )?;
@@ -146,6 +142,14 @@ fn run_cases(name: &'static str, cases: &'static [(Case, UseDisposition)]) -> Te
                     prepare_player(&h, &owner, &mut admitted, level).await?;
                     if matches!(case, Case::SoloBelowLevel) {
                         return assert_solo_gate(&h, &owner, admitted).await;
+                    }
+                    if matches!(case, Case::WrongTile) {
+                        use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
+                        let (step, _) = owner.paced_step(deps.actor, admitted.game_session_id, StepDirection::South).await;
+                        assert_eq!(step.disposition, StepDisposition::Moved);
+                        let actual = owner.runtime.lock().await.read_actor_position(deps.actor)
+                            .map_err(debug)?.position();
+                        assert_eq!((actual.x, actual.y, actual.floor), (32375, 31159, 8));
                     }
                     let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
                         scene.room.movement_cells().index()
@@ -299,64 +303,83 @@ async fn finish_fight(
     let mut wave_start = initial.encounter.snapshot().started_at_micros;
     clock.set(wave_start);
     let mut revision = initial.revision;
-    let mut return_frames = Vec::new();
+    for wave in 1..=WAVE_COUNT {
+        let spawn_at = wave_start + SPAWN_DELAY_MICROS;
+        let advance_at = wave_start + WAVE_CHECK_DELAY_MICROS;
+        let ids = [1, 2, 3, 4, 5, 6, 7].map(|slot| Some(u64::from(wave) * 100 + slot));
+        let steps = [
+            (spawn_at, SoulpitAction::Advance),
+            (
+                spawn_at,
+                SoulpitAction::Spawned {
+                    wave,
+                    monster_ids: ids,
+                },
+            ),
+        ]
+        .into_iter()
+        .chain(
+            ids.into_iter()
+                .flatten()
+                .map(|monster_id| (advance_at, SoulpitAction::Defeated { wave, monster_id })),
+        )
+        .chain([(advance_at, SoulpitAction::Advance)]);
+        for (now_micros, action) in steps {
+            h.root.await_ready().await?;
+            let outcome = h
+                .root
+                .advance_soulpit(
+                    owner.character,
+                    &h.node,
+                    SoulpitStepRequest {
+                        handoff_id: entry.handoff,
+                        occurrence: id(u8::try_from(150 + revision)?),
+                        runtime_scope: fence.runtime_scope,
+                        scope_ownership_generation: fence.scope_ownership_generation,
+                        expected_revision: revision,
+                        now_micros,
+                        action,
+                        survivors: vec![fence],
+                    },
+                )
+                .await?;
+            revision = outcome.revision;
+            if let EncounterEffect::Completed { surviving_slots } = outcome.effect {
+                assert_eq!(wave, WAVE_COUNT);
+                assert_eq!(surviving_slots, [0]);
+            }
+        }
+        wave_start = advance_at;
+    }
+    let channel_clock = super::srx3_native_source_cast_fixtures::NativeOwnerClock::new(owner);
     let before_return = *admitted;
+    let mut return_frames = Vec::new();
     let returned = super::guild_wire_fixtures::capture_activity_return(
         owner,
         admitted,
         &mut return_frames,
         async {
-            for wave in 1..=WAVE_COUNT {
-                let spawn_at = wave_start + SPAWN_DELAY_MICROS;
-                let advance_at = wave_start + WAVE_CHECK_DELAY_MICROS;
-                let ids = [1, 2, 3, 4, 5, 6, 7].map(|slot| Some(u64::from(wave) * 100 + slot));
-                let steps =
-                    [
-                        (spawn_at, SoulpitAction::Advance),
-                        (
-                            spawn_at,
-                            SoulpitAction::Spawned {
-                                wave,
-                                monster_ids: ids,
-                            },
-                        ),
-                    ]
-                    .into_iter()
-                    .chain(ids.into_iter().flatten().map(|monster_id| {
-                        (advance_at, SoulpitAction::Defeated { wave, monster_id })
-                    }))
-                    .chain([(advance_at, SoulpitAction::Advance)]);
-                for (now_micros, action) in steps {
-                    let outcome = h
-                        .root
-                        .advance_soulpit(
-                            owner.character,
-                            &h.node,
-                            SoulpitStepRequest {
-                                handoff_id: entry.handoff,
-                                occurrence: id(u8::try_from(150 + revision)?),
-                                runtime_scope: fence.runtime_scope,
-                                scope_ownership_generation: fence.scope_ownership_generation,
-                                expected_revision: revision,
-                                now_micros,
-                                action,
-                                survivors: vec![fence],
-                            },
-                        )
-                        .await?;
-                    revision = outcome.revision;
-                    if let EncounterEffect::Completed { surviving_slots } = outcome.effect {
-                        assert_eq!(wave, WAVE_COUNT);
-                        assert_eq!(surviving_slots, [0]);
+            tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                let mut now = wave_start.max(owner.owner_now().get());
+                loop {
+                    h.root.await_ready().await?;
+                    clock.set(now);
+                    channel_clock.set(now);
+                    let deadline = owner
+                        .drive_shared_soulpits(now, true)
+                        .await
+                        .map_err(|_| "drive completed return")?;
+                    let current = owner.activity_runtimes.current_connection(before_return);
+                    if current.game_session_id != before_return.game_session_id {
+                        return Ok::<(), Box<dyn std::error::Error>>(());
                     }
+                    now = deadline
+                        .ok_or("terminal owner lost its return deadline")?
+                        .max(now);
+                    tokio::task::yield_now().await;
                 }
-                wave_start = advance_at;
-            }
-            clock.set(wave_start);
-            owner
-                .drive_shared_soulpits(wave_start, false)
-                .await
-                .map_err(|_| "drive completed return")?;
+            })
+            .await??;
             Ok(())
         },
     )
