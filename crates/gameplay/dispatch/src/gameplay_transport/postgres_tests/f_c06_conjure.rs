@@ -22,6 +22,8 @@ enum Case {
     Heal,
     HealLevel,
     HealMagic,
+    HealVocation,
+    HealCooldown,
     Attack,
     Level,
     Mana,
@@ -38,7 +40,11 @@ enum Case {
 impl Case {
     fn facts(self) -> CharacterCastFacts {
         CharacterCastFacts {
-            vocation: Vocation::Druid,
+            vocation: if matches!(self, Self::HealVocation) {
+                Vocation::None
+            } else {
+                Vocation::Druid
+            },
             level: if matches!(self, Self::Level | Self::HealLevel) {
                 14
             } else {
@@ -54,16 +60,20 @@ impl Case {
             } else {
                 2000
             },
-            max_soul: if matches!(self, Self::Soul) { 1 } else { 100 },
+            max_soul: 100,
             ..crate::gameplay_transport::actor_spell::tests::FACTS
         }
     }
 
     fn rune(self) -> Option<(&'static str, i64)> {
         match self {
-            Self::Heal | Self::HealLevel | Self::HealMagic | Self::WireHeal | Self::LostHeal => {
-                Some((HEALING_RUNE, 1))
-            }
+            Self::Heal
+            | Self::HealLevel
+            | Self::HealMagic
+            | Self::HealVocation
+            | Self::HealCooldown
+            | Self::WireHeal
+            | Self::LostHeal => Some((HEALING_RUNE, 1)),
             Self::Attack | Self::WireAttack => Some((SUDDEN_DEATH, 3)),
             _ => None,
         }
@@ -80,6 +90,8 @@ impl Case {
             | Self::Heal
             | Self::HealLevel
             | Self::HealMagic
+            | Self::HealVocation
+            | Self::HealCooldown
             | Self::Attack
             | Self::WireAttack
             | Self::WireHeal
@@ -126,10 +138,15 @@ fn healing_rune_restores_health_once_and_fences_the_old_controller() -> TestResu
 }
 
 #[test]
-fn healing_rune_requires_both_character_and_magic_levels_before_spending() -> TestResult {
+fn healing_rune_denies_level_magic_vocation_and_cooldown_without_spending() -> TestResult {
     run_cases(
-        "healing_rune_requires_both_character_and_magic_levels_before_spending",
-        &[Case::HealLevel, Case::HealMagic],
+        "healing_rune_denies_level_magic_vocation_and_cooldown_without_spending",
+        &[
+            Case::HealLevel,
+            Case::HealMagic,
+            Case::HealVocation,
+            Case::HealCooldown,
+        ],
     )
 }
 
@@ -338,23 +355,29 @@ async fn scenario(
     owner.active_generation = Some(active);
     owner.rooms = SeamRooms::new(Some(room), Some(room));
     let formula = native.training_formula().ok_or("training formula")?;
-    let build = convert_vocation(formula, &DurableBuildState::default(), "druid").map_err(debug)?;
-    h.root
-        .commit_character_build(
-            &authority,
-            &h.node,
-            current_fence(&owner, session).await?,
-            BuildChangeRequest {
-                occurrence: BuildOccurrence::from_bytes(id(90)).map_err(debug)?,
-                cause: BuildCause::VocationChoice,
-                before: DurableBuildState::default(),
-                after: build.clone(),
-                pruned_stance: None,
-            },
-            formula,
-        )
-        .await
-        .map_err(debug)?;
+    let default_build = DurableBuildState::default();
+    let build = if matches!(case, Case::HealVocation) {
+        default_build
+    } else {
+        let build = convert_vocation(formula, &default_build, "druid").map_err(debug)?;
+        h.root
+            .commit_character_build(
+                &authority,
+                &h.node,
+                current_fence(&owner, session).await?,
+                BuildChangeRequest {
+                    occurrence: BuildOccurrence::from_bytes(id(90)).map_err(debug)?,
+                    cause: BuildCause::VocationChoice,
+                    before: default_build,
+                    after: build.clone(),
+                    pruned_stance: None,
+                },
+                formula,
+            )
+            .await
+            .map_err(debug)?;
+        build
+    };
     let build = if case.facts().magic_level == 18 {
         let trained =
             DurableBuildState::new(build.vocation(), (18, 0), build.skills()).map_err(debug)?;
@@ -392,11 +415,11 @@ async fn scenario(
             )
             .ok_or("caster")?;
         assert!(states.load_owned_build(&runtime, actor, session, &build));
-        states
-            .get_mut(&runtime, actor, session)
-            .ok_or("caster")?
-            .enable_owned_training(&build, formula)
-            .map_err(debug)?;
+        let caster = states.get_mut(&runtime, actor, session).ok_or("caster")?;
+        caster.enable_owned_training(&build, formula).map_err(debug)?;
+        if matches!(case, Case::Soul) {
+            caster.soul = 1;
+        }
     }
     sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
             .bind(id(41).as_slice()).execute(&h.pool).await?;
@@ -462,13 +485,7 @@ async fn scenario(
             .await
             .ok_or("terminal conjure refusal")?;
         assert_eq!(refusal.disposition, expected, "{case:?}");
-        // The staged low-soul caster has its maximum normalized by the owner.
-        // The existing current soul and all other observable resources are preserved.
-        let revision = before.0 + u64::from(matches!(case, Case::Soul));
-        assert_eq!(
-            owner.observe_vitals(actor, session).await,
-            Some((revision, before.1))
-        );
+        assert_eq!(owner.observe_vitals(actor, session).await, Some(before));
         assert_eq!(quantity(&h, BLANK).await?, 2);
         assert_eq!(quantity(&h, HEALING_RUNE).await?, 0);
         assert_eq!(quantity(&h, SUDDEN_DEATH).await?, 0);
@@ -581,6 +598,14 @@ async fn verify_rune_use(
         let state = states.get_mut(&runtime, actor, session).ok_or("caster")?;
         if !matches!(case, Case::Attack) {
             state.set_health_for_test(1);
+        }
+        if matches!(case, Case::HealCooldown) {
+            let now = owner.owner_now().get().max(1);
+            owner.states.test_owner_time.store(now, Ordering::Relaxed);
+            state.cooldowns.groups.insert(
+                "healing".into(),
+                oteryn_simulation_determinism::SemanticTimeMicros::from_micros(now + 1_000_000),
+            );
         }
         (
             EntityRef {
@@ -710,10 +735,17 @@ async fn verify_rune_use(
         );
         return Ok(());
     }
-    if matches!(case, Case::HealLevel | Case::HealMagic) {
+    let access_refusal = match case {
+        Case::HealLevel | Case::HealMagic | Case::HealVocation => {
+            Some(UseDisposition::RequirementNotMet)
+        }
+        Case::HealCooldown => Some(UseDisposition::Exhausted),
+        _ => None,
+    };
+    if let Some(refusal) = access_refusal {
         assert_eq!(
             use_rune(command, player).await?.disposition,
-            UseDisposition::RequirementNotMet,
+            refusal,
             "{case:?}"
         );
         assert_eq!(owner.observe_vitals(actor, session).await, Some(before));
@@ -929,6 +961,8 @@ async fn verify_framed_cast(
                         decode_spell_cast_result(result.payload).map_err(debug)?,
                         SpellCastDisposition::Cast
                     );
+                    assert_eq!(quantity(h, BLANK).await?, 1);
+                    assert_eq!(quantity(h, HEALING_RUNE).await?, 1);
                 } else {
                     assert_eq!(
                         decode_use_result(result.payload).map_err(debug)?,
@@ -938,7 +972,14 @@ async fn verify_framed_cast(
                             UseDisposition::StaleState
                         }
                     );
+                    let (key, remaining) = if matches!(case, Case::WireAttack) {
+                        (SUDDEN_DEATH, 2)
+                    } else {
+                        (HEALING_RUNE, 0)
+                    };
+                    assert_eq!(quantity(h, key).await?, remaining);
                 }
+                assert_eq!(receipt_count(h).await?, 1);
                 break;
             }
         }
