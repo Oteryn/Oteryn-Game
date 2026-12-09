@@ -431,26 +431,32 @@ fn f_w02_timeout_and_defeat_share_one_terminal_return_after_reconnect() -> TestR
         let minted = clock * 1000;
         h.root
             .set_test_quest_clock((entry.deadline_unix_ms + 999) / 1000)?;
-        // Both intents are ready at the deadline. Retry only holder checkout
-        // contention so it cannot stand in for the room's terminal decision.
+        // Independent holders let PostgreSQL arbitrate both intents at the deadline.
+        let defeat_root = h.independent_root()?;
+        assert!(defeat_root.maintain_ready_once().await?);
+        let defeat_authority = defeat_root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let defeat_owner = ActivityHandoffOwner::new(defeat_root.clone());
+        super::maintain_ready(&h.root).await?;
         let (timed_out, defeated) = tokio::try_join!(
-            retry_holder(&h, || owner.return_participant(
-                &authority,
-                &h.node,
-                timeout.clone()
-            )),
-            retry_holder(&h, || owner.record_boss_defeat(
-                &authority,
+            owner.return_participant(&authority, &h.node, timeout.clone()),
+            defeat_owner.record_boss_defeat(
+                &defeat_authority,
                 &h.node,
                 request.destination_scope,
                 request.destination_generation,
                 BossDefeatOccurrence {
                     boss_key: "fixture:w02_boss",
                     death,
-                    minted_unix_ms: minted
+                    minted_unix_ms: minted,
                 },
-            )),
+            ),
         )?;
+        drop(defeat_owner);
+        drop(defeat_authority);
+        drop(defeat_root);
         let returned = if defeated {
             assert_eq!(
                 timed_out,
@@ -500,22 +506,4 @@ fn f_w02_timeout_and_defeat_share_one_terminal_return_after_reconnect() -> TestR
         "POSTGRES_CASE_COMPLETED f_w02_timeout_and_defeat_share_one_terminal_return_after_reconnect"
     );
     Ok(())
-}
-
-async fn retry_holder<T>(
-    h: &Harness,
-    mut operation: impl AsyncFnMut() -> Result<T, crate::durability::DurabilityError>,
-) -> TestResult<T> {
-    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
-    loop {
-        match operation().await {
-            Err(error)
-                if error.is_holder_unavailable() && tokio::time::Instant::now() < deadline =>
-            {
-                super::maintain_ready(&h.root).await?;
-                tokio::task::yield_now().await;
-            }
-            result => return Ok(result?),
-        }
-    }
 }
