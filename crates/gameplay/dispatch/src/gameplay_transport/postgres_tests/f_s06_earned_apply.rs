@@ -346,20 +346,7 @@ fn earned_outfit_addon_and_mount_survive_lost_apply_reply_and_reload() -> TestRe
             addons: 1,
         };
         for (view, character) in [(self_view, 41), (observer_view, 101)] {
-            let (entries, appearance) = joined_appearances(&owner, view, character).await?;
-            let binding = appearance
-                .bindings
-                .iter()
-                .find(|binding| binding.entity == entity)
-                .ok_or("selected player from appearance snapshot")?;
-            assert_eq!(binding.selection_revision, Some(committed));
-            let shown = entries
-                .iter()
-                .find(|entry| entry.entity.entity == entity)
-                .ok_or("selected player from visibility")?;
-            let motion = shown.entity.motion.ok_or("mount look from visibility")?;
-            assert_eq!(motion.mount_look_type, MOUNT_LOOK);
-            assert_eq!(shown.look.as_ref(), Some(&expected_look));
+            assert_joined_look(&owner, view, character, entity, committed, &expected_look).await?;
         }
         owner.admit_progression_session(&mut resumed).await;
         assert_ne!(resumed.first_entry, FirstEntryOutcome::RefusedUnavailable);
@@ -381,6 +368,13 @@ fn earned_outfit_addon_and_mount_survive_lost_apply_reply_and_reload() -> TestRe
         let (fresh, fresh_snapshot) = fresh_appearance(&owner, selected_capabilities).await?;
         assert_ne!(fresh.game_session_id, resumed.game_session_id);
         assert_eq!(fresh_snapshot.catalogue.selected, Some(selected));
+        assert!(
+            fresh_snapshot
+                .catalogue
+                .mounts
+                .iter()
+                .any(|key| key == MOUNT)
+        );
         let fresh_actor = fresh.runtime_actor.ok_or("freshly admitted player")?;
         let fresh_entity = appearance::EntityRef {
             identity: fresh_actor.placement_identity(),
@@ -407,26 +401,17 @@ fn earned_outfit_addon_and_mount_survive_lost_apply_reply_and_reload() -> TestRe
                 .await,
             Some(true)
         );
-        let (entries, appearance) = joined_appearances(&owner, observer_view, 101).await?;
-        let fresh_binding = appearance
-            .bindings
-            .iter()
-            .find(|binding| binding.entity == fresh_entity)
-            .ok_or("observer sees the freshly admitted actor")?;
-        assert_eq!(fresh_binding.selection_revision, Some(committed));
-        let shown = entries
-            .iter()
-            .find(|entry| entry.entity.entity == fresh_entity)
-            .ok_or("fresh actor from observer visibility")?;
-        assert_eq!(shown.look.as_ref(), Some(&expected_look));
-        assert_eq!(
-            shown
-                .entity
-                .motion
-                .ok_or("fresh actor motion")?
-                .mount_look_type,
-            MOUNT_LOOK
-        );
+        for (view, character) in [(fresh, 41), (observer_view, 101)] {
+            assert_joined_look(
+                &owner,
+                view,
+                character,
+                fresh_entity,
+                committed,
+                &expected_look,
+            )
+            .await?;
+        }
         drop(owner);
         drop(authority);
         drop(seal);
@@ -434,6 +419,31 @@ fn earned_outfit_addon_and_mount_survive_lost_apply_reply_and_reload() -> TestRe
         eprintln!("POSTGRES_CASE_COMPLETED {NAME}");
         Ok(())
     })
+}
+
+async fn assert_joined_look(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    view: AdmittedSession,
+    character: u8,
+    entity: appearance::EntityRef,
+    revision: u64,
+    look: &appearance::Look,
+) -> TestResult {
+    let (entries, appearance) = joined_appearances(owner, view, character).await?;
+    let binding = appearance
+        .bindings
+        .iter()
+        .find(|binding| binding.entity == entity)
+        .ok_or("selected player from appearance snapshot")?;
+    assert_eq!(binding.selection_revision, Some(revision));
+    let shown = entries
+        .iter()
+        .find(|entry| entry.entity.entity == entity)
+        .ok_or("selected player from visibility")?;
+    let motion = shown.entity.motion.ok_or("mount look from visibility")?;
+    assert_eq!(motion.mount_look_type, MOUNT_LOOK);
+    assert_eq!(shown.look.as_ref(), Some(look));
+    Ok(())
 }
 
 struct RelogIdentifiers;
