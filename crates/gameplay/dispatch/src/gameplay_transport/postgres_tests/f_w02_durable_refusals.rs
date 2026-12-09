@@ -194,9 +194,8 @@ fn f_w02_lost_boss_entry_reply_and_reconnect_keep_one_group_handoff() -> TestRes
         member.source = item_fence_of(store.current_session_at(friend_session).await?.0)
             .ok_or("second source fence")?;
         member.source_position.cell.x += 1;
-        member.source_position.vitals = Some(
-            crate::durability::character_last_position::LastVitals::new(12, 3),
-        );
+        member.source_position.vitals =
+            crate::durability::character_last_position::LastVitals::new(12, 3);
         member.destination_cell.x += 1;
         member.destination_game_session_id = super::activity_runtime_fixtures::session(91)?;
         member.destination_transport = Some(transport(91)?);
@@ -250,6 +249,25 @@ fn f_w02_lost_boss_entry_reply_and_reconnect_keep_one_group_handoff() -> TestRes
         assert_eq!(room_rows(&h).await?, before_retry);
 
         for participant in &request.participants {
+            let saved: (i32, i32) = sqlx::query_as(
+                "SELECT saved_health,saved_mana FROM game_activity_runtime_placements
+                 WHERE handoff_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid",
+            )
+            .bind(request.handoff_id.as_slice())
+            .bind(participant.source.character_id.as_bytes().as_slice())
+            .fetch_one(&h.pool)
+            .await?;
+            let vitals = participant
+                .source_position
+                .vitals
+                .ok_or("living source player")?;
+            assert_eq!(
+                saved,
+                (
+                    i32::try_from(vitals.health())?,
+                    i32::try_from(vitals.mana())?
+                )
+            );
             for from in [
                 participant.source.game_session_id,
                 participant.destination_game_session_id,
