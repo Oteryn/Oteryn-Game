@@ -309,6 +309,71 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         .read_character_build_state(&authority, fence.character_id)
         .await
         .map_err(debug)?;
+    use crate::durability::character_build::{
+        BuildCause, BuildChangeRequest, BuildCommitOutcome, BuildFormula, BuildOccurrence,
+        DurableBuildState,
+    };
+    use crate::gameplay_transport::vocation_choice::{
+        RetainedNpcVocation, vocation_choice_request,
+    };
+    let competing = if case == Case::CompetingBuild {
+        // Create a confirmed topic through the real NPC owner, then retain the
+        // exact request at the revision the player confirmed.
+        owner.active_generation = None;
+        for (command_id, text, disposition) in [
+            (1, "hi", Reply::Ok),
+            (2, "knight", Reply::Ok),
+            (3, "yes", Reply::Rejected),
+        ] {
+            let reply = Box::pin(owner.npc_talk(
+                deps.actor,
+                crate::gameplay_transport::connection::UseCommand {
+                    game_session_id: session,
+                    command_id,
+                    item_fence: admitted.item_fence,
+                },
+                wire::NpcTalkIntent {
+                    npc_actor: npc,
+                    text: text.into(),
+                },
+            ))
+            .await;
+            assert_eq!(reply.disposition, disposition);
+        }
+        owner.active_generation = Some(active);
+        let choice = owner
+            .states
+            .npc_conversations
+            .dawnport_choice(session)
+            .ok_or("confirmed vocation topic")?;
+        let initial = owner
+            .npc_vocation_fence(session)
+            .await
+            .ok_or("vocation fence")?;
+        let formula: &dyn BuildFormula = active
+            .native_gameplay()
+            .and_then(|native| native.training_formula())
+            .ok_or("active training formula")?;
+        let request =
+            vocation_choice_request(choice.occurrence, before.clone(), "knight", formula, None)
+                .map_err(debug)?;
+        assert!(owner.states.npc_conversations.retain_dawnport_choice(
+            session,
+            choice.occurrence,
+            RetainedNpcVocation {
+                fence: initial,
+                request,
+                formula_digest: formula.digest()
+            },
+        ));
+        owner.states.test_owner_time.store(
+            owner.owner_now().get() + 1_000_001,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        Some((initial, formula))
+    } else {
+        None
+    };
     let selected = match case {
         Case::Reference(key, vocation) => (key, vocation),
         _ => ("knight", crate::spell::Vocation::Knight),
@@ -325,6 +390,54 @@ async fn scenario(admin: String, case: Case) -> TestResult {
     let driving = async {
         read_snapshot(&mut client).await?;
         let generation = admitted.continuity.connection_generation;
+        if let Some((initial, formula)) = competing {
+            let mut slot = owner.revision_sequencer.acquire(initial.character_id).await;
+            // The confirmation is already on the wire when training takes
+            // the next revision. The owner cannot handle it before the slot is released.
+            send_talk(&mut client, generation, 1, npc, "yes").await?;
+            let mut skills = before.skills();
+            skills[0].1 += 1;
+            expected_build =
+                DurableBuildState::new(before.vocation(), before.magic(), skills).map_err(debug)?;
+            let outcome = slot
+                .commit_build(
+                    &h.root,
+                    &authority,
+                    &h.node,
+                    initial,
+                    BuildChangeRequest {
+                        occurrence: BuildOccurrence::from_bytes(id(91)).map_err(debug)?,
+                        cause: BuildCause::Training,
+                        before: before.clone(),
+                        after: expected_build.clone(),
+                        pruned_stance: None,
+                    },
+                    formula,
+                    None,
+                )
+                .await
+                .map_err(debug)?;
+            assert!(matches!(outcome, BuildCommitOutcome::Committed(_)));
+            drop(slot);
+            let (reply, line) = receive_talk(&mut client, 1, npc, true).await?;
+            assert_eq!(reply, Reply::Rejected);
+            assert_eq!(
+                line.as_deref(),
+                Some("The choice is still being checked. Please try again.")
+            );
+            assert!(
+                owner
+                    .states
+                    .npc_conversations
+                    .dawnport_choice(session)
+                    .ok_or("confirmed topic after the stale write")?
+                    .retained
+                    .is_none()
+            );
+            drop(client);
+            return Ok(());
+        }
+
         let (result, line) = talk(&mut client, generation, 1, npc, "hi", true).await?;
         assert_eq!(result, Reply::Ok);
         assert_eq!(
@@ -402,11 +515,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
                 Reply::Stale,
                 None,
             ),
-            Case::CompetingBuild => (
-                npc,
-                Reply::Rejected,
-                Some("Your build changed while the choice was being checked. Please try again."),
-            ),
+            Case::CompetingBuild => return Err("competing build setup missing".into()),
             Case::MonkRedirect => (
                 npc,
                 Reply::Rejected,
@@ -418,91 +527,15 @@ async fn scenario(admin: String, case: Case) -> TestResult {
                 Some("Reach level 8 before making your first vocation choice."),
             ),
         };
-        let (result, line) = if case == Case::CompetingBuild {
-            use crate::durability::character_build::{
-                BuildCause, BuildChangeRequest, BuildCommitOutcome, BuildOccurrence,
-                DurableBuildState,
-            };
-            use crate::durability::character_revision_sequencer::CharacterRevisionSequencer;
-
-            let formula = active
-                .native_gameplay()
-                .and_then(|native| native.training_formula())
-                .ok_or("active training formula")?;
-            let initial = owner
-                .npc_vocation_fence(session)
-                .await
-                .ok_or("vocation fence")?;
-            let competing = h.independent_root()?;
-            assert!(competing.maintain_ready_once().await?);
-            let authority = competing
-                .open_character_authority(&seal)
-                .await
-                .map_err(debug)?;
-            let sequencer = CharacterRevisionSequencer::new();
-            let mut slot = sequencer.acquire(initial.character_id).await;
-            let mut skills = before.skills();
-            skills[0].1 += 1;
-            expected_build =
-                DurableBuildState::new(before.vocation(), before.magic(), skills).map_err(debug)?;
-
-            // Pause the confirmation at its stance read, after it samples the
-            // build and its revision. The competing training write needs no stance lock.
-            let mut blocker = h.pool.begin().await?;
-            let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
-                .fetch_one(&mut *blocker)
-                .await?;
-            sqlx::query("LOCK TABLE game_character_stance IN ACCESS EXCLUSIVE MODE")
-                .execute(&mut *blocker)
-                .await?;
-            send_talk(&mut client, generation, confirm_command, target, "yes").await?;
-            loop {
-                let blocked: bool = sqlx::query_scalar(
-                    "SELECT EXISTS(SELECT 1 FROM pg_stat_activity
-                     WHERE datname=current_database()
-                       AND query LIKE 'SELECT stance_key,committed_character_revision%'
-                       AND $1=ANY(pg_blocking_pids(pid)))",
-                )
-                .bind(pid)
-                .fetch_one(&h.pool)
-                .await?;
-                if blocked {
-                    break;
-                }
-                tokio::task::yield_now().await;
-            }
-            let outcome = slot
-                .commit_build(
-                    &competing,
-                    &authority,
-                    &h.node,
-                    initial,
-                    BuildChangeRequest {
-                        occurrence: BuildOccurrence::from_bytes(id(91)).map_err(debug)?,
-                        cause: BuildCause::Training,
-                        before: before.clone(),
-                        after: expected_build.clone(),
-                        pruned_stance: None,
-                    },
-                    formula,
-                    None,
-                )
-                .await
-                .map_err(debug)?;
-            assert!(matches!(outcome, BuildCommitOutcome::Committed(_)));
-            blocker.commit().await?;
-            receive_talk(&mut client, confirm_command, npc, true).await?
-        } else {
-            talk(
-                &mut client,
-                generation,
-                confirm_command,
-                target,
-                "yes",
-                message.is_some(),
-            )
-            .await?
-        };
+        let (result, line) = talk(
+            &mut client,
+            generation,
+            confirm_command,
+            target,
+            "yes",
+            message.is_some(),
+        )
+        .await?;
         assert_eq!(result, expected);
         assert_eq!(line.as_deref(), message);
         drop(client);
