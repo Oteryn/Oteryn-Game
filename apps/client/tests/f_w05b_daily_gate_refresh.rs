@@ -22,7 +22,7 @@ fn fury_gate_refresh_replaces_open_announcement_and_projects_authoritative_posit
         (
             41,
             true,
-            &b"\x08\x29\x10\x01\x1a\x19World changes: Fury Gates."[..],
+            &b"\x08\x29\x10\x01\x1a\x1aWorld changes: Fury Gates."[..],
             [18, 10, 8, 148, 136, 4, 16, 212, 240, 3, 24, 26],
             (33290, 31786, 13),
         ),
