@@ -15,6 +15,7 @@ pub(super) enum Mode {
     Spend,
     LowLevelGm,
     Capacity,
+    AssignmentBusy,
     Rollback,
     Insufficient,
 }
@@ -130,6 +131,22 @@ pub(super) async fn exercise(
     let should_enter = matches!(mode, Mode::Spend | Mode::LowLevelGm);
     let result = if should_enter {
         transport::enter(owner, &mut admitted, &request).await
+    } else if mode == Mode::AssignmentBusy {
+        use crate::gameplay_transport::activity_content::{
+            ASSIGNMENT_READ_FAILURES, AssignmentReadFault,
+        };
+        use std::cell::Cell;
+
+        ASSIGNMENT_READ_FAILURES
+            .scope((AssignmentReadFault::Unavailable, Cell::new(0)), async {
+                let result = exchange(owner, &mut admitted, 2, wire::COMMAND_TYPE, &request).await;
+                assert!(
+                    ASSIGNMENT_READ_FAILURES.with(|(_, failures)| failures.get() > 1),
+                    "the command must exhaust assignment read retries"
+                );
+                result
+            })
+            .await
     } else {
         exchange(owner, &mut admitted, 2, wire::COMMAND_TYPE, &request).await
     };
@@ -167,10 +184,15 @@ pub(super) async fn exercise(
         if mode != Mode::Rollback {
             let (status, bytes) = result?;
             assert_eq!(status, CommandStatus::Accepted);
-            assert_eq!(
-                wire::Reply::decode(&bytes).map_err(debug)?.status,
-                wire::Status::Refused
-            );
+            let reply = wire::Reply::decode(&bytes).map_err(debug)?;
+            assert_eq!(reply.status, wire::Status::Refused);
+            if mode == Mode::AssignmentBusy {
+                assert_eq!(
+                    reply.reason,
+                    "The Soulpit is currently unavailable. Refresh the catalogue and try again."
+                );
+                eprintln!("SOULPIT POSTGRES_CASE_COMPLETED: exhausted assignment retries");
+            }
         }
         return Ok(());
     }

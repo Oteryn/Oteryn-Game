@@ -7,7 +7,7 @@ use super::super::{AdmissionRetryBudget, ComposedFreshAdmission, SecureIdentifie
 use super::{SoulpitEntryIntent, outcome, runtime::SoulpitRuntimeError};
 use crate::durability::activity_handoff::{
     ActivityContentPin, ActivityEnterRequest, ActivityHandoffOwner, ActivityParticipant,
-    ActivityReturnReason,
+    ActivityRefusal, ActivityReturnReason,
 };
 use crate::durability::character_last_position::LastPositionCell;
 use crate::durability::soulpit::{
@@ -33,11 +33,14 @@ fn classify_read(error: DurabilityError) -> AdmissionRefusal {
 pub(super) async fn read_with_budget<T>(
     retry: &AdmissionRetryBudget<'_>,
     mut read: impl AsyncFnMut() -> Result<T, DurabilityError>,
-) -> Result<T, ()> {
+) -> Result<T, ActivityRefusal> {
     retry
         .retry_unavailable(async || read().await.map_err(classify_read))
         .await
-        .map_err(|_| ())
+        .map_err(|refusal| match refusal {
+            AdmissionRefusal::Unavailable => ActivityRefusal::Busy,
+            _ => ActivityRefusal::AuthorityRejected,
+        })
 }
 
 pub(super) const READ_RETRY_MICROS: u64 = 10_000;
@@ -479,7 +482,8 @@ async fn return_shared_soulpit<'a, 'f, 's>(
                 )
                 .await
         })
-        .await?;
+        .await
+        .map_err(|_| ())?;
         if let Some(binding) = bindings.iter().find(|binding| {
             binding.scope == fence.runtime_scope
                 && binding.generation == fence.scope_ownership_generation
@@ -496,7 +500,8 @@ async fn return_shared_soulpit<'a, 'f, 's>(
             .soulpit_members(admission.character, admission.holder, binding)
             .await
     })
-    .await?;
+    .await
+    .map_err(|_| ())?;
     let member = members
         .iter()
         .find(|member| member.session == session && member.character == fence.character_id)
@@ -632,19 +637,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(Some(outcome(UseDisposition::Rejected)));
         }
         let retry = AdmissionRetryBudget::for_command(self.root);
-        if self.ensure_soulpit_template_runtime(&retry).await.is_err() {
-            return Ok(Some(outcome(UseDisposition::Rejected)));
+        if let Err(refusal) = self.ensure_soulpit_template_runtime(&retry).await {
+            let disposition = match refusal {
+                ActivityRefusal::Busy => UseDisposition::NotPossible,
+                _ => UseDisposition::Rejected,
+            };
+            return Ok(Some(outcome(disposition)));
         }
         let template = self.activity_runtimes.soulpit_template().ok_or(())?;
         let mut after = None;
         let owner = ActivityHandoffOwner::new(self.root.clone());
         let destination = loop {
-            let candidates = read_with_budget(&retry, async || {
+            let candidates = match read_with_budget(&retry, async || {
                 owner
                     .ready_allocations(self.character, self.holder, admitted.world_id, after)
                     .await
             })
-            .await?;
+            .await
+            {
+                Ok(candidates) => candidates,
+                Err(ActivityRefusal::Busy) => return Ok(Some(outcome(UseDisposition::NotPossible))),
+                Err(_) => return Err(()),
+            };
             let mut found = None;
             for allocation in &candidates {
                 if let Some(registered) = self
@@ -864,7 +878,7 @@ mod read_retry_tests {
                 Err(DurabilityError::Unavailable)
             })
             .await;
-            assert_eq!(result, Err(()));
+            assert_eq!(result, Err(ActivityRefusal::AuthorityRejected));
             assert_eq!(calls, 1);
         });
         Ok(())

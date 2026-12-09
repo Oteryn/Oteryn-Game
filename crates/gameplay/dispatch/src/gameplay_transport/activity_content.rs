@@ -68,7 +68,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             })
     }
 
-    async fn read_activity_assignment(
+    pub(super) async fn read_activity_assignment(
         &self,
         scope: RuntimeScopeRefV1,
     ) -> Result<Option<RuntimeScopeAssignment>, AssignmentError> {
