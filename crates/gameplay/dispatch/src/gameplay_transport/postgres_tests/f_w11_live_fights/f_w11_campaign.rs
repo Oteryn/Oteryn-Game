@@ -152,6 +152,21 @@ fn campaign(soul: bool, name: &'static str) -> TestResult {
             crate::spell::cast::v1_spell_book().map_err(debug)?,
             16,
         )?;
+        let mut rooms = Vec::with_capacity(fights.len());
+        for fight in fights {
+            let raw = active
+                .qualify_activity_source_room(&scene.room, fight.room)
+                .map_err(debug)?;
+            let room = crate::gameplay_transport::activity_runtime::source_bundle::qualify(
+                &raw,
+                fight.room,
+                active,
+                scene.pin.world_id(),
+                deps.admitted.channel_id,
+            )
+            .map_err(|_| format!("pinned destination {:?}", fight.room))?;
+            rooms.push((fight.room, room));
+        }
         let h = Harness::create_with_admission_seed(admin, "f_w11_client_campaign", false, false)
             .await?;
         let evidence = RecoverySource::start(&h).await?;
@@ -173,21 +188,10 @@ fn campaign(soul: bool, name: &'static str) -> TestResult {
                 .map_err(debug)?;
         owner.quest_catalogue = Some(std::sync::Arc::new(catalogue.catalogue().clone()));
         let mut admitted = deps.admitted;
-        for (stage, fight) in fights.iter().enumerate() {
-            let raw = active
-                .qualify_activity_source_room(&scene.room, fight.room)
-                .map_err(debug)?;
-            let room = crate::gameplay_transport::activity_runtime::source_bundle::qualify(
-                &raw,
-                fight.room,
-                active,
-                scene.pin.world_id(),
-                admitted.channel_id,
-            )
-            .map_err(|_| format!("pinned destination {:?}", fight.room))?;
+        for (stage, (kind, room)) in rooms.iter().enumerate() {
             owner
                 .activity_runtimes
-                .register_source_room(fight.room, &room)
+                .register_source_room(*kind, room)
                 .map_err(|_| "register the campaign room")?;
             activity_runtime_fixtures::allocate_ready_instance(&h, 218 + u8::try_from(stage)?)
                 .await?;
