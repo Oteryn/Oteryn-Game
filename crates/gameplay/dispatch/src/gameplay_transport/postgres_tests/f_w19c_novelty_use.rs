@@ -194,7 +194,7 @@ fn scenario(case: Use) -> TestResult {
         let active = controller.active().ok_or("active content")?;
         let native = active.native_gameplay().ok_or("native gameplay")?;
         let index = native.item_index().ok_or("item index")?;
-        let reference = |key| {
+        let reference = |key: &str| {
             index
                 .definition_ref("Item", key, "definition-r1")
                 .ok_or("item reference")
