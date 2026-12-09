@@ -85,12 +85,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     pub(super) async fn initialize_daily_boost(&self) -> Result<(), ()> {
-        self.load_daily_boost(false).await.map_err(|_| ())
+        self.load_daily_boost(false).await.map(|_| ()).map_err(|_| ())
     }
 
-    async fn load_daily_boost(&self, refresh: bool) -> Result<(), DurabilityError> {
+    async fn load_daily_boost(&self, refresh: bool) -> Result<bool, DurabilityError> {
         let Some(map) = self.bundle_map() else {
-            return Ok(());
+            return Ok(false);
         };
         let runtime = self.runtime.lock().await;
         runtime
@@ -111,7 +111,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .daily_boost()
                 .is_some_and(|choice| choice.reset_epoch == self.reset_epoch)
         {
-            return Ok(());
+            return Ok(true);
         }
         let binding = runtime.binding();
         let pin = runtime.content_pin();
@@ -121,7 +121,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Small qualification worlds with no eligible pools have no boosted mechanic.
         let pools = self.daily_boost_pools();
         if pools.0.is_empty() || pools.1.is_empty() {
-            return Ok(());
+            return Ok(false);
         }
         let selection = super::AdmissionRetryBudget::for_command(self.root)
             .retry_preflight("daily_boost", || {
@@ -152,6 +152,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         runtime
             .install_daily_boost(selection)
+            .map(|()| true)
             .map_err(|_| DurabilityError::Unavailable)
     }
 
@@ -159,8 +160,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     async fn load_with_test_trade_contention(
         &self,
         fence: crate::durability::item_transfer::CurrentCharacterItemFence,
-        load: impl std::future::Future<Output = Result<(), DurabilityError>>,
-    ) -> Result<(), DurabilityError> {
+        load: impl std::future::Future<Output = Result<bool, DurabilityError>>,
+    ) -> Result<bool, DurabilityError> {
         use std::sync::atomic::Ordering;
         if !self
             .states
@@ -211,7 +212,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         #[cfg(test)]
         let load = self.load_with_test_trade_contention(fence, load);
         match load.await {
-            Ok(()) => {}
+            Ok(true) => {}
+            Ok(false) => return DailyBoostReply::Rejected,
             // The draw could not obtain a holder or its bounded SQL locks.
             Err(error) if error.is_holder_unavailable() || matches!(error, DurabilityError::RootPassDeadlineExceeded) || matches!(error, DurabilityError::Database(crate::durability::SqlxFailureClass::RetryableStatement)) => {
                 return DailyBoostReply::Busy;
