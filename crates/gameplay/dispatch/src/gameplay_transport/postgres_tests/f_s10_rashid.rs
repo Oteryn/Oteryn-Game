@@ -1,12 +1,11 @@
-use super::fixture::debug;
-use super::{Dependencies, TestResult};
+use super::fixture::{Harness, debug, id, run};
+use super::{Dependencies, TestResult, prepare_current_session};
 use crate::content::{NpcDataCatalogue, npc_catalogue_preproduction_limits};
 use crate::foundation::{
     MovementFacing, MovementLocalPosition, NpcPlacement, NpcPlacementTable, NpcPlacements,
 };
 use crate::gameplay_transport::npc_talk::NpcTalkBook;
 use oteryn_gameplay_entities::rashid_schedule::{RASHID_NPC_KEY, trade_available};
-use oteryn_gameplay_quests::quest::world_callbacks::Position;
 
 // Crystal 201189f8 data-global/scripts/globalevents/spawn/rashid.lua:2-8.
 const WEEK: [(u16, u16, i8); 7] = [
@@ -75,24 +74,139 @@ fn rashid_recognises_the_scripted_quest_once_and_serves_after_reloading() -> Tes
     // The fixture drives the seven mission stages, the fenced recognition replay and sales.
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| {
-            super::quest_world_callbacks_fixtures::scenario(
-                "authored-trader",
-                Position {
-                    x: 32307,
-                    y: 32834,
-                    floor: -7,
-                },
-                false,
-            )
-            .map_err(|error| error.to_string())
-        })?
+        .spawn(|| travelling_trader().map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "S10 Travelling Trader thread panicked")??;
     eprintln!(
         "POSTGRES_CASE_COMPLETED rashid_recognises_the_scripted_quest_once_and_serves_after_reloading"
     );
     Ok(())
+}
+
+fn travelling_trader() -> TestResult {
+    use crate::content::NativeEntryStart;
+    use crate::foundation::{ChannelContentPin, WorldId};
+    use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
+    use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
+    use crate::gameplay_transport::spell_premium_coordinator::purchase_fixture;
+    use oteryn_gameplay_quests::quest::loader::load_embedded_quest_state;
+    use std::sync::Arc;
+
+    run(async |admin| {
+        super::reset();
+        let h = Harness::create_with_admission_seed(admin, "f_s10_travelling_trader", false, false)
+            .await?;
+        prepare_current_session(&h).await?;
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let world = WorldId::decode(&id(42)).map_err(debug)?;
+        let (controller, pin) =
+            super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+                world,
+                "content-1",
+            )?;
+        let generation = controller.active().ok_or("active Trader content")?;
+        let native = generation
+            .native_gameplay()
+            .ok_or("native Trader content")?;
+        let map = super::questpc8_trader::world()?;
+        let (x, y, floor) = (32306, 32834, 7);
+        let room = pin
+            .qualified_room()
+            .bundle_view(
+                map.movement_cells(pin.qualified_room().movement_cells())
+                    .map_err(debug)?,
+                pin.frame_binding().digest(),
+                map.map_revision_digest(),
+                NativeEntryStart { x, y, floor },
+            )
+            .ok_or("Travelling Trader bundle room")?;
+        let deps = Dependencies::with_content_and_capacity(
+            ChannelContentPin::from_activation(
+                world,
+                pin.activation_sequence(),
+                pin.identity().server_artifact_digest(),
+                pin.identity().client_artifact_digest(),
+                pin.frame_binding().digest(),
+                map.map_revision_digest(),
+                (x, y, floor),
+            ),
+            pin.qualified_room().clone(),
+            crate::spell::cast::v1_spell_book().map_err(debug)?,
+            7,
+        )?;
+        let (premium, _) = purchase_fixture::expiring_travel(id(40), &h.root).await?;
+        let mut owner = deps.owner(&h, &authority);
+        owner.premium_coordinator = Some(&premium);
+        owner.active_generation = Some(generation);
+        owner.movement_cells = room.movement_cells().into();
+        owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&room));
+        let quests = load_embedded_quest_state("content-1").map_err(debug)?;
+        owner.quest_catalogue = Some(Arc::new(quests.catalogue().clone()));
+        {
+            let mut runtime = deps.runtime.lock().await;
+            runtime.use_classic_creature_deaths().map_err(debug)?;
+            runtime
+                .initialize_first_entry_position(deps.actor)
+                .map_err(debug)?;
+        }
+        let mut admitted = deps.admitted;
+        admitted.first_entry = FirstEntryOutcome::Positioned;
+        let fence = owner
+            .current_quest_fence_durable(admitted.game_session_id)
+            .await
+            .map_err(debug)?
+            .ok_or("Travelling Trader lease")?
+            .item_fence();
+        admitted.item_fence = Some(fence);
+        super::tutorial_vitals_fixture::publish_native_activation(&h, &pin).await?;
+        let fresh = super::fresh_fixture::fresh::Source::new(0)?.request()?;
+        h.root
+            .initialize_admission_equipment(
+                &authority,
+                &h.node,
+                &fence,
+                generation.identity().server_artifact_digest(),
+                fresh.operation(),
+            )
+            .await
+            .map_err(debug)?;
+        let backpack = crate::durability::starter_grant::StarterTemplate {
+            definition: crate::durability::item_mint::TypedDefinitionRef {
+                family: "Item".into(),
+                production_key: "oteryn:item.tibia.i2854".into(),
+                revision_ref: "definition-r1".into(),
+            },
+            ..crate::durability::starter_grant::StarterTemplate::main()
+        };
+        h.root
+            .grant_starter_items(
+                &authority,
+                &h.node,
+                &fence,
+                &NativeItemWeights(native),
+                &backpack,
+            )
+            .await
+            .map_err(debug)?;
+        owner.admit_progression_session(&mut admitted).await;
+        deps.initialize(&owner).await;
+        owner.admit_quest_session(&admitted).await;
+        Box::pin(super::questpc8_trader::exercise(
+            &mut owner,
+            &mut admitted,
+            &h,
+        ))
+        .await?;
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        h.cleanup().await
+    })
 }
 
 #[test]
