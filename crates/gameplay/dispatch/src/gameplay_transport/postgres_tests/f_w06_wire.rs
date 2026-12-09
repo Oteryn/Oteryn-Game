@@ -4,7 +4,10 @@ use super::{
     fixture::{Harness, debug, fence, run},
     quest_world_callbacks_fixtures::{boxed_quest_connection, wire as command},
 };
-use crate::foundation::{CharacterId, CharacterLease, ExactActorRef, MovementLocalPosition};
+use crate::foundation::{
+    CharacterId, CharacterLease, CommandId, CommandRef, ExactActorRef, MovementLocalPosition,
+    OwnerDamageCommand,
+};
 use crate::gameplay_transport::{
     ComposedFreshAdmission,
     connection::{AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority},
@@ -217,7 +220,7 @@ async fn lifecycle(h: &Harness) -> TestResult {
     admitted.continuity.selected_capabilities =
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(
             owner.offered_capabilities(),
-            &[4, 6, 11, 15, 17, 31],
+            &[4, 6, 11, 15, 17, 31, 42],
         )
         .ok_or("Echo wire capabilities")?;
     super::qengine_outfit_stories_fixtures::seed_production_progression_context(
@@ -233,6 +236,10 @@ async fn lifecycle(h: &Harness) -> TestResult {
             .is_some()
     );
     deps.initialize(&owner).await;
+    let peer = Box::pin(admit_party_peer(h, &deps, &owner, &mut admitted)).await?;
+    let peer_actor = peer.runtime_actor.ok_or("positioned party peer")?;
+    let peer_fence = peer.item_fence.ok_or("current party peer fence")?;
+
     owner
         .states
         .attack
@@ -344,16 +351,139 @@ async fn lifecycle(h: &Harness) -> TestResult {
             .ok_or("Warden in completed formation")?
             .actor
     };
+    {
+        let mut runtime = owner.runtime.lock().await;
+        runtime.set_test_creature_health(warden, 3).map_err(debug)?;
+        runtime
+            .borrow_exact_actor_commit_at(visible_at + 1_600)
+            .commit_damage_for_bound_attacker(
+                warden,
+                peer_actor,
+                CommandRef::new(peer.game_session_id, CommandId::new(3).map_err(debug)?),
+                0,
+                OwnerDamageCommand {
+                    target: RAT.as_bytes(),
+                    occurrence: b"f-w06-party-warden-hit",
+                    binding: b"f-w06-party-warden-hit-v1",
+                    damage: 1,
+                },
+            )
+            .map_err(debug)?;
+        assert_eq!(runtime.live_creature_health(warden), Some(2));
+    }
     for entry in formation {
         attack_until_dead(&owner, &mut admitted, entry.actor).await?;
     }
+    let receipts: Vec<(Vec<u8>, i16)> = sqlx::query_as(
+        "SELECT uuid_send(character_id), charm_points FROM game_character_echo_warden_kill_receipts
+         ORDER BY character_id LIMIT 3",
+    )
+    .fetch_all(&h.pool)
+    .await?;
     assert_eq!(
-        sqlx::query_as::<_, (i64, i64)>(
-            "SELECT count(*), coalesce(sum(charm_points),0)::bigint FROM game_character_echo_warden_kill_receipts WHERE character_id=encode($1,'hex')::uuid"
-        ).bind(seeded.character_id.as_bytes().as_slice()).fetch_one(&h.pool).await?,
-        (1, 2),
+        receipts,
+        [
+            (seeded.character_id.as_bytes().to_vec(), 2),
+            (peer_fence.character_id.as_bytes().to_vec(), 2),
+        ]
     );
     open_reward(&owner, admitted, warden).await
+}
+
+async fn admit_party_peer(
+    h: &Harness,
+    deps: &Dependencies,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    leader: &mut AdmittedSession,
+) -> TestResult<AdmittedSession> {
+    use crate::durability::fresh_admission::FreshAdmissionStore;
+    use crate::gameplay_transport::{
+        connection::ControllerBinding, item_fence_of, party_command::SessionPartyView,
+    };
+    use oteryn_protocol_oteryn::party::{
+        COMMAND_TYPE_PARTY_INTENT, COMMAND_TYPE_PARTY_QUERY, PartyDisposition, PartyIntent,
+        decode_party_result, encode_party_intent,
+    };
+
+    let source = super::house_transfer_fixtures::RecoverySource::start(h).await?;
+    let session = super::boss_rewards_fixtures::privacy::admit_peer(h, &source.evidence, 1).await?;
+    let (current, _) = FreshAdmissionStore::from_root(h.root.clone())
+        .current_session_at(session)
+        .await?;
+    let lease = current.current_character_lease();
+    let transport = current
+        .current_transport()
+        .ok_or("current party transport")?;
+    let actor = {
+        let mut runtime = owner.runtime.lock().await;
+        let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
+        let actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
+        runtime
+            .bind_attacker_lease(actor, session, lease)
+            .map_err(debug)?;
+        runtime
+            .initialize_pinned_test_position(
+                actor,
+                MovementLocalPosition {
+                    y: START.y + 1,
+                    ..START
+                },
+            )
+            .map_err(debug)?;
+        actor
+    };
+    deps.initialize_player(owner, actor, session).await;
+    let peer = AdmittedSession {
+        game_session_id: session,
+        runtime_actor: Some(actor),
+        controller: Some(ControllerBinding {
+            transport,
+            account_id: super::fixture::id(121),
+        }),
+        item_fence: item_fence_of(current),
+        ..*leader
+    };
+    let mut leader_view = SessionPartyView::default();
+    let invite = encode_party_intent(PartyIntent::Invite(EntityRef {
+        identity: actor.placement_identity(),
+        generation: actor.actor_local_generation(),
+    }))
+    .map_err(debug)?;
+    let command_id = leader.continuity.next_command_id;
+    let sent = owner
+        .party_wire_command(
+            *leader,
+            command_id,
+            COMMAND_TYPE_PARTY_INTENT,
+            &invite,
+            &mut leader_view,
+        )
+        .await
+        .ok_or("party invite reply")?;
+    assert_eq!(
+        decode_party_result(&sent).map_err(debug)?.disposition,
+        PartyDisposition::Ok
+    );
+    leader.continuity.next_command_id += 1;
+
+    let mut peer_view = SessionPartyView::default();
+    let query = owner
+        .party_wire_command(peer, 1, COMMAND_TYPE_PARTY_QUERY, &[], &mut peer_view)
+        .await
+        .ok_or("party invitations reply")?;
+    let query = decode_party_result(&query).map_err(debug)?;
+    assert_eq!(query.disposition, PartyDisposition::Ok);
+    assert_eq!(query.invitations.len(), 1);
+    let accept =
+        encode_party_intent(PartyIntent::Accept(query.invitations[0].handle)).map_err(debug)?;
+    let joined = owner
+        .party_wire_command(peer, 2, COMMAND_TYPE_PARTY_INTENT, &accept, &mut peer_view)
+        .await
+        .ok_or("party join reply")?;
+    let joined = decode_party_result(&joined).map_err(debug)?;
+    assert_eq!(joined.disposition, PartyDisposition::Ok);
+    assert_eq!(joined.members.len(), 2);
+    Ok(peer)
 }
 
 async fn attack_until_dead(
