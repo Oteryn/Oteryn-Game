@@ -628,7 +628,10 @@ async fn scenario(
             channel_id: channel,
             runtime_actor: Some(actor),
             first_entry: FirstEntryOutcome::Positioned,
-            controller: None,
+            controller: Some(crate::gameplay_transport::connection::ControllerBinding {
+                transport: first.current_transport().ok_or("caster transport")?,
+                account_id: id(40),
+            }),
             continuity: SessionContinuity::FRESH,
             item_fence: crate::gameplay_transport::item_fence_of(first),
         };
