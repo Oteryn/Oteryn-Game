@@ -416,7 +416,9 @@ async fn scenario(
             .ok_or("caster")?;
         assert!(states.load_owned_build(&runtime, actor, session, &build));
         let caster = states.get_mut(&runtime, actor, session).ok_or("caster")?;
-        caster.enable_owned_training(&build, formula).map_err(debug)?;
+        caster
+            .enable_owned_training(&build, formula)
+            .map_err(debug)?;
         if matches!(case, Case::Soul) {
             caster.soul = 1;
         }
