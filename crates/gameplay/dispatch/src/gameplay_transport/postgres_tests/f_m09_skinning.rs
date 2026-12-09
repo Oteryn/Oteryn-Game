@@ -21,6 +21,7 @@ enum Case {
     FullBackpack,
     ForeignGround,
     LostSettlement,
+    ClientReplay,
 }
 
 #[test]
@@ -60,6 +61,14 @@ fn skinning_replays_after_disconnect_between_commit_and_projection() -> TestResu
     run_case(
         Case::LostSettlement,
         "skinning_replays_after_disconnect_between_commit_and_projection",
+    )
+}
+
+#[test]
+fn skinning_frames_replay_one_leather_and_the_spent_corpse() -> TestResult {
+    run_case(
+        Case::ClientReplay,
+        "skinning_frames_replay_one_leather_and_the_spent_corpse",
     )
 }
 
@@ -409,6 +418,26 @@ fn scenario(case: Case) -> TestResult {
                         .await?,
                     progress,
                 );
+            } else if matches!(case, Case::ClientReplay) {
+                let mut admitted = deps.admitted;
+                admitted.runtime_actor = Some(deps.actor);
+                admitted.first_entry =
+                    crate::gameplay_transport::connection::FirstEntryOutcome::Positioned;
+                admitted.item_fence = Some(fence);
+                admitted.continuity.next_command_id = command_id;
+                admitted.continuity.selected_capabilities =
+                    crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+                        owner.offered_capabilities(),
+                        &[4, 6, 11, 15, 18],
+                    )
+                    .ok_or("skinning wire capabilities")?;
+                replay_skinning_frames(
+                    &owner,
+                    admitted,
+                    reference(knife).ok_or("knife reference")?,
+                    reference(yield_key).ok_or("leather reference")?,
+                )
+                .await?;
             } else {
                 let result = owner
                     .use_craft(
@@ -445,6 +474,96 @@ fn scenario(case: Case) -> TestResult {
         drop(seal);
         harness.cleanup().await
     })
+}
+
+async fn replay_skinning_frames(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+    knife: std::num::NonZeroU32,
+    leather: std::num::NonZeroU32,
+) -> TestResult {
+    use oteryn_client_ui::inventory::InventoryPanel;
+    use oteryn_protocol_oteryn::{world_map::MapOrigin, world_object::decode_use_result};
+
+    super::f_m09_client_replay::record_and_replay(owner, admitted, async |mut client| {
+        let mut panel = InventoryPanel::default();
+        panel.apply(client.inventory().cloned());
+        let original = panel.rows();
+        let tool = original
+            .iter()
+            .find(|item| item.item_definition_ref == knife)
+            .ok_or("knife in inventory")?
+            .handle;
+        assert!(
+            !original
+                .iter()
+                .any(|item| item.item_definition_ref == leather)
+        );
+        let corpse_on_map = |client: &oteryn_session::Session<
+            super::f_m09_client_replay::RecordingPeer,
+        >,
+                             appearance| {
+            client
+                .world_map_snapshot()?
+                .tiles
+                .into_iter()
+                .find(|tile| (tile.position.x, tile.position.y, tile.position.floor) == (7, 0, 7))?
+                .items
+                .into_iter()
+                .find_map(|item| match item.origin {
+                    MapOrigin::Handle(handle) if item.appearance_id == appearance => Some(handle),
+                    _ => None,
+                })
+        };
+        let payload = |corpse| {
+            encode_item_use_intent(&UseIntent {
+                target: UseTarget::Item(tool),
+                use_with: None,
+                use_with_map_item: Some(MapUseTarget::Item(corpse)),
+                use_with_position: None,
+            })
+            .map_err(debug)
+        };
+        let original_corpse = corpse_on_map(&client, 5969).ok_or("corpse in original map")?;
+        let received = client.world_context_use(&payload(original_corpse)?).await?;
+        assert_eq!(
+            decode_use_result(&received.payload).map_err(debug)?,
+            UseDisposition::Committed
+        );
+        let spent = loop {
+            panel.apply(client.inventory().cloned());
+            if let Some(spent) = corpse_on_map(&client, 4012)
+                && panel
+                    .rows()
+                    .iter()
+                    .any(|item| item.item_definition_ref == leather)
+            {
+                break spent;
+            }
+            client
+                .service_liveness(std::time::Duration::from_millis(100))
+                .await?;
+        };
+        assert!(corpse_on_map(&client, 5969).is_none());
+        let rows = panel.rows();
+        assert_eq!(rows.len(), original.len() + 1);
+        let quantities: Vec<_> = rows
+            .iter()
+            .filter(|item| item.item_definition_ref == leather)
+            .map(|item| item.count.get())
+            .collect();
+        assert_eq!(quantities, [1]);
+        let refused = client.world_context_use(&payload(spent)?).await?;
+        assert_eq!(
+            decode_use_result(&refused.payload).map_err(debug)?,
+            UseDisposition::NothingToUse
+        );
+        panel.apply(client.inventory().cloned());
+        assert_eq!(panel.rows(), rows);
+        assert_eq!(corpse_on_map(&client, 4012), Some(spent));
+        Ok(())
+    })
+    .await
 }
 
 async fn skinning_state(
