@@ -430,7 +430,7 @@ async fn exercise(
             assert_eq!(updated.entries, [field.entries[0]]);
             assert_eq!(updated.browse.ok_or("remaining page")?.total, 1);
             before = custody(harness).await?;
-            assert_eq!(before.0, [(id(72).to_vec(), i64::from(STACK))]);
+            assert_eq!(before.0, [(id(71).to_vec(), i64::from(STACK))]);
             assert!(before.1.is_empty());
             assert_eq!(before.2, 3);
             let nested: Vec<Vec<u8>> = sqlx::query_scalar(
@@ -440,7 +440,7 @@ async fn exercise(
             .bind(id(73).as_slice())
             .fetch_all(&harness.pool)
             .await?;
-            assert_eq!(nested, [id(71).to_vec()]);
+            assert_eq!(nested, [id(72).to_vec()]);
 
             ordinal + 1
         } else {
