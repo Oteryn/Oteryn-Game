@@ -52,7 +52,7 @@ fn client_kill_steps_through_echo_portal_and_opens_one_earned_warden_corpse() ->
                 result?;
                 eprintln!("POSTGRES_CASE_COMPLETED client_kill_steps_through_echo_portal_and_opens_one_earned_warden_corpse");
                 Ok(())
-            }).map_err(debug)
+            }).map_err(|error| error.to_string())
         })?
         .join().map_err(|_| "W06 wire scenario thread panicked")?
         .map_err(Into::into)
@@ -83,7 +83,7 @@ async fn lifecycle(h: &Harness) -> TestResult {
     let active = controller.active().ok_or("active generation")?;
     let native = active.native_gameplay().ok_or("native gameplay")?;
     let index = native.item_index().ok_or("item index")?;
-    let item_ref = |key| {
+    let item_ref = |key: &str| {
         index
             .revision(key)
             .and_then(|revision| index.definition_ref("Item", key, revision))
