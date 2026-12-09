@@ -86,7 +86,7 @@ fn rashid_recognises_the_scripted_quest_once_and_serves_after_reloading() -> Tes
 fn travelling_trader() -> TestResult {
     use crate::content::NativeEntryStart;
     use crate::foundation::{ChannelContentPin, WorldId};
-    use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
+    use crate::gameplay_transport::connection::FirstEntryOutcome;
     use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
     use crate::gameplay_transport::spell_premium_coordinator::purchase_fixture;
     use oteryn_gameplay_quests::quest::loader::load_embedded_quest_state;
