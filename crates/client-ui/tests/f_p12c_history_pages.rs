@@ -4,12 +4,15 @@ use oteryn_client_ui::cyclopedia_character::{
     CyclopediaCharacterPanel, Intent, TabExtensions, apply_result, history_rows, panel_text,
     request,
 };
+use oteryn_client_ui::cyclopedia_death_details::history_label;
 
 // Literal command-result bodies keep the fixture independent of the server encoder.
 // The extended death row uses the field order in cyclopedia-character-v1.md.
 const DEATH: &[u8] =
     b"\x02\x01\x00\x05\0\0\0\0\0\0\0\x0fDied at Level 8\x08\0\0\0\x05Pvpci\x06Mirela\x01";
-const UNJUSTIFIED_KILL: &[u8] = b"\x03\x01\x00\x07\0\0\0\0\0\0\0\x01\x0bKilled Ada.";
+// Command 388 result captured from a PostgreSQL-backed dispatch session.
+const UNJUSTIFIED_KILL: &[u8] =
+    b"\x03\x01\x00\xb2\x05\x4f\x5c\xa2\x01\x00\x00\x01\x0dKilled Pvpcj.";
 const WAR_KILL: &[u8] = b"\x03\x01\x00\x06\0\0\0\0\0\0\0\x02\x0bKilled Ben.";
 const EMPTY_KILL_PAGE: &[u8] = b"\x03\0\0";
 
@@ -47,6 +50,10 @@ fn extended_death_page_renders_both_attacker_names_and_unjustified_flag() -> Res
         ),
         (5, 8, "Pvpci", "Mirela", true)
     );
+    assert_eq!(
+        history_label(row),
+        "5\tDeath\t8\tPvpci\tMirela\tYes\tDied at Level 8"
+    );
     assert!(panel_text(&panel).contains(
         "5: Died at Level 8 (level 8, killed by Pvpci, most damage Mirela, unjustified)"
     ));
@@ -66,34 +73,24 @@ fn pvp_history_renders_statuses_and_replaces_rows_at_page_boundaries() -> Result
             0,
             UNJUSTIFIED_KILL,
             Some((
-                7,
+                1_796_845_012_402,
                 KillStatus::Unjustified,
-                "Killed Ada.",
-                "Unjustified: Killed Ada.",
+                "Killed Pvpcj.",
+                "Unjustified",
             )),
         ),
         (
             Intent::Next,
             1,
             WAR_KILL,
-            Some((
-                6,
-                KillStatus::GuildWar,
-                "Killed Ben.",
-                "Guild war: Killed Ben.",
-            )),
+            Some((6, KillStatus::GuildWar, "Killed Ben.", "Guild war")),
         ),
         (Intent::Next, 2, EMPTY_KILL_PAGE, None),
         (
             Intent::Previous,
             1,
             WAR_KILL,
-            Some((
-                6,
-                KillStatus::GuildWar,
-                "Killed Ben.",
-                "Guild war: Killed Ben.",
-            )),
+            Some((6, KillStatus::GuildWar, "Killed Ben.", "Guild war")),
         ),
     ]
     .into_iter()
@@ -111,7 +108,8 @@ fn pvp_history_renders_statuses_and_replaces_rows_at_page_boundaries() -> Result
                 (rows[0].at, rows[0].status, rows[0].description.as_str()),
                 (at, Some(status), name)
             );
-            assert!(text.contains(label));
+            assert_eq!(history_label(rows[0]), format!("{at}\t{label}\t{name}"));
+            assert!(text.contains(&format!("{label}: {name}")));
         } else {
             assert!(!text.contains("Killed "));
         }
