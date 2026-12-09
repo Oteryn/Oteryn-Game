@@ -68,7 +68,7 @@ async fn replay() -> TestResult {
     .map_err(|error| format!("{error:?}"))?;
     let objects = wire::world_object::encode_world_object_overlay_snapshot(&[])
         .map_err(|error| format!("{error:?}"))?;
-    let clock = wire::world_clock::encode_world_clock(&wire::world_clock::WorldClock {
+    let clock = wire::world_clock::encode_world_clock(wire::world_clock::WorldClock {
         tibian_minute: 0,
         light_level: 0,
         light_color: 215,
