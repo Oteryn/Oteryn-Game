@@ -26,18 +26,36 @@ use tokio::io::{AsyncWriteExt, DuplexStream};
 
 #[test]
 fn blocked_step_locked_use_and_stale_move_get_exact_trailers_only_when_selected() -> TestResult {
-    on_connection_stack(false)
+    on_connection_stack(Scenario::Wire)
 }
 
 #[test]
 fn lost_blocked_step_reply_replays_the_detail_on_the_new_generation_without_moving() -> TestResult {
-    on_connection_stack(true)
+    on_connection_stack(Scenario::Reconnect)
 }
 
-fn on_connection_stack(reconnect: bool) -> TestResult {
+#[test]
+fn paced_step_refusal_keeps_its_wire_payload_with_or_without_detail() -> TestResult {
+    on_connection_stack(Scenario::Pacing)
+}
+
+#[test]
+fn overweight_pickup_reports_capacity_without_moving_the_item() -> TestResult {
+    on_connection_stack(Scenario::Capacity)
+}
+
+#[derive(Clone, Copy)]
+enum Scenario {
+    Wire,
+    Reconnect,
+    Pacing,
+    Capacity,
+}
+
+fn on_connection_stack(case: Scenario) -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(move || scenario(reconnect).map_err(|error| error.to_string()))?
+        .spawn(move || scenario(case).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "ADD-0066 dispatch thread panicked")?
         .map_err(Into::into)
@@ -70,16 +88,21 @@ fn with_locked_doors(
     Ok((bytes, pins))
 }
 
-fn scenario(reconnect: bool) -> TestResult {
+fn scenario(case: Scenario) -> TestResult {
     run(async move |admin| {
         let h = Harness::create_with_admission_seed(
             admin,
-            if reconnect { "f66_resume" } else { "f66_wire" },
+            match case {
+                Scenario::Wire => "f66_wire",
+                Scenario::Reconnect => "f66_resume",
+                Scenario::Pacing => "f66_pacing",
+                Scenario::Capacity => "f66_capacity",
+            },
             true,
             false,
         )
         .await?;
-        let recovery = if reconnect {
+        let recovery = if matches!(case, Scenario::Reconnect) {
             let recovery = RecoverySource::start(&h).await?;
             prepare_owned_session(&h).await?;
             Some(recovery)
@@ -168,6 +191,7 @@ fn scenario(reconnect: bool) -> TestResult {
             owner.evidence = &recovery.evidence;
         }
         owner.active_generation = Some(active);
+        owner.test_step_wait_receipts = Some(false);
         owner.movement_cells = (&cells).into();
         let current =
             crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
@@ -187,33 +211,65 @@ fn scenario(reconnect: bool) -> TestResult {
         let digest = world.base().digest();
         deps.initialize(&owner).await;
         let negotiated = &[4, 6, 11, 15, 18, 31, 66];
-        let completed = if reconnect {
-            deps.runtime
-                .lock()
-                .await
-                .bind_attacker_lease(
-                    deps.actor,
-                    admitted.game_session_id,
-                    current.current_character_lease(),
-                )
-                .map_err(debug)?;
-            admit_selection(&owner, &mut admitted, negotiated)?;
-            place(&owner, admitted, at(2, 1)).await?;
-            let before = super::full_world_support::ledger(&h).await?;
-            lost_refusal(&owner, admitted).await?;
-            assert_eq!(super::full_world_support::ledger(&h).await?, before);
-            "lost_blocked_step_reply_replays_the_detail_on_the_new_generation_without_moving"
-        } else {
-            for requested in [negotiated.as_slice(), &[4, 6, 11, 15, 18, 31][..]] {
-                admit_selection(&owner, &mut admitted, requested)?;
+        let completed = match case {
+            Scenario::Pacing => {
                 place(&owner, admitted, at(2, 1)).await?;
-                admitted = check_refusals(&owner, admitted, digest).await?;
+                for (requested, blocked) in [
+                    (&[4, 6, 11, 13, 15, 18, 31, 66][..], &[8, 2, 120, 1][..]),
+                    (&[4, 6, 11, 13, 15, 18, 31][..], &[8, 2][..]),
+                ] {
+                    admit_selection(&owner, &mut admitted, requested)?;
+                    admitted = check_pacing(&owner, admitted, blocked).await?;
+                }
+                "paced_step_refusal_keeps_its_wire_payload_with_or_without_detail"
             }
-            for door in [pos(2, 2), pos(12, 1)] {
-                let key = crate::map::view::placement_key(door, 1).ok_or("door placement")?;
-                assert_eq!(world.facts().doors().revision(key), 0);
+            Scenario::Capacity => {
+                super::item_look_fixtures::seed_main_backpack(
+                    &h,
+                    &[("oteryn:item.tibia.i3277", 100); 8],
+                )
+                .await?;
+                place(&owner, admitted, at(1, 4)).await?;
+                let before = super::full_world_support::ledger(&h).await?;
+                for (requested, expected) in [
+                    (negotiated.as_slice(), &[8, 9, 120, 4][..]),
+                    (&[4, 6, 11, 15, 18, 31][..], &[8, 9][..]),
+                ] {
+                    admit_selection(&owner, &mut admitted, requested)?;
+                    admitted = check_capacity(&owner, admitted, expected).await?;
+                    assert_eq!(super::full_world_support::ledger(&h).await?, before);
+                }
+                "overweight_pickup_reports_capacity_without_moving_the_item"
             }
-            "blocked_step_locked_use_and_stale_move_get_exact_trailers_only_when_selected"
+            Scenario::Reconnect => {
+                deps.runtime
+                    .lock()
+                    .await
+                    .bind_attacker_lease(
+                        deps.actor,
+                        admitted.game_session_id,
+                        current.current_character_lease(),
+                    )
+                    .map_err(debug)?;
+                admit_selection(&owner, &mut admitted, negotiated)?;
+                place(&owner, admitted, at(2, 1)).await?;
+                let before = super::full_world_support::ledger(&h).await?;
+                lost_refusal(&owner, admitted).await?;
+                assert_eq!(super::full_world_support::ledger(&h).await?, before);
+                "lost_blocked_step_reply_replays_the_detail_on_the_new_generation_without_moving"
+            }
+            Scenario::Wire => {
+                for requested in [negotiated.as_slice(), &[4, 6, 11, 15, 18, 31][..]] {
+                    admit_selection(&owner, &mut admitted, requested)?;
+                    place(&owner, admitted, at(2, 1)).await?;
+                    admitted = check_refusals(&owner, admitted, digest).await?;
+                }
+                for door in [pos(2, 2), pos(12, 1)] {
+                    let key = crate::map::view::placement_key(door, 1).ok_or("door placement")?;
+                    assert_eq!(world.facts().doors().revision(key), 0);
+                }
+                "blocked_step_locked_use_and_stale_move_get_exact_trailers_only_when_selected"
+            }
         };
         drop(owner);
         drop(authority);
@@ -460,4 +516,118 @@ async fn read_refused_result(peer: &mut DuplexStream) -> TestResult<Vec<u8>> {
             _ => {}
         }
     }
+}
+
+async fn check_pacing(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    blocked: &[u8],
+) -> TestResult<AdmittedSession> {
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let id = admitted.continuity.next_command_id;
+    let (mut server, mut peer) = tokio::io::duplex(1 << 20);
+    let flow = async {
+        read_join(&mut peer).await?;
+        let holder = std::sync::Arc::new(());
+        assert_eq!(owner.begin_actor_step(actor, &holder).await, None);
+        let due = tokio::time::Instant::now() + Duration::from_secs(3);
+        owner
+            .record_actor_step_deadline(actor, &holder, Some(due))
+            .await;
+        let east = encode_step_intent(StepDirection::East);
+        send(&mut peer, id, 1, &east).await?;
+        send(&mut peer, id + 1, 1, &east).await?;
+        for (command, status, payload) in [
+            (id, CommandStatus::Accepted, blocked),
+            (id + 1, CommandStatus::Rejected, &[8, 4][..]),
+        ] {
+            let frame = read_refused_result(&mut peer).await?;
+            let envelope = decode_wire_envelope(&frame)?;
+            let reply = decode_command_result(envelope.payload())?;
+            assert_eq!(
+                (reply.command_id, reply.status, reply.payload),
+                (command, status, payload)
+            );
+        }
+        assert!(tokio::time::Instant::now() >= due);
+        peer.shutdown().await?;
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let (end, outcome) = join_two(
+        serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
+        flow,
+    )
+    .await;
+    outcome?;
+    let ended = disconnected(end)?;
+    assert_position(owner, ended, at(2, 1)).await?;
+    Ok(ended)
+}
+
+async fn check_capacity(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    expected: &[u8],
+) -> TestResult<AdmittedSession> {
+    use oteryn_protocol_oteryn::world_map::{
+        MapOrigin, STATE_DOMAIN_WORLD_MAP_VIEW, decode_world_map_snapshot,
+    };
+    let id = admitted.continuity.next_command_id;
+    let (mut server, mut peer) = tokio::io::duplex(1 << 20);
+    let flow = async {
+        let mut coin = None;
+        loop {
+            let frame = read(&mut peer).await?;
+            let envelope = decode_wire_envelope(&frame)?;
+            if envelope.message_type() == MessageType::SnapshotChunk {
+                for domain in oteryn_protocol_oteryn::decode_snapshot_chunk(envelope.payload())?.1 {
+                    if domain.domain_id != STATE_DOMAIN_WORLD_MAP_VIEW {
+                        continue;
+                    }
+                    let map = decode_world_map_snapshot(domain.payload).map_err(debug)?;
+                    coin = map
+                        .tiles
+                        .iter()
+                        .find(|tile| (tile.position.x, tile.position.y) == (1, 5))
+                        .and_then(|tile| {
+                            tile.items.iter().find_map(|item| match item.origin {
+                                MapOrigin::Handle(handle) => Some(handle),
+                                _ => None,
+                            })
+                        });
+                }
+            }
+            if envelope.message_type() == MessageType::SnapshotCommit {
+                break;
+            }
+        }
+        let payload = encode_item_move_intent_for(
+            &ItemMoveIntent {
+                source: coin.ok_or("coin still present at its map origin")?,
+                destination: ItemMoveDestination::MainBackpack,
+            },
+            ItemMoveSelection::default(),
+        )
+        .map_err(debug)?;
+        send(&mut peer, id, 9, &payload).await?;
+        let frame = read_refused_result(&mut peer).await?;
+        let envelope = decode_wire_envelope(&frame)?;
+        let reply = decode_command_result(envelope.payload())?;
+        // Crystal 201189f8 src/utils/tools.cpp:1429-1430, RETURNVALUE_NOTENOUGHCAPACITY.
+        assert_eq!(
+            (reply.command_id, reply.status, reply.payload),
+            (id, CommandStatus::Accepted, expected)
+        );
+        peer.shutdown().await?;
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let (end, outcome) = join_two(
+        serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
+        flow,
+    )
+    .await;
+    outcome?;
+    let ended = disconnected(end)?;
+    assert_position(owner, ended, at(1, 4)).await?;
+    Ok(ended)
 }
