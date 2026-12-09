@@ -1,8 +1,8 @@
 //! Full Hrodmir discovery should award its account achievement.
-use super::cyclopedia_fixtures::support;
-use super::fixture::{Harness, debug, id};
-use super::kill_reward_e2e_fixtures::scenario_thread;
-use super::{Dependencies, TestResult, prepare_current_session};
+use super::super::cyclopedia_fixtures::support;
+use super::super::fixture::{Harness, debug, id};
+use super::super::kill_reward_e2e_fixtures::scenario_thread;
+use super::super::{Dependencies, TestResult, prepare_current_session};
 use crate::domain::cyclopedia::BasicArea;
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::{ChannelContentPin, ChannelRuntimeV1, NodeId};
@@ -19,7 +19,7 @@ fn f_p11_last_hrodmir_discovery_awards_race_to_the_pole() -> TestResult {
         return Ok(());
     }
     scenario_thread::run_async(async |admin| {
-        super::reset();
+        super::super::reset();
         let h =
             Harness::create_with_admission_seed(admin, "p11_hrodmir_award", true, false).await?;
         prepare_current_session(&h).await?;
@@ -31,12 +31,12 @@ fn f_p11_last_hrodmir_discovery_awards_race_to_the_pole() -> TestResult {
             .map_err(debug)?;
         let mut deps = Dependencies::new()?;
         let (controller, activation_pin) =
-            super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+            super::super::death_ml_loss_composed_fixtures::production_generation_with_pin(
                 deps.admitted.world_id,
                 "content-1",
             )?;
         let generation = controller.active().ok_or("active generation")?;
-        let world = super::subarea_fixtures::world(&deps, generation)?;
+        let world = super::super::subarea_fixtures::world(&deps, generation)?;
         let cells = world
             .movement_cells(deps.room.movement_cells())
             .map_err(debug)?;

@@ -1,8 +1,8 @@
 //! Account achievement parity through Bestiary settlement and live notice observation.
-use super::character_title_sources_fixtures::source_limits;
-use super::fixture::{Harness, debug, fence, id};
-use super::item_look_fixtures::read_frame;
-use super::{Dependencies, TestResult, prepare_current_session};
+use super::super::character_title_sources_fixtures::source_limits;
+use super::super::fixture::{Harness, debug, fence, id};
+use super::super::item_look_fixtures::read_frame;
+use super::super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::bestiary_progress::{
     BestiaryKillOccurrence, BestiaryKillOutcome, BestiaryKillRequest,
 };
@@ -26,7 +26,7 @@ fn f_p11_deepling_defeats_publish_threshold_awards_in_account_notice_order() -> 
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
+    super::super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
         let h =
             Harness::create_with_admission_seed(admin, "p11_deepling_notice_order", true, false)
                 .await?;

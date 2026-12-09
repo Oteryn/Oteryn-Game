@@ -1,10 +1,10 @@
 //! Live notices and generation handoff for a counted terrain achievement.
-use super::achievement_granters::{assert_progress, seed_progress};
-use super::fixture::{Harness, debug, id};
-use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
-use super::item_look_fixtures::{read_frame, seed_main_backpack};
-use super::kill_reward_e2e_fixtures::scenario_thread;
-use super::{Dependencies, TestResult};
+use super::super::achievement_granters::{assert_progress, seed_progress};
+use super::super::fixture::{Harness, debug, id};
+use super::super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
+use super::super::item_look_fixtures::{read_frame, seed_main_backpack};
+use super::super::kill_reward_e2e_fixtures::scenario_thread;
+use super::super::{Dependencies, TestResult};
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::spell_owner_commit::SpellLane;
 use crate::durability::terrain_tool::{TerrainMutation, TerrainScope};
@@ -61,7 +61,7 @@ fn counted_case(name: &'static str, reconnect: bool) -> TestResult {
         return Ok(());
     }
     scenario_thread::run_async(async move |admin| {
-        super::reset();
+        super::super::reset();
         let h =
             Harness::create_with_admission_seed(admin, "p11_counted_terrain_award", true, false)
                 .await?;

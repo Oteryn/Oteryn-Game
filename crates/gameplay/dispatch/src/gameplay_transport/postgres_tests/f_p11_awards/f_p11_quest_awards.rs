@@ -1,10 +1,10 @@
 //! Sleeping Dragon refusals and atomic Wayfarer completion through the NPC owner.
 
-use super::classic_quests_fixtures::{install, progress, talk};
-use super::fixture::{Harness, debug};
-use super::item_look_fixtures::read_frame;
-use super::kill_reward_e2e_fixtures::scenario_thread;
-use super::{
+use super::super::classic_quests_fixtures::{install, progress, talk};
+use super::super::fixture::{Harness, debug};
+use super::super::item_look_fixtures::read_frame;
+use super::super::kill_reward_e2e_fixtures::scenario_thread;
+use super::super::{
     AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session,
 };
 use crate::durability::fresh_admission::FreshAdmissionStore;
@@ -45,7 +45,7 @@ fn f_p11_sleeping_dragon_refuses_ineligible_dreams_and_rolls_back_failed_wayfare
         return Ok(());
     }
     scenario_thread::run_async(async |admin| {
-        super::reset();
+        super::super::reset();
         let h = Harness::create_with_admission_seed(admin, "p11_wayfarer_refusals", true, false)
             .await?;
         prepare_current_session(&h).await?;
@@ -75,7 +75,7 @@ fn f_p11_sleeping_dragon_refuses_ineligible_dreams_and_rolls_back_failed_wayfare
         owner.admit_quest_session(&admitted).await;
         let [dragon] = install(&owner, &admitted, [quest::NPC]).await?;
         let dialogue: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../../../content/dialogues/quests-2/wrath-sleeping-dragon.json"
+            "../../../../../../../content/dialogues/quests-2/wrath-sleeping-dragon.json"
         ))?;
         let opening = dialogue["entry_keyword"].as_str().ok_or("opening word")?;
 
