@@ -1,11 +1,11 @@
-//! Replay GeneralStats and SkillProgress payloads across vocation conversion and reconnect.
+//! Replay the GeneralStats and SkillProgress replies recorded by the S16b dispatch case.
 use oteryn_client_runtime::cyclopedia_character::CharacterTab;
 use oteryn_client_runtime::raw_feature::{CommandStatus, GatedCommandResult};
 use oteryn_client_ui::{cyclopedia_character as stats, skill_progress as skills};
 
 const BEFORE_STATS: &[u8] = &[
     1, 0, 25, 0, 0, 0, 0, 0, 0, 9, 0, 0, 0, 0, 0, 10, 0, 10, 0, 11, 0, 10, 0, 10, 0, 10, 0, 10, 0,
-    216, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+    216, 9, 208, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
 ];
 const BEFORE_SKILLS: &[u8] = &[
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 64, 6, 0, 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 50,
@@ -17,7 +17,7 @@ const BEFORE_SKILLS: &[u8] = &[
 ];
 const CONVERTED_STATS: &[u8] = &[
     1, 0, 25, 0, 0, 0, 0, 0, 0, 9, 0, 0, 0, 0, 0, 10, 0, 10, 0, 12, 0, 10, 0, 10, 0, 10, 0, 10, 0,
-    216, 9, 0, 0, 1, 195, 0, 0, 0, 105, 0, 0, 0, 8,
+    216, 9, 208, 2, 1, 195, 0, 0, 0, 105, 0, 0, 0, 8,
 ];
 const CONVERTED_SKILLS: &[u8] = &[
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 64, 6, 0, 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 50,
@@ -29,7 +29,7 @@ const CONVERTED_SKILLS: &[u8] = &[
 ];
 const RESUMED_STATS: &[u8] = &[
     1, 0, 25, 0, 0, 0, 0, 0, 0, 9, 0, 0, 0, 0, 0, 10, 0, 10, 0, 12, 0, 10, 0, 10, 0, 10, 0, 10, 0,
-    216, 9, 0, 0, 1, 195, 0, 0, 0, 105, 0, 0, 0, 8,
+    216, 9, 208, 2, 1, 195, 0, 0, 0, 105, 0, 0, 0, 8,
 ];
 const RESUMED_SKILLS: &[u8] = &[
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 64, 6, 0, 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 50,
