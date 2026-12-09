@@ -15,7 +15,6 @@ use crate::gameplay_transport::capabilities::{
 use crate::gameplay_transport::connection::{
     AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority, UseCommand,
 };
-use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
 use crate::gameplay_transport::npc_talk::NpcTalkBook;
 

@@ -11,12 +11,12 @@ use crate::foundation::{
     AuthenticatedTransportRefV1, CharacterLease, MessageType, MovementLocalPosition,
 };
 use crate::gameplay_transport::connection::{
-    AdmittedSession, ConnectionEnd, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS,
-    LogoutReply, serve_admitted,
+    AdmittedSession, ConnectionEnd, FirstEntryOutcome, IDLE_LIVENESS, LogoutReply, serve_admitted,
 };
 use crate::gameplay_transport::spell_premium_coordinator::{
     SpellPremiumCoordinator, purchase_fixture,
 };
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt as _;
 use oteryn_protocol_oteryn::world_spatial::{ActorPosition, decode_world_spatial};
 use oteryn_protocol_oteryn::{decode_snapshot_chunk, decode_wire_envelope};
 use tokio::io::AsyncWriteExt;
@@ -113,6 +113,11 @@ async fn relocate(h: &Harness, buy_promotion: bool, renew_after_placement: bool)
             .clone(),
     )?;
     deps.combat_room = Some(deps.room.clone());
+    active
+        .native_gameplay()
+        .ok_or("native companion policies")?
+        .install_companion_policies(&mut *deps.runtime.lock().await)
+        .map_err(debug)?;
 
     let (consumer, clock, activation, mut proof) = purchase_fixture::current(id(40));
     h.root
@@ -254,6 +259,11 @@ async fn relocate(h: &Harness, buy_promotion: bool, renew_after_placement: bool)
     let pin = deps.runtime.lock().await.content_pin().clone();
     let mut fresh = Dependencies::with_content(pin, deps.room.clone(), deps.spells.clone())?;
     fresh.combat_room = deps.combat_room.clone();
+    active
+        .native_gameplay()
+        .ok_or("native companion policies")?
+        .install_companion_policies(&mut *fresh.runtime.lock().await)
+        .map_err(debug)?;
     let mut login = fresh.owner(h, &authority);
     login.active_generation = Some(active);
     login.movement_cells = (&cells).into();
@@ -415,6 +425,11 @@ async fn wire_login(
     let admitted = Box::pin(admit_frame(&mut server, &frame, owner, &Identifiers(nonce)))
         .await
         .map_err(debug)?;
+    assert_eq!(
+        admitted.first_entry,
+        FirstEntryOutcome::Positioned,
+        "ClientBootstrap {nonce} must finish first entry"
+    );
     let accepted = oteryn_session::read_frame(&mut client).await?;
     let envelope = decode_wire_envelope(&accepted)?;
     assert_eq!(envelope.message_type(), MessageType::ServerAccepted);
@@ -453,6 +468,21 @@ async fn seed_buyer(h: &Harness, active: &crate::content::ActiveGeneration) -> T
     .bind(&progression.context.declaration)
     .bind(&progression.policy_revision)
     .bind(&progression.reward_revision)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO game_character_build_state
+            (character_id,vocation,magic_level,mana_spent,fist_level,fist_tries,
+             club_level,club_tries,sword_level,sword_tries,axe_level,axe_tries,
+             distance_level,distance_tries,shielding_level,shielding_tries,
+             fishing_level,fishing_tries,committed_character_revision,last_build_occurrence_id)
+         SELECT character_id,'knight',0,0,10,0,10,0,10,0,10,0,10,0,10,0,10,0,
+                character_revision,encode($2,'hex')::uuid
+         FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid
+         ON CONFLICT (character_id) DO UPDATE SET vocation=EXCLUDED.vocation",
+    )
+    .bind(id(41).as_slice())
+    .bind(id(76).as_slice())
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
