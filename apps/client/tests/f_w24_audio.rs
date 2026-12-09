@@ -328,3 +328,197 @@ async fn ambient(
     .await?;
     Ok(())
 }
+
+#[cfg(all(target_os = "linux", feature = "bevy-shell"))]
+mod rodio_playback {
+    use super::{TestResult, ambient_batch, capture};
+    use oteryn_client::play::{AudioOutput, AudioSettings, SoundCue};
+    use oteryn_protocol_oteryn::presentation::{
+        PresentationEvent, PresentationEventKind, PresentationSource, decode_presentation_batch,
+    };
+    use std::fs::{self, File};
+    use std::io::{Read, Seek, SeekFrom};
+    use std::path::Path;
+    use std::process::Command;
+    use std::time::{Duration, Instant};
+
+    const PROBE_DIR: &str = "OTERYN_TEST_W24_PCM_DIR";
+    const CAPTURE_FILE: &str = "ambient.s16";
+    const CITY_LEVEL: i16 = 8_192;
+
+    #[test]
+    fn f_w24_rodio_replaces_the_loop_once_and_stops_at_exit() -> TestResult {
+        if let Some(directory) = std::env::var_os(PROBE_DIR) {
+            return play_through_alsa(Path::new(&directory));
+        }
+        // ALSA caches its process-global configuration. Put the real CPAL output on a
+        // private PCM in a child so other tests keep their own audio configuration.
+        let directory = tempfile::tempdir()?;
+        let path = directory.path();
+        let (city, _, _) = capture()?;
+        let manifest = catalog(path, city)?;
+        let pcm = path.join(CAPTURE_FILE);
+        File::create(&pcm)?;
+        let config = path.join("alsa.conf");
+        fs::write(
+            &config,
+            format!(
+                r#"pcm.!default {{
+                     type plug
+                     slave {{
+                         pcm {{
+                             type file
+                             slave.pcm {{ type null }}
+                             file "{}"
+                             format raw
+                         }}
+                         format S16_LE
+                         rate 48000
+                         channels 2
+                     }}
+                 }}"#,
+                pcm.display()
+            ),
+        )?;
+        let (_, module) = module_path!().split_once("::").ok_or("test module")?;
+        let case = format!("{module}::f_w24_rodio_replaces_the_loop_once_and_stops_at_exit");
+        let status = Command::new(std::env::current_exe()?)
+            .args(["--exact", &case, "--nocapture"])
+            .env(PROBE_DIR, path)
+            .env("ALSA_CONFIG_PATH", config)
+            .env("OTERYN_SOUND_DIR", path)
+            .env("OTERYN_SOUND_MANIFEST", path.join("manifest.json"))
+            .env("OTERYN_SOUND_MANIFEST_SHA256", manifest)
+            .status()?;
+        assert!(
+            status.success(),
+            "Rodio PCM test child exited with {status}"
+        );
+        Ok(())
+    }
+
+    fn replacement_id(city: u32) -> u32 {
+        if city == 28 { 25 } else { 28 }
+    }
+
+    fn catalog(directory: &Path, city: u32) -> TestResult<String> {
+        let files = [
+            ("sounds.dat", b"fixture metadata".to_vec()),
+            ("city.wav", wave(CITY_LEVEL)),
+            ("replacement.wav", wave(-CITY_LEVEL)),
+        ];
+        let mut entries = Vec::new();
+        for (name, bytes) in files {
+            fs::write(directory.join(name), &bytes)?;
+            entries.push(serde_json::json!({
+                "name": name,
+                "sha256": oteryn_client_assets::text_sha256(&bytes),
+            }));
+        }
+        let manifest = serde_json::to_vec(&serde_json::json!({
+            "schema": "OTERYN_CLIENT_ASSET_MANIFEST/v1",
+            "sound_data": "sounds.dat",
+            "sound_cues": {"1": ["city.wav"]},
+            "ambient_cues": {
+                (city.to_string()): ["city.wav"],
+                (replacement_id(city).to_string()): ["replacement.wav"],
+            },
+            "files": entries,
+        }))?;
+        fs::write(directory.join("manifest.json"), &manifest)?;
+        Ok(oteryn_client_assets::text_sha256(&manifest))
+    }
+
+    fn wave(sample: i16) -> Vec<u8> {
+        // One tenth of a second. The opposite amplitudes distinguish a replacement
+        // from their mixture without relying on a physical speaker or input device.
+        let length = 4_800_u32 * 2;
+        let mut bytes = b"RIFF".to_vec();
+        bytes.extend((36 + length).to_le_bytes());
+        bytes.extend(b"WAVEfmt ");
+        bytes.extend(16_u32.to_le_bytes());
+        bytes.extend(1_u16.to_le_bytes());
+        bytes.extend(1_u16.to_le_bytes());
+        bytes.extend(48_000_u32.to_le_bytes());
+        bytes.extend(96_000_u32.to_le_bytes());
+        bytes.extend(2_u16.to_le_bytes());
+        bytes.extend(16_u16.to_le_bytes());
+        bytes.extend(b"data");
+        bytes.extend(length.to_le_bytes());
+        for _ in 0..4_800 {
+            bytes.extend(sample.to_le_bytes());
+        }
+        bytes
+    }
+
+    fn play_through_alsa(directory: &Path) -> TestResult {
+        let (city_id, city, clear) = capture()?;
+        let mut output = AudioOutput::from_environment()?;
+        let mut pcm = File::open(directory.join(CAPTURE_FILE))?;
+        let cue = |payload: &[u8]| -> TestResult<SoundCue> {
+            let events =
+                decode_presentation_batch(payload).map_err(|error| format!("{error:?}"))?;
+            let [
+                PresentationEvent {
+                    kind: PresentationEventKind::AmbientSound { cue_id },
+                    ..
+                },
+            ] = events.as_slice()
+            else {
+                return Err(format!("unexpected ambient batch {events:?}").into());
+            };
+            Ok(SoundCue {
+                id: *cue_id,
+                source: PresentationSource::Global,
+                ambient: true,
+            })
+        };
+        let settings = AudioSettings::default();
+        output.update(settings, vec![cue(&city)?]);
+        assert_eq!(output.status(), None);
+        wait_for_pcm(&mut pcm, CITY_LEVEL)?;
+
+        // Repeating the same cue must keep the existing sink. Any reopen now fails
+        // the real catalog read because its manifest-pinned file has been removed.
+        fs::remove_file(directory.join("city.wav"))?;
+        output.update(settings, vec![cue(&city)?]);
+        assert_eq!(output.status(), None);
+        wait_for_pcm(&mut pcm, CITY_LEVEL)?;
+
+        output.update(
+            settings,
+            vec![cue(&ambient_batch(replacement_id(city_id))?)?],
+        );
+        assert_eq!(output.status(), None);
+        wait_for_pcm(&mut pcm, -CITY_LEVEL)?;
+        output.update(settings, vec![cue(&clear)?]);
+        assert_eq!(output.status(), None);
+        wait_for_pcm(&mut pcm, 0)?;
+        Ok(())
+    }
+
+    fn wait_for_pcm(pcm: &mut File, level: i16) -> TestResult {
+        let start = pcm.metadata()?.len().next_multiple_of(2);
+        pcm.seek(SeekFrom::Start(start))?;
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut run = 0;
+        let mut buffer = [0_u8; 8_192];
+        while Instant::now() < deadline && pcm.stream_position()? - start < 32 * 1024 * 1024 {
+            let read = pcm.read(&mut buffer)?;
+            for sample in buffer[..read].chunks_exact(2) {
+                if i16::from_le_bytes([sample[0], sample[1]]).abs_diff(level) <= 1 {
+                    run += 1;
+                    if run >= 16_384 {
+                        return Ok(());
+                    }
+                } else {
+                    run = 0;
+                }
+            }
+            if read == 0 {
+                std::thread::yield_now();
+            }
+        }
+        Err(format!("PCM never settled at sample level {level}").into())
+    }
+}
