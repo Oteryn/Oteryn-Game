@@ -295,7 +295,7 @@ async fn retry_after_sql_abort(
                 player,
                 session,
                 4_000,
-                SemanticTimeMicros::from_micros(due - 1),
+                crate::foundation::owner_timer::SemanticTimeMicros::from_micros(due - 1),
             )
             .ok_or("apply fixture wound")?;
         assert_eq!(wound.damage.applied, 4_000);
@@ -340,6 +340,7 @@ async fn retry_after_sql_abort(
     assert_eq!(healed.2.health_before, before.0);
     assert_eq!(healed.2.health_after, after.0);
     assert_eq!(healed.2.vitals_revision, after.1);
+    // Crystal 201189f8, data-global/scripts/quests/soul_war/spell-fire_beam_megalomania.lua:21-29.
     assert!((2300..=3000).contains(&(after.0 - before.0)));
     let cues_after = cues(owner)?;
     assert!(!cues_after[cues_before.len()..].is_empty());
