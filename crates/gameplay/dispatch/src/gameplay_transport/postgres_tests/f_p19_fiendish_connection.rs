@@ -13,7 +13,7 @@ use crate::gameplay_transport::{
 use oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_protocol_oteryn::{
-    self as wire, CommandStatus, MessageType, attack, item_view, world_object,
+    self as wire, CommandStatus, MessageType, analyser, attack, item_view, world_object,
     world_spatial_entities as spatial,
 };
 use std::{num::NonZeroU32, time::Duration};
@@ -136,10 +136,11 @@ async fn scenario(h: &Harness, reconnect: bool) -> TestResult {
             .current_session_at(session)
             .await?
             .0;
+    admitted.first_entry = crate::gameplay_transport::connection::FirstEntryOutcome::Positioned;
     admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
     admitted.continuity.selected_capabilities = SelectedCapabilities::select(
         BUNDLE_WORLD_OFFERED_CAPABILITIES,
-        &[4, 6, 7, 12, 14, 17, 152],
+        &[4, 6, 7, 10, 12, 14, 17, 152],
     )
     .ok_or("fiendish connection capabilities")?;
     let (target, corpse_identity) = {
@@ -216,7 +217,7 @@ async fn scenario(h: &Harness, reconnect: bool) -> TestResult {
         );
         owner.refresh_attack_weapon(deps.actor, session).await;
         owner.drain_auto_attacks().await;
-        let amount = {
+        let (amount, dust) = {
             let attack = owner.states.attack.lock().await;
             let TakeOutcome::Taken(kill) = attack
                 .kills()
@@ -236,15 +237,20 @@ async fn scenario(h: &Harness, reconnect: bool) -> TestResult {
             );
             let facts = pending.facts;
             kill.requeue();
-            3 + u32::from(facts.occurrence[14] % 5)
+            (
+                3 + u32::from(facts.occurrence[14] % 5),
+                15 + i64::from(facts.occurrence[15] % 31),
+            )
         };
         assert_eq!(receipt_counts(h).await?, (0, 0, 0));
-        if !reconnect {
+        let experience = if reconnect {
+            None
+        } else {
             assert_eq!(
                 owner.drain_kill_rewards(session).await,
                 DrainOutcome::Drained
             );
-            open_and_take(
+            let experience = open_and_take(
                 &mut client,
                 generation,
                 ordinal + 1,
@@ -253,10 +259,11 @@ async fn scenario(h: &Harness, reconnect: bool) -> TestResult {
                 amount,
             )
             .await?;
-            assert_dust_reply(&mut client, generation, ordinal + 3, h).await?;
-        }
+            assert_dust_reply(&mut client, generation, ordinal + 3, h, dust).await?;
+            Some(experience)
+        };
         client.shutdown().await?;
-        Ok::<_, Box<dyn std::error::Error>>((attack_reply, amount))
+        Ok::<_, Box<dyn std::error::Error>>((attack_reply, amount, dust, experience))
     };
     let serving = async {
         disconnected(
@@ -264,7 +271,7 @@ async fn scenario(h: &Harness, reconnect: bool) -> TestResult {
             "fiendish attack",
         )
     };
-    let (lost, (attack_reply, amount)) = tokio::time::timeout(
+    let (lost, (attack_reply, amount, dust, wire_experience)) = tokio::time::timeout(
         Duration::from_secs(30),
         ComposedFreshAdmission::with_fixture_attack_turns(async {
             tokio::try_join!(Box::pin(serving), driving)
@@ -302,8 +309,8 @@ async fn scenario(h: &Harness, reconnect: bool) -> TestResult {
         super::forge_creature_fixtures::assert_committed_sliver_in_corpse(h).await?;
         let mut successor = successor;
         super::admitted_wire_fixtures::drive(&owner, &mut successor, async |peer| {
-            let dust = peer.send(peer.next, 668, &[]).await?;
-            assert_balance(h, &dust).await
+            let payload = peer.send(peer.next, 668, &[]).await?;
+            assert_balance(h, &payload, dust).await
         })
         .await?;
     } else {
@@ -322,6 +329,9 @@ async fn scenario(h: &Harness, reconnect: bool) -> TestResult {
     .fetch_one(&h.pool)
     .await?;
     assert_eq!(experience, awarded);
+    if let Some(projected) = wire_experience {
+        assert_eq!(projected, u64::try_from(awarded)?);
+    }
     Ok(())
 }
 
@@ -341,21 +351,21 @@ async fn assert_dust_reply(
     generation: u64,
     ordinal: u64,
     h: &Harness,
+    expected: i64,
 ) -> TestResult {
     send_command(client, generation, ordinal, 668, &[]).await?;
     let bytes = read_result(client, generation, ordinal, CommandStatus::Accepted).await?;
-    assert_balance(h, &bytes).await
+    assert_balance(h, &bytes, expected).await
 }
 
-async fn assert_balance(h: &Harness, payload: &[u8]) -> TestResult {
+async fn assert_balance(h: &Harness, payload: &[u8], expected: i64) -> TestResult {
     let reply: serde_json::Value = serde_json::from_slice(payload)?;
     let (amount, balance, limit): (i64, i64, i64) = sqlx::query_as(
         "SELECT amount, balance_after, dust_limit_after FROM game_character_forge_dust_entries",
     )
     .fetch_one(&h.pool)
     .await?;
-    assert!((15..=45).contains(&amount));
-    assert_eq!(balance, amount);
+    assert_eq!((amount, balance), (expected, expected));
     assert_eq!(
         reply,
         serde_json::json!({"current_dust": balance, "dust_limit": limit})
@@ -363,15 +373,22 @@ async fn assert_balance(h: &Harness, payload: &[u8]) -> TestResult {
     Ok(())
 }
 
-async fn read_delta(client: &mut DuplexStream, domain: u32) -> TestResult<Vec<u8>> {
+async fn next_delta(client: &mut DuplexStream) -> TestResult<(u32, Vec<u8>)> {
     loop {
         let frame = read_frame(client).await?;
         let envelope = wire::decode_wire_envelope(&frame)?;
         if envelope.message_type() == MessageType::StateDelta {
             let delta = wire::decode_state_delta(envelope.payload())?;
-            if delta.domain_id == domain {
-                return Ok(delta.payload.to_vec());
-            }
+            return Ok((delta.domain_id, delta.payload.to_vec()));
+        }
+    }
+}
+
+async fn read_delta(client: &mut DuplexStream, domain: u32) -> TestResult<Vec<u8>> {
+    loop {
+        let (actual_domain, body) = next_delta(client).await?;
+        if actual_domain == domain {
+            return Ok(body);
         }
     }
 }
@@ -383,25 +400,42 @@ async fn open_and_take(
     identity: [u8; 16],
     sliver: NonZeroU32,
     amount: u32,
-) -> TestResult {
-    let corpse = loop {
-        let body = read_delta(client, spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY).await?;
-        let delta =
-            spatial::decode_world_spatial_entities_delta_with_item_handles(&body).map_err(debug)?;
-        if let Some(entity) = delta
-            .enter
-            .iter()
-            .find(|entry| entry.entity.identity == identity)
-        {
-            assert_eq!(entity.kind, spatial::EntityKind::Corpse);
-            let spatial::EntityDetail::Object {
-                item_handle: Some(handle),
-                ..
-            } = entity.detail
-            else {
-                return Err("corpse missing item handle".into());
-            };
-            break handle;
+) -> TestResult<u64> {
+    let (mut corpse, mut experience) = (None, None);
+    let (corpse, experience) = loop {
+        let (domain, body) = next_delta(client).await?;
+        match domain {
+            analyser::STATE_DOMAIN_ACTOR_ANALYSER => {
+                for fact in analyser::decode_analyser_facts(&body).map_err(debug)? {
+                    if let analyser::AnalyserFact::Experience { raw, gained } = fact {
+                        assert_eq!(raw, 10);
+                        assert_eq!(experience.replace(gained), None);
+                    }
+                }
+            }
+            spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY => {
+                let delta = spatial::decode_world_spatial_entities_delta_with_item_handles(&body)
+                    .map_err(debug)?;
+                if let Some(entity) = delta
+                    .enter
+                    .iter()
+                    .find(|entry| entry.entity.identity == identity)
+                {
+                    assert_eq!(entity.kind, spatial::EntityKind::Corpse);
+                    let spatial::EntityDetail::Object {
+                        item_handle: Some(handle),
+                        ..
+                    } = entity.detail
+                    else {
+                        return Err("corpse missing item handle".into());
+                    };
+                    corpse = Some(handle);
+                }
+            }
+            _ => {}
+        }
+        if let (Some(corpse), Some(experience)) = (corpse, experience) {
+            break (corpse, experience);
         }
     };
     send_command(
@@ -456,5 +490,5 @@ async fn open_and_take(
         ),
         (sliver, amount)
     );
-    Ok(())
+    Ok(experience)
 }
