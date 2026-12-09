@@ -1,3 +1,6 @@
+use std::future::Future;
+use std::pin::Pin;
+
 use super::cyclopedia_fixtures::support::exchange;
 use super::fixture::{Harness, debug, id};
 use super::{Dependencies, TestResult, prepare_current_session};
@@ -20,16 +23,18 @@ use oteryn_protocol_oteryn::{CommandStatus, task_board as wire};
 fn f_p05_malformed_upgrade_path_leaves_points_and_items_unchanged() -> TestResult {
     scenario(
         "f_p05_malformed_upgrade_path_leaves_points_and_items_unchanged",
-        async |owner, admitted, h| {
-            seed_ranks(h, 10_000, [0, 1, 2, 3]).await?;
-            let before = snapshot(h).await?;
-            // Zero-based path 4 is out of range. The encoder rejects it, so feed
-            // the exact malformed frame a client could send directly.
-            let (status, reply) = command(owner, admitted, &[8, 18, 16, 4, 26, 0]).await?;
-            assert_eq!(status, CommandStatus::Rejected);
-            assert!(reply.is_empty());
-            assert_eq!(snapshot(h).await?, before);
-            Ok(())
+        |owner, admitted, h| {
+            Box::pin(async move {
+                seed_ranks(h, 10_000, [0, 1, 2, 3]).await?;
+                let before = snapshot(h).await?;
+                // Zero-based path 4 is out of range. The encoder rejects it, so feed
+                // the exact malformed frame a client could send directly.
+                let (status, reply) = command(owner, admitted, &[8, 18, 16, 4, 26, 0]).await?;
+                assert_eq!(status, CommandStatus::Rejected);
+                assert!(reply.is_empty());
+                assert_eq!(snapshot(h).await?, before);
+                Ok(())
+            })
         },
     )
 }
@@ -38,7 +43,7 @@ fn f_p05_malformed_upgrade_path_leaves_points_and_items_unchanged() -> TestResul
 fn f_p05_maxed_upgrade_path_refuses_without_spending_points() -> TestResult {
     scenario(
         "f_p05_maxed_upgrade_path_refuses_without_spending_points",
-        async |owner, admitted, h| assert_refusal(owner, admitted, h, 10_000, 355, 6, 0).await,
+        |owner, admitted, h| Box::pin(assert_refusal(owner, admitted, h, 10_000, 355, 6, 0)),
     )
 }
 
@@ -46,7 +51,7 @@ fn f_p05_maxed_upgrade_path_refuses_without_spending_points() -> TestResult {
 fn f_p05_upgrade_one_point_short_refuses_without_mutating_ranks() -> TestResult {
     scenario(
         "f_p05_upgrade_one_point_short_refuses_without_mutating_ranks",
-        async |owner, admitted, h| assert_refusal(owner, admitted, h, 4, 0, 4, 5).await,
+        |owner, admitted, h| Box::pin(assert_refusal(owner, admitted, h, 4, 0, 4, 5)),
     )
 }
 
@@ -54,31 +59,33 @@ fn f_p05_upgrade_one_point_short_refuses_without_mutating_ranks() -> TestResult 
 fn f_p05_upgrade_charges_donor_costs_at_rank_boundaries() -> TestResult {
     scenario(
         "f_p05_upgrade_charges_donor_costs_at_rank_boundaries",
-        async |owner, admitted, h| {
-            // Crystal 201189f8 src/io/iobountytasks.cpp:569-598,668-780
-            // supplies 5 + 12 * old rank. Canary 47dfd51f
-            // data/modules/scripts/taskboard/rules.lua:39-67,1188-1238
-            // supplies the accepted curve at the 15, 55 and 355 boundaries.
-            seed_ranks(h, 10_000, [0, 14, 54, 354]).await?;
-            let items_before = item_state(h).await?;
-            for (path, balance, next_cost, ranks) in [
-                (0, 9995, 17, [1, 14, 54, 354]),
-                (1, 9822, 185, [1, 15, 54, 354]),
-                (2, 9169, 665, [1, 15, 55, 354]),
-                (3, 4916, 0, [1, 15, 55, 355]),
-            ] {
-                let reply = upgrade(owner, admitted, path).await?;
-                assert_eq!(reply.refusal, 0);
-                assert_eq!(reply.bounty_points, balance);
-                assert_eq!(reply.talisman.map(|value| value.level), ranks);
-                assert_eq!(reply.talisman[usize::from(path)].next_cost, next_cost);
-                assert_eq!(
-                    ledger(h).await?,
-                    (i64::try_from(balance)?, ranks.map(i64::from)),
-                );
-            }
-            assert_eq!(item_state(h).await?, items_before);
-            Ok(())
+        |owner, admitted, h| {
+            Box::pin(async move {
+                // Crystal 201189f8 src/io/iobountytasks.cpp:569-598,668-780
+                // supplies 5 + 12 * old rank. Canary 47dfd51f
+                // data/modules/scripts/taskboard/rules.lua:39-67,1188-1238
+                // supplies the accepted curve at the 15, 55 and 355 boundaries.
+                seed_ranks(h, 10_000, [0, 14, 54, 354]).await?;
+                let items_before = item_state(h).await?;
+                for (path, balance, next_cost, ranks) in [
+                    (0, 9995, 17, [1, 14, 54, 354]),
+                    (1, 9822, 185, [1, 15, 54, 354]),
+                    (2, 9169, 665, [1, 15, 55, 354]),
+                    (3, 4916, 0, [1, 15, 55, 355]),
+                ] {
+                    let reply = upgrade(owner, admitted, path).await?;
+                    assert_eq!(reply.refusal, 0);
+                    assert_eq!(reply.bounty_points, balance);
+                    assert_eq!(reply.talisman.map(|value| value.level), ranks);
+                    assert_eq!(reply.talisman[usize::from(path)].next_cost, next_cost);
+                    assert_eq!(
+                        ledger(h).await?,
+                        (i64::try_from(balance)?, ranks.map(i64::from)),
+                    );
+                }
+                assert_eq!(item_state(h).await?, items_before);
+                Ok(())
+            })
         },
     )
 }
@@ -88,120 +95,122 @@ fn f_p05_purchase_replays_after_lost_ack_and_fences_superseded_upgrade() -> Test
     scenario_with_recovery(
         "f_p05_purchase_replays_after_lost_ack_and_fences_superseded_upgrade",
         true,
-        async |owner, admitted, h| {
-            use crate::durability::character_progression::CharacterProgressionError;
-            use crate::durability::quest_state::QuestCause;
-            use crate::durability::task_board::TaskBoardCommand;
-            use crate::foundation::{CommandId, CommandRef};
-            use crate::gameplay_transport::connection::{
-                ConnectionEnd, ControlLossResult, IDLE_LIVENESS, serve_admitted,
-            };
-            use crate::gameplay_transport::task_board::TASK_BOARD_LOST_ACK;
-            use crate::gameplay_transport::tcp_tls::write_frame;
-            use oteryn_gameplay_quests::quest::task_board::full::TaskBoardAction;
-            use tokio::io::AsyncWriteExt;
+        |owner, admitted, h| {
+            Box::pin(async move {
+                use crate::durability::character_progression::CharacterProgressionError;
+                use crate::durability::quest_state::QuestCause;
+                use crate::durability::task_board::TaskBoardCommand;
+                use crate::foundation::{CommandId, CommandRef};
+                use crate::gameplay_transport::connection::{
+                    ConnectionEnd, ControlLossResult, IDLE_LIVENESS, serve_admitted,
+                };
+                use crate::gameplay_transport::task_board::TASK_BOARD_LOST_ACK;
+                use crate::gameplay_transport::tcp_tls::write_frame;
+                use oteryn_gameplay_quests::quest::task_board::full::TaskBoardAction;
+                use tokio::io::AsyncWriteExt;
 
-            seed_purchase_gold(owner, h).await?;
-            seed_ranks(h, 25, [0, 0, 0, 0]).await?;
-            let purchase = request(17, 0)?;
-            let before = *admitted;
-            let command_id = before.continuity.next_command_id;
-            let frame = oteryn_protocol_oteryn::encode_client_command(
-                before.continuity.connection_generation,
-                &oteryn_protocol_oteryn::ClientCommandValue {
-                    command_id,
-                    command_type: wire::COMMAND_TYPE_TASK_BOARD,
-                    payload: &purchase,
-                },
-            )
-            .map_err(debug)?;
-            let (mut server, mut client) = tokio::io::duplex(1 << 20);
-            write_frame(&mut client, &frame).await?;
-            client.shutdown().await?;
-            let end = TASK_BOARD_LOST_ACK
-                .scope(
-                    (),
-                    serve_admitted(&mut server, before, owner, IDLE_LIVENESS),
-                )
-                .await;
-            let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
-                return Err(format!("lost purchase acknowledgement ended with {end:?}").into());
-            };
-            drop(server);
-            drop(client);
-            let grant = purchase_proof(h).await?;
-            let reference = CommandRef::new(lost.game_session_id, CommandId::new(command_id)?);
-            let stale = owner
-                .current_quest_fence(lost.game_session_id)
-                .await
-                .map_err(|()| "original lease fence read")?
-                .ok_or("original lease fence")?;
-            owner.root.await_ready().await?;
-            assert_eq!(
-                owner
-                    .lose_control_for_cause(lost, std::time::Duration::ZERO, None)
-                    .await,
-                ControlLossResult::Recorded,
-            );
-            let (mut resumed, replay) = super::item_mutation_receipt::resume_replay_command(
-                owner,
-                lost,
-                reference,
-                wire::COMMAND_TYPE_TASK_BOARD,
-                &purchase,
-                before.continuity.server_sequence,
-            )
-            .await?;
-            let reply = wire::full::decode_reply(&replay).map_err(debug)?;
-            assert_eq!((reply.refusal, reply.bounty_points), (0, 25));
-            assert_eq!(purchase_proof(h).await?, grant);
-            let current = owner
-                .current_quest_fence(resumed.game_session_id)
-                .await
-                .map_err(|()| "resumed lease fence read")?
-                .ok_or("resumed lease fence")?;
-            assert_ne!(
-                stale.character_lease_generation,
-                current.character_lease_generation
-            );
-            let before_stale = snapshot(h).await?;
-            let result = h
-                .root
-                .commit_task_board(
-                    owner.character,
-                    owner.holder,
-                    stale,
-                    TaskBoardCommand {
-                        cause: QuestCause::Command(CommandRef::new(
-                            stale.game_session_id,
-                            CommandId::new(900_005)?,
-                        )),
-                        action: TaskBoardAction::UpgradeTalisman { path: 0 },
-                        payload_binding: request(18, 0)?,
-                        fee_change: None,
+                seed_purchase_gold(owner, h).await?;
+                seed_ranks(h, 25, [0, 0, 0, 0]).await?;
+                let purchase = request(17, 0)?;
+                let before = *admitted;
+                let command_id = before.continuity.next_command_id;
+                let frame = oteryn_protocol_oteryn::encode_client_command(
+                    before.continuity.connection_generation,
+                    &oteryn_protocol_oteryn::ClientCommandValue {
+                        command_id,
+                        command_type: wire::COMMAND_TYPE_TASK_BOARD,
+                        payload: &purchase,
                     },
-                    owner
-                        .shared_task_board_catalogue()
-                        .ok_or("Task Board catalogue")?,
-                    None,
                 )
-                .await;
-            assert!(
-                matches!(result, Err(CharacterProgressionError::AuthorityRejected)),
-                "{result:?}"
-            );
-            assert_eq!(snapshot(h).await?, before_stale);
-            let accepted = upgrade(owner, &mut resumed, 0).await?;
-            assert_eq!(
-                (
-                    accepted.refusal,
-                    accepted.bounty_points,
-                    accepted.talisman[0].level
-                ),
-                (0, 20, 1)
-            );
-            assert_eq!(purchase_proof(h).await?, grant);
-            Ok(())
+                .map_err(debug)?;
+                let (mut server, mut client) = tokio::io::duplex(1 << 20);
+                write_frame(&mut client, &frame).await?;
+                client.shutdown().await?;
+                let end = TASK_BOARD_LOST_ACK
+                    .scope(
+                        (),
+                        serve_admitted(&mut server, before, owner, IDLE_LIVENESS),
+                    )
+                    .await;
+                let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
+                    return Err(format!("lost purchase acknowledgement ended with {end:?}").into());
+                };
+                drop(server);
+                drop(client);
+                let grant = purchase_proof(h).await?;
+                let reference = CommandRef::new(lost.game_session_id, CommandId::new(command_id)?);
+                let stale = owner
+                    .current_quest_fence(lost.game_session_id)
+                    .await
+                    .map_err(|()| "original lease fence read")?
+                    .ok_or("original lease fence")?;
+                owner.root.await_ready().await?;
+                assert_eq!(
+                    owner
+                        .lose_control_for_cause(lost, std::time::Duration::ZERO, None)
+                        .await,
+                    ControlLossResult::Recorded,
+                );
+                let (mut resumed, replay) = super::item_mutation_receipt::resume_replay_command(
+                    owner,
+                    lost,
+                    reference,
+                    wire::COMMAND_TYPE_TASK_BOARD,
+                    &purchase,
+                    before.continuity.server_sequence,
+                )
+                .await?;
+                let reply = wire::full::decode_reply(&replay).map_err(debug)?;
+                assert_eq!((reply.refusal, reply.bounty_points), (0, 25));
+                assert_eq!(purchase_proof(h).await?, grant);
+                let current = owner
+                    .current_quest_fence(resumed.game_session_id)
+                    .await
+                    .map_err(|()| "resumed lease fence read")?
+                    .ok_or("resumed lease fence")?;
+                assert_ne!(
+                    stale.character_lease_generation,
+                    current.character_lease_generation
+                );
+                let before_stale = snapshot(h).await?;
+                let result = h
+                    .root
+                    .commit_task_board(
+                        owner.character,
+                        owner.holder,
+                        stale,
+                        TaskBoardCommand {
+                            cause: QuestCause::Command(CommandRef::new(
+                                stale.game_session_id,
+                                CommandId::new(900_005)?,
+                            )),
+                            action: TaskBoardAction::UpgradeTalisman { path: 0 },
+                            payload_binding: request(18, 0)?,
+                            fee_change: None,
+                        },
+                        owner
+                            .shared_task_board_catalogue()
+                            .ok_or("Task Board catalogue")?,
+                        None,
+                    )
+                    .await;
+                assert!(
+                    matches!(result, Err(CharacterProgressionError::AuthorityRejected)),
+                    "{result:?}"
+                );
+                assert_eq!(snapshot(h).await?, before_stale);
+                let accepted = upgrade(owner, &mut resumed, 0).await?;
+                assert_eq!(
+                    (
+                        accepted.refusal,
+                        accepted.bounty_points,
+                        accepted.talisman[0].level
+                    ),
+                    (0, 20, 1)
+                );
+                assert_eq!(purchase_proof(h).await?, grant);
+                Ok(())
+            })
         },
     )
 }
@@ -210,39 +219,41 @@ fn f_p05_purchase_replays_after_lost_ack_and_fences_superseded_upgrade() -> Test
 fn f_p05_minted_and_equipped_talisman_doubles_bestiary_but_not_bounty_credit() -> TestResult {
     scenario(
         "f_p05_minted_and_equipped_talisman_doubles_bestiary_but_not_bounty_credit",
-        async |owner, admitted, h| {
-            seed_ranks(h, 25, [0, 0, 0, 355]).await?;
-            let (item, reply) = buy_and_equip(owner, admitted, h).await?;
-            assert_eq!(
-                (reply.talisman[3].level, reply.talisman[3].bonus),
-                (355, 10_000)
-            );
-            seed_active_bounty(h, false).await?;
+        |owner, admitted, h| {
+            Box::pin(async move {
+                seed_ranks(h, 25, [0, 0, 0, 355]).await?;
+                let (item, reply) = buy_and_equip(owner, admitted, h).await?;
+                assert_eq!(
+                    (reply.talisman[3].level, reply.talisman[3].bonus),
+                    (355, 10_000)
+                );
+                seed_active_bounty(h, false).await?;
 
-            assert_eq!(
-                live_bounty_bonuses(owner, admitted).await?,
-                [300, 0, 0, 10_000]
-            );
-            kill_rat(owner, admitted, 1).await?;
-            assert_eq!(kill_progress(owner, admitted, h).await?, (1, 2));
+                assert_eq!(
+                    live_bounty_bonuses(owner, admitted).await?,
+                    [300, 0, 0, 10_000]
+                );
+                kill_rat(owner, admitted, 1).await?;
+                assert_eq!(kill_progress(owner, admitted, h).await?, (1, 2));
 
-            assert_eq!(
-                owner
-                    .move_equipment(
-                        admitted.runtime_actor.ok_or("attacker")?,
-                        item_command(admitted, 900_003),
-                        EquipmentMove::Unequip {
-                            item: ItemKey::Instance(item),
-                            from: EquipmentSlot::Ammo,
-                        }
-                    )
-                    .await,
-                EquipmentMoveResult::Committed,
-            );
-            assert_eq!(live_bounty_bonuses(owner, admitted).await?, [0; 4]);
-            kill_rat(owner, admitted, 2).await?;
-            assert_eq!(kill_progress(owner, admitted, h).await?, (2, 3));
-            Ok(())
+                assert_eq!(
+                    owner
+                        .move_equipment(
+                            admitted.runtime_actor.ok_or("attacker")?,
+                            item_command(admitted, 900_003),
+                            EquipmentMove::Unequip {
+                                item: ItemKey::Instance(item),
+                                from: EquipmentSlot::Ammo,
+                            }
+                        )
+                        .await,
+                    EquipmentMoveResult::Committed,
+                );
+                assert_eq!(live_bounty_bonuses(owner, admitted).await?, [0; 4]);
+                kill_rat(owner, admitted, 2).await?;
+                assert_eq!(kill_progress(owner, admitted, h).await?, (2, 3));
+                Ok(())
+            })
         },
     )
 }
@@ -356,31 +367,33 @@ async fn seed_active_bounty(h: &Harness, elite: bool) -> TestResult {
 fn f_p05_elite_scales_talisman_damage_before_calculating_life_leech() -> TestResult {
     scenario(
         "f_p05_elite_scales_talisman_damage_before_calculating_life_leech",
-        async |owner, admitted, h| {
-            seed_ranks(h, 10_000, [14, 55, 0, 0]).await?;
-            buy_and_equip(owner, admitted, h).await?;
-            seed_active_bounty(h, true).await?;
-            let (first_damage, first_leech) = elite_spell_hit(owner, admitted, 1).await?;
-            assert_eq!((first_damage, first_leech), (104, 24));
+        |owner, admitted, h| {
+            Box::pin(async move {
+                seed_ranks(h, 10_000, [14, 55, 0, 0]).await?;
+                buy_and_equip(owner, admitted, h).await?;
+                seed_active_bounty(h, true).await?;
+                let (first_damage, first_leech) = elite_spell_hit(owner, admitted, 1).await?;
+                assert_eq!((first_damage, first_leech), (104, 24));
 
-            let damage = upgrade(owner, admitted, 0).await?;
-            assert_eq!(
-                (
-                    damage.refusal,
-                    damage.bounty_points,
-                    damage.talisman[0].bonus
-                ),
-                (0, 9642, 1025)
-            );
-            let leech = upgrade(owner, admitted, 1).await?;
-            assert_eq!(
-                (leech.refusal, leech.bounty_points, leech.talisman[1].bonus),
-                (0, 8977, 2010)
-            );
-            assert_eq!(ledger(h).await?, (8977, [16, 56, 0, 0]));
-            let (second_damage, second_leech) = elite_spell_hit(owner, admitted, 2).await?;
-            assert_eq!((second_damage, second_leech), (105, 25));
-            Ok(())
+                let damage = upgrade(owner, admitted, 0).await?;
+                assert_eq!(
+                    (
+                        damage.refusal,
+                        damage.bounty_points,
+                        damage.talisman[0].bonus
+                    ),
+                    (0, 9642, 1025)
+                );
+                let leech = upgrade(owner, admitted, 1).await?;
+                assert_eq!(
+                    (leech.refusal, leech.bounty_points, leech.talisman[1].bonus),
+                    (0, 8977, 2010)
+                );
+                assert_eq!(ledger(h).await?, (8977, [16, 56, 0, 0]));
+                let (second_damage, second_leech) = elite_spell_hit(owner, admitted, 2).await?;
+                assert_eq!((second_damage, second_leech), (105, 25));
+                Ok(())
+            })
         },
     )
 }
@@ -799,29 +812,24 @@ async fn snapshot(h: &Harness) -> TestResult<impl PartialEq + std::fmt::Debug + 
     Ok((ledger(h).await?, item_state(h).await?))
 }
 
-fn scenario(
-    name: &'static str,
-    exercise: impl for<'a, 'b, 'c> AsyncFnOnce(
-        &ComposedFreshAdmission<'a, 'b, 'c>,
-        &mut AdmittedSession,
-        &Harness,
-    ) -> TestResult
-    + Send
-    + 'static,
-) -> TestResult {
+// Box the exercise so compilation emits the large shared connection/bootstrap
+// future once for the file instead of once for each PostgreSQL case.
+type Exercise = for<'borrow, 'runtime, 'fence, 'seal> fn(
+    &'borrow ComposedFreshAdmission<'runtime, 'fence, 'seal>,
+    &'borrow mut AdmittedSession,
+    &'borrow Harness,
+) -> Pin<
+    Box<dyn Future<Output = TestResult> + 'borrow>,
+>;
+
+fn scenario(name: &'static str, exercise: Exercise) -> TestResult {
     scenario_with_recovery(name, false, exercise)
 }
 
 fn scenario_with_recovery(
     name: &'static str,
     with_recovery: bool,
-    exercise: impl for<'a, 'b, 'c> AsyncFnOnce(
-        &ComposedFreshAdmission<'a, 'b, 'c>,
-        &mut AdmittedSession,
-        &Harness,
-    ) -> TestResult
-    + Send
-    + 'static,
+    exercise: Exercise,
 ) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
