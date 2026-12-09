@@ -405,7 +405,7 @@ fn lost_create_invite_and_tell_acknowledgements_replay_once_after_reconnect() ->
                     let mut audit = sqlx::postgres::PgListener::connect_with(&h.pool).await?;
                     audit.listen(&channel).await?;
                     let text = "deliver once across reconnect";
-                    let _resumed = lose_ack_and_resume(
+                    let resumed = lose_ack_and_resume(
                         &owner, admitted, ChatIntent::Private { recipient_name: world::RECIPIENT_NAME.into(), text: text.into() },
                         94, CommitSignal::Notification(&mut audit),
                     ).await?;
@@ -418,6 +418,34 @@ fn lost_create_invite_and_tell_acknowledgements_replay_once_after_reconnect() ->
                     assert_eq!(line, ChatLine::Private { speaker_name: "Fixture Hero".into(), text: text.into() });
                     target.chat_delivered(recipient.admitted.game_session_id).await;
                     assert!(target.chat_next_bound(recipient.admitted, &mut 64).await.is_none());
+                    let reply = "only the replacement can read this";
+                    let (mut server, mut peer) = Wire::new(recipient.admitted);
+                    let serve = async {
+                        let _ = serve_admitted(&mut server, recipient.admitted, &target, IDLE_LIVENESS).await;
+                        server.shutdown().await?;
+                        Ok::<_, Box<dyn std::error::Error>>(())
+                    };
+                    let send = async {
+                        peer.snapshot().await?;
+                        peer.command(ChatIntent::Private { recipient_name: "Fixture Hero".into(), text: reply.into() },
+                            ChatDisposition::Ok).await?;
+                        drop(peer);
+                        Ok::<_, Box<dyn std::error::Error>>(())
+                    };
+                    tokio::try_join!(serve, send)?;
+                    while owner.states.chat.peek_line(resumed.game_session_id).is_none() {
+                        tokio::task::yield_now().await;
+                    }
+                    assert_eq!(
+                        owner.chat_next_bound(sender.admitted, &mut 64).await,
+                        None, "the predecessor must leave the new tell at the queue head",
+                    );
+                    assert_eq!(
+                        owner.chat_next_bound(resumed, &mut 64).await,
+                        Some(ChatLine::Private { speaker_name: world::RECIPIENT_NAME.into(), text: reply.into() }),
+                    );
+                    owner.chat_delivered(resumed.game_session_id).await;
+                    assert!(owner.chat_next_bound(resumed, &mut 64).await.is_none());
                     Ok::<_, Box<dyn std::error::Error>>(())
                 });
                 tokio::time::timeout(Duration::from_secs(90), std::future::poll_fn(|cx| {
