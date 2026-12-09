@@ -7,14 +7,18 @@ use crate::gameplay_transport::capabilities::{
 };
 use crate::gameplay_transport::connection::{
     AdmittedSession, ConnectionEnd, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS,
-    serve_admitted,
+    LivenessPolicy, serve_admitted,
 };
-use crate::gameplay_transport::quest_log::{QuestLogLines, QuestLogState};
+use crate::gameplay_transport::quest_log::{QUEST_LOG_REFRESH, QuestLogLines, QuestLogState};
 use oteryn_gameplay_quests::quest::{loader, log};
 use oteryn_protocol_oteryn::quest_log::{
     CAPABILITY_QUEST_LOG_V1, CAPABILITY_QUEST_MISSION_TRACKING_V1, COMMAND_TYPE_QUEST_LOG_QUERY,
     COMMAND_TYPE_QUEST_MISSION_TRACK, QuestLog, QuestLogQuery, STATE_DOMAIN_QUEST_LOG,
     TrackedMission, decode_quest_log, encode_quest_log_query, encode_quest_mission_track,
+};
+use oteryn_protocol_oteryn::zones_nologout::{
+    CAPABILITY_ZONES_NOLOGOUT_V1, STATE_DOMAIN_SERVER_MESSAGES, ServerMessage,
+    decode_server_message,
 };
 use oteryn_protocol_oteryn::{
     ClientCommandValue, CommandStatus, MessageType, decode_command_result, decode_snapshot_chunk,
@@ -237,6 +241,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         &[
             CAPABILITY_QUEST_LOG_V1,
             CAPABILITY_QUEST_MISSION_TRACKING_V1,
+            CAPABILITY_ZONES_NOLOGOUT_V1,
         ],
     )
     .ok_or("journal and mission tracking capability selection")?;
@@ -497,6 +502,7 @@ struct JournalWire {
     snapshots: Vec<oteryn_session::GatedSnapshot>,
     deltas: Vec<oteryn_session::AppliedDelta<QuestLog>>,
     replies: Vec<(u64, CommandStatus, Vec<u8>)>,
+    notices: Vec<ServerMessage>,
 }
 
 async fn journal_wire(mut reader: &[u8]) -> TestResult<JournalWire> {
@@ -504,6 +510,7 @@ async fn journal_wire(mut reader: &[u8]) -> TestResult<JournalWire> {
         snapshots: Vec::new(),
         deltas: Vec::new(),
         replies: Vec::new(),
+        notices: Vec::new(),
     };
     while !reader.is_empty() {
         let frame = crate::gameplay_transport::tcp_tls::read_frame(&mut reader).await?;
@@ -532,6 +539,9 @@ async fn journal_wire(mut reader: &[u8]) -> TestResult<JournalWire> {
                         new_revision: delta.new_revision,
                         value: decode_quest_log(delta.payload).map_err(debug)?,
                     });
+                } else if delta.domain_id == STATE_DOMAIN_SERVER_MESSAGES {
+                    wire.notices
+                        .push(decode_server_message(delta.payload).map_err(debug)?);
                 }
             }
             MessageType::CommandResult => {
@@ -600,6 +610,8 @@ async fn journal_stages(
     let mut prior_delta = None;
     // Crystal 201189f8 data-global/lib/core/quests.lua:6158–6196.
     // At stage 4 both adjacent missions are visible and retain donor order.
+    // The donor has no text entry for the second mission at stage 4. Domain 16
+    // represents that missing entry as an empty string.
     let stages = [
         ("", &[][..]),
         (
@@ -617,40 +629,27 @@ async fn journal_stages(
             "npc_4",
             &[(2, "Second Mission", "You got all the ghost scraps.", true)][..],
         ),
-        (
-            "",
-            &[(2, "Second Mission", "You got all the ghost scraps.", true)][..],
-        ),
     ];
     for (step, (transition, missions)) in stages.into_iter().enumerate() {
-        if !transition.is_empty() || step == 4 {
-            let (cause, key) = if step == 4 {
-                (3, "npc_4")
-            } else {
-                (u64::try_from(step)?, transition)
-            };
-            let outcome = commit_progress(owner, admitted, cause, &format!("{STAGE}{key}")).await?;
-            if step == 4 {
-                assert!(
-                    matches!(outcome, QuestTransitionOutcome::AlreadyCommitted(_)),
-                    "{outcome:?}"
-                );
-            } else {
-                assert!(
-                    matches!(outcome, QuestTransitionOutcome::Committed(_)),
-                    "{outcome:?}"
-                );
-            }
+        if !transition.is_empty() {
+            let outcome = commit_progress(
+                owner,
+                admitted,
+                u64::try_from(step)?,
+                &format!("{STAGE}{transition}"),
+            )
+            .await?;
+            assert!(
+                matches!(outcome, QuestTransitionOutcome::Committed(_)),
+                "{outcome:?}"
+            );
             owner
                 .refresh_quest_session(admitted.game_session_id, false)
                 .await;
         }
-        let mut commands = Vec::new();
-        if step != 4 {
-            commands.push(query(QuestLogQuery::List)?);
-            if step != 0 {
-                commands.push(query(QuestLogQuery::Quest { quest_index })?);
-            }
+        let mut commands = vec![query(QuestLogQuery::List)?];
+        if step != 0 {
+            commands.push(query(QuestLogQuery::Quest { quest_index })?);
         }
         if step != 0 {
             // Advance the paused clock past the shared read/track window
@@ -676,15 +675,7 @@ async fn journal_stages(
         if step == 3 {
             prior_delta = wire.deltas.into_iter().last();
         }
-        if step == 4 {
-            let before = panel.state.clone();
-            let completed = prior_delta.take().ok_or("recorded completion delta")?;
-            assert_eq!(
-                panel.state.apply(&completed),
-                Err(QuestRefusal::RevisionMismatch)
-            );
-            assert_eq!(panel.state, before);
-        } else if step == 0 {
+        if step == 0 {
             assert!(
                 !panel
                     .state
@@ -750,7 +741,90 @@ async fn journal_stages(
     assert_eq!(panel.state.log.tracked, [line.clone()]);
     assert!(line.completed);
     assert_eq!(line.missions[0].text, "You got all the ghost scraps.");
+
+    // The duplicate completion arrives after the replacement snapshot, while
+    // the server is still serving updates and the done mission stays pinned.
+    let pinned = panel.state.log.tracked.clone();
+    let (end, output) = replay_after_snapshot(owner, ended, &format!("{STAGE}npc_4")).await?;
+    let ConnectionEnd::AdmittedThenDisconnected(replayed) = end else {
+        return Err(format!("completion replay connection: {end:?}").into());
+    };
+    let wire = journal_wire(&output).await?;
+    wire.apply_to(&mut panel.state, ended, 0)?;
+    assert!(
+        wire.notices.is_empty(),
+        "duplicate progress published another banner"
+    );
+    assert_eq!(
+        replayed.continuity.server_message_revision,
+        ended.continuity.server_message_revision
+    );
+    assert_eq!(panel.state.log.tracked, pinned);
+    assert_eq!(
+        panel.state.revision,
+        Some(replayed.continuity.quest_log.revision)
+    );
+
+    let before = panel.state.clone();
+    let completed = prior_delta.ok_or("recorded completion delta")?;
+    assert_eq!(
+        panel.state.apply(&completed),
+        Err(QuestRefusal::RevisionMismatch)
+    );
+    assert_eq!(panel.state, before);
     Ok(())
+}
+
+async fn replay_after_snapshot(
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    completion: &str,
+) -> TestResult<(ConnectionEnd, Vec<u8>)> {
+    use crate::gameplay_transport::tcp_tls::read_frame;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let serving = async {
+        let policy = LivenessPolicy {
+            interval: 2 * QUEST_LOG_REFRESH,
+            ..IDLE_LIVENESS
+        };
+        let end = serve_admitted(&mut server, admitted, owner, policy).await;
+        drop(server);
+        end
+    };
+    let driving = async {
+        let mut output = Vec::new();
+        for boundary in [MessageType::SnapshotCommit, MessageType::LivenessProbe] {
+            loop {
+                let frame = read_frame(&mut client).await?;
+                let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+                output.extend(u32::try_from(frame.len())?.to_be_bytes());
+                output.extend(&frame);
+                if envelope.message_type() == boundary {
+                    break;
+                }
+            }
+            if boundary == MessageType::SnapshotCommit {
+                let replay = commit_progress(owner, admitted, 3, completion).await?;
+                assert!(
+                    matches!(replay, QuestTransitionOutcome::AlreadyCommitted(_)),
+                    "{replay:?}"
+                );
+                owner
+                    .refresh_quest_session(admitted.game_session_id, false)
+                    .await;
+            }
+        }
+        client.shutdown().await?;
+        client.read_to_end(&mut output).await?;
+        Ok::<_, Box<dyn std::error::Error>>(output)
+    };
+    let (end, output) = tokio::time::timeout(3 * IDLE_LIVENESS.interval, async {
+        tokio::join!(serving, driving)
+    })
+    .await?;
+    Ok((end, output?))
 }
 
 async fn recover_tracking(
