@@ -51,10 +51,10 @@ fn reconnect_snapshot_drops_retired_npc_and_names_its_replacement() -> TestResul
 }
 
 #[test]
-fn walking_east_reveals_the_npc_name_to_the_native_session() -> TestResult {
+fn walking_east_reveals_player_creature_and_npc_names_to_the_native_session() -> TestResult {
     run_case(
         Case::Walk,
-        "walking_east_reveals_the_npc_name_to_the_native_session",
+        "walking_east_reveals_player_creature_and_npc_names_to_the_native_session",
     )
 }
 
@@ -98,6 +98,11 @@ fn scenario(case: Case) -> TestResult {
             prepare_current_session(&h).await?;
             None
         };
+        if matches!(case, Case::Walk) {
+            h.seed_appearance_observer().await?;
+            super::appearance_change_postgres_fixtures::observer_visibility_tests::admit(&h)
+                .await?;
+        }
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
             .root
@@ -281,13 +286,36 @@ fn scenario(case: Case) -> TestResult {
                 );
             }
             Case::Walk => {
-                let npc = owner
-                    .runtime
-                    .lock()
-                    .await
-                    .place_dynamic_npc(SAM, NpcPlacement { x: 12, ..placement })
+                let entrants = {
+                    let mut runtime = owner.runtime.lock().await;
+                    let npc = runtime
+                        .place_dynamic_npc(SAM, NpcPlacement { x: 12, ..placement })
+                        .map_err(debug)?;
+                    let edge = crate::foundation::MovementLocalPosition {
+                        x: 12,
+                        y: 11,
+                        floor: -7,
+                    };
+                    crate::movement::relocate::relocate_creature(
+                        &mut runtime,
+                        rat,
+                        deps.room.movement_cells(),
+                        &std::collections::BTreeSet::new(),
+                        edge,
+                    )
                     .map_err(debug)?;
-                assert_walk(&owner, &deps, named, npc, rat).await?;
+                    let peer_session = crate::foundation::GameSessionId::decode(&id(110))?;
+                    let pending = runtime.reserve_fresh_session(peer_session).map_err(debug)?;
+                    let peer = runtime.commit_fresh_session(pending).map_err(debug)?;
+                    runtime
+                        .initialize_pinned_test_position(
+                            peer,
+                            crate::foundation::MovementLocalPosition { y: 13, ..edge },
+                        )
+                        .map_err(debug)?;
+                    [(npc, "Sam"), (rat, "Rat"), (peer, "Fixture Watcher")]
+                };
+                assert_walk(&owner, &deps, named, &entrants).await?;
             }
             Case::Replacement => {
                 assert_reconnect(&owner, &deps, named, SAM, RASHID, placement).await?;
@@ -325,8 +353,7 @@ async fn assert_walk(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     deps: &super::Dependencies,
     selected: SelectedCapabilities,
-    npc: ExactActorRef,
-    rat: ExactActorRef,
+    entrants: &[(ExactActorRef, &str)],
 ) -> TestResult {
     use crate::gameplay_transport::{
         connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted},
@@ -383,32 +410,30 @@ async fn assert_walk(
             identity: actor.placement_identity(),
             generation: actor.actor_local_generation(),
         };
-        let npc = entity_ref(npc);
         let joined = session.world_entities().ok_or("joined spatial entities")?;
-        assert!(joined.get(&npc).is_none());
-        for (actor, expected) in [(deps.actor, "Fixture Hero"), (rat, "Rat")] {
-            let name = joined
-                .get(&entity_ref(actor))
-                .and_then(|entry| entry.display_name)
-                .ok_or("joined actor name")?;
-            assert_eq!(name.as_str().map_err(debug)?, expected);
+        let hero = joined
+            .get(&entity_ref(deps.actor))
+            .and_then(|entry| entry.display_name)
+            .ok_or("joined player name")?;
+        assert_eq!(hero.as_str().map_err(debug)?, "Fixture Hero");
+        for &(actor, name) in entrants {
+            assert!(
+                joined.get(&entity_ref(actor)).is_none(),
+                "{name} visible before stepping"
+            );
         }
         assert_eq!(
             session.step(StepDirection::East).await?.disposition,
             StepDisposition::Moved
         );
-        let observed = session
-            .world_entities()
-            .and_then(|entries| entries.get(&npc))
-            .ok_or("east step brings Sam into the viewport")?;
-        assert_eq!(
-            observed
-                .display_name
-                .ok_or("Sam label on movement update")?
-                .as_str()
-                .map_err(debug)?,
-            "Sam"
-        );
+        let updated = session.world_entities().ok_or("walked spatial entities")?;
+        for &(actor, name) in entrants {
+            let observed = updated
+                .get(&entity_ref(actor))
+                .and_then(|entry| entry.display_name)
+                .ok_or_else(|| format!("{name} absent after east step"))?;
+            assert_eq!(observed.as_str().map_err(debug)?, name);
+        }
         Ok::<_, Box<dyn std::error::Error>>(())
     };
     let (end, ()) = tokio::time::timeout(Duration::from_secs(20), async {
