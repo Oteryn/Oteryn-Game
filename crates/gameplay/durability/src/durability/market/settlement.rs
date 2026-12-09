@@ -111,16 +111,19 @@ fn market_transaction(command: CommandRef) -> [u8; 16] {
 }
 
 impl MarketReceiptKey {
-    pub(in crate::durability) async fn read_locked(
+    /// Only a successful mutation can qualify the pending ordinal for reconnect.
+    pub(in crate::durability) async fn read_resume_success_locked(
         self,
         tx: &mut Transaction<'_, Postgres>,
         command: CommandRef,
         fence: CurrentCharacterItemFence,
     ) -> Result<Option<MarketReply>> {
-        self.read_outcome(tx, command, fence, self.binding)
+        let reply = self
+            .read_outcome(tx, command, fence, self.binding)
             .await?
             .map(|outcome| self.decode_outcome(&outcome))
-            .transpose()
+            .transpose()?;
+        Ok(reply.filter(|reply| reply.code == 1))
     }
 
     async fn read_outcome(

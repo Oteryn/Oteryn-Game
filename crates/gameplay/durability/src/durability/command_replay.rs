@@ -66,7 +66,7 @@ impl CommittedCommandKey {
         }
         match self.family {
             CommittedCommandFamily::Market(key) => key
-                .read_locked(tx, self.command, self.fence)
+                .read_resume_success_locked(tx, self.command, self.fence)
                 .await
                 .map(|reply| reply.map(CommittedCommandReply::Market)),
         }

@@ -330,6 +330,30 @@ impl LostMarket {
         Ok(result)
     }
 
+    pub(super) async fn assert_refusal_does_not_resume(
+        &self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        pool: &PgPool,
+        nonce: u8,
+    ) -> TestResult {
+        let before = self.reconnect_state(pool, nonce).await?;
+        let result = self.attempt(owner, nonce).await?;
+        assert!(
+            matches!(result, Err(AdmissionRefusal::Rejected)),
+            "a committed Market refusal must not authorize an authenticated successor"
+        );
+        assert!(
+            owner
+                .states
+                .command_ingress
+                .pending_reconciliation(self.command)
+        );
+        assert_eq!(self.reconnect_state(pool, nonce).await?, before);
+        self.assert_still_reconnectable(owner).await?;
+        eprintln!("Market cancel refusal rejected signed resume with reconciliation pending");
+        Ok(())
+    }
+
     async fn assert_still_reconnectable(
         &self,
         owner: &ComposedFreshAdmission<'_, '_, '_>,

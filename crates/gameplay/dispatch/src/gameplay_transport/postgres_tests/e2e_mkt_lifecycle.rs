@@ -78,13 +78,20 @@ fn e2e_mkt_cancel_and_expiry_return_escrow_once() -> TestResult {
     )
 }
 
-/// A cancel of an already-closed offer commits refusal code 6. After a lost
-/// commit acknowledgement, resume replays that refusal byte for byte and
-/// applies no second Market effect.
 #[test]
-fn e2e_mkt_cancel_refusal_lost_ack_replays_code_6() -> TestResult {
+fn e2e_mkt_cancel_lost_ack_signed_replay() -> TestResult {
     timed(
-        "e2e_mkt_cancel_refusal_lost_ack_replays_code_6",
+        "e2e_mkt_cancel_lost_ack_signed_replay",
+        Case::CancelLostAck,
+    )
+}
+
+/// A cancel of an already-closed offer commits refusal code 6. After a lost
+/// commit acknowledgement, signed resume preserves the refusal and the original loss.
+#[test]
+fn e2e_mkt_cancel_refusal_lost_ack_refuses_resume() -> TestResult {
+    timed(
+        "e2e_mkt_cancel_refusal_lost_ack_refuses_resume",
         Case::CancelRefusalLostAck,
     )
 }
@@ -663,15 +670,23 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             lost.assert_foreign_generation_rejected(&owner, &h.pool, 82)
                 .await?;
             lost.assert_unsent_sequence_rejected(&owner, 83).await?;
-            let replay = lost.replay_code(&owner, code, cancelled, 84).await;
-            eprintln!("Market cancel successor replay={replay:?}");
+            let result = if case == Case::CancelRefusalLostAck {
+                let effects = durable_effects(h).await?;
+                let refusal = lost.assert_refusal_does_not_resume(&owner, &h.pool, 84).await;
+                assert_eq!(durable_effects(h).await?, effects);
+                refusal
+            } else {
+                let replay = lost.replay_code(&owner, code, cancelled, 84).await;
+                eprintln!("Market cancel successor replay={replay:?}");
+                replay
+            };
             assert_eq!(super::market_fixtures::snapshot(h).await?, before);
             assert_eq!(operations().await?, committed);
             lost.assert_receipt_code(&h.pool, code, cancelled).await?;
             assert_return(h, cancelled, 200, 3).await?;
             assert_return(h, expired, 201, 4).await?;
             assert_eq!(live_stock(h).await?, (2, 2));
-            return replay;
+            return result;
         }
         assert_buy_cancel(h, &owner, &mut seller, sell).await?;
         assert_eq!(market_reserved(h, id(41)).await?, baseline + 1);
