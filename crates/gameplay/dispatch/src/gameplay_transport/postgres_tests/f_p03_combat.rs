@@ -573,7 +573,7 @@ async fn check_hit(
             },
         }],
     };
-    crate::gameplay_transport::bounty_talisman::apply_spell_bonuses_with_leech(
+    crate::gameplay_transport::task_board::bounty_talisman::apply_spell_bonuses_with_leech(
         runtime,
         &mut batch,
         &Default::default(),
