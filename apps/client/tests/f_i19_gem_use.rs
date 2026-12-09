@@ -116,7 +116,8 @@ async fn scenario(disposition: UseDisposition) -> TestResult {
                     },
                 }],
             },
-        )?;
+        )
+        .map_err(|error| format!("{error:?}"))?;
         let map = world_map::encode_world_map_snapshot(&world_map::WorldMapViewSnapshot {
             header: world_map::MapViewHeader {
                 content_generation: [6; 32],
