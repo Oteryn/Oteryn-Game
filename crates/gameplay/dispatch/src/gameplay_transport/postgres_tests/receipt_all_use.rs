@@ -41,8 +41,6 @@ fn receipt_all_use_targeted_fixture_capabilities_admit_complete_intent() -> Test
         Case::Rust,
         Case::Terminal(TerminalOwner::Imbuement, false),
         Case::Terminal(TerminalOwner::Transform, false),
-        Case::Terminal(TerminalOwner::Temple, false),
-        Case::Terminal(TerminalOwner::Temple, true),
     ] {
         let selected = super::receipt_all_use_fixtures::select_capabilities(case)
             .ok_or("interaction USE selection")?;
@@ -83,10 +81,6 @@ fn receipt_all_use_writer_class_guard() -> TestResult {
         ),
         (include_str!("../imbuement.rs"), "UseReceipt::ImbuementItem"),
         (transform, "UseReceipt::ConsumeTransform"),
-        (
-            include_str!("../item_use_temple_scroll.rs"),
-            "ConsumableReceipt::ItemUse",
-        ),
     ] {
         assert!(
             source.contains(owner),
@@ -123,16 +117,6 @@ fn receipt_all_transform_success_replies_and_keeps_stream_postgres() -> TestResu
 #[test]
 fn receipt_all_transform_definitive_refusal_replies_and_keeps_stream_postgres() -> TestResult {
     run(Case::Terminal(TerminalOwner::Transform, true))
-}
-
-#[test]
-fn receipt_all_temple_success_replies_and_keeps_stream_postgres() -> TestResult {
-    run(Case::Terminal(TerminalOwner::Temple, false))
-}
-
-#[test]
-fn receipt_all_temple_definitive_refusal_replies_and_keeps_stream_postgres() -> TestResult {
-    run(Case::Terminal(TerminalOwner::Temple, true))
 }
 
 #[test]

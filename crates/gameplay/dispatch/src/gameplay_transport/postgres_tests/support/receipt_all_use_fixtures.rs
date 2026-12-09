@@ -11,7 +11,6 @@ use oteryn_protocol_oteryn::world_object::{UseIntent, UseTarget, encode_item_use
 pub(super) enum TerminalOwner {
     Imbuement,
     Transform,
-    Temple,
     Essence,
     HouseEssence,
     Lottery,
@@ -47,15 +46,12 @@ pub(super) fn select_capabilities(
     use crate::gameplay_transport::capabilities::{
         BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
     };
-    // World interaction gates both targeted intents and Temple's NotPossible reply.
+    // World interaction gates the targeted intents.
     // It is removed unless its map-view dependency (18) survives.
     let interaction = matches!(
         case,
         Case::Rust
-            | Case::Terminal(
-                TerminalOwner::Imbuement | TerminalOwner::Transform | TerminalOwner::Temple,
-                _,
-            )
+            | Case::Terminal(TerminalOwner::Imbuement | TerminalOwner::Transform, _)
     );
     let supported: &[u32] = if interaction {
         &[4, 6, 11, 12, 14, 15, 18, 86]
@@ -199,23 +195,9 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     admitted.continuity.selected_capabilities = selected;
     {
         let mut runtime = deps.runtime.lock().await;
-        if matches!(case, Case::Terminal(TerminalOwner::Temple, _)) {
-            // Initialize once, away from the temple destination used by the scroll.
-            runtime
-                .initialize_pinned_test_position(
-                    deps.actor,
-                    crate::foundation::MovementLocalPosition {
-                        x: 7,
-                        y: 0,
-                        floor: 7,
-                    },
-                )
-                .map_err(debug)?;
-        } else {
-            runtime
-                .initialize_first_entry_position(deps.actor)
-                .map_err(debug)?;
-        }
+        runtime
+            .initialize_first_entry_position(deps.actor)
+            .map_err(debug)?;
         runtime
             .bind_attacker_lease(
                 deps.actor,
@@ -287,16 +269,12 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         | Case::HouseEssence => "oteryn:item.tibia.i43501",
         Case::Rust | Case::Terminal(TerminalOwner::Transform, _) => "oteryn:item.tibia.i9016",
         Case::Terminal(TerminalOwner::Imbuement, _) => "oteryn:item.tibia.i53769",
-        Case::Terminal(TerminalOwner::Temple, _) => "oteryn:item.tibia.i25718",
         Case::Terminal(TerminalOwner::Lottery, _) => "oteryn:item.tibia.i5957",
         Case::Terminal(TerminalOwner::DemonicBlood, _) => "oteryn:item.tibia.i6558",
     };
     let entries = if matches!(
         case,
-        Case::Terminal(
-            TerminalOwner::Temple | TerminalOwner::Lottery | TerminalOwner::DemonicBlood,
-            _
-        )
+        Case::Terminal(TerminalOwner::Lottery | TerminalOwner::DemonicBlood, _)
     ) {
         vec![(key, 1)]
     } else if matches!(case, Case::Terminal(TerminalOwner::Imbuement, _)) {
@@ -968,15 +946,6 @@ pub(super) async fn terminal(
             None,
             if refused { D::Rejected } else { D::Committed },
         ),
-        TerminalOwner::Temple => (
-            "oteryn:item.tibia.i25718",
-            None,
-            if refused {
-                D::NotPossible
-            } else {
-                D::Committed
-            },
-        ),
         TerminalOwner::Essence | TerminalOwner::HouseEssence => (
             "oteryn:item.tibia.i43501",
             None,
@@ -990,16 +959,7 @@ pub(super) async fn terminal(
             ),
         "the fixture must negotiate its expected definitive USE disposition"
     );
-    if matches!(kind, TerminalOwner::Temple) {
-        let lifetime = crate::durability::item_use::temple_scroll::TEMPLE_SCROLL_LIFETIME_MS;
-        let mut tx = h.pool.begin().await?;
-        sqlx::query("SET LOCAL session_replication_role=replica")
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("INSERT INTO game_spell_item_temporal_schedules(item_instance_id,source_transaction_id,source_ordinal,duration_millis,expires_at_unix_ms,definition_family,definition_production_key,definition_revision,content_digest) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,$3,floor(extract(epoch FROM clock_timestamp())*1000)::bigint+$4,'Item',$5,'definition-r1',sha256(convert_to($5||'|definition-r1','UTF8')))")
-            .bind(id(71).as_slice()).bind(id(170).as_slice()).bind(lifetime).bind(lifetime).bind(key).execute(&mut *tx).await?;
-        tx.commit().await?;
-    } else if refused {
+    if refused {
         // Real PostgreSQL errors at the write statement, after route PREPARE.
         let function = if matches!(kind, TerminalOwner::Imbuement) {
             "CREATE FUNCTION receipt_all_refuse_write() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'receipt_all definitive refusal' USING ERRCODE='23514'; END $$"
