@@ -601,6 +601,29 @@ fn scenario(case: Case) -> TestResult {
         assert_eq!(rows[0]["definition"]["key"], "oteryn:test.fire");
 
         if case == Case::HealAfterCleanse {
+            let position_fence = owner
+                .current_quest_fence(session)
+                .await
+                .map_err(|()| "current vitals fence")?
+                .ok_or("vitals fence")?;
+            let previous = owner
+                .read_admission_position(position_fence)
+                .await
+                .map_err(|()| "admission position")?;
+            assert!(owner.track_restored(session, deps.actor, &previous, position_fence));
+            assert_eq!(owner.write_due_last_positions(true).await, 0);
+            let checkpoint = h
+                .root
+                .read_character_last_position(&authority, &h.node, position_fence)
+                .await
+                .map_err(debug)?
+                .ok_or("durable vitals checkpoint")?;
+            let vitals = checkpoint
+                .record
+                .vitals
+                .ok_or("saved damaged-player vitals")?;
+            assert_eq!((vitals.health(), vitals.mana()), (496, 1_000));
+
             clock.set(81_000_000);
             let mut runtime = deps.runtime.lock().await;
             let mut states = owner.states.spell_states.lock().await;
