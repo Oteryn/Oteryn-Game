@@ -1,7 +1,7 @@
 use super::fixture::{Harness, debug, id};
 use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session_request};
 use super::kill_reward_e2e_fixtures::scenario_thread;
-use super::tutorial_vitals_fixture::{admit, native_asset_revisions, publish_native_activation};
+use super::tutorial_vitals_fixture::admit;
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::foundation::{
     ChannelContentPin, MessageType, MovementFacing, NpcPlacement, NpcPlacementTable, NpcPlacements,
@@ -161,23 +161,14 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         .await
         .map_err(debug)?;
     let world = Dependencies::new()?.admitted.world_id;
-    let (controller, pin) =
+    let (controller, _) =
         super::death_ml_loss_composed_fixtures::production_generation_with_pin(world, "content-1")?;
     let active = controller.active().ok_or("active content")?;
-    publish_native_activation(&h, &pin).await?;
-    native_asset_revisions(&h, active).await?;
-    let room = pin.qualified_room().clone();
+    // Match the existing first-vocation fixture's historical entry room. The
+    // training generation is supplied to the vocation owner after first entry.
     let deps = Dependencies::with_content_and_capacity(
-        ChannelContentPin::from_activation(
-            world,
-            pin.activation_sequence(),
-            pin.identity().server_artifact_digest(),
-            pin.identity().client_artifact_digest(),
-            pin.frame_binding().digest(),
-            room.map_revision_digest(),
-            (32534, 32513, 7),
-        ),
-        room,
+        ChannelContentPin::test(world),
+        crate::content::qualify_native_entry_room(world).map_err(debug)?,
         crate::spell::cast::v1_spell_book().map_err(debug)?,
         3,
     )?;
