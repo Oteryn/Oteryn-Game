@@ -367,6 +367,7 @@ async fn rotation(
 enum GateIntent<'a> {
     Steps(&'a [(StepDirection, MovementLocalPosition)]),
     LoseReply,
+    RetireAtPreflight,
 }
 
 #[test]
@@ -381,6 +382,29 @@ fn f_w05b_lost_gate_reply_resumes_at_the_winning_arrival_and_fences_the_old_tran
         })?;
         eprintln!(
             "POSTGRES_CASE_COMPLETED f_w05b_lost_gate_reply_resumes_at_the_winning_arrival_and_fences_the_old_transport"
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn f_w05b_reset_retirement_fences_an_in_flight_gate_step_and_its_replay() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    scenario_thread::run("f-w05b-gate-reset-race", || {
+        run(async |admin| {
+            rotation_with_intent(
+                admin,
+                2,
+                NIGHTMARE[1].0,
+                false,
+                GateIntent::RetireAtPreflight,
+            )
+            .await
+        })?;
+        eprintln!(
+            "POSTGRES_CASE_COMPLETED f_w05b_reset_retirement_fences_an_in_flight_gate_step_and_its_replay"
         );
         Ok(())
     })
@@ -668,6 +692,9 @@ async fn rotation_with_intent(
             }
         }
         GateIntent::LoseReply => lose_gate_reply(&h, &owner, admitted, actor).await?,
+        GateIntent::RetireAtPreflight => {
+            retire_during_gate_step(&h, &authority, room, &owner, admitted, actor, epoch).await?;
+        }
     }
 
     drop(owner);
@@ -805,6 +832,115 @@ async fn lose_gate_reply(
             .read_actor_position(actor)
             .map_err(debug)?,
         arrival
+    );
+    Ok(())
+}
+
+async fn retire_during_gate_step(
+    h: &Harness,
+    authority: &ReconciledCharacterAuthority<'_, '_>,
+    room: &crate::content::QualifiedNativeEntryRoom,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: AdmittedSession,
+    actor: ExactActorRef,
+    epoch: u64,
+) -> TestResult {
+    use crate::gameplay_transport::paced_movement::STEP_PREFLIGHT_BARRIER;
+    use std::sync::Arc;
+    use tokio::sync::Notify;
+
+    let before = owner
+        .runtime
+        .lock()
+        .await
+        .read_actor_position(actor)
+        .map_err(debug)?;
+    let incumbent = admitted;
+    let id = admitted.continuity.next_command_id;
+    let barrier = Arc::new((Notify::new(), Notify::new()));
+    let step = STEP_PREFLIGHT_BARRIER.scope(
+        barrier.clone(),
+        wire(
+            owner,
+            &mut admitted,
+            id,
+            COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+            encode_step_intent(StepDirection::East),
+        ),
+    );
+    let retire = async {
+        tokio::time::timeout(Duration::from_secs(3), barrier.0.notified()).await?;
+        let world = incumbent.world_id;
+        let publish = || {
+            sqlx::query_scalar::<_, bool>(
+                "SELECT game_world_reset_publish(encode($1,'hex')::uuid,$2::text::numeric,
+                    $3,$4,$3,$5,$6,'[]'::jsonb,1)",
+            )
+            .bind(world.as_bytes().as_slice())
+            .bind(epoch.to_string())
+            .bind(room.compiled().server_digest().as_slice())
+            .bind(room.movement_cells().scope().map_revision.as_str())
+            .bind(room.compiled().client_digest().as_slice())
+            .bind(room.frame_binding().digest().as_slice())
+            .fetch_one(&h.pool)
+        };
+        assert!(publish().await?);
+        let reset = h
+            .root
+            .retiring_world_reset(world)
+            .await?
+            .ok_or("retiring gate epoch")?;
+        assert_eq!(h.root.active_world_event_epoch(world).await?, Some(epoch));
+        assert_eq!(
+            h.root
+                .finish_world_reset(authority, &h.node, &reset, room, room)
+                .await
+                .map_err(debug)?,
+            None,
+        );
+        assert_eq!(
+            owner
+                .lose_control(incumbent, Duration::ZERO, Some(&reset))
+                .await,
+            ControlLossResult::Recorded,
+        );
+        assert_eq!(h.root.active_world_event_epoch(world).await?, Some(epoch));
+        barrier.1.notify_one();
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let (result, ()) = tokio::try_join!(step, retire)?;
+    assert_eq!(result, encode_step_result(StepDisposition::Rejected));
+    assert_eq!(
+        owner
+            .runtime
+            .lock()
+            .await
+            .read_actor_position(actor)
+            .map_err(debug)?,
+        before
+    );
+    assert_eq!(
+        h.root.active_world_event_epoch(incumbent.world_id).await?,
+        Some(epoch)
+    );
+
+    let replay = wire(
+        owner,
+        &mut admitted,
+        id,
+        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+        encode_step_intent(StepDirection::East),
+    )
+    .await?;
+    assert_eq!(replay, result);
+    assert_eq!(
+        owner
+            .runtime
+            .lock()
+            .await
+            .read_actor_position(actor)
+            .map_err(debug)?,
+        before
     );
     Ok(())
 }
