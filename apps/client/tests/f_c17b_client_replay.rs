@@ -115,12 +115,13 @@ async fn replay() -> Result<(), Error> {
     })
     .await?;
     assert_eq!(view.scene().name_count(), 1);
-    assert!(
+    assert_eq!(
         view.scene()
             .player_quads()
             .iter()
             .map(ExactSizeIterator::len)
-            .eq(own_quad_counts.iter().copied())
+            .collect::<Vec<_>>(),
+        own_quad_counts,
     );
     assert!(view.scene().sprites().len() < visible_sprites);
     assert!(view.scene().target().is_none());
@@ -140,12 +141,13 @@ async fn replay() -> Result<(), Error> {
     })
     .await?;
     assert_eq!(view.scene().name_count(), 2);
-    assert!(
+    assert_eq!(
         view.scene()
             .player_quads()
             .iter()
             .map(ExactSizeIterator::len)
-            .eq(own_quad_counts.iter().copied())
+            .collect::<Vec<_>>(),
+        own_quad_counts,
     );
     assert!(view.scene().target().is_none());
     assert_eq!(view.attack_context(own_tile, &link), None);
