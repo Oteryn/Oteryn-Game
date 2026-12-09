@@ -23,6 +23,7 @@ pub(super) enum Case {
     MissingOffering,
     StaleOverlay,
     LostAck,
+    CompetingPull,
     Hoard(i64),
     OccupiedHoard,
     WrongHoardTool,
@@ -35,7 +36,7 @@ pub(super) fn run(name: &'static str, case: Case) -> TestResult {
     scenario_thread::run_async(async move |admin| {
         let h = Harness::create_with_admission_seed(admin, "w15d_dread_lord", false, false).await?;
         let fresh = prepare_current_session(&h).await?;
-        let recovery = if case == Case::LostAck {
+        let recovery = if matches!(case, Case::LostAck | Case::CompetingPull) {
             Some(super::house_transfer_fixtures::RecoverySource::start(&h).await?)
         } else {
             None
@@ -209,6 +210,16 @@ pub(super) fn run(name: &'static str, case: Case) -> TestResult {
 
         if let Case::Hoard(_) | Case::OccupiedHoard | Case::WrongHoardTool = case {
             exercise_hoard(&h, &owner, &mut admitted, &route, case).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            h.cleanup().await?;
+            println!("POSTGRES_CASE_COMPLETED {name}");
+            return Ok(());
+        }
+
+        if case == Case::CompetingPull {
+            exercise_competing_pull(&h, &mut owner, &mut admitted, &route).await?;
             drop(owner);
             drop(authority);
             drop(seal);
@@ -656,4 +667,176 @@ async fn use_wrong_hoard_tool(
     *admitted = next;
     assert_eq!(carried_diamond().await?, before);
     Ok(disposition)
+}
+
+async fn exercise_competing_pull(
+    h: &Harness,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    first: &mut AdmittedSession,
+    route: &Callback,
+) -> TestResult {
+    use super::qengine_outfit_stories_fixtures::seed_quest_prerequisites;
+    use crate::gameplay_transport::connection::{ControllerBinding, SessionContinuity};
+    use crate::world_party_runtime_postgres_cases::{
+        FreshPlayerOwners, committed_fresh_player_from_source_owned,
+    };
+
+    let timestamp: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+            .fetch_one(&h.pool)
+            .await?;
+    let (second_current, _) = committed_fresh_player_from_source_owned(
+        &FreshPlayerOwners {
+            root: h.root.clone(),
+            node: h.node.clone(),
+            recovery: &h.recovery,
+        },
+        60,
+        63,
+        171,
+        timestamp,
+        Some("platform-test"),
+    )
+    .await?;
+    let second_fence = crate::gameplay_transport::item_fence_of(second_current)
+        .ok_or("second player item fence")?;
+    let second_session = second_fence.game_session_id;
+    let second_actor = {
+        let mut runtime = owner.runtime.lock().await;
+        let slot = runtime
+            .reserve_fresh_session(second_session)
+            .map_err(debug)?;
+        let actor = runtime.commit_fresh_session(slot).map_err(debug)?;
+        runtime
+            .bind_attacker_lease(
+                actor,
+                second_session,
+                second_current.current_character_lease(),
+            )
+            .map_err(debug)?;
+        runtime
+            .initialize_pinned_test_position(actor, local(DREAD_LORD_START))
+            .map_err(debug)?;
+        actor
+    };
+    let mut second = AdmittedSession {
+        game_session_id: second_session,
+        runtime_actor: Some(second_actor),
+        controller: Some(ControllerBinding {
+            transport: second_current
+                .current_transport()
+                .ok_or("second player transport")?,
+            account_id: id(63),
+        }),
+        continuity: SessionContinuity::FRESH,
+        item_fence: Some(second_fence),
+        ..*first
+    };
+    owner.admit_progression_session(&mut second).await;
+    let [rank, claim] = route.storage.as_slice() else {
+        return Err("expected Brotherhood rank and claim guards".into());
+    };
+    let [diamond] = route.offerings.as_slice() else {
+        return Err("expected one diamond offering".into());
+    };
+    // Crystal 201189f8, data-global/scripts/quests/dreamers_challenge_quest/
+    // actions_lever_brotherhood.lua:4,55-71. One diamond buys one claim and a 4s reset.
+    assert_eq!(
+        (rank.minimum, diamond.count, route.effects.reset_after_ms),
+        (4, 1, Some(4000))
+    );
+    let prerequisites = [(rank.track.clone(), rank.minimum)];
+    seed_quest_prerequisites(h, owner, first, &prerequisites, 152).await?;
+    seed_quest_prerequisites(h, owner, &second, &prerequisites, 153).await?;
+    owner
+        .refresh_quest_session(first.game_session_id, false)
+        .await;
+    owner
+        .refresh_quest_session(second.game_session_id, false)
+        .await;
+
+    let read_claims = || async {
+        sqlx::query_as::<_, (String, i64)>(
+            "SELECT character_id::text, value FROM game_character_quest_tracks \
+             WHERE track_key=$1 ORDER BY character_id",
+        )
+        .bind(&claim.track)
+        .fetch_all(&h.pool)
+        .await
+    };
+    let debit_count = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM game_quest_callback_consumptions WHERE transition_key=$1",
+        )
+        .bind(&route.key)
+        .fetch_one(&h.pool)
+        .await
+    };
+    let first_fence = first.item_fence.ok_or("first player item fence")?;
+    let first_character =
+        crate::gameplay_transport::canonical_uuid(first_fence.character_id.as_bytes());
+    let second_character =
+        crate::gameplay_transport::canonical_uuid(second_fence.character_id.as_bytes());
+    assert!(read_claims().await?.is_empty());
+    assert_eq!(debit_count().await?, 0);
+
+    let lever = route
+        .selector
+        .native
+        .as_ref()
+        .ok_or("Dread Lord lever selector")?;
+    let at = crate::map::overlay::TilePos {
+        x: lever.position.x,
+        y: lever.position.y,
+        floor: lever.position.floor,
+    };
+    let key = placement_key(at, lever.ordinal).ok_or("lever placement")?;
+    let map = owner.bundle_map().ok_or("lever bundle map")?;
+    let mut placement = map.overlay.base().digest().to_vec();
+    placement.extend_from_slice(&key.to_be_bytes());
+    let mut target = WorldObjectTarget {
+        placement,
+        expected_revision: map.facts.object_revision(key),
+    };
+    offering(owner, first_fence, diamond, 90001).await?;
+    owner
+        .states
+        .quest_callbacks
+        .interrupt_after_commit
+        .store(true, std::sync::atomic::Ordering::Release);
+    assert!(use_lever(owner, first, &target).await.is_err());
+    assert!(owner.has_pending_quest_callback(first.game_session_id));
+    assert_eq!(read_claims().await?, [(first_character.clone(), 1)]);
+    assert_eq!(debit_count().await?, 1);
+
+    offering(owner, first_fence, diamond, 90004).await?;
+    assert_eq!(
+        use_lever(owner, &mut second, &target).await?,
+        UseDisposition::Rejected
+    );
+    assert_eq!(read_claims().await?, [(first_character.clone(), 1)]);
+    assert_eq!(debit_count().await?, 1);
+
+    assert!(owner.reconcile_quest_callbacks(first.game_session_id).await);
+    assert!(!owner.has_pending_quest_callback(first.game_session_id));
+    let timer = map
+        .facts
+        .next_movement_decay_time()
+        .ok_or("Dread Lord reset deadline")?;
+    assert_eq!(map.facts.object_revision(key), target.expected_revision + 1);
+    assert_eq!(map.facts.expire_movement_items(timer - 1), 0);
+    assert_eq!(map.facts.expire_movement_items(timer), 1);
+    assert_eq!(map.facts.object_revision(key), target.expected_revision + 2);
+
+    target.expected_revision = map.facts.object_revision(key);
+    owner.clock_origin -= std::time::Duration::from_secs(1);
+    assert_eq!(
+        use_lever(owner, &mut second, &target).await?,
+        UseDisposition::Committed
+    );
+    let mut expected = [(first_character, 1), (second_character, 1)];
+    expected.sort_unstable();
+    assert_eq!(read_claims().await?, expected);
+    assert_eq!(debit_count().await?, 2);
+    Ok(())
 }
