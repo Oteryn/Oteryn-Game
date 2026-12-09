@@ -447,6 +447,11 @@ fn competing_party_accepts_commit_only_one_membership() -> TestResult {
             .fetch_one(&h.pool)
             .await?;
             assert_eq!(members, 1);
+            assert_eq!(
+                disposition(owner, sessions[0], 2, PartyIntent::Invite(targets[2])).await?,
+                PartyDisposition::NotVisible,
+            );
+            assert_eq!(footprint(h).await?, (3, 1, 5, 5));
             let roster = submit(
                 owner,
                 sessions[2],
