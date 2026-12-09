@@ -88,7 +88,7 @@ async fn exercise() -> TestResult {
             .filter(|entry| entry.item.production_key == "oteryn:item.tibia.i54362")
             .map(|entry| (entry.min_count, entry.max_count, entry.probability_ppm))
             .collect::<Vec<_>>();
-        assert_eq!(bells, [(1, 1, 1_500)], "{creature}");
+        assert_eq!(bells, [(1, 1, Some(1_500))], "{creature}");
     }
     Ok(())
 }
