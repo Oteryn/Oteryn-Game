@@ -22,6 +22,7 @@ enum Setup {
     NoItemIndex,
     InventoryUnavailable,
     Donor(DonorCase),
+    Jammed { tool: u16, successor: u16 },
     NativeClient,
     LostHarvestAck,
 }
@@ -291,8 +292,13 @@ fn scenario(
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
 
+        let jammed_tool_key = match setup {
+            Setup::Jammed { tool, .. } => format!("oteryn:item.tibia.i{tool}"),
+            _ => String::new(),
+        };
         let tool = match setup {
             Setup::Donor(case) => case.tool,
+            Setup::Jammed { .. } => &jammed_tool_key,
             _ => SCYTHE,
         };
         super::item_look_fixtures::seed_main_backpack(&harness, &[(tool, 1), (FOOD, 1)]).await?;
@@ -434,6 +440,41 @@ fn scenario(
                 )
                 .await?;
             }
+            Setup::Jammed {
+                tool: source,
+                successor,
+            } => {
+                super::item_look_fixtures::force_seeded_tool_jam(
+                    &harness,
+                    admitted.game_session_id,
+                    1,
+                    71,
+                )
+                .await?;
+                let (_, result, _) = exchange(
+                    &owner,
+                    admitted,
+                    1,
+                    &payload,
+                    Some(reference(tool).ok_or("multi-tool definition")?),
+                )
+                .await?;
+                assert_eq!(result, UseDisposition::Committed, "tool {source}");
+                let receipt: (i64, i64, i64) = sqlx::query_as(
+                    "SELECT (effects->'timed_output'->>'duration_ms')::bigint,
+                            (effects->'timed_output'->>'decay_to')::bigint,
+                            (SELECT count(*) FROM game_terrain_tool_transforms)
+                     FROM game_item_consume_transform_records WHERE recipe = 'oteryn:tool.secret-agent-jam'",
+                ).fetch_one(&harness.pool).await?;
+                assert_eq!(receipt, (60_000, i64::from(source), 0));
+                let custody: (i64, i64) = sqlx::query_as(
+                    "SELECT coalesce(sum(quantity) FILTER (WHERE definition_production_key = $1), 0)::bigint,
+                            coalesce(sum(quantity) FILTER (WHERE definition_production_key = $2), 0)::bigint
+                     FROM game_item_instances WHERE lifecycle = 1",
+                ).bind(tool).bind(format!("oteryn:item.tibia.i{successor}")).fetch_one(&harness.pool).await?;
+                assert_eq!(custody, (0, 1));
+                assert_eq!(map.facts().pinned().object_revision(key), 0);
+            }
             Setup::LostHarvestAck => {
                 prove_harvest_recovery(&owner, &harness, admitted, &intent, reference).await?;
             }
@@ -571,6 +612,24 @@ fn m08_crystal_tool_modes_preserve_transforms_yields_and_regrowth_order() -> Tes
         move || {
             for case in cases {
                 scenario(6, case.target, Setup::Donor(case), &[])?;
+            }
+            Ok(())
+        },
+    )
+}
+
+#[test]
+fn m08_secret_agent_modes_jam_before_transforming_and_schedule_one_minute_cooldown() -> TestResult {
+    // Crystal 201189f8 data/scripts/actions/tools/sneaky_stabber_of_eliteness.lua:8-28,
+    // squeezing_gear_of_girlpower.lua:18-38, whacking_driller_of_fate.lua:8-28,
+    // and data/items/items.xml:25833-25859.
+    with_postgres(
+        "m08_secret_agent_modes_jam_before_transforming_and_schedule_one_minute_cooldown",
+        || {
+            for (tool, successor, target) in
+                [(9594, 9595, 3696), (9596, 9597, 3653), (9598, 9599, 3696)]
+            {
+                scenario(6, target, Setup::Jammed { tool, successor }, &[])?;
             }
             Ok(())
         },
