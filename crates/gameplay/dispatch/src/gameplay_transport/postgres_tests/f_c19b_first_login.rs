@@ -204,7 +204,21 @@ fn first_login_vocation_inventory_reply_matches_durable_crystal_kit() -> TestRes
                 &owner,
                 admitted,
                 async |client| {
+                    use oteryn_protocol_oteryn::item_view::{
+                        SNAPSHOT_TYPE_CHARACTER_INVENTORY_V1, STATE_DOMAIN_CHARACTER_INVENTORY,
+                        decode_character_inventory_with_equip_drop,
+                    };
+                    let captured = client
+                        .admission_snapshot(STATE_DOMAIN_CHARACTER_INVENTORY)
+                        .ok_or("captured inventory payload")?;
+                    assert_eq!(captured.snapshot_type, SNAPSHOT_TYPE_CHARACTER_INVENTORY_V1);
                     let inventory = client.inventory().ok_or("client inventory snapshot")?;
+                    assert_eq!(
+                        decode_character_inventory_with_equip_drop(&captured.payload, true)
+                            .map_err(debug)?,
+                        *inventory,
+                        "{vocation} captured inventory",
+                    );
                     let mut panel = oteryn_client_ui::inventory::InventoryPanel::default();
                     panel.apply(Some(inventory.clone()));
                     let resolve = |item: ItemEntry, slot| -> TestResult<StarterRow> {
