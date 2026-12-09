@@ -1195,7 +1195,7 @@ impl NodeConfig {
             taken.extend([&v.client_certificate_file, &v.client_key_file]);
         }
         if let Some(v) = &platform.runtime_status {
-            taken.extend([&v.client_certificate_file, &v.client_key_file]);
+            taken.push(&v.client_certificate_file);
         }
         if let Some(v) = &platform.store {
             taken.extend([&v.client_certificate_file, &v.client_key_file]);
@@ -1221,6 +1221,10 @@ impl NodeConfig {
         if let Some(v) = &self.journal {
             taken.extend([&v.client_certificate_file, &v.client_key_file]);
         }
+        let runtime_status_key = platform
+            .runtime_status
+            .as_ref()
+            .map(|status| &status.client_key_file);
         for (key, path) in [
             (
                 "platform.recovery_locator.client_certificate_file",
@@ -1233,6 +1237,7 @@ impl NodeConfig {
         ] {
             if !absolute(path)
                 || taken.contains(&path)
+                || (path == &locator.client_certificate_file && runtime_status_key == Some(path))
                 || locator.client_certificate_file == locator.client_key_file
             {
                 return reject(key);
@@ -1807,6 +1812,19 @@ client_key_file = "/etc/oteryn/node/recovery-locator.key"
             assert!(NodeConfig::parse(invalid.as_bytes()).is_err());
         }
         Ok(())
+    }
+
+    #[test]
+    fn recovery_locator_runtime_status_key_path_does_not_abort_config_parse() {
+        let configured = NODE.replace("\n[launch]", STATUS).replace(
+            "[launch]",
+            r#"[platform.recovery_locator]
+client_certificate_file = "/etc/oteryn/node/recovery-locator.crt"
+client_key_file = "/etc/oteryn/node/runtime-status.key"
+
+[launch]"#,
+        );
+        assert!(NodeConfig::parse(configured.as_bytes()).is_ok());
     }
 
     #[test]

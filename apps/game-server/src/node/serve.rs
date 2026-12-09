@@ -1214,6 +1214,9 @@ fn load(config_path: &Path) -> Result<Material, BootError> {
             &gameplay_chain,
             &roots,
             owner,
+            std::env::var_os("OTERYN_COIN_SOURCE_CONFIG")
+                .as_deref()
+                .map(Path::new),
         ) {
             Ok((reporter, leaf)) => {
                 platform_client_leaves.push(leaf);
@@ -4027,6 +4030,7 @@ fn load_recovery_locator(
     gameplay_chain: &[CertificateDer<'static>],
     roots: &[CertificateDer<'static>],
     owner: u32,
+    coin_config: Option<&Path>,
 ) -> Result<(RecoveryLocatorDescriptor, CertificateDer<'static>), BootError> {
     use oteryn_gameplay_social::platform_streams::{
         LOYALTY_IDENTITY_VAR, SANCTION_IDENTITY_VAR, SECURITY_REVOCATION_IDENTITY_VAR,
@@ -4035,6 +4039,14 @@ fn load_recovery_locator(
     };
     const CERT: &str = "platform.recovery_locator.client_certificate_file";
     const KEY: &str = "platform.recovery_locator.client_key_file";
+    if config
+        .platform
+        .runtime_status
+        .as_ref()
+        .is_some_and(|status| status.client_key_file == locator.client_key_file)
+    {
+        return Err(invalid(KEY));
+    }
     let read_chain = |key, path: &Path| {
         certificates(&read_file(
             key,
@@ -4082,21 +4094,16 @@ fn load_recovery_locator(
             &journal.client_certificate_file,
         )?);
     }
-    if let Some(path) = std::env::var_os("OTERYN_COIN_SOURCE_CONFIG") {
+    if let Some(path) = coin_config {
         #[derive(serde::Deserialize)]
         struct CoinIdentity {
             client_certificate_der: std::path::PathBuf,
             client_key_der: std::path::PathBuf,
         }
         const COINS: &str = "OTERYN_COIN_SOURCE_CONFIG";
-        let identity: CoinIdentity = serde_json::from_slice(&read_file(
-            COINS,
-            Path::new(&path),
-            FileClass::Secret,
-            owner,
-            8192,
-        )?)
-        .map_err(|_| invalid(COINS))?;
+        let identity: CoinIdentity =
+            serde_json::from_slice(&read_file(COINS, path, FileClass::Trusted, owner, 8192)?)
+                .map_err(|_| invalid(COINS))?;
         if [&locator.client_certificate_file, &locator.client_key_file]
             .into_iter()
             .any(|path| {
@@ -4108,7 +4115,7 @@ fn load_recovery_locator(
         other_chains.push(vec![CertificateDer::from(read_file(
             COINS,
             &identity.client_certificate_der,
-            FileClass::Secret,
+            FileClass::Trusted,
             owner,
             4096,
         )?)]);
@@ -4518,39 +4525,6 @@ async fn boot_and_serve(
     let assignment = boot_report::complete(Step::Assignment, generation)?;
     let generation = assignment.ownership_generation;
     let fact = proof.fact();
-    let locator_assignment = if let Some(epoch) = config
-        .platform
-        .runtime_status
-        .as_ref()
-        .and_then(|status| i64::try_from(status.assignment_epoch).ok())
-        .filter(|epoch| (1..=MAX_COUNTER).contains(epoch))
-    {
-        // This binds durable producer inputs. Delivery is started separately
-        // and cannot affect the readiness or transaction paths.
-        with_retries(
-            root,
-            (Step::Assignment, BootErrorKind::DatabaseUnavailable),
-            config.boot_pass_deadline(),
-            boot_step_retryable,
-            root_busy,
-            || {
-                root.bind_recovery_locator_assignment(
-                    &assignment,
-                    fact,
-                    epoch,
-                    config.readiness.source_authority.clone(),
-                )
-            },
-        )
-        .await
-        .map_err(|_| BootError::AssignmentWait)?;
-        Some(
-            recovery_locator::Assignment::new(config, generation, epoch)
-                .map_err(|_| BootError::AssignmentWait)?,
-        )
-    } else {
-        None
-    };
     // The controller holds the active generation for the whole serve lifetime; the Channel
     // runtime pins exactly that generation.
     boot_report::start(Step::Reset);
@@ -4735,11 +4709,34 @@ async fn boot_and_serve(
                 .map(|_| proof.clone()),
         )
     });
-    let _recovery_locator = locator_assignment.and_then(|assignment| {
-        let reporting = material.runtime_status.as_ref()?;
+    let locator_started = tokio::time::Instant::now();
+    let recovery_locator = material.runtime_status.as_ref().and_then(|reporting| {
         let descriptor = reporting.recovery_locator.lock().ok()?.take()?;
-        recovery_locator::start(root, assignment, descriptor, signalled.clone())
+        let epoch = i64::try_from(reporting.epoch)
+            .ok()
+            .filter(|epoch| (1..=MAX_COUNTER).contains(epoch))?;
+        recovery_locator::start(
+            root,
+            assignment.clone(),
+            fact,
+            epoch,
+            config.readiness.source_authority.clone(),
+            descriptor,
+            signalled.clone(),
+        )
     });
+    if recovery_locator.is_none() {
+        use crate::native_admission_source::recovery_locator::OPERATION;
+        event_traced(
+            &format!(
+                "event={OPERATION} world_id={} channel_id={} result=delivery_disabled elapsed_ms={}",
+                config.scope.world_id,
+                config.scope.channel_id,
+                locator_started.elapsed().as_millis(),
+            ),
+            None,
+        );
+    }
     // D3 step 9: three loops under one shutdown token.
     let shutdown = CancellationToken::new();
     let listener_config = GameplayListenerConfig {
@@ -4960,6 +4957,90 @@ fn fixture_tls_leaf(
 mod tests {
     #![allow(clippy::expect_used)]
     use super::*;
+
+    #[test]
+    fn recovery_locator_loads_trusted_coin_config_and_public_der()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = tempfile::Builder::new()
+            .prefix("locator-coin-")
+            .permissions(std::fs::Permissions::from_mode(0o700))
+            .tempdir_in(env!("CARGO_MANIFEST_DIR"))?;
+        let dir = directory.path();
+        let pem = |label, der: &[u8]| {
+            use base64::Engine as _;
+            let encoded = base64::engine::general_purpose::STANDARD.encode(der);
+            format!("-----BEGIN {label}-----\n{encoded}\n-----END {label}-----\n")
+        };
+        let ca = fixture_tls_ca()?;
+        let locator = fixture_tls_leaf(
+            &ca,
+            "locator.test",
+            vec![rcgen::ExtendedKeyUsagePurpose::ClientAuth],
+        )?;
+        let coin = fixture_tls_leaf(
+            &ca,
+            "coin.test",
+            vec![rcgen::ExtendedKeyUsagePurpose::ClientAuth],
+        )?;
+        let write = |name, bytes: &[u8], mode| -> std::io::Result<_> {
+            let path = dir.join(name);
+            std::fs::write(&path, bytes)?;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode))?;
+            Ok(path)
+        };
+        let locator = super::super::config::RecoveryLocatorConfig {
+            client_certificate_file: write(
+                "locator.pem",
+                pem("CERTIFICATE", locator.cert.der().as_ref()).as_bytes(),
+                0o600,
+            )?,
+            client_key_file: write(
+                "locator.key",
+                pem("PRIVATE KEY", &locator.signing_key.serialize_der()).as_bytes(),
+                0o600,
+            )?,
+        };
+        let cert = write("coin.der", coin.cert.der().as_ref(), 0o644)?;
+        let key = write("coin.key", &coin.signing_key.serialize_der(), 0o600)?;
+        let root = write("coin-root.der", ca.der().as_ref(), 0o644)?;
+        let coin_config = write(
+            "coin.json",
+            &serde_json::to_vec(&serde_json::json!({
+                "source_authority": "coin-fixture",
+                "endpoint": "127.0.0.1:8443",
+                "peer_name": "coin.test",
+                "trust_roots_der": [root],
+                "client_certificate_der": cert,
+                "client_key_der": key,
+            }))?,
+            0o644,
+        )?;
+        let config = NodeConfig::parse(super::super::config::tests::NODE.as_bytes())?;
+        let result = load_recovery_locator(
+            &config,
+            &locator,
+            &[],
+            &[fixture_tls_leaf(
+                &ca,
+                "game.test",
+                vec![rcgen::ExtendedKeyUsagePurpose::ServerAuth],
+            )?
+            .cert
+            .der()
+            .clone()],
+            &[ca.der().clone()],
+            effective_uid(),
+            Some(&coin_config),
+        );
+        assert!(
+            result.is_ok(),
+            "valid public Coin material must not disable the locator: {:?}",
+            result.err(),
+        );
+        Ok(())
+    }
 
     #[test]
     fn enabled_security_streams_must_validate_before_readiness() {

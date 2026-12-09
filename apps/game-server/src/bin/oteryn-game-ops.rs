@@ -1101,26 +1101,15 @@ fn reporter(
                 .into(),
         ));
     }
-    let producer = |key: &'static str, path: &std::path::Path| {
-        certificates(&read_file(
-            key,
-            path,
-            FileClass::Secret,
-            service,
-            MAX_PEM_BYTES,
-        )?)
-        .map_err(|_| Failure::Input(key.into()))
-    };
-    let mut others = vec![
-        producer(
-            "platform.client_certificate_file",
-            &node.platform.client_certificate_file,
-        )?,
-        producer(
-            "platform.runtime_status.client_certificate_file",
-            &status.client_certificate_file,
-        )?,
-    ];
+    if node
+        .platform
+        .recovery_locator
+        .as_ref()
+        .is_some_and(|locator| locator.client_key_file == config.client_key_file)
+    {
+        return Err(invalid("client identity"));
+    }
+    let mut others = scope_report_producer_leaves(&node.platform, service)?;
     // Every configured node host's certificate is required (§3), and each
     // must be the certificate of the identity it is configured for (§5).
     for (identity, path) in &config.node_certificate_files {
@@ -1159,6 +1148,42 @@ fn reporter(
     )
     .map_err(|_| invalid("client identity"))?;
     Ok(Some(Reporter { config, descriptor }))
+}
+
+fn scope_report_producer_leaves(
+    platform: &oteryn_game_server::node::config::PlatformConfig,
+    service: u32,
+) -> Result<Vec<Vec<CertificateDer<'static>>>, Failure> {
+    let status = platform.runtime_status.as_ref().ok_or_else(|| {
+        Failure::Input("--node-config platform.runtime_status is required for reporting".into())
+    })?;
+    let producer = |key: &'static str, path: &std::path::Path| {
+        certificates(&read_file(
+            key,
+            path,
+            FileClass::Secret,
+            service,
+            MAX_PEM_BYTES,
+        )?)
+        .map_err(|_| Failure::Input(key.into()))
+    };
+    let mut leaves = vec![
+        producer(
+            "platform.client_certificate_file",
+            &platform.client_certificate_file,
+        )?,
+        producer(
+            "platform.runtime_status.client_certificate_file",
+            &status.client_certificate_file,
+        )?,
+    ];
+    if let Some(locator) = &platform.recovery_locator {
+        leaves.push(producer(
+            "platform.recovery_locator.client_certificate_file",
+            &locator.client_certificate_file,
+        )?);
+    }
+    Ok(leaves)
 }
 
 /// Retained state files, so the identity binding is independent of the
@@ -1975,6 +2000,79 @@ fn main() -> ExitCode {
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+
+    #[test]
+    fn scope_assignment_reporter_refuses_locator_key_reuse()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use std::os::unix::fs::PermissionsExt;
+        let directory = tempfile::Builder::new()
+            .prefix("scope-report-locator-")
+            .permissions(std::fs::Permissions::from_mode(0o700))
+            .tempdir_in(env!("CARGO_MANIFEST_DIR"))?;
+        let dir = directory.path();
+        let pem = |label, der: &[u8]| {
+            use base64::Engine as _;
+            let encoded = base64::engine::general_purpose::STANDARD.encode(der);
+            format!("-----BEGIN {label}-----\n{encoded}\n-----END {label}-----\n")
+        };
+        let path = dir.display();
+        let issue = |name: &str| {
+            let key = rcgen::KeyPair::generate()?;
+            let mut params = rcgen::CertificateParams::new(vec![name.into()])?;
+            params.extended_key_usages = vec![rcgen::ExtendedKeyUsagePurpose::ClientAuth];
+            Ok::<_, rcgen::Error>((params.self_signed(&key)?, key))
+        };
+        let (evidence, _) = issue("evidence.test")?;
+        let (status, _) = issue("status.test")?;
+        let (locator, locator_key) = issue("locator.test")?;
+        for (name, cert) in [
+            ("evidence", &evidence),
+            ("status", &status),
+            ("locator", &locator),
+        ] {
+            let file = dir.join(format!("{name}.pem"));
+            std::fs::write(&file, pem("CERTIFICATE", cert.der().as_ref()))?;
+            std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o600))?;
+        }
+        let platform = toml::from_str(&format!(
+            r#"
+source_authority = "platform"
+endpoint = "127.0.0.1:8443"
+peer_name = "source.test"
+trust_roots_file = "{path}/roots.pem"
+client_certificate_file = "{path}/evidence.pem"
+client_key_file = "{path}/evidence.key"
+descriptor_revision = 1
+installed_at = 1
+[runtime_status]
+client_certificate_file = "{path}/status.pem"
+client_key_file = "{path}/status.key"
+assignment_epoch = 1
+[recovery_locator]
+client_certificate_file = "{path}/locator.pem"
+client_key_file = "{path}/locator.key"
+"#
+        ))?;
+        let leaves = scope_report_producer_leaves(&platform, secure_file::effective_uid())
+            .map_err(|err| format!("{err:?}"))?;
+        let leaves = leaves.iter().map(Vec::as_slice).collect::<Vec<_>>();
+        let mut report = rcgen::CertificateParams::new(vec!["assignment.test".into()])?;
+        report.extended_key_usages = vec![rcgen::ExtendedKeyUsagePurpose::ClientAuth];
+        let report = report.self_signed(&locator_key)?;
+        let result = ScopeAssignmentDescriptor::new(
+            ("127.0.0.1".into(), 8443),
+            "source.test".into(),
+            vec![evidence.der().clone()],
+            vec![report.der().clone()],
+            PrivateKeyDer::try_from(locator_key.serialize_der())?,
+            &leaves,
+        );
+        assert!(
+            result.is_err(),
+            "alternate certificate with the locator key must be rejected"
+        );
+        Ok(())
+    }
 
     #[test]
     fn unprivileged_qualification_operator_requires_feature_and_setting() {

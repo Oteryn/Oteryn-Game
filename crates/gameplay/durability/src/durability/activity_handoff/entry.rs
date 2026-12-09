@@ -593,6 +593,7 @@ pub(super) async fn issue_successor(
         now.div_euclid(1000),
     )
     .await?;
+    super::super::fresh_admission::recovery_locator::stage(tx, destination, true).await?;
     Ok(())
 }
 

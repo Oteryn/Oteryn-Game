@@ -1,4 +1,5 @@
 use crate::bestiary_postgres_harness::{self as fixture, Harness, TestResult, debug, id};
+use crate::durability::DurabilityRoot;
 use crate::durability::admission_authority_guards::AdmissionGuardStore;
 use crate::durability::fresh_admission::{
     ExpiredLossReleaseV1, FreshAdmissionDecision, FreshAdmissionStore, OfflineSessionRelease,
@@ -11,8 +12,8 @@ use crate::foundation::{AuthenticatedTransportRefV1, CharacterId, GameSessionId}
 use oteryn_gameplay_dispatch::gameplay_transport::composed_test_owner::fresh_fixture::fresh::Source;
 use sqlx::Connection;
 
-const EPOCH: i64 = 7;
-const SOURCE: &str = "locator-test-readiness";
+pub(super) const EPOCH: i64 = 7;
+pub(super) const SOURCE: &str = "locator-test-readiness";
 const ACCOUNT: &str = "28020304-0506-7008-800a-0b0c0d0e0f28";
 
 pub(super) fn run(
@@ -50,15 +51,20 @@ pub(super) async fn bind_assignment(h: &Harness) -> TestResult {
         .await
         .map_err(debug)?
         .ok_or("assignment missing")?;
-    h.root
-        .bind_recovery_locator_assignment(&assignment, h.node.fact(), EPOCH, SOURCE.into())
-        .await?;
+    DurabilityRoot::bind_recovery_locator_assignment(
+        &h.pool,
+        &assignment,
+        h.node.fact(),
+        EPOCH,
+        SOURCE,
+    )
+    .await?;
     Ok(())
 }
 
 pub(super) async fn assert_row(h: &Harness, expected: Option<(bool, i64)>) -> TestResult {
     let row: Option<(bool, i64, i64, i64, String, i64, bool)> = sqlx::query_as(
-        "SELECT present,locator_revision,assignment_epoch,scope_ownership_generation,
+        "SELECT present,locator_revision,assignment_epoch,scope_ownership_generation::bigint,
                 source_authority,delivered_revision,committed_at<=clock_timestamp()
          FROM game_recovery_locator_outbox
          WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid
@@ -139,6 +145,80 @@ fn recovery_locator_rolled_back_placement_leaves_no_row() -> TestResult {
 }
 
 #[test]
+fn recovery_locator_assignment_binding_matches_the_schema_generation_range() -> TestResult {
+    run("locator_generation_range", async |h| {
+        let mut assignment = h
+            .root
+            .read_runtime_scope_assignment(fixture::scope()?)
+            .await
+            .map_err(debug)?
+            .ok_or("Channel assignment")?;
+        for generation in [9_007_199_254_740_992, u64::MAX] {
+            // Seed high-water values that would take trillions of valid replacements
+            // to reach. Exercise the real locator binding with the resulting row.
+            let mut tx = h.pool.begin().await?;
+            sqlx::query("SET LOCAL session_replication_role=replica")
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query(
+                "UPDATE game_runtime_scope_assignments SET ownership_generation=$1::text::numeric",
+            )
+            .bind(generation.to_string())
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
+            assignment.ownership_generation = generation;
+            let result = DurabilityRoot::bind_recovery_locator_assignment(
+                &h.pool,
+                &assignment,
+                h.node.fact(),
+                EPOCH,
+                SOURCE,
+            )
+            .await;
+            assert!(result.is_ok(), "schema generation {generation}: {result:?}");
+        }
+        assignment.ownership_generation = 0;
+        assert!(
+            DurabilityRoot::bind_recovery_locator_assignment(
+                &h.pool,
+                &assignment,
+                h.node.fact(),
+                EPOCH,
+                SOURCE,
+            )
+            .await
+            .is_err()
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn recovery_locator_fresh_commit_without_a_binding_stays_pending() -> TestResult {
+    run("locator_unbound_fresh", async |h| {
+        super::engnpc2_live_transport::fresh(h).await?;
+        assert_unbound(h, Some((true, 1, 0))).await
+    })
+}
+
+async fn assert_unbound(h: &Harness, expected: Option<(bool, i64, i64)>) -> TestResult {
+    let row = sqlx::query_as(
+        "SELECT present,locator_revision,delivered_revision FROM game_recovery_locator_outbox
+         WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid
+           AND channel_id=encode($3,'hex')::uuid AND account_id=$4::text::uuid",
+    )
+    .bind(id(41).as_slice())
+    .bind(id(42).as_slice())
+    .bind(id(43).as_slice())
+    .bind(ACCOUNT)
+    .fetch_optional(&h.pool)
+    .await?;
+    assert_eq!(row, expected);
+    Ok(())
+}
+
+#[test]
 fn recovery_locator_terminal_release_advances_once() -> TestResult {
     run("locator_release", async |h| {
         bind_assignment(h).await?;
@@ -173,82 +253,107 @@ fn recovery_locator_terminal_release_advances_once() -> TestResult {
 
 #[test]
 fn recovery_locator_offline_release_fences_and_rolls_back() -> TestResult {
-    run("locator_offline", async |h| {
-        bind_assignment(h).await?;
-        super::engnpc2_live_transport::fresh(h).await?;
-        h.root
-            .revoke_node_registration(h.node.fact())
-            .await
-            .map_err(debug)?;
+    run("locator_offline", async |h| exercise_offline(h, true).await)
+}
 
-        let deployment = format!("test:{}", uuid(70));
-        let operator = "locator-operator";
-        let database: String = sqlx::query_scalar("SELECT quote_ident(current_database())")
-            .fetch_one(&h.pool)
-            .await?;
-        // The existing SQL gate checks the database setting in pg_db_role_setting.
-        sqlx::query(sqlx::AssertSqlSafe(format!(
-            "ALTER DATABASE {} SET oteryn.offline_deployment = '{}'",
-            database, deployment,
-        )))
-        .execute(&h.pool)
-        .await?;
-        sqlx::query("INSERT INTO game_admin_offline_executor_actors VALUES ((session_user::regrole)::oid,$1,$2::text::name)")
-            .bind(&deployment).bind(operator).execute(&h.pool).await?;
-
-        let store = FreshAdmissionStore::from_root(h.root.clone());
-        let mut connection = h.pool.acquire().await?;
-        for (generation, commit) in [(2, false), (1, false), (1, true)] {
-            let request = serde_json::to_vec(&serde_json::json!({
-                "version": 1, "operation_id": uuid(71), "world_id": uuid(42),
-                "deployment": deployment, "operator": operator, "reason": "locator PG case",
-                "action": {"action": "logout", "request": {
-                    "character": uuid(41), "session": uuid(50), "generation": generation, "require_kick": false
-                }},
-            }))?;
-            let mut tx = connection.begin().await?;
-            sqlx::query("SET LOCAL transaction_timeout='1000ms'")
-                .execute(&mut *tx)
-                .await?;
-            sqlx::query("SELECT game_admin_offline_lock_executor_slot()")
-                .execute(&mut *tx)
-                .await?;
-            let release = store
-                .release_offline_session(
-                    &mut tx,
-                    OfflineSessionRelease {
-                        world: fixture::scope()?.world_id(),
-                        character: CharacterId::decode(&id(41)).map_err(debug)?,
-                        session: GameSessionId::decode(&id(50)).map_err(debug)?,
-                        connection_generation: generation,
-                        require_kick: false,
-                    },
-                    &request,
-                )
-                .await;
-            if generation == 2 {
-                assert!(matches!(
-                    release,
-                    Err(crate::durability::offline_character::OfflineCharacterError::StaleTarget)
-                ));
-            } else {
-                release.map_err(debug)?;
-            }
-            // The release can stage a tombstone, but a reporter cannot see it
-            // from a separate connection before the outer executor COMMIT.
-            assert_row(h, Some((true, 1))).await?;
-            if commit {
-                tx.commit().await?;
-            } else {
-                tx.rollback().await?;
-            }
-            assert_row(h, Some(if commit { (false, 2) } else { (true, 1) })).await?;
-        }
-        Ok(())
+#[test]
+fn recovery_locator_offline_release_of_pre_migration_session_stays_pending() -> TestResult {
+    run("locator_unbound_offline", async |h| {
+        exercise_offline(h, false).await
     })
 }
 
-fn uuid(tag: u8) -> String {
+pub(super) async fn exercise_offline(h: &Harness, bound: bool) -> TestResult {
+    if bound {
+        bind_assignment(h).await?;
+    }
+    super::engnpc2_live_transport::fresh(h).await?;
+    if !bound {
+        // Model a session committed before the migration created the outbox.
+        sqlx::query("DELETE FROM game_recovery_locator_outbox")
+            .execute(&h.pool)
+            .await?;
+    }
+    h.root
+        .revoke_node_registration(h.node.fact())
+        .await
+        .map_err(debug)?;
+
+    let deployment = format!("test:{}", uuid(70));
+    let operator = "locator-operator";
+    let database: String = sqlx::query_scalar("SELECT quote_ident(current_database())")
+        .fetch_one(&h.pool)
+        .await?;
+    // The existing SQL gate checks the database setting in pg_db_role_setting.
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "ALTER DATABASE {} SET oteryn.offline_deployment = '{}'",
+        database, deployment,
+    )))
+    .execute(&h.pool)
+    .await?;
+    sqlx::query("INSERT INTO game_admin_offline_executor_actors VALUES ((session_user::regrole)::oid,$1,$2::text::name)")
+            .bind(&deployment).bind(operator).execute(&h.pool).await?;
+
+    let store = FreshAdmissionStore::from_root(h.root.clone());
+    let mut connection = h.pool.acquire().await?;
+    for (generation, commit) in [(2, false), (1, false), (1, true)] {
+        let request = serde_json::to_vec(&serde_json::json!({
+            "version": 1, "operation_id": uuid(71), "world_id": uuid(42),
+            "deployment": deployment, "operator": operator, "reason": "locator PG case",
+            "action": {"action": "logout", "request": {
+                "character": uuid(41), "session": uuid(50), "generation": generation, "require_kick": false
+            }},
+        }))?;
+        let mut tx = connection.begin().await?;
+        sqlx::query("SET LOCAL transaction_timeout='1000ms'")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("SELECT game_admin_offline_lock_executor_slot()")
+            .execute(&mut *tx)
+            .await?;
+        let release = store
+            .release_offline_session(
+                &mut tx,
+                OfflineSessionRelease {
+                    world: fixture::scope()?.world_id(),
+                    character: CharacterId::decode(&id(41)).map_err(debug)?,
+                    session: GameSessionId::decode(&id(50)).map_err(debug)?,
+                    connection_generation: generation,
+                    require_kick: false,
+                },
+                &request,
+            )
+            .await;
+        if generation == 2 {
+            assert!(matches!(
+                release,
+                Err(crate::durability::offline_character::OfflineCharacterError::StaleTarget)
+            ));
+        } else {
+            release.map_err(debug)?;
+        }
+        // The release can stage a tombstone, but a reporter cannot see it
+        // from a separate connection before the outer executor COMMIT.
+        if bound {
+            assert_row(h, Some((true, 1))).await?;
+        } else {
+            assert_unbound(h, None).await?;
+        }
+        if commit {
+            tx.commit().await?;
+        } else {
+            tx.rollback().await?;
+        }
+        if bound {
+            assert_row(h, Some(if commit { (false, 2) } else { (true, 1) })).await?;
+        } else {
+            assert_unbound(h, commit.then_some((false, 1, 0))).await?;
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn uuid(tag: u8) -> String {
     production_server::node::uuid_text(&id(tag))
 }
 
@@ -278,7 +383,7 @@ fn recovery_locator_rollback_refuses_undelivered() -> TestResult {
         let (dropped, restored, ledger_removed): (bool, bool, bool) = sqlx::query_as(
             "SELECT to_regclass('game_recovery_locator_outbox') IS NULL,
                     has_function_privilege('oteryn_game_offline_executor','game_admin_offline_terminal(bytea,bigint,text)','EXECUTE'),
-                    NOT EXISTS (SELECT 1 FROM _sqlx_migrations WHERE version=3701)",
+                    NOT EXISTS (SELECT 1 FROM _sqlx_migrations WHERE version IN (3701, 3702))",
         ).fetch_one(&h.pool).await?;
         assert!(dropped && restored && ledger_removed);
         oteryn_gameplay_durability::GAME_MIGRATOR
@@ -317,6 +422,55 @@ fn recovery_locator_migration_upgrades_staging_schema() -> TestResult {
                     assert_eq!(grants, (true, true, false, false));
                     connection.close().await?;
                     println!("RECOVERY_LOCATOR_PG_EXECUTED locator_up");
+                    Ok(())
+                }.await;
+                database.cleanup().await?;
+                result
+            }).map_err(debug)
+        })?.join().unwrap_or_else(|failure| std::panic::resume_unwind(failure)).map_err(Into::into)
+}
+
+#[test]
+fn recovery_locator_forward_migration_preserves_published_and_conflicted_rows() -> TestResult {
+    let Some(admin) = fixture::configured_admin() else {
+        return Ok(());
+    };
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            fixture::runtime().map_err(debug)?.block_on(async {
+                let database = super::Database::create_at(admin, "locator_forward", Some(3701)).await?;
+                let result: TestResult = async {
+                    let mut connection = sqlx::PgConnection::connect(&database.url).await?;
+                    sqlx::query("INSERT INTO game_recovery_locator_assignments VALUES ($1::uuid, $2::uuid, 3, 4, $3)")
+                        .bind(uuid(21)).bind(uuid(22)).bind(SOURCE).execute(&mut connection).await?;
+                    sqlx::query("INSERT INTO game_recovery_locator_outbox
+                        (character_id, account_id, world_id, channel_id, present, assignment_epoch,
+                         scope_ownership_generation, locator_revision, committed_at, delivered_revision,
+                         conflicted_revision, source_authority)
+                        VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, true, 4, 3, 7, TIMESTAMPTZ '2026-12-01T00:00:00Z', 7, 0, $5),
+                               ($6::uuid, $2::uuid, $3::uuid, $4::uuid, false, 4, 3, 8, TIMESTAMPTZ '2026-12-02T00:00:00Z', 6, 8, $5)")
+                        .bind(uuid(23)).bind(uuid(24)).bind(uuid(21)).bind(uuid(22)).bind(SOURCE).bind(uuid(25))
+                        .execute(&mut connection).await?;
+                    let outbox = "SELECT to_jsonb(o) - 'conflicted_revision' FROM game_recovery_locator_outbox o ORDER BY character_id";
+                    let binding = "SELECT to_jsonb(a) FROM game_recovery_locator_assignments a";
+                    let rows: Vec<serde_json::Value> = sqlx::query_scalar(outbox).fetch_all(&mut connection).await?;
+                    let assignment: serde_json::Value = sqlx::query_scalar(binding).fetch_one(&mut connection).await?;
+                    assert_eq!(rows.len(), 2);
+                    oteryn_gameplay_durability::GAME_MIGRATOR.run(&mut connection).await?;
+                    let upgraded: Vec<serde_json::Value> = sqlx::query_scalar(outbox).fetch_all(&mut connection).await?;
+                    assert_eq!(upgraded, rows);
+                    assert_eq!(sqlx::query_scalar::<_, serde_json::Value>(binding).fetch_one(&mut connection).await?, assignment);
+                    let (marker_present, pending): (bool, i64) = sqlx::query_as(
+                        "SELECT EXISTS (SELECT 1 FROM pg_attribute
+                            WHERE attrelid = 'game_recovery_locator_outbox'::regclass
+                              AND attname = 'conflicted_revision' AND NOT attisdropped),
+                            (SELECT count(*) FROM game_recovery_locator_outbox WHERE locator_revision > delivered_revision)",
+                    ).fetch_one(&mut connection).await?;
+                    assert!(!marker_present);
+                    assert_eq!(pending, 1);
+                    connection.close().await?;
+                    println!("RECOVERY_LOCATOR_PG_EXECUTED locator_forward");
                     Ok(())
                 }.await;
                 database.cleanup().await?;

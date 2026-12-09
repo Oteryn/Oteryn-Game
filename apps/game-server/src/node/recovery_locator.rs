@@ -1,6 +1,6 @@
-use super::{
-    CancellationToken, DurabilityError, DurabilityRoot, Duration, NodeConfig, event_traced,
-};
+use super::{CancellationToken, DurabilityRoot, Duration, event_traced, uuid_text};
+use crate::durability::runtime_scope_assignment::{NodeRegistrationFact, RuntimeScopeAssignment};
+use crate::foundation::RuntimeScopeRefV1;
 use crate::native_admission_source::recovery_locator::{
     Delivery, Locator, OPERATION, RecoveryLocatorDescriptor,
 };
@@ -11,28 +11,14 @@ const POLL: Duration = Duration::from_secs(1);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 const STORE_TIMEOUT: Duration = Duration::from_secs(3);
 
-pub(super) struct Assignment {
+struct Assignment {
     world: String,
     channel: String,
-    generation: i64,
+    generation: u64,
     epoch: i64,
 }
 
 impl Assignment {
-    pub(super) fn new(
-        config: &NodeConfig,
-        generation: u64,
-        epoch: i64,
-    ) -> Result<Self, DurabilityError> {
-        Ok(Self {
-            world: config.scope.world_id.clone(),
-            channel: config.scope.channel_id.clone(),
-            generation: i64::try_from(generation)
-                .map_err(|_| DurabilityError::InvalidStoredState)?,
-            epoch,
-        })
-    }
-
     fn log(&self, class: &str, started: Instant) {
         event_traced(
             &format!(
@@ -69,10 +55,26 @@ impl Drop for Reporter {
 
 pub(super) fn start(
     root: &DurabilityRoot,
-    assignment: Assignment,
+    current: RuntimeScopeAssignment,
+    node: NodeRegistrationFact,
+    epoch: i64,
+    source: String,
     descriptor: RecoveryLocatorDescriptor,
     stop: CancellationToken,
 ) -> Option<Reporter> {
+    let RuntimeScopeRefV1::Channel {
+        world_id,
+        channel_id,
+    } = current.scope
+    else {
+        return None;
+    };
+    let assignment = Assignment {
+        world: uuid_text(world_id.as_bytes()),
+        channel: uuid_text(channel_id.as_bytes()),
+        generation: current.ownership_generation,
+        epoch,
+    };
     let pool = PgPoolOptions::new()
         .max_connections(1)
         .acquire_timeout(STORE_TIMEOUT)
@@ -84,7 +86,25 @@ pub(super) fn start(
             async move {
                 tokio::select! {
                     () = stop.cancelled() => {}
-                    () = run(pool, assignment, descriptor) => {}
+                    () = async {
+                        let mut backoff = POLL;
+                        loop {
+                            let started = Instant::now();
+                            let bound = tokio::time::timeout(
+                                STORE_TIMEOUT,
+                                DurabilityRoot::bind_recovery_locator_assignment(
+                                    &pool, &current, node, epoch, &source,
+                                ),
+                            ).await;
+                            if matches!(bound, Ok(Ok(()))) {
+                                break;
+                            }
+                            assignment.log("binding_unavailable", started);
+                            tokio::time::sleep(backoff).await;
+                            backoff = (backoff * 2).min(MAX_BACKOFF);
+                        }
+                        run(pool, assignment, descriptor).await;
+                    } => {}
                 }
             },
         ),
@@ -92,25 +112,35 @@ pub(super) fn start(
 }
 
 async fn run(pool: PgPool, assignment: Assignment, mut descriptor: RecoveryLocatorDescriptor) {
+    // The current binding may deliver an unbound or retired owner's latest
+    // placement. Keep its committed revision and timestamp across that handover.
+    let generation = assignment.generation.to_string();
     let mut after: Option<String> = None;
     let mut backoff = POLL;
     loop {
         let started = Instant::now();
         let pending = tokio::time::timeout(STORE_TIMEOUT, sqlx::query_as::<_, Pending>(
-            r#"SELECT character_id::text AS character, account_id::text AS account,
-                      source_authority AS source, present, locator_revision AS revision,
-                      to_char(committed_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') AS committed
-               FROM game_recovery_locator_outbox
-               WHERE world_id=$1::text::uuid AND channel_id=$2::text::uuid
-                 AND scope_ownership_generation=$3 AND assignment_epoch=$4
-                 AND locator_revision>delivered_revision AND locator_revision>conflicted_revision
-                 AND committed_at<=clock_timestamp()
-                 AND character_id>coalesce($5::text::uuid,'00000000-0000-0000-0000-000000000000'::uuid)
-               ORDER BY character_id LIMIT 1"#,
+            r#"SELECT o.character_id::text AS character, o.account_id::text AS account,
+                      a.source_authority AS source, o.present, o.locator_revision AS revision,
+                      to_char(o.committed_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') AS committed
+               FROM game_recovery_locator_outbox o
+               JOIN game_runtime_scope_assignments c
+                 ON c.scope_key='\x01'::bytea || uuid_send(o.world_id) || uuid_send(o.channel_id)
+                AND c.state=1 AND c.ownership_generation=$3::text::numeric
+               JOIN game_recovery_locator_assignments a
+                 ON a.world_id=o.world_id AND a.channel_id=o.channel_id
+                AND a.scope_ownership_generation=c.ownership_generation AND a.assignment_epoch=$4
+               WHERE o.world_id=$1::text::uuid AND o.channel_id=$2::text::uuid
+                 AND o.locator_revision>o.delivered_revision
+                 AND (o.assignment_epoch IS NULL OR o.assignment_epoch<=$4)
+                 AND (o.scope_ownership_generation IS NULL OR o.scope_ownership_generation<=c.ownership_generation)
+                 AND o.committed_at<=clock_timestamp()
+                 AND o.character_id>coalesce($5::text::uuid,'00000000-0000-0000-0000-000000000000'::uuid)
+               ORDER BY o.character_id LIMIT 1"#,
         )
         .bind(&assignment.world)
         .bind(&assignment.channel)
-        .bind(assignment.generation)
+        .bind(&generation)
         .bind(assignment.epoch)
         .bind(after.as_deref())
         .fetch_optional(&pool)).await;
@@ -142,17 +172,6 @@ async fn run(pool: PgPool, assignment: Assignment, mut descriptor: RecoveryLocat
                 committed_at: &row.committed,
             })
             .await;
-        let update = match delivery {
-            Ok(Delivery::Acknowledged(_)) => Some(
-                "UPDATE game_recovery_locator_outbox SET delivered_revision=locator_revision
-                 WHERE character_id=$1::text::uuid AND locator_revision=$2 AND assignment_epoch=$3",
-            ),
-            Ok(Delivery::Conflict) => Some(
-                "UPDATE game_recovery_locator_outbox SET conflicted_revision=locator_revision
-                 WHERE character_id=$1::text::uuid AND locator_revision=$2 AND assignment_epoch=$3",
-            ),
-            _ => None,
-        };
         let class = match delivery {
             Ok(Delivery::Acknowledged(_)) => "acknowledged",
             Ok(Delivery::Conflict) => "conflict",
@@ -164,14 +183,16 @@ async fn run(pool: PgPool, assignment: Assignment, mut descriptor: RecoveryLocat
             Err(_) => "exchange_failed",
         };
         after = Some(row.character);
-        if let Some(update) = update {
+        if matches!(delivery, Ok(Delivery::Acknowledged(_))) {
             let stored = tokio::time::timeout(
                 STORE_TIMEOUT,
-                sqlx::query(update)
-                    .bind(after.as_deref())
-                    .bind(row.revision)
-                    .bind(assignment.epoch)
-                    .execute(&pool),
+                sqlx::query(
+                    "UPDATE game_recovery_locator_outbox SET delivered_revision=locator_revision
+                     WHERE character_id=$1::text::uuid AND locator_revision=$2",
+                )
+                .bind(after.as_deref())
+                .bind(row.revision)
+                .execute(&pool),
             )
             .await;
             if matches!(stored, Ok(Ok(_))) {
