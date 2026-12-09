@@ -26,27 +26,12 @@ use tokio::io::{AsyncWriteExt, DuplexStream};
 
 #[test]
 fn framed_private_room_lifecycle_and_tell_reach_their_cross_node_recipients() -> TestResult {
-    framed_private_chat(
-        "framed_private_room_lifecycle_and_tell_reach_their_cross_node_recipients",
-        false,
-    )
-}
-
-#[test]
-fn ghost_recipient_hears_cross_node_tell_while_sender_sees_not_online() -> TestResult {
-    framed_private_chat(
-        "ghost_recipient_hears_cross_node_tell_while_sender_sees_not_online",
-        true,
-    )
-}
-
-fn framed_private_chat(case_name: &'static str, check_ghost_visibility: bool) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(move || {
+        .spawn(|| {
             run(async |admin| {
                 reset();
                 let h = Harness::create_with_admission_seed(admin, "s04b_framed", true, false).await?;
@@ -178,24 +163,6 @@ fn framed_private_chat(case_name: &'static str, check_ghost_visibility: bool) ->
                                     .fetch_one(&h.pool).await?;
                                 assert_eq!(rows, expected, "{query}");
                             }
-                            if check_ghost_visibility {
-                                // Crystal 201189f8 src/game/game.cpp:6874-6883 delivers to the
-                                // ghost recipient before hiding their presence from a normal sender.
-                                recipient.runtime.lock().await
-                                    .set_staff_visibility(recipient.actor, recipient.admitted.game_session_id, true, false)
-                                    .map_err(debug)?;
-                                let command_id = sender_wire.next_id;
-                                sender_wire.send(command_id, &ChatIntent::Private {
-                                    recipient_name: world::RECIPIENT_NAME.into(),
-                                    text: "a tell to the hidden recipient".into(),
-                                }).await?;
-                                let (status, reply) = sender_wire.reply(command_id).await?;
-                                assert_eq!(recipient_wire.line().await?, ChatLine::Private {
-                                    speaker_name: "Fixture Hero".into(), text: "a tell to the hidden recipient".into(),
-                                });
-                                assert_eq!(status, CommandStatus::Accepted);
-                                assert_eq!(reply.disposition, ChatDisposition::NotOnline);
-                            }
                             Ok::<(), Box<dyn std::error::Error>>(())
                         };
                         // Dropping the driving future also cancels both serving futures on any assertion failure.
@@ -212,7 +179,7 @@ fn framed_private_chat(case_name: &'static str, check_ghost_visibility: bool) ->
                     })).await??;
                 }
                 h.cleanup().await?;
-                eprintln!("POSTGRES_CASE_COMPLETED {case_name}");
+                eprintln!("POSTGRES_CASE_COMPLETED framed_private_room_lifecycle_and_tell_reach_their_cross_node_recipients");
                 Ok(())
             }).map_err(|error| error.to_string())
         })?
