@@ -966,13 +966,13 @@ async fn cast_connection(
             }
         }
         client.shutdown().await?;
-        if read_replies {
-            loop {
-                match read_frame(&mut client).await {
-                    Ok(frame) => frames.push(frame),
-                    Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => break,
-                    Err(error) => return Err(error.into()),
-                }
+        // Keep the read half alive until the server has processed the last frame.
+        // Otherwise dropping the peer races the join snapshot and masks stale input.
+        loop {
+            match read_frame(&mut client).await {
+                Ok(frame) => frames.push(frame),
+                Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => break,
+                Err(error) => return Err(error.into()),
             }
         }
         Ok::<_, Box<dyn std::error::Error>>(frames)
