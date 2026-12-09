@@ -30,10 +30,10 @@ const PLATINUM: &str = "oteryn:item.tibia.i3035";
 const BAG: &str = "oteryn:item.tibia.i2854";
 
 type Reply = (CommandStatus, Vec<u8>);
-struct Scenario<'a, 'b, 'c> {
-    owner: &'a ComposedFreshAdmission<'a, 'b, 'c>,
+struct Scenario<'case, 'a, 'b, 'c> {
+    owner: &'case ComposedFreshAdmission<'a, 'b, 'c>,
     admitted: AdmittedSession,
-    pool: &'a sqlx::PgPool,
+    pool: &'case sqlx::PgPool,
     items: Vec<[u8; 16]>,
     corpse: [u8; 16],
     food_ref: u32,
@@ -43,7 +43,9 @@ fn run_case(
     name: &'static str,
     loot: &'static [(&'static str, u32)],
     resume: bool,
-    case: impl for<'a, 'b, 'c> AsyncFnOnce(Scenario<'a, 'b, 'c>) -> TestResult + Send + 'static,
+    case: impl for<'case, 'a, 'b, 'c> AsyncFnOnce(Scenario<'case, 'a, 'b, 'c>) -> TestResult
+    + Send
+    + 'static,
 ) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
@@ -309,7 +311,7 @@ fn assign(category: Option<QuickLootCategory>, bag: u8, fallback: bool) -> Quick
     }
 }
 
-impl Scenario<'_, '_, '_> {
+impl Scenario<'_, '_, '_, '_> {
     async fn send(&mut self, command: (u32, Vec<u8>)) -> TestResult<Reply> {
         let (mut replies, _) = super::parameter_spell_fixtures::exchange(
             self.owner,
@@ -374,7 +376,7 @@ impl Scenario<'_, '_, '_> {
 }
 
 async fn assert_assignment_rejected(
-    mut scenario: Scenario<'_, '_, '_>,
+    mut scenario: Scenario<'_, '_, '_, '_>,
     command: (u32, Vec<u8>),
 ) -> TestResult {
     scenario.accept(assign(None, 71, true)).await?;
@@ -545,6 +547,7 @@ fn interrupted_filter_clear_preserves_the_prior_mode_and_list_across_reconnect()
                     ..request(QuickLootAction::FilterSelect)
                 })
                 .await?;
+            let pool = scenario.pool;
             let snapshot = || {
                 sqlx::query_as::<_, (bool, Vec<String>, i64)>(
                     "SELECT accept_only,
@@ -553,7 +556,7 @@ fn interrupted_filter_clear_preserves_the_prior_mode_and_list_across_reconnect()
                    (SELECT count(*) FROM game_quick_loot_receipts)
                  FROM game_character_quick_loot_settings",
                 )
-                .fetch_one(scenario.pool)
+                .fetch_one(pool)
             };
             assert_eq!(snapshot().await?, (false, vec![FOOD.into()], 2));
 
@@ -616,7 +619,7 @@ fn interrupted_filter_clear_preserves_the_prior_mode_and_list_across_reconnect()
 }
 
 async fn disconnect_at_filter_receipt(
-    scenario: &Scenario<'_, '_, '_>,
+    scenario: &Scenario<'_, '_, '_, '_>,
     command: &(u32, Vec<u8>),
 ) -> TestResult<AdmittedSession> {
     use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
