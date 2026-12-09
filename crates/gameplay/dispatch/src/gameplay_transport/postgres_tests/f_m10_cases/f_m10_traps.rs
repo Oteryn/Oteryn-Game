@@ -146,12 +146,11 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         })
         .collect::<TestResult<Vec<_>>>()?;
     let closed: Vec<_> = TRAPS.iter().map(|&(_, id, ..)| id).collect();
-    let map = world_with_objects(
-        &callback("liquid-black-shortcut")?,
-        trigger,
-        &objects,
-        &closed,
-    )?;
+    // Reuse the corridor shape without installing the shortcut's StepIn trigger.
+    let mut corridor = callback("liquid-black-shortcut")?;
+    corridor.selector.action = None;
+    corridor.teleport = None;
+    let map = world_with_objects(&corridor, trigger, &objects, &closed)?;
     let start = at(i32::from(trigger.x) - 1, i32::from(trigger.y));
     let channel_pin = ChannelContentPin::from_activation(
         world,
