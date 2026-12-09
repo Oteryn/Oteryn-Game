@@ -183,9 +183,10 @@ fn f_p14_chosen_sword_and_debited_pool_appear_on_next_login() -> Result<(), Erro
 
 async fn replay_training() -> Result<(), Error> {
     use wire::CommandStatus::Accepted;
-    // Draft wire payloads for comparison, sword selection and successor comparison.
+    // Command-result payloads from the dispatch PostgreSQL training cases. The
+    // session fixture wraps them in fresh envelopes for each connection.
     const BEFORE: &[u8] = &[0, 0, 10, 0, 10, 0, 10, 0, 10, 0, 10, 0, 208, 2];
-    const CHOSEN: &[u8] = &[8, 3, 16, 3, 24, 192, 209, 2, 32, 0];
+    const CHOSEN: &[u8] = &[8, 3, 16, 4, 24, 192, 209, 2, 32, 0];
     const SETTLED: &[u8] = &[0, 0, 10, 0, 10, 0, 12, 0, 10, 0, 10, 0, 198, 2];
 
     let (link, mut peer, task) = login(1).await?;
