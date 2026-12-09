@@ -15,6 +15,23 @@ use wire::world_spatial_entities::{
     encode_world_spatial_entities_snapshot_with_item_handles,
 };
 
+// Live CommandResult envelopes recorded by f_add0066_wire against PostgreSQL.
+// The duplex peer reapplies its own connection generation, sequence and ordinal.
+const STEP_SELECTED: &[u8] = &[8, 8, 16, 1, 24, 2, 34, 10, 8, 2, 16, 1, 42, 4, 8, 2, 120, 1];
+const STEP_LEGACY: &[u8] = &[8, 8, 16, 1, 24, 14, 34, 8, 8, 11, 16, 1, 42, 2, 8, 2];
+const USE_SELECTED: &[u8] = &[8, 8, 16, 1, 24, 8, 34, 10, 8, 8, 16, 1, 42, 4, 8, 5, 120, 2];
+const USE_LEGACY: &[u8] = &[8, 8, 16, 1, 24, 20, 34, 8, 8, 17, 16, 1, 42, 2, 8, 5];
+const MOVE_SELECTED: &[u8] = &[8, 8, 16, 1, 24, 1, 34, 10, 8, 1, 16, 1, 42, 4, 8, 9, 120, 4];
+const MOVE_LEGACY: &[u8] = &[8, 8, 16, 1, 24, 2, 34, 8, 8, 2, 16, 1, 42, 2, 8, 9];
+
+fn recorded_payload(frame: &[u8]) -> Result<&[u8], Error> {
+    let envelope = wire::decode_wire_envelope(frame)?;
+    assert_eq!(envelope.message_type(), wire::MessageType::CommandResult);
+    let reply = wire::decode_command_result(envelope.payload())?;
+    assert_eq!(reply.status, wire::CommandStatus::Accepted);
+    Ok(reply.payload)
+}
+
 const GENERATION: u64 = 2;
 const DEADLINE: Duration = Duration::from_secs(5);
 type Error = Box<dyn std::error::Error + Send + Sync>;
@@ -220,9 +237,9 @@ async fn replay(capabilities: &[u32]) -> Result<(), Error> {
 
     // Crystal 201189f8 src/utils/tools.cpp:1629-1630 (NOTPOSSIBLE).
     let (payload, text): (&[u8], _) = if detailed {
-        (&[8, 2, 120, 1], "Sorry, not possible.")
+        (recorded_payload(STEP_SELECTED)?, "Sorry, not possible.")
     } else {
-        (&[8, 2], "The way is blocked.")
+        (recorded_payload(STEP_LEGACY)?, "The way is blocked.")
     };
     let before = view.combat_status();
     link.request(StepDir::North);
@@ -234,9 +251,9 @@ async fn replay(capabilities: &[u32]) -> Result<(), Error> {
 
     // Crystal 201189f8 src/utils/tools.cpp:1420-1421 (TOOFARAWAY).
     let (payload, text): (&[u8], _) = if detailed {
-        (&[8, 5, 120, 2], "Too far away.")
+        (recorded_payload(USE_SELECTED)?, "Too far away.")
     } else {
-        (&[8, 5], "Use: move closer")
+        (recorded_payload(USE_LEGACY)?, "Use: move closer")
     };
     let menu = Menu::new(Target::Item(bag), false, false);
     let intent = wire::world_object::encode_use_item_intent(bag);
@@ -258,11 +275,11 @@ async fn replay(capabilities: &[u32]) -> Result<(), Error> {
     // https://tibia.fandom.com/wiki/Capacity describes the retail carrying limit.
     let (payload, text): (&[u8], _) = if detailed {
         (
-            &[8, 9, 120, 4],
+            recorded_payload(MOVE_SELECTED)?,
             "This object is too heavy for you to carry.",
         )
     } else {
-        (&[8, 9], "Item move refused")
+        (recorded_payload(MOVE_LEGACY)?, "Item move refused")
     };
     for (id, payload, expected) in [(4, payload, text), (5, &[8, 1][..], "Item moved")] {
         assert!(link.item_drag_begin(DragItem {
