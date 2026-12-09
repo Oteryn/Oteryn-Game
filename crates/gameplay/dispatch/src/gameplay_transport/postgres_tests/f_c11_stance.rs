@@ -512,6 +512,28 @@ async fn spend_harmony(
             .health,
         after_hp
     );
+    if let Some(member) = party_member {
+        {
+            let mut runtime = owner.runtime.lock().await;
+            let member_position = runtime.read_actor_position(member).map_err(debug)?;
+            let mut beyond_screen = member_position.position();
+            beyond_screen.x += 1;
+            runtime
+                .borrow_movement_position()
+                .commit_cardinal(member_position, beyond_screen)
+                .map_err(debug)?;
+        }
+        clock.set(start + 13_000_000);
+        let (_, outside) = owner
+            .refresh_source_party_serene(actor, session)
+            .await
+            .ok_or("Serene at dx=10")?;
+        assert!(
+            outside.serene,
+            "eight adjacent foes with the party member beyond dx=9"
+        );
+        assert_eq!((outside.harmony, outside.mana), (1, paid.mana));
+    }
     Ok(())
 }
 
@@ -621,9 +643,10 @@ async fn reach_serene_boundary(
         let mut member_position = runtime.read_actor_position(member).map_err(debug)?;
         // The eastern screen edge includes dx=9. The selected foe already occupies (1, 0).
         // https://www.tibia.com/news/?subtopic=newsarchive&id=8944 gives the crowd threshold of 8.
-        for _ in 0..9 {
+        for (dx, dy) in [(0, 1)].into_iter().chain([(1, 0); 9]).chain([(0, -1)]) {
             let mut next = member_position.position();
-            next.x += 1;
+            next.x += dx;
+            next.y += dy;
             member_position = runtime
                 .borrow_movement_position()
                 .commit_cardinal(member_position, next)
