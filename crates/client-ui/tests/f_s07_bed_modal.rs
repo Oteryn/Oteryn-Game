@@ -6,9 +6,9 @@ use oteryn_client_ui::server_modal::{
     Answer, Panel, TerminalReplies, answer, apply_result, keyboard_button, panel_text, query,
 };
 
-// Payloads for the server's Choose a Skill rule in dispatch/server_modal/rules.rs.
+// The dialog payload was captured from the served S07 PostgreSQL refusal scenario.
 // Keep the bytes independent of the encoder so decoding changes are observable.
-const BED_DIALOG: &[u8] = b"\x04\x01\x00\x00\x00\x0e\x00Choose a Skill\x2b\x00Please choose a skill for offline training:\x06\x04\x1a\x00Axe Fighting and Shielding\x02\x1b\x00Club Fighting and Shielding\x05\x1f\x00Distance Fighting and Shielding\x01\x1b\x00Fist Fighting and Shielding\x06\x19\x00Magic Level and Shielding\x03\x1c\x00Sword Fighting and Shielding\x02\x01\x04\x00Okay\x02\x06\x00Cancel\x01\x01\x02\x00";
+const BED_DIALOG: &[u8] = b"\x01\x01\x00\x00\x00\x0e\x00Choose a Skill\x2b\x00Please choose a skill for offline training:\x06\x04\x1a\x00Axe Fighting and Shielding\x02\x1b\x00Club Fighting and Shielding\x05\x1f\x00Distance Fighting and Shielding\x01\x1b\x00Fist Fighting and Shielding\x06\x19\x00Magic Level and Shielding\x03\x1c\x00Sword Fighting and Shielding\x02\x01\x04\x00Okay\x02\x06\x00Cancel\x01\x02\x00";
 const MAGIC_ANSWER: &[u8] = &[1, 0, 0, 0, 1, 1, 6];
 const SLEEP_ACK: &[u8] = &[3, 1, 0, 0, 0, 1, 1, 6];
 
@@ -17,7 +17,6 @@ fn bed_skill_dialog_shows_training_choices_and_closes_once_on_sleep_ack()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut panel = Panel {
         selected: true,
-        defaults: true,
         ..Panel::default()
     };
     let request = query(&mut panel).ok_or("bed modal query")?;
@@ -42,9 +41,15 @@ fn bed_skill_dialog_shows_training_choices_and_closes_once_on_sleep_ack()
             (3, "Sword Fighting and Shielding"),
         ]
     );
+    assert_eq!(keyboard_button(&panel, false), None);
+    assert_eq!(keyboard_button(&panel, true), Some(2));
+    assert_eq!(
+        displayed.buttons,
+        [(1, "Okay".into()), (2, "Cancel".into())]
+    );
     let choice = Answer {
         dialog_id: displayed.id,
-        button_id: keyboard_button(&panel, false).ok_or("confirmation button")?,
+        button_id: 1,
         choice_id: Some(6),
     };
     let request = answer(&mut panel, choice).ok_or("bed skill answer")?;
