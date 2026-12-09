@@ -409,7 +409,10 @@ fn scenario(case: Case) -> TestResult {
                     runtime
                         .initialize_pinned_test_position(
                             peer,
-                            crate::foundation::MovementLocalPosition { y: 13, ..edge },
+                            crate::foundation::MovementLocalPosition {
+                                y: start.y + 2,
+                                ..edge
+                            },
                         )
                         .map_err(debug)?;
                     [(npc, "Sam"), (rat, "Rat"), (peer, "Fixture Watcher")]
