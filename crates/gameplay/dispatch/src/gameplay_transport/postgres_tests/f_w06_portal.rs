@@ -553,3 +553,115 @@ fn ineligible_dragon_kill_with_winning_roll_creates_no_portal_or_charm_receipt()
         })
     })
 }
+
+#[test]
+fn warden_credit_captures_live_damagers_including_one_damage_and_excludes_fenced_leases()
+-> TestResult {
+    use crate::gameplay_transport::echo_warden::rewards::capture_recipients;
+
+    on_owner_stack(|| {
+        let mut encounter = Encounter::killed_rat(1, Some(1))?;
+        assert_eq!(
+            encounter
+                .runtime
+                .record_echo_death(encounter.death)
+                .map_err(debug)?,
+            EchoDeathEffect::SchedulePortal,
+        );
+        encounter
+            .runtime
+            .drive_echo_wardens(APPEARS, |_| true)
+            .map_err(debug)?;
+        assert!(encounter.enter(encounter.session, APPEARS).map_err(debug)?);
+        let runtime = &mut encounter.runtime;
+        runtime
+            .drive_echo_wardens(APPEARS, |_| true)
+            .map_err(debug)?;
+        let warden = runtime
+            .visible_entities()
+            .creatures
+            .iter()
+            .find(|entry| runtime.echo_variant(entry.actor) == Some(EchoVariant::Warden))
+            .ok_or("spawned Warden")?
+            .actor;
+        let health = runtime.companion_snapshot(warden).map_err(debug)?.health;
+        let mut participants = Vec::new();
+        for seed in [80, 82, 84] {
+            let character = CharacterId::decode(&id(seed)).map_err(debug)?;
+            let session = GameSessionId::decode(&id(seed + 1)).map_err(debug)?;
+            let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
+            let actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
+            runtime
+                .bind_attacker_lease(
+                    actor,
+                    session,
+                    CharacterLease::new(character, 1).map_err(debug)?,
+                )
+                .map_err(debug)?;
+            runtime
+                .initialize_first_entry_position(actor)
+                .map_err(debug)?;
+            participants.push((actor, session, character));
+        }
+        let one_damage = participants[0];
+        let fenced = participants[1];
+        let killer = (encounter.actor, encounter.session);
+        for ((actor, session), (command, amount)) in [
+            ((one_damage.0, one_damage.1), (1, 1)),
+            ((fenced.0, fenced.1), (1, 2)),
+            (killer, (2, health - 3)),
+        ] {
+            runtime
+                .borrow_exact_actor_commit_at(APPEARS)
+                .commit_damage_for_bound_attacker(
+                    warden,
+                    actor,
+                    CommandRef::new(session, CommandId::new(command).map_err(debug)?),
+                    0,
+                    OwnerDamageCommand {
+                        target: RAT.as_bytes(),
+                        occurrence: b"f-w06-warden-damager",
+                        binding: b"f-w06-warden-damager-v1",
+                        damage: amount,
+                    },
+                )
+                .map_err(debug)?;
+        }
+        let transition = runtime.mint_transition_fence().map_err(debug)?;
+        runtime
+            .fence_player_writes(
+                fenced.0,
+                fenced.1,
+                ChannelRuntimeV1::transition_fence(transition),
+            )
+            .map_err(debug)?;
+        let shares = runtime
+            .borrow_combat_death()
+            .reward_damage_shares(warden)
+            .map_err(debug)?;
+        assert_eq!(shares.len(), 3);
+
+        // Crystal 201189f8, data-global/scripts/custom/echo_warden/echo_warden_trigger.lua:13-39,47-55.
+        // The Warden pays each damager, including minor contributors. Oteryn also proves their
+        // current exact session lease when capturing credit.
+        let captured = capture_recipients(runtime, 1, &shares);
+        assert_eq!(captured.stars, 1);
+        let actual = captured
+            .recipients
+            .iter()
+            .map(|p| (p.character, p.session, p.lease_generation))
+            .collect::<std::collections::BTreeSet<_>>();
+        let killer_lease = runtime
+            .bound_attacker_lease(killer.0, killer.1)
+            .map_err(debug)?;
+        assert_eq!(
+            actual,
+            [
+                (killer_lease.character_id(), killer.1, 1),
+                (one_damage.2, one_damage.1, 1),
+            ]
+            .into()
+        );
+        Ok(())
+    })
+}
