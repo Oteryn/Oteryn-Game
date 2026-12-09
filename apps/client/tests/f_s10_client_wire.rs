@@ -158,7 +158,7 @@ fn npc_voice_travel_and_rashid_service_reach_the_native_view_across_connections(
             tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()?
-                .block_on(replay)
+                .block_on(replay())
         })?
         .join()
         .map_err(|_| "S10 client thread panicked")?
@@ -197,16 +197,27 @@ async fn replay() -> Result<(), Error> {
         lines: vec!["Do you seek a passage to Venore for 60 gold?".into()],
     })
     .map_err(|e| format!("{e:?}"))?;
+    write_frame(
+        &mut peer,
+        &wire::encode_state_delta(1, 3, 7, 1, 2, 1, &quote)?,
+    )
+    .await?;
+    until(|| Ok(link.npc_dialogue_panel().target == Some(PETROS))).await?;
+    link.chat_channel_dialog_open();
+    link.chat_channel_dialog_select(link.chat_dialog_entries().len() - 1);
+    assert!(link.chat_channel_dialog_confirm());
+    assert_eq!(link.chat_panel().console.current, Some(ChannelTab::Npc));
+    assert_eq!(
+        panel_text(&link.chat_panel()),
+        "Do you seek a passage to Venore for 60 gold?\n"
+    );
+
     let arrived = npc_service::encode_npc_conversation(&NpcConversation {
         open: None,
         lines: vec!["Set the sails!".into()],
     })
     .map_err(|e| format!("{e:?}"))?;
-    for (sequence, domain, revision, payload) in [
-        (3, 7, 1, quote),
-        (4, 7, 2, arrived),
-        (5, 1, 1, spatial(ARRIVAL)),
-    ] {
+    for (sequence, domain, revision, payload) in [(4, 7, 2, arrived), (5, 1, 1, spatial(ARRIVAL))] {
         write_frame(
             &mut peer,
             &wire::encode_state_delta(1, sequence, domain, revision, revision + 1, 1, &payload)?,
@@ -219,14 +230,7 @@ async fn replay() -> Result<(), Error> {
         Ok(at.x - origin.x == ARRIVAL.x - PORT.x && at.y - origin.y == ARRIVAL.y - PORT.y)
     })
     .await?;
-    link.chat_channel_dialog_open();
-    link.chat_channel_dialog_select(link.chat_dialog_entries().len() - 1);
-    assert!(link.chat_channel_dialog_confirm());
-    assert_eq!(link.chat_panel().console.current, Some(ChannelTab::Npc));
-    assert_eq!(
-        panel_text(&link.chat_panel()),
-        "Do you seek a passage to Venore for 60 gold?\nSet the sails!\n"
-    );
+    assert_eq!(panel_text(&link.chat_panel()), "Set the sails!\n");
     assert_eq!(link.npc_dialogue_panel().target, None);
     drop(link);
     drop(peer);

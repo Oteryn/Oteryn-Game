@@ -1,14 +1,24 @@
 use oteryn_client::play::{MinimapNavigation, PlayView, play_channel, run_session};
 use oteryn_protocol_oteryn as wire;
 use oteryn_session::{ActorPosition, Admission, Session, read_frame, write_frame};
+use std::num::NonZeroU32;
 use std::time::Duration;
-use wire::world_map::{MapTile, MapViewHeader, WorldMapViewSnapshot};
+use wire::item_view::{
+    CharacterInventory, OpenContainer, encode_character_inventory, encode_open_container,
+};
+use wire::world_map::{
+    MapDefinition, MapItem, MapOrigin, MapTile, MapViewHeader, WorldMapViewSnapshot,
+};
+use wire::world_spatial_entities::{
+    EntityDetail, EntityKind, EntityRef, WorldSpatialEntitiesSnapshot, WorldSpatialEntity,
+    encode_world_spatial_entities_snapshot,
+};
 
 type TestResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
 
 const TEST_NAME: &str =
     "zoomed_minimap_click_uses_the_last_opaque_icon_and_preserves_palette_colors";
-const WORLD: &str = "11111111-1111-4111-8111-111111111111";
+const WORLD: &str = "11111111-1111-7111-8111-111111111111";
 const ORIGIN: ActorPosition = ActorPosition {
     x: 100,
     y: 200,
@@ -66,11 +76,11 @@ fn zoomed_minimap_click_uses_the_last_opaque_icon_and_preserves_palette_colors()
 
 async fn check_projection() -> TestResult {
     let game_session_id = wire::GameSessionId::decode(&[
-        0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x41, 0x11, 0x81, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11,
+        0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x71, 0x11, 0x81, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11,
         0x11,
     ])?;
     let (client, mut peer) = tokio::io::duplex(65536);
-    let caps = [18, 64];
+    let caps = [4, 6, 18, 64];
     let positions = [96, 100, 104].map(|x| ActorPosition { x, ..ORIGIN });
     let snapshot = WorldMapViewSnapshot {
         header: MapViewHeader {
@@ -84,7 +94,13 @@ async fn check_projection() -> TestResult {
             .into_iter()
             .map(|position| MapTile {
                 position,
-                items: vec![],
+                items: vec![MapItem {
+                    definition: MapDefinition::Item(NonZeroU32::MIN),
+                    count: 1,
+                    sub_type: 0,
+                    origin: MapOrigin::DisplayOnly,
+                    appearance_id: 0,
+                }],
                 more: false,
                 ground_speed: 100,
             })
@@ -92,11 +108,31 @@ async fn check_projection() -> TestResult {
     };
     let map = wire::world_map::encode_world_map_snapshot(&snapshot)
         .map_err(|error| format!("{error:?}"))?;
-    let spatial =
-        wire::world_spatial::encode_world_spatial(&wire::world_spatial::WorldSpatialObservation {
-            content_generation: [17; 32],
-            actor_position: ORIGIN,
-        });
+    let spatial = encode_world_spatial_entities_snapshot(&WorldSpatialEntitiesSnapshot {
+        content_generation: [17; 32],
+        actor_position: ORIGIN,
+        own_identity: *game_session_id.as_bytes(),
+        entities: vec![WorldSpatialEntity {
+            entity: EntityRef {
+                identity: *game_session_id.as_bytes(),
+                generation: 1,
+            },
+            position: ORIGIN,
+            kind: EntityKind::Player,
+            motion: None,
+            display_name: None,
+            detail: EntityDetail::Actor {
+                direction: wire::world_spatial::StepDirection::South,
+                appearance_ref: 0,
+                health_percent: 100,
+            },
+        }],
+    })
+    .map_err(|error| format!("spatial snapshot: {error:?}"))?;
+    let inventory = encode_character_inventory(&CharacterInventory::default())
+        .map_err(|error| format!("inventory snapshot: {error:?}"))?;
+    let container = encode_open_container(&OpenContainer::default())
+        .map_err(|error| format!("container snapshot: {error:?}"))?;
     let send_snapshot = async {
         let _ = read_frame(&mut peer).await?;
         write_frame(
@@ -121,8 +157,20 @@ async fn check_projection() -> TestResult {
                 wire::DomainSnapshot {
                     domain_id: 1,
                     revision: 1,
-                    snapshot_type: 1,
+                    snapshot_type: 2,
                     payload: &spatial,
+                },
+                wire::DomainSnapshot {
+                    domain_id: 9,
+                    revision: 1,
+                    snapshot_type: 1,
+                    payload: &inventory,
+                },
+                wire::DomainSnapshot {
+                    domain_id: 11,
+                    revision: 1,
+                    snapshot_type: 1,
+                    payload: &container,
                 },
                 wire::DomainSnapshot {
                     domain_id: 17,
