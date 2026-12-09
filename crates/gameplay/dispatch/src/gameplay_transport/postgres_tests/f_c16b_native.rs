@@ -251,6 +251,33 @@ async fn scenario(admin: String, case: Scenario) -> TestResult {
             },
         ).await.map_err(debug)?;
     let formula = native.training_formula().ok_or("training formula")?;
+    if matches!(case, Scenario::Player | Scenario::LostResult) {
+        // The shared target fixture installs Monk state; keep its durable build
+        // consistent when the normal logout and fresh-admission owners read it.
+        let target_session = GameSessionId::decode(&id(110)).map_err(debug)?;
+        let build =
+            convert_vocation(formula, &DurableBuildState::default(), "monk").map_err(debug)?;
+        assert!(matches!(
+            harness
+                .root
+                .commit_character_build(
+                    &authority,
+                    &harness.node,
+                    current_fence(&owner, target_session).await?,
+                    BuildChangeRequest {
+                        occurrence: BuildOccurrence::from_bytes(id(93)).map_err(debug)?,
+                        cause: BuildCause::VocationChoice,
+                        before: DurableBuildState::default(),
+                        after: build,
+                        pruned_stance: None,
+                    },
+                    formula,
+                )
+                .await
+                .map_err(debug)?,
+            BuildCommitOutcome::Committed(_)
+        ));
+    }
     let vocation = "druid";
     let build =
         convert_vocation(formula, &DurableBuildState::default(), vocation).map_err(debug)?;
