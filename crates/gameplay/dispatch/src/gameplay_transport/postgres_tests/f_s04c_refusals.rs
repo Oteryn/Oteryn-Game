@@ -308,8 +308,9 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
             .ok_or("sender name")?;
         let shutdown = oteryn_foundation::CancellationToken::new();
         let negotiations = async {
+            let mut readiness = tokio::time::interval(Duration::from_millis(50));
             while !recipient_relay.is_ready() {
-                tokio::task::yield_now().await;
+                readiness.tick().await;
             }
             make_ready(h, &relay).await?;
             delivery(
@@ -322,7 +323,8 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
             )
             .await
         };
-        return tokio::time::timeout(Duration::from_secs(30), async {
+        // Relay startup excludes the 30-second authenticated replay window.
+        return tokio::time::timeout(Duration::from_secs(60), async {
             tokio::select! {
                 result = negotiations => result,
                 () = recipient_relay.run(&recipient_owner.states.chat, &shutdown) => Err("recipient relay ended".into()),
@@ -768,7 +770,7 @@ async fn lost_ack(
     .fetch_one(&h.pool)
     .await?;
     let payload = help(format!("!mute {target}"))?;
-    let command_id = admitted.continuity.next_command_id + 1;
+    let command_id = admitted.continuity.next_command_id + 2;
     let (mut server, mut client) = tokio::io::duplex(64 * 1024);
     let serving = async {
         let end = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
@@ -783,6 +785,14 @@ async fn lost_ack(
             admitted,
             &mut next,
             &encode(&ChatIntent::OpenRoom(ChatRoom::Help))?,
+            Some((ChatDisposition::Ok, 0)),
+        )
+        .await?;
+        command(
+            &mut client,
+            admitted,
+            &mut next,
+            &encode(&ChatIntent::OpenRoom(ChatRoom::Tutor))?,
             Some((ChatDisposition::Ok, 0)),
         )
         .await?;
@@ -838,14 +848,17 @@ async fn lost_ack(
         lost.game_session_id,
         &token,
         98,
-        &[6, 7, 80],
+        lost.continuity.selected_capabilities.as_slice(),
     )
     .await?;
     assert_eq!(
         resumed.continuity.connection_generation,
         lost.continuity.connection_generation + 1
     );
-    assert!(!resumed.continuity.selected_capabilities.contains(259));
+    assert_eq!(
+        resumed.continuity.selected_capabilities,
+        lost.continuity.selected_capabilities
+    );
 
     let (mut server, mut client) = tokio::io::duplex(64 * 1024);
     let serving = async {
@@ -855,6 +868,13 @@ async fn lost_ack(
     };
     let replaying = async {
         await_snapshot(&mut client).await?;
+        assert!(
+            !owner
+                .states
+                .chat
+                .show_rooms(resumed.game_session_id)
+                .contains(ChatRoom::Tutor)
+        );
         send(&mut client, resumed, command_id, &payload).await?;
         loop {
             let frame = read_frame(&mut client).await?;
@@ -897,6 +917,23 @@ async fn lost_ack(
             Some((ChatDisposition::Ok, 0)),
         )
         .await?;
+        let stale_close = encode(&ChatIntent::CloseRoom(ChatRoom::Help))?;
+        let closed = crate::gameplay_transport::guild_chat::wire::dispatch(
+            owner,
+            lost,
+            lost.runtime_actor.ok_or("old actor")?,
+            next,
+            &stale_close,
+        )
+        .await
+        .map_err(|()| "old room close returned malformed wire")?;
+        assert_eq!(
+            closed.map(|(result, _)| result),
+            Some(ChatIntentResult {
+                disposition: ChatDisposition::ChatUnavailable,
+                wait_seconds: 0,
+            })
+        );
         let sender =
             crate::domain::character_name::CharacterName::parse("Another Player").map_err(debug)?;
         let text = crate::chat::ChatText::parse("The room belongs to the resumed session")
@@ -926,32 +963,21 @@ async fn lost_ack(
             .map_err(debug)?;
         owner.states.chat.deliver(&line);
 
-        let stale_close = encode(&ChatIntent::CloseRoom(ChatRoom::Help))?;
-        let closed = crate::gameplay_transport::guild_chat::wire::dispatch(
-            owner,
-            lost,
-            lost.runtime_actor.ok_or("old actor")?,
-            next,
-            &stale_close,
-        )
-        .await
-        .map_err(|()| "old room close returned malformed wire")?;
+        let current_line = ChatLine::Room {
+            room: ChatRoom::Help,
+            speaker_name: "Another Player".into(),
+            text: "The room belongs to the resumed session".into(),
+        };
         assert_eq!(
-            closed.map(|(result, _)| result),
-            Some(ChatIntentResult {
-                disposition: ChatDisposition::ChatUnavailable,
-                wait_seconds: 0,
-            })
+            owner
+                .states
+                .chat
+                .peek_line(resumed.game_session_id)
+                .as_ref(),
+            Some(&current_line)
         );
         assert_eq!(owner.guild_chat_next(lost, &mut 1).await, None);
-        assert_eq!(
-            read_room_line(&mut client).await?,
-            ChatLine::Room {
-                room: ChatRoom::Help,
-                speaker_name: "Another Player".into(),
-                text: "The room belongs to the resumed session".into(),
-            }
-        );
+        assert_eq!(read_room_line(&mut client).await?, current_line);
         drop(client);
         Ok::<_, Box<dyn std::error::Error>>(())
     };
