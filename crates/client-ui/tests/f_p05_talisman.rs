@@ -9,7 +9,7 @@ const PURCHASE: &[u8] = &[
     172, 2, 24, 17, 66, 7, 8, 2, 16, 222, 2, 24, 29, 66, 7, 8, 3, 16, 160, 6, 24, 41,
 ];
 const UPGRADE: &[u8] = &[
-    8, 0, 16, 1, 24, 45, 32, 40, 40, 0, 50, 16, 8, 0, 16, 0, 24, 0, 32, 1, 40, 0, 48, 0, 56, 0, 64,
+    8, 0, 16, 1, 24, 50, 32, 35, 40, 0, 50, 16, 8, 0, 16, 0, 24, 0, 32, 1, 40, 0, 48, 0, 56, 0, 64,
     0, 58, 12, 8, 0, 16, 0, 24, 0, 32, 0, 40, 3, 48, 0, 66, 7, 8, 1, 16, 172, 2, 24, 17, 66, 7, 8,
     1, 16, 172, 2, 24, 17, 66, 7, 8, 2, 16, 222, 2, 24, 29, 66, 7, 8, 3, 16, 160, 6, 24, 41,
 ];
@@ -21,14 +21,14 @@ fn purchase_and_upgrade_replies_refresh_points_and_all_talisman_paths() -> Resul
         selected: true,
         ..TaskBoardPanel::default()
     };
-    for (command_id, intent, action, payload, points, damage) in [
-        (1, talisman::Intent::Buy, 17, PURCHASE, 50, (0, 0, 5)),
+    for (command_id, intent, action, payload, bounty_points, damage) in [
+        (1, talisman::Intent::Buy, 17, PURCHASE, 40, (0, 0, 5)),
         (
             2,
             talisman::Intent::Upgrade(0),
             18,
             UPGRADE,
-            45,
+            35,
             (1, 300, 17),
         ),
     ] {
@@ -48,7 +48,7 @@ fn purchase_and_upgrade_replies_refresh_points_and_all_talisman_paths() -> Resul
         assert!(!panel.pending);
         assert_eq!(panel.status, TaskBoardStatus::Idle);
         let reply = panel.weekly.as_ref().ok_or("Task Board panel reply")?;
-        assert_eq!((reply.points, reply.bounty_points), (points, 40));
+        assert_eq!((reply.points, reply.bounty_points), (50, bounty_points));
         assert_eq!(
             reply
                 .talisman
