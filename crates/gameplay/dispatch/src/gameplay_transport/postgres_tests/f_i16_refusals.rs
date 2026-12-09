@@ -149,13 +149,14 @@ fn scenario(case: Case) -> TestResult {
                     node: harness.node.clone(),
                     recovery: &harness.recovery,
                 },
-                61,
-                64,
-                71,
+                60,
+                63,
+                70,
                 now,
                 recovery.as_ref().map(|_| "platform-test"),
             )
-            .await?;
+            .await
+            .map_err(|error| format!("peer admission fixture: {error}"))?;
             let character = *peer.commit().character_id().as_bytes();
             seed_character_backpack_id(
                 &harness,
@@ -197,7 +198,8 @@ fn scenario(case: Case) -> TestResult {
             let mut admitted = dependencies.admitted;
             let (current, _) = FreshAdmissionStore::from_root(harness.root.clone())
                 .current_session_at(admitted.game_session_id)
-                .await?;
+                .await
+                .map_err(|error| format!("initial inspection session read: {error}"))?;
             admitted.item_fence = item_fence_of(current);
             admitted.first_entry = FirstEntryOutcome::Positioned;
             {
@@ -229,7 +231,7 @@ fn scenario(case: Case) -> TestResult {
                     runtime_actor: Some(actor),
                     item_fence: item_fence_of(current),
                     controller: Some(crate::gameplay_transport::connection::ControllerBinding {
-                        account_id: id(64),
+                        account_id: id(63),
                         transport: current.current_transport().ok_or("peer transport")?,
                     }),
                     ..admitted
