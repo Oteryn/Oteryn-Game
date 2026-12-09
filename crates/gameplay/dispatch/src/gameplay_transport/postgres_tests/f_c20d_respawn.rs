@@ -6,6 +6,7 @@ use crate::foundation::{
     CharacterId, CharacterLease, ExactActorRef, GameSessionId, MovementLocalPosition,
 };
 use crate::gameplay_transport::{SessionDeath, actor_spell::PlayerDeath};
+use oteryn_gameplay_combat::ability::creature_bite::CreatureBiteVitals;
 
 #[derive(Clone, Copy)]
 enum Case {

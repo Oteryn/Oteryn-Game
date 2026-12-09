@@ -5,6 +5,7 @@ use super::fixture::{Harness, debug, fence, id, run};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::foundation::{ChannelContentPin, CharacterId, CharacterLease, MovementLocalPosition};
 use crate::map::{self, boot, overlay};
+use oteryn_gameplay_combat::ability::creature_bite::CreatureBiteVitals;
 use oteryn_world_bundle::subarea::Temple;
 
 #[test]
