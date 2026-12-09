@@ -2439,8 +2439,10 @@ fn parked_command_exit_covers_the_shared_guard_registry() -> Result<(), Box<dyn 
         cyclopedia_character::achievements::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER,
         hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP,
         house_podium::{COMMAND_PROJECTION, COMMAND_QUERY},
+        item_rotate::COMMAND_TYPE_ITEM_ROTATE,
         item_view::COMMAND_TYPE_ITEM_MOVE_INTENT,
         weapon_proficiency_receipt::COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT,
+        world_object::COMMAND_TYPE_USE_INTENT,
     };
     for required in [
         COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
@@ -2492,6 +2494,17 @@ fn parked_command_exit_covers_the_shared_guard_registry() -> Result<(), Box<dyn 
             );
         }
         match integrity::refusal(&selected, id) {
+            _ if matches!(id, COMMAND_TYPE_USE_INTENT | COMMAND_TYPE_ITEM_ROTATE) => {
+                assert_eq!(
+                    (status, payload),
+                    (
+                        CommandStatus::Rejected,
+                        encode_use_result(UseDisposition::Rejected)
+                            .map_err(|error| format!("{error:?}"))?
+                    ),
+                    "guarded command {id}"
+                );
+            }
             Dispatch::Reply(CommandStatus::Accepted, expected)
                 if crate::durability::command_replay::ReceiptKey::covers(id) =>
             {
@@ -2803,7 +2816,7 @@ fn house_boundary_held_after_refresh(command: RefreshCommand) -> Result<(), Stri
                 .encode()
                 .ok_or("rotation request")?;
                 let disposition = if owner.busy_rotation {
-                    rotation_wire::UseDisposition::Exhausted
+                    rotation_wire::UseDisposition::Rejected
                 } else {
                     rotation_wire::UseDisposition::Committed
                 };

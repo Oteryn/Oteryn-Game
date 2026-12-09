@@ -35,7 +35,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         .await;
     outcome
         .map(|(status, payload)| Dispatch::Reply(status, payload))
-        .route_if_not_issued()
+        .route_if_not_issued(&mut crate::gameplay_transport::WriteState::not_issued())
         .unwrap_or(Dispatch::Reply(CommandStatus::Rejected, Vec::new()))
 }
 

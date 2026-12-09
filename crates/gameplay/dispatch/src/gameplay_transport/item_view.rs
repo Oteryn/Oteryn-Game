@@ -810,6 +810,18 @@ impl SessionItemView {
         self.table.resolve(handle)
     }
 
+    /// Item definition in the published inventory or open corpse.
+    pub(super) fn projected_definition(&self, key: ItemKey) -> Option<NonZeroU32> {
+        self.inventory
+            .main_backpack
+            .iter()
+            .chain(&self.inventory.entries)
+            .chain(self.inventory.equipment.iter().map(|(_, item)| item))
+            .chain(&self.open_entries)
+            .find(|item| item.key == key)
+            .map(|item| item.item_definition_ref)
+    }
+
     /// The domain 1 objects of a spatial snapshot or delta: each gets its handle (§4.1).
     pub fn attach_spatial_handles(
         &mut self,

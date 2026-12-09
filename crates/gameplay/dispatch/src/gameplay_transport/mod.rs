@@ -1560,7 +1560,7 @@ async fn with_fresh_house_command_window<F: std::future::Future>(operation: F) -
     let deadline = tokio::time::Instant::now() + COMMAND_HOLDER_WINDOW;
     crate::durability::outside_holder_deadline(crate::durability::with_holder_deadline(
         deadline,
-        crate::durability::with_pass_issuance_deadline(deadline, operation),
+        crate::durability::fresh_pass_issuance_deadline(deadline, operation),
     ))
     .await
 }

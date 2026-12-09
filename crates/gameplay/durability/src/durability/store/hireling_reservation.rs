@@ -17,6 +17,12 @@ use super::storage::{
 };
 use sqlx::{Postgres, Row, Transaction};
 
+pub struct HirelingStoreTargets {
+    pub hirelings: Vec<([u8; 16], String)>,
+    /// No purchase journal exists for this character and immutable request ID.
+    pub unsubmitted: bool,
+}
+
 impl DurabilityRoot {
     /// A fresh selector uses the owned list. A retained purchase allows only the
     /// identity bound by checkout, including after a complete debit and delivery.
@@ -27,7 +33,7 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         origin_channel: [u8; 16],
         purchase_id: [u8; 16],
-    ) -> Result<Vec<([u8; 16], String)>, DurabilityError> {
+    ) -> Result<HirelingStoreTargets, DurabilityError> {
         let recovery = authority
             .record_for(self)
             .map_err(|_| DurabilityError::InvalidStoredState)?;
@@ -43,6 +49,16 @@ impl DurabilityRoot {
                     if !assert_inventory_fence(&mut tx, &node, &fence, origin_channel).await? {
                         return Err(DurabilityError::InvalidStoredState);
                     }
+                    // Reservations and delivery receipts reference this immutable journal.
+                    let unsubmitted = sqlx::query_scalar(
+                        "SELECT NOT EXISTS (SELECT 1 FROM store_purchase_requests
+                         WHERE purchase_request_id=encode($1,'hex')::uuid
+                           AND character_id=encode($2,'hex')::uuid)",
+                    )
+                    .bind(purchase_id.as_slice())
+                    .bind(fence.character_id.as_bytes().as_slice())
+                    .fetch_one(&mut *tx)
+                    .await?;
                     let rows: Vec<(sqlx::types::Uuid, String)> = sqlx::query_as(
                         "WITH reserved AS (
                             SELECT hireling_id FROM game_hireling_store_reservations
@@ -66,7 +82,10 @@ impl DurabilityRoot {
                         return Err(DurabilityError::InvalidStoredState);
                     }
                     commit_semantic_read(tx, deadline).await?;
-                    Ok(rows.into_iter().map(|(id, name)| (*id.as_bytes(), name)).collect())
+                    Ok(HirelingStoreTargets {
+                        hirelings: rows.into_iter().map(|(id, name)| (*id.as_bytes(), name)).collect(),
+                        unsubmitted,
+                    })
                 })
             })
             .await

@@ -3,6 +3,8 @@ pub const CAPABILITY_SERVER_MODAL_V1: u32 = 450;
 pub const COMMAND_TYPE_SERVER_MODAL_QUERY: u32 = 736;
 pub const COMMAND_TYPE_SERVER_MODAL_ANSWER: u32 = 737;
 pub const COMMAND_TYPE_HIRELING_STORE_SELECTION: u32 = 6196;
+/// With capability 753, this Select button proves the purchase journal was absent.
+pub const HIRELING_STORE_UNSUBMITTED_SELECT: u8 = 3;
 /// Opt in to the typed terminal acknowledgement on this physical connection.
 /// The empty legacy query retains the original reply vocabulary.
 pub const QUERY_WITH_TERMINAL_REPLY: &[u8] = &[1];

@@ -78,6 +78,31 @@ use crate::domain::progression::FiniteProgressionPolicy;
 use crate::domain::{CharacterId, CharacterRevision};
 use oteryn_gameplay_quests::quest::QuestStateCatalogue;
 
+/// Essence keeps cursor reads distinct from the invoked Quest/Item writer.
+#[derive(Debug)]
+pub enum EssenceUseCommitError {
+    Read(CharacterAuthorityError),
+    Write(CharacterProgressionError),
+}
+
+impl SequencedError for EssenceUseCommitError {
+    fn is_mismatch(&self) -> bool {
+        matches!(self, Self::Write(error) if error.is_mismatch())
+    }
+    fn is_unknown(&self) -> bool {
+        matches!(self, Self::Write(error) if error.is_unknown())
+    }
+    fn rejected() -> Self {
+        Self::Write(CharacterProgressionError::AuthorityRejected)
+    }
+    fn unavailable(error: DurabilityError) -> Self {
+        Self::Write(CharacterProgressionError::Unavailable(error))
+    }
+    fn from_authority(error: CharacterAuthorityError) -> Self {
+        Self::Read(error)
+    }
+}
+
 /// Formula and starter item facts for the atomic Newhaven build.
 pub struct NewhavenBuildContext<'a> {
     pub formula: &'a dyn BuildFormula,

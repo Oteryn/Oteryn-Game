@@ -360,7 +360,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 Ok(Some(_)) => return outcome(UseDisposition::Committed),
                 Ok(None) => {}
-                Err(_) => return outcome(UseDisposition::Exhausted),
+                Err(_) => return outcome(UseDisposition::Rejected),
             }
         }
         let intent = if rotate {
@@ -552,9 +552,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         {
             Ok(disposition) => outcome(disposition),
-            Err(
-                DurabilityError::CommitOutcomeUnknown | DurabilityError::CommitTransactionTimeout,
-            ) => {
+            Err(DurabilityError::CommitOutcomeUnknown) => {
                 self.states
                     .command_ingress
                     .wait_for_use_receipt(command_ref);
@@ -562,7 +560,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 // the connection sees the pending receipt before encoding.
                 outcome(UseDisposition::Rejected)
             }
-            Err(_) => outcome(UseDisposition::NotPossible),
+            Err(_) => {
+                self.complete_consumable(command, UseDisposition::NotPossible);
+                outcome(UseDisposition::NotPossible)
+            }
         }
     }
 }

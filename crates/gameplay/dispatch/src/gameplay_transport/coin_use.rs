@@ -552,7 +552,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return None;
             }
             Ok(None) => {}
-            Err(_) => return Some(None),
+            Err(_) => {
+                self.states.command_ingress.set_use_receipt(reference, None);
+                super::command_write::record_read_failed();
+                return Some(Some(UseOutcome::rejected()));
+            }
         }
         // A carried non-coin is not ours, whatever its fence; its own owner refuses it.
         if let Ok(Some(backpack)) = self
@@ -573,7 +577,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         {
             Ok(inventory) => inventory,
-            Err(_) => return Some(None),
+            Err(_) => {
+                self.states.command_ingress.set_use_receipt(reference, None);
+                super::command_write::record_read_failed();
+                return Some(Some(UseOutcome::rejected()));
+            }
         };
         let coin = inventory
             .backpack

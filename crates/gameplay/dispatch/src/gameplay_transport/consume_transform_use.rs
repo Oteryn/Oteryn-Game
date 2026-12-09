@@ -36,7 +36,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(None);
         };
         let Some(permit) = self.optional_spell_lane_permit().await else {
-            return Ok(None);
+            super::command_write::record_read_failed();
+            return Ok(Some(UseOutcome::rejected()));
         };
         let mut request = ConsumeTransformRequest {
             command: CommandRef::new(command.game_session_id, command_id),
@@ -72,9 +73,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await
         {
-            Ok(Some(result)) => return Ok(Some(outcome(result))),
+            Ok(Some(result)) => {
+                self.complete_consumable(command, result);
+                return Ok(Some(outcome(result)));
+            }
             Ok(None) => self.mark_use_receipt(command, None),
-            Err(_) => return Err(()),
+            Err(_) => {
+                self.mark_use_receipt(command, None);
+                super::command_write::record_read_failed();
+                return Ok(Some(outcome(UseDisposition::Rejected)));
+            }
         }
         // A receipt outlives both input instances and their session view handles.
         let (Some(ItemKey::Instance(source_id)), Some(ItemKey::Instance(target_id))) =
@@ -91,6 +99,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // speculative owner.  No writer has run for this fresh request, so
             // an inventory read failure is a terminal refusal, not an
             // acknowledgement-ambiguous mutation.
+            super::command_write::record_read_failed();
             return Ok(Some(outcome(UseDisposition::Rejected)));
         };
         let Some(backpack) = inventory.backpack.as_ref() else {
@@ -120,12 +129,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             return Ok(None);
         }
-        self.mark_use_receipt(
-            command,
-            Some(super::session_ingress::UseReceipt::ConsumeTransform(
-                request.intent.clone(),
-            )),
-        );
         {
             let runtime = self.runtime.lock().await;
             let states = self.states.spell_states.lock().await;
@@ -145,31 +148,44 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(Some(outcome(UseDisposition::Rejected)));
         }
-        let result = match self
-            .root
-            .consume_transform_detailed(
-                &permit,
-                self.character,
-                self.holder,
-                fence,
-                request,
-                native,
-                &content,
-                false,
-            )
-            .await
-        {
+        self.mark_use_receipt(
+            command,
+            Some(super::session_ingress::UseReceipt::ConsumeTransform(
+                request.intent.clone(),
+            )),
+        );
+        let result = self.root.consume_transform_detailed(
+            &permit,
+            self.character,
+            self.holder,
+            fence,
+            request,
+            native,
+            &content,
+            false,
+        );
+        #[cfg(test)]
+        let result = super::command_write::test_use_writer(result);
+        let result = match result.await {
             Ok(Some(result)) => result,
             Ok(None) => {
-                self.mark_use_receipt(command, None);
-                return Ok(None);
+                self.complete_consumable(command, UseDisposition::Rejected);
+                return Ok(Some(outcome(UseDisposition::Rejected)));
             }
-            Err(_) => return Err(()),
+            Err(error) => {
+                if super::command_write::record_use_error(&error) {
+                    return Err(());
+                }
+                self.complete_consumable(command, UseDisposition::Rejected);
+                return Ok(Some(outcome(UseDisposition::Rejected)));
+            }
         };
         #[cfg(test)]
         if result.fresh && CONSUME_TRANSFORM_LOST_ACK.try_with(|()| ()).is_ok() {
+            super::command_write::record_unresolved();
             return Err(());
         }
+        self.complete_consumable(command, result.disposition);
         if result.fresh
             && result.disposition == UseDisposition::Committed
             && let Some(feedback) = result
@@ -214,6 +230,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         }
         let outcome = |disposition| {
+            self.complete_consumable(command, disposition);
             Some(Some(UseOutcome {
                 disposition,
                 ..UseOutcome::rejected()
@@ -254,7 +271,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return None;
             }
             Ok(None) => {}
-            Err(_) => return Some(None),
+            Err(_) => {
+                self.mark_use_receipt(command, None);
+                super::command_write::record_read_failed();
+                return outcome(UseDisposition::Rejected);
+            }
         }
         {
             let runtime = self.runtime.lock().await;
@@ -288,8 +309,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(Some(result)) => {
                 #[cfg(test)]
                 if result.fresh && CONSUME_TRANSFORM_LOST_ACK.try_with(|()| ()).is_ok() {
+                    super::command_write::record_unresolved();
                     return Some(None);
                 }
+                // Publish before demonic-blood presentation can await actor locks.
+                let terminal = outcome(result.disposition);
                 if result.fresh
                     && result.recipe.as_deref() == Some("oteryn:potion.demonic-blood.v1")
                 {
@@ -308,9 +332,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         );
                     }
                 }
-                outcome(result.disposition)
+                terminal
             }
-            _ => Some(None),
+            Ok(None) => outcome(UseDisposition::Rejected),
+            Err(error) => {
+                if super::command_write::record_use_error(&error) {
+                    Some(None)
+                } else {
+                    outcome(UseDisposition::Rejected)
+                }
+            }
         }
     }
 }
