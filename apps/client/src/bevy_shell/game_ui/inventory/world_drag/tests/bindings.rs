@@ -73,7 +73,13 @@ fn ground_prompt_revalidates_removed_definition_and_latest_count_before_confirm(
         if change == 2 {
             ui.split_text = Some("3".into());
             super::super::super::amount::confirm(&owner, &mut ui, prompt);
-            let PlayCommand::MoveItem(request) = rx.try_recv()? else {
+            let Some(request) = owner
+                .play
+                .as_ref()
+                .ok_or("play")?
+                .link
+                .fixture_item_move(&rx.try_recv()?)
+            else {
                 return Err("bounded count missing".into());
             };
             assert_eq!(request.count, Some(3));

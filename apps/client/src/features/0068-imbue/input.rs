@@ -5,7 +5,7 @@ use crate::play::{
     PlayLink,
     mailbox::{Mailbox, lock},
 };
-use oteryn_client_ui::imbue::{Intent, ItemHandle, open_key, request};
+use oteryn_client_ui::imbue::{Intent, ItemHandle, open_key};
 use oteryn_input_actions::NormalizedInputEvent;
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -63,12 +63,7 @@ pub(in crate::play) fn enqueue(
     commands: &UnboundedSender<PlayCommand>,
     intent: Intent,
 ) {
-    if let Some(command) = request(&mut mailbox.imbue, intent)
-        && commands.send(PlayCommand::Imbue(command)).is_err()
-    {
-        mailbox.imbue.pending = false;
-        mailbox.imbue.feedback = Some(tr!("The session has ended"));
-    }
+    super::protocol::register(mailbox, commands, intent);
 }
 
 pub(in crate::play) fn enqueue_details(
@@ -140,13 +135,23 @@ impl PlayLink {
             return false;
         }
         match action {
-            ImbueViewAction::Close => mailbox.imbue.open = false,
+            ImbueViewAction::Close => {
+                mailbox.imbue.open = false;
+                if mailbox.connection.imbue_reservation.is_some() {
+                    let item = mailbox.imbue.item;
+                    mailbox.imbue.invalidate_item_scope();
+                    if let Some(item) = item {
+                        mailbox.imbue.select_item(item);
+                        mailbox.imbue.refresh_required = true;
+                    }
+                }
+            }
             ImbueViewAction::Item(item) => return select_carried(&mut mailbox, &self.commands, item),
             ImbueViewAction::Slot(slot) => return mailbox.imbue.select_slot(slot),
             ImbueViewAction::Offer(offer) => return mailbox.imbue.select_offer(offer),
             ImbueViewAction::Request(intent) => enqueue(&mut mailbox, &self.commands, intent),
             ImbueViewAction::RequestProtection => {
-                if mailbox.world_input_blocked() {
+                if mailbox.world_input_blocked() || mailbox.connection.imbue_reservation.is_some() {
                     return false;
                 }
                 let Some(command) = oteryn_client_ui::imbue::details::request_protection(&mut mailbox.imbue) else {

@@ -371,7 +371,7 @@ fn blocked_carried_world_release_keeps_ordinary_inventory_moves_available() -> T
                     "world destination blocked lens={lens}"
                 );
             } else {
-                let PlayCommand::MoveItem(request) = rx.try_recv()? else {
+                let Some(request) = outbox.fixture_item_move(&rx.try_recv()?) else {
                     return Err("ordinary inventory unavailable".into());
                 };
                 assert_eq!(request.destination, ItemMoveDestination::MainBackpack);

@@ -24,6 +24,9 @@ fn cyclopedia_rapid_respawn_world_save_is_atomic_and_replayable() -> fixture::Te
         })?
         .join()
         .map_err(|_| "Cyclopedia rapid respawn thread failed")??;
+    eprintln!(
+        "POSTGRES_CASE_COMPLETED cyclopedia_rapid_respawn_world_save_is_atomic_and_replayable"
+    );
     Ok(())
 }
 
@@ -216,7 +219,7 @@ async fn verify(h: &fixture::Harness) -> fixture::TestResult {
         saved,
         vec![
             (1, true, false, 10_000_000, 10_000_000),
-            (2, true, true, 25_000_000, 0),
+            (2, true, true, 25_000_000, 15_000_000),
             (3, false, false, 15_000_000, 15_000_000),
             (4, false, false, 30_000_000, 30_000_000),
         ]

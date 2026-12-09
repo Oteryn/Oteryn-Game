@@ -98,7 +98,7 @@ fn koshei_ground_case(lose_ack: bool) -> TestResult {
                         .execute(&mut admin)
                         .await?;
                     result?;
-                    eprintln!("KOSHEI_AUTHORITY_PG_EXECUTED");
+                    eprintln!("POSTGRES_CASE_COMPLETED KOSHEI_AUTHORITY_PG_EXECUTED lose_ack={lose_ack}");
                     Ok::<(), Box<dyn std::error::Error>>(())
                 })
                 .map_err(|error| error.to_string())
@@ -398,6 +398,10 @@ async fn exercise(
         use_with_map_item: Some(MapUseTarget::Item(std::num::NonZeroU64::MIN)),
     })
     .map_err(debug)?;
+    sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES($1,1)")
+        .bind(sqlx::types::Uuid::from_bytes(id(41)))
+        .execute(&h.pool)
+        .await?;
     exercise_catacomb(&mut owner, &mut admitted, &scene).await?;
     let reward_door = map::overlay::TilePos {
         x: 33269,
@@ -611,13 +615,6 @@ async fn exercise(
         .await?
         .rows_affected();
         assert_eq!(equipped, 1);
-        sqlx::query(
-            "INSERT INTO game_character_equipment_state(character_id,revision)
-             VALUES($1,1) ON CONFLICT (character_id) DO NOTHING",
-        )
-        .bind(sqlx::types::Uuid::from_bytes(id(41)))
-        .execute(&mut *tx)
-        .await?;
         tx.commit().await?;
         composed_test_owner::interrupt_ground_use_after_commit(&owner);
         let (lost, result, actual, _) = framed_attempt(

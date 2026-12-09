@@ -384,12 +384,7 @@ fn pc03_raid_schedule_scenario() -> Result<(), Error> {
                         entries: Mutex::new(VecDeque::new()),
                         release: tokio::sync::Semaphore::new(0),
                     });
-                    let (commands, receiver) = tokio::sync::mpsc::unbounded_channel();
-                    let reconnected = PlayLink {
-                        owns_session: true,
-                        commands,
-                        mailbox: Arc::clone(&link.mailbox),
-                    };
+                    let (reconnected, receiver, outbox) = play_channel();
                     let reconnect = tokio::spawn(run_session(
                         Peer {
                             exchanges: Arc::clone(&exchanges),

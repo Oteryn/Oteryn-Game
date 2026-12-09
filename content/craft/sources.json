@@ -282,6 +282,10 @@
       "fluid_container": false,
       "max_stack": 1
     },
+    "22009": {
+      "fluid_container": false,
+      "max_stack": 1
+    },
     "236": {
       "fluid_container": false,
       "max_stack": 100
@@ -588,6 +592,13 @@
       "repository": "opentibiabr/canary",
       "revision": "47dfd51f45280a59a1d3e50ba7edd573d7234446",
       "sha256": "c1e04acfab4a9e625dc445125eafd89afbafe166c73948aad5ed37bb3a3e14e1"
+    },
+    "tainted_holy_water": {
+      "lines": 142,
+      "path": "data-global/scripts/quests/others/actions_holy_water.lua",
+      "repository": "zimbadev/crystalserver",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+      "sha256": "464b7766160ab76a99d28ff1e87c8e1d870caffff69c7757171c50511c5fcffa"
     },
     "tainted_star_herb": {
       "lines": 19,

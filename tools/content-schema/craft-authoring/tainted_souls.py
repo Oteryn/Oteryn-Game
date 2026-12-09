@@ -60,7 +60,7 @@ def row(item, operand, fixed, messages):
                                     'differences': []}}, 'fields': []}
 
 
-def consecration_row(item, operand, fixed, messages):
+def consecration_row(item, operand, fixed, messages, source):
     """Crystal 201189f8 actions_holy_water.lua:41–55,141."""
     return {
         'kind': 'item_conversion',
@@ -74,10 +74,7 @@ def consecration_row(item, operand, fixed, messages):
             'result_message': {**messages, 'success':
                 'You besprinkle the antler talisman with holy water. It glitters faintly.'},
             'source': {
-                'repository': 'zimbadev/crystalserver', 'revision': REVISION,
-                'path': 'data-global/scripts/quests/others/actions_holy_water.lua',
-                'sha256': '464b7766160ab76a99d28ff1e87c8e1d870caffff69c7757171c50511c5fcffa',
-                'lines': 142, 'line_start': 41, 'line_end': 141,
+                **source, 'line_start': 41, 'line_end': 141,
                 'evidence': 'OtsHypothesisOnly', 'differences': [],
             },
         },

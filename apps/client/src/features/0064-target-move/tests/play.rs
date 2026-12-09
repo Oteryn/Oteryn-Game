@@ -868,21 +868,7 @@ fn t14_an_action_that_walks_to_its_object_ends_the_click_walk()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::combat_input::PlayCommand;
     use oteryn_client_runtime::world_interaction::{Action, Command, Target};
-    for (index, command) in [
-        PlayCommand::WorldContext(Command {
-            target: Target::Item(oteryn_session::ItemHandle::MIN),
-            action: Action::Use,
-            selection: None,
-        }),
-        PlayCommand::MoveItem(oteryn_client_runtime::inventory::MoveRequest {
-            source: oteryn_session::ItemHandle::MIN,
-            destination: oteryn_client_runtime::inventory::ItemMoveDestination::MainBackpack,
-            count: None,
-        }),
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    for index in 0..2 {
         let (link, commands, outbox) = play_channel();
         // The session start re-initializes the walk state; the marker shows it has run.
         super::super::mailbox::lock(&outbox.0).target_walk.retries = u8::MAX;
@@ -899,7 +885,10 @@ fn t14_an_action_that_walks_to_its_object_ends_the_click_walk()
         let runtime = oteryn_client_runtime::ClientRuntime::new()?;
         runtime.spawn(super::run_session(fake, commands, outbox))?;
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while link.target_walk_state().retries == u8::MAX && std::time::Instant::now() < deadline {
+        while {
+            let mailbox = super::super::mailbox::lock(&link.mailbox);
+            mailbox.scope_initialize || mailbox.target_walk.retries == u8::MAX
+        } && std::time::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
         {
@@ -915,7 +904,16 @@ fn t14_an_action_that_walks_to_its_object_ends_the_click_walk()
             oteryn_client_runtime::target_move::WalkDisposition::Accepted,
         );
         assert_eq!(link.target_walk_state().goal, Some(GOAL));
-        link.commands.send(command)?;
+        if index == 0 {
+            link.commands.send(PlayCommand::WorldContext(Command {
+                target: Target::Item(oteryn_session::ItemHandle::MIN), action: Action::Use, selection: None,
+            }))?;
+        } else {
+            assert!(link.item_drag_begin(oteryn_client_ui::inventory::movement::DragItem {
+                handle: oteryn_session::ItemHandle::MIN, equipped: false, count: 1,
+            }));
+            link.item_drag_drop(Some(oteryn_session::ItemMoveDestination::MainBackpack));
+        }
         while link.target_walk_state().goal.is_some() && std::time::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(1));
         }

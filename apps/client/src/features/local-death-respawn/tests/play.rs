@@ -735,15 +735,14 @@ fn death_discards_queued_battle_and_bulk_moves_and_releases_controls() -> Result
         assert!(!lock(&bulk_link.mailbox).item_movement.pending);
         assert!(!bulk_link.container_panel().bulk.pending);
     }
+    assert!(link.item_drag_begin(oteryn_client_ui::inventory::movement::DragItem {
+        handle: movement.source, count: 1, equipped: false,
+    }));
+    link.item_drag_drop(Some(movement.destination));
     for command in [
-        PlayCommand::MoveItem(movement),
         PlayCommand::MovementSpeech(oteryn_session::ChatIntent::Say {
             mode: oteryn_session::ChatSpeechMode::Say,
             text: "exani hur up".into(),
-        }),
-        PlayCommand::BrowseFieldMove(oteryn_session::ItemMoveIntent {
-            source: movement.source,
-            destination: movement.destination,
         }),
         PlayCommand::WorldContext(oteryn_client_runtime::world_interaction::Command {
             target: oteryn_client_runtime::world_interaction::Target::Item(movement.source),

@@ -281,5 +281,7 @@
  "Depot town {}, box {}",
  "\n{} · placement {} · quantity {}",
  "\r\n#{}: {} {} ({} → {}) — {}: {}",
- "\r\nDeclaring guild stake: {} gold\r\nOpposing guild stake: {} gold"
+ "\r\nDeclaring guild stake: {} gold\r\nOpposing guild stake: {} gold",
+ "Server error {code}.",
+ "Server error {code}. Connection trace {trace}."
 ]

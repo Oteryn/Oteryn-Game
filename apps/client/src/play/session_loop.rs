@@ -1,11 +1,15 @@
 //! Session task phases: receive one shell command, service the session, and publish its result.
 use super::feature_0195_weapon_proficiency::protocol::receipt;
 use super::mailbox::logout::{ExchangeCommand, ExchangeReply, ExchangeSlot, WireExchange};
-use super::{Outbox, feature_0043_vip::protocol::send_vip, public_class, session_stepper::publish};
+use super::{Outbox, feature_0043_vip::protocol::send_vip, session_stepper::publish};
 use crate::combat_input::PlayCommand;
 #[cfg(all(test, bevy_shell))]
 use crate::combat_input::ProficiencySubmission;
-use oteryn_session::LogoutResult;
+use oteryn_session::{
+    LogoutResult,
+    imbuement::COMMAND_TYPE_IMBUEMENT,
+    property_services::house::{COMMAND_TYPE_HOUSE_GUILD_ACL, COMMAND_TYPE_HOUSE_INTENT},
+};
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedReceiver;
 /// How long the idle session task serves liveness probes; well inside the server's probe cadence.
@@ -70,7 +74,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
         return;
     }
     if let Err(error) = super::session_initialize::initialize_admission(&session, &outbox) {
-        outbox.end(public_class(&error));
+        outbox.end_with_error(&error);
         return;
     }
     let mut proficiency_admission = receipt::registered::RecoveryAdmission::new(&outbox);
@@ -91,7 +95,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
         }
         if outbox.scope_needs_initialize() {
             if let Err(error) = super::session_initialize::initialize_scope(&session, &outbox) {
-                outbox.end(public_class(&error));
+                outbox.end_with_error(&error);
                 return;
             }
             read_initial_features = true;
@@ -107,7 +111,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                         continue 'session;
                     }
                     Err(error) => {
-                        outbox.end(public_class(&error));
+                        outbox.end_with_error(&error);
                         return;
                     }
                 }
@@ -120,7 +124,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                         continue 'session;
                     }
                     Err(error) => {
-                        outbox.end(public_class(&error));
+                        outbox.end_with_error(&error);
                         return;
                     }
                 }
@@ -135,7 +139,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 Ok(false) => {}
                 Ok(true) => continue 'session,
                 Err(error) => {
-                    outbox.end(public_class(&error));
+                    outbox.end_with_error(&error);
                     return;
                 }
             }
@@ -144,7 +148,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             modal.drive_registered();
         }
         if !scope_waiting && !outbox.logout_pending() && session.feature_selected(451) {
-            outbox.register_personal_map_marks(std::time::Instant::now());
+            outbox.register_personal_map_marks();
         }
 
         if !outbox.logout_pending() {
@@ -190,11 +194,10 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                     ) {
                         continue 'session;
                     }
-                    outbox.end(public_class(&error));
+                    outbox.end_with_error(&error);
                     return;
                 }
-                if outbox.publish_exchange_before_drain(exchange.id) {
-                    outbox.logged_out();
+                if outbox.terminal_claimed() {
                     return;
                 }
                 // Hold the correlated reply before a pushed handoff can retire it, and publish
@@ -210,7 +213,6 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                     publish(&mut session, &outbox, &mut held);
                 }
                 if ended {
-                    outbox.logged_out();
                     return;
                 }
                 let Some(child) = child else {
@@ -243,6 +245,10 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 outbox.register_raw_proficiency(command, receipt::submission_stamp());
                 continue;
             },
+            Ok(PlayCommand::Feature(command)) if matches!(
+                command.kind,
+                COMMAND_TYPE_HOUSE_INTENT | COMMAND_TYPE_HOUSE_GUILD_ACL | COMMAND_TYPE_IMBUEMENT
+            ) => continue,
             Ok(PlayCommand::Feature(command)) => {
                 if !outbox.live_status_preflight(&command) { continue; }
                 let item_scope = outbox.bar_action_scope();
@@ -304,14 +310,6 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 }
                 Err(error) => error,
             }},
-            Ok(PlayCommand::BrowseFieldMove(intent)) => match session.move_item(oteryn_client_runtime::inventory::MoveRequest {source:intent.source,destination:intent.destination,count:None}).await {
-                Ok(response) => {
-                    outbox.browse_field_moved(response);
-                    publish(&mut session, &outbox, &mut held);
-                    continue;
-                }
-                Err(error) => error,
-            },
             Ok(PlayCommand::ServerMechanic(request)) => {
                 if !outbox.retain_store_confirmation(&request) { continue; }
                 match session.server_mechanic(&request).await {
@@ -490,14 +488,6 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 }
                 Err(error) => error,
             },
-            Ok(PlayCommand::Imbue(command)) => match session.imbue(&command).await {
-                Ok(response) => {
-                    outbox.imbue_result(&response);
-                    publish(&mut session, &outbox, &mut held);
-                    continue;
-                }
-                Err(error) => error,
-            },
             Ok(PlayCommand::PlayerTrade(request)) => match session.player_trade(&request).await {
                 Ok(response) => {
                     publish(&mut session, &outbox, &mut held);
@@ -589,7 +579,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
         if publish_scope_transition(&ended, &mut session, &outbox, &mut held, &mut modal) {
             continue;
         }
-        outbox.end(public_class(&ended));
+        outbox.end_with_error(&ended);
         return;
     }
 }
@@ -677,3 +667,18 @@ pub(super) async fn registered_exchange(
             }),
     }
 }
+
+#[cfg(all(test, bevy_shell))]
+mod lane01_activity_tests;
+#[cfg(test)]
+mod lane01_end_tests;
+#[cfg(all(test, bevy_shell))]
+mod lane01_imbue_race_tests;
+#[cfg(test)]
+mod lane01_marks_control_tests;
+#[cfg(test)]
+mod lane01_marks_tests;
+#[cfg(all(test, bevy_shell))]
+mod lane01_move_tests;
+#[cfg(test)]
+mod lane01_outcome_tests;

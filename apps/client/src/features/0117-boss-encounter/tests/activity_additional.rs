@@ -209,12 +209,7 @@ fn pc05_boss_activity_refusal_and_reconnect_scenario() -> Result<(), Error> {
                             && ended.rewards.is_none()
                     );
                     assert!(ended.feedback.is_some_and(|v| v.contains("ended")));
-                    let (commands, receiver) = tokio::sync::mpsc::unbounded_channel();
-                    let reconnected = PlayLink {
-                        owns_session: true,
-                        commands,
-                        mailbox: Arc::clone(&link.mailbox),
-                    };
+                    let (reconnected, receiver, outbox) = play_channel();
                     let reconnect = tokio::spawn(run_session(
                         Peer {
                             exchanges: Arc::clone(&exchanges),

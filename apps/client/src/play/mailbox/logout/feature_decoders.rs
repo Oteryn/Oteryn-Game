@@ -20,9 +20,14 @@ pub(super) fn for_slot(slot: ExchangeSlot) -> Option<ExchangeReplyDecoder> {
             })
         },
         #[cfg(bevy_shell)]
-        Slot::ManagedMove => |_, reply, _| {
+        Slot::ManagedMove => |command, reply, _| {
+            use session::container_batch::{Reply, Request};
             validate(reply, |body| {
-                session::container_batch::Reply::decode(body).is_some()
+                matches!(
+                    (Request::decode(&command.payload), Reply::decode(body)),
+                    (Some(Request::Preview { .. }), Some(Reply::Preview(_)))
+                        | (Some(Request::Confirm { .. }), Some(Reply::Committed(_)))
+                )
             })
         },
         Slot::Highscores => |command, reply, _| validate(reply, |body| highscores(command, body)),
@@ -55,7 +60,9 @@ pub(super) fn for_slot(slot: ExchangeSlot) -> Option<ExchangeReplyDecoder> {
         },
         Slot::ChannelSwitch => |command, reply, _| validate(reply, |body| channel(command, body)),
         Slot::Training => |command, reply, _| validate(reply, |body| training(command, body)),
-        Slot::House => |command, reply, _| validate(reply, |body| house_reply(command, body)),
+        Slot::House => {
+            |command, reply, selected| validate(reply, |body| house_reply(command, body, selected))
+        }
         Slot::Spellbook => |command, reply, _| {
             use oteryn_client_runtime::spell_catalog::spellbook_details::{
                 COMMAND_TYPE_SPELLBOOK_QUERY, Page,
@@ -86,6 +93,7 @@ pub(super) fn for_slot(slot: ExchangeSlot) -> Option<ExchangeReplyDecoder> {
         // These have typed transports or supply a projection-specific decoder.
         Slot::AccountAchievements
         | Slot::HouseTransfer
+        | Slot::Imbue
         | Slot::ItemMove
         | Slot::PersonalMapMarks => {
             return None;
@@ -196,22 +204,34 @@ fn training(command: &FeatureCommand, body: &[u8]) -> bool {
     training_result(body).is_some()
 }
 
-fn house_reply(command: &FeatureCommand, body: &[u8]) -> bool {
-    use session::property_services::{house as protocol, house_sale};
+fn house_reply(command: &FeatureCommand, body: &[u8], selected: &dyn Fn(u32) -> bool) -> bool {
+    use session::{
+        property_services::{house as protocol, house_sale},
+        refusal_detail::{CAPABILITY_COMMAND_REFUSAL_DETAIL_V1, CAPABILITY_REFUSAL_DETAIL_V1},
+    };
+    let result = || {
+        if selected(CAPABILITY_REFUSAL_DETAIL_V1) && selected(CAPABILITY_COMMAND_REFUSAL_DETAIL_V1)
+        {
+            house::result_with_refusal(body)
+                .map(|(disposition, revision, _)| (disposition, revision))
+        } else {
+            house::result(body)
+        }
+    };
     match command.kind {
         protocol::COMMAND_TYPE_HOUSE_QUERY => protocol::decode_house_query(&command.payload)
             .is_ok_and(|query| {
                 if query.acl.is_some() {
                     // The ACL query can return a typed House refusal in place of a snapshot.
                     protocol::decode_house_acl_snapshot(body).is_ok()
-                        || house::result(body).is_ok_and(|(disposition, _)| disposition != 1)
+                        || result().is_ok_and(|(disposition, _)| disposition != 1)
                 } else {
                     house::page(body).is_ok()
                 }
             }),
         protocol::COMMAND_TYPE_HOUSE_AUCTION_LIST => house::auction_page(body).is_ok(),
         house_sale::COMMAND => house_sale::decode_reply(body).is_ok(),
-        _ => house::result(body).is_ok(),
+        _ => result().is_ok(),
     }
 }
 

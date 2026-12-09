@@ -60,10 +60,21 @@ impl Panel {
         let mut success_feedback = tr!("House updated");
         let result = if acl_read {
             house::decode_house_acl_reply(&reply.payload, self.guild_acl_snapshot_selected)
-                .map_err(|_| "Invalid house ACL reply")
+                .map_err(|_| match house::result_with_refusal(&reply.payload) {
+                    Ok((_, _, Some(reason))) => crate::localization::tr(reason.reference_message()),
+                    Ok((disposition, _, None)) if disposition != 1 => {
+                        tr!("The server refused the action")
+                    }
+                    _ => "Invalid house ACL reply",
+                })
                 .and_then(|snapshot| {
                     let Some(snapshot) = snapshot else {
-                        return Err(tr!("The server refused the request"));
+                        return Err(match house::result_with_refusal(&reply.payload) {
+                            Ok((_, _, Some(reason))) => {
+                                crate::localization::tr(reason.reference_message())
+                            }
+                            _ => tr!("The server refused the request"),
+                        });
                     };
                     if let Some(row) = self.page.rows.get_mut(self.pending_index) {
                         row.acl_revision = snapshot.revision;

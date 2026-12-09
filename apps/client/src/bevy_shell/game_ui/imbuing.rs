@@ -97,6 +97,7 @@ struct State {
     generation: u64,
     serial: u64,
     panel: Option<ImbuePanel>,
+    notice: Option<&'static str>,
     items: Vec<ItemEntry>,
     selection: Selection,
     root: Option<Entity>,
@@ -210,8 +211,10 @@ fn project(
     {
         play.link.imbue_details_request();
     }
+    let notice = play.and_then(|play| play.link.imbue_outcome_notice());
     if state.generation == owner.generation()
         && state.panel == panel
+        && state.notice == notice
         && state.items == items
         && !state.dirty
     {
@@ -241,6 +244,7 @@ fn project(
     state.generation = owner.generation();
     state.serial = state.serial.saturating_add(1);
     state.panel = panel;
+    state.notice = notice;
     state.items = items;
     state.dirty = false;
     if let Some(panel) = &state.panel {
@@ -249,7 +253,7 @@ fn project(
             &skins,
             state.generation,
             state.serial,
-            panel,
+            (panel, state.notice),
             &state.items,
             &state.selection,
         ));
