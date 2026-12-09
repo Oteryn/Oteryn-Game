@@ -1,8 +1,9 @@
 //! Paralyze (3165) through the admitted USE connection and PostgreSQL.
 use super::boss_encounter_fixtures::maintain_ready;
 use super::death_ml_loss_composed_fixtures::{current_fence, production_generation_with_source};
-use super::e2e_eqp_wire::{read_result, send_command};
+use super::e2e_eqp_wire::{disconnected, publish_loss, read_result, send_command};
 use super::fixture::{Harness, debug, id, join_two};
+use super::house_transfer_fixtures::RecoverySource;
 use super::item_look_fixtures::{read_frame, seed_main_backpack};
 use super::kill_reward_e2e_fixtures::scenario_thread;
 use super::paralyze_rune_fixtures::{assert_paralyzed, initialize_player, prepare_target};
@@ -16,13 +17,13 @@ use crate::durability::character_build::{
 };
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::{
-    ChannelContentPin, CharacterLease, ExactActorRef, GameSessionId, MessageType,
-    MovementLocalPosition, decode_wire_envelope,
+    AuthenticatedTransportRefV1, ChannelContentPin, CharacterLease, ExactActorRef, GameSessionId,
+    MessageType, MovementLocalPosition, decode_wire_envelope,
 };
 use crate::gameplay_transport::capabilities::{RUNE_USE_OFFERED, SelectedCapabilities};
 use crate::gameplay_transport::connection::{
-    AdmittedSession, ConnectionEnd, ControllerBinding, FirstEntryOutcome, FreshAdmissionAuthority,
-    IDLE_LIVENESS, LogoutReply, UseCommand, serve_admitted,
+    AdmittedSession, ControllerBinding, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS,
+    LogoutReply, ResumeAttempt, UseCommand, serve_admitted,
 };
 use crate::gameplay_transport::{
     AdmissionRetryBudget, ComposedFreshAdmission, SeamRooms, item_fence_of,
@@ -46,16 +47,41 @@ use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
 use std::time::Duration;
 use tokio::io::DuplexStream;
 
+const CAPS: &[u32] = &[4, 6, 15, 22];
 const CASTER: MovementLocalPosition = at(2, 11);
 const fn at(x: i32, y: i32) -> MovementLocalPosition {
     MovementLocalPosition { x, y, floor: -7 }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Scenario {
+    Player,
+    Immune,
+    Creature,
+    LostResult,
+}
+
+#[test]
+fn paralyze_rejoins_after_a_lost_result_and_preserves_later_haste() -> TestResult {
+    run_case(
+        "paralyze_rejoins_after_a_lost_result_and_preserves_later_haste",
+        Scenario::LostResult,
+    )
+}
+
+#[test]
+fn creature_haste_and_dispel_replace_rune_paralysis_within_its_window() -> TestResult {
+    run_case(
+        "creature_haste_and_dispel_replace_rune_paralysis_within_its_window",
+        Scenario::Creature,
+    )
 }
 
 #[test]
 fn paralyze_rejects_illegal_targets_and_replays_the_valid_cast_once() -> TestResult {
     run_case(
         "paralyze_rejects_illegal_targets_and_replays_the_valid_cast_once",
-        false,
+        Scenario::Player,
     )
 }
 
@@ -63,22 +89,23 @@ fn paralyze_rejects_illegal_targets_and_replays_the_valid_cast_once() -> TestRes
 fn paralyze_refuses_an_immune_creature_without_spending_a_charge() -> TestResult {
     run_case(
         "paralyze_refuses_an_immune_creature_without_spending_a_charge",
-        true,
+        Scenario::Immune,
     )
 }
 
-fn run_case(name: &'static str, immune: bool) -> TestResult {
+fn run_case(name: &'static str, case: Scenario) -> TestResult {
     scenario_thread::run_async(async move |admin| {
-        scenario(admin, immune).await?;
+        scenario(admin, case).await?;
         eprintln!("POSTGRES_CASE_COMPLETED {name}");
         Ok(())
     })
 }
 
-async fn scenario(admin: String, immune: bool) -> TestResult {
+async fn scenario(admin: String, case: Scenario) -> TestResult {
     let harness = Harness::create_with_admission_seed(admin, "rune_bridge", false, false).await?;
     prepare_current_session(&harness).await?;
-    if !immune {
+    let player = matches!(case, Scenario::Player | Scenario::LostResult);
+    if player {
         harness.seed_pvp_target().await?;
         super::appearance_change_postgres_fixtures::observer_visibility_tests::admit(&harness)
             .await?;
@@ -89,6 +116,11 @@ async fn scenario(admin: String, immune: bool) -> TestResult {
         .open_character_authority(&seal)
         .await
         .map_err(debug)?;
+    let recovery = if case == Scenario::LostResult {
+        Some(RecoverySource::start(&harness).await?)
+    } else {
+        None
+    };
     let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
     let (controller, pin) = production_generation_with_source(
         world,
@@ -136,10 +168,13 @@ async fn scenario(admin: String, immune: bool) -> TestResult {
     }
     let mut owner = dependencies.owner(&harness, &authority);
     owner.active_generation = Some(active);
+    if let Some(recovery) = &recovery {
+        owner.evidence = &recovery.evidence;
+    }
     owner.rooms = SeamRooms::new(Some(&room), Some(&room));
     let clock = NativeOwnerClock::new(&owner);
     clock.set(1_000_000);
-    let victim = if immune {
+    let victim = if !player {
         // The reference spell library describes native paralysis immunity.
         // https://tibia.fandom.com/wiki/Paralyse_Rune
         let mut policy = native
@@ -151,7 +186,9 @@ async fn scenario(admin: String, immune: bool) -> TestResult {
             .as_ref()
             .clone();
         policy.forge_difficulty = None;
-        policy.condition_immunities = vec![ConditionType::Paralysis];
+        if case == Scenario::Immune {
+            policy.condition_immunities = vec![ConditionType::Paralysis];
+        }
         let policies =
             crate::content::creature_policy::CompiledCreaturePolicies::from_active_artifact(
                 native.source_digest(),
@@ -271,12 +308,14 @@ async fn scenario(admin: String, immune: bool) -> TestResult {
         .bind(id(41).as_slice()).execute(&harness.pool).await?;
 
     admitted.continuity.selected_capabilities =
-        SelectedCapabilities::select(RUNE_USE_OFFERED, &[4, 6, 15, 22]).ok_or("capabilities")?;
+        SelectedCapabilities::select(RUNE_USE_OFFERED, CAPS).ok_or("capabilities")?;
     seed_main_backpack(&harness, &[("oteryn:item.tibia.i3165", 3)]).await?;
     super::tutorial_vitals_fixture::publish_native_activation(&harness, &pin).await?;
-    if !immune {
+    if player {
         super::tutorial_vitals_fixture::native_asset_revisions(&harness, active).await?;
         prepare_target(&owner, &harness, victim, Case::ParalyzePlayer).await?;
+    } else if case == Scenario::Creature {
+        prepare_target(&owner, &harness, victim, Case::ParalyzeMonster).await?;
     }
     maintain_ready(&owner).await?;
     assert!(
@@ -288,23 +327,30 @@ async fn scenario(admin: String, immune: bool) -> TestResult {
     let serving = async {
         let end = serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS).await;
         drop(server);
-        assert!(
-            matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
-            "{end:?}"
-        );
+        disconnected(end, "Paralyze source")
     };
     let driving = async {
-        let result = drive(&mut client, &owner, &harness, admitted, victim, immune).await;
+        let result = drive(&mut client, &owner, &harness, admitted, victim, case).await;
         drop(client);
         result
     };
-    let ((), result) =
+    let (lost, result) =
         tokio::time::timeout(Duration::from_secs(45), join_two(serving, driving)).await?;
+    let lost = lost?;
     if let Some((intent, next_id)) = result? {
+        if case == Scenario::LostResult {
+            replay_after_lost_result(&owner, &harness, lost, &intent, next_id - 1, victim).await?;
+        }
         maintain_ready(&owner).await?;
         let fence = admitted.item_fence.ok_or("original rune source fence")?;
-        set_receipt_replay_generation(&harness.pool, fence, fence.connection_generation.get() + 1)
+        if case == Scenario::Player {
+            set_receipt_replay_generation(
+                &harness.pool,
+                fence,
+                fence.connection_generation.get() + 1,
+            )
             .await?;
+        }
         let refused = owner
             .use_rune(
                 actor,
@@ -364,12 +410,13 @@ async fn cast(
     client: &mut DuplexStream,
     id: u64,
     intent: &UseIntent,
+    generation: u64,
     status: CommandStatus,
     code: UseDisposition,
 ) -> TestResult {
     let payload = encode_item_use_intent(intent).map_err(debug)?;
-    send_command(client, 1, id, COMMAND_TYPE_USE_INTENT, &payload).await?;
-    let reply = read_result(client, 1, id, status).await?;
+    send_command(client, generation, id, COMMAND_TYPE_USE_INTENT, &payload).await?;
+    let reply = read_result(client, generation, id, status).await?;
     assert_eq!(
         decode_use_result(&reply).map_err(debug)?,
         code,
@@ -384,14 +431,14 @@ async fn drive(
     harness: &Harness,
     admitted: AdmittedSession,
     victim: EntityRef,
-    immune: bool,
+    case: Scenario,
 ) -> TestResult<Option<(UseIntent, u64)>> {
     use CommandStatus::{Accepted, DuplicateReplay};
     use UseDisposition::{Committed, TargetIllegal, TooFar};
     let mut command_id = admitted.continuity.next_command_id;
     let intent = entity_intent(client, victim).await?;
-    if immune {
-        cast(client, command_id, &intent, Accepted, TargetIllegal).await?;
+    if case == Scenario::Immune {
+        cast(client, command_id, &intent, 1, Accepted, TargetIllegal).await?;
         assert_durable(harness, (3, 0, 0)).await?;
         let runtime = owner.runtime.lock().await;
         let creature = runtime.visible_entities().creatures[0];
@@ -400,6 +447,10 @@ async fn drive(
         return Ok(None);
     }
 
+    if case == Scenario::Creature {
+        creature_speed_order(client, owner, harness, victim, &intent, command_id).await?;
+        return Ok(None);
+    }
     let actor = admitted.runtime_actor.ok_or("admitted caster")?;
     let session = admitted.game_session_id;
     let target = owner
@@ -423,6 +474,24 @@ async fn drive(
             .map_err(debug)?,
         oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok,
     );
+    if case == Scenario::LostResult {
+        let payload = encode_item_use_intent(&intent).map_err(debug)?;
+        send_command(client, 1, command_id, COMMAND_TYPE_USE_INTENT, &payload).await?;
+        // Observe the committed effect through its owner and leave the result
+        // unread in the old transport.
+        tokio::time::timeout(Duration::from_secs(15), async {
+            while paralysis(owner, target, target_session, owner.owner_now().get())
+                .await?
+                .is_none()
+            {
+                tokio::task::yield_now().await;
+            }
+            Ok::<(), Box<dyn std::error::Error>>(())
+        })
+        .await??;
+        assert_durable(harness, (2, 1, 1)).await?;
+        return Ok(Some((intent, command_id + 1)));
+    }
     let stale = UseIntent {
         use_with: Some(EntityRef {
             generation: victim.generation + 1,
@@ -430,7 +499,7 @@ async fn drive(
         }),
         ..intent.clone()
     };
-    cast(client, command_id, &stale, Accepted, TargetIllegal).await?;
+    cast(client, command_id, &stale, 1, Accepted, TargetIllegal).await?;
     assert_durable(harness, (3, 0, 0)).await?;
     assert_eq!(
         paralysis(owner, target, target_session, owner.owner_now().get()).await?,
@@ -439,7 +508,7 @@ async fn drive(
     command_id += 1;
 
     let original_decision = set_login_time(harness, session, None).await?;
-    cast(client, command_id, &intent, Accepted, TargetIllegal).await?;
+    cast(client, command_id, &intent, 1, Accepted, TargetIllegal).await?;
     assert_durable(harness, (3, 0, 0)).await?;
     assert_eq!(
         paralysis(owner, target, target_session, owner.owner_now().get()).await?,
@@ -457,7 +526,7 @@ async fn drive(
     ] {
         place(owner, actor, caster_tile).await?;
         place(owner, target, target_tile).await?;
-        cast(client, command_id, &intent, Accepted, expected).await?;
+        cast(client, command_id, &intent, 1, Accepted, expected).await?;
         assert_durable(harness, (3, 0, 0)).await?;
         assert_eq!(
             paralysis(owner, target, target_session, owner.owner_now().get()).await?,
@@ -467,7 +536,7 @@ async fn drive(
     }
     place(owner, actor, CASTER).await?;
     place(owner, target, VICTIM).await?;
-    cast(client, command_id, &intent, Accepted, Committed).await?;
+    cast(client, command_id, &intent, 1, Accepted, Committed).await?;
     assert_paralyzed(owner, victim, Case::ParalyzePlayer).await?;
     assert_durable(harness, (2, 1, 1)).await?;
 
@@ -475,7 +544,7 @@ async fn drive(
     let original = paralysis(owner, target, target_session, now).await?;
     // Crystal 201189f8 data/scripts/runes/paralyze_rune.lua:5.
     assert_eq!(original, Some((now, 6_000, 40)));
-    cast(client, command_id, &intent, DuplicateReplay, Committed).await?;
+    cast(client, command_id, &intent, 1, DuplicateReplay, Committed).await?;
     assert_eq!(
         paralysis(owner, target, target_session, now).await?,
         original
@@ -494,7 +563,7 @@ async fn drive(
         Some((5_000, 40))
     );
     let successor = replace_with_haste(owner, target, target_session, later).await?;
-    cast(client, command_id, &intent, DuplicateReplay, Committed).await?;
+    cast(client, command_id, &intent, 1, DuplicateReplay, Committed).await?;
     let runtime = owner.runtime.lock().await;
     let states = owner.states.spell_states.lock().await;
     let state = states
@@ -686,6 +755,19 @@ async fn replace_with_haste(
     let base_speed = u16::try_from(state.owned_base_speed())?;
     let before = state.owned_conditions().clone();
     let mut next = before.clone();
+    apply_reference_haste(&mut next, base_speed, now, true)?;
+    state
+        .apply_batch_conditions(&before, &next)
+        .map_err(debug)?;
+    Ok(next)
+}
+
+fn apply_reference_haste<S: Clone>(
+    conditions: &mut ConditionStore<S>,
+    base_speed: u16,
+    now: u64,
+    player: bool,
+) -> TestResult {
     // docs/reference/spells/r21-local-candidate/bundles/instant-haste/spell.json:61
     // captures the caster formula and :95 records opposite-condition removal.
     let definition = ConditionDefinition::new(
@@ -703,30 +785,207 @@ async fn replace_with_haste(
         },
     )
     .ok_or("reference haste")?;
-    next.apply_spell_haste(
-        &definition,
-        None,
-        &[],
-        &ApplicationFacts {
-            now,
-            base_speed,
-            mana_shield_capacity: 0,
-            target_reentry_protected: false,
-            source_reentry_protected: false,
-            target_is_player: true,
-            decision_root: &GameplayDecisionRoot::from_bytes([1; 32]),
-            occurrence: DecisionOccurrenceId::from_bytes([3; 16]),
-        },
-    )
-    .map_err(debug)?;
+    conditions
+        .apply_spell_haste(
+            &definition,
+            None,
+            &[],
+            &ApplicationFacts {
+                now,
+                base_speed,
+                mana_shield_capacity: 0,
+                target_reentry_protected: false,
+                source_reentry_protected: false,
+                target_is_player: player,
+                decision_root: &GameplayDecisionRoot::from_bytes([1; 32]),
+                occurrence: DecisionOccurrenceId::from_bytes([3; 16]),
+            },
+        )
+        .map_err(debug)?;
     assert_eq!(
-        next.visible_statuses(now).collect::<Vec<_>>(),
+        conditions.visible_statuses(now).collect::<Vec<_>>(),
         vec![(ConditionType::Haste, 30_000)]
     );
     let speed = ((f32::from(base_speed) - 40.0) * 1.3 + 40.0).trunc() as i64;
-    assert_eq!(i64::from(base_speed) + next.active_speed_delta(now), speed);
-    state
-        .apply_batch_conditions(&before, &next)
+    assert_eq!(
+        i64::from(base_speed) + conditions.active_speed_delta(now),
+        speed
+    );
+    Ok(())
+}
+
+async fn replay_after_lost_result(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    harness: &Harness,
+    lost: AdmittedSession,
+    intent: &UseIntent,
+    command_id: u64,
+    victim: EntityRef,
+) -> TestResult {
+    let actor = owner
+        .runtime
+        .lock()
+        .await
+        .visible_entities()
+        .players
+        .into_iter()
+        .find(|player| player.actor.placement_identity() == victim.identity)
+        .ok_or("original target")?
+        .actor;
+    let target_session = GameSessionId::decode(&id(110)).map_err(debug)?;
+    let clock = NativeOwnerClock::new(owner);
+    let now = owner.owner_now().get() + 1_000_000;
+    clock.set(now);
+    let (target, target_session) =
+        readmit_target(owner, harness, lost, actor, target_session).await?;
+
+    publish_loss(owner, lost).await?;
+    let token = RecoverySource::token(2)?;
+    let resumed = owner
+        .resume(ResumeAttempt {
+            game_session_id: lost.game_session_id,
+            recovery_material: token.as_bytes(),
+            transport: AuthenticatedTransportRefV1::decode(&[2; 16]).map_err(debug)?,
+            last_applied_server_sequence: 0,
+            supported_capabilities: CAPS,
+        })
+        .await
         .map_err(debug)?;
-    Ok(next)
+    let generation = resumed.continuity.connection_generation;
+    assert_eq!(generation, lost.continuity.connection_generation + 1);
+    assert_eq!(resumed.continuity.next_command_id, command_id + 1);
+
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let serving = async {
+        let end = serve_admitted(&mut server, resumed, owner, IDLE_LIVENESS).await;
+        drop(server);
+        disconnected(end, "Paralyze successor")
+    };
+    let driving = async {
+        let result = async {
+            entity_intent(&mut client, victim).await?;
+            let expected = paralysis(owner, target, target_session, now).await?;
+            assert_eq!(
+                expected.map(|(_, ms, speed)| (ms, speed)),
+                Some((5_000, 40))
+            );
+            cast(
+                &mut client,
+                command_id,
+                intent,
+                generation,
+                CommandStatus::DuplicateReplay,
+                UseDisposition::Committed,
+            )
+            .await?;
+            assert_eq!(
+                paralysis(owner, target, target_session, now).await?,
+                expected
+            );
+            assert_durable(harness, (2, 1, 1)).await?;
+            let haste = replace_with_haste(owner, target, target_session, now).await?;
+            cast(
+                &mut client,
+                command_id,
+                intent,
+                generation,
+                CommandStatus::DuplicateReplay,
+                UseDisposition::Committed,
+            )
+            .await?;
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            let state = states
+                .get(&runtime, target, target_session)
+                .ok_or("target after recovered replay")?;
+            assert_eq!(state.owned_conditions(), &haste);
+            drop(states);
+            drop(runtime);
+            assert_durable(harness, (2, 1, 1)).await
+        }
+        .await;
+        drop(client);
+        result
+    };
+    let (end, result) =
+        tokio::time::timeout(Duration::from_secs(30), join_two(serving, driving)).await?;
+    result?;
+    end?;
+    Ok(())
+}
+
+async fn creature_speed_order(
+    client: &mut DuplexStream,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    harness: &Harness,
+    victim: EntityRef,
+    intent: &UseIntent,
+    command_id: u64,
+) -> TestResult {
+    cast(
+        client,
+        command_id,
+        intent,
+        1,
+        CommandStatus::Accepted,
+        UseDisposition::Committed,
+    )
+    .await?;
+    assert_paralyzed(owner, victim, Case::ParalyzeMonster).await?;
+    assert_durable(harness, (2, 1, 0)).await?;
+    let clock = NativeOwnerClock::new(owner);
+    let start = owner.owner_now().get();
+    let before_expiry = start + 1_000_000;
+    clock.set(before_expiry);
+    let creature = {
+        let mut runtime = owner.runtime.lock().await;
+        let actor = runtime.visible_entities().creatures[0].actor;
+        let before = runtime.companion_snapshot(actor).map_err(debug)?;
+        let mut next = before.state.clone();
+        let speed = u16::try_from(next.policy.base_speed)?;
+        apply_reference_haste(&mut next.conditions, speed, before_expiry, false)?;
+        runtime
+            .compare_companion_state(&before, next)
+            .map_err(debug)?;
+        actor
+    };
+    clock.set(start + 6_001_000);
+    cast(
+        client,
+        command_id + 1,
+        intent,
+        1,
+        CommandStatus::Accepted,
+        UseDisposition::Committed,
+    )
+    .await?;
+    clock.set(start + 7_001_000);
+    let mut runtime = owner.runtime.lock().await;
+    let before = runtime.companion_snapshot(creature).map_err(debug)?;
+    let mut next = before.state.clone();
+    let now = owner.owner_now().get();
+    let base = i64::from(next.policy.base_speed);
+    assert_eq!(
+        next.conditions.visible_statuses(now).collect::<Vec<_>>(),
+        vec![(ConditionType::Paralysis, 5_000)]
+    );
+    assert_eq!(base + next.conditions.active_speed_delta(now), 40);
+    // Healing removes the paralysis before the target's speed is projected.
+    // https://tibia.fandom.com/wiki/Paralyse_Rune
+    next.conditions.remove_type(ConditionType::Paralysis);
+    runtime
+        .compare_companion_state(&before, next)
+        .map_err(debug)?;
+    let cured = runtime.companion_snapshot(creature).map_err(debug)?;
+    assert_eq!(cured.state.conditions.active_speed_delta(now), 0);
+    assert!(
+        cured
+            .state
+            .conditions
+            .visible_statuses(now)
+            .next()
+            .is_none()
+    );
+    drop(runtime);
+    assert_durable(harness, (1, 2, 0)).await
 }
