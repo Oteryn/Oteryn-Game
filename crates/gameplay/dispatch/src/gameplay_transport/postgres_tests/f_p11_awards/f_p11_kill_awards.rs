@@ -3,6 +3,7 @@ use super::super::character_title_sources_fixtures::source_limits;
 use super::super::fixture::{Harness, debug, fence, id};
 use super::super::item_look_fixtures::read_frame;
 use super::super::{Dependencies, TestResult, prepare_current_session};
+use super::f_p11_counted_awards::snapshot;
 use crate::durability::bestiary_progress::{
     BestiaryKillOccurrence, BestiaryKillOutcome, BestiaryKillRequest,
 };
@@ -16,9 +17,8 @@ use crate::gameplay_transport::connection::{FirstEntryOutcome, LivenessPolicy, s
 use oteryn_protocol_oteryn::achievement_notices::{
     AchievementWatermark, CAPABILITY_ACHIEVEMENT_NOTICES_V1,
     STATE_DOMAIN_ACCOUNT_ACHIEVEMENT_NOTICES, decode_achievement_earned,
-    decode_achievement_notices_snapshot,
 };
-use oteryn_protocol_oteryn::{decode_snapshot_chunk, decode_state_delta};
+use oteryn_protocol_oteryn::decode_state_delta;
 use std::time::Duration;
 
 #[test]
@@ -72,7 +72,7 @@ fn f_p11_deepling_defeats_publish_threshold_awards_in_account_notice_order() -> 
         ));
         tokio::select! {
             end = &mut serving => return Err(format!("initial connection ended: {end:?}").into()),
-            initial = tokio::time::timeout(Duration::from_secs(10), read_initial_watermark(&mut client)) => {
+            initial = tokio::time::timeout(Duration::from_secs(10), snapshot(&mut client)) => {
                 assert_eq!(initial??, AchievementWatermark { fact_count: 0, total_points: 0 });
             }
         }
@@ -211,23 +211,6 @@ async fn grant_events(h: &Harness, achievement: &str) -> TestResult<Vec<Vec<u8>>
     .fetch_all(&h.pool)
     .await?;
     Ok(row)
-}
-
-async fn read_initial_watermark(
-    client: &mut tokio::io::DuplexStream,
-) -> TestResult<AchievementWatermark> {
-    loop {
-        let frame = read_frame(client).await?;
-        let envelope = decode_wire_envelope(&frame).map_err(debug)?;
-        if envelope.message_type() == MessageType::SnapshotChunk {
-            let (_, domains) = decode_snapshot_chunk(envelope.payload()).map_err(debug)?;
-            for domain in domains {
-                if domain.domain_id == STATE_DOMAIN_ACCOUNT_ACHIEVEMENT_NOTICES {
-                    return Ok(decode_achievement_notices_snapshot(domain.payload).map_err(debug)?);
-                }
-            }
-        }
-    }
 }
 
 async fn read_notice_batch(client: &mut tokio::io::DuplexStream) -> TestResult<Vec<(String, u32)>> {
