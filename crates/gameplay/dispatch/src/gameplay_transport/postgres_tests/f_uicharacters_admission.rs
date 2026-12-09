@@ -86,6 +86,9 @@ async fn lost_reply(h: &Harness) -> TestResult {
         .map_err(debug)?;
     let scope = fixture::fence(1)?.runtime_scope;
     let world = scope.world_id();
+    let channel = scope
+        .channel_id()
+        .ok_or("expected a Channel-scoped fixture")?;
     let deps = Dependencies::with_content_and_capacity(
         ChannelContentPin::test(world),
         crate::content::qualify_native_entry_room(world).map_err(debug)?,
@@ -113,11 +116,11 @@ async fn lost_reply(h: &Harness) -> TestResult {
         return Err(format!("committed admission with lost reply expected, got {result:?}").into());
     };
     assert_eq!(admitted.world_id, world);
-    assert_eq!(admitted.channel_id, scope.channel_id());
+    assert_eq!(admitted.channel_id, channel);
     let initial = receipt(h).await?;
     assert_eq!(initial.0, character.as_bytes());
     assert_eq!(initial.1, world.as_bytes());
-    assert_eq!(initial.2, scope.channel_id().as_bytes());
+    assert_eq!(initial.2, channel.as_bytes());
     assert_eq!(initial.3, id(91));
     assert_eq!(initial.4, 1);
 
