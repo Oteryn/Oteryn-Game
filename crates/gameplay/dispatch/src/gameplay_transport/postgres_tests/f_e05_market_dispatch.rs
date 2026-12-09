@@ -746,7 +746,21 @@ fn partial_fills() -> TestResult {
             select_market(&owner, &mut admitted)?;
             move_to_locker(&mut owner, admitted).await?;
             // Native first entry initializes Prey using the world's reset calendar.
-            super::e2e_mkt_rows::initialize_reset(&h, &room).await?;
+            let calendar_initialized: bool = sqlx::query_scalar(
+                "SELECT game_world_reset_initialize(c.world_id,c.server_artifact_digest,$3,
+                    c.server_artifact_digest,c.client_artifact_digest,c.frame_binding_digest,
+                    'TIBIA_SERVER_SAVE_BERLIN_06',1)
+                 FROM game_content_activations c
+                 WHERE c.world_id=encode($1,'hex')::uuid
+                   AND c.channel_id=encode($2,'hex')::uuid
+                   AND c.activation_sequence=1",
+            )
+            .bind(id(42).as_slice())
+            .bind(id(43).as_slice())
+            .bind(room.movement_cells().scope().map_revision.as_str())
+            .fetch_one(&h.pool)
+            .await?;
+            assert!(calendar_initialized);
             let first = recovery_buyer(&h, &owner).await?;
             {
                 // Position the freshly admitted buyer at the fixture locker through
