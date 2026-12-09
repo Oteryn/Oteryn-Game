@@ -1,0 +1,3 @@
+# ADD-0026
+
+- NOT FIXED — Moving from Thais to Candia should emit exactly one domain 22 `Unavailable` replacement. The shipped source reproducer at Candia (33514, 32253, 7) and UTC 10,799,999 ms returned Feyrist's `Active` weather (slot 10, kind 1, intensity 3). The source skips unanchored areas and takes the nearest remaining anchor even outside that area's boundaries (`crates/gameplay/weather/src/lib.rs:360`). The live refresh publishes that observation (`crates/gameplay/dispatch/src/gameplay_transport/connection/serve/refresh.rs:864`). Fixing the lookup requires World Area geometry that identifies unbound destinations. The failing test was left out of the commit. [Candia location](https://tibia.fandom.com/wiki/Tooth_Fairy_(Candia))
