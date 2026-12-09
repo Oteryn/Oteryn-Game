@@ -442,7 +442,7 @@ fn inbox_locker_map(
     world: WorldId,
     channel: ChannelId,
     definition: impl Fn(&str) -> Option<std::num::NonZeroU32>,
-) -> TestResult<crate::map::boot::BundleMap> {
+) -> TestResult<crate::map::boot::BundleWorld> {
     use crate::map::boot::{BootPins, boot, tests::bundle_with_item_ids};
     use crate::map::facts::ItemDefinition;
     use crate::map::overlay::TilePos;
