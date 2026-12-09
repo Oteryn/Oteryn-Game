@@ -159,20 +159,6 @@ fn postgres_case(name: &'static str, case: Case) -> TestResult {
     };
     run(async move |admin| {
         let h = Harness::create_with_admission_seed(admin, "m02_use_parity", true, false).await?;
-        let recovery = if matches!(case, Case::LostMoveReply | Case::SupersededUse) {
-            let recovery = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
-            super::house_transfer_fixtures::prepare_owned_session(&h).await?;
-            Some(recovery)
-        } else {
-            prepare_current_session(&h).await?;
-            None
-        };
-        let seal = h.recovery.seal_current().map_err(debug)?;
-        let authority = h
-            .root
-            .open_character_authority(&seal)
-            .await
-            .map_err(debug)?;
         let mut deps = Dependencies::new()?;
         let (controller, pin) =
             super::death_ml_loss_composed_fixtures::production_generation_with_pin(
@@ -257,6 +243,20 @@ fn postgres_case(name: &'static str, case: Case) -> TestResult {
             .initialize_pinned_test_position(deps.actor, at(start_x, start_y))
             .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
+        let recovery = if matches!(case, Case::LostMoveReply | Case::SupersededUse) {
+            let recovery = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
+            super::house_transfer_fixtures::prepare_owned_session(&h).await?;
+            Some(recovery)
+        } else {
+            prepare_current_session(&h).await?;
+            None
+        };
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
         let mut owner = deps.owner(&h, &authority);
         owner.active_generation = Some(active);
         if let Some(recovery) = &recovery {
@@ -297,7 +297,9 @@ fn postgres_case(name: &'static str, case: Case) -> TestResult {
                 current.current_character_lease(),
             )
             .map_err(debug)?;
-        deps.initialize(&owner).await;
+        if recovery.is_some() {
+            deps.initialize(&owner).await;
+        }
         if matches!(case, Case::LostMoveReply) {
             let outcome = lost_move_reply(&owner, admitted).await;
             if outcome.is_ok() {
@@ -335,7 +337,8 @@ fn postgres_case(name: &'static str, case: Case) -> TestResult {
             )
             .await?
         } else {
-            let (mut server, mut client) = tokio::io::duplex(1 << 20);
+            let (server, mut client) = tokio::io::duplex(1 << 20);
+            let mut server = super::wire_ready_fixtures::ready_input(server, owner.root);
             let client_flow = async {
                 let outcome =
                     exercise(&mut client, world.base().digest(), case, &owner, admitted).await;
