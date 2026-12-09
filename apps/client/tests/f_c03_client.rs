@@ -2,14 +2,40 @@ use oteryn_client::play::{PlayEvent, play_channel, run_session};
 use oteryn_client_ui::cyclopedia_character::{Intent, panel_text};
 use oteryn_session::test_support::wire;
 use oteryn_session::{read_frame, write_frame};
-use wire::cyclopedia_character::{
-    CharacterTab, TabView,
-    combat::{CombatStat, CombatStats},
-};
-use wire::presentation::{self, PresentationEvent, PresentationEventKind, PresentationSource};
+use wire::cyclopedia_character::CharacterTab;
+use wire::presentation::{self, PresentationSource};
 
 #[path = "../src/features/0086-house-transfer/tests/refusal_peer.rs"]
 mod peer_fixture;
+
+// Captured by the native PostgreSQL swing test using OTERYN_C03_CAPTURE_DIR.
+const INITIAL_VITALS: &[u8] = &[8, 1, 16, 150, 1, 32, 55, 40, 100, 56, 1];
+const OFFENCE_RESULT: &[u8] = &[
+    8, 8, 16, 1, 24, 1, 34, 189, 3, 8, 1, 16, 1, 42, 182, 3, 8, 89, 185, 90, 92, 162, 1, 0, 0, 2,
+    0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 46, 1, 1, 144, 5, 16, 0, 0, 0, 0, 0, 2, 1, 80,
+    195, 0, 0, 0, 0, 0, 0, 3, 1, 64, 66, 15, 0, 0, 0, 0, 0, 4, 1, 0, 0, 0, 0, 0, 0, 0, 0, 5, 0, 6,
+    0, 7, 1, 224, 200, 16, 0, 0, 0, 0, 0, 8, 1, 160, 134, 1, 0, 0, 0, 0, 0, 9, 1, 64, 66, 15, 0, 0,
+    0, 0, 0, 10, 1, 0, 0, 0, 0, 0, 0, 0, 0, 11, 0, 12, 1, 32, 161, 7, 0, 0, 0, 0, 0, 13, 1, 32,
+    161, 7, 0, 0, 0, 0, 0, 14, 1, 0, 0, 0, 0, 0, 0, 0, 0, 15, 0, 16, 1, 32, 161, 7, 0, 0, 0, 0, 0,
+    17, 1, 32, 161, 7, 0, 0, 0, 0, 0, 18, 1, 0, 0, 0, 0, 0, 0, 0, 0, 19, 0, 20, 1, 0, 0, 0, 0, 0,
+    0, 0, 0, 21, 1, 0, 0, 0, 0, 0, 0, 0, 0, 22, 1, 0, 0, 0, 0, 0, 0, 0, 0, 23, 1, 64, 66, 15, 0, 0,
+    0, 0, 0, 24, 1, 42, 0, 0, 0, 0, 0, 0, 0, 25, 1, 0, 0, 0, 0, 0, 0, 0, 0, 26, 1, 0, 0, 0, 0, 0,
+    0, 0, 0, 27, 1, 0, 0, 0, 0, 0, 0, 0, 0, 28, 1, 0, 0, 0, 0, 0, 0, 0, 0, 29, 1, 0, 0, 0, 0, 0, 0,
+    0, 0, 30, 1, 0, 0, 0, 0, 0, 0, 0, 0, 31, 1, 0, 0, 0, 0, 0, 0, 0, 0, 32, 1, 0, 0, 0, 0, 0, 0, 0,
+    0, 33, 1, 0, 0, 0, 0, 0, 0, 0, 0, 34, 1, 7, 0, 0, 0, 0, 0, 0, 0, 35, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+    36, 1, 0, 0, 0, 0, 0, 0, 0, 0, 37, 1, 0, 0, 0, 0, 0, 0, 0, 0, 38, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+    39, 1, 0, 0, 0, 0, 0, 0, 0, 0, 40, 1, 176, 173, 1, 0, 0, 0, 0, 0, 41, 1, 0, 226, 4, 0, 0, 0, 0,
+    0, 42, 1, 80, 52, 3, 0, 0, 0, 0, 0, 43, 1, 240, 73, 2, 0, 0, 0, 0, 0, 44, 1, 176, 173, 1, 0, 0,
+    0, 0, 0, 45, 1, 176, 173, 1, 0, 0, 0, 0, 0, 46, 0,
+];
+const SWING_VITALS: &[u8] = &[
+    8, 9, 16, 1, 24, 2, 34, 23, 8, 3, 16, 1, 24, 2, 32, 1, 42, 13, 8, 22, 16, 150, 1, 24, 21, 32,
+    55, 40, 100, 56, 1,
+];
+const SWING_FEEDBACK: &[u8] = &[
+    8, 9, 16, 1, 24, 3, 34, 32, 8, 19, 16, 1, 24, 2, 32, 1, 42, 22, 10, 20, 8, 2, 16, 1, 58, 14,
+    10, 6, 8, 4, 16, 22, 24, 14, 16, 15, 24, 1, 32, 8,
+];
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
@@ -31,15 +57,14 @@ async fn replay() -> TestResult {
     use wire::actor_spell::{self, ActorVitals};
     let before = ActorVitals {
         health: 1,
-        max_health: 100,
+        max_health: 150,
         mana: 0,
-        max_mana: 80,
-        soul: 0,
+        max_mana: 55,
+        soul: 100,
         harmony: 0,
-        serene: false,
+        serene: true,
         death_occurrence_id: None,
     };
-    let initial_vitals = actor_spell::encode_actor_vitals(&before).map_err(|e| format!("{e:?}"))?;
     let (session, mut peer) = peer_fixture::admit(
         &[
             presentation::CAPABILITY_PRESENTATION_V1,
@@ -51,7 +76,7 @@ async fn replay() -> TestResult {
                 domain_id: actor_spell::STATE_DOMAIN_ACTOR_VITALS,
                 revision: 1,
                 snapshot_type: actor_spell::SNAPSHOT_TYPE_ACTOR_VITALS_V1,
-                payload: &initial_vitals,
+                payload: INITIAL_VITALS,
             },
             wire::DomainSnapshot {
                 domain_id: presentation::STATE_DOMAIN_WORLD_PRESENTATION,
@@ -80,36 +105,14 @@ async fn replay() -> TestResult {
         CharacterTab::Offence
     );
 
-    let mut values = CombatStats::new(CharacterTab::Offence, 1234, 2, 3)
-        .map_err(|error| format!("{error:?}"))?;
-    for (stat, value) in [
-        (CombatStat::CriticalChance, 1_000_000),
-        (CombatStat::CriticalDamage, 1_000_000),
-        (CombatStat::LifeLeech, 500_000),
-        (CombatStat::ManaLeech, 500_000),
-        (CombatStat::PerfectShot1, 42),
-    ] {
-        values
-            .set(stat, value)
-            .map_err(|error| format!("{error:?}"))?;
-    }
-    let result = wire::encode_command_result(
-        1,
-        1,
-        1,
-        wire::CommandStatus::Accepted,
-        &TabView::Combat(values)
-            .encode()
-            .map_err(|error| format!("{error:?}"))?,
-    )?;
-    write_frame(&mut peer, &result).await?;
+    write_frame(&mut peer, OFFENCE_RESULT).await?;
     while link.cyclopedia_character_panel().pending {
         tokio::task::yield_now().await;
     }
     let text = panel_text(&link.cyclopedia_character_panel());
     for row in [
-        "CriticalChance: 100.0000%",
-        "CriticalDamage: 100.0000%",
+        "CriticalChance: 105.0000%",
+        "CriticalDamage: 110.0000%",
         "LifeLeech: 50.0000%",
         "ManaLeech: 50.0000%",
         "PerfectShot1: 42",
@@ -120,54 +123,13 @@ async fn replay() -> TestResult {
         );
     }
 
-    // Same two throwing cues asserted by the native server's snowball case.
-    let events = [PresentationEvent {
-        decision_ordinal: 1,
-        emission_ordinal: 1,
-        kind: PresentationEventKind::Sound {
-            position: wire::world_spatial::ActorPosition {
-                x: 100,
-                y: 100,
-                floor: 7,
-            },
-            source: PresentationSource::Own,
-            cue_id: 15,
-            secondary_cue_id: 8,
-        },
-    }];
     let after = ActorVitals {
         health: 22,
         mana: 21,
         ..before
     };
-    let vitals = actor_spell::encode_actor_vitals(&after).map_err(|e| format!("{e:?}"))?;
-    write_frame(
-        &mut peer,
-        &wire::encode_state_delta(
-            1,
-            2,
-            actor_spell::STATE_DOMAIN_ACTOR_VITALS,
-            1,
-            2,
-            actor_spell::DELTA_TYPE_ACTOR_VITALS_V1,
-            &vitals,
-        )?,
-    )
-    .await?;
-    write_frame(
-        &mut peer,
-        &wire::encode_state_delta(
-            1,
-            3,
-            presentation::STATE_DOMAIN_WORLD_PRESENTATION,
-            1,
-            2,
-            presentation::DELTA_TYPE_WORLD_PRESENTATION_BATCH_V1,
-            &presentation::encode_presentation_batch(&events)
-                .map_err(|error| format!("{error:?}"))?,
-        )?,
-    )
-    .await?;
+    write_frame(&mut peer, SWING_VITALS).await?;
+    write_frame(&mut peer, SWING_FEEDBACK).await?;
     loop {
         match link.poll() {
             Some(PlayEvent::Pushed(pushed)) if !pushed.sounds.is_empty() => {
@@ -193,7 +155,7 @@ async fn replay() -> TestResult {
     }
     assert_eq!(link.actor_vitals(), Some(after));
     let hud = oteryn_client_ui::spell_action_bar::vitals_text(link.actor_vitals().as_ref());
-    assert!(hud.contains("22/100") && hud.contains("21/80"), "{hud}");
+    assert!(hud.contains("22/150") && hud.contains("21/55"), "{hud}");
 
     drop(link);
     client.await?;
