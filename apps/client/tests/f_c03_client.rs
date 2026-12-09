@@ -74,11 +74,14 @@ async fn replay() -> TestResult {
     let command = wire::decode_wire_envelope(&request)?.client_command(1)?;
     assert_eq!((command.command_type, command.command_id), (388, 1));
     assert_eq!(
-        wire::cyclopedia_character::decode_tab_request(command.payload)?.tab,
+        wire::cyclopedia_character::decode_tab_request(command.payload)
+            .map_err(|error| format!("{error:?}"))?
+            .tab,
         CharacterTab::Offence
     );
 
-    let mut values = CombatStats::new(CharacterTab::Offence, 1234, 2, 3)?;
+    let mut values = CombatStats::new(CharacterTab::Offence, 1234, 2, 3)
+        .map_err(|error| format!("{error:?}"))?;
     for (stat, value) in [
         (CombatStat::CriticalChance, 1_000_000),
         (CombatStat::CriticalDamage, 1_000_000),
@@ -86,14 +89,18 @@ async fn replay() -> TestResult {
         (CombatStat::ManaLeech, 500_000),
         (CombatStat::PerfectShot1, 42),
     ] {
-        values.set(stat, value)?;
+        values
+            .set(stat, value)
+            .map_err(|error| format!("{error:?}"))?;
     }
     let result = wire::encode_command_result(
         1,
         1,
         1,
         wire::CommandStatus::Accepted,
-        &TabView::Combat(values).encode()?,
+        &TabView::Combat(values)
+            .encode()
+            .map_err(|error| format!("{error:?}"))?,
     )?;
     write_frame(&mut peer, &result).await?;
     while link.cyclopedia_character_panel().pending {
@@ -185,6 +192,9 @@ async fn replay() -> TestResult {
         }
     }
     assert_eq!(link.actor_vitals(), Some(after));
+    let hud = oteryn_client_ui::spell_action_bar::vitals_text(link.actor_vitals().as_ref());
+    assert!(hud.contains("22/100") && hud.contains("21/80"), "{hud}");
+
     drop(link);
     client.await?;
     Ok(())
