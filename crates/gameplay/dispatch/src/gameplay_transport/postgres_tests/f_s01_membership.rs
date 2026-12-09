@@ -1157,10 +1157,20 @@ fn shared_xp_uses_inclusive_crystal_level_distance_and_activity_limits() -> Test
             let set_level = async |character: crate::domain::CharacterId,
                                    level: i64|
                    -> TestResult {
+                // Seed a planner input in this disposable fixture. A production
+                // Character can change levels only through a typed XP receipt.
+                let mut tx = h.pool.begin().await?;
+                sqlx::query("SET LOCAL session_replication_role = replica")
+                    .execute(&mut *tx)
+                    .await?;
                 let updated = sqlx::query(
-                "UPDATE game_character_progression_state SET level=$2 WHERE uuid_send(character_id)=$1",
-            ).bind(character.as_bytes().as_slice()).bind(level).execute(&h.pool).await?;
+                    "UPDATE game_character_progression_state SET level=$2 WHERE uuid_send(character_id)=$1",
+                )
+                .bind(character.as_bytes().as_slice())
+                .bind(level)
+                .execute(&mut *tx).await?;
                 assert_eq!(updated.rows_affected(), 1);
+                tx.commit().await?;
                 Ok(())
             };
             set_level(lead, 100).await?;
