@@ -2,7 +2,7 @@ use super::appearance_change_postgres_fixtures::observer_visibility_tests as obs
 use super::death_ml_loss_composed_fixtures::{
     current_fence, production_generation_with_pin, production_generation_with_source,
 };
-use super::fixture::{Harness, debug, id, run};
+use super::fixture::{Harness, debug, id, join_two, run};
 use super::parameter_spell_fixtures::{exchange, exchange_from};
 use super::party_buffs_fixtures::initialize_build;
 use super::srx3_native_source_cast_fixtures::NativeOwnerClock;
@@ -85,12 +85,24 @@ fn tiger_clash_refreshes_serene_when_eighth_adjacent_foe_arrives() -> TestResult
     )
 }
 
+#[test]
+fn tiger_clash_lost_reply_replays_without_a_second_spend_or_refund() -> TestResult {
+    scenario(
+        "tiger_clash_lost_reply_replays_without_a_second_spend_or_refund",
+        "monk",
+        SpellTarget::None,
+        (CommandStatus::Accepted, SpellCastDisposition::Cast),
+        FollowUp::LostSpenderReply,
+    )
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum FollowUp {
     None,
     Interrupt,
     Spender,
     Serene,
+    LostSpenderReply,
 }
 
 fn scenario(
@@ -138,7 +150,10 @@ async fn exercise(
         .await
         .map_err(debug)?;
     let world = WorldId::decode(&id(42)).map_err(debug)?;
-    let (generation, pin) = if matches!(follow_up, FollowUp::Spender | FollowUp::Serene) {
+    let (generation, pin) = if matches!(
+        follow_up,
+        FollowUp::Spender | FollowUp::Serene | FollowUp::LostSpenderReply
+    ) {
         production_generation_with_source(
             world,
             "content-1",
@@ -154,7 +169,10 @@ async fn exercise(
     let native = active.native_gameplay().ok_or("native gameplay")?;
     tutorial_vitals_fixture::publish_native_activation(&h, &pin).await?;
     let room = pin.qualified_room().clone();
-    let mut deps = if matches!(follow_up, FollowUp::Spender | FollowUp::Serene) {
+    let mut deps = if matches!(
+        follow_up,
+        FollowUp::Spender | FollowUp::Serene | FollowUp::LostSpenderReply
+    ) {
         let content_pin = ChannelContentPin::from_activation(
             world,
             1,
@@ -168,7 +186,10 @@ async fn exercise(
     } else {
         Dependencies::with_content(pin.into_channel_pin(), room, native.spell_book().clone())?
     };
-    if matches!(follow_up, FollowUp::Spender | FollowUp::Serene) {
+    if matches!(
+        follow_up,
+        FollowUp::Spender | FollowUp::Serene | FollowUp::LostSpenderReply
+    ) {
         deps.combat_room = Some(deps.room.clone());
     }
     let mut owner = deps.owner(&h, &authority);
@@ -331,7 +352,10 @@ async fn exercise(
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_stance_receipts WHERE character_id=encode($1,'hex')::uuid")
         .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&h.pool).await?;
     assert_eq!(count, i64::from(committed));
-    if matches!(follow_up, FollowUp::Spender | FollowUp::Serene) {
+    if matches!(
+        follow_up,
+        FollowUp::Spender | FollowUp::Serene | FollowUp::LostSpenderReply
+    ) {
         h.root
             .initialize_familiar_group(&authority, &h.node, current_fence(&owner, session).await?)
             .await
@@ -341,7 +365,13 @@ async fn exercise(
         } else {
             None
         };
-        Box::pin(spend_harmony(&owner, &mut admitted, party_member)).await?;
+        Box::pin(spend_harmony(
+            &owner,
+            &mut admitted,
+            party_member,
+            follow_up == FollowUp::LostSpenderReply,
+        ))
+        .await?;
     }
     drop(owner);
     drop(authority);
@@ -367,6 +397,7 @@ async fn spend_harmony(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     party_member: Option<crate::foundation::ExactActorRef>,
+    lose_reply: bool,
 ) -> TestResult {
     use oteryn_protocol_oteryn::{
         attack::AttackIntentDisposition, world_spatial_entities::EntityRef,
@@ -467,15 +498,19 @@ async fn spend_harmony(
         .health;
     let spender = [cast("candidate:spell/tiger_clash")?];
     let occurrence = admitted.continuity.next_command_id;
-    let (replies, _) = exchange(owner, admitted, &spender, false, false).await?;
-    let [(status, payload)] = replies.as_slice() else {
-        return Err("one spender reply".into());
-    };
-    assert_eq!(*status, CommandStatus::Accepted);
-    assert_eq!(
-        decode_spell_cast_result(payload).map_err(debug)?,
-        SpellCastDisposition::Cast
-    );
+    if lose_reply {
+        drop_spender_reply(owner, admitted, &spender[0], before.harmony).await?;
+    } else {
+        let (replies, _) = exchange(owner, admitted, &spender, false, false).await?;
+        let [(status, payload)] = replies.as_slice() else {
+            return Err("one spender reply".into());
+        };
+        assert_eq!(*status, CommandStatus::Accepted);
+        assert_eq!(
+            decode_spell_cast_result(payload).map_err(debug)?,
+            SpellCastDisposition::Cast
+        );
+    }
     let (_, paid) = owner
         .observe_vitals(actor, session)
         .await
@@ -694,5 +729,70 @@ async fn reach_serene_boundary(
     runtime
         .install_creature_policy(creature, "oteryn:creature.rat")
         .map_err(debug)?;
+    Ok(())
+}
+
+async fn drop_spender_reply(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    command: &(u32, Vec<u8>),
+    initial_harmony: u32,
+) -> TestResult {
+    use super::autowalk_fixtures::{read, send};
+    use crate::foundation::{MessageType, decode_wire_envelope};
+    use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
+
+    let session = *admitted;
+    let actor = session.runtime_actor.ok_or("spender actor")?;
+    assert_eq!(session.continuity.connection_generation, 1);
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let serve = async { serve_admitted(&mut server, session, owner, IDLE_LIVENESS).await };
+    let client = async move {
+        loop {
+            let bytes = read(&mut client).await?;
+            if decode_wire_envelope(&bytes).map_err(debug)?.message_type()
+                == MessageType::SnapshotCommit
+            {
+                break;
+            }
+        }
+        send(
+            &mut client,
+            session.continuity.next_command_id,
+            command.0,
+            &command.1,
+        )
+        .await?;
+        // Observe the owner's final payment while leaving the command result unread.
+        loop {
+            let harmony = {
+                let runtime = owner.runtime.lock().await;
+                let states = owner.states.spell_states.lock().await;
+                states
+                    .get(&runtime, actor, session.game_session_id)
+                    .ok_or("spender state")?
+                    .vitals()
+                    .harmony
+            };
+            if harmony != initial_harmony {
+                assert_eq!(harmony, 1);
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+        drop(client);
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let (end, receipt) =
+        tokio::time::timeout(Duration::from_secs(30), join_two(serve, client)).await?;
+    receipt?;
+    let ConnectionEnd::AdmittedThenDisconnected(retained) = end else {
+        return Err(format!("lost-reply transport ended as {end:?}").into());
+    };
+    assert_eq!(
+        retained.continuity.next_command_id,
+        session.continuity.next_command_id + 1
+    );
+    *admitted = retained;
     Ok(())
 }
