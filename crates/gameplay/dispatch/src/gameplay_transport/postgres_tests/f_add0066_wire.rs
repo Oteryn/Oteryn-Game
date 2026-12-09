@@ -74,12 +74,14 @@ fn with_locked_doors(
         .ok_or("distant door")?;
     distant.attrs.action = Some(101);
     let adjacent = distant.clone();
-    tiles
-        .iter_mut()
-        .find(|tile| (tile.x, tile.y) == (2, 2))
-        .ok_or("adjacent tile")?
-        .items
-        .push(adjacent);
+    for xy in [(2, 2), (2, 4)] {
+        tiles
+            .iter_mut()
+            .find(|tile| (tile.x, tile.y) == xy)
+            .ok_or("adjacent tile")?
+            .items
+            .push(adjacent.clone());
+    }
     let bytes = oteryn_world_bundle::writer::write(&map.manifest, &map.sectors, &map.spawns)
         .map_err(debug)?;
     pins.digest = oteryn_world_bundle::bundle::read(&bytes)
@@ -239,6 +241,9 @@ fn scenario(case: Scenario) -> TestResult {
                     admitted = check_capacity(&owner, admitted, expected).await?;
                     assert_eq!(super::full_world_support::ledger(&h).await?, before);
                 }
+                admit_selection(&owner, &mut admitted, negotiated)?;
+                native_feedback(&owner, admitted, digest).await?;
+                assert_eq!(super::full_world_support::ledger(&h).await?, before);
                 "overweight_pickup_reports_capacity_without_moving_the_item"
             }
             Scenario::Reconnect => {
@@ -630,4 +635,121 @@ async fn check_capacity(
     let ended = disconnected(end)?;
     assert_position(owner, ended, at(1, 4)).await?;
     Ok(ended)
+}
+
+// Use the native Session and the same USE/MOVE feedback adapters consumed by PlayView.
+async fn native_feedback(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    digest: [u8; 32],
+) -> TestResult {
+    use oteryn_dev_client::client_runtime::{inventory, world_interaction as interaction};
+    use oteryn_protocol_oteryn::world_map::MapOrigin;
+    use oteryn_session::{Admission, Session, read_frame, write_frame};
+
+    let caps = admitted.continuity.selected_capabilities.as_slice();
+    let character = admitted.item_fence.ok_or("item fence")?.character_id;
+    let (mut server, peer) = tokio::io::duplex(1 << 20);
+    let dispatch = async {
+        read_frame(&mut server).await?;
+        let accepted = oteryn_protocol_oteryn::encode_server_accepted(
+            &oteryn_protocol_oteryn::ServerAcceptedValue {
+                game_session_id: admitted.game_session_id,
+                world_id: admitted.world_id,
+                channel_id: admitted.channel_id,
+                connection_generation: admitted.continuity.connection_generation,
+                current_server_sequence: admitted.continuity.server_sequence,
+                next_command_id: admitted.continuity.next_command_id,
+                schema_revision: 1,
+                selected_capabilities: caps,
+            },
+        )?;
+        write_frame(&mut server, &accepted).await?;
+        Ok::<_, Box<dyn std::error::Error>>(
+            serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await,
+        )
+    };
+    let flow = async {
+        let mut client = Session::admit(
+            peer,
+            Admission {
+                appearance_items: None,
+                schema_revision: 1,
+                character_id: oteryn_protocol_oteryn::CharacterId::decode(character.as_bytes())?,
+                admission_material: b"add0066",
+                client_build_id: "dispatch-refusal-feedback",
+                supported_capabilities: caps,
+                deadline: Duration::from_secs(20),
+            },
+        )
+        .await?;
+        let before = client.world_spatial().actor_position;
+        let step = client.step(StepDirection::East).await?;
+        assert_eq!(step.disposition, oteryn_session::StepDisposition::Blocked);
+        assert_eq!(
+            client
+                .last_refusal_detail()
+                .map(|detail| detail.reference_message()),
+            Some("Sorry, not possible.")
+        );
+        assert_eq!(client.world_spatial().actor_position, before);
+
+        let map = client.world_map_snapshot().ok_or("map baseline")?;
+        let door = map
+            .tiles
+            .iter()
+            .find(|tile| (tile.position.x, tile.position.y) == (2, 4))
+            .ok_or("adjacent door tile")?;
+        let command = interaction::Command {
+            action: interaction::Action::Use,
+            target: interaction::Target::Object(object(digest, pos(2, 4), 0)?),
+            selection: Some(interaction::Selection {
+                position: door.position,
+                binding: Some((
+                    map.header.content_generation,
+                    map.header.bundle_digest,
+                    map.header.reset_epoch,
+                )),
+            }),
+        };
+        assert_eq!(
+            interaction::send(&mut client, &command).await?,
+            "It is locked."
+        );
+
+        let coin = map
+            .tiles
+            .iter()
+            .find(|tile| (tile.position.x, tile.position.y) == (1, 5))
+            .and_then(|tile| {
+                tile.items.iter().find_map(|item| match item.origin {
+                    MapOrigin::Handle(handle) => Some(handle),
+                    _ => None,
+                })
+            })
+            .ok_or("coin handle")?;
+        let reply = inventory::send(
+            &mut client,
+            inventory::MoveRequest {
+                source: coin,
+                destination: ItemMoveDestination::MainBackpack,
+                count: None,
+            },
+        )
+        .await?;
+        assert_eq!(
+            inventory::feedback(reply),
+            "This object is too heavy for you to carry."
+        );
+        assert_eq!(client.world_spatial().actor_position, before);
+
+        let step = client.step(StepDirection::West).await?;
+        assert_eq!(step.disposition, oteryn_session::StepDisposition::Moved);
+        assert_eq!(client.last_refusal_detail(), None);
+        assert_eq!(client.world_spatial().actor_position.x, before.x - 1);
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let (end, outcome) = join_two(dispatch, flow).await;
+    outcome?;
+    assert_position(owner, disconnected(end?)?, at(0, 4)).await
 }
