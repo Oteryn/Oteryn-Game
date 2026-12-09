@@ -62,6 +62,8 @@ fn native_controls_submit_and_restore() {
                         depot: 7,
                         stash: 0,
                         inbox: 0,
+                        locations: Vec::new(),
+                        locations_truncated: false,
                         tiers: vec![oteryn_client_runtime::cui3::depot_search::TierCount {
                             tier: 0,
                             count: 7,
@@ -120,6 +122,8 @@ fn depot_result_controls_retrieve_all_and_keep_server_outcomes()
                 depot: 7,
                 stash: 0,
                 inbox: 0,
+                locations: Vec::new(),
+                locations_truncated: false,
                 tiers: vec![TierCount { tier: 0, count: 7 }],
             }],
         });
@@ -227,6 +231,8 @@ fn depot_native_retrieve_rejects_a_changed_displayed_reply()
             depot: 7,
             stash: 0,
             inbox: 0,
+            locations: Vec::new(),
+            locations_truncated: false,
             tiers: vec![],
         }],
     };

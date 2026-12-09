@@ -236,3 +236,49 @@ impl BedSleepPlan {
         Ok(outcome)
     }
 }
+
+impl DurabilityRoot {
+    /// A historical key can select evidence only through the current controller's custody.
+    pub async fn read_bed_sleep_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        house_origin: Option<crate::foundation::ChannelId>,
+        transport: AuthenticatedTransportRefV1,
+        original: crate::foundation::CommandRef,
+    ) -> Result<Option<u64>, DurabilityError> {
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
+        let node = node.clone();
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| Box::pin(async move {
+                let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                assert_recovery_fence(&mut tx, &recovery).await?;
+                if !super::weapon_proficiency_state::command_receipt_fence(
+                    &mut tx, &node, &fence, house_origin,
+                ).await? {
+                    return Err(DurabilityError::Unavailable);
+                }
+                let stamp: Option<i64> = sqlx::query_scalar(
+                    "SELECT game_house_bed_sleep_receipt_read(encode($1,'hex')::uuid,
+                        encode($2,'hex')::uuid,encode($3,'hex')::uuid,$4::text::numeric,
+                        $5::text::numeric,$6::text::numeric,$7,encode($8,'hex')::uuid,$9::text::numeric)",
+                )
+                .bind(fence.game_session_id.as_bytes().as_slice())
+                .bind(fence.character_id.as_bytes().as_slice())
+                .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
+                .bind(fence.connection_generation.get().to_string())
+                .bind(fence.character_lease_generation.to_string())
+                .bind(fence.scope_ownership_generation.get().to_string())
+                .bind(transport.to_bytes().as_slice())
+                .bind(original.game_session_id().as_bytes().as_slice())
+                .bind(original.command_id().get().to_string())
+                .fetch_one(&mut *tx).await?;
+                super::db::commit_semantic_read(tx, deadline).await?;
+                stamp.map(|value| u64::try_from(value).map_err(|_| DurabilityError::InvalidStoredState))
+                    .transpose()
+            })).await
+    }
+}

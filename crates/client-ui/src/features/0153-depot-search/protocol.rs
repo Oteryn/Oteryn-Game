@@ -36,6 +36,14 @@ pub fn request(
     if !p.selected || p.pending {
         return None;
     }
+    match depot_search::decode_request(&c.payload) {
+        Ok(Request::Search { client_id }) => p.item_id = client_id,
+        Ok(Request::Detail { client_id, tier }) => {
+            p.item_id = client_id;
+            p.tier = tier;
+        }
+        _ => {}
+    }
     p.pending = true;
     p.feedback = None;
     Some(c)
@@ -91,6 +99,8 @@ mod tests {
                 depot: 2,
                 stash: 0,
                 inbox: 0,
+                locations: Vec::new(),
+                locations_truncated: false,
                 tiers: vec![TierCount { tier: 0, count: 2 }],
             }],
         })

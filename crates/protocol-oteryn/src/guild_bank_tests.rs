@@ -64,7 +64,7 @@ fn guild_bank_codec_roundtrip_and_fail_closed() {
             amount: 1,
             before: 0,
             after: 1,
-            actor: id(),
+            source: GuildBankEntrySource::Actor(id()),
         }],
         next: None,
         claims: Vec::new(),
@@ -152,7 +152,7 @@ fn guildhall_ledger_kinds_roundtrip_with_conserved_deltas() {
             amount: before.abs_diff(after),
             before,
             after,
-            actor: id(),
+            source: GuildBankEntrySource::Actor(id()),
         };
         let encoded = entry_bytes(&entry).unwrap();
         assert_eq!(decode_entry(&encoded), Ok(entry.clone()));

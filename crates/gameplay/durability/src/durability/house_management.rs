@@ -27,6 +27,11 @@ type Tx<'a> = Transaction<'a, Postgres>;
 #[derive(Debug)]
 pub enum HouseManagementError {
     Rejected,
+    AuthorityChanged,
+    AccessDenied,
+    ContentChanged,
+    InvalidNoticeWindow,
+    NoCancellableNotice,
     Conflict,
     Unavailable(DurabilityError),
 }
@@ -50,6 +55,45 @@ pub struct HouseManagementRequest {
     pub content_digest: [u8; 32],
 }
 impl DurabilityRoot {
+    pub async fn read_house_management_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        request: HouseManagementRequest,
+    ) -> Result<Option<u64>> {
+        if request.command.game_session_id() != fence.game_session_id
+            || request.house.world_id() != fence.runtime_scope.world_id()
+        {
+            return Err(HouseManagementError::AuthorityChanged);
+        }
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| HouseManagementError::AuthorityChanged)?;
+        let node = node.clone();
+        self.issue_ready_semantic_pass()
+            .await?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    if super::character_progression::assert_session_fence(&mut tx, &fence, &node)
+                        .await?
+                        .is_err()
+                    {
+                        return Ok(Err(HouseManagementError::AuthorityChanged));
+                    }
+                    let result = lock_management_receipt(&mut tx, &fence, &request)
+                        .await
+                        .map(|(_, receipt)| receipt);
+                    super::db::commit_semantic_read(tx, deadline).await?;
+                    Ok(result)
+                })
+            })
+            .await?
+    }
+
     pub async fn commit_house_management(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -65,7 +109,7 @@ impl DurabilityRoot {
         }
         let recovery = authority
             .record_for(self)
-            .map_err(|_| HouseManagementError::Rejected)?;
+            .map_err(|_| HouseManagementError::AuthorityChanged)?;
         let node = node.clone();
         self.try_issue_semantic_pass()?
             .run(move |holder, deadline| {
@@ -79,7 +123,7 @@ impl DurabilityRoot {
                         .await?
                         .is_err()
                     {
-                        return Ok(Err(HouseManagementError::Rejected));
+                        return Ok(Err(HouseManagementError::AuthorityChanged));
                     }
                     let outcome = apply(&mut tx, &fence, &request).await;
                     if outcome.is_ok() {
@@ -148,11 +192,11 @@ fn hash_guild_rules(hash: &mut Sha256, rules: &[String]) -> Result<()> {
     Ok(())
 }
 
-async fn apply(
+async fn lock_management_receipt(
     tx: &mut Tx<'_>,
     fence: &CurrentCharacterItemFence,
     request: &HouseManagementRequest,
-) -> Result<u64> {
+) -> Result<([u8; 32], Option<u64>)> {
     let session = fence.game_session_id.as_bytes().as_slice();
     let command = request.command.command_id().get().to_string();
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended(encode($1,'hex')||$2,168))")
@@ -164,9 +208,23 @@ async fn apply(
     if let Some(row) = sqlx::query("SELECT request_binding,result_revision::text FROM game_house_management_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric")
         .bind(session).bind(&command).fetch_optional(&mut **tx).await? {
         return if row.try_get::<Vec<u8>,_>("request_binding")? == hash {
-            Ok(numeric_u64(&row,"result_revision")?)
+            Ok((hash, Some(numeric_u64(&row,"result_revision")?)))
         } else { Err(HouseManagementError::Conflict) };
     }
+    Ok((hash, None))
+}
+
+async fn apply(
+    tx: &mut Tx<'_>,
+    fence: &CurrentCharacterItemFence,
+    request: &HouseManagementRequest,
+) -> Result<u64> {
+    let (hash, prior) = lock_management_receipt(tx, fence, request).await?;
+    if let Some(revision) = prior {
+        return Ok(revision);
+    }
+    let session = fence.game_session_id.as_bytes().as_slice();
+    let command = request.command.command_id().get().to_string();
     let world = request.house.world_id();
     let house = request.house.house_key();
     // Membership precedes property in the shared Guild/House lock order.
@@ -176,17 +234,18 @@ async fn apply(
     let property = sqlx::query("SELECT state,content_digest,ownership_generation::text,acl_revision::text FROM game_house_property_lock(encode($1,'hex')::uuid,$2)")
         .bind(world.as_bytes().as_slice()).bind(house).fetch_optional(&mut **tx).await?
         .ok_or(HouseManagementError::Rejected)?;
-    if ![3_i16, 4].contains(&property.try_get("state")?)
-        || property.try_get::<Vec<u8>, _>("content_digest")? != request.content_digest
-    {
-        return Err(HouseManagementError::Rejected);
+    if ![3_i16, 4].contains(&property.try_get("state")?) {
+        return Err(HouseManagementError::AccessDenied);
+    }
+    if property.try_get::<Vec<u8>, _>("content_digest")? != request.content_digest {
+        return Err(HouseManagementError::ContentChanged);
     }
     let ownership = numeric_u64(&property, "ownership_generation")?;
     // The property lock already serializes tenure writes. The runtime role can
     // read the matching ownership revision but cannot take a write lock on it.
     let owner: Option<Vec<u8>> = sqlx::query_scalar("SELECT uuid_send(game_house_effective_owner(world_id,house_key)) FROM game_house_ownership WHERE world_id=encode($1,'hex')::uuid AND house_key=$2 AND ownership_revision=$3::text::numeric")
         .bind(world.as_bytes().as_slice()).bind(house).bind(ownership.to_string()).fetch_one(&mut **tx).await?;
-    let owner = owner.ok_or(HouseManagementError::Rejected)?;
+    let owner = owner.ok_or(HouseManagementError::AccessDenied)?;
     let mut qualified_guild = None;
     let revision = match &request.action {
         HouseManagementAction::ReplaceAcl {
@@ -236,7 +295,7 @@ async fn apply(
         }
         HouseManagementAction::MoveOut { .. } | HouseManagementAction::CancelMoveOut => {
             if owner != fence.character_id.as_bytes() {
-                return Err(HouseManagementError::Rejected);
+                return Err(HouseManagementError::AccessDenied);
             }
             notice(tx, request, ownership).await?
         }
@@ -278,9 +337,12 @@ async fn notice(tx: &mut Tx<'_>, request: &HouseManagementRequest, ownership: u6
                 .ok()
                 .is_some_and(|now| valid_move_out_date(now, due_at_unix_ms))
             {
-                return Err(HouseManagementError::Rejected);
+                return Err(HouseManagementError::InvalidNoticeWindow);
             }
-            Some(i64::try_from(due_at_unix_ms).map_err(|_| HouseManagementError::Rejected)?)
+            Some(
+                i64::try_from(due_at_unix_ms)
+                    .map_err(|_| HouseManagementError::InvalidNoticeWindow)?,
+            )
         }
         HouseManagementAction::CancelMoveOut => None,
         _ => return Err(HouseManagementError::Rejected),
@@ -295,7 +357,7 @@ async fn notice(tx: &mut Tx<'_>, request: &HouseManagementRequest, ownership: u6
             false
         };
         if !pending {
-            return Err(HouseManagementError::Rejected);
+            return Err(HouseManagementError::NoCancellableNotice);
         }
     }
     let revision = previous

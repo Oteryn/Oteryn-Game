@@ -52,6 +52,7 @@ pub mod chat;
 pub mod coin_conversion;
 pub mod coin_market;
 pub mod coin_transfer;
+pub mod command_receipt;
 pub mod command_replay;
 pub mod condition_status;
 pub mod connection_trace;

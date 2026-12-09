@@ -3,6 +3,7 @@
 mod activity_loss;
 mod house_lifecycle;
 mod offline_terminal;
+mod recovery_locator;
 mod retired_holder_release;
 mod terminal_release;
 mod training_lineage;
@@ -172,6 +173,7 @@ impl ControlLossCompletionSourceV1 for DurableLossCompletionSource {
 #[derive(Clone)]
 pub struct FreshAdmissionStore {
     security_revocation_freshness_required: bool,
+    recovered_command: Option<std::sync::Arc<super::command_replay::CommittedCommandProof>>,
     retired_holder: Option<retired_holder_release::RetiredHolderProof>,
     // Rare Activity release proofs must not enlarge every ordinary admission
     // and reconnect future. Clones retain the same immutable, revalidated proof.

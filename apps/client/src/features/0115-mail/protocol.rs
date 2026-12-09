@@ -96,12 +96,12 @@ impl Outbox {
             selected: session.feature_selected(103),
             escrow_selected: session
                 .feature_selected(oteryn_client_runtime::guild_war::CAPABILITY_GUILD_WAR_ESCROW_V1),
+            stakes_selected: session
+                .feature_selected(oteryn_client_runtime::guild_war::CAPABILITY_GUILD_WAR_STAKES_V1),
             ..Default::default()
         };
-        shared.properties.house_move_out = oteryn_client_ui::house_move_out::Panel {
-            selected: session.feature_selected(59),
-            ..Default::default()
-        };
+        shared.properties.house_move_out =
+            super::super::feature_0059_house_move_out::protocol::initialize(session);
         shared.properties.house_transfer.selected = session.feature_selected(86);
         shared.properties.guildhall = oteryn_client_ui::guildhall::Panel {
             selected: session.feature_selected(99),

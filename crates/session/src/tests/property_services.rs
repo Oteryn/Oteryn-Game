@@ -2,7 +2,14 @@ use super::*;
 
 #[test]
 fn cp01_property_commands_use_admitted_session_routes() -> Result<(), BoxError> {
-    std::thread::Builder::new().stack_size(64 << 20).spawn(|| {
+    // A successful Guild Bank reply has four required scalar fields.
+    let reply = |kind| -> &'static [u8] {
+        match kind {
+            68 | 69 => &[8, 1, 16, 0, 24, 0, 32, 0],
+            _ => b"server reply",
+        }
+    };
+    std::thread::Builder::new().stack_size(64 << 20).spawn(move || {
         block_on(async {
             for selected in [false, true] {
                 let (client, mut server) = tokio::io::duplex(64 * 1024);
@@ -29,7 +36,7 @@ fn cp01_property_commands_use_admitted_session_routes() -> Result<(), BoxError> 
                             assert_eq!(command.command_type,*kind);
                             assert_eq!(command.payload,b"feature-owned payload");
                             write_frame(&mut server,&encode_command_result(1,41+index as u64,7+index as u64,
-                                CommandStatus::Accepted,b"server reply")?).await?;
+                                CommandStatus::Accepted,reply(*kind))?).await?;
                         }
                     }
                     Ok::<(),BoxError>(())
@@ -38,7 +45,7 @@ fn cp01_property_commands_use_admitted_session_routes() -> Result<(), BoxError> 
                 for (capability,kind) in cases {
                     assert!(CLIENT_SUPPORTED_CAPABILITIES.contains(&capability));
                     let result = session.gated_command(capability,kind,b"feature-owned payload").await;
-                    if selected { assert_eq!(result.map_err(|error| format!("property selected={selected} command={kind}: {error:?}"))?.payload,b"server reply"); }
+                    if selected { assert_eq!(result.map_err(|error| format!("property selected={selected} command={kind}: {error:?}"))?.payload,reply(kind)); }
                     else { assert!(matches!(result,Err(SessionError::CapabilityNotSelected {capability: id}) if id == capability)); }
                 }
                 peer.await??;

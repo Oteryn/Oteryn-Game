@@ -49,6 +49,7 @@ mod chat_relay;
 mod coin_use;
 mod combat_lock_fact;
 mod command_write;
+mod committed_reply;
 mod composed_admission;
 #[cfg(any(test, feature = "test-support"))]
 pub mod composed_test_owner;

@@ -24,17 +24,18 @@ pub(in crate::play) fn command(panel: &Panel, intent: Intent) -> Result<FeatureC
             if !(7..=180).contains(&duration_days) {
                 return Err(format!("{} (7–180)", tr!("Enter a valid duration in days")));
             }
-            let stake = panel.fields[3].trim();
-            let stake_gold = if stake.is_empty() {
-                0
-            } else {
-                stake
-                    .parse::<u32>()
-                    .ok()
-                    .filter(|stake| *stake <= wire::MAX_GUILD_WAR_STAKE)
-                    .ok_or_else(|| tr!("Enter valid values for the labelled controls"))?
-            };
-            if stake_gold == 0 {
+            let stake_gold = stake(&panel.fields[3])?;
+            if panel.stakes_selected && !panel.fields[4].trim().is_empty() {
+                wire::GuildWarIntent::DeclareWithStakes {
+                    opponent: id,
+                    frag_limit,
+                    duration_days,
+                    stakes: wire::GuildWarStakes {
+                        declaring: stake_gold,
+                        opposing: stake(&panel.fields[4])?,
+                    },
+                }
+            } else if stake_gold == 0 {
                 wire::GuildWarIntent::Declare {
                     opponent: id,
                     frag_limit,
@@ -65,6 +66,18 @@ pub(in crate::play) fn command(panel: &Panel, intent: Intent) -> Result<FeatureC
     })
 }
 
+fn stake(input: &str) -> Result<u32, String> {
+    let input = input.trim();
+    if input.is_empty() {
+        return Ok(0);
+    }
+    input
+        .parse::<u32>()
+        .ok()
+        .filter(|amount| *amount <= wire::MAX_GUILD_WAR_STAKE)
+        .ok_or_else(|| tr!("Enter valid values for the labelled controls").into())
+}
+
 pub(in crate::play) fn apply(
     panel: &mut Panel,
     command: &FeatureCommand,
@@ -86,6 +99,13 @@ pub(in crate::play) fn apply(
                 .map(|byte| format!("{byte:02x}"))
                 .collect::<String>();
             panel.summary = lfmt!("War UUID: {id}", id = id);
+            if let Some(stakes) = reply.stakes {
+                panel.summary.push_str(&lfmt!(
+                    "\r\nDeclaring guild stake: {} gold\r\nOpposing guild stake: {} gold",
+                    stakes.declaring,
+                    stakes.opposing
+                ));
+            }
             panel.feedback = tr!("Guild war request accepted").into();
         }
         Ok(_) => panel.feedback = tr!("The server refused the guild war request").into(),

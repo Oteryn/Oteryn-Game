@@ -7,13 +7,19 @@ mod runtime_gate;
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session, reset};
 use crate::foundation::{MessageType, decode_wire_envelope};
-use crate::gameplay_transport::capabilities::SelectedCapabilities;
+use crate::gameplay_transport::capabilities::{
+    BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
+};
 use crate::gameplay_transport::connection::{
     AdmittedSession, ConnectionEnd, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS,
     serve_admitted,
 };
 use crate::gameplay_transport::{ComposedFreshAdmission, item_fence_of};
 use oteryn_protocol_oteryn::house as wire;
+use oteryn_protocol_oteryn::refusal_detail::{
+    CAPABILITY_COMMAND_REFUSAL_DETAIL_V1, CAPABILITY_REFUSAL_DETAIL_V1, RefusalDetail,
+    split_command_refusal_detail,
+};
 use oteryn_protocol_oteryn::{
     ClientCommandValue, CommandStatus, decode_command_result, encode_client_command,
 };
@@ -161,7 +167,16 @@ fn house_wire_postgres_real_dispatch_acl_notice_replay_reload_and_fences() -> Te
         .map_err(|_| "house wire PG thread panicked")??;
     Ok(())
 }
+#[test]
+fn house_acl_recovers_lost_ack_postgres() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario_with_fault(true))
+}
+
 fn scenario() -> TestResult {
+    scenario_with_fault(false)
+}
+
+fn scenario_with_fault(lose_ack: bool) -> TestResult {
     run(async |admin| {
         reset();
         let h =
@@ -253,6 +268,17 @@ fn scenario() -> TestResult {
             "the fixture must reproduce S7's settled, served owner"
         );
         super::journal_inventory::runtime_role(&h.root).await?;
+        if lose_ack {
+            let payload = super::guild_wire_fixtures::lost_ack(&owner, admitted, 56, &body, &h.pool, "game_house_management_receipts").await?;
+            assert_eq!(payload, ok);
+            let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM game_house_management_receipts")
+                .fetch_one(&h.pool).await?;
+            assert_eq!(rows, 1);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         assert_eq!(
             send(&owner, &mut admitted, 56, &body).await?,
             (CommandStatus::Accepted, ok.clone())
@@ -393,6 +419,7 @@ fn scenario() -> TestResult {
                     item_fence: stale.item_fence,
                 },
                 wire::decode_house_intent(&acl(false, 4, &[])).map_err(debug)?,
+                &[],
             )
             .await;
         assert_eq!(
@@ -501,14 +528,61 @@ fn scenario() -> TestResult {
                 .1,
             wire::encode_house_result(wire::HouseDisposition::Rejected, 0)
         );
+        let legacy = admitted.continuity.selected_capabilities;
+        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+            BUNDLE_WORLD_OFFERED_CAPABILITIES,
+            &[
+                6,
+                49,
+                CAPABILITY_REFUSAL_DETAIL_V1,
+                CAPABILITY_COMMAND_REFUSAL_DETAIL_V1,
+            ],
+        )
+        .ok_or("House refusal selection")?;
+        assert!(
+            admitted
+                .continuity
+                .selected_capabilities
+                .contains(CAPABILITY_COMMAND_REFUSAL_DETAIL_V1)
+        );
+        for (body, expected) in [
+            (intent(3, &[]), RefusalDetail::NoCancellableNotice),
+            (Vec::new(), RefusalDetail::InvalidRequest),
+            (acl(false, 5, &[id(99)]), RefusalDetail::InvalidRequest),
+        ] {
+            let next = admitted.continuity.next_command_id;
+            let (status, detailed) = send(&restarted, &mut admitted, 56, &body).await?;
+            assert_eq!(status, CommandStatus::Accepted);
+            let (legacy_body, reason) = split_command_refusal_detail(&detailed).map_err(debug)?;
+            assert_eq!(
+                legacy_body,
+                wire::encode_house_result(wire::HouseDisposition::Rejected, 0)
+            );
+            assert_eq!(reason, Some(expected));
+            assert_eq!(
+                resend(&restarted, &mut admitted, next, 56, &body).await?,
+                (CommandStatus::DuplicateReplay, detailed)
+            );
+        }
+        assert_eq!(
+            send(&restarted, &mut admitted, 56, &acl(false, 4, &[])).await?,
+            (
+                CommandStatus::Accepted,
+                wire::encode_house_result(wire::HouseDisposition::Conflict, 0)
+            ),
+        );
+        let detailed = admitted.continuity.selected_capabilities;
+        admitted.continuity.selected_capabilities = legacy;
         // A later global revision never changes an already committed command's result:
         // a new directory replays the durable receipts for commands 1 and 9.
         let replayed = deps.owner(&h, &authority);
         let mut replay = initial;
+        replay.continuity.selected_capabilities = detailed;
         assert_eq!(
             send(&replayed, &mut replay, 56, &body).await?,
             (CommandStatus::Accepted, ok)
         );
+        replay.continuity.selected_capabilities = legacy;
         reach(&replayed, &mut replay, cancel_command).await?;
         assert_eq!(
             send(&replayed, &mut replay, 56, &intent(3, &[])).await?.1,

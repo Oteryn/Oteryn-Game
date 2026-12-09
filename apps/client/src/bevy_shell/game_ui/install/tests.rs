@@ -349,6 +349,8 @@ fn depot_search_find_item_sends_the_search_and_shows_where_it_is_stored()
                     depot,
                     stash: 0,
                     inbox: 0,
+                    locations: Vec::new(),
+                    locations_truncated: false,
                     tiers: vec![TierCount {
                         tier: 0,
                         count: depot,

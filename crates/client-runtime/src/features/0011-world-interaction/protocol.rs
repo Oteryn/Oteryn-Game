@@ -274,7 +274,7 @@ fn decode_response(
             result.status,
             CommandStatus::Accepted | CommandStatus::Rejected | CommandStatus::DuplicateReplay
         )
-        && let Some(message) = refusal_message(&result.payload, selected_capabilities.contains(&66))
+        && let Some(message) = refusal_message(&result.payload, selected_capabilities)
     {
         return Response::Feedback(message.into());
     }
@@ -475,18 +475,18 @@ mod tests {
     }
 }
 
-fn refusal_message(payload: &[u8], selected: bool) -> Option<&'static str> {
-    if !selected {
+fn refusal_message(payload: &[u8], selected_capabilities: &[u32]) -> Option<&'static str> {
+    use oteryn_session::refusal_detail as wire;
+    let (payload, detail) = if wire::command_refusal_detail_selected(selected_capabilities) {
+        wire::split_command_refusal_detail(payload)
+    } else if selected_capabilities.contains(&wire::CAPABILITY_REFUSAL_DETAIL_V1) {
+        wire::split_refusal_detail(payload)
+    } else {
         return None;
     }
-    let (payload, detail) = oteryn_session::refusal_detail::split_refusal_detail(payload).ok()?;
+    .ok()?;
     let (disposition, _) = world_object::decode_use_result_with_gate(payload).ok()?;
-    if matches!(
-        disposition,
-        world_object::UseDisposition::Committed
-            | world_object::UseDisposition::BedWoken
-            | world_object::UseDisposition::OfflineTraining
-    ) {
+    if !wire::use_can_carry_refusal_detail(disposition) {
         return None;
     }
     detail.map(|detail| detail.reference_message())
@@ -556,7 +556,10 @@ mod refusal_tests {
 
     #[test]
     fn use_flow_presents_every_negotiated_refusal_detail() {
-        use oteryn_session::refusal_detail::RefusalDetail;
+        use oteryn_session::refusal_detail::{
+            CAPABILITY_COMMAND_REFUSAL_DETAIL_V1, CAPABILITY_REFUSAL_DETAIL_V1, RefusalDetail,
+        };
+        let legacy = [CAPABILITY_REFUSAL_DETAIL_V1];
         for detail in RefusalDetail::ALL {
             let expected = if detail == RefusalDetail::HouseItemMoveDenied {
                 RefusalDetail::NotPossible
@@ -566,14 +569,29 @@ mod refusal_tests {
             let mut payload = vec![8, 5];
             oteryn_session::refusal_detail::append_refusal_detail(
                 &mut payload,
-                &[66],
+                &legacy,
                 Some(detail),
             );
             assert_eq!(
-                refusal_message(&payload, true),
+                refusal_message(&payload, &legacy),
                 Some(expected.reference_message())
             );
-            assert_eq!(refusal_message(&payload, false), None);
+            assert_eq!(refusal_message(&payload, &[]), None);
         }
+        let selected = [
+            CAPABILITY_REFUSAL_DETAIL_V1,
+            CAPABILITY_COMMAND_REFUSAL_DETAIL_V1,
+        ];
+        let busy = [
+            8,
+            world_object::UseDisposition::Rejected as u8,
+            120,
+            RefusalDetail::Busy as u8,
+        ];
+        assert_eq!(refusal_message(&busy, &legacy), None);
+        assert_eq!(
+            refusal_message(&busy, &selected),
+            Some(RefusalDetail::Busy.reference_message()),
+        );
     }
 }

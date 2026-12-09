@@ -23,7 +23,7 @@ pub(super) fn threaded_scenario(warring_killer: bool, exercise_escrow: bool) -> 
     std::thread::Builder::new()
         .stack_size(256 << 20)
         .spawn(move || {
-            scenario(warring_killer, exercise_escrow).map_err(|error| error.to_string())
+            scenario(warring_killer, exercise_escrow, None).map_err(|error| error.to_string())
         })?
         .join()
         .map_err(|_| "guild war dispatch panicked")??;
@@ -55,7 +55,29 @@ async fn score(h: &Harness, war: [u8; 16]) -> TestResult<(i16, i32, i32, Option<
         .bind(war.as_slice()).fetch_one(&h.pool).await?)
 }
 
-fn scenario(warring_killer: bool, exercise_escrow: bool) -> TestResult {
+#[derive(Clone, Copy)]
+pub(super) enum WireCase {
+    Bank,
+    War,
+}
+
+pub(super) fn threaded_wire_scenario(case: WireCase) -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(move || scenario(false, false, Some(case)).map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "guild wire case panicked")??;
+    Ok(())
+}
+
+fn scenario(
+    warring_killer: bool,
+    exercise_escrow: bool,
+    wire_case: Option<WireCase>,
+) -> TestResult {
     run(|admin| async move {
         reset();
         let tag = match (warring_killer, exercise_escrow) {
@@ -131,6 +153,7 @@ fn scenario(warring_killer: bool, exercise_escrow: bool) -> TestResult {
             &[
                 oteryn_protocol_oteryn::guild_bank::CAPABILITY_GUILD_BANK_V1,
                 CAPABILITY_GUILD_WAR_V1,
+                war::CAPABILITY_GUILD_WAR_ESCROW_V1,
             ],
         )
         .ok_or("guild war capability was not offered")?;
@@ -187,6 +210,44 @@ fn scenario(warring_killer: bool, exercise_escrow: bool) -> TestResult {
             160,
         )
         .await?;
+        if let Some(case) = wire_case {
+            fund(
+                &h,
+                &owner,
+                &mut opponent,
+                *opposing.as_bytes(),
+                seed::sid(90, 2),
+                seed::sid(90, 1),
+                180,
+            )
+            .await?;
+            match case {
+                WireCase::Bank => {
+                    bank_source_case(
+                        &owner,
+                        &mut leader,
+                        *declaring.as_bytes(),
+                        *opposing.as_bytes(),
+                    )
+                    .await?
+                }
+                WireCase::War => {
+                    two_stakes_case(
+                        &h,
+                        &owner,
+                        &mut leader,
+                        &mut opponent,
+                        *declaring.as_bytes(),
+                        *opposing.as_bytes(),
+                    )
+                    .await?
+                }
+            }
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         if exercise_escrow {
             refund_and_timeout_cases(
                 &h,
@@ -640,5 +701,206 @@ async fn refund_and_timeout_cases(
         balances(h, declaring, opposing).await?,
         [opening[0] + prize - fee, opening[1] - prize - fee]
     );
+    Ok(())
+}
+
+async fn bank_source_case(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    leader: &mut AdmittedSession,
+    declaring: [u8; 16],
+    opposing: [u8; 16],
+) -> TestResult {
+    let war = command(
+        owner,
+        leader,
+        GuildWarIntent::Declare {
+            opponent: opposing,
+            frag_limit: 10,
+            duration_days: 7,
+        },
+    )
+    .await?
+    .war;
+    let query = bank::encode_guild_bank_query(&bank::GuildBankQuery {
+        guild: Some(declaring),
+        before: None,
+        after_claim: None,
+    })
+    .map_err(debug)?;
+    let command_id = leader.continuity.next_command_id;
+    let (status, legacy) = guild_bank_fixtures::transport::exchange(
+        owner,
+        leader,
+        command_id,
+        bank::COMMAND_TYPE_GUILD_BANK_QUERY,
+        &query,
+    )
+    .await?;
+    assert_eq!(status, CommandStatus::Accepted);
+    // Original reply header, two ledger rows, and the two 16-byte source UUIDs.
+    let reserve_prefix = [
+        42, 33, 8, 2, 16, 2, 24, 0xe8, 0x07, 32, 0xa0, 0x9c, 1, 40, 0xb8, 0x94, 1,
+    ];
+    let deposit_prefix = [
+        42, 32, 8, 1, 16, 1, 24, 0xa0, 0x9c, 1, 32, 0, 40, 0xa0, 0x9c, 1,
+    ];
+    let prefix = [8, 1, 16, 0x90, 0x4e, 24, 0xb8, 0x94, 1, 32, 0];
+    let legacy_expected = [
+        &prefix[..],
+        &reserve_prefix,
+        &[0x32, 16],
+        &war,
+        &deposit_prefix,
+        &[0x32, 16],
+        &id(41),
+    ]
+    .concat();
+    assert_eq!(legacy, legacy_expected);
+    let expected = [
+        &prefix[..],
+        &reserve_prefix,
+        &[0x3a, 16],
+        &war,
+        &deposit_prefix,
+        &[0x32, 16],
+        &id(41),
+    ]
+    .concat();
+    leader.continuity.selected_capabilities =
+        crate::gameplay_transport::connection::fresh_capability_selection(owner, &[55, 103, 749])
+            .await
+            .ok_or("bank source selection")?;
+    let command_id = leader.continuity.next_command_id;
+    let (status, extended) = guild_bank_fixtures::transport::exchange(
+        owner,
+        leader,
+        command_id,
+        bank::COMMAND_TYPE_GUILD_BANK_QUERY,
+        &query,
+    )
+    .await?;
+    assert_eq!(status, CommandStatus::Accepted);
+    assert_eq!(extended, expected, "negotiated war UUID uses entry field 7");
+    eprintln!("POSTGRES_CASE_COMPLETED guild_bank_query_distinguishes_actor_and_war");
+    Ok(())
+}
+
+async fn two_stakes_case(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    leader: &mut AdmittedSession,
+    opponent: &mut AdmittedSession,
+    declaring: [u8; 16],
+    opposing: [u8; 16],
+) -> TestResult {
+    let legacy_selection =
+        SelectedCapabilities::select(owner.offered_capabilities(), &[55, 103, 723])
+            .ok_or("legacy war selection")?;
+    let extended_selection = crate::gameplay_transport::connection::fresh_capability_selection(
+        owner,
+        &[55, 103, 723, 750],
+    )
+    .await
+    .ok_or("two-stake selection")?;
+    leader.continuity.selected_capabilities = legacy_selection;
+    opponent.continuity.selected_capabilities = legacy_selection;
+    let legacy_request = encode_guild_war_intent(&GuildWarIntent::DeclareStaked {
+        opponent: opposing,
+        frag_limit: 10,
+        duration_days: 7,
+        stake_gold: 2000,
+    })
+    .map_err(debug)?;
+    let command_id = leader.continuity.next_command_id;
+    let (status, legacy) = guild_wire_fixtures::exchange(
+        owner,
+        leader,
+        command_id,
+        COMMAND_TYPE_GUILD_WAR_INTENT,
+        &legacy_request,
+    )
+    .await?;
+    assert_eq!(status, CommandStatus::Accepted);
+    let legacy_war = decode_guild_war_result(&legacy).map_err(debug)?.war;
+    assert_eq!(legacy, [vec![8, 1, 18, 16], legacy_war.to_vec()].concat());
+    command(owner, leader, GuildWarIntent::Cancel { war: legacy_war }).await?;
+
+    let opening = balances(h, declaring, opposing).await?;
+    let fee = fee(h).await?;
+    let mut request = legacy_request;
+    request.extend([0x30, 0xb8, 0x17]); // Field 6, 3000 gold.
+    let command_id = leader.continuity.next_command_id;
+    let (status, bytes) = guild_wire_fixtures::exchange(
+        owner,
+        leader,
+        command_id,
+        COMMAND_TYPE_GUILD_WAR_INTENT,
+        &request,
+    )
+    .await?;
+    assert_eq!((status, bytes.is_empty()), (CommandStatus::Rejected, true));
+    leader.continuity.selected_capabilities = extended_selection;
+    let command_id = leader.continuity.next_command_id;
+    let (status, bytes) = guild_wire_fixtures::exchange(
+        owner,
+        leader,
+        command_id,
+        COMMAND_TYPE_GUILD_WAR_INTENT,
+        &request,
+    )
+    .await?;
+    assert_eq!(
+        status,
+        CommandStatus::Accepted,
+        "two-stake declaration reaches escrow"
+    );
+    let war = decode_guild_war_result(&bytes).map_err(debug)?.war;
+    assert_eq!(
+        bytes,
+        [
+            vec![8, 1, 18, 16],
+            war.to_vec(),
+            vec![0x18, 0xd0, 0x0f, 0x20, 0xb8, 0x17]
+        ]
+        .concat()
+    );
+    assert_eq!(
+        balances(h, declaring, opposing).await?,
+        [opening[0] - fee - 2000, opening[1]]
+    );
+    rejected(owner, opponent, GuildWarIntent::Accept { war }).await?;
+    opponent.continuity.selected_capabilities = extended_selection;
+    command(owner, opponent, GuildWarIntent::Accept { war }).await?;
+    assert_eq!(
+        balances(h, declaring, opposing).await?,
+        [opening[0] - fee - 2000, opening[1] - fee - 3000]
+    );
+    save(h, leader.world_id, 1).await?;
+    assert_eq!(
+        h.root
+            .finish_due_guild_wars(owner.character, &h.node, leader.world_id)
+            .await?,
+        0
+    );
+    sqlx::query(
+        "UPDATE game_guild_wars SET declaring_frags=3,opposing_frags=2,
+        started_at=floor(extract(epoch FROM clock_timestamp())*1000)::bigint-8*86400000::bigint,
+        ends_at=floor(extract(epoch FROM clock_timestamp())*1000)::bigint-86400000
+        WHERE war_id=encode($1,'hex')::uuid",
+    )
+    .bind(war.as_slice())
+    .execute(&h.pool)
+    .await?;
+    assert_eq!(
+        h.root
+            .finish_due_guild_wars(owner.character, &h.node, leader.world_id)
+            .await?,
+        1
+    );
+    assert_eq!(
+        balances(h, declaring, opposing).await?,
+        [opening[0] - fee + 1000, opening[1] - fee - 1000]
+    );
+    eprintln!("POSTGRES_CASE_COMPLETED guild_war_reserves_and_settles_each_guild_stake");
     Ok(())
 }

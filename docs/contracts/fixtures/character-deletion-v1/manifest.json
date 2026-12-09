@@ -1,0 +1,217 @@
+{
+  "files": {
+    "cancel-at-deadline-intent-response.json": {
+      "bytes": 605,
+      "sha256": "eeb3b345079d8ccc004486356b08da6616af46e66cf8b5ad20b1df99b87fad35"
+    },
+    "cancel-at-deadline-read-request.json": {
+      "bytes": 268,
+      "sha256": "ba73133f3e06bda184c10277897b814d0adc32523be15657c6101ac61810c163"
+    },
+    "cancel-at-deadline-receipt.json": {
+      "bytes": 336,
+      "sha256": "9a6ab0617c6fe506c2ac9b6fdf0c256eff1819d966eb2a646a1fae11143aaa71"
+    },
+    "cancel-intent-response.json": {
+      "bytes": 605,
+      "sha256": "801ffc9bef8c8e27e416680f0dec858cb61bc36f501e5ed6f20177172fda0eb9"
+    },
+    "cancel-read-request.json": {
+      "bytes": 268,
+      "sha256": "f92ba96d0c0b2165a5230e484feaa330f619f7e8f9972d912905d39f9c8404c9"
+    },
+    "cancel-receipt.json": {
+      "bytes": 583,
+      "sha256": "d461c95a1850e40575680fecdb87078ced31ab65118cf2c49d38a9c1a0c2c3ce"
+    },
+    "cancel-stale-schedule-intent-response.json": {
+      "bytes": 605,
+      "sha256": "fb07b438bad939a9515abc8289f4027fb071ed598fdcfb7dc132b1b4fe1d375a"
+    },
+    "cancel-stale-schedule-read-request.json": {
+      "bytes": 268,
+      "sha256": "e3f454a9ff5930a01665b0ecb0251e936b21cc1f76c32cb400ce51dff65e654b"
+    },
+    "cancel-stale-schedule-receipt.json": {
+      "bytes": 332,
+      "sha256": "3b06a03772dc9febbd748b8d75e622203262bcf56823a0c3889e4b4effa0de38"
+    },
+    "finalized-state.json": {
+      "bytes": 574,
+      "sha256": "5a232b1c1babc7f82bfa849d4b4b3410602089f8d7f2b739f04804a7d5bd0f75"
+    },
+    "post-finalization-cancel-intent-response.json": {
+      "bytes": 606,
+      "sha256": "8bc4b25412c57d2bb25b18034ca731249807534bf419bdf354142d1a7de235be"
+    },
+    "post-finalization-cancel-read-request.json": {
+      "bytes": 268,
+      "sha256": "6fd7f0f63bba2153a73b733c4387c13fab6a968031772ce75a5871986f39fb0f"
+    },
+    "post-finalization-cancel-receipt.json": {
+      "bytes": 336,
+      "sha256": "294d4b67d1b3e305e190d10864d90aaa5a40a5a130582adc8eacf940e2f00990"
+    },
+    "receipt-ack-response.json": {
+      "bytes": 42,
+      "sha256": "bf28af47bae2d8e806729dad9681dea7f02dcbd063c75625e07432c95ebee116"
+    },
+    "restored-state.json": {
+      "bytes": 523,
+      "sha256": "e872ac3f3652505864fdd9d202e5e29a85fa768000576f1512b8bebe6baa2fe0"
+    },
+    "schedule-changed-intent-response.json": {
+      "bytes": 537,
+      "sha256": "81020cee17ec2e51782d0c5be14329a2fdc241c7efa354d28a464fd06bf783d5"
+    },
+    "schedule-expired-receipt.json": {
+      "bytes": 330,
+      "sha256": "711961bd36462619eb5d98b188b1351dae27955b4f72f890543a93d24ea7c7d3"
+    },
+    "schedule-in-session-receipt.json": {
+      "bytes": 336,
+      "sha256": "238804cd04d4c4a37c20abcefb1cdc58de328d360e7be7781a55cc1f058af651"
+    },
+    "schedule-intent-response.json": {
+      "bytes": 537,
+      "sha256": "390b16c84d0bbd6f91995da84456ee57ea2b98241424cb7c54792dee4d746f22"
+    },
+    "schedule-read-request.json": {
+      "bytes": 270,
+      "sha256": "2c46630eb6302f9cff680741dc8cfd41c22872f38a43c48e964298d1f746f5f7"
+    },
+    "schedule-receipt.json": {
+      "bytes": 668,
+      "sha256": "6ee42c93ba9302b4014b08e8249e5090aff49e5023f82d98c1d05070e4075eef"
+    },
+    "scheduled-state.json": {
+      "bytes": 582,
+      "sha256": "39a2c460af2a9fc3bc55b9f9e69ab9f67f4874becd2578bde1dbec321002090c"
+    }
+  },
+  "cases": [
+    {
+      "case": "schedule",
+      "given": "Current owner, ACTIVE at revision 8, fenced offline",
+      "request": "schedule-read-request.json",
+      "response": "schedule-intent-response.json",
+      "receipt": "schedule-receipt.json",
+      "ack": "receipt-ack-response.json",
+      "snapshot": "scheduled-state.json"
+    },
+    {
+      "case": "exact retry",
+      "given": "Schedule receipt already committed and publishable, even after intent expiry",
+      "request": "schedule-read-request.json",
+      "response": "schedule-intent-response.json",
+      "receipt": "schedule-receipt.json",
+      "new_mutations": 0
+    },
+    {
+      "case": "changed binding",
+      "given": "Same operation with a changed expected revision after schedule committed",
+      "request": "schedule-read-request.json",
+      "response": "schedule-changed-intent-response.json",
+      "decision": "operation conflict",
+      "receipt": null,
+      "new_mutations": 0
+    },
+    {
+      "case": "online schedule",
+      "given": "Alternative first decision with a current session before scheduling",
+      "response": "schedule-intent-response.json",
+      "receipt": "schedule-in-session-receipt.json",
+      "new_mutations": 0
+    },
+    {
+      "case": "cancel and restore",
+      "given": "Scheduled, fenced offline, matching revision and deletion operation, before deadline",
+      "request": "cancel-read-request.json",
+      "response": "cancel-intent-response.json",
+      "receipt": "cancel-receipt.json",
+      "snapshot": "restored-state.json"
+    },
+    {
+      "case": "finalize",
+      "given": "Deadline reached, matching schedule and proven offline generation. Private tombstone observation occurs after Game finalization.",
+      "request": null,
+      "receipt": null,
+      "snapshot": "finalized-state.json",
+      "finalized_at": "1795184002"
+    },
+    {
+      "case": "stale finalizer fence",
+      "given": "Candidate was offline at lease generation 7, current generation is 8 when deciding",
+      "receipt": null,
+      "snapshot": null,
+      "new_mutations": 0
+    },
+    {
+      "case": "cancel after finalize",
+      "given": "Finalization won; fresh authorized cancel referring to the finalized schedule",
+      "request": "post-finalization-cancel-read-request.json",
+      "response": "post-finalization-cancel-intent-response.json",
+      "receipt": "post-finalization-cancel-receipt.json",
+      "new_mutations": 0
+    },
+    {
+      "case": "cancel-at-deadline",
+      "given": "Matching schedule is still pending at revision 9 and trusted time equals its deadline",
+      "request": "cancel-at-deadline-read-request.json",
+      "response": "cancel-at-deadline-intent-response.json",
+      "receipt": "cancel-at-deadline-receipt.json",
+      "new_mutations": 0
+    },
+    {
+      "case": "cancel-stale-schedule",
+      "given": "Eligible offline cancel with the current character revision but a different scheduling ID",
+      "request": "cancel-stale-schedule-read-request.json",
+      "response": "cancel-stale-schedule-intent-response.json",
+      "receipt": "cancel-stale-schedule-receipt.json",
+      "new_mutations": 0
+    },
+    {
+      "case": "finalizer replay",
+      "given": "The same schedule has already finalized",
+      "request": null,
+      "receipt": null,
+      "snapshot": null,
+      "new_mutations": 0
+    },
+    {
+      "case": "reopened with surviving receipt",
+      "given": "Platform reopened the operation at generation 2, and Game retained the exact generation 1 receipt",
+      "request": "schedule-read-request.json",
+      "response": "schedule-intent-response.json",
+      "receipt": "schedule-receipt.json",
+      "platform_status": 409,
+      "decision": "Retain receipt bytes and reconcile under the restore handshake",
+      "new_mutations": 0
+    },
+    {
+      "case": "first decision at intent expiry",
+      "given": "Game is in generation 1 and the first decision occurs at the original intent expiry.",
+      "request": "schedule-read-request.json",
+      "response": "schedule-intent-response.json",
+      "receipt": "schedule-expired-receipt.json",
+      "new_mutations": 0
+    },
+    {
+      "case": "reopened with lost receipt and expired intent",
+      "given": "Game committed in generation 1. The restore lost the mutation and receipt. Platform lists the same intent in generation 2 at its original expiry.",
+      "request": "schedule-read-request.json",
+      "response": "schedule-intent-response.json",
+      "receipt": null,
+      "new_mutations": 0,
+      "decision": "Defer without recording an outcome. Reconcile the original operation."
+    },
+    {
+      "case": "name changed after confirmation",
+      "given": "Platform preserves the CharacterRevision bound to the confirmed name, and a later Game rename advances it before decision",
+      "request": "schedule-read-request.json",
+      "response": "schedule-intent-response.json",
+      "result_code": "CHAR_CMD_STALE_PRECONDITION",
+      "new_mutations": 0
+    }
+  ]
+}

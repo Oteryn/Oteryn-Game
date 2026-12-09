@@ -22,6 +22,13 @@ mod jobs;
 #[derive(Debug)]
 pub enum HouseDispositionError {
     Rejected,
+    InvalidRequest,
+    AuthorityChanged,
+    NotHouseOwner,
+    InvalidNoticeWindow,
+    MoveOutAlreadyPending,
+    NoCancellableNotice,
+    HouseSalePending,
     Conflict,
     Unavailable(DurabilityError),
 }
@@ -53,6 +60,36 @@ impl DurabilityRoot {
             .await
     }
 
+    /// Inspect the exact original command without entering the move-out writer.
+    pub async fn read_house_move_out_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        house: HouseId,
+        action: HouseMoveOutCommand,
+    ) -> Result<Option<HouseMoveOutReply>> {
+        let p = command_binding(fence, &house, command, Some(action))?;
+        let recovery = authority.record_for(self).map_err(|_| HouseDispositionError::AuthorityChanged)?;
+        let node = node.clone();
+        self.issue_ready_semantic_pass().await?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            assert_recovery_fence(&mut tx, &recovery).await?;
+            lock_admission_relations(&mut tx).await?;
+            let value = port(&mut tx, &node, "receipt", &p).await?;
+            let result = if value.is_null() {
+                Ok(None)
+            } else if value.get("refusal").is_some() {
+                Err(HouseDispositionError::Conflict)
+            } else {
+                reply(&value).map(Some)
+            };
+            super::db::commit_semantic_read(tx, deadline).await?;
+            Ok(result)
+        })).await?
+    }
+
     /// Single-property owner projection. No player identity comes from the request payload.
     pub async fn read_house_move_out_owner(
         &self,
@@ -77,7 +114,7 @@ impl DurabilityRoot {
     ) -> Result<HouseMoveOutReply> {
         let recovery = authority
             .record_for(self)
-            .map_err(|_| HouseDispositionError::Rejected)?;
+            .map_err(|_| HouseDispositionError::AuthorityChanged)?;
         let node = node.clone();
         self.try_issue_semantic_pass()?
             .run(move |holder, deadline| {
@@ -88,6 +125,9 @@ impl DurabilityRoot {
                     let result = execute(&mut tx, &node, fence, &house, request).await;
                     match result {
                         Ok(reply) => {
+                            if request.1.is_some() {
+                                super::db::house_command_commit_issued(request.0);
+                            }
                             commit_semantic_transaction(tx, deadline).await?;
                             Ok(Ok(reply))
                         }
@@ -107,42 +147,35 @@ async fn execute(
     house: &HouseId,
     request: (CommandRef, Option<HouseMoveOutCommand>),
 ) -> Result<HouseMoveOutReply> {
-    let RuntimeScopeRefV1::Channel {
+    let (command, action) = request;
+    let p = command_binding(fence, house, command, action)?;
+    let mode = if action.is_some() {
+        "command_detailed"
+    } else {
+        "query_detailed"
+    };
+    let value = port(tx, node, mode, &p).await?;
+    if let Some(refusal) = value.get("refusal") {
+        use HouseDispositionError as Error;
+        return Err(match refusal.as_str() {
+            Some("invalid_request") => Error::InvalidRequest,
+            Some("authority_changed") => Error::AuthorityChanged,
+            Some("not_house_owner") => Error::NotHouseOwner,
+            Some("invalid_notice_window") => Error::InvalidNoticeWindow,
+            Some("move_out_already_pending") => Error::MoveOutAlreadyPending,
+            Some("no_cancellable_notice") => Error::NoCancellableNotice,
+            Some("house_sale_pending") => Error::HouseSalePending,
+            Some("replay_conflict") => Error::Conflict,
+            _ => Error::Unavailable(DurabilityError::InvalidStoredState),
+        });
+    }
+    // Fresh House calls have already passed the named scope and attached-session proof
+    // in SQL. A fresh Channel call also keeps the shared Character item fence.
+    if let RuntimeScopeRefV1::Channel {
         world_id,
         channel_id,
     } = fence.runtime_scope
-    else {
-        return Err(HouseDispositionError::Rejected);
-    };
-    let (command, action) = request;
-    if house.world_id() != world_id || command.game_session_id() != fence.game_session_id {
-        return Err(HouseDispositionError::Rejected);
-    }
-    let (kind, due) = match action {
-        Some(HouseMoveOutCommand::Notice { due_at_unix_ms }) => (1, due_at_unix_ms),
-        Some(HouseMoveOutCommand::Cancel) => (2, 0),
-        None => (0, 0),
-    };
-    let mut p = scope_payload(fence.runtime_scope, fence.scope_ownership_generation.get())?;
-    p["house"] = house.house_key().into();
-    p["session"] = hex(fence.game_session_id.as_bytes()).into();
-    p["character"] = hex(fence.character_id.as_bytes()).into();
-    p["command"] = command.command_id().get().to_string().into();
-    p["connection"] = fence.connection_generation.get().to_string().into();
-    p["lease"] = fence.character_lease_generation.to_string().into();
-    p["action"] = kind.into();
-    p["due"] = due.into();
-    let mode = if action.is_some() { "command" } else { "query" };
-    let value = port(tx, node, mode, &p).await?;
-    if value.get("conflict").is_some() {
-        return Err(HouseDispositionError::Conflict);
-    }
-    if value.is_null() {
-        return Err(HouseDispositionError::Rejected);
-    }
-    // Keep the shared Character item fence as the final current-authority predicate. The
-    // native port already holds these rows in the same order; a historical replay skips it.
-    if (action.is_none() || value.get("new").and_then(Value::as_bool) == Some(true))
+        && (action.is_none() || value.get("new").and_then(Value::as_bool) == Some(true))
         && !character_item_fence_is_current(
             tx,
             node,
@@ -154,7 +187,7 @@ async fn execute(
         )
         .await?
     {
-        return Err(HouseDispositionError::Rejected);
+        return Err(HouseDispositionError::AuthorityChanged);
     }
     if value.get("state").and_then(Value::as_u64) == Some(0) {
         return Ok(HouseMoveOutReply {
@@ -166,23 +199,67 @@ async fn execute(
         });
     }
     if let Some(HouseMoveOutCommand::Notice { due_at_unix_ms }) = action {
-        let now = value
-            .get("now")
-            .and_then(Value::as_i64)
-            .ok_or(HouseDispositionError::Rejected)?;
+        let now =
+            value
+                .get("now")
+                .and_then(Value::as_i64)
+                .ok_or(HouseDispositionError::Unavailable(
+                    DurabilityError::InvalidStoredState,
+                ))?;
         if !valid_deadline(now, due_at_unix_ms) {
-            return Err(HouseDispositionError::Rejected);
+            return Err(HouseDispositionError::Unavailable(
+                DurabilityError::InvalidStoredState,
+            ));
         }
     }
     let result = reply(&value)?;
     if value.get("new").and_then(Value::as_bool) == Some(true) {
-        let operation = value
-            .get("operation")
-            .and_then(Value::as_str)
-            .ok_or(HouseDispositionError::Rejected)?;
+        let operation = value.get("operation").and_then(Value::as_str).ok_or(
+            HouseDispositionError::Unavailable(DurabilityError::InvalidStoredState),
+        )?;
         audit::write(tx, node, &p, operation).await?;
     }
     Ok(result)
+}
+
+fn command_binding(
+    fence: CurrentCharacterItemFence,
+    house: &HouseId,
+    command: CommandRef,
+    action: Option<HouseMoveOutCommand>,
+) -> Result<Value> {
+    if house.world_id() != fence.runtime_scope.world_id()
+        || command.game_session_id() != fence.game_session_id
+    {
+        return Err(HouseDispositionError::AuthorityChanged);
+    }
+    let (kind, due) = match action {
+        Some(HouseMoveOutCommand::Notice { due_at_unix_ms }) => (1, due_at_unix_ms),
+        Some(HouseMoveOutCommand::Cancel) => (2, 0),
+        None => (0, 0),
+    };
+    let generation = fence.scope_ownership_generation.get();
+    let mut p = match fence.runtime_scope {
+        RuntimeScopeRefV1::Channel { .. } => scope_payload(fence.runtime_scope, generation)?,
+        RuntimeScopeRefV1::Instance {
+            world_id,
+            instance_id,
+        } => serde_json::json!({
+            "world": hex(world_id.as_bytes()),
+            "channel": null,
+            "generation": generation.to_string(),
+            "instance": hex(&instance_id),
+        }),
+    };
+    p["house"] = house.house_key().into();
+    p["session"] = hex(fence.game_session_id.as_bytes()).into();
+    p["character"] = hex(fence.character_id.as_bytes()).into();
+    p["command"] = command.command_id().get().to_string().into();
+    p["connection"] = fence.connection_generation.get().to_string().into();
+    p["lease"] = fence.character_lease_generation.to_string().into();
+    p["action"] = kind.into();
+    p["due"] = due.into();
+    Ok(p)
 }
 
 fn hex(id: &[u8; 16]) -> String {

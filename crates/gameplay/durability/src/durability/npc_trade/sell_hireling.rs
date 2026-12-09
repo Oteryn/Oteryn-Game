@@ -5,7 +5,21 @@
 use super::*;
 use crate::domain::currency::COIN_STACK_MAXIMUM;
 
-pub(crate) const MAX_GOLD: u64 = 5_400_000;
+pub(crate) const MAX_GOLD: u64 = {
+    use crate::domain::hireling::catalogue::ROWS;
+
+    let rows = &ROWS;
+    let mut maximum = 0;
+    let mut index = 0;
+    while index < rows.len() {
+        if rows[index].sell > maximum {
+            maximum = rows[index].sell;
+        }
+        index += 1;
+    }
+    maximum
+};
+const _: () = assert!(MAX_GOLD == oteryn_protocol_oteryn::npc_shop::MAX_SELL_ALL_GOLD_UNITS);
 pub(crate) const MAX_COIN_STACKS: usize = 8;
 
 /// Highest denomination first, full crystal stacks before its final partial stack.

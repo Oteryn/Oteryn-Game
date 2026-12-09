@@ -56,12 +56,24 @@ pub(in crate::gameplay_transport) enum UseReceipt {
     PackedNpcTrade,
     Planting(Vec<u8>),
     PromotionScroll(PromotionScrollReceiptKey),
+    HouseGuildCommand(
+        CurrentCharacterItemFence,
+        std::sync::Arc<super::super::use_receipt_recovery::HouseGuildCommandReceipt>,
+    ),
     QuickLoot {
         command_type: u32,
     },
     RewardBag([u8; 16]),
     RewardMint,
     Skinning(Vec<u8>),
+    StoreClaim(
+        CurrentCharacterItemFence,
+        super::super::store::claim::Recovery,
+    ),
+    StorePurchase(
+        CurrentCharacterItemFence,
+        super::super::store::purchase_recovery::Recovery,
+    ),
     TaskBoard,
     Terrain,
     TimedItem {
@@ -350,6 +362,65 @@ impl SessionCommands {
             item_move,
         });
         Some(())
+    }
+
+    pub(in crate::gameplay_transport) fn store_purchase_owner(
+        &self,
+        command: CommandRef,
+        fence: CurrentCharacterItemFence,
+        command_type: u32,
+        wire: &[u8],
+    ) -> Option<super::super::store::purchase_recovery::Recovery> {
+        let commands = self.0.lock().ok()?;
+        let state = commands.get(&command.game_session_id())?.lock().ok()?;
+        let pending = state.pending_use.as_ref()?;
+        let Some(UseReceipt::StorePurchase(original, recovery)) = &pending.receipt else {
+            return None;
+        };
+        (*original == fence && recovery.matches(command, fence, command_type, wire))
+            .then(|| recovery.clone())
+    }
+
+    /// A parked Store command keeps the first receipt owner and its issuance facts.
+    pub(in crate::gameplay_transport) fn bind_store_purchase(
+        &self,
+        command: CommandRef,
+        fence: CurrentCharacterItemFence,
+        command_type: u32,
+        wire: &[u8],
+        create: impl FnOnce() -> super::super::store::purchase_recovery::Recovery,
+    ) -> Option<super::super::store::purchase_recovery::Recovery> {
+        let commands = self.0.lock().ok()?;
+        let mut state = commands.get(&command.game_session_id())?.lock().ok()?;
+        if !state.active || state.pending_delivery?.command != command.command_id().get() {
+            return None;
+        }
+        let pending = state.pending_use.get_or_insert_with(|| PendingUseReceipt {
+            command,
+            wire: wire.to_vec(),
+            receipt: None,
+            awaiting_receipt: false,
+            item_move: None,
+        });
+        if pending.command != command || pending.wire != wire || pending.item_move.is_some() {
+            return None;
+        }
+        match &pending.receipt {
+            Some(UseReceipt::StorePurchase(original, owner))
+                if *original == fence && owner.matches(command, fence, command_type, wire) =>
+            {
+                Some(owner.clone())
+            }
+            None => {
+                let owner = create();
+                if !owner.matches(command, fence, command_type, wire) {
+                    return None;
+                }
+                pending.receipt = Some(UseReceipt::StorePurchase(fence, owner.clone()));
+                Some(owner)
+            }
+            _ => None,
+        }
     }
 
     pub(in crate::gameplay_transport) fn set_use_receipt(

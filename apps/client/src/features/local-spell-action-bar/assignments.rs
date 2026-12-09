@@ -468,6 +468,11 @@ fn gift_status_at(mailbox: &Mailbox, now: Instant) -> GiftStatus {
 pub(super) fn gift_status_label(mailbox: &Mailbox, compact: bool, numbers: bool) -> String {
     use oteryn_client_ui::localization::tr as translate;
 
+    let name = if compact {
+        translate("Gift")
+    } else {
+        translate("Gift of Life")
+    };
     let status: String = match gift_status_at(mailbox, Instant::now()) {
         GiftStatus::Unavailable if compact => tr!("Unavailable").into(),
         GiftStatus::Unavailable => tr!("Unavailable in this session").into(),
@@ -483,6 +488,9 @@ pub(super) fn gift_status_label(mailbox: &Mailbox, compact: bool, numbers: bool)
         GiftStatus::Ready(stage) => {
             translate("Stage {stage} · Ready").replace("{stage}", &stage.to_string())
         }
+        GiftStatus::Cooldown { .. } if compact && !mailbox.local_preferences.action_bar.cooldowns => {
+            return name.into();
+        }
         GiftStatus::Cooldown { seconds, .. } if compact && numbers => {
             translate("{seconds} s").replace("{seconds}", &seconds.to_string())
         }
@@ -492,11 +500,6 @@ pub(super) fn gift_status_label(mailbox: &Mailbox, compact: bool, numbers: bool)
                 .replace("{stage}", &stage.to_string())
                 .replace("{seconds}", &seconds.to_string())
         }
-    };
-    let name = if compact {
-        translate("Gift")
-    } else {
-        translate("Gift of Life")
     };
     format!("{name}\n{status}")
 }

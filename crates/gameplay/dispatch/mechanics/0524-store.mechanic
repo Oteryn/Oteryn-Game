@@ -3,5 +3,6 @@ commands=183,184,185,186,501,6118,6335,6336,6337
 transport=store
 composed=store
 authority=store
+offer=746,store::offer_paid_awaiting_delivery,store_available
 [route]
 routing::store::route(authority, &session.admitted, command).await

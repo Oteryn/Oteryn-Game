@@ -9,6 +9,7 @@
 //! committed switch restores control of the still-present actor and returns the resumed
 //! session. A refused or unproven PREPARE is withdrawn, never left to strand the session.
 
+use super::committed_reply::committed_reply_payload;
 use super::connection::fast_reconnect_exchange;
 use super::connection::join_recovery::{self, JoinAction};
 use super::connection::{
@@ -720,6 +721,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(())
         };
         check_time(sample_time().await?)?;
+        // The client can only resume from what the server already sent. Check the
+        // claim against the predecessor's sequence before recovery synthesizes an
+        // unsent retained result and raises the continuity sequence.
+        if attempt.last_applied_server_sequence > lost.continuity.server_sequence {
+            return Err(Rejected);
+        }
         // Recover under authenticated replacement authority and the original loss epoch.
         let recovered_npc = tokio::time::timeout(std::time::Duration::from_secs(10), async {
             self.recover_pending_soul_war_source_use(actor, lost.game_session_id)
@@ -751,6 +758,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         };
         recover_pending().await?;
+        let recovered_command = if let Some(key) = self
+            .states
+            .command_ingress
+            .committed_receipt_for_resume(&lost)
+            .ok_or(Rejected)?
+        {
+            let proof = retry
+                .retry_durability("resume_command_receipt", || {
+                    store.read_reconnect_command_receipt(self.holder, session, key)
+                })
+                .await
+                .map_err(resume_read_refusal)?
+                .ok_or(Rejected)?;
+            let (rejected, payload) =
+                committed_reply_payload(lost.continuity.selected_capabilities, &proof.reply)
+                    .ok_or(Rejected)?;
+            let proof = Arc::new(proof);
+            self.states
+                .command_ingress
+                .complete_committed_receipt(&lost, Arc::clone(&proof), rejected, &payload)
+                .ok_or(Rejected)?;
+            Some(proof)
+        } else {
+            None
+        };
         self.states
             .command_ingress
             .recover_trade_continuity(&mut lost)
@@ -798,12 +830,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if facts.control_loss.map(|mark| mark.epoch) != Some(epoch.get()) {
             return Err(Rejected);
         }
-        // The client can only resume from what the server already sent.
-        if attempt.last_applied_server_sequence > lost.continuity.server_sequence {
-            return Err(Rejected);
-        }
         let now = sample_time().await?;
         check_time(now)?;
+        let store = match recovered_command {
+            Some(proof) => store.with_recovered_command(proof),
+            None => store,
+        };
         let identity = ReconnectIdentityV1::new(
             session_id,
             attempt_ref,

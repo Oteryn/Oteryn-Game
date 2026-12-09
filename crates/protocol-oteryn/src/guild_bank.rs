@@ -5,6 +5,7 @@ use crate::charm_wire::{
 };
 
 pub const CAPABILITY_GUILD_BANK_V1: u32 = 55;
+pub const CAPABILITY_GUILD_BANK_ENTRY_SOURCE_V1: u32 = 749;
 pub const COMMAND_TYPE_GUILD_BANK_INTENT: u32 = 68;
 pub const COMMAND_TYPE_GUILD_BANK_QUERY: u32 = 69;
 pub const MAX_REQUEST_BYTES: usize = 160;
@@ -33,6 +34,12 @@ pub struct GuildBankQuery {
     pub before: Option<u64>,
     pub after_claim: Option<[u8; 16]>,
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GuildBankEntrySource {
+    Actor([u8; 16]),
+    War([u8; 16]),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GuildBankEntry {
     pub ordinal: u64,
@@ -41,7 +48,7 @@ pub struct GuildBankEntry {
     pub amount: u64,
     pub before: u64,
     pub after: u64,
-    pub actor: [u8; 16],
+    pub source: GuildBankEntrySource,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GuildBankClaim {
@@ -184,7 +191,12 @@ pub fn decode_guild_bank_query(bytes: &[u8]) -> WireResult<GuildBankQuery> {
     Ok(query)
 }
 fn entry_bytes(e: &GuildBankEntry) -> WireResult<Vec<u8>> {
-    uuid(&e.actor)?;
+    let (field, id) = match e.source {
+        GuildBankEntrySource::Actor(id) => (6, id),
+        GuildBankEntrySource::War(id) if matches!(e.kind, 1 | 2) => (7, id),
+        GuildBankEntrySource::War(_) => return malformed(),
+    };
+    uuid(&id)?;
     if e.ordinal == 0
         || e.ordinal > i64::MAX as u64
         || e.kind == 0
@@ -215,13 +227,13 @@ fn entry_bytes(e: &GuildBankEntry) -> WireResult<Vec<u8>> {
     ] {
         push_varint_field(&mut out, f, v);
     }
-    push_message_field(&mut out, 6, &e.actor);
+    push_message_field(&mut out, field, &id);
     Ok(out)
 }
 fn decode_entry(bytes: &[u8]) -> WireResult<GuildBankEntry> {
     bounded(bytes, 128)?;
     let mut fields = [None; 5];
-    let mut actor = None;
+    let mut source = None;
     let mut c = 0;
     while c < bytes.len() {
         let key = read_varint(bytes, &mut c)?;
@@ -230,7 +242,14 @@ fn decode_entry(bytes: &[u8]) -> WireResult<GuildBankEntry> {
                 let i = usize::try_from(key / 8 - 1).map_err(|_| GuildBankWireError::Malformed)?;
                 set_once(&mut fields[i], read_varint(bytes, &mut c)?)?;
             }
-            50 => set_once(&mut actor, uuid(read_bytes(bytes, &mut c)?)?)?,
+            50 => set_once(
+                &mut source,
+                GuildBankEntrySource::Actor(uuid(read_bytes(bytes, &mut c)?)?),
+            )?,
+            58 => set_once(
+                &mut source,
+                GuildBankEntrySource::War(uuid(read_bytes(bytes, &mut c)?)?),
+            )?,
             _ => return malformed(),
         }
     }
@@ -244,7 +263,7 @@ fn decode_entry(bytes: &[u8]) -> WireResult<GuildBankEntry> {
         amount: f.next().ok_or(GuildBankWireError::Malformed)??,
         before: f.next().ok_or(GuildBankWireError::Malformed)??,
         after: f.next().ok_or(GuildBankWireError::Malformed)??,
-        actor: actor.ok_or(GuildBankWireError::Malformed)?,
+        source: source.ok_or(GuildBankWireError::Malformed)?,
     };
     entry_bytes(&e)?;
     Ok(e)

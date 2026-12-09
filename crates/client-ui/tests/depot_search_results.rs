@@ -14,6 +14,8 @@ fn depot_results_show_the_picker_index_tiers_and_retrieve_scope() {
                 depot: u32::MAX,
                 stash: 2,
                 inbox: 3,
+                locations: Vec::new(),
+                locations_truncated: false,
                 tiers: vec![TierCount { tier: 2, count: 7 }],
             }],
         }),

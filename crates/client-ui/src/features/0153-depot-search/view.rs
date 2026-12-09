@@ -38,6 +38,28 @@ pub fn panel_text(p: &super::DepotSearchPanel) -> String {
             for t in &x.tiers {
                 let _ = lwrite!(s, "; tier {} x{}", t.tier, t.count);
             }
+            for location in &x.locations {
+                let root = match location.depot_box {
+                    Some(depot) => lfmt!("Depot town {}, box {}", depot.town_id, depot.box_number),
+                    None => tr!("Inbox").into(),
+                };
+                let path = location
+                    .path
+                    .iter()
+                    .map(u64::to_string)
+                    .collect::<Vec<_>>()
+                    .join(" / ");
+                let _ = lwrite!(
+                    s,
+                    "\n{} · placement {} · quantity {}",
+                    root,
+                    path,
+                    location.quantity
+                );
+            }
+            if x.locations_truncated {
+                s.push_str(tr!("\nMore matching locations"));
+            }
         }
     }
     if let Some(f) = &p.feedback {

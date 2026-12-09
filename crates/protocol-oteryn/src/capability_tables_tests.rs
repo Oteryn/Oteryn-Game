@@ -52,3 +52,17 @@ fn the_gated_commands_and_domains_are_the_registry_ones() -> Result<(), Box<dyn 
     assert_eq!(table, expected);
     Ok(())
 }
+
+#[test]
+fn npc_shop_receipt_is_an_extension_of_command_97() {
+    assert!(BUNDLE_WORLD_OFFERS_V1.contains(&(745, &[81][..])));
+    assert!(GATED.contains(&(81, &[97][..], &[][..])));
+    assert!(GATED.contains(&(745, &[][..], &[][..])));
+}
+
+#[test]
+fn bed_receipt_is_an_extension_of_command_736() {
+    assert!(BUNDLE_WORLD_OFFERS_V1.contains(&(746, &[450][..])));
+    assert!(GATED.contains(&(450, &[736, 737, 6196][..], &[][..])));
+    assert!(GATED.contains(&(746, &[][..], &[][..])));
+}

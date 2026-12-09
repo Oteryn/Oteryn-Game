@@ -3,6 +3,7 @@ commands=97
 transport=npc_shop
 composed=npc_shop
 authority=npc_shop
+offer=738,npc_shop::offer_receipt
 [route]
 match routing::npc_shop::route(
     authority,

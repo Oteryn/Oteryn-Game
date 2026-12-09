@@ -216,6 +216,167 @@ fn depot_search_without_negotiated_capability_is_refused_by_real_dispatch()
 }
 
 #[test]
+fn command_refusal_detail_fits_the_fully_composed_bundle_selection() -> Result<(), Box<dyn Error>> {
+    struct FullBundle;
+    macro_rules! available {
+        ($($name:ident),* $(,)?) => {
+            $(fn $name(&self) -> bool { true })*
+        };
+    }
+    impl FreshAdmissionAuthority for FullBundle {
+        async fn admit(
+            &self,
+            _: FreshAdmissionAttempt<'_>,
+        ) -> Result<AdmittedSession, AdmissionRefusal> {
+            Err(AdmissionRefusal::Rejected)
+        }
+
+        fn offered_capabilities(&self) -> &'static [OfferedCapability] {
+            crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES
+        }
+
+        fn world_weather(&self) -> Option<&crate::world_weather::WorldWeatherSource> {
+            crate::world_weather::shipped()
+        }
+
+        async fn native_world_presentation_available(&self) -> bool {
+            true
+        }
+
+        fn charm_progression_offers_available(&self) -> (bool, bool) {
+            (true, true)
+        }
+
+        available!(
+            action_bar_cooldowns_available,
+            animus_mastery_available,
+            appearance_available,
+            battle_instinct_status_available,
+            character_info_available,
+            condition_status_available,
+            cyclopedia_available,
+            daily_boost_available,
+            daily_reward_available,
+            death_protection_available,
+            hireling_available,
+            hireling_management_available,
+            house_guild_acl_available,
+            house_podium_available,
+            house_rotation_available,
+            house_wrap_available,
+            imbuement_details_available,
+            item_forge_available,
+            loyalty_skills_available,
+            mechanics_status_available,
+            party_effects_available,
+            personal_map_marks_available,
+            potion_durations_available,
+            prey_available,
+            rest_status_available,
+            server_info_available,
+            server_modal_available,
+            skill_display_available,
+            skill_progress_available,
+            spellbook_details_available,
+            subarea_available,
+            task_board_available,
+            weapon_proficiency_state_available,
+        );
+    }
+
+    run_connection_test(|| async {
+        use crate::gameplay_transport::capabilities::SELECTED_CAPACITY;
+        use oteryn_protocol_oteryn::refusal_detail::CAPABILITY_COMMAND_REFUSAL_DETAIL_V1;
+        let registry: serde_json::Value =
+            serde_json::from_str(oteryn_protocol_oteryn::PROTOCOL_OTERYN_V1_REGISTRY_JSON)?;
+        let every_id: Vec<u32> = serde_json::from_value(serde_json::Value::Array(
+            registry["capabilities"]
+                .as_array()
+                .ok_or("capability registry")?
+                .iter()
+                .map(|entry| entry["id"].clone())
+                .collect(),
+        ))?;
+        let selected = fresh_capability_selection(&FullBundle, &every_id)
+            .await
+            .ok_or("fully composed bundle selection exceeded capacity")?;
+        assert!(
+            selected.contains(CAPABILITY_COMMAND_REFUSAL_DETAIL_V1),
+            "fully composed bundle omitted capability 744"
+        );
+        assert!(
+            selected.contains(oteryn_protocol_oteryn::npc_shop::CAPABILITY_NPC_SHOP_RECEIPT_V1)
+        );
+        assert!(selected.contains(oteryn_protocol_oteryn::server_modal::CAPABILITY_BED_RECEIPT_V1));
+        eprintln!(
+            "fully composed bundle selected {} of {SELECTED_CAPACITY} capabilities",
+            selected.as_slice().len()
+        );
+        assert!(selected.as_slice().len() <= SELECTED_CAPACITY);
+        Ok(())
+    })
+}
+
+#[test]
+fn command_refusal_detail_egress_keeps_legacy_payload_bytes() -> Result<(), Box<dyn Error>> {
+    use crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES;
+    use oteryn_protocol_oteryn::refusal_detail::{
+        CAPABILITY_COMMAND_REFUSAL_DETAIL_V1, CAPABILITY_REFUSAL_DETAIL_V1, RefusalDetail,
+    };
+    use oteryn_protocol_oteryn::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES;
+
+    run_connection_test(|| async {
+        let authority = UseAuthority {
+            uses: RefCell::new(Vec::new()),
+            commands: RefCell::new(Vec::new()),
+            overlay: None,
+            watermark: None,
+            outcome: UseOutcome {
+                refusal_detail: Some(RefusalDetail::Busy),
+                ..UseOutcome::rejected()
+            },
+        };
+        let supported = [
+            CAPABILITY_WORLD_SPATIAL_ENTITIES,
+            CAPABILITY_REFUSAL_DETAIL_V1,
+            CAPABILITY_COMMAND_REFUSAL_DETAIL_V1,
+        ];
+        let cases = [
+            (&supported[..1], &[0x08, 0x06][..]),
+            (&supported[..2], &[0x08, 0x06, 0x78, 0x01][..]),
+            (&supported[..], &[0x08, 0x06, 0x78, 0x0a][..]),
+        ];
+        for (supported, expected) in cases {
+            let mut admitted = positioned()?;
+            admitted.continuity.selected_capabilities =
+                SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, supported)
+                    .ok_or("bundle selection")?;
+            let command = use_command(
+                1,
+                1,
+                u64::from(COMMAND_TYPE_USE_INTENT),
+                b"oteryn:cell/entry-door",
+                0,
+            );
+            let (end, frames) = drive_session(&authority, admitted, &[command]).await?;
+            let mut replies = 0;
+            for frame in frames {
+                let envelope = decode_wire_envelope(&frame)?;
+                if envelope.message_type() == MessageType::CommandResult {
+                    let result = oteryn_protocol_oteryn::decode_command_result(envelope.payload())?;
+                    assert_eq!(result.status, CommandStatus::Rejected);
+                    assert_eq!(result.payload, expected, "selection {supported:?}");
+                    replies += 1;
+                }
+            }
+            assert_eq!(replies, 1, "selection {supported:?}: {end:?}");
+        }
+        assert_eq!(authority.uses.borrow().len(), cases.len());
+        Ok(())
+    })
+}
+
+#[test]
 fn entry_room_dev_client_selects_guild_and_party_without_bundle_mechanics()
 -> Result<(), Box<dyn Error>> {
     // qualification::seam_flow has no bundle, active native gameplay or NPC book.

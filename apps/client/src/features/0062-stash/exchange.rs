@@ -342,6 +342,12 @@ impl StashExchange {
             }
         }
         mailbox.apply_stash_response(&response);
+        if response.status != CommandStatus::Rejected
+            && response.reply.outcome == StashOutcome::AmountLimit
+            && self.intent.action.stow_handle().is_some()
+        {
+            mailbox.stash.feedback = Some(tr!("The requested amount exceeds the stash limit.").into());
+        }
         if response.reply.outcome == StashOutcome::Committed {
             mailbox.stash_receipt_feedback.clone_from(&mailbox.stash.feedback);
         }

@@ -92,7 +92,7 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
-                    if !proficiency_receipt_fence(&mut tx, &node, &fence, house_origin).await? {
+                    if !command_receipt_fence(&mut tx, &node, &fence, house_origin).await? {
                         return Ok(Err(CharacterAuthorityError::Rejected));
                     }
                     let character = fence.character_id.as_bytes().as_slice();
@@ -159,7 +159,7 @@ impl DurabilityRoot {
     }
 
     /// Reauthorize retained receipt delivery under the same durable custody as a fresh lookup.
-    pub async fn authorize_weapon_proficiency_receipt(
+    pub async fn authorize_command_receipt(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         node: &NodeIncarnationProof,
@@ -175,7 +175,7 @@ impl DurabilityRoot {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     let current =
-                        proficiency_receipt_fence(&mut tx, &node, &fence, house_origin).await?;
+                        command_receipt_fence(&mut tx, &node, &fence, house_origin).await?;
                     commit_semantic_read(tx, deadline).await?;
                     Ok(current)
                 })
@@ -184,7 +184,7 @@ impl DurabilityRoot {
     }
 }
 
-async fn proficiency_receipt_fence(
+pub(super) async fn command_receipt_fence(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     node: &NodeIncarnationProof,
     fence: &CurrentCharacterItemFence,

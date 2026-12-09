@@ -1,16 +1,23 @@
 //! GUILDHALL: actual House command -> composed owner -> native split ledger/custody.
+use super::admitted_wire_fixtures;
 use super::fixture::{Harness, debug, id, run};
 use super::guild_bank_fixtures::{bank_seed, transport};
 use super::{Dependencies, TestResult, prepare_current_session, reset};
 use crate::domain::CharacterId;
 use crate::durability::guild_chat_fixture as seed;
-use crate::gameplay_transport::capabilities::SelectedCapabilities;
+use crate::gameplay_transport::capabilities::{
+    BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
+};
 use crate::gameplay_transport::connection::{
     AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority,
 };
 use crate::gameplay_transport::{ComposedFreshAdmission, item_fence_of};
 use oteryn_protocol_oteryn::guild as guild_wire;
 use oteryn_protocol_oteryn::house as wire;
+use oteryn_protocol_oteryn::refusal_detail::{
+    CAPABILITY_COMMAND_REFUSAL_DETAIL_V1, CAPABILITY_REFUSAL_DETAIL_V1, RefusalDetail,
+    split_command_refusal_detail,
+};
 use oteryn_protocol_oteryn::{CommandStatus, guild_bank::*};
 use transport::exchange;
 const HOUSE: &str = "oteryn:content.house.bamboo_fortress";
@@ -139,6 +146,16 @@ fn run_scenario(ending: u8, reject_ordinary_release: bool) -> TestResult {
         .map_err(|_| "guildhall thread panicked")??;
     Ok(())
 }
+#[test]
+fn house_bid_recovers_lost_ack_postgres() -> TestResult {
+    run_scenario(4, false)
+}
+
+#[test]
+fn guildhall_leadership_recovers_lost_ack_postgres() -> TestResult {
+    run_scenario(5, false)
+}
+
 fn scenario(ending: u8, reject_ordinary_release: bool) -> TestResult {
     run(|admin| async move {
         reset();
@@ -354,6 +371,14 @@ fn scenario(ending: u8, reject_ordinary_release: bool) -> TestResult {
             wire::HouseDisposition::NotGuildLeader,
         )
         .await?;
+        if ending == 4 {
+            let payload = super::guild_wire_fixtures::lost_ack(&owner, leader, 56, &bid(700), &h.pool, "game_guild_bank_operations").await?;
+            assert_eq!(payload, wire::encode_house_result(wire::HouseDisposition::Ok, 0));
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         let bid_command = leader.continuity.next_command_id;
         house(&owner, &mut leader, 700, wire::HouseDisposition::Ok).await?;
         let before = bank_seed::financial_snapshot(&h).await?;
@@ -489,6 +514,110 @@ fn scenario(ending: u8, reject_ordinary_release: bool) -> TestResult {
             successor,
             expected_revision: revision.parse()?,
         };
+        let legacy = leader.continuity.selected_capabilities;
+        let kind = wire::COMMAND_TYPE_GUILDHALL_LEADERSHIP;
+        let next = leader.continuity.next_command_id;
+        assert_eq!(
+            exchange(&owner, &mut leader, next, kind, &[]).await?,
+            (CommandStatus::Rejected, vec![])
+        );
+        leader.continuity.selected_capabilities = SelectedCapabilities::select(
+            BUNDLE_WORLD_OFFERED_CAPABILITIES,
+            &[
+                6,
+                40,
+                49,
+                55,
+                59,
+                99,
+                CAPABILITY_REFUSAL_DETAIL_V1,
+                CAPABILITY_COMMAND_REFUSAL_DETAIL_V1,
+            ],
+        )
+        .ok_or("Guildhall refusal selection")?;
+        let refusal_selection = leader.continuity.selected_capabilities;
+        assert!(refusal_selection.contains(CAPABILITY_COMMAND_REFUSAL_DETAIL_V1));
+        let next = leader.continuity.next_command_id;
+        let (status, detailed) = exchange(&owner, &mut leader, next, kind, &[]).await?;
+        assert_eq!(status, CommandStatus::Rejected);
+        assert_eq!(
+            split_command_refusal_detail(&detailed).map_err(debug)?,
+            (&[][..], Some(RefusalDetail::InvalidRequest))
+        );
+        assert_eq!(
+            exchange(&owner, &mut leader, next, kind, &[]).await?,
+            (CommandStatus::DuplicateReplay, detailed)
+        );
+        let request_bytes = wire::encode_guildhall_leadership(request).map_err(debug)?;
+        let current_fence = leader.item_fence.ok_or("leader fence")?;
+        // Keep the transport and lease current while presenting a mismatched
+        // Channel ownership generation to the Guild owner.
+        leader.item_fence = Some(
+            crate::durability::item_transfer::CurrentCharacterItemFence {
+                scope_ownership_generation: crate::foundation::ScopeOwnershipGeneration::new(
+                    current_fence.scope_ownership_generation.get() + 1,
+                )
+                .map_err(debug)?,
+                ..current_fence
+            },
+        );
+        let next = leader.continuity.next_command_id;
+        let (status, stale) = exchange(&owner, &mut leader, next, kind, &request_bytes).await?;
+        leader.item_fence = Some(current_fence);
+        assert_eq!(status, CommandStatus::Rejected);
+        let (body, stale_reason) = split_command_refusal_detail(&stale).map_err(debug)?;
+        assert!(body.is_empty());
+
+        let mut busy_reason = None;
+        tokio::time::timeout(
+            std::time::Duration::from_secs(15),
+            admitted_wire_fixtures::drive(&owner, &mut leader, async |peer| {
+                // A reply establishes that the connection has joined before
+                // we take the holder away from the real resignation writer.
+                let ready = peer.send(peer.next, kind, &[]).await?;
+                assert_eq!(
+                    split_command_refusal_detail(&ready).map_err(debug)?.1,
+                    Some(RefusalDetail::InvalidRequest),
+                );
+                let held = owner.root.issue_ready_semantic_pass().await?;
+                let command = peer.next;
+                let busy = peer.send(command, kind, &request_bytes).await?;
+                held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+                let (body, reason) = split_command_refusal_detail(&busy).map_err(debug)?;
+                assert!(body.is_empty());
+                busy_reason = reason;
+                assert_eq!(peer.send(command, kind, &request_bytes).await?, busy);
+                Ok(())
+            }),
+        )
+        .await??;
+        let unchanged: String = sqlx::query_scalar(
+            "SELECT revision::text FROM game_guilds WHERE guild_id=encode($1,'hex')::uuid",
+        )
+        .bind(guild.as_bytes().as_slice())
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(unchanged, revision);
+        let invalid_successor =
+            wire::encode_guildhall_leadership(wire::GuildhallLeadershipIntent {
+                successor: seed::sid(99, 1),
+                ..request
+            })
+            .map_err(debug)?;
+        let next = leader.continuity.next_command_id;
+        let (status, denial) =
+            exchange(&owner, &mut leader, next, kind, &invalid_successor).await?;
+        assert_eq!(status, CommandStatus::Accepted);
+        let denial = guild_wire::decode_guild_intent_result(&denial).map_err(debug)?;
+        assert_eq!(denial.code, 2);
+        if ending == 5 {
+            let payload = super::guild_wire_fixtures::lost_ack(&owner, leader, kind, &request_bytes, &h.pool, "game_guild_operations").await?;
+            assert_eq!(guild_wire::decode_guild_intent_result(&payload).map_err(debug)?.code, 1);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         let leadership_command = leader.continuity.next_command_id;
         let (status, result) = exchange(
             &owner,
@@ -505,6 +634,18 @@ fn scenario(ending: u8, reject_ordinary_release: bool) -> TestResult {
                 .code,
             1
         );
+        assert_eq!(
+            exchange(
+                &owner,
+                &mut leader,
+                leadership_command,
+                kind,
+                &wire::encode_guildhall_leadership(request).map_err(debug)?
+            )
+            .await?,
+            (CommandStatus::DuplicateReplay, result),
+        );
+        leader.continuity.selected_capabilities = legacy;
         house(
             &owner,
             &mut leader,
@@ -526,6 +667,13 @@ fn scenario(ending: u8, reject_ordinary_release: bool) -> TestResult {
         let old_bank:i64=sqlx::query_scalar("SELECT balance FROM game_account_bank_balances WHERE account_id=encode($1,'hex')::uuid").bind(id(40).as_slice()).fetch_one(&h.pool).await?;
         assert_eq!(old_bank, 400);
         if ending == 2 {
+            assert_eq!(
+                [stale_reason, busy_reason],
+                [
+                    Some(RefusalDetail::AuthorityChanged),
+                    Some(RefusalDetail::Busy)
+                ],
+            );
             bank_command(
                 &owner,
                 &mut members[0],
@@ -647,15 +795,68 @@ fn scenario(ending: u8, reject_ordinary_release: bool) -> TestResult {
         )
         .await?;
         assert_eq!(access(&h, target).await?, None);
-        // Explicit guests are scoped to this tenure and must disappear on release.
-        let mut acl = vec![8, 1, 16, 1];
-        bytes(&mut acl, 3, &target);
-        let mut request = Vec::new();
-        bytes(&mut request, 4, &acl);
-        let mut house_target = Vec::new();
-        bytes(&mut house_target, 1, &id(42));
-        bytes(&mut house_target, 2, HOUSE.as_bytes());
-        bytes(&mut request, 8, &house_target);
+        let acl_request = |list| {
+            let mut acl = vec![8, list, 16, 1];
+            bytes(&mut acl, 3, &target);
+            let mut request = Vec::new();
+            bytes(&mut request, 4, &acl);
+            let mut house_target = Vec::new();
+            bytes(&mut house_target, 1, &id(42));
+            bytes(&mut house_target, 2, HOUSE.as_bytes());
+            bytes(&mut request, 8, &house_target);
+            request
+        };
+        // A current subowner may edit guests but cannot grant subowner access.
+        let denied = acl_request(2);
+        let legacy_body = wire::encode_house_result(wire::HouseDisposition::Rejected, 0);
+        let command = leader.continuity.next_command_id;
+        assert_eq!(
+            exchange(
+                &owner,
+                &mut leader,
+                command,
+                wire::COMMAND_TYPE_HOUSE_INTENT,
+                &denied
+            )
+            .await?,
+            (CommandStatus::Accepted, legacy_body.clone()),
+        );
+        leader.continuity.selected_capabilities = refusal_selection;
+        let command = leader.continuity.next_command_id;
+        let (status, detail) = exchange(
+            &owner,
+            &mut leader,
+            command,
+            wire::COMMAND_TYPE_HOUSE_INTENT,
+            &denied,
+        )
+        .await?;
+        assert_eq!(status, CommandStatus::Accepted);
+        let (body, acl_reason) = split_command_refusal_detail(&detail).map_err(debug)?;
+        assert_eq!(body, legacy_body);
+        assert_eq!(
+            exchange(
+                &owner,
+                &mut leader,
+                command,
+                wire::COMMAND_TYPE_HOUSE_INTENT,
+                &denied
+            )
+            .await?,
+            (CommandStatus::DuplicateReplay, detail),
+        );
+        assert_eq!(access(&h, target).await?, None);
+        assert_eq!(
+            [stale_reason, busy_reason, acl_reason],
+            [
+                Some(RefusalDetail::AuthorityChanged),
+                Some(RefusalDetail::Busy),
+                Some(RefusalDetail::AccessDenied),
+            ],
+            "stale Guildhall fence, busy Guildhall holder, House ACL permission",
+        );
+        // The owner can still edit at the original revision.
+        let request = acl_request(1);
         let command = members[0].continuity.next_command_id;
         assert_eq!(
             exchange(&owner, &mut members[0], command, 56, &request).await?,

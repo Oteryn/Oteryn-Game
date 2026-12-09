@@ -123,22 +123,51 @@ pub(in crate::play) fn apply(
         reply.claim
     );
     for entry in reply.entries {
-        let actor: String = entry.actor.iter().map(|byte| format!("{byte:02x}")).collect();
-        panel.summary.push_str(&format!(
-            "\r\n#{}: {} {} ({} → {}) — Actor: {}",
+        let (label, id, kind) = match entry.source {
+            wire::GuildBankEntrySource::Actor(id) => (
+                tr!("Actor"),
+                id,
+                match entry.kind {
+                    1 => tr!("Deposit"),
+                    2 => tr!("Withdrawal"),
+                    3 => tr!("Disband payout"),
+                    4 => tr!("Hall reserve"),
+                    5 => tr!("Hall refund"),
+                    _ => tr!("Hall payment"),
+                },
+            ),
+            wire::GuildBankEntrySource::War(id) => (
+                tr!("War"),
+                id,
+                if entry.kind == 2 {
+                    tr!("War reserve")
+                } else {
+                    tr!("War settlement")
+                },
+            ),
+        };
+        let id: String = id.iter().map(|byte| format!("{byte:02x}")).collect();
+        let id = if matches!(entry.source, wire::GuildBankEntrySource::War(_)) {
+            format!(
+                "{}-{}-{}-{}-{}",
+                &id[..8],
+                &id[8..12],
+                &id[12..16],
+                &id[16..20],
+                &id[20..]
+            )
+        } else {
+            id
+        };
+        panel.summary.push_str(&lfmt!(
+            "\r\n#{}: {} {} ({} → {}) — {}: {}",
             entry.ordinal,
-            match entry.kind {
-                1 => tr!("Deposit"),
-                2 => tr!("Withdrawal"),
-                3 => tr!("Disband payout"),
-                4 => tr!("Hall reserve"),
-                5 => tr!("Hall refund"),
-                _ => tr!("Hall payment"),
-            },
+            kind,
             entry.amount,
             entry.before,
             entry.after,
-            actor
+            label,
+            id
         ));
     }
     for claim in reply.claims {

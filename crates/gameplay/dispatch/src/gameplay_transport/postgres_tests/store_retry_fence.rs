@@ -121,7 +121,9 @@ fn scenario() -> TestResult {
         // Abandon the first confirmation before Platform debits it.
         ledger.lock().map_err(|_| "ledger")?.fail_before_debit = true;
         let first = serve(&owner, &mut admitted, &[command(&request)?]).await?;
-        assert_eq!(first, [(CommandStatus::Rejected, Vec::new())]);
+        assert!(first.is_empty(),
+            "uncertain purchase must withhold its result"
+        );
         ledger.lock().map_err(|_| "ledger")?.fail_before_debit = false;
 
         // The retry path holds the gameplay fence it read before linking; the buyer's
@@ -135,8 +137,8 @@ fn scenario() -> TestResult {
         .ok_or("current character fence")?;
         let binding = oteryn_gameplay_economy::store::PurchaseStoreOffer {
             purchase_request_id: oteryn_gameplay_economy::store::PurchaseRequestId::from_bytes(
-                id(81),
-            )
+                id(81,
+            ))
             .map_err(debug)?,
             account_id: crate::domain::AccountId::from_bytes(account_id).map_err(debug)?,
             character_id: fence.character_id,

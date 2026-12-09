@@ -1,5 +1,6 @@
 //! Optional capability command exchange through the existing command sequencing owner.
 use super::*;
+use oteryn_protocol_oteryn::{depot_search, guild, guild_bank, guild_war, house, house_move_out};
 
 #[path = "features/0011-world-interaction/protocol.rs"]
 pub mod world_context;
@@ -122,6 +123,8 @@ impl<S: SessionStream> Session<S> {
             payload: result.payload,
         };
         self.poison_on_error(appearance_state::validate_result(command_type, &result))?;
+        let validation = self.validate_native_reply(command_type, &result);
+        self.poison_on_error(validation)?;
         if house {
             let handoff = self.house_handoff(payload, &result).await;
             self.poison_on_error(handoff)?;
@@ -165,6 +168,72 @@ impl<S: SessionStream> Session<S> {
         }
         Ok(result)
     }
+    fn validate_native_reply(
+        &self,
+        command_type: u32,
+        result: &GatedCommandResult,
+    ) -> Result<(), SessionError> {
+        let payload = &result.payload;
+        if result.status == CommandStatus::Rejected && payload.is_empty() {
+            return Ok(());
+        }
+        let malformed = || SessionError::from(FoundationProtocolError::MalformedEnvelope);
+        let command_refusal_selected =
+            refusal_detail::command_refusal_detail_selected(self.selected_capabilities());
+        let valid = match command_type {
+            house::COMMAND_TYPE_HOUSE_INTENT | house::COMMAND_TYPE_HOUSE_GUILD_ACL => {
+                let (body, detail) = refusal_detail::split_command_refusal_detail(payload)
+                    .map_err(SessionError::ItemView)?;
+                detail.is_none()
+                    || (command_refusal_selected
+                        && result.status == CommandStatus::Accepted
+                        && body == house::encode_house_result(house::HouseDisposition::Rejected, 0))
+            }
+            house_move_out::COMMAND_TYPE_HOUSE_MOVE_OUT
+            | house_move_out::COMMAND_TYPE_HOUSE_MOVE_OUT_QUERY
+            | house::COMMAND_TYPE_GUILDHALL_LEADERSHIP
+                if result.status == CommandStatus::Rejected =>
+            {
+                command_refusal_selected
+                    && matches!(
+                        refusal_detail::split_command_refusal_detail(payload),
+                        Ok(([], Some(_)))
+                    )
+            }
+            house_move_out::COMMAND_TYPE_HOUSE_MOVE_OUT
+            | house_move_out::COMMAND_TYPE_HOUSE_MOVE_OUT_QUERY => {
+                house_move_out::decode_house_move_out_reply(payload).is_ok()
+            }
+            house::COMMAND_TYPE_GUILDHALL_LEADERSHIP => {
+                guild::decode_guild_intent_result(payload).is_ok()
+            }
+            guild_bank::COMMAND_TYPE_GUILD_BANK_INTENT
+            | guild_bank::COMMAND_TYPE_GUILD_BANK_QUERY => {
+                let reply =
+                    guild_bank::decode_guild_bank_reply(payload).map_err(|_| malformed())?;
+                self.is_selected(guild_bank::CAPABILITY_GUILD_BANK_ENTRY_SOURCE_V1)
+                    || reply.entries.iter().all(|entry| {
+                        matches!(entry.source, guild_bank::GuildBankEntrySource::Actor(_))
+                    })
+            }
+            guild_war::COMMAND_TYPE_GUILD_WAR_INTENT => {
+                let reply = guild_war::decode_guild_war_result(payload).map_err(|_| malformed())?;
+                reply.stakes.is_none()
+                    || self.is_selected(guild_war::CAPABILITY_GUILD_WAR_STAKES_V1)
+            }
+            depot_search::COMMAND_TYPE_DEPOT_SEARCH => {
+                let reply = depot_search::decode_reply(payload).map_err(|_| malformed())?;
+                self.is_selected(depot_search::CAPABILITY_DEPOT_SEARCH_LOCATIONS_V1)
+                    || reply
+                        .results
+                        .iter()
+                        .all(|row| row.locations.is_empty() && !row.locations_truncated)
+            }
+            _ => true,
+        };
+        valid.then_some(()).ok_or_else(malformed)
+    }
+
     fn publish_parameter_spell_result(
         &mut self,
         reply: &GatedCommandResult,
@@ -189,5 +258,79 @@ impl<S: SessionStream> Session<S> {
             result,
             position: self.world_spatial().actor_position,
         })
+    }
+}
+
+impl<S: SessionStream> Session<S> {
+    /// Capture before submitting a sale or bed answer. Keep the key across re-admission.
+    pub fn next_command_receipt_key(
+        &self,
+    ) -> Result<oteryn_protocol_oteryn::command_receipt::ReceiptKey, SessionError> {
+        self.ensure_usable()?;
+        let original_command_id = std::num::NonZeroU64::new(self.next_command_id)
+            .filter(|id| id.get() < u64::MAX)
+            .ok_or(SessionError::CommandIdExhausted)?;
+        Ok(oteryn_protocol_oteryn::command_receipt::ReceiptKey {
+            original_session: self.join_snapshot.game_session_id,
+            original_command_id,
+        })
+    }
+
+    /// Read a committed sell-all by its original command key.
+    pub async fn npc_shop_receipt(
+        &mut self,
+        key: oteryn_protocol_oteryn::command_receipt::ReceiptKey,
+    ) -> Result<Option<oteryn_protocol_oteryn::npc_shop::ReceiptReply>, SessionError> {
+        use oteryn_protocol_oteryn::npc_shop as wire;
+
+        self.command_receipt(
+            wire::CAPABILITY_NPC_SHOP_RECEIPT_V1,
+            wire::CAPABILITY_NPC_SHOP_V1,
+            wire::COMMAND_TYPE_NPC_SHOP,
+            &wire::encode_receipt_query(key),
+            wire::ReceiptReply::decode,
+        )
+        .await
+    }
+
+    /// Read historical sleep evidence without touching the current modal.
+    pub async fn bed_sleep_receipt(
+        &mut self,
+        key: oteryn_protocol_oteryn::command_receipt::ReceiptKey,
+    ) -> Result<Option<oteryn_protocol_oteryn::server_modal::BedReceiptReply>, SessionError> {
+        use oteryn_protocol_oteryn::server_modal as wire;
+
+        self.command_receipt(
+            wire::CAPABILITY_BED_RECEIPT_V1,
+            wire::CAPABILITY_SERVER_MODAL_V1,
+            wire::COMMAND_TYPE_SERVER_MODAL_QUERY,
+            &wire::encode_bed_receipt_query(key),
+            wire::BedReceiptReply::decode,
+        )
+        .await
+    }
+
+    async fn command_receipt<T>(
+        &mut self,
+        extension: u32,
+        parent: u32,
+        kind: u32,
+        payload: &[u8],
+        decode: impl FnOnce(&[u8]) -> Option<T>,
+    ) -> Result<Option<T>, SessionError> {
+        if !self.is_selected(extension) {
+            return Err(SessionError::CapabilityNotSelected {
+                capability: extension,
+            });
+        }
+        let result = self.gated_command(parent, kind, payload).await?;
+        if result.status == CommandStatus::Rejected {
+            return Ok(None);
+        }
+        self.poison_on_error(
+            decode(&result.payload)
+                .map(Some)
+                .ok_or_else(|| FoundationProtocolError::MalformedEnvelope.into()),
+        )
     }
 }

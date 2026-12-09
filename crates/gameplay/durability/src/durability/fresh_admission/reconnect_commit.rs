@@ -223,6 +223,18 @@ impl FreshAdmissionStore {
             key: AdmissionAuthorityGuardKeyV1::Runtime(policy_scope),
             state: AdmissionAuthorityGuardStateV1::Runtime { ownership_generation: policy_generation, .. }, ..
         }) = runtime.as_ref() else { return Ok(StagedCompleteReconnect::Rejected); };
+        if let Some(proof) = &store.recovered_command {
+            let Some(node) = custody.as_ref() else {
+                return Ok(StagedCompleteReconnect::Rejected);
+            };
+            if Self::read_reconnect_command_locked(&mut tx, node, current, proof.key)
+                .await?
+                .as_ref()
+                != Some(proof.as_ref())
+            {
+                return Ok(StagedCompleteReconnect::Rejected);
+            }
+        }
         let budget = store.recovery_budget_locked(&mut tx, session_id, epoch).await?;
         let expected_budget = if commit {
             // The prepared attempt is part of the durable budget by now.
@@ -362,8 +374,11 @@ impl FreshAdmissionStore {
         }
         sqlx::query("INSERT INTO game_durability_admission_lifecycle_receipts (operation_key, operation_json, decided_at) VALUES ($1,$2,$3)")
             .bind(&key).bind(&encoded).bind(decided_at).execute(&mut *tx).await?;
-        if commit && store.recovery_budget_locked(&mut tx, session_id, epoch).await? != *effect.budget() {
-            return Err(DurabilityError::InvalidStoredState);
+        if commit {
+            if store.recovery_budget_locked(&mut tx, session_id, epoch).await? != *effect.budget() {
+                return Err(DurabilityError::InvalidStoredState);
+            }
+            recovery_locator::stage(&mut tx, session_id, true).await?;
         }
         Ok(StagedCompleteReconnect::Write {
             transaction: tx,

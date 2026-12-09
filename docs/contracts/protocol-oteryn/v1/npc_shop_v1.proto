@@ -24,5 +24,5 @@ message NpcShopResultV1 {
   oteryn.protocol.v1.npc_service.NpcIntentDisposition disposition = 1;
   string look_text = 2; // OK LOOK only; at most 512 UTF-8 bytes
   uint32 sold_units = 3; // OK SELL_ALL only; 1..2000 (SELLALL1-RL-02)
-  uint64 total_gold_units = 4; // OK SELL_ALL only; sold_units * unit price, <= 1009999
+  uint64 total_gold_units = 4; // OK SELL_ALL only; sold_units * unit price, <= 5400000 (largest hireling sell offer)
 }

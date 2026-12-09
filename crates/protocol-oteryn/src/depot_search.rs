@@ -3,8 +3,12 @@ use crate::charm_wire::{push_message_field, push_varint_field, read_bytes, read_
 use crate::world_interaction::WorldInteractionWireError as Error;
 
 pub const CAPABILITY_DEPOT_SEARCH_V1: u32 = 153;
+pub const CAPABILITY_DEPOT_SEARCH_LOCATIONS_V1: u32 = 751;
 pub const COMMAND_TYPE_DEPOT_SEARCH: u32 = 182;
 pub const MAX_RESULTS: usize = 64;
+// Even maximum-width paths and quantities fit the command-result payload.
+pub const MAX_DETAIL_LOCATIONS: usize = 128;
+pub const MAX_LOCATION_PATH: usize = 32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Request {
@@ -43,6 +47,21 @@ pub struct TierCount {
     pub count: u32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DepotBox {
+    pub town_id: u16,
+    pub box_number: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ItemLocation {
+    /// Depot box or, when absent, the character's Inbox.
+    pub depot_box: Option<DepotBox>,
+    /// Root placement ordinal followed by each nested placement ordinal.
+    pub path: Vec<u64>,
+    pub quantity: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchResult {
     pub client_id: u32,
@@ -50,6 +69,8 @@ pub struct SearchResult {
     pub stash: u32,
     pub inbox: u32,
     pub tiers: Vec<TierCount>,
+    pub locations: Vec<ItemLocation>,
+    pub locations_truncated: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -183,6 +204,30 @@ pub fn encode_reply(value: &Reply) -> Result<Vec<u8>, Error> {
             push_varint_field(&mut t, 2, u64::from(tier.count));
             push_message_field(&mut row, 5, &t);
         }
+        if !result.locations.is_empty() || result.locations_truncated {
+            if value.outcome != Outcome::Detailed || result.locations.len() > MAX_DETAIL_LOCATIONS {
+                return Err(Error::Malformed);
+            }
+            let mut depot = 0_u64;
+            let mut inbox = 0_u64;
+            for location in &result.locations {
+                let total = if location.depot_box.is_some() {
+                    &mut depot
+                } else {
+                    &mut inbox
+                };
+                *total += u64::from(location.quantity);
+                push_message_field(&mut row, 6, &encode_location(location)?);
+            }
+            let counts = (u64::from(result.depot), u64::from(result.inbox));
+            let has_more = depot < counts.0 || inbox < counts.1;
+            if depot > counts.0 || inbox > counts.1 || result.locations_truncated != has_more {
+                return Err(Error::Malformed);
+            }
+            if result.locations_truncated {
+                push_varint_field(&mut row, 7, 1);
+            }
+        }
         push_message_field(&mut out, 3, &row);
     }
     if out.len() > crate::MAX_COMMAND_RESULT_PAYLOAD_BYTES {
@@ -233,9 +278,71 @@ pub fn decode_reply(bytes: &[u8]) -> Result<Reply, Error> {
     Ok(value)
 }
 
+fn encode_location(value: &ItemLocation) -> Result<Vec<u8>, Error> {
+    if value.quantity == 0
+        || value.path.is_empty()
+        || value.path.len() > MAX_LOCATION_PATH
+        || value.path.contains(&0)
+    {
+        return Err(Error::Malformed);
+    }
+    let mut out = Vec::new();
+    if let Some(depot) = value.depot_box {
+        if !(1..=17).contains(&depot.box_number) {
+            return Err(Error::Malformed);
+        }
+        push_varint_field(&mut out, 1, u64::from(depot.town_id));
+        push_varint_field(&mut out, 2, u64::from(depot.box_number));
+    }
+    for ordinal in &value.path {
+        push_varint_field(&mut out, 3, *ordinal);
+    }
+    push_varint_field(&mut out, 4, u64::from(value.quantity));
+    Ok(out)
+}
+
+fn decode_location(bytes: &[u8]) -> Result<ItemLocation, Error> {
+    let (mut town, mut depot, mut quantity) = (None, None, None);
+    let mut path = Vec::new();
+    let mut at = 0;
+    while at < bytes.len() {
+        match read_varint(bytes, &mut at)? {
+            8 => set_once(
+                &mut town,
+                u16::try_from(read_varint(bytes, &mut at)?).map_err(|_| Error::Malformed)?,
+            )?,
+            16 => set_once(
+                &mut depot,
+                u8::try_from(read_varint(bytes, &mut at)?).map_err(|_| Error::Malformed)?,
+            )?,
+            24 if path.len() < MAX_LOCATION_PATH => path.push(read_varint(bytes, &mut at)?),
+            32 => set_once(
+                &mut quantity,
+                u32::try_from(read_varint(bytes, &mut at)?).map_err(|_| Error::Malformed)?,
+            )?,
+            _ => return Err(Error::Malformed),
+        }
+    }
+    let depot_box = match (town, depot) {
+        (None, None) => None,
+        (Some(town_id), Some(box_number)) => Some(DepotBox {
+            town_id,
+            box_number,
+        }),
+        _ => return Err(Error::Malformed),
+    };
+    Ok(ItemLocation {
+        depot_box,
+        path,
+        quantity: quantity.ok_or(Error::Malformed)?,
+    })
+}
+
 fn decode_result(bytes: &[u8]) -> Result<SearchResult, Error> {
     let mut f = [None; 4];
     let mut tiers = Vec::new();
+    let mut locations = Vec::new();
+    let mut locations_truncated = None;
     let mut at = 0;
     while at < bytes.len() {
         let tag = read_varint(bytes, &mut at)?;
@@ -257,6 +364,16 @@ fn decode_result(bytes: &[u8]) -> Result<SearchResult, Error> {
                 tier: u8::try_from(tf[0].unwrap_or(0)).map_err(|_| Error::Malformed)?,
                 count: u32::try_from(tf[1].unwrap_or(0)).map_err(|_| Error::Malformed)?,
             });
+        } else if tag == 50 {
+            if locations.len() >= MAX_DETAIL_LOCATIONS {
+                return Err(Error::LimitExceeded);
+            }
+            locations.push(decode_location(read_bytes(bytes, &mut at)?)?);
+        } else if tag == 56 {
+            if read_varint(bytes, &mut at)? != 1 {
+                return Err(Error::Malformed);
+            }
+            set_once(&mut locations_truncated, true)?;
         } else {
             if tag & 7 != 0 || !(1..=4).contains(&(tag >> 3)) {
                 return Err(Error::Malformed);
@@ -273,6 +390,8 @@ fn decode_result(bytes: &[u8]) -> Result<SearchResult, Error> {
         stash: u32::try_from(f[2].unwrap_or(0)).map_err(|_| Error::Malformed)?,
         inbox: u32::try_from(f[3].unwrap_or(0)).map_err(|_| Error::Malformed)?,
         tiers,
+        locations,
+        locations_truncated: locations_truncated.unwrap_or(false),
     })
 }
 
@@ -313,6 +432,8 @@ mod tests {
                 depot: 2,
                 stash: 3,
                 inbox: 4,
+                locations: Vec::new(),
+                locations_truncated: false,
                 tiers: vec![TierCount { tier: 0, count: 9 }],
             }],
         };
@@ -332,6 +453,8 @@ mod tests {
                 depot: 100,
                 stash: 200,
                 inbox: 3,
+                locations: Vec::new(),
+                locations_truncated: false,
                 tiers: vec![TierCount {
                     tier: 0,
                     count: 303,
@@ -405,6 +528,8 @@ mod tests {
                 depot: 1,
                 stash: 0,
                 inbox: 0,
+                locations: Vec::new(),
+                locations_truncated: false,
                 tiers: vec![TierCount { tier: 11, count: 1 }],
             }],
         };

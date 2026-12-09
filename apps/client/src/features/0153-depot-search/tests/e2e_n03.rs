@@ -48,6 +48,8 @@ fn row(client_id: u32, depot: u32, tiers: Vec<TierCount>) -> SearchResult {
         depot,
         stash: 0,
         inbox: 0,
+        locations: Vec::new(),
+        locations_truncated: false,
         tiers,
     }
 }

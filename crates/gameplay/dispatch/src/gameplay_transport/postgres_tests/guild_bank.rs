@@ -772,3 +772,9 @@ fn scenario() -> TestResult {
         h.cleanup().await
     })
 }
+
+#[test]
+fn guild_bank_query_distinguishes_actor_and_war() -> TestResult {
+    use super::guild_war_fixtures::{WireCase, threaded_wire_scenario};
+    threaded_wire_scenario(WireCase::Bank)
+}

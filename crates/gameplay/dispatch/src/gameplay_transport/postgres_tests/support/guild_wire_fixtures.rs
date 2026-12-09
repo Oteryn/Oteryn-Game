@@ -600,3 +600,59 @@ pub(super) async fn capture_activity_return(
     }
     Ok(barrier)
 }
+
+/// Drive the real serving path, lose the durable COMMIT response, and recover the retained ordinal.
+pub(super) async fn lost_ack(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    kind: u32,
+    payload: &[u8],
+    pool: &sqlx::PgPool,
+    receipt_table: &'static str,
+) -> TestResult<Vec<u8>> {
+    use crate::foundation::{CommandId, CommandRef};
+    use std::time::Duration;
+    let id = admitted.continuity.next_command_id;
+    let reference = CommandRef::new(admitted.game_session_id, CommandId::new(id).map_err(debug)?);
+    let mut lock = pool.begin().await?;
+    // Block the receipt INSERT while letting admission and other read transactions complete.
+    let lock_sql = match receipt_table {
+        "game_guild_war_commands" => "LOCK TABLE game_guild_war_commands IN SHARE MODE",
+        "game_guild_operations" => "LOCK TABLE game_guild_operations IN SHARE MODE",
+        "game_house_operations" => "LOCK TABLE game_house_operations IN SHARE MODE",
+        "game_guild_bank_operations" => "LOCK TABLE game_guild_bank_operations IN SHARE MODE",
+        "game_house_disposition_commands" => "LOCK TABLE game_house_disposition_commands IN SHARE MODE",
+        "game_house_management_receipts" => "LOCK TABLE game_house_management_receipts IN SHARE MODE",
+        _ => return Err("unsupported lost-ack receipt table".into()),
+    };
+    sqlx::query(lock_sql).execute(&mut *lock).await?;
+    let blocker: i32 = sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut *lock).await?;
+    let mut lost = admitted;
+    let (result, committed) = {
+        let mut exchange = Box::pin(exchange(owner, &mut lost, id, kind, payload));
+        let waiting = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let blocked: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM pg_stat_activity
+                      WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid))
+                        AND wait_event_type='Lock')",
+                ).bind(blocker).fetch_one(pool).await?;
+                if blocked {
+                    return Ok::<_, sqlx::Error>(());
+                }
+                tokio::task::yield_now().await;
+            }
+        });
+        tokio::select! {
+            result = &mut exchange => return Err(format!("command {kind} ended before the receipt write: {result:?}").into()),
+            blocked = waiting => blocked??,
+        }
+        lock.rollback().await?;
+        crate::durability::with_stalled_commit_response(exchange).await
+    };
+    assert!(committed, "the PostgreSQL COMMIT must complete for command {kind}");
+    assert!(result.is_err(), "the first stream cannot acknowledge command {kind}: {result:?}");
+    eprintln!("POSTGRES_COMMIT_ACK_LOST command={kind} ordinal={id} receipt={receipt_table}");
+    let (_, reply) = super::item_mutation_receipt::recover(owner, lost, reference).await?;
+    Ok(reply)
+}

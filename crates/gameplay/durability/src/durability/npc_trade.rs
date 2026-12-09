@@ -1869,3 +1869,58 @@ pub async fn with_stalled_trade_commit<F: std::future::Future>(operation: F) -> 
 use rules::NPC_TRADE_BUY_GOLD_UNITS_MAX;
 #[cfg(test)]
 mod tests;
+
+impl DurabilityRoot {
+    /// Recover the value paid by a committed SELL_ALL without reopening a shop.
+    pub async fn read_npc_sell_all_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        house_origin: Option<crate::foundation::ChannelId>,
+        transport: crate::foundation::AuthenticatedTransportRefV1,
+        original: CommandRef,
+    ) -> std::result::Result<Option<(u32, u64)>, DurabilityError> {
+        let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
+        let node = node.clone();
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| Box::pin(async move {
+                let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                assert_recovery_fence(&mut tx, &recovery).await?;
+                if !super::weapon_proficiency_state::command_receipt_fence(
+                    &mut tx, &node, &fence, house_origin,
+                ).await? {
+                    return Err(DurabilityError::Unavailable);
+                }
+                let active: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM game_durability_reconnect_sessions
+                      WHERE game_session_id=encode($1,'hex')::uuid
+                        AND session_state=2 AND current_transport_ref=$2)",
+                )
+                .bind(fence.game_session_id.as_bytes().as_slice())
+                .bind(transport.to_bytes().as_slice())
+                .fetch_one(&mut *tx).await?;
+                if !active {
+                    return Err(DurabilityError::Unavailable);
+                }
+                let row: Option<(i64, i64)> = sqlx::query_as(
+                    "SELECT quantity,total_gold_units FROM game_npc_trades
+                      WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric
+                        AND character_id=encode($3,'hex')::uuid AND world_id=encode($4,'hex')::uuid
+                        AND side=2 AND sell_all",
+                )
+                .bind(original.game_session_id().as_bytes().as_slice())
+                .bind(original.command_id().get().to_string())
+                .bind(fence.character_id.as_bytes().as_slice())
+                .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
+                .fetch_optional(&mut *tx).await?;
+                commit_semantic_read(tx, deadline).await?;
+                row.map(|(units, gold)| {
+                    Ok((
+                        u32::try_from(units).map_err(|_| DurabilityError::InvalidStoredState)?,
+                        u64::try_from(gold).map_err(|_| DurabilityError::InvalidStoredState)?,
+                    ))
+                }).transpose()
+            })).await
+    }
+}

@@ -28,6 +28,60 @@ pub(super) fn item_receipt(command_type: u32) -> bool {
     )
 }
 
+pub(super) fn store_prewrite_command(command_type: u32) -> bool {
+    routing::store::handles_command(command_type)
+        || command_type
+            == oteryn_protocol_oteryn::server_modal::COMMAND_TYPE_HIRELING_STORE_SELECTION
+}
+
+/// A Store read can park after dispatch has entered, without issuing a write.
+pub(super) fn retain_store_read_refusal(
+    commands: &mut crate::gameplay_transport::session_ingress::SessionCommandStream,
+    admitted: &AdmittedSession,
+    command: ClientCommandView<'_>,
+    write: WriteState,
+) {
+    if store_prewrite_command(command.command_type)
+        && matches!(
+            write,
+            WriteState::NotIssued
+                | WriteState::ReceiptReadFailed(
+                    ReceiptReadFailure::Unavailable
+                        | ReceiptReadFailure::Deadline
+                        | ReceiptReadFailure::RetrySql
+                )
+        )
+        && !commands.requires_receipt(command.command_id)
+    {
+        let _ = commands.cancel_undispatched(
+            command.command_id,
+            admitted.continuity.connection_generation,
+            admitted.continuity.server_sequence,
+            true,
+            &[],
+        );
+    }
+}
+
+impl BufferedStep {
+    pub(super) fn retain_store_read_refusal(
+        &self,
+        commands: &mut crate::gameplay_transport::session_ingress::SessionCommandStream,
+        admitted: &AdmittedSession,
+    ) {
+        if let Ok(command) = decode_wire_envelope(&self.frame)
+            .and_then(|envelope| envelope.client_command(admitted.continuity.connection_generation))
+        {
+            retain_store_read_refusal(commands, admitted, command, self.write);
+        }
+    }
+}
+
+pub(super) fn fresh_read_refusal(command_type: u32) -> bool {
+    store_prewrite_command(command_type)
+        || crate::gameplay_transport::item_forge::is_command(command_type)
+}
+
 #[allow(
     clippy::too_many_arguments,
     reason = "the parked step carries the frame, its timing, the holder ticket and the busy proof"
@@ -535,7 +589,12 @@ where
         issuance_deadline,
         selected_for_controller(authority, session.admitted, command),
     )
-    .await?;
+    .await
+    .inspect_err(|_| {
+        if buffered_original {
+            retain_store_read_refusal(&mut session.commands, &session.admitted, command, write);
+        }
+    })?;
     let woken = park.is_some();
     admission.holder_turned |= park == Some(ParkWake::Turn);
     let forge_world_open = command.command_type == COMMAND_TYPE_FORGE_WORLD_OPEN;
@@ -609,8 +668,10 @@ where
             }
         })
     };
-    // A new ordinal with an unreadable receipt stays available for retry.
+    // A new ordinal with an unreadable receipt stays available for retry, unless this
+    // mechanic defines a sequenced pre-write read refusal or the USE source is covered.
     if !woken
+        && !fresh_read_refusal(command.command_type)
         && matches!(receipt, Some(Ok(ReceiptOutcome::ReceiptReadFailed(_))))
         && !terminal_use_on_read_failure(
             authority,
@@ -851,7 +912,13 @@ where
         match outcome {
             Ok(Ok(result)) => {
                 let guard = result.map_err(|end| {
-                    retain_guard_refusal(&mut session.commands, &session.admitted, command, end)
+                    retain_guard_refusal(
+                        &mut session.commands,
+                        &session.admitted,
+                        command,
+                        write,
+                        end,
+                    )
                 })?;
                 !matches!(guard, GuardOutcome::Ready)
                     || (!owner_classifies_commit
@@ -935,7 +1002,7 @@ where
         )
         .await
     {
-        if woken {
+        if woken || store_prewrite_command(command.command_type) {
             drop(input_permit.take());
             let dispatch = wake_exit::resolve(
                 &session.admitted,
@@ -1521,13 +1588,15 @@ pub(super) enum GuardOutcome {
     Unavailable,
 }
 
-/// Make a known unissued packed buy replayable on the replacement stream.
+/// Retain a refusal before disconnecting after a failed input guard.
 pub(super) fn retain_guard_refusal(
     commands: &mut crate::gameplay_transport::session_ingress::SessionCommandStream,
     admitted: &AdmittedSession,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+    write: WriteState,
     end: ServeEnd,
 ) -> ServeEnd {
+    retain_store_read_refusal(commands, admitted, command, write);
     if matches!(end, ServeEnd::ControlLost(_))
         && routing::npc_trade::packed_command(&admitted.continuity.selected_capabilities, command)
     {

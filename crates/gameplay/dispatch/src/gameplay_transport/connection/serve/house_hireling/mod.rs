@@ -137,9 +137,36 @@ impl State {
         ) {
             return Ok(routing::server_modal::route(authority, admitted, command).await);
         }
+        if command.command_type == oteryn_protocol_oteryn::npc_shop::COMMAND_TYPE_NPC_SHOP
+            && crate::gameplay_transport::npc_shop::receipt_query_selected(
+                admitted.continuity.selected_capabilities,
+                command.payload,
+            )
+        {
+            self.stash_rows = None;
+            return routing::npc_shop::route(
+                authority,
+                self.actor,
+                admitted,
+                command,
+                &mut self.items,
+            )
+            .await
+            .map_or_else(unavailable, Ok);
+        }
         if routing::store::handles_command(command.command_type) {
             self.stash_rows = None;
             return Ok(routing::store::route(authority, admitted, command).await);
+        }
+        if matches!(
+            command.command_type,
+            oteryn_protocol_oteryn::house_move_out::COMMAND_TYPE_HOUSE_MOVE_OUT
+                | oteryn_protocol_oteryn::house_move_out::COMMAND_TYPE_HOUSE_MOVE_OUT_QUERY
+        ) {
+            self.stash_rows = None;
+            return routing::house_move_out::route(authority, admitted, command)
+                .await
+                .ok_or(ServeEnd::Disconnected);
         }
         if command.command_type == oteryn_protocol_oteryn::house_sale::COMMAND {
             self.stash_rows = None;

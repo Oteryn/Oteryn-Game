@@ -59,8 +59,14 @@ pub(in crate::gameplay_transport) fn value_command_guard() -> Result<(), Box<dyn
                 .ok_or("mechanic name")?;
             let commands = source
                 .lines()
-                .find_map(|line| line.strip_prefix("commands="))
-                .ok_or("mechanic commands")?;
+                .take_while(|line| *line != "[route]")
+                .find_map(|line| line.strip_prefix("commands="));
+            let Some(commands) = commands else {
+                if source.lines().any(|line| line == "[route]") {
+                    return Err("mechanic commands".into());
+                }
+                continue;
+            };
             for id in commands.split(',') {
                 assert!(production.insert((mechanic.to_owned(), id.parse::<u32>()?)));
             }

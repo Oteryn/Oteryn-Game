@@ -274,5 +274,12 @@
  "{} | Grade {} | {} points | Earned: {}\n{}",
  "{} | Grade {} | {} points | Earned: {} (server Unix ms)\n{}",
  "{} — Grade {} — {} points{}\n  {}\n",
- "{}: {}"
+ "{}: {}",
+ "Stage {stage} · Cooldown {seconds} s",
+ "Stage {stage} · Ready",
+ "{seconds} s",
+ "Depot town {}, box {}",
+ "\n{} · placement {} · quantity {}",
+ "\r\n#{}: {} {} ({} → {}) — {}: {}",
+ "\r\nDeclaring guild stake: {} gold\r\nOpposing guild stake: {} gold"
 ]

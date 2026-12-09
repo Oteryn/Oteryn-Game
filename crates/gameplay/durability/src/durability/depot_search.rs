@@ -1,7 +1,9 @@
 //! Read side of depot search; existing depot and stash owners retain all write authority.
 use super::{DurabilityError, DurabilityRoot};
 use crate::domain::CharacterId;
-use oteryn_protocol_oteryn::depot_search::{SearchResult, TierCount};
+use oteryn_protocol_oteryn::depot_search::{
+    DepotBox, ItemLocation, MAX_DETAIL_LOCATIONS, MAX_LOCATION_PATH, SearchResult, TierCount,
+};
 use oteryn_protocol_oteryn::stash::StashRow;
 use sqlx::Row;
 
@@ -47,7 +49,7 @@ impl DurabilityRoot {
         client_id: u32,
     ) -> Result<Option<SearchResult>, DurabilityError> {
         Ok(self
-            .read_depot_holdings(recovery, character, Some(client_id), None, 0)
+            .read_depot_holdings(recovery, character, Some(client_id), None, 0, false)
             .await?
             .pop())
     }
@@ -61,8 +63,12 @@ impl DurabilityRoot {
         client_id: Option<u32>,
         tier: Option<u8>,
         after: u32,
+        locations_requested: bool,
     ) -> Result<Vec<SearchResult>, DurabilityError> {
-        if client_id == Some(0) || tier.is_some_and(|tier| tier > 10) {
+        if client_id == Some(0)
+            || tier.is_some_and(|tier| tier > 10)
+            || (locations_requested && (client_id.is_none() || tier.is_none()))
+        {
             return Err(DurabilityError::InvalidStoredState);
         }
         let record = recovery
@@ -77,28 +83,33 @@ impl DurabilityRoot {
                     SELECT character_id, world_id FROM game_character_roots
                     WHERE character_id=encode($1,'hex')::uuid AND lifecycle=1
                 ), roots AS (
-                    SELECT l.item_instance_id, l.world_id, 0 kind
+                    SELECT l.item_instance_id, l.world_id, 0 kind,
+                         CASE WHEN $5 THEN l.town_id END town_id,
+                         CASE WHEN $5 THEN l.box_number END box_number,
+                         CASE WHEN $5 THEN ARRAY[l.ordinal] END path
                     FROM owner JOIN game_item_character_depot_locations l USING(character_id,world_id)
                     UNION ALL
-                    SELECT l.item_instance_id, l.world_id, 2 kind
+                    SELECT l.item_instance_id, l.world_id, 2 kind, NULL, NULL,
+                         CASE WHEN $5 THEN ARRAY[l.ordinal] END
                     FROM owner JOIN game_item_character_inbox_locations l USING(character_id,world_id)
                 ), tree AS (
                     SELECT * FROM roots
                     UNION
-                    SELECT e.item_instance_id, e.world_id, tree.kind
+                    SELECT e.item_instance_id, e.world_id, tree.kind, tree.town_id, tree.box_number,
+                         CASE WHEN cardinality(tree.path)<$6 THEN tree.path || e.placement_ordinal END
                     FROM tree JOIN game_item_nested_entries e
                       ON e.parent_item_instance_id=tree.item_instance_id AND e.world_id=tree.world_id
                 ), units AS (
-                    SELECT i.definition_production_key key, COALESCE(t.tier,0)::smallint tier, tree.kind, i.quantity::bigint quantity
+                    SELECT i.definition_production_key key, COALESCE(t.tier,0)::smallint tier, tree.kind, i.quantity::bigint quantity, tree.town_id, tree.box_number, tree.path
                     FROM tree JOIN game_item_instances i USING(item_instance_id,world_id)
                     LEFT JOIN game_item_tiers t USING(item_instance_id)
                     WHERE i.definition_family='Item' AND i.lifecycle=1
                     UNION ALL
-                    SELECT b.definition_key, 0::smallint, 1, b.quantity
+                    SELECT b.definition_key, 0::smallint, 1, b.quantity, NULL, NULL, NULL
                     FROM owner JOIN game_character_stash_balances b USING(character_id,world_id)
                     WHERE b.quantity>0
                 ), native AS (
-                    SELECT substring(key FROM 20)::bigint client_id, tier, kind, quantity
+                    SELECT substring(key FROM 20)::bigint client_id, tier, kind, quantity, town_id, box_number, path
                     FROM units WHERE key ~ '^oteryn:item[.]tibia[.]i[1-9][0-9]{0,9}$'
                       AND ($2::text IS NULL OR key=$2)
                       AND ($3::smallint IS NULL OR tier=$3)
@@ -106,24 +117,57 @@ impl DurabilityRoot {
                     SELECT DISTINCT client_id FROM native
                     WHERE client_id>$4 AND client_id<=4294967295
                     ORDER BY client_id LIMIT 65
+                ), locations AS (
+                    SELECT client_id,tier,kind,quantity,town_id,box_number,path
+                    FROM native JOIN page USING(client_id)
+                    WHERE path IS NOT NULL
+                    ORDER BY kind,town_id,box_number,path LIMIT $7
                 )
-                SELECT client_id,tier,kind,sum(quantity)::bigint quantity
+                SELECT client_id,tier,kind,sum(quantity)::bigint quantity,
+                       NULL::integer town_id,NULL::smallint box_number,NULL::text[] location
                 FROM native JOIN page USING(client_id)
-                GROUP BY client_id,tier,kind ORDER BY client_id,tier,kind
+                GROUP BY client_id,tier,kind
+                UNION ALL
+                SELECT client_id,tier,kind,quantity,town_id,box_number,
+                       ARRAY(SELECT ordinal::text FROM unnest(path) WITH ORDINALITY p(ordinal,depth) ORDER BY depth)
+                FROM locations
+                ORDER BY client_id,tier,kind,town_id,box_number,location
             "#)
                 .bind(character.as_bytes().as_slice()).bind(key).bind(tier.map(i16::from))
-                .bind(i64::from(after)).fetch_all(&mut *tx).await?;
-            // 65 ids (one lookahead), eleven tiers, three custody families bound this read.
+                .bind(i64::from(after)).bind(locations_requested)
+                .bind(i32::try_from(MAX_LOCATION_PATH).map_err(|_| DurabilityError::InvalidStoredState)?)
+                .bind(i64::try_from(MAX_DETAIL_LOCATIONS).map_err(|_| DurabilityError::InvalidStoredState)?)
+                .fetch_all(&mut *tx).await?;
+            // 65 ids (one lookahead), eleven tiers, three custody families and bounded detail locations.
             let mut units = Vec::with_capacity(rows.len());
+            let mut locations = Vec::new();
             for row in rows {
-                units.push((
-                    u32::try_from(row.try_get::<i64,_>("client_id")?).map_err(|_| DurabilityError::InvalidStoredState)?,
-                    u8::try_from(row.try_get::<i16,_>("tier")?).map_err(|_| DurabilityError::InvalidStoredState)?,
-                    row.try_get::<i32,_>("kind")?,
-                    u32::try_from(row.try_get::<i64,_>("quantity")?).map_err(|_| DurabilityError::InvalidStoredState)?,
-                ));
+                let quantity = u32::try_from(row.try_get::<i64,_>("quantity")?).map_err(|_| DurabilityError::InvalidStoredState)?;
+                if let Some(path) = row.try_get::<Option<Vec<String>>, _>("location")? {
+                    let depot_box = match row.try_get::<Option<i32>, _>("town_id")? {
+                        Some(town) => Some(DepotBox {
+                            town_id: u16::try_from(town).map_err(|_| DurabilityError::InvalidStoredState)?,
+                            box_number: u8::try_from(row.try_get::<i16, _>("box_number")?).map_err(|_| DurabilityError::InvalidStoredState)?,
+                        }),
+                        None => None,
+                    };
+                    let path = path.iter().map(|ordinal| ordinal.parse::<u64>().map_err(|_| DurabilityError::InvalidStoredState)).collect::<Result<Vec<_>, _>>()?;
+                    locations.push(ItemLocation { depot_box, path, quantity });
+                } else {
+                    units.push((
+                        u32::try_from(row.try_get::<i64,_>("client_id")?).map_err(|_| DurabilityError::InvalidStoredState)?,
+                        u8::try_from(row.try_get::<i16,_>("tier")?).map_err(|_| DurabilityError::InvalidStoredState)?,
+                        row.try_get::<i32,_>("kind")?,
+                        quantity,
+                    ));
+                }
             }
-            let results = aggregate_holdings(units)?;
+            let mut results = aggregate_holdings(units)?;
+            if locations_requested && let Some(row) = results.first_mut() {
+                let displayed: u64 = locations.iter().map(|location| u64::from(location.quantity)).sum();
+                row.locations_truncated = displayed < u64::from(row.depot) + u64::from(row.inbox);
+                row.locations = locations;
+            }
             super::db::commit_semantic_read(tx,deadline).await?;
             Ok(results)
         })).await
@@ -143,6 +187,8 @@ fn aggregate_holdings(
             depot: 0,
             stash: 0,
             inbox: 0,
+            locations: Vec::new(),
+            locations_truncated: false,
             tiers: Vec::new(),
         });
         let total = match kind {

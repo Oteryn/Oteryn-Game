@@ -3,13 +3,19 @@ use super::fixture::{self, Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session, reset};
 use crate::durability::{house_disposition::HouseDispositionError, sqlstate_codes::SqlstateKind};
 use crate::foundation::{MessageType, decode_wire_envelope};
-use crate::gameplay_transport::capabilities::SelectedCapabilities;
+use crate::gameplay_transport::capabilities::{
+    BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
+};
 use crate::gameplay_transport::connection::{
     AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS, serve_admitted,
 };
 use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
 use crate::gameplay_transport::{ComposedFreshAdmission, item_fence_of};
 use oteryn_protocol_oteryn::house_move_out::*;
+use oteryn_protocol_oteryn::refusal_detail::{
+    CAPABILITY_COMMAND_REFUSAL_DETAIL_V1, CAPABILITY_REFUSAL_DETAIL_V1, RefusalDetail,
+    split_command_refusal_detail,
+};
 use oteryn_protocol_oteryn::{
     ClientCommandValue, CommandStatus, decode_command_result, encode_client_command,
 };
@@ -33,6 +39,164 @@ fn house_move_out_postgres_real_dispatch() -> TestResult {
         .join()
         .map_err(|_| "house move-out E2E panicked")??;
     Ok(())
+}
+
+#[test]
+fn house_move_out_uses_live_named_house_connection() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(|| named_house_scenario().map_err(|e| e.to_string()))?
+        .join()
+        .map_err(|_| "named House move-out thread panicked")??;
+    Ok(())
+}
+
+#[test]
+fn named_house_move_out_recovers_lost_ack_postgres() -> TestResult {
+    super::item_look_fixtures::large_stack(|| named_house_scenario_with_fault(true))
+}
+
+#[test]
+fn channel_move_out_recovers_lost_ack_postgres() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario_with_move_out_fault(false, false, true))
+}
+
+fn named_house_scenario() -> TestResult {
+    named_house_scenario_with_fault(false)
+}
+
+fn named_house_scenario_with_fault(lose_ack: bool) -> TestResult {
+    use super::house_transfer_fixtures::{
+        RecoverySource, initialize_transfer_source, prepare_owned_session, prepare_transfer_scene,
+    };
+    run(async |admin| {
+        let h =
+            Harness::create_with_admission_seed(admin, "house_move_out_named_scope", true, false)
+                .await?;
+        let evidence = RecoverySource::start(&h).await?;
+        prepare_owned_session(&h).await?;
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let (controller, cells, deps) = prepare_transfer_scene(&h).await?;
+        let mut owner = deps.owner(&h, &authority);
+        owner.active_generation = controller.active();
+        owner.movement_cells = (&cells).into();
+        owner.evidence = &evidence.evidence;
+        use crate::gameplay_transport::capabilities::OfferedCapability;
+        use crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities;
+        use oteryn_protocol_oteryn::house_transfer::CAPABILITY_HOUSE_TRANSFER_V1;
+        use oteryn_protocol_oteryn::refusal_detail::CAPABILITY_COMMAND_REFUSAL_DETAIL_V1_REQUIRES;
+        const OFFERS: &[OfferedCapability] = &[
+            OfferedCapability {
+                id: CAPABILITY_HOUSE_MOVE_OUT_V1,
+                requires: &[],
+            },
+            OfferedCapability {
+                id: CAPABILITY_REFUSAL_DETAIL_V1,
+                requires: &[],
+            },
+            OfferedCapability {
+                id: CAPABILITY_HOUSE_TRANSFER_V1,
+                requires: &[],
+            },
+            OfferedCapability {
+                id: CAPABILITY_COMMAND_REFUSAL_DETAIL_V1,
+                requires: CAPABILITY_COMMAND_REFUSAL_DETAIL_V1_REQUIRES,
+            },
+        ];
+        owner.required_capabilities = BoundRequiredCapabilities::for_channel_boot(
+            &[],
+            crate::foundation::RuntimeScopeRefV1::channel(owner.world_id, owner.channel_id),
+            1,
+            "policy-1",
+            OFFERS,
+        )
+        .map_err(debug)?;
+        let mut source =
+            initialize_transfer_source(&h, &owner, &deps, cells.scope().generation_digest).await?;
+        source.continuity.selected_capabilities = owner
+            .required_capabilities
+            .authenticate_support(&[
+                CAPABILITY_HOUSE_MOVE_OUT_V1,
+                CAPABILITY_REFUSAL_DETAIL_V1,
+                CAPABILITY_HOUSE_TRANSFER_V1,
+                CAPABILITY_COMMAND_REFUSAL_DETAIL_V1,
+            ])
+            .map_err(debug)?
+            .selected();
+        let mut transfer = vec![8, 1, 18, u8::try_from(HOUSE.len())?];
+        transfer.extend_from_slice(HOUSE.as_bytes());
+        let (destination, bytes) = owner
+            .house_transfer(source, 1, &transfer)
+            .await
+            .into_result()
+            .map_err(|_| "house transfer")?;
+        let mut destination =
+            destination.ok_or_else(|| format!("named House destination: {bytes:?}"))?;
+        let first = destination.continuity.next_command_id;
+        let query = encode_house_move_out_request(&HouseMoveOutRequest {
+            house: HOUSE.into(),
+            action: 0,
+            due_at_unix_ms: 0,
+        })
+        .map_err(debug)?;
+        let named = owner
+            .house_move_out_command(
+                destination,
+                first,
+                COMMAND_TYPE_HOUSE_MOVE_OUT_QUERY,
+                &query,
+            )
+            .await;
+        let crate::gameplay_transport::house_move_out::HouseMoveOutReply::Payload(payload) = named
+        else {
+            return Err(format!("named House owner query: {named:?}").into());
+        };
+        assert_eq!(decode_house_move_out_reply(&payload).map_err(debug)?.state, 0);
+        assert_eq!(
+            command(&owner, &mut destination, first, 0, 0).await?.state,
+            0
+        );
+        let now: i64 =
+            sqlx::query_scalar("SELECT game_house_calendar_milliseconds(clock_timestamp())")
+                .fetch_one(&h.pool)
+                .await?;
+        let due = now + 2 * 86_400_000;
+        let next = destination.continuity.next_command_id;
+        if lose_ack {
+            assert_lost_notice(&h, &owner, destination, due).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
+        let noticed = command(&owner, &mut destination, next, 1, due).await?;
+        assert_eq!(noticed.state, 1);
+        assert_eq!(
+            replayed(&owner, &mut destination, next, 1, due).await?,
+            noticed
+        );
+        let next = destination.continuity.next_command_id;
+        let cancelled = command(&owner, &mut destination, next, 2, 0).await?;
+        assert_eq!(cancelled.operation, noticed.operation);
+        assert_eq!(cancelled.state, 4);
+        let audits: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM game_house_disposition_audit_outbox")
+                .fetch_one(&h.pool)
+                .await?;
+        assert_eq!(audits, 2);
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        h.cleanup().await
+    })
 }
 
 async fn exchange(
@@ -186,6 +350,25 @@ fn t135_move_out_wraps_furniture_before_depot_delivery() -> TestResult {
     Ok(())
 }
 fn scenario_with_furniture(bound: bool, wrap: bool) -> TestResult {
+    scenario_with_move_out_fault(bound, wrap, false)
+}
+
+async fn assert_lost_notice(
+    h: &Harness, owner: &ComposedFreshAdmission<'_, '_, '_>, admitted: AdmittedSession, due: i64,
+) -> TestResult {
+    let wire = encode_house_move_out_request(&HouseMoveOutRequest {
+        house: HOUSE.into(), action: 1, due_at_unix_ms: due,
+    }).map_err(debug)?;
+    let reply = super::guild_wire_fixtures::lost_ack(owner, admitted, COMMAND_TYPE_HOUSE_MOVE_OUT, &wire, &h.pool, "game_house_disposition_commands").await?;
+    let reply = decode_house_move_out_reply(&reply).map_err(debug)?;
+    assert_eq!((reply.state, reply.due_at_unix_ms), (1, due));
+    let audits: i64 = sqlx::query_scalar("SELECT count(*) FROM game_house_disposition_audit_outbox")
+        .fetch_one(&h.pool).await?;
+    assert_eq!(audits, 1);
+    Ok(())
+}
+
+fn scenario_with_move_out_fault(bound: bool, wrap: bool, lose_ack: bool) -> TestResult {
     run(async |admin| {
         reset();
         let mut h =
@@ -251,6 +434,13 @@ fn scenario_with_furniture(bound: bool, wrap: bool) -> TestResult {
             assert_eq!(query.state, 0);
             let before_notice = admitted;
             let due = now * 1000 + 2 * 86_400_000;
+            if lose_ack {
+                assert_lost_notice(&h, &owner, admitted, due).await?;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return h.cleanup().await;
+            }
             let noticed = command(&owner, &mut admitted, 2, 1, due).await?;
             assert_eq!(noticed.state, 1);
             assert_eq!(noticed.due_at_unix_ms, due);
@@ -280,7 +470,9 @@ fn scenario_with_furniture(bound: bool, wrap: bool) -> TestResult {
                 owner
                     .house_move_out_command(before_notice, 2, COMMAND_TYPE_HOUSE_MOVE_OUT, &bytes)
                     .await,
-                crate::gameplay_transport::house_move_out::HouseMoveOutReply::Rejected
+                crate::gameplay_transport::house_move_out::HouseMoveOutReply::Rejected(
+                    RefusalDetail::ReplayConflict
+                )
             ));
             let cancel_before = admitted;
             let cancelled = command(&owner, &mut admitted, 3, 2, 0).await?;
@@ -312,7 +504,7 @@ fn scenario_with_furniture(bound: bool, wrap: bool) -> TestResult {
                 command(&owner, &mut admitted, 5, 0, 0).await?.operation,
                 second.operation
             );
-            command(&owner, &mut admitted, 6, 2, 0).await?;
+            let last_cancelled = command(&owner, &mut admitted, 6, 2, 0).await?;
             // Check the mechanic's stale lease rejection directly: connection bootstrap also
             // independently disconnects a stale lease during Bank reconciliation.
             let mut stale = admitted;
@@ -331,7 +523,9 @@ fn scenario_with_furniture(bound: bool, wrap: bool) -> TestResult {
                 owner
                     .house_move_out_command(stale, 7, COMMAND_TYPE_HOUSE_MOVE_OUT, &bytes)
                     .await,
-                crate::gameplay_transport::house_move_out::HouseMoveOutReply::Rejected
+                crate::gameplay_transport::house_move_out::HouseMoveOutReply::Rejected(
+                    RefusalDetail::AuthorityChanged
+                )
             ));
             // No capability, malformed payload, invalid deadlines and wrong owner.
             for (mut session, kind, bytes) in seed::invalid_commands(original, admitted, due)? {
@@ -349,6 +543,112 @@ fn scenario_with_furniture(bound: bool, wrap: bool) -> TestResult {
                 admitted.continuity = session.continuity;
                 admitted.continuity.selected_capabilities = selected;
             }
+            let legacy = admitted.continuity.selected_capabilities;
+            let counters =
+                || async {
+                    sqlx::query_as::<_, (i64, String)>(
+                    "SELECT (SELECT count(*) FROM game_house_disposition_commands), revision::text
+                     FROM game_house_properties WHERE house_key=$1",
+                ).bind(HOUSE).fetch_one(&h.pool).await
+                };
+            let before = counters().await?;
+            let encode = |house: &str, action, due_at_unix_ms| {
+                encode_house_move_out_request(&HouseMoveOutRequest {
+                    house: house.into(),
+                    action,
+                    due_at_unix_ms,
+                })
+                .map_err(debug)
+            };
+            let invalid = encode(HOUSE, 1, 1)?;
+            let legacy_detail = SelectedCapabilities::select(
+                BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                &[CAPABILITY_HOUSE_MOVE_OUT_V1, CAPABILITY_REFUSAL_DETAIL_V1],
+            )
+            .ok_or("move-out legacy selection")?;
+            admitted.continuity.selected_capabilities = legacy_detail;
+            let next = admitted.continuity.next_command_id;
+            assert_eq!(
+                exchange(
+                    &owner,
+                    &mut admitted,
+                    next,
+                    COMMAND_TYPE_HOUSE_MOVE_OUT,
+                    &invalid
+                )
+                .await?,
+                (CommandStatus::Rejected, vec![])
+            );
+            admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+                BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                &[
+                    CAPABILITY_HOUSE_MOVE_OUT_V1,
+                    CAPABILITY_REFUSAL_DETAIL_V1,
+                    CAPABILITY_COMMAND_REFUSAL_DETAIL_V1,
+                ],
+            )
+            .ok_or("move-out refusal selection")?;
+            assert!(
+                admitted
+                    .continuity
+                    .selected_capabilities
+                    .contains(CAPABILITY_COMMAND_REFUSAL_DETAIL_V1)
+            );
+            for (kind, request, expected) in [
+                (
+                    COMMAND_TYPE_HOUSE_MOVE_OUT,
+                    invalid,
+                    RefusalDetail::InvalidNoticeWindow,
+                ),
+                (
+                    COMMAND_TYPE_HOUSE_MOVE_OUT,
+                    encode(HOUSE, 2, 0)?,
+                    RefusalDetail::NoCancellableNotice,
+                ),
+                (
+                    COMMAND_TYPE_HOUSE_MOVE_OUT_QUERY,
+                    encode("oteryn:content.house.other", 0, 0)?,
+                    RefusalDetail::NotHouseOwner,
+                ),
+                (
+                    COMMAND_TYPE_HOUSE_MOVE_OUT,
+                    Vec::new(),
+                    RefusalDetail::InvalidRequest,
+                ),
+            ] {
+                let next = admitted.continuity.next_command_id;
+                let (status, detailed) =
+                    exchange(&owner, &mut admitted, next, kind, &request).await?;
+                assert_eq!(status, CommandStatus::Rejected);
+                assert_eq!(
+                    split_command_refusal_detail(&detailed).map_err(debug)?,
+                    (&[][..], Some(expected))
+                );
+                assert_eq!(
+                    exchange(&owner, &mut admitted, next, kind, &request).await?,
+                    (CommandStatus::DuplicateReplay, detailed)
+                );
+            }
+            assert_eq!(
+                counters().await?,
+                before,
+                "refusals create neither receipts nor property revisions"
+            );
+            let next = admitted.continuity.next_command_id;
+            let (status, selected) = exchange(
+                &owner,
+                &mut admitted,
+                next,
+                COMMAND_TYPE_HOUSE_MOVE_OUT_QUERY,
+                &encode(HOUSE, 0, 0)?,
+            )
+            .await?;
+            assert_eq!(status, CommandStatus::Accepted);
+            assert_eq!(
+                selected,
+                encode_house_move_out_reply(&last_cancelled).map_err(debug)?
+            );
+            admitted.continuity.selected_capabilities = legacy;
             std::mem::take(
                 &mut std::sync::Arc::get_mut(&mut owner.states)
                     .expect("W02: isolated fixture state")

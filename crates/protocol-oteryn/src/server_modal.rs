@@ -254,3 +254,45 @@ mod tests {
         Ok(())
     }
 }
+
+pub const CAPABILITY_BED_RECEIPT_V1: u32 = 746;
+pub const BED_RECEIPT_QUERY_TAG: u8 = 2;
+
+pub fn encode_bed_receipt_query(key: crate::command_receipt::ReceiptKey) -> [u8; 25] {
+    key.encode(BED_RECEIPT_QUERY_TAG)
+}
+
+pub fn decode_bed_receipt_query(bytes: &[u8]) -> Option<crate::command_receipt::ReceiptKey> {
+    crate::command_receipt::ReceiptKey::decode(bytes, BED_RECEIPT_QUERY_TAG)
+}
+
+/// Recovery evidence for a past sleep. It is separate from a live modal answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BedReceiptReply {
+    NotFound,
+    Committed { slept_at_ms: u64 },
+}
+
+impl BedReceiptReply {
+    pub fn encode(self) -> Vec<u8> {
+        match self {
+            Self::NotFound => vec![0],
+            Self::Committed { slept_at_ms } => {
+                let mut bytes = Vec::with_capacity(9);
+                bytes.push(1);
+                bytes.extend(slept_at_ms.to_be_bytes());
+                bytes
+            }
+        }
+    }
+
+    pub fn decode(bytes: &[u8]) -> Option<Self> {
+        match bytes {
+            [0] => Some(Self::NotFound),
+            [1, stamp @ ..] => Some(Self::Committed {
+                slept_at_ms: u64::from_be_bytes(stamp.try_into().ok()?),
+            }),
+            _ => None,
+        }
+    }
+}

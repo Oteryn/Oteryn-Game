@@ -1,0 +1,22 @@
+{
+  "mechanic": "0751-depot-search-locations",
+  "kind": "handlers",
+  "id": "0751-depot-search-locations-handler",
+  "status": "supported",
+  "commands": [],
+  "direction": "client_to_server",
+  "capability": 751,
+  "entry_owner": "native",
+  "entry": "features/0153-depot-search/protocol.rs::Outbox::depot_search_result",
+  "test": "features/0153-depot-search/tests/play.rs::depot_search_panel_opens_and_sends",
+  "shared_commands": [
+    182
+  ],
+  "not_applicable": {
+    "state": "The existing feature panel holds the response.",
+    "protocol": "The existing command carries the negotiated fields.",
+    "view": "The existing feature panel displays the fields.",
+    "input": "The existing feature panel submits the command.",
+    "settings": "The fields follow session negotiation."
+  }
+}

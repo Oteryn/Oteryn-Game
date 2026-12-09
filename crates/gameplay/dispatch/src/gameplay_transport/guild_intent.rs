@@ -9,7 +9,8 @@ use crate::durability::guild::{
     GuildCommand, GuildError, GuildFoundRequest, GuildOperationIdentity, GuildOutcome,
     GuildRankRequest, GuildRequest,
 };
-use crate::foundation::{CommandId, CommandRef};
+use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef};
 use oteryn_protocol_oteryn::guild::{self as wire, GuildIntent};
 use sha2::{Digest, Sha256};
 
@@ -42,24 +43,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Keep Channel custody across the durable decision, as Guild chat does. The native writer
         // independently checks recovery, admission, node, session generation, roots and Guild.
         let runtime = self.runtime.lock().await;
-        let binding = runtime.binding();
-        if !admitted
-            .continuity
-            .selected_capabilities
-            .contains(wire::CAPABILITY_GUILD_V1)
-            || fence.game_session_id != admitted.game_session_id
-            || fence.connection_generation.get() != admitted.continuity.connection_generation
-            || admitted.world_id != binding.world_id()
-            || Some(admitted.channel_id) != binding.channel_id()
-            || fence.runtime_scope != binding.runtime_scope()
-            || fence.scope_ownership_generation != binding.scope_generation()
-            || runtime.owner_fence().is_err()
-            || !admitted.runtime_actor.is_some_and(|actor| {
-                runtime
-                    .player_control_facts(actor, admitted.game_session_id)
-                    .is_ok_and(|facts| facts.control_loss.is_none())
-            })
-        {
+        if !guild_fence_current(&runtime, admitted, fence) {
             return GuildReply::Rejected;
         }
         if command_type == wire::COMMAND_TYPE_GUILD_QUERY {
@@ -94,7 +78,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if command_type == oteryn_protocol_oteryn::house::COMMAND_TYPE_GUILDHALL_LEADERSHIP {
             return self
                 .guildhall_leadership(admitted, command_id, payload)
-                .await;
+                .await
+                .unwrap_or(GuildReply::Rejected);
         }
         if command_type != wire::COMMAND_TYPE_GUILD_INTENT {
             return GuildReply::Rejected;
@@ -242,6 +227,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 }
+pub(super) fn guild_fence_current(
+    runtime: &ChannelRuntimeV1,
+    admitted: AdmittedSession,
+    fence: CurrentCharacterItemFence,
+) -> bool {
+    let binding = runtime.binding();
+    admitted
+        .continuity
+        .selected_capabilities
+        .contains(wire::CAPABILITY_GUILD_V1)
+        && fence.game_session_id == admitted.game_session_id
+        && fence.connection_generation.get() == admitted.continuity.connection_generation
+        && admitted.world_id == binding.world_id()
+        && Some(admitted.channel_id) == binding.channel_id()
+        && fence.runtime_scope == binding.runtime_scope()
+        && fence.scope_ownership_generation == binding.scope_generation()
+        && runtime.owner_fence().is_ok()
+        && admitted.runtime_actor.is_some_and(|actor| {
+            runtime
+                .player_control_facts(actor, admitted.game_session_id)
+                .is_ok_and(|facts| facts.control_loss.is_none())
+        })
+}
 fn failure(error: GuildError) -> GuildReply {
     match error {
         // No semantic pass was issued, so this command cannot have committed.
@@ -256,6 +264,10 @@ fn failure(error: GuildError) -> GuildReply {
 }
 macro_rules! authority_methods {
     () => {
+        fn guild_wire_records_available(&self) -> bool {
+            false
+        }
+
         fn guild_command(
             &self,
             _admitted: $crate::gameplay_transport::connection::AdmittedSession,
@@ -266,11 +278,37 @@ macro_rules! authority_methods {
         {
             async { $crate::gameplay_transport::guild_intent::GuildReply::Rejected }
         }
+        fn guild_leadership_command(
+            &self,
+            admitted: $crate::gameplay_transport::connection::AdmittedSession,
+            id: u64,
+            payload: &[u8],
+        ) -> impl std::future::Future<
+            Output = Result<
+                $crate::gameplay_transport::guild_intent::GuildReply,
+                oteryn_protocol_oteryn::refusal_detail::RefusalDetail,
+            >,
+        > {
+            async move {
+                Ok(self
+                    .guild_command(
+                        admitted,
+                        id,
+                        oteryn_protocol_oteryn::house::COMMAND_TYPE_GUILDHALL_LEADERSHIP,
+                        payload,
+                    )
+                    .await)
+            }
+        }
     };
 }
 pub(super) use authority_methods;
 macro_rules! composed_methods {
     () => {
+        fn guild_wire_records_available(&self) -> bool {
+            true
+        }
+
         async fn guild_command(
             &self,
             admitted: connection::AdmittedSession,
@@ -279,6 +317,15 @@ macro_rules! composed_methods {
             payload: &[u8],
         ) -> guild_intent::GuildReply {
             self.guild_wire(admitted, id, kind, payload).await
+        }
+        async fn guild_leadership_command(
+            &self,
+            admitted: connection::AdmittedSession,
+            id: u64,
+            payload: &[u8],
+        ) -> Result<guild_intent::GuildReply, oteryn_protocol_oteryn::refusal_detail::RefusalDetail>
+        {
+            self.guildhall_leadership_wire(admitted, id, payload).await
         }
     };
 }

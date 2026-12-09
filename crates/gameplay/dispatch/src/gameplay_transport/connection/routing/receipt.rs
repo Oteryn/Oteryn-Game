@@ -217,3 +217,16 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 }
+
+/// Retain the original wire before handing a recoverable mutation to its owner.
+pub(super) fn remember_house_guild_command(
+    authority: &impl FreshAdmissionAuthority,
+    admitted: &AdmittedSession,
+    command: ClientCommandView<'_>,
+) -> Option<()> {
+    if let Some(ledger) = authority.session_commands() {
+        let reference = CommandRef::new(admitted.game_session_id, CommandId::new(command.command_id).ok()?);
+        ledger.remember_use_wire(reference, command.payload)?;
+    }
+    Some(())
+}

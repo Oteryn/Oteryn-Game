@@ -19,7 +19,9 @@ message GuildBankEntry {
   uint64 amount = 3;
   uint64 before = 4;
   uint64 after = 5;
-  bytes actor = 6;
+  // Exactly one source. Without capability 749 a war UUID remains in field 6.
+  optional bytes actor = 6;
+  optional bytes war_id = 7; // capability 749, reserve (kind 2) or settlement (kind 1)
 }
 // 1 OK, 2 NOT_ALLOWED, 3 GUILD_DISBANDING, 4 INSUFFICIENT_BALANCE,
 // 5 BALANCE_LIMIT, 6 JUNIOR, 7 NO_CLAIM. Refusals have zero balances and no entries.

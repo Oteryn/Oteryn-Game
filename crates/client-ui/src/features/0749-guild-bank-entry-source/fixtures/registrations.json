@@ -1,0 +1,24 @@
+[
+  {
+    "mechanic": "0749-guild-bank-entry-source",
+    "kind": "handlers",
+    "id": "0749-guild-bank-entry-source-handler",
+    "status": "supported",
+    "commands": [],
+    "direction": "client_to_server",
+    "capability": 749,
+    "entry_owner": "native",
+    "entry": "features/0055-guild-bank/protocol.rs::apply",
+    "test": "features/0055-guild-bank/tests/play.rs::cp01_guild_bank_scenario",
+    "shared_commands": [
+      69
+    ],
+    "not_applicable": {
+      "state": "The existing feature panel holds the response.",
+      "protocol": "The existing command carries the negotiated fields.",
+      "view": "The existing feature panel displays the fields.",
+      "input": "The existing feature panel submits the command.",
+      "settings": "The fields follow session negotiation."
+    }
+  }
+]

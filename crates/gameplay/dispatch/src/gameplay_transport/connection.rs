@@ -38,6 +38,20 @@ pub(super) async fn test_analyser_route(
 }
 
 #[cfg(test)]
+pub(super) async fn test_npc_shop_route(
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+) -> Option<(crate::foundation::CommandStatus, Vec<u8>)> {
+    let actor = admitted.runtime_actor?;
+    match routing::npc_shop::route(owner, actor, admitted, command, &mut None).await? {
+        routing::Dispatch::NpcShop(status, payload, _, _)
+        | routing::Dispatch::Reply(status, payload) => Some((status, payload)),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
 pub(super) async fn test_use_frame(
     owner: &super::ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -1653,6 +1667,12 @@ where
         }
     }
     let end = serve::start_admitted_actor(stream, admitted, authority, policy, deadline).await;
+    #[cfg(test)]
+    if let Ok(probe) = super::store::STORE_LOOKUP_PROBE.try_with(std::sync::Arc::clone) {
+        // Let the EOF fixture return its pass before teardown checks readiness.
+        probe.actor_ended.notify_one();
+        probe.continue_teardown.notified().await;
+    }
     if deadline.is_some_and(|deadline| tokio::time::Instant::now() >= deadline)
         && join_recovery::JOIN_RECOVERY
             .try_with(|join| !join.published())

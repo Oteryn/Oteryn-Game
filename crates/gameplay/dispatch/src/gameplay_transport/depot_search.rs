@@ -6,8 +6,21 @@ use crate::durability::{DurabilityError, character_stash::StashRequest};
 use crate::durability::command_replay::{CommandReceipt, ReceiptKey};
 use crate::durability::item_loop_move::DepotSearchRetrieval;
 use crate::foundation::{CommandId, CommandRef};
-use oteryn_protocol_oteryn::depot_search::{Outcome, Reply, Request, SearchResult, TierCount};
+use oteryn_protocol_oteryn::depot_search::{
+    CAPABILITY_DEPOT_SEARCH_LOCATIONS_V1, Outcome, Reply, Request, SearchResult, TierCount,
+};
 use oteryn_protocol_oteryn::stash::{StashAction, StashIntent, StashOutcome};
+
+pub(super) fn offer_locations(
+    offers: &[super::capabilities::OfferedCapability],
+    available: bool,
+) -> Vec<super::capabilities::OfferedCapability> {
+    offers
+        .iter()
+        .copied()
+        .filter(|offer| available || offer.id != CAPABILITY_DEPOT_SEARCH_LOCATIONS_V1)
+        .collect()
+}
 
 fn retrieval_amount(available: u32, all: bool) -> Option<u32> {
     (available > 0).then_some(if all { available } else { 1 })
@@ -15,6 +28,10 @@ fn retrieval_amount(available: u32, all: bool) -> Option<u32> {
 
 macro_rules! authority_methods {
     () => {
+        fn depot_search_locations_available(&self) -> bool {
+            false
+        }
+
         fn depot_search_command(
             &self,
             _actor: $crate::foundation::ExactActorRef,
@@ -43,6 +60,10 @@ pub(super) use authority_methods;
 
 macro_rules! composed_methods {
     () => {
+        fn depot_search_locations_available(&self) -> bool {
+            self.bundle_map().is_some()
+        }
+
         async fn depot_search_command(
             &self,
             actor: $crate::foundation::ExactActorRef,
@@ -248,9 +269,21 @@ pub(super) async fn execute(
             .await
             .map(|row| row.into_iter().collect())
     } else {
+        let locations_requested = tier.is_some()
+            && admitted
+                .continuity
+                .selected_capabilities
+                .contains(CAPABILITY_DEPOT_SEARCH_LOCATIONS_V1);
         owner
             .root
-            .read_depot_holdings(owner.character, fence.character_id, client_id, tier, after)
+            .read_depot_holdings(
+                owner.character,
+                fence.character_id,
+                client_id,
+                tier,
+                after,
+                locations_requested,
+            )
             .await
     };
     let current = match super::FreshAdmissionStore::from_root(owner.root.clone())
@@ -287,6 +320,8 @@ pub(super) async fn execute(
                         depot: 0,
                         stash: 0,
                         inbox: 0,
+                        locations: Vec::new(),
+                        locations_truncated: false,
                         tiers: vec![TierCount { tier, count: 0 }],
                     });
                 }

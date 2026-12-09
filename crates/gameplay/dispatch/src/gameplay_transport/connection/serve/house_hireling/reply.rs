@@ -1,6 +1,8 @@
 //! Existing bounded native reply payloads; House custody changes no wire format.
 use super::*;
-use oteryn_protocol_oteryn::refusal_detail::{RefusalDetail, append_refusal_detail};
+use oteryn_protocol_oteryn::refusal_detail::{
+    RefusalDetail, append_refusal_detail, append_use_refusal_detail,
+};
 
 pub(in super::super) fn result(
     selected: SelectedCapabilities,
@@ -16,7 +18,8 @@ pub(in super::super) fn result(
             | crate::gameplay_transport::server_modal::ServerModalOutcome::LoggedOut(payload),
         ) => (CommandStatus::Accepted, payload.clone()),
         Dispatch::ServerModal(
-            crate::gameplay_transport::server_modal::ServerModalOutcome::Unavailable,
+            crate::gameplay_transport::server_modal::ServerModalOutcome::Unavailable
+            | crate::gameplay_transport::server_modal::ServerModalOutcome::Receipt(_),
         ) => {
             return Err(ServeEnd::Disconnected);
         }
@@ -59,27 +62,30 @@ pub(in super::super) fn result(
                 outcome.disposition,
                 outcome.gate_message_id,
             );
+            let mut payload =
+                oteryn_protocol_oteryn::world_object::encode_use_result_with_utterance(
+                    disposition,
+                    gate,
+                    outcome.potion_utterance.filter(|_| {
+                        selected.contains(
+                            oteryn_protocol_oteryn::world_object::CAPABILITY_POTION_UTTERANCE_V1,
+                        )
+                    }),
+                )
+                .map_err(|_| ServeEnd::Disconnected)?;
+            append_use_refusal_detail(
+                &mut payload,
+                selected.as_slice(),
+                outcome.disposition,
+                outcome.refusal_detail,
+            );
             (
                 if disposition == UseDisposition::Rejected {
                     CommandStatus::Rejected
                 } else {
                     CommandStatus::Accepted
                 },
-                detail(
-                    oteryn_protocol_oteryn::world_object::encode_use_result_with_utterance(
-                        disposition,
-                        gate,
-                        outcome.potion_utterance.filter(|_| {
-                            selected.contains(
-                            oteryn_protocol_oteryn::world_object::CAPABILITY_POTION_UTTERANCE_V1,
-                        )
-                        }),
-                    )
-                    .map_err(|_| ServeEnd::Disconnected)?,
-                    outcome
-                        .refusal_detail
-                        .or(RefusalDetail::of_use(outcome.disposition)),
-                ),
+                payload,
             )
         }
         Dispatch::UseItem(decision, _) => {

@@ -18,6 +18,9 @@ use sha2::{Digest, Sha256};
 #[path = "use_receipt_recovery/house_command.rs"]
 mod house_command;
 pub(super) use house_command::HouseCommandReceipt;
+#[path = "use_receipt_recovery/house_guild_command.rs"]
+mod house_guild_command;
+pub(super) use house_guild_command::HouseGuildCommandReceipt;
 
 #[cfg(test)]
 tokio::task_local! {
@@ -512,6 +515,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !ingress.pending_reconciliation(reference) {
             return Some(());
         }
+        if let UseReceipt::StoreClaim(original, recovery) = &receipt {
+            if lost.item_fence != Some(*original) {
+                return None;
+            }
+            return super::store::claim::recover(self, reference, *original, recovery, &wire).await;
+        }
+        if let UseReceipt::StorePurchase(original, recovery) = &receipt {
+            if lost.item_fence != Some(*original) {
+                return None;
+            }
+            return super::store::purchase_recovery::recover(self, reference, recovery).await;
+        }
         if let UseReceipt::Consumable(retained) = &receipt {
             return self
                 .recover_consumable(
@@ -858,6 +873,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             };
         }
+        if let UseReceipt::HouseGuildCommand(original, receipt) = &receipt {
+            if *original != fence {
+                return None;
+            }
+            let payload =
+                Box::pin(self.read_house_guild_command_receipt(reference, fence, receipt)).await?;
+            return match payload {
+                Some(payload) => ingress.complete_reconciled(reference, false, &payload),
+                None => ingress.complete_reconciled(reference, true, &[]),
+            };
+        }
         if let UseReceipt::HouseCommand(original, receipt) = &receipt {
             if *original != fence {
                 return None;
@@ -1172,7 +1198,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(());
         }
         let disposition = match receipt {
-            UseReceipt::ItemMutation(_)
+            UseReceipt::StorePurchase(..)
+            | UseReceipt::StoreClaim(..)
+            | UseReceipt::ItemMutation(_)
             | UseReceipt::RewardMint
             | UseReceipt::ConsumeTransform(_)
             | UseReceipt::FieldRemoval { .. }
@@ -1192,6 +1220,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             | UseReceipt::Forge(_)
             | UseReceipt::PackedNpcTrade
             | UseReceipt::HouseCommand(..)
+            | UseReceipt::HouseGuildCommand(..)
             | UseReceipt::TimedItem { .. } => return None,
             UseReceipt::MagicConverter { .. } => return None,
             UseReceipt::QuickLoot { .. } | UseReceipt::TaskBoard => return None,

@@ -1,0 +1,24 @@
+[
+  {
+    "mechanic": "0744-command-refusal-detail",
+    "kind": "handlers",
+    "id": "0744-command-refusal-detail-handler",
+    "status": "supported",
+    "commands": [],
+    "direction": "client_to_server",
+    "capability": 744,
+    "entry_owner": "native",
+    "entry": "play/refusal_details.rs::Outbox::action_feedback",
+    "test": "play/refusal_details/tests.rs::cgap_0066_refusal_detail",
+    "shared_commands": [
+      2
+    ],
+    "not_applicable": {
+      "state": "Uses the session's last refusal detail.",
+      "protocol": "Negotiated field 15 on the existing command result.",
+      "view": "Uses the existing action feedback.",
+      "input": "Uses the existing Use controls.",
+      "settings": "Selected during capability negotiation."
+    }
+  }
+]

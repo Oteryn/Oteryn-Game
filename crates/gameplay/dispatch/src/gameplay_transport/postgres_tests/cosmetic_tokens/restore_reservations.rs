@@ -58,11 +58,11 @@ pub(super) async fn prepare(
              FOR EACH ROW EXECUTE FUNCTION interrupt_store_answer();",
         ).execute(&harness.pool).await?;
     }
-    for command in purchase_commands(
+    for (index, command) in purchase_commands(
         cosmetic.clone(), 80, first.operation_id, second.operation_id,
-    )? {
-        let rejected = serve(owner, admitted, &[command]).await?;
-        assert_eq!(rejected, [(CommandStatus::Rejected, Vec::new())]);
+    )?.into_iter().enumerate() {
+        super::super::store_fixtures::serve_uncertain(owner, admitted, command).await?;
+        *admitted = super::super::store_fixtures::fresh_store_session(harness, owner, *admitted, 190 + u8::try_from(index)?).await?.0;
     }
     if matches!(snapshot, Snapshot::Sent) {
         sqlx::query("DROP TRIGGER interrupt_store_answer ON store_purchase_requests")

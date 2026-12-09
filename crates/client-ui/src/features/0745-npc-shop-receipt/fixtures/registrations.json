@@ -1,0 +1,24 @@
+[
+  {
+    "mechanic": "0745-npc-shop-receipt",
+    "kind": "handlers",
+    "id": "0745-npc-shop-receipt-query",
+    "status": "supported",
+    "commands": [],
+    "direction": "client_to_server",
+    "capability": 745,
+    "entry": "gated_command.rs::npc_shop_receipt",
+    "entry_owner": "session",
+    "test": "tests.rs::npc_shop_receipt_negotiates_and_uses_command_97",
+    "shared_commands": [
+      97
+    ],
+    "not_applicable": {
+      "state": "The caller holds the original command key.",
+      "protocol": "Session exchanges the receipt query through its existing command.",
+      "view": "Receipt lookup has no independent window.",
+      "input": "The receipt query takes the original command key.",
+      "settings": "Selected during capability negotiation."
+    }
+  }
+]

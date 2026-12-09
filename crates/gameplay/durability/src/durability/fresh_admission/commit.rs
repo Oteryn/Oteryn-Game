@@ -195,6 +195,7 @@ impl FreshAdmissionStore {
             departed_activity: None,
             staff_loss: None,
             security_revocation_freshness_required: false,
+            recovered_command: None,
             offline_activity_mismatch: None,
         }
     }
@@ -418,6 +419,7 @@ impl FreshAdmissionStore {
             operation.clone(),
             decided_at,
         ))?;
+        recovery_locator::stage(&mut tx, b.candidate_session, true).await?;
         // An acknowledgement error is uncertain; caller reconciles this original
         // operation rather than assuming rollback or manufacturing another key.
         if super::admission_journal::commit_pass_transaction(tx, deadline).await.is_err() {

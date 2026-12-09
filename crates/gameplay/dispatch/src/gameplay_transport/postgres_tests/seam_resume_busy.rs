@@ -30,7 +30,11 @@ fn seam_resume_busy_loss_read_preserves_progress_postgres() -> TestResult {
             let source = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
             prepare_current_session(&h).await?;
             let seal = h.recovery.seal_current().map_err(debug)?;
-            let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+            let authority = {
+                // Match the boot pass for the cold integrity scan before exercising resume.
+                let _boot = h.root.boot_pass_deadline(Duration::from_secs(15));
+                h.root.open_character_authority(&seal).await.map_err(debug)?
+            };
             let deps = Dependencies::new()?;
             let mut owner = deps.owner(&h, &authority);
             owner.evidence = &source.evidence;

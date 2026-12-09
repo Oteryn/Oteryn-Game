@@ -12,6 +12,17 @@ use crate::foundation::{CommandId, CommandRef};
 use oteryn_protocol_oteryn::guild_bank::{self as wire, GuildBankAction, GuildBankReply};
 use sha2::{Digest, Sha256};
 
+pub(super) fn offer_entry_source(
+    offers: &[super::capabilities::OfferedCapability],
+    available: bool,
+) -> Vec<super::capabilities::OfferedCapability> {
+    offers
+        .iter()
+        .copied()
+        .filter(|offer| available || offer.id != wire::CAPABILITY_GUILD_BANK_ENTRY_SOURCE_V1)
+        .collect()
+}
+
 pub(super) fn owns(kind: u32) -> bool {
     matches!(
         kind,
@@ -58,11 +69,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Ok(query) = wire::decode_guild_bank_query(payload) else {
                 return GuildReply::Rejected;
             };
-            return reply(
-                self.root
-                    .query_guild_bank(self.character, self.holder, fence, query, include_guildhall)
-                    .await,
-            );
+            let result = self
+                .root
+                .query_guild_bank(self.character, self.holder, fence, query, include_guildhall)
+                .await;
+            return reply(result.map(|mut reply| {
+                if !admitted
+                    .continuity
+                    .selected_capabilities
+                    .contains(wire::CAPABILITY_GUILD_BANK_ENTRY_SOURCE_V1)
+                {
+                    for entry in &mut reply.entries {
+                        if let wire::GuildBankEntrySource::War(id) = entry.source {
+                            entry.source = wire::GuildBankEntrySource::Actor(id);
+                        }
+                    }
+                }
+                reply
+            }));
         }
         if kind != wire::COMMAND_TYPE_GUILD_BANK_INTENT {
             return GuildReply::Rejected;

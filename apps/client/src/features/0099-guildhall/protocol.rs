@@ -4,6 +4,10 @@ use oteryn_client_runtime::{
     raw_feature::{FeatureCommand, GatedCommandResult},
 };
 use oteryn_client_ui::guildhall::Panel;
+use oteryn_session::{
+    CommandStatus,
+    refusal_detail::{RefusalDetail, split_command_refusal_detail},
+};
 
 pub(in crate::play) fn command(
     request: wire::GuildhallLeadershipIntent,
@@ -25,6 +29,17 @@ pub(in crate::play) fn apply(
         return;
     }
     panel.pending = false;
+    if matches!(
+        result.status,
+        CommandStatus::Rejected | CommandStatus::DuplicateReplay
+    ) && let Ok(([], Some(reason))) = split_command_refusal_detail(&result.payload)
+    {
+        if reason == RefusalDetail::AuthorityChanged {
+            panel.summary.clear();
+        }
+        panel.feedback = oteryn_client_ui::localization::tr(reason.reference_message()).into();
+        return;
+    }
     if !accepted(result) {
         panel.feedback = tr!("The server refused the request").into();
         return;

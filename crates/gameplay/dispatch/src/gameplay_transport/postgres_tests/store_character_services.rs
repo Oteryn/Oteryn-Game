@@ -1,11 +1,11 @@
 //! Paid character services through command 185, the Store client and the migrated database.
 use super::fixture::{Harness, debug, id, run};
 use super::hireling_store_fixtures::{FakePlatform, Ledger, purchase, serve, uuid};
+use super::store_fixtures::fresh_store_session as relogin;
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::store::CHARACTER_SEX_CHANGE_OFFER;
-use crate::foundation::fresh_admission_durability::FreshAdmissionCommitRequestV1;
 use crate::gameplay_transport::capabilities::{OfferedCapability, SelectedCapabilities};
-use crate::gameplay_transport::connection::{AdmittedSession, FirstEntryOutcome};
+use crate::gameplay_transport::connection::FirstEntryOutcome;
 use crate::native_admission_source::descriptor::Operation;
 use crate::native_admission_source::store::{StoreClient, StoreTransport, TransportFailure};
 use oteryn_protocol_oteryn::{CommandStatus, store as wire};
@@ -268,10 +268,8 @@ fn scenario_with_admin(rename: bool, followup: Followup, admin_url: Option<Strin
             ledger.lock().map_err(|_| "ledger")?.lose_next_answer = true;
             let name = rename.then_some("Aldric Vale");
             let buyer = request(62, name)?;
-            assert_eq!(
-                serve(&owner, &mut admitted, buyer.clone()).await?.0,
-                CommandStatus::Rejected
-            );
+            super::store_fixtures::serve_uncertain(&owner, &mut admitted, buyer.clone()).await?;
+            admitted = relogin(&harness, &owner, admitted, 109).await?.0;
             if followup != Followup::Login {
                 // A second request in this session cannot claim the in-flight service.
                 assert_eq!(
@@ -511,91 +509,6 @@ fn scenario_with_admin(rename: bool, followup: Followup, admin_url: Option<Strin
         result?;
         clean
     })
-}
-
-async fn relogin(
-    harness: &Harness,
-    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
-    mut admitted: AdmittedSession,
-    successor_seed: u8,
-) -> TestResult<(AdmittedSession, FreshAdmissionCommitRequestV1)> {
-    use crate::durability::fresh_admission::{ExpiredLossReleaseV1, FreshAdmissionStore};
-    use crate::gameplay_transport::connection::SessionContinuity;
-
-    let store = FreshAdmissionStore::from_root(harness.root.clone());
-    let controller = admitted.controller.as_mut().ok_or("controller")?;
-    let account = controller.account_id;
-    assert!(matches!(
-        store
-            .release_logout_session(
-                admitted.game_session_id,
-                &uuid(&account),
-                controller.transport,
-            )
-            .await?,
-        ExpiredLossReleaseV1::Released { .. }
-    ));
-    let successor = id(successor_seed);
-    let session = crate::foundation::GameSessionId::decode(&successor).map_err(debug)?;
-    let request = if successor_seed == 110 {
-        super::full_world_support::successor_request(
-            &harness.pool, &harness.root, id(41), account, successor, None,
-        ).await?
-    } else {
-        next_login(harness, session, account).await?
-    };
-    assert!(matches!(
-        store.commit(&request).await?,
-        crate::foundation::fresh_admission_durability::FreshAdmissionDurableOutcomeV1::Committed(_)
-    ));
-    let current = store.current_session(session).await?;
-    let previous_actor = admitted.runtime_actor.ok_or("previous actor")?;
-    let actor = {
-        let mut runtime = owner.runtime.lock().await;
-        runtime
-            .remove_terminal_session(admitted.game_session_id, previous_actor)
-            .map_err(debug)?;
-        let reserved = runtime.reserve_fresh_session(session).map_err(debug)?;
-        let actor = runtime.commit_fresh_session(reserved).map_err(debug)?;
-        runtime
-            .bind_attacker_lease(actor, session, current.current_character_lease())
-            .map_err(debug)?;
-        actor
-    };
-    controller.transport = current.current_transport().ok_or("successor transport")?;
-    admitted.game_session_id = session;
-    admitted.runtime_actor = Some(actor);
-    admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
-    admitted.continuity = SessionContinuity {
-        selected_capabilities: admitted.continuity.selected_capabilities,
-        ..SessionContinuity::FRESH
-    };
-    Ok((admitted, request))
-}
-
-async fn next_login(
-    harness: &Harness,
-    session: crate::foundation::GameSessionId,
-    account: [u8; 16],
-) -> TestResult<FreshAdmissionCommitRequestV1> {
-    use super::fresh_fixture::fresh::Source;
-    use crate::durability::admission_authority_guards::AdmissionGuardStore;
-    use crate::foundation::admission_authority_publication::AdmissionAuthorityGuardStateV1;
-
-    let now = super::chat_world_fixture::clock(harness).await?;
-    let mut current = Source::new(now)?.current;
-    current.account_id = uuid(&account);
-    let mut source = Source::with_current(now, current)?;
-    let keys: Vec<_> = source.rows.iter().map(|row| row.key.clone()).collect();
-    let guards = AdmissionGuardStore::from_root(harness.root.clone());
-    source.rows = guards.load(&keys).await?
-        .into_iter().collect::<Option<_>>().ok_or("current admission guards")?;
-    source.current.character_lease_generation = source.rows.iter().find_map(|row| match row.state {
-        AdmissionAuthorityGuardStateV1::Character { lease_generation, .. } => Some(lease_generation),
-        _ => None,
-    }).ok_or("current lease generation")?;
-    let transport = crate::foundation::AuthenticatedTransportRefV1::decode(&[10; 16]).map_err(debug)?;
-    source.published_runtime_request(session, transport, [10; 32])
 }
 
 struct LoseFence {

@@ -288,10 +288,7 @@ pub(super) async fn successor_request(
     channel: Option<crate::foundation::ChannelId>,
 ) -> TestResult<crate::foundation::fresh_admission_durability::FreshAdmissionCommitRequestV1> {
     use crate::durability::admission_authority_guards::AdmissionGuardStore;
-    use crate::foundation::admission_authority_publication::{
-        AdmissionAuthorityGuardKeyV1 as Key, AdmissionAuthorityGuardStateV1 as State,
-        AdmissionAuthorityPublicationV1, AdmissionPublicationPreconditionV1,
-    };
+    use crate::foundation::admission_authority_publication::AdmissionAuthorityGuardStateV1 as State;
     let now: i64 =
         sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
             .fetch_one(pool)
@@ -306,7 +303,7 @@ pub(super) async fn successor_request(
     if let Some(channel) = channel {
         current.channel_id = channel;
     }
-    let mut source = super::fresh_fixture::fresh::Source::with_current(now, current.clone())?;
+    let mut source = super::fresh_fixture::fresh::Source::with_current(now, current)?;
     let keys = source
         .rows
         .iter()
@@ -318,32 +315,7 @@ pub(super) async fn successor_request(
         .into_iter()
         .collect::<Option<Vec<_>>>()
         .ok_or("current source publications")?;
-    let mut refresh = super::fresh_fixture::fresh::Source::with_current(now, current)?;
-    refresh.rows = source
-        .rows
-        .iter()
-        .filter(|row| matches!(row.key, Key::Account { .. } | Key::SigningTrust { .. }))
-        .cloned()
-        .collect();
-    for row in &mut refresh.rows {
-        row.precondition = AdmissionPublicationPreconditionV1::CompareAndSet {
-            expected_publication_revision: row.publication_revision,
-        };
-        row.publication_revision += 1;
-        row.source.source_revision += 1;
-        row.source.decision_identity = format!("full-world-source-{}", row.source.source_revision);
-        row.source.source_observed_at = now;
-        if let State::Account { security, .. } = &mut row.state {
-            security.provenance.publication_revision = row.publication_revision;
-            security.provenance.source_revision = row.source.source_revision;
-            security.provenance.accepted_source_revision = row.source.source_revision;
-            security.provenance.decision_identity = row.source.decision_identity.clone();
-            security.provenance.accepted_decision_identity = row.source.decision_identity.clone();
-            security.provenance.source_observed_at = now;
-        }
-    }
-    let publication = AdmissionAuthorityPublicationV1::prepare(&refresh, now).map_err(debug)?;
-    guards.publish(&publication).await.map_err(debug)?;
+    refresh_login_security(&guards, &source, now).await?;
     source.rows = guards
         .load(&keys)
         .await?
@@ -386,6 +358,45 @@ pub(super) async fn successor_request(
         crate::foundation::AuthenticatedTransportRefV1::decode(&transport).map_err(debug)?,
         nonce,
     )
+}
+
+/// Publish current signing and account observations without changing their authority state.
+pub(super) async fn refresh_login_security(
+    guards: &crate::durability::admission_authority_guards::AdmissionGuardStore,
+    source: &super::fresh_fixture::fresh::Source,
+    now: i64,
+) -> TestResult {
+    use crate::foundation::admission_authority_publication::{
+        AdmissionAuthorityGuardKeyV1 as Key, AdmissionAuthorityGuardStateV1 as State,
+        AdmissionAuthorityPublicationV1, AdmissionPublicationPreconditionV1,
+    };
+    let mut refresh = super::fresh_fixture::fresh::Source::with_current(now, source.current.clone())?;
+    refresh.rows = source
+        .rows
+        .iter()
+        .filter(|row| matches!(row.key, Key::Account { .. } | Key::SigningTrust { .. }))
+        .cloned()
+        .collect();
+    for row in &mut refresh.rows {
+        row.precondition = AdmissionPublicationPreconditionV1::CompareAndSet {
+            expected_publication_revision: row.publication_revision,
+        };
+        row.publication_revision += 1;
+        row.source.source_revision += 1;
+        row.source.decision_identity = format!("full-world-source-{}", row.source.source_revision);
+        row.source.source_observed_at = now;
+        if let State::Account { security, .. } = &mut row.state {
+            security.provenance.publication_revision = row.publication_revision;
+            security.provenance.source_revision = row.source.source_revision;
+            security.provenance.accepted_source_revision = row.source.source_revision;
+            security.provenance.decision_identity = row.source.decision_identity.clone();
+            security.provenance.accepted_decision_identity = row.source.decision_identity.clone();
+            security.provenance.source_observed_at = now;
+        }
+    }
+    let publication = AdmissionAuthorityPublicationV1::prepare(&refresh, now).map_err(debug)?;
+    guards.publish(&publication).await.map_err(debug)?;
+    Ok(())
 }
 
 // Shared lexical fixture: the controller, authority and owner borrow each other. Keeping

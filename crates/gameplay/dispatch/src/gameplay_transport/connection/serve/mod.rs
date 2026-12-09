@@ -286,6 +286,9 @@ fn command_session_matches(
 
 impl Drop for ServeState {
     fn drop(&mut self) {
+        if let Some(buffered) = &self.buffered {
+            buffered.retain_store_read_refusal(&mut self.commands, &self.admitted);
+        }
         if let Some(buffered) = &self.buffered
             && buffered.eof_recovery
         {

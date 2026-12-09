@@ -191,7 +191,13 @@ impl<S: SessionStream> Session<S> {
                 None,
             ));
         }
-        let (payload, detail) = self.item_result_payload(payload)?;
+        let (payload, detail) =
+            if refusal_detail::command_refusal_detail_selected(self.selected_capabilities()) {
+                refusal_detail::split_command_refusal_detail(payload)
+                    .map_err(SessionError::ItemView)?
+            } else {
+                self.item_result_payload(payload)?
+            };
         let (disposition, gate_message_id, utterance) =
             if self.is_selected(world_object::CAPABILITY_POTION_UTTERANCE_V1) {
                 world_object::decode_use_result_with_utterance(payload)?
@@ -204,11 +210,7 @@ impl<S: SessionStream> Session<S> {
         {
             return Err(world_object::WorldObjectError::Malformed.into());
         }
-        if matches!(
-            disposition,
-            UseDisposition::Committed | UseDisposition::MultiOfflineTraining
-        ) && detail.is_some()
-        {
+        if detail.is_some() && !refusal_detail::use_can_carry_refusal_detail(disposition) {
             return Err(SessionError::SessionUnusable);
         }
         Ok((

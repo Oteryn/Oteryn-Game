@@ -33,6 +33,10 @@ impl SharedModal {
     pub(in crate::play) fn is_active(&self) -> bool {
         self.panel.active.is_some()
     }
+
+    pub(in crate::play) fn input_selected(&self) -> bool {
+        self.panel.input
+    }
 }
 impl Outbox {
     pub(in crate::play) fn initialize_modal_selection(

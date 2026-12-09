@@ -1,9 +1,32 @@
-use crate::play::feature_0115_mail::protocol::accepted;
+use crate::play::{Stepper, feature_0115_mail::protocol::accepted};
 use oteryn_client_runtime::{
     house_move_out as wire,
     raw_feature::{FeatureCommand, GatedCommandResult},
 };
 use oteryn_client_ui::house_move_out::{Intent, Panel};
+use oteryn_session::{
+    CommandStatus,
+    property_services::house_transfer as house_scope,
+    refusal_detail::{
+        CAPABILITY_COMMAND_REFUSAL_DETAIL_V1, CAPABILITY_REFUSAL_DETAIL_V1, RefusalDetail,
+        split_command_refusal_detail,
+    },
+};
+
+pub(in crate::play) fn initialize(session: &impl Stepper) -> Panel {
+    let current_house = session
+        .feature_snapshot(house_scope::STATE_DOMAIN_HOUSE_SCOPE)
+        .and_then(|body| house_scope::decode_house_transfer_ack(&body).ok())
+        .and_then(|scope| scope.house);
+    Panel {
+        selected: session.feature_selected(wire::CAPABILITY_HOUSE_MOVE_OUT_V1),
+        prefer_named: current_house.is_some()
+            || (session.feature_selected(CAPABILITY_REFUSAL_DETAIL_V1)
+                && session.feature_selected(CAPABILITY_COMMAND_REFUSAL_DETAIL_V1)),
+        fields: [current_house.unwrap_or_default(), String::new()],
+        ..Default::default()
+    }
+}
 
 pub(in crate::play) fn command(panel: &Panel, intent: Intent) -> Result<FeatureCommand, String> {
     let action = match intent {
@@ -44,6 +67,20 @@ pub(in crate::play) fn apply(
         return;
     }
     panel.pending = false;
+    if matches!(
+        result.status,
+        CommandStatus::Rejected | CommandStatus::DuplicateReplay
+    ) && let Ok(([], Some(reason))) = split_command_refusal_detail(&result.payload)
+    {
+        if matches!(
+            reason,
+            RefusalDetail::NotHouseOwner | RefusalDetail::AuthorityChanged
+        ) {
+            panel.summary.clear();
+        }
+        panel.feedback = oteryn_client_ui::localization::tr(reason.reference_message()).into();
+        return;
+    }
     if !accepted(result) {
         panel.feedback = tr!("The server refused the request").into();
         return;

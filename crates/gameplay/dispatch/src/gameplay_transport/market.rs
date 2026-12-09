@@ -120,6 +120,20 @@ fn prove<'g>(
     Ok(Admission { native, town, artwork_digest })
 }
 
+pub(super) fn encode_mutation_reply(
+    selected: super::capabilities::SelectedCapabilities,
+    reply: &MarketReply,
+) -> Option<Vec<u8>> {
+    // All mutation codes belong to MARKET_V1. Catalogue presentation is
+    // separately negotiated and does not change the mutation reply format.
+    if !selected.contains(wire::CAPABILITY_MARKET_V1)
+        || !selected.contains(oteryn_protocol_oteryn::depot::CAPABILITY_DEPOT_V1)
+    {
+        return None;
+    }
+    wire::encode_reply(reply).ok()
+}
+
 pub(super) async fn execute(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
@@ -301,10 +315,19 @@ pub(super) async fn execute(
             definition = super::item_look::typed_definition(index, reference);
         }
         let command = CommandRef::new(admitted.game_session_id, CommandId::new(id).ok()?);
-        let mutation = MarketMutation { command, request, definition, town: town? };
-        let reply = match owner.root.commit_market_checked(
-            owner.character, owner.holder, fence, mutation, end,
-            &|| {
+        let mutation = MarketMutation {
+            command,
+            request,
+            definition,
+            town: town?,
+        };
+        owner
+            .states
+            .command_ingress
+            .retain_committed_receipt(&admitted, mutation.receipt_key(fence).ok()?);
+        let reply = match owner
+            .root
+            .commit_market_checked(owner.character, owner.holder, fence, mutation, end, &|| {
                 // The entitlement is now in memory. Check it together with
                 // the account binding while re-proving the runtime admission.
                 reprove(premium_account).err()
@@ -322,7 +345,7 @@ pub(super) async fn execute(
                 owner.character, owner.holder, admitted.world_id, end,
             ).await;
         }
-        return wire::encode_reply(&reply).ok();
+        return encode_mutation_reply(admitted.continuity.selected_capabilities, &reply);
     }
     let page = match owner.root.query_market_by(
         owner.character,

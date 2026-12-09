@@ -42,6 +42,15 @@ fn native_advertisement_is_bootstrap_encodable_and_dependency_closed()
                 &oteryn_protocol_oteryn::cyclopedia_tracker::CAPABILITY_CYCLOPEDIA_TRACKER_V1
             )
     );
+    assert!(
+        decode_wire_envelope(&bootstrap)?
+            .client_bootstrap()?
+            .supported_capabilities
+            .contains(
+                &oteryn_protocol_oteryn::refusal_detail::CAPABILITY_COMMAND_REFUSAL_DETAIL_V1
+            ),
+        "native bootstrap omitted COMMAND_REFUSAL_DETAIL_V1"
+    );
     // The real acceptance encoder additionally checks registration and every
     // transitive registry prerequisite when the full advertisement is selected.
     encode_server_accepted(&ServerAcceptedValue {
