@@ -220,7 +220,7 @@ pub async fn execute_offline_character_admin(
 ) -> OfflineCharacterAdminReply {
     use crate::durability::runtime_scope_assignment::AssignmentState;
     use crate::foundation::RuntimeScopeRefV1;
-    use OfflineCharacterAdminReply::{NoEffect, Node};
+    use OfflineCharacterAdminReply::Node;
 
     let Some(op) = Operation::parse(&envelope.request.operation) else {
         return Node(refused(E::AdmUnknownOperation));
@@ -299,36 +299,8 @@ pub async fn execute_offline_character_admin(
     timeout(
         COMMAND_TIMEOUT,
         DurabilityRoot::with_holder_owner(async {
-            let reply = match execute_with_receipt(root, &scope, envelope.clone(), Some(seal)).await
-            {
-                Node(reply) => reply,
-                receipt @ NoEffect(_) => return receipt,
-            };
-            if let Reply::NotIssued { code } = reply
-                && !code.retryable()
-                && root.await_ready().await.is_ok()
-                && let CheckoutOutcome::Acquired(mut holder) =
-                    root.checkout_ready().checkout_outcome()
-                && let (Ok(request), Ok(reason)) = (
-                    serde_json::to_value(&envelope.request),
-                    serde_json::to_value(code),
-                )
-            {
-                // The ledger matches the exact delivery and current owner epoch.
-                // A sealed delivery returns its original receipt on replay.
-                let receipt = sqlx::query_scalar::<_, Option<sqlx::types::Json<NoEffectReceipt>>>(
-                    "SELECT game_admin_reconcile_offline_refusal($1,$2,$3)",
-                )
-                .bind(&request)
-                .bind(&envelope.agent_id)
-                .bind(reason.as_str())
-                .fetch_one(&mut *holder)
-                .await;
-                if let Ok(Some(sqlx::types::Json(receipt))) = receipt {
-                    return NoEffect(receipt);
-                }
-            }
-            Node(reply)
+            // A final refusal is sealed only by the transaction that observed it.
+            execute_with_receipt(root, &scope, envelope, Some(seal), true).await
         }),
     )
     .await
@@ -492,20 +464,21 @@ async fn execute_with_recovery(
     envelope: NodeAdminRequest,
     recovery: Option<&SealedCharacterRecoveryFence<'_>>,
 ) -> Reply {
-    match execute_with_receipt(root, scope, envelope, recovery).await {
+    match execute_with_receipt(root, scope, envelope, recovery, false).await {
         OfflineCharacterAdminReply::Node(reply) => reply,
         OfflineCharacterAdminReply::NoEffect(receipt) => refused(receipt.reason),
     }
 }
 
+/// With `seal_refusal`, a final refusal is sealed by the transaction that observed it.
 async fn execute_with_receipt(
     root: &DurabilityRoot,
     scope: &Scope<'_>,
     envelope: NodeAdminRequest,
     recovery: Option<&SealedCharacterRecoveryFence<'_>>,
+    seal_refusal: bool,
 ) -> OfflineCharacterAdminReply {
     use OfflineCharacterAdminReply::{NoEffect, Node};
-
     if envelope.request.operation == Operation::CharacterSessionDisconnect.name() {
         return Node(gpo_3::execute_on_route(root, scope, envelope).await);
     }
@@ -543,7 +516,9 @@ async fn execute_with_receipt(
         | NodeCommand::WorldMotdSet(_)
         | NodeCommand::WorldRestart(_)
         | NodeCommand::WorldSaveNow(_)
-        | NodeCommand::WorldStateSet(_) => prepare(root, &mut holder, scope, input, recovery).await,
+        | NodeCommand::WorldStateSet(_) => {
+            prepare(root, &mut holder, scope, input, recovery, seal_refusal).await
+        }
     };
     let (tx, reply) = match prepared {
         Ok(Prepared::Commit(tx, receipt)) => (tx, Node(Reply::Completed { receipt })),
@@ -563,21 +538,86 @@ enum Prepared<'a> {
     CommitRefusal(PgTransaction<'a>, NoEffectReceipt),
 }
 
+/// What [`prepare_in`] leaves for its transaction once no refusal escaped it.
+enum Step {
+    Replied(Reply),
+    CommitThenReply(Reply),
+    Commit(Box<NodeReceipt>),
+    CommitRefusal(NoEffectReceipt),
+}
+
 async fn prepare<'a>(
     root: &DurabilityRoot,
     holder: &'a mut PgConnection,
     scope: &Scope<'_>,
     input: Validated,
     recovery: Option<&SealedCharacterRecoveryFence<'_>>,
+    seal_refusal: bool,
 ) -> Result<Prepared<'a>, Reply> {
-    let request = &input.envelope.request;
     let mut tx = holder.begin().await.map_err(read_error)?;
+    let sealing = seal_refusal.then(|| input.envelope.clone());
+    let reply = match prepare_in(root, &mut tx, scope, input, recovery, seal_refusal).await {
+        Ok(Step::Replied(reply)) => return Ok(Prepared::Replied(reply)),
+        Ok(Step::CommitThenReply(reply)) => {
+            tx.commit().await.map_err(|_| Reply::IssuedUnknown)?;
+            return Ok(Prepared::Replied(reply));
+        }
+        Ok(Step::Commit(receipt)) => return Ok(Prepared::Commit(tx, receipt)),
+        Ok(Step::CommitRefusal(receipt)) => return Ok(Prepared::CommitRefusal(tx, receipt)),
+        Err(reply) => reply,
+    };
+    // The blocker this transaction observed is still locked by it, so the
+    // independent recheck and the sealed receipt agree with the reply. A seal
+    // that cannot take its locks is retryable: nothing was executed or sealed.
+    if let (Some(envelope), Reply::NotIssued { code }) = (sealing, &reply)
+        && !code.retryable()
+        && let (Ok(request), Ok(reason)) = (
+            serde_json::to_value(&envelope.request),
+            serde_json::to_value(code),
+        )
+    {
+        match sqlx::query_scalar::<_, Option<sqlx::types::Json<NoEffectReceipt>>>(
+            "SELECT game_admin_reconcile_offline_refusal($1,$2,$3)",
+        )
+        .bind(&request)
+        .bind(&envelope.agent_id)
+        .bind(reason.as_str())
+        .fetch_one(&mut *tx)
+        .await
+        {
+            Ok(Some(sqlx::types::Json(receipt))) => {
+                return Ok(Prepared::CommitRefusal(tx, receipt));
+            }
+            Err(error) if busy(&error) => return Err(refused(E::AdmBusy)),
+            Ok(None) | Err(_) => {}
+        }
+    }
+    Err(reply)
+}
+
+async fn prepare_in(
+    root: &DurabilityRoot,
+    tx: &mut PgTransaction<'_>,
+    scope: &Scope<'_>,
+    input: Validated,
+    recovery: Option<&SealedCharacterRecoveryFence<'_>>,
+    seal_refusal: bool,
+) -> Result<Step, Reply> {
+    let request = &input.envelope.request;
     sqlx::query("SET LOCAL lock_timeout = '100ms';")
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(read_error)?;
     let request_json = serde_json::to_value(request).map_err(|_| refused(E::AdmInternal))?;
-    let attempt = lock_effect_attempt(&mut tx, &request_json, &input.envelope.agent_id)
+    if seal_refusal {
+        // Registration order: the command before its attempt.
+        sqlx::query("SELECT game_admin_lock_offline_effect_command($1)")
+            .bind(&request_json)
+            .execute(&mut **tx)
+            .await
+            .map_err(read_error)?;
+    }
+    let attempt = lock_effect_attempt(tx, &request_json, &input.envelope.agent_id)
         .await
         .map_err(attempt_error)?;
     if Operation::parse(&request.operation)
@@ -591,7 +631,7 @@ async fn prepare<'a>(
     let locked: bool =
         sqlx::query_scalar("SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0))")
             .bind(format!("admin-world:{}", scope.world))
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await
             .map_err(read_error)?;
     if !locked {
@@ -603,7 +643,7 @@ async fn prepare<'a>(
     )
     .bind(&request.admin_operation_id)
     .bind(&request.request_id)
-    .fetch_all(&mut *tx)
+    .fetch_all(&mut **tx)
     .await
     .map_err(read_error)?;
     if let [(binding, receipt)] = retained.as_slice() {
@@ -611,7 +651,7 @@ async fn prepare<'a>(
             return Err(refused(E::AdmIdempotencyConflict));
         }
         let receipt = match_node_receipt(request, &input.binding, binding, receipt.clone())?;
-        return Ok(Prepared::Replied(Reply::Completed { receipt }));
+        return Ok(Step::Replied(Reply::Completed { receipt }));
     }
     if !retained.is_empty() || attempt == Attempt::Recorded {
         return Err(refused(E::AdmIdempotencyConflict));
@@ -623,7 +663,7 @@ async fn prepare<'a>(
     )
     .bind(&request.admin_operation_id)
     .bind(&request.request_id)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await
     .map_err(read_error)?;
     if claimed {
@@ -631,7 +671,7 @@ async fn prepare<'a>(
     }
 
     if let Some(recovery) = recovery {
-        lock_character_recovery_seal(&mut tx, recovery)
+        lock_character_recovery_seal(tx, recovery)
             .await
             .map_err(|_| refused(E::AdmTargetUnavailable))?;
     }
@@ -640,7 +680,7 @@ async fn prepare<'a>(
     let (result, preview) = if let NodeCommand::CharacterTransferPlacement(params) = input.command {
         match placement::execute(
             root,
-            &mut tx,
+            tx,
             scope,
             request,
             &request_json,
@@ -656,18 +696,18 @@ async fn prepare<'a>(
                     sqlx::query_scalar("SELECT game_admin_seal_placement_store_hold($1,$2)")
                         .bind(&request_json)
                         .bind(&input.envelope.agent_id)
-                        .fetch_one(&mut *tx)
+                        .fetch_one(&mut **tx)
                         .await
                         .map_err(write_error)?;
                 let Some(receipt) = receipt else {
                     return Err(refused(E::AdmPreconditionFailed));
                 };
-                return Ok(Prepared::CommitRefusal(tx, receipt.0));
+                return Ok(Step::CommitRefusal(receipt.0));
             }
             result => result?,
         }
     } else {
-        let mut admission = AdmissionFence::lock(&mut tx).await.map_err(read_error)?;
+        let mut admission = AdmissionFence::lock(tx).await.map_err(read_error)?;
         check_custody(admission.connection(), scope).await?;
         check_expiry(admission.connection(), &request.expires_at).await?;
         if !Operation::parse(&request.operation)
@@ -689,16 +729,14 @@ async fn prepare<'a>(
         }
         match input.command {
             NodeCommand::CharacterItemCompensate(_) => {
-                item_corrections::compensate(&mut tx, request, &input.envelope.agent_id, attempt)
-                    .await?
+                item_corrections::compensate(tx, request, &input.envelope.agent_id, attempt).await?
             }
             NodeCommand::CharacterItemConfiscate(_) => {
-                item_corrections::confiscate(&mut tx, request, &input.envelope.agent_id, attempt)
-                    .await?
+                item_corrections::confiscate(tx, request, &input.envelope.agent_id, attempt).await?
             }
             command @ NodeCommand::PlayerGmGrant(_) => {
                 adm_g10::prepare(
-                    &mut tx,
+                    tx,
                     scope,
                     request,
                     &request_json,
@@ -752,8 +790,10 @@ async fn prepare<'a>(
                         check_expiry(admission.connection(), &request.expires_at).await?;
                         return Err(refused(E::AdmIdempotencyConflict));
                     };
-                    tx.commit().await.map_err(|_| Reply::IssuedUnknown)?;
-                    return Ok(Prepared::Replied(Reply::KickPreview { result, preview }));
+                    return Ok(Step::CommitThenReply(Reply::KickPreview {
+                        result,
+                        preview,
+                    }));
                 }
                 if !request.dry_run {
                     fence_kick(admission.connection(), &session, &result).await?;
@@ -765,7 +805,7 @@ async fn prepare<'a>(
             }
             command @ NodeCommand::PlayerStatsSet(_) => {
                 adm_g10::prepare(
-                    &mut tx,
+                    tx,
                     scope,
                     request,
                     &request_json,
@@ -790,7 +830,7 @@ async fn prepare<'a>(
 
     if recovery.is_some() {
         let receipt = finalize_offline_receipt(
-            &mut tx,
+            tx,
             &input.envelope,
             &input.binding,
             &result,
@@ -798,10 +838,11 @@ async fn prepare<'a>(
             preview_revision.as_deref(),
         )
         .await?;
-        return Ok(Prepared::Commit(tx, receipt));
+        adm_g10::record_anl_event(tx, request, &receipt).await?;
+        return Ok(Step::Commit(receipt));
     }
 
-    let (ledger_id, completed_at) = append_ledger(&mut tx, &input.envelope, &result).await?;
+    let (ledger_id, completed_at) = append_ledger(tx, &input.envelope, &result).await?;
     let receipt = NodeReceipt {
         ledger_id,
         request_id: request.request_id.clone(),
@@ -819,19 +860,20 @@ async fn prepare<'a>(
     .bind(&receipt.request_id)
     .bind(input.binding)
     .bind(sqlx::types::Json(&receipt))
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await
     .map_err(write_error)?;
     record_effect_attempt(
-        &mut tx,
+        tx,
         &request_json,
         &input.envelope.agent_id,
         &serde_json::to_value(&receipt).map_err(|_| refused(E::AdmInternal))?,
     )
     .await
     .map_err(attempt_error)?;
-    check_expiry(&mut tx, &request.expires_at).await?;
-    Ok(Prepared::Commit(tx, Box::new(receipt)))
+    adm_g10::record_anl_event(tx, request, &receipt).await?;
+    check_expiry(tx, &request.expires_at).await?;
+    Ok(Step::Commit(Box::new(receipt)))
 }
 
 async fn finalize_offline_receipt(
@@ -1405,6 +1447,7 @@ mod tests {
                 &scope,
                 input(request.clone())?,
                 None,
+                false,
             )
             .await,
             Err(Reply::NotIssued {
@@ -1456,7 +1499,7 @@ mod tests {
             .execute(&mut *connection)
             .await?;
             let Prepared::Replied(Reply::KickPreview { preview, .. }) =
-                prepare(&harness.root, &mut connection, &scope, input, None)
+                prepare(&harness.root, &mut connection, &scope, input, None, false)
                     .await
                     .map_err(|e| format!("{e:?}"))?
             else {
@@ -1473,6 +1516,7 @@ mod tests {
             &scope,
             input(request)?,
             None,
+            false,
         )
         .await
         .map_err(|e| format!("{e:?}"))?

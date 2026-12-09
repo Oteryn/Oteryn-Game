@@ -19,6 +19,7 @@ const DATABASE: &str = "game-eu1";
 const WINDOW: &str = "adm-g18-test-window";
 const APPROVER: &str = "a-2";
 const WORLD: &str = "019a5620-0000-7000-8000-000000000012";
+const EMPTY_WORLD: &str = "019a5620-0000-7000-8000-000000000013";
 
 #[derive(Clone, Default)]
 struct Results(Arc<Mutex<Vec<Value>>>);
@@ -107,6 +108,7 @@ async fn approve(
     Ok(r)
 }
 
+#[track_caller]
 fn refusal(response: Response, code: ErrorCode) {
     assert_eq!(response.error.map(|detail| detail.code), Some(code));
     assert!(response.result.is_none());
@@ -195,7 +197,7 @@ async fn commands(pool: &sqlx::PgPool, credential_file: PathBuf) -> Result<(), W
         .collect();
     let baseline = channel::agent()?;
     let mut config = baseline.config;
-    config.worlds = vec![WORLD.into()];
+    config.worlds = vec![WORLD.into(), EMPTY_WORLD.into()];
     config.negotiate_wire_versions = true;
     config.adm_g18_migrations = Some(MigrationRoute {
         database_id: DATABASE.into(),
@@ -220,7 +222,7 @@ async fn commands(pool: &sqlx::PgPool, credential_file: PathBuf) -> Result<(), W
         OperationPolicy {
             min_risk_class: RiskClass::R4,
             allowed_permissions: [preview.actor.permission.clone()].into(),
-            worlds: [WORLD.to_owned()].into(),
+            worlds: [WORLD.to_owned(), EMPTY_WORLD.to_owned()].into(),
         },
     );
     sqlx::query("SELECT game_admin_replace_effect_authority('test',1,$1)")
@@ -243,6 +245,14 @@ async fn commands(pool: &sqlx::PgPool, credential_file: PathBuf) -> Result<(), W
     );
 
     agent.hello().await.map_err(code)?;
+    refusal(
+        agent.process(&command(true)?).await.map_err(code)?,
+        ErrorCode::AdmPreconditionFailed,
+    );
+    sqlx::query("INSERT INTO admin_world_admission VALUES ($1::uuid,'maintenance',$1::uuid)")
+        .bind(EMPTY_WORLD)
+        .execute(pool)
+        .await?;
     let unscoped_world: uuid::Uuid = uuid::Uuid::now_v7();
     for state in ["open", "closed", "maintenance"] {
         sqlx::query("INSERT INTO admin_world_admission VALUES($1,$2,$1) ON CONFLICT (world_id) DO UPDATE SET state=EXCLUDED.state")

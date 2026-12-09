@@ -694,6 +694,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 replay_digest: &params_digest,
                 response: &response,
                 worlds: &worlds,
+                world_inventory: &self.config.worlds,
                 nodes: &self.config.nodes,
                 signing_key: &self.signing_key,
                 now,

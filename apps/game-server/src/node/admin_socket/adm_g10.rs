@@ -191,6 +191,79 @@ pub(super) async fn prepare(
     }
 }
 
+/// Complete the restricted ANL event after the node receipt and the checked
+/// authority decision exist in the same transaction as the native effect.
+pub(super) async fn record_anl_event(
+    tx: &mut Transaction<'_, Postgres>,
+    request: &Request,
+    receipt: &oteryn_admin_contracts::NodeReceipt,
+) -> Result<(), Reply> {
+    use crate::durability::{
+        admin_action_audit::{
+            AdminActionOutcome, AdminActionTargetV1, AdminActionV1, build_admin_action_envelope,
+        },
+        item_mint_audit::{TransactionEventRefV1, encode_bounded},
+    };
+    use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+
+    if request.dry_run || !handles(receipt.result.operation()) {
+        return Ok(());
+    }
+    let (event_id, _) = oteryn_admin_contracts::adm_g10::result_metadata(&receipt.result)
+        .ok_or_else(|| refused(E::AdmInternal))?;
+    let event_id = canonical_uuid(Some(event_id), true).map_err(refused)?;
+    let receipt_id = canonical_uuid(Some(&receipt.ledger_id), true).map_err(refused)?;
+    let operation_id = canonical_uuid(Some(&receipt.operation_id), true).map_err(refused)?;
+    let occurred_at = OffsetDateTime::parse(&receipt.completed_at, &Rfc3339)
+        .map_err(|_| refused(E::AdmInternal))?;
+    let occurred_at_ms = i64::try_from(occurred_at.unix_timestamp_nanos() / 1_000_000)
+        .map_err(|_| refused(E::AdmInternal))?;
+    let subject = target(request).map_err(refused)?;
+    let action = AdminActionV1 {
+        admin_operation_id: operation_id.as_bytes().to_vec(),
+        operator_principal: request.actor.admin_id.clone(),
+        target: Some(AdminActionTargetV1 {
+            world_id: Some(subject.world.as_bytes().to_vec()),
+            node_id: request
+                .target
+                .node_id
+                .as_deref()
+                .map(|node| canonical_uuid(Some(node), false).map(|id| id.as_bytes().to_vec()))
+                .transpose()
+                .map_err(refused)?,
+            character_id: Some(subject.character.as_bytes().to_vec()),
+            account_ref: Some(subject.account.as_bytes().to_vec()),
+        }),
+        receipt_id: receipt_id.as_bytes().to_vec(),
+        outcome: AdminActionOutcome::Succeeded as i32,
+        operation: request.operation.clone(),
+    };
+    let event = build_admin_action_envelope(
+        *event_id.as_bytes(),
+        occurred_at_ms,
+        TransactionEventRefV1 {
+            transaction_id: receipt_id.as_bytes().to_vec(),
+            ordinal: 1,
+            count: 1,
+        },
+        &action,
+    )
+    .map_err(|_| refused(E::AdmInternal))?;
+    let wire = encode_bounded(&event, 1024).map_err(|_| refused(E::AdmInternal))?;
+    let saved: bool = sqlx::query_scalar("SELECT game_adm_g10_record_anl_event($1,$2,$3,$4)")
+        .bind(canonical_uuid(Some(&receipt.request_id), false).map_err(refused)?)
+        .bind(event_id)
+        .bind(receipt_id)
+        .bind(wire)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(super::write_error)?;
+    if !saved {
+        return Err(refused(E::AdmInternal));
+    }
+    Ok(())
+}
+
 struct Actor<'a> {
     request: &'a Request,
     agent: &'a str,

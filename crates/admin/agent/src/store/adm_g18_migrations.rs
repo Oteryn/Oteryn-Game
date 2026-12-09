@@ -43,6 +43,16 @@ impl PostgresStore {
             .observe_maintenance(database, window_id)
             .await
             .map_err(migration_error)?;
+        // The policy-filtered scope can hide configured Worlds with no rows.
+        // Each configured World needs an explicit, locked maintenance revision.
+        if commit.world_inventory.iter().any(|world| {
+            !window
+                .worlds()
+                .iter()
+                .any(|(observed, _)| observed == world)
+        }) {
+            return Err(E::AdmPreconditionFailed);
+        }
         if window
             .worlds()
             .iter()

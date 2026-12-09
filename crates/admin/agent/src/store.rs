@@ -34,6 +34,7 @@ pub struct CommandCommit<'a> {
     pub replay_digest: &'a str,
     pub response: &'a Response,
     pub worlds: &'a [String],
+    pub world_inventory: &'a [String],
     pub nodes: &'a [String],
     pub signing_key: &'a ed25519_dalek::SigningKey,
     pub now: i64,
