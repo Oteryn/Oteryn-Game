@@ -376,12 +376,7 @@ async fn check_refusals<'a>(
 
     if level == 8 {
         let before = snapshot(h).await?;
-        owner
-            .states
-            .test_owner_time
-            .fetch_add(2_000_000, std::sync::atomic::Ordering::Relaxed);
-        let (accepted, lines) = speak(owner, admitted, npc, "crocodiles", fence).await?;
-        assert_eq!(accepted, NpcIntentDisposition::Ok);
+        let lines = refusal_reply(owner, admitted, npc, &["crocodiles"], false).await?;
         assert_eq!(lines, ["This task requires Premium."]);
         assert_eq!(snapshot(h).await?, before);
     }
@@ -427,7 +422,7 @@ async fn check_refusals<'a>(
             ),
             (
                 "incomplete kills",
-                &[(KILL_COUNTER_BASE + 1, 299)],
+                &[(KILL_COUNTER_BASE + 1, 300)],
                 &["tasks"],
                 "You have not killed enough creatures yet.",
             ),
@@ -457,17 +452,18 @@ async fn check_refusals<'a>(
         owner
             .refresh_quest_session(admitted.game_session_id, false)
             .await;
-        owner
-            .states
-            .test_owner_time
-            .fetch_add(2_000_000, std::sync::atomic::Ordering::Relaxed);
-        let before = snapshot(h).await?;
-        let (accepted, _) = speak(owner, admitted, npc, "hi", fence).await?;
-        assert_eq!(accepted, NpcIntentDisposition::Ok, "{label} greeting");
-        let mut lines = Vec::new();
-        for word in words {
-            (_, lines) = speak(owner, admitted, npc, word, fence).await?;
+        if label == "incomplete kills" {
+            // Crystal grizzly_adams.lua:560-574 offers new tasks on an ordinary
+            // incomplete menu read. Reach the write refusal by changing the count
+            // after the owner's ready projection and before it locks the report.
+            seed(h, &[(KILL_COUNTER_BASE + 1, 299)]).await?;
         }
+        let before = snapshot(h).await?;
+        let durable_refusal = matches!(
+            label,
+            "incomplete kills" | "no boss points" | "boss already active"
+        );
+        let lines = refusal_reply(owner, admitted, npc, words, durable_refusal).await?;
         assert_eq!(snapshot(h).await?, before, "{label}");
         assert_eq!(lines, [expected], "{label}");
     }
@@ -541,6 +537,65 @@ async fn check_refusals<'a>(
         );
     }
     Ok(())
+}
+
+thread_local! {
+    static REFUSAL_REPLY: std::cell::RefCell<(u64, bool, Vec<String>)> = const {
+        std::cell::RefCell::new((0, false, Vec::new()))
+    };
+}
+
+fn observe_refusal_reply(bytes: &[u8]) -> bool {
+    if let Ok(frame) = decode_wire_envelope(bytes) {
+        REFUSAL_REPLY.with_borrow_mut(|(command, reading, lines)| match frame.message_type() {
+            MessageType::CommandResult => {
+                *reading = decode_command_result(frame.payload())
+                    .is_ok_and(|result| result.command_id == *command);
+            }
+            MessageType::StateDelta if *reading => {
+                if let Ok(delta) = decode_state_delta(frame.payload())
+                    && delta.domain_id == STATE_DOMAIN_NPC_CONVERSATION
+                    && let Ok(reply) = decode_npc_conversation(delta.payload)
+                    && !reply.lines.is_empty()
+                {
+                    *lines = reply.lines;
+                }
+            }
+            _ => {}
+        });
+    }
+    false
+}
+
+async fn refusal_reply(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    npc: EntityRef,
+    words: &[&str],
+    rejected: bool,
+) -> TestResult<Vec<String>> {
+    owner
+        .states
+        .test_owner_time
+        .fetch_add(2_000_000, std::sync::atomic::Ordering::Relaxed);
+    let first = admitted.continuity.next_command_id;
+    let commands = std::iter::once("hi")
+        .chain(words.iter().copied())
+        .enumerate()
+        .map(|(index, text)| Ok((first + u64::try_from(index)?, text)))
+        .collect::<TestResult<Vec<_>>>()?;
+    let command = commands.last().ok_or("refusal command")?.0;
+    REFUSAL_REPLY.set((command, false, Vec::new()));
+    crate::gameplay_transport::tcp_tls::FAIL_FRAME_WRITE
+        .scope(observe_refusal_reply, async {
+            if rejected {
+                wire::talk_refused(owner, admitted, npc, &commands).await
+            } else {
+                wire::talk(owner, admitted, npc, &commands).await
+            }
+        })
+        .await?;
+    Ok(REFUSAL_REPLY.take().2)
 }
 
 async fn party_journey(
