@@ -261,7 +261,7 @@ fn replayed_join_walk_and_floor_shift_replace_viewport_geometry() -> Result<(), 
         let command = decode_wire_envelope(&request)?.client_command(1)?;
         assert_eq!(command.command_id, 1);
         assert_eq!(command.command_type, COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT);
-        assert_eq!(decode_step_intent(command.payload)?, StepDirection::East);
+        assert_eq!(decode_step_intent(command.payload), Ok(StepDirection::East));
         let result = encode_command_result(
             1,
             1,
