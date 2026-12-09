@@ -47,7 +47,7 @@ fn lost_augmented_cast_reply_replays_after_unequip_without_repeating_healing_or_
         return Ok(());
     }
     scenario_thread::run_async(async |admin| {
-        tokio::time::timeout(Duration::from_secs(120), exercise(admin)).await?
+        tokio::time::timeout(Duration::from_secs(120), exercise(admin, false)).await?
     })?;
     println!(
         "POSTGRES_CASE_COMPLETED lost_augmented_cast_reply_replays_after_unequip_without_repeating_healing_or_training"
@@ -55,7 +55,21 @@ fn lost_augmented_cast_reply_replays_after_unequip_without_repeating_healing_or_
     Ok(())
 }
 
-async fn exercise(admin: String) -> TestResult {
+#[test]
+fn stacked_critical_and_leech_augment_only_a_legal_spell_target() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    scenario_thread::run_async(async |admin| {
+        tokio::time::timeout(Duration::from_secs(120), exercise(admin, true)).await?
+    })?;
+    println!(
+        "POSTGRES_CASE_COMPLETED stacked_critical_and_leech_augment_only_a_legal_spell_target"
+    );
+    Ok(())
+}
+
+async fn exercise(admin: String, combat: bool) -> TestResult {
     use sha2::{Digest, Sha256};
 
     let h = Harness::create_with_admission_seed(admin, "c12_equipped_cast", true, false).await?;
@@ -77,9 +91,18 @@ async fn exercise(admin: String) -> TestResult {
     let profiles = input.item_profiles.as_mut().ok_or("item profiles")?;
     let mut document: serde_json::Value = serde_json::from_slice(&profiles.bytes)?;
     let records = document["records"].as_array_mut().ok_or("item records")?;
+    // Crystal 201189f8 src/creatures/combat/spells.cpp:687-702 applies each
+    // matching item's base contribution and adds critical and leech percentages.
+    let strike = serde_json::json!([
+        {"spell":"energy strike","kind":"base_damage","value":2500},
+        {"spell":"energy strike","kind":"critical_hit_chance","value":5000},
+        {"spell":"energy strike","kind":"critical_extra_damage","value":2500},
+        {"spell":"energy strike","kind":"life_leech","value":3750},
+        {"spell":"energy strike","kind":"mana_leech","value":2500}
+    ]);
     // Crystal 201189f8 src/creatures/combat/spells.cpp:746-753,776-786
     // accumulates reductions for the named spell, then floors its timer at half.
-    for (key, augments) in [
+    for (key, mut augments) in [
         (
             SWORD,
             serde_json::json!([
@@ -105,6 +128,12 @@ async fn exercise(admin: String) -> TestResult {
             .iter_mut()
             .find(|record| record["production_definition"]["production_key"] == key)
             .ok_or("test item")?;
+        if combat && key != RESTRICTED {
+            augments
+                .as_array_mut()
+                .ok_or("augments")?
+                .extend(strike.as_array().ok_or("strike augments")?.iter().cloned());
+        }
         item["attributes"]["spell_augments"] = augments;
     }
     profiles.bytes = serde_json::to_vec(&document)?;
@@ -136,7 +165,12 @@ async fn exercise(admin: String) -> TestResult {
         room.map_revision_digest(),
         (2, 11, -7),
     );
-    let mut deps = Dependencies::with_content(cp, room.clone(), native.spell_book().clone())?;
+    let mut deps =
+        Dependencies::with_content_and_capacity(cp, room.clone(), native.spell_book().clone(), 4)?;
+    let caster_facts = crate::spell::cast::CharacterCastFacts {
+        level: if combat { 20 } else { FACTS.level },
+        ..FACTS
+    };
     deps.combat_room = Some(room);
     let mut owner = deps.owner(&h, &authority);
     owner.active_generation = Some(active);
@@ -174,7 +208,7 @@ async fn exercise(admin: String) -> TestResult {
         .policy
         .thresholds
         .iter()
-        .find(|threshold| threshold.level == FACTS.level)
+        .find(|threshold| threshold.level == caster_facts.level)
         .ok_or("caster level")?
         .minimum_experience;
     h.root
@@ -218,7 +252,7 @@ async fn exercise(admin: String) -> TestResult {
                     &runtime,
                     deps.actor,
                     session,
-                    FACTS,
+                    caster_facts,
                     (0, 0),
                     owner.owner_now()
                 )
@@ -247,6 +281,21 @@ async fn exercise(admin: String) -> TestResult {
         .bind(pin.frame_binding().digest().as_slice()).execute(&h.pool).await?;
     seed_main_backpack(&h, &[(SWORD, 1), (HELMET, 1), (RESTRICTED, 1)]).await?;
 
+    if combat {
+        let peer = super::m25_ahau_push_fixtures::prepare_peer_and_party(&h, &owner, &mut admitted)
+            .await?;
+        admitted = move_item(&owner, admitted, sword, Move::Equip).await?;
+        owner
+            .states
+            .test_owner_time
+            .store(CAST_TIME + 1_000_001, Ordering::Relaxed);
+        admitted = move_item(&owner, admitted, helmet, Move::Equip).await?;
+        exercise_combat(&owner, admitted, peer, sword, helmet).await?;
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        return h.cleanup().await;
+    }
     admitted = move_item(&owner, admitted, restricted, Move::Refused).await?;
     admitted = move_item(&owner, admitted, sword, Move::Equip).await?;
     let spell_index = (1..=u32::try_from(deps.spells.source_len())?)
@@ -616,4 +665,236 @@ async fn move_item(
     };
     let (admitted, ()) = tokio::try_join!(serving, driving)?;
     Ok(admitted)
+}
+
+async fn exercise_combat(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: AdmittedSession,
+    peer: AdmittedSession,
+    sword: NonZeroU32,
+    helmet: NonZeroU32,
+) -> TestResult {
+    use crate::foundation::MovementLocalPosition;
+    use oteryn_protocol_oteryn::{
+        attack::AttackIntentDisposition, world_spatial_entities::EntityRef,
+    };
+    use oteryn_simulation_determinism::{
+        DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
+    };
+
+    let actor = admitted.runtime_actor.ok_or("caster")?;
+    let ally = peer.runtime_actor.ok_or("ally")?;
+    let session = admitted.game_session_id;
+    let active = owner.active_generation.ok_or("active generation")?;
+    let native = active.native_gameplay().ok_or("native gameplay")?;
+    let spell = (1..=u32::try_from(owner.spells.source_len())?)
+        .filter_map(NonZeroU32::new)
+        .find(|index| {
+            owner
+                .spells
+                .indexed(*index)
+                .is_some_and(|s| s.name == "Energy Strike")
+        })
+        .ok_or("Energy Strike")?;
+    let cast = |target| {
+        [(
+            wire::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
+            wire::encode_spell_cast_intent(&wire::SpellCastIntent {
+                spell,
+                target,
+                aim_at_target: false,
+            }),
+        )]
+    };
+    let (target, tile, before_hp, mitigation, energy_resistance) = {
+        let mut runtime = owner.runtime.lock().await;
+        let ally_ref = runtime
+            .visible_entities()
+            .players
+            .into_iter()
+            .find(|player| player.actor == ally)
+            .ok_or("visible ally")?;
+        assert_eq!(
+            owner.states.attack.lock().await.set_target(
+                &runtime,
+                owner.rooms().gate_native_combat_cast(),
+                actor,
+                session,
+                owner.owner_now(),
+                Some(EntityRef {
+                    identity: ally.placement_identity(),
+                    generation: ally_ref.generation
+                }),
+                admitted.continuity.next_command_id,
+            ),
+            AttackIntentDisposition::Ok
+        );
+        let mut states = owner.states.spell_states.lock().await;
+        states
+            .get_mut(&runtime, actor, session)
+            .ok_or("caster spell state")?
+            .restore_saved_vitals(10, 50);
+        drop(states);
+        runtime
+            .install_companion_policies(native.policies().clone())
+            .map_err(debug)?;
+        let caster = runtime
+            .read_actor_position(actor)
+            .map_err(debug)?
+            .position();
+        let tile = MovementLocalPosition {
+            x: caster.x + 1,
+            ..caster
+        };
+        let demon = "oteryn:creature.demon";
+        let max_hp = runtime
+            .companion_policy(demon)
+            .map_err(debug)?
+            .maximum_health;
+        runtime
+            .realize_activation_spawns(vec![(
+                vec![(tile.x, tile.y, tile.floor)],
+                60_000,
+                5_000,
+                demon.into(),
+                u64::try_from(max_hp)?,
+            )])
+            .map_err(debug)?;
+        let target = runtime
+            .visible_entities()
+            .creatures
+            .first()
+            .ok_or("visible demon")?
+            .actor;
+        let facts = runtime
+            .creature_combat_facts(target, owner.owner_now().get() / 1000)
+            .map_err(debug)?;
+        let mitigation = facts.state.policy.mitigation.ok_or("demon mitigation")?;
+        let resistance = facts
+            .state
+            .policy
+            .resistances
+            .iter()
+            .find(|entry| entry.damage_type == "energy")
+            .ok_or("demon energy resistance")?
+            .percent;
+        (target, tile, facts.health, mitigation, resistance)
+    };
+    let before = owner
+        .observe_vitals(actor, session)
+        .await
+        .ok_or("starting caster vitals")?
+        .1;
+    let before_ally = owner
+        .observe_vitals(ally, peer.game_session_id)
+        .await
+        .ok_or("starting ally vitals")?
+        .1;
+    let (refused, _) = exchange(
+        owner,
+        &mut admitted,
+        &cast(wire::SpellTarget::AttackTarget),
+        false,
+        false,
+    )
+    .await?;
+    assert_eq!(
+        refused,
+        [(
+            CommandStatus::Accepted,
+            wire::encode_spell_cast_result(wire::SpellCastDisposition::TargetIllegal)
+        )]
+    );
+    assert_eq!(
+        owner
+            .observe_vitals(ally, peer.game_session_id)
+            .await
+            .ok_or("refused ally vitals")?
+            .1,
+        before_ally
+    );
+    assert_eq!(
+        owner
+            .observe_vitals(actor, session)
+            .await
+            .ok_or("refused caster vitals")?
+            .1,
+        before
+    );
+
+    let ordinal = admitted.continuity.next_command_id;
+    let strike = cast(wire::SpellTarget::Position(wire::SpellTargetPosition {
+        x: tile.x,
+        y: tile.y,
+        floor: tile.floor.abs(),
+    }));
+    let (reply, _) = exchange(owner, &mut admitted, &strike, false, false).await?;
+    assert_eq!(
+        reply,
+        [(
+            CommandStatus::Accepted,
+            wire::encode_spell_cast_result(wire::SpellCastDisposition::Cast)
+        )]
+    );
+
+    // Energy Strike's authored level-20, magic-0 damage bounds are 12..=17.
+    // Crystal 201189f8 combat.cpp:2695-2702 adds critical chance/extra before the block.
+    let occurrence = DecisionOccurrenceId::from_bytes(
+        crate::gameplay_transport::native_combat_cast::cast_occurrence_bytes(
+            actor, session, ordinal,
+        ),
+    );
+    let stream = GameplayDecisionRoot::from_bytes(native.source_digest());
+    let ticket =
+        deterministic_decision_u64(&stream, occurrence, "spell.cast.draw", 0).map_err(debug)?;
+    let base = crate::spell::uniform_draw(ticket, 12, 17);
+    let first = base + base / 4;
+    let stacked = first + first / 4;
+    let critical = stacked * 3 / 2;
+    let reduced = (critical as f64
+        * (1.0 - mitigation.numerator as f64 / mitigation.denominator as f64 / 100.0))
+        .trunc();
+    let damage = (reduced
+        * (1.0 - energy_resistance.numerator as f64 / energy_resistance.denominator as f64 / 100.0))
+        .round() as i64;
+    let target_hp = async || -> TestResult<i64> {
+        Ok(owner
+            .runtime
+            .lock()
+            .await
+            .creature_combat_facts(target, owner.owner_now().get() / 1000)
+            .map_err(debug)?
+            .health)
+    };
+    assert_eq!(target_hp().await?, before_hp - damage);
+    let paid = owner
+        .observe_vitals(actor, session)
+        .await
+        .ok_or("paid caster vitals")?
+        .1;
+    assert_eq!(
+        (i64::from(paid.health), i64::from(paid.mana)),
+        (
+            i64::from(before.health) + (3 * damage + 2) / 4,
+            i64::from(before.mana) - 20 + (damage + 1) / 2
+        )
+    );
+
+    admitted = move_item(owner, admitted, sword, Move::Unequip).await?;
+    admitted = move_item(owner, admitted, helmet, Move::Unequip).await?;
+    let (replayed, _) = exchange_from(owner, &mut admitted, &strike, false, false, ordinal).await?;
+    assert_eq!(
+        replayed,
+        [(CommandStatus::DuplicateReplay, reply[0].1.clone())]
+    );
+    assert_eq!(target_hp().await?, before_hp - damage);
+    assert_eq!(
+        owner
+            .observe_vitals(actor, session)
+            .await
+            .ok_or("replayed caster vitals")?
+            .1,
+        paid
+    );
+    Ok(())
 }
