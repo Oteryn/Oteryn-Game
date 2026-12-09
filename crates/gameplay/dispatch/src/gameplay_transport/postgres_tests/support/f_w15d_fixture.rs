@@ -24,6 +24,7 @@ pub(super) enum Case {
     StaleOverlay,
     LostAck,
     CompetingPull,
+    CrossActorStaleGeneration,
     Hoard(i64),
     OccupiedHoard,
     WrongHoardTool,
@@ -36,7 +37,10 @@ pub(super) fn run(name: &'static str, case: Case) -> TestResult {
     scenario_thread::run_async(async move |admin| {
         let h = Harness::create_with_admission_seed(admin, "w15d_dread_lord", false, false).await?;
         let fresh = prepare_current_session(&h).await?;
-        let recovery = if matches!(case, Case::LostAck | Case::CompetingPull) {
+        let recovery = if matches!(
+            case,
+            Case::LostAck | Case::CompetingPull | Case::CrossActorStaleGeneration
+        ) {
             Some(super::house_transfer_fixtures::RecoverySource::start(&h).await?)
         } else {
             None
@@ -218,8 +222,15 @@ pub(super) fn run(name: &'static str, case: Case) -> TestResult {
             return Ok(());
         }
 
-        if case == Case::CompetingPull {
-            exercise_competing_pull(&h, &mut owner, &mut admitted, &route).await?;
+        if matches!(case, Case::CompetingPull | Case::CrossActorStaleGeneration) {
+            exercise_competing_pull(
+                &h,
+                &mut owner,
+                &mut admitted,
+                &route,
+                case == Case::CrossActorStaleGeneration,
+            )
+            .await?;
             drop(owner);
             drop(authority);
             drop(seal);
@@ -674,6 +685,7 @@ async fn exercise_competing_pull(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     first: &mut AdmittedSession,
     route: &Callback,
+    check_stale_generation: bool,
 ) -> TestResult {
     use super::qengine_outfit_stories_fixtures::seed_quest_prerequisites;
     use crate::gameplay_transport::connection::{ControllerBinding, SessionContinuity};
@@ -818,7 +830,31 @@ async fn exercise_competing_pull(
     assert_eq!(read_claims().await?, [(first_character.clone(), 1)]);
     assert_eq!(debit_count().await?, 1);
 
-    assert!(owner.reconcile_quest_callbacks(first.game_session_id).await);
+    let original_generation = first.continuity.connection_generation;
+    if check_stale_generation {
+        owner.root.await_ready().await?;
+        assert_eq!(
+            owner
+                .lose_control_for_cause(*first, std::time::Duration::ZERO, None)
+                .await,
+            ControlLossResult::Recorded,
+        );
+        let token = super::house_transfer_fixtures::RecoverySource::token(81)?;
+        *first = super::house_transfer_fixtures::resume_same_session(
+            owner,
+            first.game_session_id,
+            &token,
+            81,
+            first.continuity.selected_capabilities.as_slice(),
+        )
+        .await?;
+        assert_eq!(
+            first.continuity.connection_generation,
+            original_generation + 1
+        );
+    } else {
+        assert!(owner.reconcile_quest_callbacks(first.game_session_id).await);
+    }
     assert!(!owner.has_pending_quest_callback(first.game_session_id));
     let timer = map
         .facts
@@ -834,13 +870,111 @@ async fn exercise_competing_pull(
 
     target.expected_revision = map.facts.object_revision(key);
     owner.clock_origin -= std::time::Duration::from_secs(1);
-    assert_eq!(
-        use_lever(owner, &mut second, &target).await?,
-        UseDisposition::Committed
-    );
+    if check_stale_generation {
+        let second_command = second.continuity.next_command_id;
+        assert_eq!(first.continuity.next_command_id, second_command);
+        owner
+            .states
+            .quest_callbacks
+            .interrupt_after_commit
+            .store(true, std::sync::atomic::Ordering::Release);
+        assert!(use_lever(owner, &mut second, &target).await.is_err());
+        assert!(owner.has_pending_quest_callback(second.game_session_id));
+        assert_eq!(debit_count().await?, 2);
+        reject_foreign_use_with_stale_generation(
+            owner,
+            *first,
+            second.game_session_id,
+            original_generation,
+            second_command,
+            &target,
+        )
+        .await?;
+        assert!(owner.has_pending_quest_callback(second.game_session_id));
+        assert!(!owner.has_pending_quest_callback(first.game_session_id));
+        assert_eq!(debit_count().await?, 2);
+        assert!(
+            owner
+                .reconcile_quest_callbacks(second.game_session_id)
+                .await
+        );
+        assert!(!owner.has_pending_quest_callback(second.game_session_id));
+    } else {
+        assert_eq!(
+            use_lever(owner, &mut second, &target).await?,
+            UseDisposition::Committed
+        );
+    }
     let mut expected = [(first_character, 1), (second_character, 1)];
     expected.sort_unstable();
     assert_eq!(read_claims().await?, expected);
     assert_eq!(debit_count().await?, 2);
+    Ok(())
+}
+
+async fn reject_foreign_use_with_stale_generation(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    current: AdmittedSession,
+    other_session: crate::foundation::GameSessionId,
+    old_generation: u64,
+    command_id: u64,
+    target: &WorldObjectTarget,
+) -> TestResult {
+    use crate::gameplay_transport::connection::ConnectionEnd;
+    use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, FoundationProtocolError, MessageType, decode_protocol_error,
+        decode_wire_envelope, encode_client_command_for_session,
+    };
+    let payload = encode_use_intent(target).map_err(debug)?;
+    let frame = encode_client_command_for_session(
+        old_generation,
+        &ClientCommandValue {
+            command_id,
+            command_type: COMMAND_TYPE_USE_INTENT,
+            payload: &payload,
+        },
+        other_session.as_bytes(),
+    )
+    .map_err(debug)?;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let serving = async move {
+        super::quest_world_callbacks_fixtures::boxed_quest_connection(&mut server, current, owner)
+            .await
+    };
+    let driving = async {
+        write_frame(&mut client, &frame).await?;
+        loop {
+            let frame = read_frame(&mut client).await?;
+            let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+            match envelope.message_type() {
+                MessageType::ProtocolError => {
+                    let error = decode_protocol_error(envelope.payload()).map_err(debug)?;
+                    return Ok::<_, Box<dyn std::error::Error>>(error.error_code);
+                }
+                MessageType::CommandResult => {
+                    return Err("stale transport received a command result".into());
+                }
+                _ => {}
+            }
+        }
+    };
+    let (end, error) = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        super::fixture::join_two(serving, driving),
+    )
+    .await?;
+    assert_eq!(
+        error?,
+        FoundationProtocolError::StaleConnectionGeneration as u32
+    );
+    assert!(
+        matches!(
+            end,
+            ConnectionEnd::AdmittedThenClosed(after, FoundationProtocolError::StaleConnectionGeneration)
+                if after.continuity.next_command_id == current.continuity.next_command_id
+        ),
+        "stale command ended with {end:?}"
+    );
     Ok(())
 }
