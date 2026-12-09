@@ -2,7 +2,10 @@ use oteryn_client::play::{PlayView, play_channel, run_session};
 use oteryn_client_ui::chat::{ChannelTab, panel_text};
 use oteryn_protocol_oteryn as wire;
 use oteryn_protocol_oteryn::npc_service::{self, NpcConversation, NpcTradeSide, NpcTradeWindow};
-use oteryn_protocol_oteryn::world_spatial::{self, ActorPosition, WorldSpatialObservation};
+use oteryn_protocol_oteryn::world_spatial::ActorPosition;
+use oteryn_protocol_oteryn::world_spatial_entities::{
+    self, EntityKind, EntityRef, WorldSpatialEntitiesDelta, WorldSpatialEntitiesSnapshot,
+};
 use oteryn_session::{Admission, Session, read_frame, write_frame};
 use std::{path::Path, time::Duration};
 use tokio::io::DuplexStream;
@@ -10,9 +13,12 @@ use tokio::io::DuplexStream;
 type Error = Box<dyn std::error::Error + Send + Sync>;
 const CAPS: &[u32] = &[
     3,
+    4,
+    6,
     7,
     81,
     wire::trade_details::CAPABILITY_TRADE_DETAILS_V1,
+    wire::npc_shop::CAPABILITY_NPC_SHOP_OPTIONS_V1,
     wire::trade_details::CAPABILITY_NPC_PACKED_QUOTES_V1,
 ];
 const TIMEOUT: Duration = Duration::from_secs(5);
@@ -34,17 +40,12 @@ fn id(marker: u8) -> [u8; 16] {
     id
 }
 
-fn spatial(position: ActorPosition) -> Vec<u8> {
-    world_spatial::encode_world_spatial(&WorldSpatialObservation {
-        content_generation: [0x11; 32],
-        actor_position: position,
-    })
-}
-
 async fn serve_join(
     peer: &mut DuplexStream,
     generation: u64,
     at: ActorPosition,
+    arrival: &WorldSpatialEntitiesDelta,
+    departing_npcs: &[EntityRef],
 ) -> Result<(), Error> {
     read_frame(peer).await?;
     write_frame(
@@ -68,6 +69,33 @@ async fn serve_join(
     let shop = npc_service::encode_npc_trade_window(&NpcTradeWindow::default())
         .map_err(|e| format!("{e:?}"))?;
     let rooms = wire::chat::encode_chat_rooms(wire::chat::ChatRoomSet::default());
+    let mut own = *arrival
+        .update
+        .iter()
+        .find(|entity| entity.kind == EntityKind::Player)
+        .ok_or("recorded Petros player update")?;
+    own.position = at;
+    let entities = std::iter::once(own)
+        .chain(
+            departing_npcs
+                .iter()
+                .map(|npc| world_spatial_entities::WorldSpatialEntity {
+                    kind: EntityKind::Npc,
+                    entity: *npc,
+                    position: ActorPosition { x: at.x + 1, ..at },
+                    ..own
+                }),
+        )
+        .collect();
+    let spatial = world_spatial_entities::encode_world_spatial_entities_snapshot_with_item_handles(
+        &WorldSpatialEntitiesSnapshot {
+            content_generation: arrival.content_generation,
+            actor_position: at,
+            own_identity: own.entity.identity,
+            entities,
+        },
+    )
+    .map_err(|e| format!("{e:?}"))?;
     for frame in wire::encode_single_chunk_snapshot(
         generation,
         1,
@@ -76,8 +104,8 @@ async fn serve_join(
             wire::DomainSnapshot {
                 domain_id: 1,
                 revision: 1,
-                snapshot_type: 1,
-                payload: &spatial(at),
+                snapshot_type: world_spatial_entities::SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2,
+                payload: &spatial,
             },
             wire::DomainSnapshot {
                 domain_id: 2,
@@ -113,10 +141,12 @@ async fn serve_join(
 async fn connect(
     generation: u64,
     at: ActorPosition,
+    arrival: &WorldSpatialEntitiesDelta,
+    departing_npcs: &[EntityRef],
 ) -> Result<(Session<DuplexStream>, DuplexStream), Error> {
     let (transport, mut peer) = tokio::io::duplex(64 * 1024);
     let (served, client) = tokio::join!(
-        serve_join(&mut peer, generation, at),
+        serve_join(&mut peer, generation, at, arrival, departing_npcs),
         Session::admit(
             transport,
             Admission {
@@ -191,7 +221,7 @@ const PETROS_DESTINATION: &[u8] = &[
     0x83, 0x4b, 0x24, 0x18, 0x61, 0x67, 0xeb, 0x19, 0xa8, 0xd1, 0x10, 0x01,
 ];
 
-fn petros_recording(directory: Option<&Path>) -> Result<(Vec<u8>, Vec<u8>, ActorPosition), Error> {
+fn petros_recording(directory: Option<&Path>) -> Result<[Vec<u8>; 3], Error> {
     let read = |name: &str, recorded: &[u8]| -> Result<Vec<u8>, Error> {
         if let Some(directory) = directory {
             Ok(std::fs::read(directory.join(name))?)
@@ -202,13 +232,7 @@ fn petros_recording(directory: Option<&Path>) -> Result<(Vec<u8>, Vec<u8>, Actor
     let quote = read("s10-petros-1-dialogue.bin", PETROS_QUOTE)?;
     let reply = read("s10-petros-2-dialogue.bin", PETROS_DEPARTURE)?;
     let delta = read("s10-petros-arrival.bin", PETROS_DESTINATION)?;
-    // This replay uses basic spatial visibility. Preserve the destination of the
-    // recorded entity-visibility delta when constructing the legacy envelope.
-    let arrival =
-        wire::world_spatial_entities::decode_world_spatial_entities_delta_with_item_handles(&delta)
-            .map_err(|error| format!("{error:?}"))?
-            .actor_position;
-    Ok((quote, reply, arrival))
+    Ok([quote, reply, delta])
 }
 
 #[test]
@@ -227,7 +251,21 @@ fn npc_voice_travel_and_rashid_service_reach_the_native_view_across_connections(
 }
 
 async fn replay() -> Result<(), Error> {
-    let (session, mut peer) = connect(1, PORT).await?;
+    let capture = std::env::var_os("E2E_ALL_CAPTURE_DIR");
+    let capture = capture.as_deref().map(Path::new);
+    let capture = match capture {
+        Some(directory) if directory.join("s10-petros-arrival.bin").try_exists()? => {
+            Some(directory)
+        }
+        _ => None,
+    };
+    let [quote, arrived, spatial_delta] = petros_recording(capture)?;
+    let arrival = world_spatial_entities::decode_world_spatial_entities_delta_with_item_handles(
+        &spatial_delta,
+    )
+    .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(arrival.actor_position, ARRIVAL);
+    let (session, mut peer) = connect(1, PORT, &arrival, &arrival.leave).await?;
     let mut view = PlayView::from_join(session.join_snapshot())?;
     let origin = view.scene().view().origin();
     let (link, commands, outbox) = play_channel();
@@ -243,15 +281,6 @@ async fn replay() -> Result<(), Error> {
     })
     .await?;
 
-    let capture = std::env::var_os("E2E_ALL_CAPTURE_DIR");
-    let capture = capture.as_deref().map(Path::new);
-    let capture = match capture {
-        Some(directory) if directory.join("s10-petros-arrival.bin").try_exists()? => {
-            Some(directory)
-        }
-        _ => None,
-    };
-    let (quote, arrived, destination) = petros_recording(capture)?;
     write_frame(
         &mut peer,
         &wire::encode_state_delta(1, 3, 7, 1, 2, 1, &quote)?,
@@ -267,12 +296,19 @@ async fn replay() -> Result<(), Error> {
         "Do you seek a passage to Venore for 60 gold?\n"
     );
 
-    for (sequence, domain, revision, payload) in
-        [(4, 7, 2, arrived), (5, 1, 1, spatial(destination))]
-    {
+    for (sequence, domain, revision, kind, payload) in [
+        (4, 7, 2, 1, arrived),
+        (
+            5,
+            1,
+            1,
+            world_spatial_entities::DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2,
+            spatial_delta,
+        ),
+    ] {
         write_frame(
             &mut peer,
-            &wire::encode_state_delta(1, sequence, domain, revision, revision + 1, 1, &payload)?,
+            &wire::encode_state_delta(1, sequence, domain, revision, revision + 1, kind, &payload)?,
         )
         .await?;
     }
@@ -289,7 +325,7 @@ async fn replay() -> Result<(), Error> {
     drop(peer);
     tokio::time::timeout(TIMEOUT, run).await??;
 
-    let (replacement, mut peer) = connect(2, destination).await?;
+    let (replacement, mut peer) = connect(2, arrival.actor_position, &arrival, &[]).await?;
     assert_eq!(
         replacement.join_snapshot().world_spatial.actor_position,
         ARRIVAL
