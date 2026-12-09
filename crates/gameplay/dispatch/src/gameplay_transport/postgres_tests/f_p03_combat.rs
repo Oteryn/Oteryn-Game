@@ -90,23 +90,6 @@ fn scenario(bonus: Bonus, grade: u8) -> TestResult {
         let h =
             Harness::create_with_admission_seed(admin, "prey_live_vectors", false, false).await?;
         prepare_current_session(&h).await?;
-        let (consumer, clock, activation, _) =
-            crate::gameplay_transport::spell_premium_coordinator::purchase_fixture::current(id(40));
-        h.root
-            .latch_premium_activation(
-                &activation.activation_id,
-                activation.switch_over_us,
-                activation.switch_over_us + 60_000_000,
-            )
-            .await
-            .map_err(debug)?;
-        let coordinator =
-            crate::gameplay_transport::spell_premium_coordinator::SpellPremiumCoordinator::new(
-                consumer,
-                Some(clock),
-                Some(activation),
-                Some(h.root.clone()),
-            );
         super::daily_reward_fixtures::epoch(&h, 1).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
@@ -179,7 +162,6 @@ fn scenario(bonus: Bonus, grade: u8) -> TestResult {
         }
         let mut owner = deps.owner(&h, &authority);
         owner.active_generation = Some(active);
-        owner.premium_coordinator = Some(&coordinator);
         owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&room));
         owner.clock_origin = std::time::Instant::now()
             .checked_sub(Duration::from_secs(60))
