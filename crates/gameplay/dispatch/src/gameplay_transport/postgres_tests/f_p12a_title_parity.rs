@@ -14,6 +14,7 @@ use oteryn_protocol_oteryn::character_info::CharacterTitle;
 use serde_json::json;
 use std::sync::Arc;
 
+const MAIN_AREAS: u32 = 100;
 const QUEST: &str = "oteryn:quest.opticording_sphere_quest";
 const TRACK: &str = "oteryn:quest-progress/p12a/planegazer-stage";
 const START: &str = "oteryn:quest-transition/p12a/planegazer-start";
@@ -50,13 +51,18 @@ fn exploration_and_quest_milestones_unlock_exact_titles_and_restore_selection() 
                 let titles = [CharacterTitle::Globetrotter, CharacterTitle::DedicatedEntrepreneur, CharacterTitle::Planegazer];
                 assert_eq!(titles.map(CharacterTitle::id), [3, 89, 91]);
                 let now = 1_800_000_000_000;
-                for (stage, discovered, eligible) in [
-                    (0, &[11, 21, 999][..], &[][..]),
-                    (1, &[11, 12, 21][..], &[89][..]),
-                    (2, &[11, 12, 21, 31][..], &[89][..]),
-                    (3, &[11, 12, 21, 31, 41][..], &[3, 89, 91][..]),
+                for (stage, complete, eligible) in [
+                    (0, 49, &[][..]),
+                    (1, 50, &[89][..]),
+                    (2, 99, &[89][..]),
+                    (3, 100, &[3, 89, 91][..]),
                 ] {
-                    seed_exploration(&h, discovered).await?;
+                    let mut discovered: Vec<_> = (1..=complete).flat_map(subareas).collect();
+                    if complete < MAIN_AREAS {
+                        // One subarea of the next main area and an unknown ID add no progress.
+                        discovered.extend([subareas(complete + 1)[0], 9999]);
+                    }
+                    seed_exploration(&h, &discovered).await?;
                     // Persist the source through the quest owner, so both states have
                     // their own receipt. This case checks the title's read of that source.
                     if stage >= 2 {
@@ -126,27 +132,24 @@ fn planegazer_catalogue() -> TestResult<Arc<QuestStateCatalogue>> {
 }
 
 fn discovery_table() -> TestResult<oteryn_world_bundle::subarea::Table> {
-    let areas = [
-        (1, None),
-        (2, None),
-        (3, None),
-        (4, None),
-        (11, Some(1)),
-        (12, Some(1)),
-        (21, Some(2)),
-        (31, Some(3)),
-        (41, Some(4)),
-    ]
-    .map(|(id, parent)| {
-        json!({
+    let areas: Vec<_> = (1..=MAIN_AREAS)
+        .flat_map(|main| {
+            let [first, second] = subareas(main);
+            [(main, None), (first, Some(main)), (second, Some(main))]
+        })
+        .map(|(id, parent)| json!({
             "id": id, "key": format!("p12a.{id}"), "name": format!("Area {id}"), "parent": parent,
             "source_record_sha256": "fixture", "town_id": null, "hometown": false, "temple": null
-        })
-    });
+        }))
+        .collect();
     Ok(serde_json::from_value(json!({
         "default_town": null, "client_version": "15.30", "candidate_sha256": "fixture",
         "masks": [], "runs": [], "areas": areas
     }))?)
+}
+
+fn subareas(main: u32) -> [u32; 2] {
+    [1000 + main * 2, 1001 + main * 2]
 }
 
 async fn seed_exploration(h: &Harness, discovered: &[u32]) -> TestResult {
