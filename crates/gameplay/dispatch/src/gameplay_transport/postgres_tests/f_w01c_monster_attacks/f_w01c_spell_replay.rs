@@ -1,9 +1,9 @@
 //! Replay the original Hunter attack publication through the client session.
-use super::TestResult;
-use super::fixture::{debug, id, join_two};
-use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
-use super::loop_monster_fixtures::fixture::{cell, dependencies, run_case};
-use super::srx3_native_source_cast_fixtures::{NativeOwnerClock, drain_ready_monster_melee_at};
+use super::super::TestResult;
+use super::super::fixture::{debug, id, join_two};
+use super::super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
+use super::super::loop_monster_fixtures::fixture::{cell, dependencies, run_case};
+use super::super::srx3_native_source_cast_fixtures::{NativeOwnerClock, drain_ready_monster_melee_at};
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::gameplay_transport::{
     capabilities::{BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities},
@@ -80,7 +80,7 @@ fn w01c_client_replays_hunter_arrow_and_health_in_original_wire_order_once() -> 
         let start = owner.owner_now().get();
         clock.set(start);
         let (server, mut capture) = tokio::io::duplex(256 << 10);
-        let mut server = super::wire_ready_fixtures::ready_input(server, owner.root);
+        let mut server = super::super::wire_ready_fixtures::ready_input(server, owner.root);
         let serving = async {
             let policy = LivenessPolicy {
                 interval: Duration::from_secs(1),
