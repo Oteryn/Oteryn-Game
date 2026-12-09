@@ -10,9 +10,7 @@ use crate::content::channel_content_pin::ChannelContentPin;
 use crate::foundation::{
     ChannelRuntimeV1, CharacterId, CharacterLease, CommandId, CommandRef, NodeId,
 };
-use crate::gameplay_transport::connection::{
-    ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority,
-};
+use crate::gameplay_transport::connection::{ControlLossResult, FirstEntryOutcome};
 use crate::map::view::{MapFacts, placement_key};
 use oteryn_protocol_oteryn::world_object::{
     COMMAND_TYPE_USE_INTENT, UseDisposition, WorldObjectTarget, decode_use_result,
