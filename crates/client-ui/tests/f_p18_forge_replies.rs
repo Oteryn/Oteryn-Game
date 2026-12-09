@@ -2,14 +2,13 @@ use oteryn_client_runtime::{
     cui3::item_forge::Operation,
     server_mechanic::{CommandStatus, ServerMechanicResponse},
 };
-use oteryn_client_ui::item_forge::{
-    ItemForgePanel, apply_result, control_request, panel_text, reply::Reply,
-};
+use oteryn_client_ui::item_forge::{ItemForgePanel, apply_result, control_request, panel_text};
 
-const FUSION_SUCCESS: &str = r#"{"operation":"fusion","applied":true,"succeeded":true,"reason":null,"bonus":0,"result":{"first_item":2,"first_tier":1,"second_item":3,"second_tier":null,"dust":900,"dust_limit":1000,"gold_spent":25000,"cores_spent":0,"slivers_spent":0,"slivers_created":0,"cores_created":0}}"#;
-const FUSION_FAILURE: &str = r#"{"operation":"fusion","applied":true,"succeeded":false,"reason":null,"bonus":8,"result":{"first_item":2,"first_tier":1,"second_item":3,"second_tier":1,"dust":800,"dust_limit":1000,"gold_spent":20000000,"cores_spent":1,"slivers_spent":0,"slivers_created":0,"cores_created":0}}"#;
-const TRANSFER: &str = r#"{"operation":"transfer","applied":true,"succeeded":true,"reason":null,"bonus":0,"result":{"first_item":2,"first_tier":1,"second_item":3,"second_tier":null,"dust":700,"dust_limit":1000,"gold_spent":8000000,"cores_spent":1,"slivers_spent":0,"slivers_created":0,"cores_created":0}}"#;
-const COOLDOWN: &str = r#"{"operation":"transfer","applied":false,"succeeded":false,"reason":"COOLDOWN","bonus":0,"result":null}"#;
+// Native Forge receipts captured from the P18 dispatch PostgreSQL cases.
+const FUSION_SUCCESS: &str = r#"{"applied":true,"bonus":0,"operation":"fusion","reason":null,"result":{"cores_created":0,"cores_spent":1,"dust":900,"dust_limit":1000,"first_item":3,"first_tier":1,"gold_spent":25000,"second_item":2,"second_tier":null,"slivers_created":0,"slivers_spent":0},"succeeded":true}"#;
+const FUSION_FAILURE: &str = r#"{"applied":true,"bonus":8,"operation":"fusion","reason":null,"result":{"cores_created":0,"cores_spent":1,"dust":800,"dust_limit":1000,"first_item":10,"first_tier":1,"gold_spent":20000000,"second_item":9,"second_tier":1,"slivers_created":0,"slivers_spent":0},"succeeded":false}"#;
+const TRANSFER: &str = r#"{"applied":true,"bonus":0,"operation":"transfer","reason":null,"result":{"cores_created":0,"cores_spent":1,"dust":700,"dust_limit":1000,"first_item":20,"first_tier":1,"gold_spent":8000000,"second_item":19,"second_tier":null,"slivers_created":0,"slivers_spent":0},"succeeded":true}"#;
+const COOLDOWN: [u8; 2] = [246, 4];
 
 #[test]
 fn forge_receipts_render_paid_outcomes_and_history_and_release_controls() -> Result<(), &'static str>
@@ -27,7 +26,7 @@ fn forge_receipts_render_paid_outcomes_and_history_and_release_controls() -> Res
             FUSION_SUCCESS,
             "Fusion: succeeded; attempt applied",
             "900",
-            "25000 gold, 0 cores",
+            "25000 gold, 1 cores",
             "1 / No remaining item",
         ),
         (
@@ -48,15 +47,6 @@ fn forge_receipts_render_paid_outcomes_and_history_and_release_controls() -> Res
             "8000000 gold, 1 cores",
             "1 / No remaining item",
         ),
-        (
-            4,
-            Operation::Transfer,
-            COOLDOWN,
-            "Tier transfer: failed; no changes applied",
-            "",
-            "",
-            "",
-        ),
     ] {
         panel.operation = operation;
         panel.occurrence = [occurrence; 16];
@@ -67,21 +57,32 @@ fn forge_receipts_render_paid_outcomes_and_history_and_release_controls() -> Res
         assert!(panel.retry.is_none());
         let text = panel_text(&panel);
         assert!(text.lines().any(|line| line.starts_with(outcome)), "{text}");
-        if payload == COOLDOWN {
-            let Some(Reply::Result(receipt)) = &panel.decoded else {
-                return Err("missing cooldown receipt");
-            };
-            assert_eq!(receipt.reason.as_deref(), Some("COOLDOWN"));
-            assert!(receipt.resources.is_none());
-        } else {
-            assert!(text.contains(&format!("Dust: {dust} / 1000")), "{text}");
-            assert!(
-                text.contains(&format!("Spent: {spent}, 0 slivers")),
-                "{text}"
-            );
-            assert!(text.contains(&format!("Tiers: {tiers}")), "{text}");
-        }
+        assert!(text.contains(&format!("Dust: {dust} / 1000")), "{text}");
+        assert!(
+            text.contains(&format!("Spent: {spent}, 0 slivers")),
+            "{text}"
+        );
+        assert!(text.contains(&format!("Tiers: {tiers}")), "{text}");
     }
+
+    let last_paid = panel.decoded.clone();
+    panel.operation = Operation::DustToSlivers;
+    panel.occurrence = [4; 16];
+    assert!(control_request(&mut panel).is_some());
+    assert!(control_request(&mut panel).is_none());
+    apply_result(
+        &mut panel,
+        &ServerMechanicResponse {
+            command_id: 4,
+            status: CommandStatus::Rejected,
+            server_sequence: 4,
+            payload: COOLDOWN.to_vec(),
+        },
+    );
+    assert!(!panel.pending);
+    assert!(panel.retry.is_none());
+    assert_eq!(panel.decoded, last_paid);
+    assert_eq!(panel.feedback.as_deref(), Some("The Forge is busy."));
 
     panel.operation = Operation::QueryHistory;
     panel.occurrence = [0; 16];
