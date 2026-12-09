@@ -388,7 +388,6 @@ async fn field_placement(admin: String, scenario: Scenario) -> TestResult {
                 refusals(&mut client, pool, handle, first_command, wire_start).await?;
             }
             Scenario::Element(element, decay) => {
-                let health = caster_health(owner_ref, actor, session).await?;
                 assert_eq!(
                     use_rune(&mut client, first_command, &intent).await?,
                     (CommandStatus::Accepted, UseDisposition::Committed)
@@ -399,21 +398,20 @@ async fn field_placement(admin: String, scenario: Scenario) -> TestResult {
                     capture("snapshot", &snapshot)?;
                     field_from_wire(&mut client, &mut map, wire_start, Some(element.stages[0].0))
                         .await?;
-                }
-                step_onto_field(
-                    &mut client,
-                    1,
-                    first_command + 1,
-                    StepDirection::East,
-                    health - element.contact,
-                    element.contact != 0,
-                )
-                .await?;
-                assert_eq!(
-                    caster_health(owner_ref, actor, session).await?,
-                    health - element.contact
-                );
-                if decay {
+                    let health = caster_health(owner_ref, actor, session).await?;
+                    step_onto_field(
+                        &mut client,
+                        1,
+                        first_command + 1,
+                        StepDirection::East,
+                        health - element.contact,
+                        true,
+                    )
+                    .await?;
+                    assert_eq!(
+                        caster_health(owner_ref, actor, session).await?,
+                        health - element.contact
+                    );
                     for (index, _) in element.stages.iter().enumerate() {
                         let stage = i32::try_from(index + 1)?;
                         let replacement = element.stages.get(index + 1).map(|&(next, _)| next);
@@ -421,20 +419,6 @@ async fn field_placement(admin: String, scenario: Scenario) -> TestResult {
                         field_from_wire(&mut client, &mut map, wire_start, replacement).await?;
                     }
                     assert_retired(pool).await?;
-                } else if element.first_tick.is_some() {
-                    while owner_ref.actor_step_deadline_now(actor).await.is_some() {
-                        tokio::task::yield_now().await;
-                    }
-                    let after_entry = health - element.contact;
-                    step_onto_field(
-                        &mut client,
-                        1,
-                        first_command + 2,
-                        StepDirection::North,
-                        after_entry,
-                        false,
-                    )
-                    .await?;
                 }
             }
             Scenario::LostAck => {
@@ -474,8 +458,29 @@ async fn field_placement(admin: String, scenario: Scenario) -> TestResult {
                 .fetch_one(pool)
                 .await?;
         assert_eq!(early, 0, "an original deadline is still in the future");
+        let before = caster_health(&owner, actor, session).await?;
+        owner.root.await_ready().await?;
+        let (entry, _) = owner
+            .ordinary_paced_step(actor, session, StepDirection::East, None, None)
+            .await;
+        assert_eq!(
+            entry.disposition,
+            oteryn_protocol_oteryn::world_spatial::StepDisposition::Moved
+        );
+        let health = before - element.contact;
+        assert_eq!(caster_health(&owner, actor, session).await?, health);
         if let Some((interval, damage)) = element.first_tick {
-            let health = caster_health(&owner, actor, session).await?;
+            while owner.actor_step_deadline_now(actor).await.is_some() {
+                tokio::task::yield_now().await;
+            }
+            owner.root.await_ready().await?;
+            let (exit, _) = owner
+                .ordinary_paced_step(actor, session, StepDirection::North, None, None)
+                .await;
+            assert_eq!(
+                exit.disposition,
+                oteryn_protocol_oteryn::world_spatial::StepDisposition::Moved
+            );
             check_first_tick(&owner, actor, session, health, interval, damage).await?;
         }
     }
@@ -1012,8 +1017,10 @@ async fn check_first_tick(
     let due_us = started.div_ceil(1_000) * 1_000 + interval_ms * 1_000;
     let due = oteryn_simulation_determinism::SemanticTimeMicros::from_micros(due_us);
     let before = oteryn_simulation_determinism::SemanticTimeMicros::from_micros(due_us - 1_000);
+    owner.root.await_ready().await?;
     let _ = owner.tick_spell_periodic_at(actor, session, before).await;
     assert_eq!(caster_health(owner, actor, session).await?, health);
+    owner.root.await_ready().await?;
     let (_, vitals) = owner
         .tick_spell_periodic_at(actor, session, due)
         .await
