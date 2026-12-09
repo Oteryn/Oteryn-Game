@@ -660,9 +660,15 @@ impl ChatRuntime {
         &self,
         session: GameSessionId,
         system_messages: bool,
+        candidate: Option<&ChatLine>,
     ) -> Option<ChatLine> {
         let mut sessions = self.sessions.lock().ok()?;
-        match sessions.get_mut(&session)?.egress.next_for_write()? {
+        let egress = &mut sessions.get_mut(&session)?.egress;
+        // Another reader may have taken the candidate after the caller classified it.
+        if candidate.is_some_and(|line| egress.peek() != Some(line)) {
+            return None;
+        }
+        match egress.next_for_write()? {
             ChatLine::System { text } if !system_messages => Some(ChatLine::Private {
                 speaker_name: "Game".into(),
                 text,
@@ -673,7 +679,7 @@ impl ChatRuntime {
 
     #[cfg(test)]
     pub(super) fn next(&self, session: GameSessionId) -> Option<ChatLine> {
-        self.next_line(session, false)
+        self.next_line(session, false, None)
     }
 
     /// Every undelivered line of `session`, oldest first, as if each were written at once.
