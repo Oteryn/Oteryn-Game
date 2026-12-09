@@ -46,7 +46,7 @@ fn id(marker: u8) -> [u8; 16] {
     id
 }
 
-async fn admit_peer(peer: &mut DuplexStream, sword: ItemEntry) -> TestResult {
+async fn admit_peer(peer: &mut DuplexStream, backpack: ItemEntry, sword: ItemEntry) -> TestResult {
     read_frame(peer).await?;
     write_frame(
         peer,
@@ -89,8 +89,9 @@ async fn admit_peer(peer: &mut DuplexStream, sword: ItemEntry) -> TestResult {
         .map_err(|error| format!("{error:?}"))?;
     let inventory = encode_character_inventory_with_equip_drop(
         &CharacterInventory {
+            main_backpack: Some(backpack),
             entries: vec![sword],
-            ..Default::default()
+            equipment: vec![],
         },
         true,
     )
@@ -154,9 +155,14 @@ async fn replay() -> TestResult {
         count: 1.try_into()?,
         sub_type: 0,
     };
+    let backpack = ItemEntry {
+        handle: 8.try_into()?,
+        item_definition_ref: 2854.try_into()?,
+        ..sword
+    };
     let (client, mut peer) = tokio::io::duplex(64 * 1024);
     let (server, session) = tokio::join!(
-        admit_peer(&mut peer, sword),
+        admit_peer(&mut peer, backpack, sword),
         Session::admit(
             client,
             Admission {
@@ -175,7 +181,7 @@ async fn replay() -> TestResult {
     let mut view = PlayView::from_join(session.join_snapshot())?;
     let (link, commands, outbox) = play_channel();
     let task = tokio::spawn(run_session(session, commands, outbox));
-    while link.inventory_panel().rows() != [sword] {
+    while link.inventory_panel().rows() != [backpack, sword] {
         view.tick(&link).map_err(|error| format!("{error:?}"))?;
         tokio::task::yield_now().await;
     }
@@ -228,6 +234,7 @@ async fn replay() -> TestResult {
 
         let inventory = encode_character_inventory_with_equip_drop(
             &CharacterInventory {
+                main_backpack: Some(backpack),
                 entries: expected_carried.clone(),
                 equipment: expected_hand
                     .into_iter()
@@ -236,7 +243,6 @@ async fn replay() -> TestResult {
                         item,
                     })
                     .collect(),
-                ..Default::default()
             },
             true,
         )
@@ -301,7 +307,12 @@ async fn replay() -> TestResult {
                 count: 1,
             });
             if right_hand.item == expected_hand
-                && link.inventory_panel().rows() == expected_carried
+                && link
+                    .inventory_panel()
+                    .rows()
+                    .iter()
+                    .copied()
+                    .eq(std::iter::once(backpack).chain(expected_carried.iter().copied()))
                 && view.item_drag_source(tile) == expected_ground
             {
                 assert!(
