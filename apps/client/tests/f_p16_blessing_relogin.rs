@@ -1,0 +1,294 @@
+//! Replay dispatch-recorded payloads through the client session and feature reducers.
+use oteryn_client::play::{PlayLink, play_channel, run_session};
+use oteryn_protocol_oteryn as wire;
+use oteryn_session::{Admission, Session, read_frame, write_frame};
+use std::time::Duration;
+use tokio::io::DuplexStream;
+
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
+const CAPS: &[u32] = &[3, 4, 6, 199, 382, 503, 584, 629];
+const REGULAR: &str = "oteryn:blessing.the_spiritual_shielding";
+const TWIST: &str = "oteryn:blessing.twist_of_fate";
+const QUOTE_LINE: &str = "Do you want to buy Twist of Fate at the price for your current level?";
+const PURCHASE_LINE: &str = "You have received the blessing.";
+
+// Payloads recorded by f_p16_npc_twist_is_spent_on_pvp_death_and_same_session_keeps_regular_blessing.
+const STARTUP: &[u8] = &[];
+const RELOGIN: &[u8] = &[];
+const GREETING: &[u8] = &[];
+const QUOTE: &[u8] = &[];
+const PURCHASE: &[u8] = &[];
+const PURSE_AFTER: &[u8] = &[];
+const HOLDINGS_BEFORE_DEATH: &[u8] = &[];
+const HOLDINGS_AFTER_DEATH: &[u8] = &[];
+const PROTECTION_BEFORE_DEATH: &[u8] = &[];
+const PROTECTION_AFTER_DEATH: &[u8] = &[];
+
+#[test]
+fn paid_twist_dialogue_and_death_protection_reconcile_holdings_and_purse_after_relogin()
+-> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(async {
+                    tokio::time::timeout(Duration::from_secs(20), scenario()).await?
+                })
+        })?
+        .join()
+        .map_err(|_| "blessing relogin scenario panicked")?
+}
+
+async fn scenario() -> TestResult {
+    let npc = wire::npc_service::decode_npc_conversation(QUOTE)
+        .map_err(debug)?
+        .open
+        .ok_or("captured quote focus")?
+        .0;
+    let (client, server) = tokio::io::duplex(1 << 20);
+    let peer_task = tokio::spawn(peer(server, false));
+    let (link, commands, outbox) = play_channel();
+    let session = admit(client).await?;
+    let task = tokio::spawn(run_session(session, commands, outbox));
+    wait_for(|| link.inventory_panel().inventory.is_some()).await;
+    let starting = link.inventory_panel().inventory.ok_or("login inventory")?;
+    assert_eq!(starting.entries.len(), 1);
+    let crystal_ref = starting.entries[0].item_definition_ref;
+    assert_eq!(starting.entries[0].count.get(), 5);
+
+    assert!(link.npc_dialogue_submit(npc, "hi"));
+    wait_for(|| link.npc_dialogue_is_visible()).await;
+    assert!(link.npc_dialogue_submit(npc, "twist of fate"));
+    wait_for(|| link.npc_dialogue_panel().lines == [QUOTE_LINE]).await;
+    assert_eq!(link.inventory_panel().inventory, Some(starting));
+    assert!(link.npc_dialogue_reply(npc, &[QUOTE_LINE.into()], "yes"));
+    wait_for(|| link.npc_dialogue_panel().lines == [PURCHASE_LINE]).await;
+    wait_for(|| {
+        link.inventory_panel()
+            .inventory
+            .as_ref()
+            .is_some_and(|inventory| inventory.entries.len() == 2)
+    })
+    .await;
+    let paid = link.inventory_panel().inventory.ok_or("paid inventory")?;
+    let crystals = paid
+        .entries
+        .iter()
+        .find(|item| item.item_definition_ref == crystal_ref)
+        .ok_or("remaining crystal coins")?;
+    let platinum = paid
+        .entries
+        .iter()
+        .find(|item| item.item_definition_ref != crystal_ref)
+        .ok_or("platinum change")?;
+    assert_eq!((crystals.count.get(), platinum.count.get()), (4, 40));
+    check_holdings(&link, &[REGULAR, TWIST], true).await?;
+    drop(link);
+    task.await?;
+    peer_task.await??;
+
+    let (client, server) = tokio::io::duplex(1 << 20);
+    let peer_task = tokio::spawn(peer(server, true));
+    let (link, commands, outbox) = play_channel();
+    let session = admit(client).await?;
+    let task = tokio::spawn(run_session(session, commands, outbox));
+    wait_for(|| link.inventory_panel().inventory.is_some()).await;
+    assert!(!link.npc_dialogue_is_visible());
+    let after = link
+        .inventory_panel()
+        .inventory
+        .ok_or("relogin inventory")?;
+    let counts = |inventory: &wire::item_view::CharacterInventory| {
+        inventory
+            .entries
+            .iter()
+            .map(|entry| (entry.item_definition_ref, entry.count))
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    assert_eq!(counts(&after), counts(&paid));
+    check_holdings(&link, &[REGULAR], false).await?;
+    let panel = link.blessings_panel();
+    let details = panel.current_details().ok_or("relogin death protection")?;
+    assert_eq!(details.history.len(), 2);
+    assert!(!details.history[0].acquired);
+    assert_eq!(details.history[0].blessings, [TWIST]);
+    assert!(details.history[1].acquired);
+    assert_eq!(details.history[1].blessings, [TWIST]);
+    drop(link);
+    task.await?;
+    peer_task.await??;
+    Ok(())
+}
+
+async fn check_holdings(link: &PlayLink, keys: &[&str], twist: bool) -> TestResult {
+    link.blessings_request();
+    wait_for(|| link.blessings_panel().current_details().is_some()).await;
+    let panel = link.blessings_panel();
+    assert_eq!(panel.holdings().ok_or("authoritative holdings")?, keys);
+    assert_eq!(
+        panel
+            .current_details()
+            .ok_or("death protection")?
+            .forecast
+            .twist,
+        twist
+    );
+    Ok(())
+}
+
+async fn wait_for(mut condition: impl FnMut() -> bool) {
+    while !condition() {
+        tokio::task::yield_now().await;
+    }
+}
+
+async fn admit(client: DuplexStream) -> TestResult<Session<DuplexStream>> {
+    Ok(Session::admit(
+        client,
+        Admission {
+            appearance_items: None,
+            schema_revision: 1,
+            character_id: wire::CharacterId::decode(&id(41))?,
+            admission_material: b"p16-recorded-purchase",
+            client_build_id: "p16-blessings-relogin",
+            supported_capabilities: CAPS,
+            deadline: Duration::from_secs(5),
+        },
+    )
+    .await?)
+}
+
+async fn peer(mut peer: DuplexStream, relogin: bool) -> TestResult {
+    use wire::{CommandStatus, npc_service};
+    read_frame(&mut peer).await?;
+    let session_id = if relogin { 51 } else { 50 };
+    write_frame(
+        &mut peer,
+        &wire::encode_server_accepted(&wire::ServerAcceptedValue {
+            game_session_id: wire::GameSessionId::decode(&id(session_id))?,
+            world_id: wire::WorldId::decode(&id(42))?,
+            channel_id: wire::ChannelId::decode(&id(43))?,
+            connection_generation: 1,
+            current_server_sequence: 0,
+            next_command_id: 1,
+            schema_revision: 1,
+            selected_capabilities: CAPS,
+        })?,
+    )
+    .await?;
+    let domains = wire::decode_snapshot_body(if relogin { RELOGIN } else { STARTUP })?;
+    let dialogue_revision = domains
+        .iter()
+        .find(|domain| domain.domain_id == 7)
+        .ok_or("recorded NPC revision")?
+        .revision;
+    let inventory = domains
+        .iter()
+        .find(|domain| domain.domain_id == 9)
+        .ok_or("recorded inventory domain")?;
+    let inventory_revision = inventory.revision;
+    for frame in wire::encode_single_chunk_snapshot(1, 1, 1, &domains)? {
+        write_frame(&mut peer, &frame).await?;
+    }
+    let mut sequence = 1;
+    let mut command_id = 1;
+    if !relogin {
+        let npc = npc_service::decode_npc_conversation(QUOTE)
+            .map_err(debug)?
+            .open
+            .ok_or("recorded NPC")?
+            .0;
+        for (offset, (text, dialogue)) in [
+            ("hi", GREETING),
+            ("twist of fate", QUOTE),
+            ("yes", PURCHASE),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let frame = read_frame(&mut peer).await?;
+            let envelope = wire::decode_wire_envelope(&frame)?;
+            let command = envelope.client_command(1)?;
+            assert_eq!((command.command_id, command.command_type), (command_id, 7));
+            let intent = npc_service::decode_npc_talk_intent(command.payload).map_err(debug)?;
+            assert_eq!((intent.npc_actor, intent.text.as_str()), (npc, text));
+            sequence += 1;
+            write_frame(
+                &mut peer,
+                &wire::encode_command_result(
+                    1,
+                    sequence,
+                    command_id,
+                    CommandStatus::Accepted,
+                    &npc_service::encode_npc_intent_result(npc_service::NpcIntentDisposition::Ok),
+                )?,
+            )
+            .await?;
+            sequence += 1;
+            let base = dialogue_revision + u64::try_from(offset)?;
+            write_frame(
+                &mut peer,
+                &wire::encode_state_delta(1, sequence, 7, base, base + 1, 1, dialogue)?,
+            )
+            .await?;
+            if text == "yes" {
+                sequence += 1;
+                write_frame(
+                    &mut peer,
+                    &wire::encode_state_delta(
+                        1,
+                        sequence,
+                        9,
+                        inventory_revision,
+                        inventory_revision + 1,
+                        1,
+                        PURSE_AFTER,
+                    )?,
+                )
+                .await?;
+            }
+            command_id += 1;
+        }
+    }
+    let (holdings, protection) = if relogin {
+        (HOLDINGS_AFTER_DEATH, PROTECTION_AFTER_DEATH)
+    } else {
+        (HOLDINGS_BEFORE_DEATH, PROTECTION_BEFORE_DEATH)
+    };
+    for (kind, request, reply) in [(6330, &[][..], holdings), (388, &[134][..], protection)] {
+        let frame = read_frame(&mut peer).await?;
+        let envelope = wire::decode_wire_envelope(&frame)?;
+        let command = envelope.client_command(1)?;
+        assert_eq!(
+            (command.command_id, command.command_type, command.payload),
+            (command_id, kind, request)
+        );
+        sequence += 1;
+        write_frame(
+            &mut peer,
+            &wire::encode_command_result(1, sequence, command_id, CommandStatus::Accepted, reply)?,
+        )
+        .await?;
+        command_id += 1;
+    }
+    let mut byte = [0];
+    assert_eq!(
+        tokio::io::AsyncReadExt::read(&mut peer, &mut byte).await?,
+        0
+    );
+    Ok(())
+}
+
+fn id(marker: u8) -> [u8; 16] {
+    let mut id = [marker; 16];
+    id[6] = 0x70;
+    id[8] = 0x80;
+    id
+}
+
+fn debug(error: impl std::fmt::Debug) -> String {
+    format!("{error:?}")
+}
