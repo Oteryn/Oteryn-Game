@@ -570,9 +570,10 @@ async fn install_lease_change(h: &Harness) -> TestResult {
          LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_catalog AS $$
          BEGIN
              IF NEW.terminal AND NEW.effect ? 'Completed' THEN
-                 UPDATE game_durability_reconnect_sessions
-                 SET character_lease_generation = character_lease_generation + 1
-                 WHERE game_session_id = (NEW.intent #>> '{survivors,0,session}')::uuid;
+                 UPDATE game_durability_admission_character_guards
+                 SET lease_generation = lease_generation + 1
+                 WHERE character_id = (NEW.intent #>> '{survivors,0,character}')::uuid
+                   AND holder_game_session_id = (NEW.intent #>> '{survivors,0,session}')::uuid;
                  IF NOT FOUND THEN
                      RAISE EXCEPTION 'w08 survivor lease change found no session';
                  END IF;
@@ -779,7 +780,31 @@ async fn leave_before_first_wave<'a>(
         .activity_runtimes
         .finish_switch(peer, back.destination)
         .map_err(|_| "acknowledge peer return")?;
-    Ok(back.destination)
+    // Both participants return to the same tile. Move the leaver away so
+    // the survivor's scripted return can place its Channel actor there.
+    let leaver = back.destination;
+    let fence = leaver.item_fence.ok_or("leaver Channel fence")?;
+    let channel = owner
+        .activity_runtimes
+        .get(fence.runtime_scope, fence.scope_ownership_generation.get())
+        .ok_or("leaver's registered Channel")?;
+    let mut channel = owner.runtime_view(&channel);
+    channel.clock_origin = channel
+        .clock_origin
+        .checked_sub(std::time::Duration::from_millis(500))
+        .ok_or("advance return movement clock")?;
+    let (step, _) = channel
+        .paced_step(
+            leaver.runtime_actor.ok_or("leaver Channel actor")?,
+            leaver.game_session_id,
+            oteryn_protocol_oteryn::world_spatial::StepDirection::East,
+        )
+        .await;
+    assert_eq!(
+        step.disposition,
+        oteryn_protocol_oteryn::world_spatial::StepDisposition::Moved,
+    );
+    Ok(leaver)
 }
 
 async fn query_xp(
