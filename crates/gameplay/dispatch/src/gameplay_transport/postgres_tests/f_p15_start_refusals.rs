@@ -417,11 +417,21 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         let start = start(weapon.get());
         let begun = send(1, &start).await.ok_or("cutover Start")?;
         assert_eq!((begun.disposition, begun.charges), (1, 500));
+        let ticks = &owner.states.test_owner_time;
+        ticks.fetch_add(1_999_999, Ordering::Relaxed);
+        let before_tick = send(2, &[8, 2])
+            .await
+            .ok_or("Status just before first charge")?;
+        assert_eq!((before_tick.disposition, before_tick.charges), (1, 500));
+        drop(clock);
+        let clock = test_clock::set(schedule.clone(), edge - 1);
+        ticks.fetch_add(1, Ordering::Relaxed);
+        let first_tick = send(3, &[8, 2]).await.ok_or("Status at first charge")?;
+        assert_eq!((first_tick.disposition, first_tick.charges), (1, 499));
         drop(clock);
         let _clock = test_clock::set(schedule.clone(), edge + 1);
-        let ticks = &owner.states.test_owner_time;
-        ticks.fetch_add(4_000_000, Ordering::Relaxed);
-        let ended = send(2, &[8, 3]).await.ok_or("cutover Stop")?;
+        ticks.fetch_add(2_000_000, Ordering::Relaxed);
+        let ended = send(4, &[8, 3]).await.ok_or("cutover Stop")?;
         assert_eq!((ended.disposition, ended.charges), (2, 498));
         let receipts: Vec<(i16, i32, i32, i64)> = sqlx::query_as(
             "SELECT family, charges_before, charges_after, gain FROM game_character_exercise_receipts ORDER BY committed_character_revision"
@@ -436,9 +446,9 @@ async fn scenario(admin: String, case: Case) -> TestResult {
             [(family, 500, 499, gain), (family, 499, 498, gain * 2)]
         );
         ticks.fetch_add(5_999_999, Ordering::Relaxed);
-        assert_eq!(send(3, &start).await, Some(TrainingResult::REFUSED));
+        assert_eq!(send(5, &start).await, Some(TrainingResult::REFUSED));
         ticks.fetch_add(1, Ordering::Relaxed);
-        let restarted = send(4, &start).await.ok_or("Start at cooldown boundary")?;
+        let restarted = send(6, &start).await.ok_or("Start at cooldown boundary")?;
         assert_eq!((restarted.disposition, restarted.charges), (1, 498));
         drop(owner);
         drop(authority);
