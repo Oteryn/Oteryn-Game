@@ -15,7 +15,7 @@ use crate::gameplay_transport::{
     item_fence_of,
     last_position::AdmissionPosition,
     team_finder_members::SessionTeamFinderView,
-    world_required_capabilities::{BoundRequiredCapabilities, offered_for_scope},
+    world_required_capabilities::BoundRequiredCapabilities,
 };
 use crate::world_party_runtime_postgres_cases::{
     FreshPlayerOwners, committed_fresh_player_from_source_owned,
@@ -175,8 +175,8 @@ async fn scenario(h: &Harness) -> TestResult {
             &[],
             scope,
             1,
-            "policy-1",
-            offered_for_scope(false, None),
+            &h.readiness_world_policy_revision().await?,
+            BUNDLE_WORLD_OFFERED_CAPABILITIES,
         )
         .map_err(debug)?,
         runtime: &runtime,
