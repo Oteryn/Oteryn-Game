@@ -1,3 +1,4 @@
+use super::appearance_change_postgres_fixtures::observer_visibility_tests as observer;
 use super::death_ml_loss_composed_fixtures::{
     current_fence, production_generation_with_pin, production_generation_with_source,
 };
@@ -73,11 +74,23 @@ fn framed_swift_jab_fills_harmony_and_tiger_clash_refunds_one_charge_on_replay()
     )
 }
 
+#[test]
+fn tiger_clash_refreshes_serene_when_eighth_adjacent_foe_arrives() -> TestResult {
+    scenario(
+        "tiger_clash_refreshes_serene_when_eighth_adjacent_foe_arrives",
+        "monk",
+        SpellTarget::None,
+        (CommandStatus::Accepted, SpellCastDisposition::Cast),
+        FollowUp::Serene,
+    )
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum FollowUp {
     None,
     Interrupt,
     Spender,
+    Serene,
 }
 
 fn scenario(
@@ -114,6 +127,10 @@ async fn exercise(
     reset();
     let h = Harness::create_with_admission_seed(admin, "f_c11_stance", true, false).await?;
     prepare_current_session(&h).await?;
+    if follow_up == FollowUp::Serene {
+        h.seed_pvp_target().await?;
+        observer::admit(&h).await?;
+    }
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
         .root
@@ -121,7 +138,7 @@ async fn exercise(
         .await
         .map_err(debug)?;
     let world = WorldId::decode(&id(42)).map_err(debug)?;
-    let (generation, pin) = if follow_up == FollowUp::Spender {
+    let (generation, pin) = if matches!(follow_up, FollowUp::Spender | FollowUp::Serene) {
         production_generation_with_source(
             world,
             "content-1",
@@ -135,7 +152,7 @@ async fn exercise(
     };
     let active = generation.active().ok_or("active generation")?;
     let native = active.native_gameplay().ok_or("native gameplay")?;
-    let mut deps = if follow_up == FollowUp::Spender {
+    let mut deps = if matches!(follow_up, FollowUp::Spender | FollowUp::Serene) {
         tutorial_vitals_fixture::publish_native_activation(&h, &pin).await?;
         let room = pin.qualified_room().clone();
         let content_pin = ChannelContentPin::from_activation(
@@ -153,7 +170,7 @@ async fn exercise(
         deps.spells = native.spell_book().clone();
         deps
     };
-    if follow_up == FollowUp::Spender {
+    if matches!(follow_up, FollowUp::Spender | FollowUp::Serene) {
         deps.combat_room = Some(deps.room.clone());
     }
     let mut owner = deps.owner(&h, &authority);
@@ -306,14 +323,19 @@ async fn exercise(
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_stance_receipts WHERE character_id=encode($1,'hex')::uuid")
         .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&h.pool).await?;
     assert_eq!(count, i64::from(committed));
-    if follow_up == FollowUp::Spender {
+    if matches!(follow_up, FollowUp::Spender | FollowUp::Serene) {
         h.root
             .initialize_familiar_group(&authority, &h.node, current_fence(&owner, session).await?)
             .await
             .map_err(debug)?;
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision,combat_mode) VALUES(encode($1,'hex')::uuid,1,1)")
             .bind(fence.character_id.as_bytes().as_slice()).execute(&h.pool).await?;
-        Box::pin(spend_harmony(&owner, &mut admitted)).await?;
+        let party_member = if follow_up == FollowUp::Serene {
+            Some(join_visible_party(&deps, &owner, admitted).await?)
+        } else {
+            None
+        };
+        Box::pin(spend_harmony(&owner, &mut admitted, party_member)).await?;
     }
     drop(owner);
     drop(authority);
@@ -338,6 +360,7 @@ fn spell_slot(owner: &ComposedFreshAdmission<'_, '_, '_>, key: &str) -> TestResu
 async fn spend_harmony(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
+    party_member: Option<crate::foundation::ExactActorRef>,
 ) -> TestResult {
     use oteryn_protocol_oteryn::{
         attack::AttackIntentDisposition, world_spatial_entities::EntityRef,
@@ -417,6 +440,13 @@ async fn spend_harmony(
         assert_eq!((vitals.harmony, vitals.serene), (charge, true));
     }
 
+    let expected_serene = if let Some(member) = party_member {
+        clock.set(start + 11_000_000);
+        Box::pin(reach_serene_boundary(owner, actor, session, member)).await?;
+        false
+    } else {
+        true
+    };
     clock.set(start + 12_000_000);
     let (_, before) = owner
         .observe_vitals(actor, session)
@@ -448,7 +478,7 @@ async fn spend_harmony(
     // https://www.tibiawiki.com.br/wiki/Virtue_of_Harmony describes the one-charge refund.
     assert_eq!(
         (paid.mana, paid.harmony, paid.serene),
-        (before.mana - 18, 1, true)
+        (before.mana - 18, 1, expected_serene)
     );
     let after_hp = owner
         .runtime
@@ -482,5 +512,158 @@ async fn spend_harmony(
             .health,
         after_hp
     );
+    Ok(())
+}
+
+async fn join_visible_party(
+    deps: &Dependencies,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    mut leader: AdmittedSession,
+) -> TestResult<crate::foundation::ExactActorRef> {
+    use crate::foundation::GameSessionId;
+    use crate::gameplay_transport::{
+        capabilities::{OfferedCapability, SelectedCapabilities},
+        party_command::SessionPartyView,
+    };
+    use oteryn_protocol_oteryn::{party::*, world_spatial_entities::EntityRef};
+    let member = observer::initialize(deps, owner).await?;
+    let member_session = GameSessionId::decode(&id(110)).map_err(debug)?;
+    let mut invited = AdmittedSession {
+        game_session_id: member_session,
+        runtime_actor: Some(member),
+        item_fence: Some(current_fence(owner, member_session).await?.item_fence()),
+        controller: None,
+        ..leader
+    };
+    let capability = SelectedCapabilities::select(
+        &[OfferedCapability {
+            id: CAPABILITY_PARTY_V1,
+            requires: &[],
+        }],
+        &[CAPABILITY_PARTY_V1],
+    )
+    .ok_or("party capability")?;
+    leader.continuity.selected_capabilities = capability;
+    invited.continuity.selected_capabilities = capability;
+    let entity = owner
+        .observe_visible_entities(deps.actor)
+        .await
+        .ok_or("visible players")?
+        .entities
+        .into_iter()
+        .find(|entry| entry.identity == member.placement_identity())
+        .map(|entry| EntityRef {
+            identity: entry.identity,
+            generation: entry.generation,
+        })
+        .ok_or("visible party member")?;
+    let invite = encode_party_intent(PartyIntent::Invite(entity)).map_err(debug)?;
+    let mut leader_view = SessionPartyView::default();
+    let reply = owner
+        .party_command(
+            leader,
+            2000,
+            COMMAND_TYPE_PARTY_INTENT,
+            &invite,
+            &mut leader_view,
+        )
+        .await
+        .ok_or("party invite reply")?;
+    assert_eq!(
+        decode_party_result(&reply).map_err(debug)?.disposition,
+        PartyDisposition::Ok
+    );
+    let mut member_view = SessionPartyView::default();
+    let reply = owner
+        .party_command(
+            invited,
+            2001,
+            COMMAND_TYPE_PARTY_QUERY,
+            &[],
+            &mut member_view,
+        )
+        .await
+        .ok_or("party invitations")?;
+    let snapshot = decode_party_result(&reply).map_err(debug)?;
+    let [invitation] = snapshot.invitations.as_slice() else {
+        return Err("one current invitation".into());
+    };
+    let accept = encode_party_intent(PartyIntent::Accept(invitation.handle)).map_err(debug)?;
+    let reply = owner
+        .party_command(
+            invited,
+            2002,
+            COMMAND_TYPE_PARTY_INTENT,
+            &accept,
+            &mut member_view,
+        )
+        .await
+        .ok_or("party accept reply")?;
+    let accepted = decode_party_result(&reply).map_err(debug)?;
+    assert_eq!(accepted.disposition, PartyDisposition::Ok);
+    assert_eq!(accepted.members.len(), 2);
+    Ok(member)
+}
+
+async fn reach_serene_boundary(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    session: crate::foundation::GameSessionId,
+    member: crate::foundation::ExactActorRef,
+) -> TestResult {
+    use crate::foundation::MovementLocalPosition;
+    let eighth = {
+        let mut runtime = owner.runtime.lock().await;
+        let center = runtime
+            .read_actor_position(actor)
+            .map_err(debug)?
+            .position();
+        let mut member_position = runtime.read_actor_position(member).map_err(debug)?;
+        // The eastern screen edge includes dx=9. The selected foe already occupies (1, 0).
+        // https://www.tibia.com/news/?subtopic=newsarchive&id=8944 gives the crowd threshold of 8.
+        for _ in 0..9 {
+            let mut next = member_position.position();
+            next.x += 1;
+            member_position = runtime
+                .borrow_movement_position()
+                .commit_cardinal(member_position, next)
+                .map_err(debug)?;
+        }
+        assert_eq!(member_position.position().x - center.x, 9);
+        let mut neighbors = (-1..=1)
+            .flat_map(|dx| (-1..=1).map(move |dy| (dx, dy)))
+            .filter(|offset| !matches!(*offset, (0, 0) | (1, 0)))
+            .map(|(dx, dy)| MovementLocalPosition {
+                x: center.x + dx,
+                y: center.y + dy,
+                ..center
+            });
+        let eighth = neighbors.next().ok_or("eighth adjacent square")?;
+        for at in neighbors {
+            let creature = runtime
+                .admit_pinned_monster_lab_creature(at, "oteryn:creature.rat", 20)
+                .map_err(debug)?;
+            runtime
+                .install_creature_policy(creature, "oteryn:creature.rat")
+                .map_err(debug)?;
+        }
+        eighth
+    };
+    owner.refresh_source_party_serene(actor, session).await;
+    let (_, vitals) = owner
+        .observe_vitals(actor, session)
+        .await
+        .ok_or("seven-foe vitals")?;
+    assert!(
+        vitals.serene,
+        "seven adjacent foes and a visible party member"
+    );
+    let mut runtime = owner.runtime.lock().await;
+    let creature = runtime
+        .admit_pinned_monster_lab_creature(eighth, "oteryn:creature.rat", 20)
+        .map_err(debug)?;
+    runtime
+        .install_creature_policy(creature, "oteryn:creature.rat")
+        .map_err(debug)?;
     Ok(())
 }
