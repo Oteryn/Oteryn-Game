@@ -1,3 +1,4 @@
 # S03 defects found by the new tests
 
 - `crates/gameplay/dispatch/src/gameplay_transport/guild_bank.rs:188` at `cb75fecacb0fce140a1d111804f3f0ad32fe6ff5`. Expected a committed withdrawal with a lost acknowledgement to reconcile its ordinal and replay the durable reply. PostgreSQL committed command 68, ordinal 4, but the original reservation remained non-resumable. Fix `2d6ecbdf58a0acd98b6de436efeaa62300ea3882`.
+- `apps/client/src/features/0055-guild-bank/protocol.rs:88` at `cb75fecacb0fce140a1d111804f3f0ad32fe6ff5`. Expected a transport refusal while refreshing the same guild to preserve the confirmed ledger page. The panel showed an empty summary instead of personal balance 20,000, guild balance 19,000, and the previously displayed ledger entries. Fix `9892028629239eddca5d4ecfc8dac73550b31bf1`.
