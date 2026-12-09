@@ -793,7 +793,19 @@ async fn join_visible_party(
         .ok_or("party accept reply")?;
     let accepted = decode_party_result(&reply).map_err(debug)?;
     assert_eq!(accepted.disposition, PartyDisposition::Ok);
-    assert_eq!(accepted.members.len(), 2);
+    let roster = owner
+        .party_command(
+            leader,
+            2003,
+            COMMAND_TYPE_PARTY_QUERY,
+            &[],
+            &mut leader_view,
+        )
+        .await
+        .ok_or("joined party roster")?;
+    let roster = decode_party_result(&roster).map_err(debug)?;
+    assert_eq!(roster.disposition, PartyDisposition::Ok);
+    assert_eq!(roster.members.len(), 2);
     Ok(member)
 }
 
