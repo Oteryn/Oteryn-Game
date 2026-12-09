@@ -587,7 +587,7 @@ async fn command(
     )
     .await?;
     assert_eq!(status, CommandStatus::Accepted);
-    Ok(wire::decode_reply(&bytes).map_err(debug)?)
+    wire::decode_reply(&bytes).map_err(debug)
 }
 
 fn empty_reply(outcome: wire::Outcome, retrieved: u32) -> wire::Reply {
