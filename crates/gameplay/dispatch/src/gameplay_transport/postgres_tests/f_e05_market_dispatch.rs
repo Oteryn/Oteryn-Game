@@ -682,6 +682,15 @@ async fn recovery_buyer(
     )
     .await
     .map_err(|end| format!("recovery buyer admission: {end:?}"))?;
+    assert!(
+        matches!(
+            admitted.first_entry,
+            crate::gameplay_transport::connection::FirstEntryOutcome::Positioned
+                | crate::gameplay_transport::connection::FirstEntryOutcome::Reconciled
+        ),
+        "recovering buyer first entry: {:?}",
+        admitted.first_entry
+    );
     assert_eq!(
         decode_wire_envelope(&read_frame(&mut client).await?)
             .map_err(debug)?
@@ -736,6 +745,8 @@ fn partial_fills() -> TestResult {
             owner.admit_premium(id(40), session);
             select_market(&owner, &mut admitted)?;
             move_to_locker(&mut owner, admitted).await?;
+            // Native first entry initializes Prey using the world's reset calendar.
+            super::e2e_mkt_rows::initialize_reset(&h, &room).await?;
             let first = recovery_buyer(&h, &owner).await?;
             {
                 // Position the freshly admitted buyer at the fixture locker through
