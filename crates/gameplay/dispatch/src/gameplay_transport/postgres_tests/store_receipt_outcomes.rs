@@ -278,6 +278,7 @@ enum PurchaseFault {
     ForegroundAnswer,
     RetainedIntent,
     FirstReservationRollback,
+    RetryLinkRollback,
 }
 
 #[test]
@@ -303,6 +304,11 @@ fn store_purchase_retained_acceptance_intent_read_failure_keeps_owner_postgres()
 #[test]
 fn store_purchase_never_debits_after_first_reservation_rolled_back_postgres() -> TestResult {
     purchase_fault_case(PurchaseFault::FirstReservationRollback)
+}
+
+#[test]
+fn store_purchase_never_debits_after_retry_link_rolled_back_postgres() -> TestResult {
+    purchase_fault_case(PurchaseFault::RetryLinkRollback)
 }
 
 /// Drop a response only after the real Platform double has debited and saved its idempotent answer.
@@ -438,12 +444,40 @@ fn purchase_fault_case(fault: PurchaseFault) -> TestResult {
             admitted.game_session_id,
             CommandId::new(admitted.continuity.next_command_id).map_err(debug)?,
         );
-        let reservation_rollback = matches!(fault, PurchaseFault::FirstReservationRollback);
+        let retry_rollback = matches!(fault, PurchaseFault::RetryLinkRollback);
+        if retry_rollback {
+            use crate::durability::store::{PurchaseRequest, PurchaseRequestState};
+            use oteryn_gameplay_economy::store as rules;
+
+            let request = wire::decode_purchase_request(&commands[0].1).map_err(debug)?;
+            let character_id = admitted.item_fence.ok_or("Store fence")?.character_id;
+            let purchase_request_id = super::fixture::id(80);
+            let binding = rules::PurchaseStoreOffer {
+                purchase_request_id: rules::PurchaseRequestId::from_bytes(purchase_request_id).map_err(debug)?,
+                account_id: crate::domain::AccountId::from_bytes(*account.as_bytes()).map_err(debug)?,
+                character_id,
+                offer_key: request.offer_key,
+                catalog_revision: request.catalog_revision,
+                price: request.price,
+                currency: rules::CurrencyKind::TibiaCoin,
+            };
+            let previous = PurchaseRequest {
+                purchase_request_id, account_id: *account.as_bytes(), character_id: *character_id.as_bytes(),
+                binding: binding.binding_digest().into(),
+            };
+            assert_eq!(owner.root.record_purchase_request(previous).await.map_err(debug)?, PurchaseRequestState::Sent);
+        }
+        let reservation_rollback = retry_rollback || matches!(fault, PurchaseFault::FirstReservationRollback);
         let response = if reservation_rollback {
-            sqlx::raw_sql("CREATE FUNCTION hold_first_reservation() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(20); RETURN NEW; END $$;
-                CREATE CONSTRAINT TRIGGER hold_first_reservation AFTER INSERT ON game_store_item_reservations
-                DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION hold_first_reservation()")
-                .execute(&h.pool).await?;
+            sqlx::query("CREATE FUNCTION hold_purchase_commit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(20); RETURN NEW; END $$").execute(&h.pool).await?;
+            let (install_fault, remove_fault) = if retry_rollback {
+                ("CREATE CONSTRAINT TRIGGER hold_purchase_commit AFTER INSERT ON game_store_purchase_retries DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION hold_purchase_commit()",
+                 "DROP TRIGGER hold_purchase_commit ON game_store_purchase_retries")
+            } else {
+                ("CREATE CONSTRAINT TRIGGER hold_purchase_commit AFTER INSERT ON game_store_item_reservations DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION hold_purchase_commit()",
+                 "DROP TRIGGER hold_purchase_commit ON game_store_item_reservations")
+            };
+            sqlx::query(install_fault).execute(&h.pool).await?;
             let terminate = async {
                 loop {
                     let pid: Option<i32> = sqlx::query_scalar("SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND query='COMMIT' AND wait_event='PgSleep' LIMIT 1")
@@ -458,7 +492,7 @@ fn purchase_fault_case(fault: PurchaseFault) -> TestResult {
             let (response, ()) = tokio::time::timeout(Duration::from_secs(10), async {
                 tokio::try_join!(serve(&owner, &mut admitted, &commands), terminate)
             }).await??;
-            sqlx::query("DROP TRIGGER hold_first_reservation ON game_store_item_reservations").execute(&h.pool).await?;
+            sqlx::query(remove_fault).execute(&h.pool).await?;
             response
         } else if matches!(
             fault,
@@ -486,7 +520,8 @@ fn purchase_fault_case(fault: PurchaseFault) -> TestResult {
         if reservation_rollback {
             super::maintain_authority_ready(&owner).await;
             assert!(ledger.lock().map_err(debug)?.debits.is_empty());
-            assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM store_purchase_requests").fetch_one(&h.pool).await?, 0);
+            let previous_requests = i64::from(retry_rollback);
+            assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM store_purchase_requests").fetch_one(&h.pool).await?, previous_requests);
             sqlx::query("ALTER TABLE store_purchase_requests RENAME TO unreadable_purchase_requests").execute(&h.pool).await?;
             let failed = owner.recover_pending_use_receipt_at_loss(&admitted, None).await;
             sqlx::query("ALTER TABLE unreadable_purchase_requests RENAME TO store_purchase_requests").execute(&h.pool).await?;
@@ -495,6 +530,7 @@ fn purchase_fault_case(fault: PurchaseFault) -> TestResult {
             assert_eq!(owner.recover_pending_use_receipt_at_loss(&admitted, None).await, Some(()));
             assert!(!ingress.pending_reconciliation(command));
             assert!(ledger.lock().map_err(debug)?.debits.is_empty(), "receipt absence must not submit a first debit");
+            assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM store_purchase_requests").fetch_one(&h.pool).await?, previous_requests);
             assert_eq!(store_item_count(&h).await?, 0);
             drop(owner);
             drop(authority);
