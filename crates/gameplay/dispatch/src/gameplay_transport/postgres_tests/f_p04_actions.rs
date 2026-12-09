@@ -139,6 +139,15 @@ async fn command(
     let (status, raw) =
         super::boss_encounter_fixtures::exchange_kind(owner, admitted, next, kind, payload).await?;
     assert_eq!(status, CommandStatus::Accepted);
+    if std::env::var_os("OTERYN_P04_CAPTURE_WIRE").is_some() {
+        use std::fmt::Write;
+        let mut bytes = String::with_capacity(raw.len() * 2);
+        for byte in &raw {
+            write!(&mut bytes, "{byte:02x}")?;
+        }
+        let action = wire::full::decode_request(payload).map_err(debug)?.action;
+        println!("P04_WIRE {next} {kind} {action} {bytes}");
+    }
     Ok(wire::full::decode_reply_with_extensions(&raw, false, true)
         .map_err(debug)?
         .0)
@@ -908,7 +917,7 @@ fn task_board_gold_bounty_requires_matching_kills_and_credits_fixed_rewards() ->
                 assert!(owner.credit_task_board_kill(fence, race, occurrence).await);
                 let reply = board(owner, &mut admitted, 4, 0, "").await?;
                 assert_eq!(reply.bounty.state, state);
-                assert_eq!(reply.bounty.active.ok_or("active bounty")?.current, kills);
+                assert_eq!(reply.bounty.current, kills);
                 assert_eq!((reply.bounty_points, reply.bounty.rerolls), (0, 0));
                 assert_eq!(xp.fetch_one(&h.pool).await?, before);
             }
