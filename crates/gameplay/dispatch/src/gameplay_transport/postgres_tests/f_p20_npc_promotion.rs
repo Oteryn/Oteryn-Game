@@ -1,6 +1,6 @@
 use super::fixture::{Harness, debug, id};
 
-use super::{Dependencies, TestResult, prepare_current_session, reset};
+use super::{Dependencies, TestResult, reset};
 
 use crate::content::native_gameplay::test_support::activated_with_loot_tables;
 
@@ -33,6 +33,7 @@ enum Case {
     LowLevel,
     ExpiredQuote,
     WrongVocation,
+    ConfirmedPurchase,
     RecoveredPurchase,
 }
 
@@ -49,6 +50,11 @@ fn thirty_second_old_promotion_quote_cannot_charge_the_character() -> TestResult
 #[test]
 fn enpa_rudra_refuses_to_promote_a_knight() -> TestResult {
     run("p20_promotion_wrong_vocation", Case::WrongVocation)
+}
+
+#[test]
+fn level_twenty_promotion_has_confirmed_wire_reply_and_reference_fee() -> TestResult {
+    run("p20_promotion_confirmed", Case::ConfirmedPurchase)
 }
 
 #[test]
@@ -83,14 +89,17 @@ async fn purchase(h: &Harness, case: Case) -> TestResult {
             20,
             "You are not eligible for this service yet.",
         ),
-        Case::RecoveredPurchase => ("king_tibianus", 20, "You are now promoted."),
+        Case::ConfirmedPurchase | Case::RecoveredPurchase => {
+            ("king_tibianus", 20, "You are now promoted.")
+        }
     };
     reset();
     // Compile content before opening the admission holder; cold Native setup can exceed
     // the holder's idle lifetime on a contended CI worker.
     let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
     let (controller, pin) = activated_with_loot_tables(world, None);
-    prepare_current_session(h).await?;
+    let recovery = super::house_transfer_fixtures::RecoverySource::start(h).await?;
+    super::house_transfer_fixtures::prepare_owned_session(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
         .root
@@ -126,6 +135,7 @@ async fn purchase(h: &Harness, case: Case) -> TestResult {
     let (coordinator, expire) = purchase_fixture::expiring_travel(id(40), &h.root).await?;
     let mut owner = dependencies.owner(h, &authority);
     owner.active_generation = Some(active);
+    owner.evidence = &recovery.evidence;
     owner.premium_coordinator = Some(&coordinator);
     owner.admit_premium(id(40), dependencies.admitted.game_session_id);
     assert!(owner.premium_gate(id(40)).await.premium_current());
@@ -155,6 +165,7 @@ async fn purchase(h: &Harness, case: Case) -> TestResult {
     let npc_key = format!("oteryn:npc.{npc_stem}");
     let [npc] =
         super::classic_quests_fixtures::install(&owner, &dependencies.admitted, [&npc_key]).await?;
+    dependencies.initialize(&owner).await;
     super::item_look_fixtures::seed_main_backpack(h, &[("oteryn:item.tibia.i3043", 5)]).await?;
     // This scenario adds the purchase's level and purse to the existing admission fixture.
     let mut tx = h.pool.begin().await?;
@@ -210,8 +221,8 @@ async fn purchase(h: &Harness, case: Case) -> TestResult {
         ],
     )
     .ok_or("NPC service capability")?;
-    assert_promotion_dialogue(&owner, admitted, npc, case, expected).await?;
-    if matches!(case, Case::RecoveredPurchase) {
+    let disconnected = assert_promotion_dialogue(h, &owner, admitted, npc, case, expected).await?;
+    if matches!(case, Case::ConfirmedPurchase | Case::RecoveredPurchase) {
         assert_eq!(purse(h).await?, (1, 1, 1, 3));
         let fee: i64 =
             sqlx::query_scalar("SELECT fee_gold_units FROM game_character_npc_purchase_receipts")
@@ -242,6 +253,10 @@ async fn purchase(h: &Harness, case: Case) -> TestResult {
             [expected]
         );
         assert_eq!(purse(h).await?, (1, 1, 1, 3));
+        if matches!(case, Case::RecoveredPurchase) {
+            assert_old_generation_is_refused(&owner, disconnected, npc).await?;
+            assert_eq!(purse(h).await?, (1, 1, 1, 3));
+        }
     } else {
         assert_eq!(purse(h).await?, before);
         assert_eq!(position().await?, placement_before);
@@ -259,12 +274,13 @@ async fn purse(h: &Harness) -> TestResult<(i64, i64, i64, i64)> {
 }
 
 async fn assert_promotion_dialogue(
+    h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     npc: EntityRef,
     case: Case,
     expected: &str,
-) -> TestResult {
+) -> TestResult<AdmittedSession> {
     use oteryn_protocol_oteryn::npc_service::{
         COMMAND_TYPE_NPC_TALK_INTENT, STATE_DOMAIN_NPC_CONVERSATION, decode_npc_conversation,
         decode_npc_intent_result, encode_npc_talk_intent,
@@ -280,10 +296,10 @@ async fn assert_promotion_dialogue(
     let (mut server, mut peer) = tokio::io::duplex(1 << 20);
     let serving = async {
         let end = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
-        assert!(
-            matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
-            "{end:?}"
-        );
+        match end {
+            ConnectionEnd::AdmittedThenDisconnected(session) => Ok(session),
+            otherwise => Err(format!("promotion connection ended as {otherwise:?}")),
+        }
     };
     let driving = async {
         loop {
@@ -323,6 +339,15 @@ async fn assert_promotion_dialogue(
             )
             .map_err(debug)?;
             write_frame(&mut peer, &frame).await?;
+            if command_id == 3 && matches!(case, Case::RecoveredPurchase) {
+                // Keep the transport live until PostgreSQL records the purchase, then
+                // close it without reading the confirmation or acknowledging its sequence.
+                while purse(h).await? == (0, 0, 0, 5) {
+                    tokio::task::yield_now().await;
+                }
+                assert_eq!(purse(h).await?, (1, 1, 1, 3));
+                break;
+            }
             let mut acknowledged = false;
             let mut conversation = None;
             while !acknowledged || conversation.is_none() {
@@ -356,12 +381,13 @@ async fn assert_promotion_dialogue(
         peer.shutdown().await?;
         Ok::<_, Box<dyn std::error::Error>>(())
     };
-    let (_, result) = tokio::time::timeout(
+    let (disconnected, result) = tokio::time::timeout(
         std::time::Duration::from_secs(15),
         super::fixture::join_two(serving, driving),
     )
     .await?;
-    result
+    result?;
+    Ok(disconnected?)
 }
 
 async fn death_forecast(
@@ -386,4 +412,86 @@ async fn death_forecast(
         forecast.promotion_benefit,
         forecast.pve.experience_lost,
     ))
+}
+
+async fn assert_old_generation_is_refused(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    old: AdmittedSession,
+    npc: EntityRef,
+) -> TestResult {
+    use super::house_transfer_fixtures::{RecoverySource, resume_same_session};
+    use crate::gameplay_transport::connection::ControlLossResult;
+    use oteryn_protocol_oteryn::npc_service::{
+        COMMAND_TYPE_NPC_TALK_INTENT, encode_npc_talk_intent,
+    };
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, FoundationProtocolError, MessageType, decode_protocol_error,
+        decode_wire_envelope, encode_client_command,
+    };
+    use oteryn_session::{read_frame, write_frame};
+    use std::time::Duration;
+
+    super::maintain_ready(owner.root).await?;
+    assert_eq!(
+        owner
+            .lose_control_for_cause(old, Duration::ZERO, None)
+            .await,
+        ControlLossResult::Recorded
+    );
+    super::maintain_ready(owner.root).await?;
+    let resumed = resume_same_session(
+        owner,
+        old.game_session_id,
+        &RecoverySource::token(96)?,
+        96,
+        old.continuity.selected_capabilities.as_slice(),
+    )
+    .await?;
+    assert_eq!(resumed.game_session_id, old.game_session_id);
+    assert_eq!(
+        resumed.continuity.connection_generation,
+        old.continuity.connection_generation + 1
+    );
+    let intent = encode_npc_talk_intent(&NpcTalkIntent {
+        npc_actor: npc,
+        text: "yes".into(),
+    })
+    .map_err(debug)?;
+    let stale = encode_client_command(
+        old.continuity.connection_generation,
+        &ClientCommandValue {
+            command_id: resumed.continuity.next_command_id,
+            command_type: COMMAND_TYPE_NPC_TALK_INTENT,
+            payload: &intent,
+        },
+    )?;
+    let (mut server, mut peer) = tokio::io::duplex(1 << 20);
+    let serving = async {
+        let end = serve_admitted(&mut server, resumed, owner, IDLE_LIVENESS).await;
+        drop(server);
+        end
+    };
+    let driving = async {
+        loop {
+            let frame = read_frame(&mut peer).await?;
+            if decode_wire_envelope(&frame)?.message_type() == MessageType::SnapshotCommit {
+                break;
+            }
+        }
+        write_frame(&mut peer, &stale).await?;
+        let frame = read_frame(&mut peer).await?;
+        let reply = decode_wire_envelope(&frame)?;
+        assert_eq!(reply.message_type(), MessageType::ProtocolError);
+        assert_eq!(
+            decode_protocol_error(reply.payload())?.error_code,
+            FoundationProtocolError::StaleConnectionGeneration.code()
+        );
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let (_, result) = tokio::time::timeout(
+        Duration::from_secs(15),
+        super::fixture::join_two(serving, driving),
+    )
+    .await?;
+    result
 }
