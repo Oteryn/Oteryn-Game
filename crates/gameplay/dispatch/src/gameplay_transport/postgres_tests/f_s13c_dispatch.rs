@@ -725,7 +725,10 @@ async fn staged_party_change(
         .map_err(debug)?
         .ok_or("member fence")?;
     let lane = SpellLane::new(owner.world_id, owner.channel_id);
-    let permit = lane.acquire().await.map_err(debug)?;
+    let permit = lane
+        .acquire()
+        .await
+        .map_err(|_| "party spell lane unresolved")?;
     let mut tx = h.pool.begin().await?;
     let authority = spell_item_transaction::assert_spell_item_authority_in_transaction(
         &mut tx,
@@ -791,7 +794,10 @@ async fn stale_party_predecessor(
         .current_session(member_session)
         .await?;
     let lane = SpellLane::new(owner.world_id, owner.channel_id);
-    let permit = lane.acquire().await.map_err(debug)?;
+    let permit = lane
+        .acquire()
+        .await
+        .map_err(|_| "party spell lane unresolved")?;
     let before = snapshot(owner, players).await?;
     let replacement = {
         let mut runtime = owner.runtime.lock().await;
