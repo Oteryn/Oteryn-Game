@@ -58,7 +58,7 @@ fn attack_earned_level_grants_light_healing_and_serves_its_catalog_and_cooldown(
             let mut deps = Dependencies::with_content(
                 channel_pin.clone(),
                 room.clone(),
-                crate::spell::cast::v1_spell_book().map_err(debug)?,
+                native.spell_book().clone(),
             )?;
             deps.combat_room = Some(room);
             let h =
