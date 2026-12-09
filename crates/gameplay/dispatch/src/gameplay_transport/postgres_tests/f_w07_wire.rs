@@ -98,7 +98,10 @@ fn run_cases(name: &'static str, cases: &'static [(Case, UseDisposition)]) -> Te
                     sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
                         .bind(id(41).as_slice()).execute(&h.pool).await?;
                     super::item_look_fixtures::seed_main_backpack(&h, &[(CORE, 2), (SWORD, 1)]).await?;
-                    let deps = scene.dependencies()?;
+                    let deps = super::Dependencies::with_content_and_capacity(
+                        scene.pin.clone(), scene.room.clone(),
+                        crate::spell::cast::v1_spell_book().map_err(debug)?, 32,
+                    )?;
                     let seal = h.recovery.seal_current().map_err(debug)?;
                     let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
                     let mut owner = deps.owner(&h, &authority);
@@ -195,7 +198,12 @@ fn run_cases(name: &'static str, cases: &'static [(Case, UseDisposition)]) -> Te
                             }).map_err(|error| debug(error).into())
                         }, matches!(case, Case::CompletedFight), &mut frames,
                     ).await?;
-                    assert_eq!(status, CommandStatus::Accepted, "{case:?}");
+                    let expected_status = if expected == UseDisposition::Rejected {
+                        CommandStatus::Rejected
+                    } else {
+                        CommandStatus::Accepted
+                    };
+                    assert_eq!(status, expected_status, "{case:?}");
                     assert_eq!(decode_use_result(&reply).map_err(debug)?, expected, "{case:?}");
                     if matches!(case, Case::CompletedFight | Case::WrongCore) {
                         let label = if matches!(case, Case::CompletedFight) { "entry" } else { "refusal" };
@@ -363,8 +371,8 @@ async fn finish_fight(
     .bind(fence.character_id.as_bytes().as_slice())
     .fetch_one(&h.pool)
     .await?;
-    assert_eq!(returned.handoff.as_slice(), receipt.0);
-    assert_eq!(returned.session.as_slice(), receipt.1);
+    assert_eq!(returned.handoff.as_slice(), receipt.0.as_slice());
+    assert_eq!(returned.session.as_slice(), receipt.1.as_slice());
     let exit = crate::domain::soulpit::EXIT_POSITION;
     assert_eq!(
         (receipt.2, receipt.3, receipt.4),
