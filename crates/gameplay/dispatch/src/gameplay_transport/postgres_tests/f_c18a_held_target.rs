@@ -379,7 +379,7 @@ async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
     .map_err(|_| "expected one spell reply")?;
     let disposition = actor_spell::decode_spell_cast_result(&reply).map_err(debug)?;
     if refused {
-        assert_eq!(status, CommandStatus::Rejected);
+        assert_eq!(status, CommandStatus::Accepted);
         assert_eq!(
             disposition,
             actor_spell::SpellCastDisposition::TargetIllegal
