@@ -34,14 +34,16 @@ fn automatic_learning_preserves_manual_unlocks_and_cast_refuses_ineligible_spell
         // Keep both spells' real identities and execution profiles in the activated fixture.
         let paid = "candidate:spell/intense_healing";
         let quest = "candidate:spell/ultimate_healing";
-        for key in [paid, quest] {
+        let wrong_vocation = "candidate:spell/divine_healing";
+        for (key, learning_required) in [(paid, true), (quest, true), (wrong_vocation, false)] {
             let spell = definitions
                 .iter_mut()
                 .map(|row| &mut row["bundle"]["spell"])
                 .find(|spell| spell["identity"]["key"] == key)
                 .ok_or("manual-unlock spell definition")?;
             spell["requirements"]["level"] = 1.into();
-            spell["requirements"]["learning_required"] = true.into();
+            spell["requirements"]["learning_required"] = learning_required.into();
+            spell["costs"]["mana"] = 0.into();
         }
         input.catalog.bytes = serde_json::to_vec(&catalog)?;
         input.catalog.sha256 = format!("{:x}", Sha256::digest(&input.catalog.bytes));
@@ -128,10 +130,7 @@ fn automatic_learning_preserves_manual_unlocks_and_cast_refuses_ineligible_spell
             ),
             (paid, wire::SpellCastDisposition::NotAvailable),
             (quest, wire::SpellCastDisposition::NotAvailable),
-            (
-                "candidate:spell/divine_healing",
-                wire::SpellCastDisposition::NotAvailable,
-            ),
+            (wrong_vocation, wire::SpellCastDisposition::NotAvailable),
         ];
         for (key, _) in cases {
             assert!(!grants.contains(key), "automatically learned {key}");
