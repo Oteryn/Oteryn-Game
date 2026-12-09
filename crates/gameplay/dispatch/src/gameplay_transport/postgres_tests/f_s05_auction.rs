@@ -21,7 +21,7 @@ use oteryn_protocol_oteryn::refusal_detail::{
     CAPABILITY_COMMAND_REFUSAL_DETAIL_V1, CAPABILITY_REFUSAL_DETAIL_V1, RefusalDetail,
     split_command_refusal_detail,
 };
-use oteryn_protocol_oteryn::{CommandStatus, house as wire};
+use oteryn_protocol_oteryn::{CommandStatus, house as wire, house_sale as sale};
 
 const HOUSE: &str = "oteryn:content.house.admiral_s_avenue_1";
 const AUCTION: u8 = 76;
@@ -326,6 +326,7 @@ fn scenario(case: Case) -> TestResult {
             ));
             assert_eq!(money(&h).await?, (10, 90, 1));
             assert_eq!(title(&h).await?, (2, None, None));
+            admitted = replacement;
         } else if matches!(case, Case::Tie) {
             let command = admitted.continuity.next_command_id;
             assert_eq!(
@@ -356,7 +357,7 @@ fn scenario(case: Case) -> TestResult {
                 exchange(&owner, &mut admitted, command, INTENT, &bid(90)).await?,
                 (
                     CommandStatus::Accepted,
-                    wire::encode_house_result(wire::HouseDisposition::Rejected, 0)
+                    wire::encode_house_result(wire::HouseDisposition::InsufficientFunds, 0)
                 )
             );
             assert_eq!(money(&h).await?, (100, 0, 0));
@@ -390,6 +391,44 @@ fn scenario(case: Case) -> TestResult {
                 "SELECT kind,amount FROM game_account_bank_entries WHERE house_operation_id IS NOT NULL ORDER BY kind",
             ).fetch_all(&h.pool).await?;
             assert_eq!(entries, [(7, 90), (8, 70), (10, 20)]);
+            let command = admitted.continuity.next_command_id;
+            let page = sale::encode_request(&sale::HouseSaleRequest::catalogue(String::new()))
+                .map_err(debug)?;
+            let (status, reply) =
+                exchange(&owner, &mut admitted, command, sale::COMMAND, &page).await?;
+            assert_eq!(status, CommandStatus::Accepted);
+            let page = sale::decode_reply(&reply).map_err(debug)?;
+            let row = page
+                .rows
+                .iter()
+                .find(|row| row.house == HOUSE)
+                .ok_or("title missing in ownership catalogue")?;
+            assert!(row.owner);
+            assert_eq!(row.revision, 2);
+            let stale_notice = sale::encode_request(&sale::HouseSaleRequest {
+                house: HOUSE.into(),
+                action: 1,
+                expected_revision: 1,
+                due_at_unix_ms: page.now_unix_ms + 2 * 86_400_000,
+                recipient: String::new(),
+                price: 0,
+                after_house: String::new(),
+            })
+            .map_err(debug)?;
+            let command = admitted.continuity.next_command_id;
+            assert_eq!(
+                exchange(&owner, &mut admitted, command, sale::COMMAND, &stale_notice).await?,
+                (CommandStatus::Rejected, Vec::new())
+            );
+            let dispositions: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM game_house_dispositions WHERE house_key=$1",
+            )
+            .bind(HOUSE)
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!(dispositions, 0);
+            assert_eq!(title(&h).await?, expected);
+            assert_eq!(money(&h).await?, (80, 0, 3));
         } else if matches!(case, Case::Tie) {
             // HOUSE-OWN-0 §4 orders equal maxima by first arrival. The earlier
             // Account sorts later by UUID. Tibia's winner pays price plus first rent.
@@ -436,6 +475,26 @@ fn scenario(case: Case) -> TestResult {
                     wire::encode_house_result(wire::HouseDisposition::Rejected, 0)
                 )
             );
+            // The wire contract has no closed-auction disposition. Assert
+            // the precise reason at the durable owner as well as the wire reply.
+            let fence = admitted.item_fence.ok_or("missing controller fence")?;
+            let request = HouseBidRequest {
+                operation_id: id(77),
+                command: CommandRef::new(fence.game_session_id, CommandId::new(20).map_err(debug)?),
+                house_key: HOUSE.into(),
+                maximum: 70,
+                content_digest: digest,
+                kind: "private_house",
+                catalogue_rent: 20,
+            };
+            assert!(matches!(
+                h.root
+                    .house_bid(&authority, &h.node, &gate, fence, request)
+                    .await,
+                Err(HouseOwnershipError::Value(
+                    oteryn_gameplay_housing::house_auction::AuctionError::Closed
+                ))
+            ));
             assert_eq!(money(&h).await?, (100, 0, 0));
             assert_eq!(title(&h).await?, (2, None, None));
         }
