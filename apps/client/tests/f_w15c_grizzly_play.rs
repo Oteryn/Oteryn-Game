@@ -22,6 +22,7 @@ const NPC: EntityRef = EntityRef {
 };
 const QUEST: u32 = 1;
 const MISSION: u32 = 1;
+const MISSION_NAME: &str = "Paw and Fur: Crocodiles";
 const ACCEPTED: &str = "Happy hunting! Return here when your task is complete.";
 const REWARDED: &str =
     "You have completed Crocodiles. Your rewards are recorded; ask about bosses and new tasks.";
@@ -83,8 +84,8 @@ async fn replay(mut peer: DuplexStream) -> Result<(), Error> {
     read_frame(&mut peer).await?;
     let (generation, mut sequence) = startup(&mut peer).await?;
     for (index, (text, line, journal)) in [
-        ("yes", ACCEPTED, Some((ACTIVE, false))),
-        ("tasks", REWARDED, Some((REPORTED, true))),
+        ("yes", ACCEPTED, Some(ACTIVE)),
+        ("tasks", REWARDED, Some(REPORTED)),
         ("ice golems", REFUSED, None),
     ]
     .into_iter()
@@ -132,16 +133,16 @@ async fn replay(mut peer: DuplexStream) -> Result<(), Error> {
             )?,
         )
         .await?;
-        if let Some((description, done)) = journal {
+        if let Some(description) = journal {
             let payload = quest_log::encode_quest_log(&QuestLog {
                 view: Some(QuestLogView::Line(QuestLine {
                     quest_index: QUEST,
                     completed: false,
                     missions: vec![QuestMission {
                         mission_index: MISSION,
-                        name: "Crocodiles".into(),
+                        name: MISSION_NAME.into(),
                         text: description.into(),
-                        done,
+                        done: false,
                     }],
                 })),
                 ..QuestLog::default()
@@ -230,13 +231,22 @@ fn grizzly_acceptance_reward_and_refusal_update_conversation_and_journal() -> Re
                 wait_for(&link, ACCEPTED, 1).await?;
                 assert!(link.quest_select_mission(QUEST, MISSION));
                 let journal = panel_text(&link.quest_panel());
-                assert!(journal.contains(ACTIVE), "{journal}");
+                assert!(
+                    journal.lines().any(|line| line == MISSION_NAME),
+                    "{journal}"
+                );
+                assert!(journal.lines().any(|line| line == ACTIVE), "{journal}");
 
                 assert!(link.npc_dialogue_submit(NPC, "tasks"));
                 wait_for(&link, REWARDED, 2).await?;
                 let journal = panel_text(&link.quest_panel());
-                assert!(journal.contains("Crocodiles (completed)"), "{journal}");
-                assert!(journal.contains(REPORTED), "{journal}");
+                // The first report records a reward. The mission stays repeatable
+                // until its source journal track reaches the final stage.
+                assert!(
+                    journal.lines().any(|line| line == MISSION_NAME),
+                    "{journal}"
+                );
+                assert!(journal.lines().any(|line| line == REPORTED), "{journal}");
 
                 assert!(link.npc_dialogue_submit(NPC, "ice golems"));
                 wait_for(&link, REFUSED, 2).await?;
