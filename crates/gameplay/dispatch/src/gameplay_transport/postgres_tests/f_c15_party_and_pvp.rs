@@ -1,4 +1,5 @@
 use super::full_world_support::*;
+use super::house_transfer_fixtures::RecoverySource;
 use super::kill_reward_e2e_fixtures::scenario_thread;
 use super::questpc8_magic_sword_fixtures::raise_level;
 use crate::durability::character_build::{BuildCommitOutcome, BuildOccurrence};
@@ -62,7 +63,10 @@ fn scenario(shared: bool) -> TestResult {
          admitted| {
             step_west(&mut owner, actor, session).await?;
             step_west(&mut owner, actor, session).await?;
-            let (peer, target) = admit_peer(&h, &owner, admitted).await?;
+            let _platform = RecoverySource::start(&h).await?;
+            let (peer, target) = admit_peer(&h, &owner, admitted)
+                .await
+                .map_err(|error| format!("admit C15 peer: {error}"))?;
             let starting_time = owner.owner_now().get();
             if shared {
                 enable_sharing(&owner, admitted, peer, target).await?;
