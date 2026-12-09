@@ -45,7 +45,7 @@ fn bed_skill_dialog_shows_training_choices_and_closes_once_on_sleep_ack()
     assert_eq!(keyboard_button(&panel, true), Some(2));
     assert_eq!(
         displayed.buttons,
-        [(1, "Okay".into()), (2, "Cancel".into())]
+        [(1, String::from("Okay")), (2, String::from("Cancel"))]
     );
     let choice = Answer {
         dialog_id: displayed.id,
