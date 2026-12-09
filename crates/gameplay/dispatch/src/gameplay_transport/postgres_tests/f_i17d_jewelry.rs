@@ -519,7 +519,7 @@ async fn fence_pending(
     tokio::time::resume();
     drop(release);
     watchdog.await?;
-    receive(client, 3, Accepted, Rejected).await?;
+    receive(client, 3, CommandStatus::Rejected, Rejected).await?;
     assert_eq!(custody(pool).await?, before);
     Ok(())
 }
