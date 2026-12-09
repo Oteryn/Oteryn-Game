@@ -243,9 +243,22 @@ fn scenario(case: Case) -> TestResult {
             owner.offered_capabilities(),
             owner.appearance_available(),
         );
+        let supported: &[u32] = if unsupported {
+            &[4, 6, 11, 15, 25]
+        } else {
+            &[4, 6, 15, 25]
+        };
         admitted.continuity.selected_capabilities =
-            SelectedCapabilities::select(&offered, &[4, 6, 15, 25])
+            SelectedCapabilities::select(&offered, supported)
                 .ok_or("USE and appearance capabilities")?;
+        if unsupported {
+            assert!(
+                admitted
+                    .continuity
+                    .selected_capabilities
+                    .contains(wire::world_interaction::CAPABILITY_WORLD_INTERACTION_V1,)
+            );
+        }
         assert!(
             admitted
                 .continuity
