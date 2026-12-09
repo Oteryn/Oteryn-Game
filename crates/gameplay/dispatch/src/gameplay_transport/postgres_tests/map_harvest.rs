@@ -439,9 +439,32 @@ fn scenario(
         };
         let payload = encode_item_use_intent(&intent).map_err(debug)?;
         if fault == Some(Fault::PrewriteRead) {
-            super::event_craft_recovery_fixtures::prewrite_read_refusal(
-                &harness, &owner, admitted, &payload, None, "game_terrain_tool_receipts",
-            ).await?;
+            use crate::gameplay_transport::item_craft::HARVEST_INITIAL_READ_BARRIER;
+            use std::{sync::Arc, time::Duration};
+            let barrier = Arc::new(tokio::sync::Barrier::new(2));
+            eprintln!("harvest prewrite receipt fault fixture database created");
+            let ordinal = admitted.continuity.next_command_id;
+            let (reply, failure) = tokio::time::timeout(Duration::from_secs(30), async {
+                tokio::join!(
+                    HARVEST_INITIAL_READ_BARRIER.scope(Arc::clone(&barrier), exchange(&owner, admitted, ordinal, &payload, None)),
+                    async {
+                        barrier.wait().await;
+                        let renamed = sqlx::query("ALTER TABLE game_terrain_tool_receipts RENAME TO unreadable_harvest_receipts")
+                            .execute(&harness.pool).await;
+                        barrier.wait().await;
+                        renamed
+                    },
+                )
+            }).await?;
+            failure?;
+            sqlx::query("ALTER TABLE unreadable_harvest_receipts RENAME TO game_terrain_tool_receipts")
+                .execute(&harness.pool).await?;
+            let (next, disposition, _) = reply?;
+            assert_eq!(disposition, UseDisposition::Rejected);
+            assert_eq!(next.continuity.next_command_id, ordinal + 1);
+            assert!(owner.states.command_ingress.resumable(&next));
+            assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_terrain_tool_receipts")
+                .fetch_one(&harness.pool).await?, 0);
             drop(owner);
             drop(authority);
             drop(seal);

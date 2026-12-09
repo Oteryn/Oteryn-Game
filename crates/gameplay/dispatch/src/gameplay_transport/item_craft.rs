@@ -87,6 +87,7 @@ pub(super) mod terrain;
 #[cfg(test)]
 tokio::task_local! {
     pub(super) static HARVEST_OPERAND_BARRIER: std::sync::Arc<tokio::sync::Barrier>;
+    pub(super) static HARVEST_INITIAL_READ_BARRIER: std::sync::Arc<tokio::sync::Barrier>;
     pub(super) static CRAFT_RECEIPT_BARRIER: std::cell::RefCell<Option<std::sync::Arc<tokio::sync::Barrier>>>;
     pub(super) static FISHING_CHECKOUT_BARRIER: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
     pub(super) static FISHING_CREDIT_ATTEMPTS: std::cell::Cell<u32>;

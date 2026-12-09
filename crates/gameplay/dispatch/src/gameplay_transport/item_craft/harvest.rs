@@ -94,6 +94,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let retry = AdmissionRetryBudget::for_command(self.root);
         let weights = NativeItemWeights(native).with_suspended_imbuements(self, None);
+        #[cfg(test)]
+        if let Ok(barrier) = HARVEST_INITIAL_READ_BARRIER.try_with(std::sync::Arc::clone) {
+            barrier.wait().await;
+            barrier.wait().await;
+        }
         match retry
             .retry_command_guard(async || {
                 self.root
