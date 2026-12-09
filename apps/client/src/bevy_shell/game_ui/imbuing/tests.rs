@@ -129,7 +129,7 @@ fn render_fixture(mut commands: Commands, skins: Res<Skins>, panel: Res<TestPane
         &skins,
         0,
         1,
-        &panel.0,
+        (&panel.0, None),
         &[],
         &Selection {
             offer: Some(panel.0.offer),
@@ -188,7 +188,7 @@ fn click(owner: &HostOwner, state: &mut State, kind: Kind) {
 #[test]
 fn imbuing_shortcut_requests_window_and_respects_input_fence() -> TestResult {
     use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
-    let (mut owner, mut commands, _) = host()?;
+    let (mut owner, mut commands, outbox) = host()?;
     owner
         .play
         .as_ref()
@@ -204,10 +204,10 @@ fn imbuing_shortcut_requests_window_and_respects_input_fence() -> TestResult {
     owner.route_input(std::slice::from_ref(&key), true);
     assert!(commands.try_recv().is_err());
     owner.route_input(&[key], false);
-    let crate::combat_input::PlayCommand::Imbue(command) = commands.try_recv()? else {
+    let Some(command) = outbox.fixture_imbue_request(commands.try_recv()?) else {
         return Err("query missing".into());
     };
-    assert_eq!(command.0.action, imbuement::ImbuementAction::Query);
+    assert_eq!(command.action, imbuement::ImbuementAction::Query);
     assert!(owner.play.as_ref().ok_or("play")?.link.imbue_panel().open);
     Ok(())
 }
@@ -228,11 +228,11 @@ fn imbuing_commands_require_confirmation_and_show_result() -> TestResult {
     assert!(commands.try_recv().is_err());
     click(&owner, &mut state, Kind::Clear);
     click(&owner, &mut state, Kind::Confirm);
-    let crate::combat_input::PlayCommand::Imbue(command) = commands.try_recv()? else {
+    let Some(command) = outbox.fixture_imbue_request(commands.try_recv()?) else {
         return Err("clear missing".into());
     };
     assert_eq!(
-        command.0.action,
+        command.action,
         imbuement::ImbuementAction::Clear { slot: 0 }
     );
     publish(&outbox, &panel());
@@ -244,11 +244,11 @@ fn imbuing_commands_require_confirmation_and_show_result() -> TestResult {
     click(&owner, &mut state, Kind::Apply);
     assert!(commands.try_recv().is_err());
     click(&owner, &mut state, Kind::Confirm);
-    let crate::combat_input::PlayCommand::Imbue(command) = commands.try_recv()? else {
+    let Some(command) = outbox.fixture_imbue_request(commands.try_recv()?) else {
         return Err("apply missing".into());
     };
     assert_eq!(
-        command.0.action,
+        command.action,
         imbuement::ImbuementAction::Apply {
             slot: 1,
             imbuement: 0
@@ -460,7 +460,15 @@ fn parity_a_apply_case() -> TestResult {
     click(&owner, &mut state, Kind::Apply);
     click(&owner, &mut state, Kind::Confirm);
     assert!(
-        matches!(commands.try_recv()?, crate::combat_input::PlayCommand::Imbue(command) if matches!(command.0.action, imbuement::ImbuementAction::Apply { slot: 1, imbuement: 0 }))
+        outbox
+            .fixture_imbue_request(commands.try_recv()?)
+            .is_some_and(|command| matches!(
+                command.action,
+                imbuement::ImbuementAction::Apply {
+                    slot: 1,
+                    imbuement: 0
+                }
+            ))
     );
     Ok(())
 }
@@ -484,7 +492,7 @@ fn render_shrine_widget(
         &skins,
         0,
         1,
-        &fixture.panel,
+        (&fixture.panel, None),
         &fixture.items,
         &fixture.selection,
     );
@@ -608,7 +616,6 @@ fn shrine_widget_shows_material_name_and_quantity() {
 
 #[test]
 fn imbuing_shrine_only_offers_direct_backpack_items() -> TestResult {
-    use crate::combat_input::PlayCommand;
     use oteryn_client_runtime::depot::{CharacterInventory, ItemEntry, Items};
 
     let (owner, mut commands, outbox) = host()?;
@@ -664,9 +671,9 @@ fn imbuing_shrine_only_offers_direct_backpack_items() -> TestResult {
     assert!(!link.imbue_carried_item(nested.handle));
     assert!(commands.try_recv().is_err());
     app.world_mut().trigger(Activate { entity: items[0].0 });
-    let PlayCommand::Imbue(query) = commands.try_recv()? else {
+    let Some(query) = outbox.fixture_imbue_request(commands.try_recv()?) else {
         return Err("shrine query missing".into());
     };
-    assert_eq!(query.0.item, direct.handle);
+    assert_eq!(query.item, direct.handle);
     Ok(())
 }

@@ -296,7 +296,13 @@ impl HostOwner {
                     .as_ref()
                     .is_some_and(|play| play.link.force_disconnect(sent)) =>
             {
-                self.leave("Disconnected before logout was confirmed.");
+                if let Some(end) = self
+                    .play
+                    .as_mut()
+                    .and_then(|play| play.view.tick(&play.link).err())
+                {
+                    self.finish_play(end);
+                }
                 true
             }
             (Content::Logout, Choice::Logout) => self.play.as_mut().is_some_and(|play| {
@@ -592,3 +598,6 @@ mod party_tests;
 #[cfg(test)]
 #[path = "gameplay_dialogs/audit_lane02.rs"]
 mod audit_lane02;
+
+#[cfg(test)]
+mod lane01_end_tests;

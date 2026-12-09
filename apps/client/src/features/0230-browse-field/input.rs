@@ -41,21 +41,12 @@ pub(in crate::play) fn enqueue_move(
     source: oteryn_session::ItemHandle,
     destination: oteryn_session::ItemMoveDestination,
 ) {
-    let mut m = lock(mailbox);
-    if !super::protocol::begin_move(&mut m.browse_field, source, destination) {
-        return;
-    }
-    if commands
-        .send(PlayCommand::BrowseFieldMove(
-            oteryn_session::ItemMoveIntent {
-                source,
-                destination,
-            },
-        ))
-        .is_err()
-    {
-        super::protocol::send_failed(&mut m.browse_field);
-    }
+    use crate::play::feature_0004_item_view_move::protocol::{Feedback, register_move};
+    register_move(&mut lock(mailbox), commands, oteryn_client_runtime::inventory::MoveRequest {
+        source,
+        destination,
+        count: None,
+    }, Feedback::Browse);
 }
 
 #[path = "up.rs"]

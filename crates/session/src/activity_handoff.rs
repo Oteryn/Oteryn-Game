@@ -61,9 +61,25 @@ impl<S: SessionStream> Session<S> {
         .await?;
         let envelope = decode_wire_envelope(&frame)?;
         envelope.validate(Direction::ServerToClient, true)?;
-        if envelope.message_type() != MessageType::SnapshotBegin
-            || envelope.connection_generation() != receipt.connection_generation
-        {
+        if envelope.connection_generation() != receipt.connection_generation {
+            return Err(invalid());
+        }
+        if envelope.message_type() == MessageType::ProtocolError {
+            if receipt
+                .selection
+                .iter()
+                .any(|id| !self.selected_capabilities.contains(id))
+                || (receipt.requires_ack && receipt.selection != self.selected_capabilities)
+            {
+                return Err(invalid());
+            }
+            if let Some(error) =
+                session_exchange::terminal_protocol_error(&envelope, &receipt.selection)?
+            {
+                return Err(error);
+            }
+        }
+        if envelope.message_type() != MessageType::SnapshotBegin {
             return Err(invalid());
         }
         let begin = decode_snapshot_begin(envelope.payload())?;
@@ -200,9 +216,15 @@ impl<S: SessionStream> Session<S> {
         .await?;
         let envelope = decode_wire_envelope(&frame)?;
         envelope.validate(Direction::ServerToClient, true)?;
-        if envelope.message_type() != MessageType::CommandResult
-            || envelope.connection_generation() != receipt.connection_generation
-            || envelope.server_sequence() != 1
+        if envelope.connection_generation() != receipt.connection_generation {
+            return Err(invalid());
+        }
+        if let Some(error) =
+            session_exchange::terminal_protocol_error(&envelope, &receipt.selection)?
+        {
+            return Err(error);
+        }
+        if envelope.message_type() != MessageType::CommandResult || envelope.server_sequence() != 1
         {
             return Err(invalid());
         }

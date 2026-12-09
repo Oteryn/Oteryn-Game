@@ -208,7 +208,13 @@ fn actual_normalized_world_drag_queues_ground_move_once_and_reset_does_not_abort
         end,
         button(ButtonState::Released),
     )?;
-    let PlayCommand::MoveItem(request) = rx.try_recv()? else {
+    let Some(request) = owner
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .fixture_item_move(&rx.try_recv()?)
+    else {
         return Err("ground move missing".into());
     };
     assert_eq!(request.source, 7.try_into()?);
@@ -313,7 +319,7 @@ fn ordinary_click_actor_overlap_outside_focus_modal_and_stale_generation_never_m
         }
         assert!(
             !std::iter::from_fn(|| rx.try_recv().ok())
-                .any(|command| matches!(command, PlayCommand::MoveItem(_))),
+                .any(|command| matches!(command, PlayCommand::RegisteredExchange { .. })),
             "scope {scope}"
         );
     }
@@ -343,7 +349,13 @@ fn moving_whole_stacks_by_default_submits_ground_drop_without_prompt() -> TestRe
         Vec2::ZERO,
         button(ButtonState::Released),
     )?;
-    let PlayCommand::MoveItem(request) = rx.try_recv()? else {
+    let Some(request) = owner
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .fixture_item_move(&rx.try_recv()?)
+    else {
         return Err("expected whole-stack move".into());
     };
     assert_eq!(request.source, 7.try_into()?);
@@ -393,7 +405,13 @@ fn ground_stack_prompts_then_confirm_uses_real_count() -> TestResult {
     ui.split_count = 4;
     ui.split_text = Some("4".into());
     super::super::amount::confirm(&owner, &mut ui, prompt);
-    let PlayCommand::MoveItem(request) = rx.try_recv()? else {
+    let Some(request) = owner
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .fixture_item_move(&rx.try_recv()?)
+    else {
         return Err("counted move missing".into());
     };
     assert_eq!(request.source, 7.try_into()?);

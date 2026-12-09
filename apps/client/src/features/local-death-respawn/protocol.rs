@@ -545,8 +545,6 @@ pub(in crate::play) fn receive_command(
                 | PlayCommand::StopAttacking(_)
                 | PlayCommand::DailyReward(_)
                 | PlayCommand::Battle(_)
-                | PlayCommand::MoveItem(_)
-                | PlayCommand::BrowseFieldMove(_)
                 | PlayCommand::WorldContext(_)
                 | PlayCommand::MovementSpeech(_)
         );

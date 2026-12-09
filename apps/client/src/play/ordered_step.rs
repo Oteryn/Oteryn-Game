@@ -107,6 +107,7 @@ impl ExchangeProjection for StepAttempt {
             mailbox.command_latency = Some((std::time::Instant::now(), started.elapsed()));
         }
         mailbox.apply_step_outcome(outcome);
+        mailbox.connection.marks_poll.after_manual_step();
         ExchangeReduction::Applied
     }
 }

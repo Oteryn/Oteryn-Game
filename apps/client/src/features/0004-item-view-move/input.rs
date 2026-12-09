@@ -51,7 +51,7 @@ impl PlayLink {
         single: bool,
     ) {
         let mut mailbox = lock(&self.mailbox);
-        if mailbox.inventory_shutdown || mailbox.logout_pending() {
+        if mailbox.inventory_shutdown || mailbox.logout_pending() || mailbox.item_movement.pending {
             return;
         }
         let counted = mailbox.item_count_selected;
@@ -85,7 +85,7 @@ impl PlayLink {
     }
     pub fn item_move_confirm(&self, count: Option<u32>) {
         let mut mailbox = lock(&self.mailbox);
-        if mailbox.inventory_shutdown || mailbox.logout_pending() {
+        if mailbox.inventory_shutdown || mailbox.logout_pending() || mailbox.item_movement.pending {
             return;
         }
         let request = if let Some(count) = count {
@@ -137,13 +137,9 @@ pub(in crate::play) fn send_move(
     commands: &tokio::sync::mpsc::UnboundedSender<crate::combat_input::PlayCommand>,
     request: Option<oteryn_client_runtime::inventory::MoveRequest>,
 ) {
-    if let Some(request) = request
-        && commands
-            .send(crate::combat_input::PlayCommand::MoveItem(request))
-            .is_err()
-    {
+    if let Some(request) = request {
         mailbox.item_movement.pending = false;
-        mailbox.item_movement.feedback = Some(tr!("Session ended"));
+        super::protocol::register_move(mailbox, commands, request, super::protocol::Feedback::Item);
     }
 }
 

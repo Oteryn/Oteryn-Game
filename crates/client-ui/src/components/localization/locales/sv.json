@@ -973,5 +973,11 @@
  "\n{} · placement {} · quantity {}": "\n{} · plats {} · antal {}",
  "\r\n#{}: {} {} ({} → {}) — {}: {}": "\r\n#{}: {} {} ({} → {}) — {}: {}",
  "\r\nDeclaring guild stake: {} gold\r\nOpposing guild stake: {} gold": "\r\nDen förklarande guildens insats: {} guld\r\nMotståndarguildens insats: {} guld",
- "Opposing guild stake (gold, blank to match, 0 for no stake, plus a 1,000-gold fee)": "Motståndargillets insats (guld, lämna tomt för samma insats, 0 för ingen insats, plus 1 000 guld i avgift)"
+ "Opposing guild stake (gold, blank to match, 0 for no stake, plus a 1,000-gold fee)": "Motståndargillets insats (guld, lämna tomt för samma insats, 0 för ingen insats, plus 1 000 guld i avgift)",
+ "Check the item before trying the imbuement again. The operation may have completed.": "Kontrollera föremålet innan du försöker förtrolla det igen. Åtgärden kan redan ha slutförts.",
+ "Check the house before repeating the action. The change may have been applied.": "Kontrollera huset innan du upprepar åtgärden. Ändringen kan redan ha tillämpats.",
+ "Check both locations before moving the item again. It may already have moved.": "Kontrollera båda platserna innan du flyttar föremålet igen. Det kan redan ha flyttats.",
+ "Server error {code}.": "Serverfel {code}.",
+ "Server error {code}. Connection trace {trace}.": "Serverfel {code}. Anslutnings-ID {trace}.",
+ "The connection closed before logout was confirmed.": "Anslutningen stängdes innan utloggningen bekräftades."
 }

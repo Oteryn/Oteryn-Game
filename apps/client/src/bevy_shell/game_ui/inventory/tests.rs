@@ -159,8 +159,8 @@ fn pointer_drop_dispatches_real_move_without_predicting_inventory() -> TestResul
         hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
     });
     assert_eq!(
-        commands.try_recv()?,
-        crate::combat_input::PlayCommand::MoveItem(oteryn_client_runtime::inventory::MoveRequest {
+        outbox.fixture_item_move(&commands.try_recv()?),
+        Some(oteryn_client_runtime::inventory::MoveRequest {
             source: item.handle,
             destination: ItemMoveDestination::MainBackpack,
             count: None
@@ -396,8 +396,8 @@ fn split_buttons_dispatch_selected_count_once_and_reject_an_old_prompt() -> Test
         .id();
     app.world_mut().trigger(Activate { entity: confirm });
     assert_eq!(
-        commands.try_recv()?,
-        crate::combat_input::PlayCommand::MoveItem(oteryn_client_runtime::inventory::MoveRequest {
+        outbox.fixture_item_move(&commands.try_recv()?),
+        Some(oteryn_client_runtime::inventory::MoveRequest {
             source: item.handle,
             destination: ItemMoveDestination::MainBackpack,
             count: Some(7)

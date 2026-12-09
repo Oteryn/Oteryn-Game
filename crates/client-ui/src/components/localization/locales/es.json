@@ -973,5 +973,11 @@
  "\n{} · placement {} · quantity {}": "\n{} · posición {} · cantidad {}",
  "\r\n#{}: {} {} ({} → {}) — {}: {}": "\r\n#{}: {} {} ({} → {}) — {}: {}",
  "\r\nDeclaring guild stake: {} gold\r\nOpposing guild stake: {} gold": "\r\nApuesta de la guild declarante: {} de oro\r\nApuesta de la guild oponente: {} de oro",
- "Opposing guild stake (gold, blank to match, 0 for no stake, plus a 1,000-gold fee)": "Apuesta del gremio rival (oro, vacío para igualar, 0 sin apuesta, más 1000 de oro de comisión)"
+ "Opposing guild stake (gold, blank to match, 0 for no stake, plus a 1,000-gold fee)": "Apuesta del gremio rival (oro, vacío para igualar, 0 sin apuesta, más 1000 de oro de comisión)",
+ "Check the item before trying the imbuement again. The operation may have completed.": "Revisa el objeto antes de volver a intentar la imbuición. Es posible que la operación se haya completado.",
+ "Check the house before repeating the action. The change may have been applied.": "Revisa la casa antes de repetir la acción. Es posible que el cambio ya se haya aplicado.",
+ "Check both locations before moving the item again. It may already have moved.": "Revisa ambos lugares antes de volver a mover el objeto. Es posible que ya se haya movido.",
+ "Server error {code}.": "Error del servidor {code}.",
+ "Server error {code}. Connection trace {trace}.": "Error del servidor {code}. Identificador de conexión {trace}.",
+ "The connection closed before logout was confirmed.": "La conexión se cerró antes de que se confirmara el cierre de sesión."
 }

@@ -132,7 +132,7 @@ fn key(app: &mut App, code: KeyCode) {
 }
 #[test]
 fn numeric_value_change_reaches_retained_move_owner_only_after_confirm() -> TestResult {
-    let (mut app, mut commands, _outbox, item) = app()?;
+    let (mut app, mut commands, outbox, item) = app()?;
     let field = field(&mut app)?;
     change(&mut app, field, "7");
     assert!(commands.try_recv().is_err());
@@ -150,8 +150,8 @@ fn numeric_value_change_reaches_retained_move_owner_only_after_confirm() -> Test
     app.world_mut().trigger(Activate { entity: button });
     app.update();
     assert_eq!(
-        commands.try_recv()?,
-        crate::combat_input::PlayCommand::MoveItem(oteryn_client_runtime::inventory::MoveRequest {
+        outbox.fixture_item_move(&commands.try_recv()?),
+        Some(oteryn_client_runtime::inventory::MoveRequest {
             source: item.handle,
             destination: ItemMoveDestination::MainBackpack,
             count: Some(7)
@@ -275,8 +275,8 @@ fn enter_is_owned_by_the_top_amount_modal_and_editor_identity_survives_refresh()
     key(&mut app, KeyCode::NumpadEnter);
     app.update();
     assert_eq!(
-        commands.try_recv()?,
-        crate::combat_input::PlayCommand::MoveItem(oteryn_client_runtime::inventory::MoveRequest {
+        outbox.fixture_item_move(&commands.try_recv()?),
+        Some(oteryn_client_runtime::inventory::MoveRequest {
             source: item.handle,
             destination: ItemMoveDestination::MainBackpack,
             count: Some(5)
@@ -348,8 +348,8 @@ fn count_buttons_and_all_keep_the_editor_live_and_use_the_latest_stack_bound() -
     app.world_mut().trigger(Activate { entity: button });
     app.update();
     assert_eq!(
-        commands.try_recv()?,
-        crate::combat_input::PlayCommand::MoveItem(oteryn_client_runtime::inventory::MoveRequest {
+        outbox.fixture_item_move(&commands.try_recv()?),
+        Some(oteryn_client_runtime::inventory::MoveRequest {
             source: item.handle,
             destination: ItemMoveDestination::MainBackpack,
             count: Some(7)
@@ -360,7 +360,7 @@ fn count_buttons_and_all_keep_the_editor_live_and_use_the_latest_stack_bound() -
 
 #[test]
 fn native_keyboard_typing_and_enter_in_one_frame_send_the_edited_amount() -> TestResult {
-    let (mut app, mut commands, _outbox, item) = app_with(true)?;
+    let (mut app, mut commands, outbox, item) = app_with(true)?;
     let field = field(&mut app)?;
     let window = app
         .world_mut()
@@ -424,8 +424,8 @@ fn native_keyboard_typing_and_enter_in_one_frame_send_the_edited_amount() -> Tes
         )
     })?;
     assert_eq!(
-        sent,
-        crate::combat_input::PlayCommand::MoveItem(oteryn_client_runtime::inventory::MoveRequest {
+        outbox.fixture_item_move(&sent),
+        Some(oteryn_client_runtime::inventory::MoveRequest {
             source: item.handle,
             destination: ItemMoveDestination::MainBackpack,
             count: Some(7)
@@ -477,7 +477,7 @@ fn cancel_and_stale_field_callbacks_never_commit_the_numeric_draft() -> TestResu
 #[test]
 fn enter_waits_for_the_upstream_async_clipboard_value_before_confirming() -> TestResult {
     use std::sync::{Arc, Mutex};
-    let (mut app, mut commands, _outbox, item) = app_with(true)?;
+    let (mut app, mut commands, outbox, item) = app_with(true)?;
     let field = field(&mut app)?;
     app.world_mut()
         .entity_mut(field)
@@ -504,8 +504,8 @@ fn enter_waits_for_the_upstream_async_clipboard_value_before_confirming() -> Tes
         .map_err(|_| "clipboard fixture lock poisoned")? = Some(Ok("7".to_owned()));
     app.update();
     assert_eq!(
-        commands.try_recv()?,
-        crate::combat_input::PlayCommand::MoveItem(oteryn_client_runtime::inventory::MoveRequest {
+        outbox.fixture_item_move(&commands.try_recv()?),
+        Some(oteryn_client_runtime::inventory::MoveRequest {
             source: item.handle,
             destination: ItemMoveDestination::MainBackpack,
             count: Some(7)

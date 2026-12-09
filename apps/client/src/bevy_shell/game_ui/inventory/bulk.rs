@@ -441,6 +441,13 @@ fn project(
             }
             Some(Status::Confirming) => ("Moving contents…".into(), "Close"),
             Some(Status::Moved(stacks)) => (format!("Moved {stacks} stacks."), "Close"),
+            Some(Status::Uncertain) => (
+                tr!(
+                    "Check both locations before moving the item again. It may already have moved."
+                )
+                .into(),
+                "Close",
+            ),
             Some(Status::Refused) | None => ("Sorry, not possible.".into(), "Close"),
         };
         let label = commands

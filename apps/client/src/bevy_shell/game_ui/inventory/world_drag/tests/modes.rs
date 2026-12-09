@@ -143,7 +143,7 @@ fn priority_click(cursor: bool) -> TestResult {
     assert!(
         !commands
             .iter()
-            .any(|command| matches!(command, PlayCommand::MoveItem(_))),
+            .any(|command| matches!(command, PlayCommand::RegisteredExchange { .. })),
         "a consumed world click cannot also move the ground item"
     );
     Ok(())

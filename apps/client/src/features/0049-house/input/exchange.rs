@@ -4,6 +4,8 @@ use crate::play::mailbox::logout::{
     ExchangeReply, ExchangeRequest, ExchangeSlot, Release,
 };
 use oteryn_client_runtime::raw_feature::FeatureCommand;
+use oteryn_session::property_services::house::{COMMAND_TYPE_HOUSE_GUILD_ACL, COMMAND_TYPE_HOUSE_INTENT};
+use crate::play::mailbox::outcome_notices::Family;
 
 #[derive(Debug)]
 pub(in crate::play) enum Reservation {
@@ -81,14 +83,19 @@ impl ExchangeProjection for HouseExchange {
 
     fn revoke_action(&mut self, _: &mut Mailbox, _: ExchangeId) {}
 
-    fn reduce(&mut self, mailbox: &mut Mailbox, reply: ExchangeReply, _: bool) -> ExchangeReduction {
-        if let ExchangeReply::Feature(reply) = reply {
+    fn reduce(&mut self, mailbox: &mut Mailbox, reply: ExchangeReply, current: bool) -> ExchangeReduction {
+        if current && let ExchangeReply::Feature(reply) = reply {
             mailbox.properties.house.apply(&self.command, &reply);
         }
         ExchangeReduction::Applied
     }
 
-    fn resolved(&mut self, mailbox: &mut Mailbox, _: ExchangeId, outcome: ExchangeOutcome, _: bool) {
+    fn resolved(&mut self, mailbox: &mut Mailbox, id: ExchangeId, outcome: ExchangeOutcome, sent: bool) {
+        if sent && outcome == ExchangeOutcome::Released(Release::Uncertain)
+            && matches!(self.command.kind, COMMAND_TYPE_HOUSE_INTENT | COMMAND_TYPE_HOUSE_GUILD_ACL)
+        {
+            mailbox.connection.notices.record(Family::House, id, None);
+        }
         let house = &mut mailbox.properties.house;
         let reason = match outcome {
             ExchangeOutcome::Released(reason) => reason,
@@ -97,7 +104,9 @@ impl ExchangeProjection for HouseExchange {
                 && house.model.pending.as_ref() == Some(&self.command) => Release::Retired,
             _ => return,
         };
-        if house.activity_revision != self.revision {
+        if house.activity_revision != self.revision
+            || (!self.ownership && house.model.pending.as_ref() != Some(&self.command))
+        {
             return;
         }
         if reason == Release::QueueClosed {
@@ -120,7 +129,7 @@ impl ExchangeProjection for HouseExchange {
         let feedback = match reason {
             Release::QueueClosed => Some(tr!("The session has ended")),
             Release::Unavailable => Some(tr!("Unavailable in this session")),
-            Release::Uncertain => Some("The outcome is unknown. Refresh before retrying."),
+            Release::Uncertain => Some(Family::House.advice()),
             _ => None,
         };
         if self.ownership {

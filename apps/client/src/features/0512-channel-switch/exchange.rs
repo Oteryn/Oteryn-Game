@@ -88,6 +88,13 @@ impl ExchangeProjection for Request {
 
     fn revoke_action(&mut self, _: &mut Mailbox, _: ExchangeId) {}
 
+    fn ends_before_drain(&self, mailbox: &Mailbox, reply: &ExchangeReply) -> bool {
+        if let (Self::Confirm(_), ExchangeReply::Feature(reply)) = (self, reply) {
+            return channel_switch::apply_request(&mut mailbox.channel_switch.clone(), reply, now_ms()).is_some();
+        }
+        false
+    }
+
     fn reduce(&mut self, mailbox: &mut Mailbox, reply: ExchangeReply, _: bool) -> ExchangeReduction {
         let ExchangeReply::Feature(reply) = reply else {
             return ExchangeReduction::Applied;
@@ -98,8 +105,7 @@ impl ExchangeProjection for Request {
             Self::Load => channel_switch::apply_load(panel, &reply),
             Self::Confirm(_) => {
                 if let Some(target) = channel_switch::apply_request(panel, &reply, now_ms()) {
-                    mailbox.channel_switch_target = Some(target);
-                    return ExchangeReduction::Terminal(TerminalDisposition::Ended);
+                    return ExchangeReduction::Terminal(TerminalDisposition::Switch(target));
                 }
                 return ExchangeReduction::Terminal(TerminalDisposition::Refused);
             }
