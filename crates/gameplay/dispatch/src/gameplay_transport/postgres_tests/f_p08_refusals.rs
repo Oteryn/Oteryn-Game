@@ -648,12 +648,25 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
                     (CommandStatus::Rejected, Vec::new()),
                 );
                 assert_eq!(snapshot().await?, before);
+                let invalid_choice = ModificationOperation::ReshapeChoose { choice: Some(4) };
+                assert_eq!(
+                    send(
+                        client,
+                        generation,
+                        3,
+                        invalid_choice.command_type(),
+                        &encode(invalid_choice)
+                    )
+                    .await?,
+                    (CommandStatus::Rejected, Vec::new()),
+                );
+                assert_eq!(snapshot().await?, before);
                 for (command, operation, refusal) in [
-                    (3, modify, ModificationResult::InsufficientDust),
-                    (4, choose, ModificationResult::NoOffer),
-                    (5, modify, ModificationResult::RateLimited),
+                    (4, modify, ModificationResult::InsufficientDust),
+                    (5, choose, ModificationResult::NoOffer),
+                    (6, modify, ModificationResult::RateLimited),
                 ] {
-                    if command == 5 {
+                    if refusal == ModificationResult::RateLimited {
                         let mut states = owner.states.proficiencies.lock().map_err(debug)?;
                         let cap = &mut states
                             .get_mut(&session)
@@ -733,16 +746,25 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
                     result = wait_for_reservation => result,
                 }
             }).await??;
-            super::item_forge_fixtures::recovery::fresh_login(
-                &harness,
-                &owner,
-                &deps,
-                &mut successor,
-            )
-            .await?;
-            drop(writer);
+            let reconnect = async {
+                let result = super::item_forge_fixtures::recovery::fresh_login(
+                    &harness,
+                    &owner,
+                    &deps,
+                    &mut successor,
+                )
+                .await;
+                drop(writer);
+                result
+            };
+            let (reconnected, stale_reply) =
+                tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                    tokio::join!(reconnect, stale.as_mut())
+                })
+                .await?;
+            reconnected?;
             assert!(
-                stale.await.is_none(),
+                stale_reply.is_none(),
                 "the parked old mutation must lose its session fence"
             );
             assert_ne!(successor.game_session_id, session);
@@ -797,6 +819,10 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
             .await?;
             assert_eq!((burns, rank_writes), (1, 1));
         }
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        harness.cleanup().await?;
         eprintln!("POSTGRES_CASE_COMPLETED {name}");
         Ok(())
     })
