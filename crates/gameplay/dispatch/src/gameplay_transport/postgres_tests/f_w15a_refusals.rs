@@ -456,7 +456,7 @@ async fn commit_progress(
             std::sync::Arc::clone(owner.quest_catalogue.as_ref().ok_or("quest catalogue")?),
         )
         .await
-        .map_err(|error| debug(error).into())
+        .map_err(debug)
 }
 
 async fn exchange(
@@ -738,7 +738,10 @@ async fn journal_stages(
     let Some(QuestLogView::Line(line)) = &panel.state.log.view else {
         return Err("server did not preserve selected detail while pinning".into());
     };
-    assert_eq!(panel.state.log.tracked, [line.clone()]);
+    assert_eq!(
+        panel.state.log.tracked.as_slice(),
+        std::slice::from_ref(line)
+    );
     assert!(line.completed);
     assert_eq!(line.missions[0].text, "You got all the ghost scraps.");
 
