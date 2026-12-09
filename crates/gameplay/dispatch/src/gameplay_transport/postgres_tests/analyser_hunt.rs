@@ -9,6 +9,14 @@ fn analyser_party_reset_through_route_clears_shared_measurements() -> super::Tes
 }
 
 #[test]
+fn analyser_party_reset_recovery_keeps_member_loot() -> super::TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    run_hunt(admin, HuntCase::ResetRecovery)
+}
+
+#[test]
 fn analyser_party_valuation_through_route_reprices_retained_counts() -> super::TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());

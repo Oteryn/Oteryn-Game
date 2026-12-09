@@ -379,7 +379,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 super::session_ingress::UseReceipt::PartyHunt {
                     fence,
                     binding,
-                    plan: None,
+                    plan: attempt.hunt_plan.clone(),
                 },
             );
         }
@@ -508,6 +508,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     };
                     world_party::ingress::write_hunt_receipt(&mut tx, &authority, command_type, binding, &payload).await?;
                     let plan = std::sync::Arc::new(plan);
+                    // Start collecting reset totals before COMMIT while the runtime guard
+                    // excludes loot publication. The receipt can remain unresolved after return.
+                    plan.stage_reset(&owner.states.analyser);
                     owner.states.command_ingress.set_use_receipt(
                         reference,
                         Some(super::session_ingress::UseReceipt::PartyHunt {
@@ -545,7 +548,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if let Some((payload, snapshot)) = hunt_reply {
             let _ = runtime.project_world_party(actor, admitted.game_session_id, snapshot);
             if let Some(plan) = attempt.hunt_plan.take() {
-                let _ = plan.apply(&self.states.analyser);
+                let _ = plan.apply_committed(&self.states.analyser, false);
             }
             view.hunt_reply = Some(Ok(payload));
             return None;

@@ -2,8 +2,12 @@
 //! Rules never read these facts. Only selected, exact actor/session bindings have queues.
 use std::collections::{HashMap, HashSet};
 use std::num::{NonZeroU16, NonZeroU32};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
+use super::analyser_party::{
+    Totals,
+    shared::{Boundary, LocalMember, Plan},
+};
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use oteryn_protocol_oteryn::analyser::{
@@ -44,17 +48,21 @@ fn entity_ref(actor: ExactActorRef) -> oteryn_protocol_oteryn::world_spatial_ent
 }
 
 #[derive(Debug)]
+struct PendingHuntReset {
+    plan: Weak<Plan>,
+    totals: Totals,
+}
+
+#[derive(Debug)]
 struct Stream {
     actor: ExactActorRef,
     generation: u64,
     /// Capability 486 selected: damage input may carry the attacker.
     attributed: bool,
     pending: AnalyserPendingQueue,
-    totals: super::analyser_party::Totals,
-    hunt: Option<(
-        super::analyser_party::shared::Boundary,
-        super::analyser_party::Totals,
-    )>,
+    totals: Totals,
+    hunt: Option<(Boundary, Totals)>,
+    pending_hunt_resets: Vec<PendingHuntReset>,
     started: std::time::Instant,
     items: Option<Arc<crate::content::item_ref::ItemDefinitionIndex>>,
 }
@@ -103,6 +111,7 @@ impl AnalyserStreams {
                 pending: AnalyserPendingQueue::default(),
                 totals: Default::default(),
                 hunt: None,
+                pending_hunt_resets: Vec::new(),
                 started: std::time::Instant::now(),
                 items,
             },
@@ -136,6 +145,13 @@ impl AnalyserStreams {
             if let Some((_, totals)) = &mut held.hunt {
                 totals.observe(&fact);
             }
+            held.pending_hunt_resets.retain_mut(|reset| {
+                if reset.plan.strong_count() == 0 {
+                    return false;
+                }
+                reset.totals.observe(&fact);
+                true
+            });
             let attacker = attacker
                 .filter(|attacker| held.attributed && *attacker != actor)
                 .filter(|_| {
@@ -190,31 +206,7 @@ impl AnalyserStreams {
         Some((totals, held.items.clone()))
     }
 
-    pub(super) fn set_hunt_boundaries(
-        &self,
-        members: &[super::analyser_party::shared::LocalMember],
-        reset: bool,
-    ) -> Option<()> {
-        self.project_hunt_boundaries(members, reset, |current, next| current != next)
-    }
-
-    pub(super) fn restore_hunt_boundary(
-        &self,
-        members: &[super::analyser_party::shared::LocalMember],
-    ) -> Option<()> {
-        // Recovery can run after another member starts a newer interval.
-        self.project_hunt_boundaries(members, true, |current, next| next.follows(current))
-    }
-
-    fn project_hunt_boundaries(
-        &self,
-        members: &[super::analyser_party::shared::LocalMember],
-        reset: bool,
-        should_replace: impl Fn(
-            super::analyser_party::shared::Boundary,
-            super::analyser_party::shared::Boundary,
-        ) -> bool,
-    ) -> Option<()> {
+    pub(super) fn set_hunt_boundaries(&self, members: &[LocalMember]) -> Option<()> {
         let mut streams = self.0.lock().ok()?;
         for member in members {
             if let Some(held) = streams
@@ -223,14 +215,67 @@ impl AnalyserStreams {
                 && held
                     .hunt
                     .as_ref()
-                    .is_none_or(|(boundary, _)| should_replace(*boundary, member.boundary))
+                    .is_none_or(|(boundary, _)| *boundary != member.boundary)
             {
-                let totals = if reset {
-                    super::analyser_party::Totals::default()
-                } else {
-                    super::analyser_party::Totals::missing_history()
-                };
-                held.hunt = Some((member.boundary, totals));
+                held.hunt = Some((member.boundary, Totals::missing_history()));
+            }
+        }
+        Some(())
+    }
+
+    pub(super) fn stage_hunt_reset(&self, members: &[LocalMember], plan: &Arc<Plan>) {
+        let Ok(mut streams) = self.0.lock() else {
+            return;
+        };
+        let plan = Arc::downgrade(plan);
+        for member in members {
+            if let Some(held) = streams
+                .get_mut(&member.session)
+                .filter(|held| held.actor == member.actor)
+            {
+                // The receipt plan owns this candidate's lifetime. An aborted reset
+                // can leave the same interval number available for another attempt.
+                held.pending_hunt_resets
+                    .retain(|reset| reset.plan.strong_count() != 0);
+                held.pending_hunt_resets.push(PendingHuntReset {
+                    plan: Weak::clone(&plan),
+                    totals: Totals::default(),
+                });
+            }
+        }
+    }
+
+    pub(super) fn complete_hunt_reset(
+        &self,
+        members: &[LocalMember],
+        plan: &Arc<Plan>,
+        recovered: bool,
+    ) -> Option<()> {
+        let mut streams = self.0.lock().ok()?;
+        let plan = Arc::downgrade(plan);
+        for member in members {
+            let Some(held) = streams
+                .get_mut(&member.session)
+                .filter(|held| held.actor == member.actor)
+            else {
+                continue;
+            };
+            let Some(pending) = held
+                .pending_hunt_resets
+                .iter()
+                .position(|reset| reset.plan.ptr_eq(&plan))
+            else {
+                continue;
+            };
+            let reset = held.pending_hunt_resets.swap_remove(pending);
+            // Recovery can follow a read that installed the same boundary with
+            // missing history, or a membership change or reset that superseded it.
+            if !recovered
+                || held.hunt.as_ref().is_none_or(|(current, _)| {
+                    *current == member.boundary || member.boundary.follows(*current)
+                })
+            {
+                held.hunt = Some((member.boundary, reset.totals));
             }
         }
         Some(())

@@ -562,7 +562,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return ingress.complete_reconciled(reference, true, &[]);
             };
             if let Some(plan) = plan {
-                plan.apply_recovered(&self.states.analyser)?;
+                plan.apply_committed(&self.states.analyser, true)?;
             }
             return ingress.complete_reconciled(reference, false, &bytes);
         }

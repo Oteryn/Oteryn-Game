@@ -129,6 +129,9 @@ pub(super) async fn check(
             }),
         );
     }
+    if matches!(case, HuntCase::ResetRecovery) {
+        return check_reset_recovery(h, owner, players, index).await;
+    }
     // Stale generation cannot change the party interval or the selected valuation.
     let mut stale = players[0];
     stale.continuity.connection_generation += 1;
@@ -313,6 +316,146 @@ pub(super) async fn check(
     assert_eq!(
         wire::HuntInterval::decode(&read)?.source,
         wire::ValuationSource::Market
+    );
+    Ok(())
+}
+
+async fn check_reset_recovery(
+    h: &crate::bestiary_postgres_harness::Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    players: &mut [AdmittedSession],
+    index: &crate::content::item_ref::ItemDefinitionIndex,
+) -> TestResult {
+    use super::daily_reward_fixtures::{results, serve, serve_from};
+    use crate::combat::{CapturedRewardPrincipal, LootDefinitionRef};
+    use crate::durability::item_mint::CommittedItemMint;
+    use crate::gameplay_transport::party_command::{
+        FAIL_PARTY_HUNT_INLINE_RECEIPT_READ, LOSE_PARTY_HUNT_COMMIT_ACK, party_member_handle,
+    };
+    use oteryn_protocol_oteryn::CommandStatus;
+    use std::cell::Cell;
+
+    let member = players[1];
+    let leader = &mut players[0];
+    let reset = [(wire::COMMAND_TYPE_ANALYSER_PARTY_RESET, &[][..])];
+    let (_, frames) = serve(owner, leader, &reset).await?;
+    let initial = results(&frames)?;
+    assert_eq!(initial.len(), 1);
+    assert_eq!(initial[0].1, CommandStatus::Accepted);
+    assert_eq!(wire::HuntInterval::decode(&initial[0].2)?.number, 1);
+
+    let actor = member.runtime_actor.ok_or("connected member actor")?;
+    let session = member.game_session_id;
+    owner.states.analyser.push(
+        actor,
+        session,
+        AnalyserFact::KillLoot {
+            race: None,
+            corpse_items: vec![],
+            gold: 11,
+        },
+    );
+
+    let command = leader.continuity.next_command_id;
+    let (_, frames) = LOSE_PARTY_HUNT_COMMIT_ACK
+        .scope(
+            Cell::new(true),
+            FAIL_PARTY_HUNT_INLINE_RECEIPT_READ.scope((), serve(owner, leader, &reset)),
+        )
+        .await?;
+    assert!(
+        results(&frames)?.is_empty(),
+        "inline receipt remains unresolved"
+    );
+    assert!(!owner.states.command_ingress.resumable(leader));
+    let committed: i64 = sqlx::query_scalar("SELECT hunt_interval FROM game_parties")
+        .fetch_one(&h.pool)
+        .await?;
+    assert_eq!(committed, 2, "loot must arrive after the reset commits");
+
+    let quantity = 37;
+    let character = {
+        let runtime = owner.runtime.lock().await;
+        let lease = runtime
+            .bound_attacker_lease(actor, session)
+            .map_err(super::debug)?;
+        owner.states.analyser.publish_kill_loot(
+            &runtime,
+            &Default::default(),
+            index,
+            (
+                &CapturedRewardPrincipal {
+                    actor,
+                    session,
+                    character: lease.character_id(),
+                    lease_generation: lease.generation(),
+                },
+                "fixture creature",
+            ),
+            None,
+            &[(
+                CommittedItemMint {
+                    transaction_id: [1; 16],
+                    event_id: [2; 16],
+                    item_instance_id: [3; 16],
+                    occurred_at_unix_ms: 0,
+                    envelope_sha256: [0; 32],
+                },
+                LootDefinitionRef::new("Item", "oteryn:item.tibia.i3031", "definition-r1"),
+                quantity,
+            )],
+        );
+        *lease.character_id().as_bytes()
+    };
+
+    owner
+        .recover_pending_use_receipt(leader)
+        .await
+        .ok_or("party recovery")?;
+    owner
+        .states
+        .command_ingress
+        .recover_trade_continuity(leader)
+        .ok_or("recovered continuity")?;
+    let (_, frames) = serve_from(
+        owner,
+        leader,
+        command,
+        &[reset[0], (wire::COMMAND_TYPE_ANALYSER_PARTY_INTERVAL, &[])],
+    )
+    .await?;
+    let replies = results(&frames)?;
+    assert_eq!(replies.len(), 2);
+    assert_eq!(
+        (replies[0].0, replies[0].1),
+        (command, CommandStatus::DuplicateReplay)
+    );
+    assert_eq!(
+        (replies[1].0, replies[1].1),
+        (command + 1, CommandStatus::Accepted)
+    );
+    let current = wire::HuntInterval::decode(&replies[1].2)?;
+    assert_eq!(current.number, 2);
+    let handle = party_member_handle(*leader, character).ok_or("member handle")?;
+    let row = current
+        .members
+        .iter()
+        .find(|row| row.handle == handle)
+        .ok_or("member totals")?;
+    assert_eq!(
+        row.loot_value,
+        u64::from(quantity),
+        "the new interval must include the connected member's gap loot exactly once",
+    );
+    assert!(row.available && !row.incomplete);
+    assert_eq!(
+        current
+            .members
+            .iter()
+            .map(|row| row.loot_value)
+            .sum::<u64>(),
+        u64::from(quantity),
+        "only the connected member earned loot in the new interval",
     );
     Ok(())
 }

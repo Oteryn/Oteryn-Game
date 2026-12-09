@@ -205,16 +205,29 @@ pub(in crate::gameplay_transport) async fn prepare(
 impl Plan {
     pub(in crate::gameplay_transport) fn apply(&self, streams: &AnalyserStreams) -> Option<()> {
         if self.settings.interval > 0 {
-            streams.set_hunt_boundaries(&self.local, self.reset)?;
+            streams.set_hunt_boundaries(&self.local)?;
         }
         Some(())
     }
 
-    pub(in crate::gameplay_transport) fn apply_recovered(&self, streams: &AnalyserStreams) -> Option<()> {
-        if self.reset && self.settings.interval > 0 {
-            streams.restore_hunt_boundary(&self.local)?;
+    pub(in crate::gameplay_transport) fn stage_reset(self: &Arc<Self>, streams: &AnalyserStreams) {
+        if self.reset {
+            streams.stage_hunt_reset(&self.local, self);
         }
-        Some(())
+    }
+
+    pub(in crate::gameplay_transport) fn apply_committed(
+        self: &Arc<Self>,
+        streams: &AnalyserStreams,
+        recovered: bool,
+    ) -> Option<()> {
+        if self.reset {
+            streams.complete_hunt_reset(&self.local, self, recovered)
+        } else if recovered {
+            Some(())
+        } else {
+            self.apply(streams)
+        }
     }
 
     pub(in crate::gameplay_transport) fn finish(
