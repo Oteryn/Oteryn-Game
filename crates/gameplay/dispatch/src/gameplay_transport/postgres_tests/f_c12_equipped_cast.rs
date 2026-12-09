@@ -166,7 +166,7 @@ async fn exercise(admin: String, combat: bool) -> TestResult {
         (2, 11, -7),
     );
     let mut deps =
-        Dependencies::with_content_and_capacity(cp, room.clone(), native.spell_book().clone(), 4)?;
+        Dependencies::with_content_and_capacity(cp, room.clone(), native.spell_book().clone(), 8)?;
     let caster_facts = crate::spell::cast::CharacterCastFacts {
         level: if combat { 20 } else { FACTS.level },
         ..FACTS
