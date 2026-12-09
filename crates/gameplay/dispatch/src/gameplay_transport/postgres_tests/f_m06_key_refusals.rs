@@ -720,7 +720,7 @@ async fn scenario(admin: String, case: DoorCase, name: &str) -> TestResult {
                     StepDirection::East
                 };
                 if matches!(case, DoorCase::ResumeClose) {
-                    lose_step_reply(&owner, next, direction).await?;
+                    let lost = lose_step_reply(&owner, next, direction).await?;
                     assert_eq!(map.facts().doors().revision(placement_key), 1);
                     assert!(!map.facts().base_hidden(coin_key));
                     assert_eq!(
@@ -742,13 +742,6 @@ async fn scenario(admin: String, case: DoorCase, name: &str) -> TestResult {
                     );
 
                     use super::house_transfer_fixtures::{RecoverySource, resume_same_session};
-                    use crate::gameplay_transport::connection::ControlLossResult;
-                    assert_eq!(
-                        owner
-                            .lose_control(next, std::time::Duration::ZERO, None)
-                            .await,
-                        ControlLossResult::Recorded
-                    );
                     let resumed = resume_same_session(
                         &owner,
                         next.game_session_id,
@@ -757,7 +750,11 @@ async fn scenario(admin: String, case: DoorCase, name: &str) -> TestResult {
                         next.continuity.selected_capabilities.as_slice(),
                     )
                     .await?;
-                    assert_eq!(resumed.runtime_actor, next.runtime_actor);
+                    assert_eq!(
+                        resumed.continuity.next_command_id,
+                        lost.continuity.next_command_id
+                    );
+                    assert_eq!(resumed.runtime_actor, lost.runtime_actor);
                     assert_eq!(
                         resumed.continuity.connection_generation,
                         next.continuity.connection_generation + 1
@@ -830,26 +827,25 @@ async fn scenario(admin: String, case: DoorCase, name: &str) -> TestResult {
     Ok(())
 }
 
-/// Drop the original connection while its actual STEP is committed and the
-/// doorway callback is waiting to read the item projection.
+/// Close the peer before the door callback and let dispatch retain the STEP result.
 async fn lose_step_reply(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     admitted: crate::gameplay_transport::connection::AdmittedSession,
     direction: oteryn_protocol_oteryn::world_spatial::StepDirection,
-) -> TestResult {
+) -> TestResult<crate::gameplay_transport::connection::AdmittedSession> {
     use crate::foundation::{MessageType, decode_wire_envelope};
     use crate::gameplay_transport::{
-        connection::{IDLE_LIVENESS, serve_admitted},
-        paced_movement::special_movement::DIRECT_DOOR_GROUND_BARRIER,
+        connection::{ConnectionEnd, ControlLossResult, IDLE_LIVENESS, serve_admitted},
+        paced_movement::{STEP_CALLBACK_BARRIER, StepCallback},
         tcp_tls::{read_frame, write_frame},
     };
-    use std::sync::Arc;
+    use std::{sync::Arc, time::Duration};
     use tokio::sync::Notify;
 
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let barrier = Arc::new((Notify::new(), Notify::new()));
-    let serving = DIRECT_DOOR_GROUND_BARRIER.scope(
-        Arc::clone(&barrier),
+    let serving = STEP_CALLBACK_BARRIER.scope(
+        (StepCallback::Door, Arc::clone(&barrier)),
         serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
     );
     let client = async {
@@ -869,25 +865,34 @@ async fn lose_step_reply(
             },
         )?;
         write_frame(&mut client, &wire).await?;
-        loop {
-            tokio::select! {
-                () = barrier.0.notified() => return Ok(()),
-                reply = read_frame(&mut client) => {
-                    let frame = reply?;
-                    if decode_wire_envelope(&frame)?.message_type() == MessageType::CommandResult {
-                        return Err("STEP reply arrived before the door callback".into());
-                    }
-                },
-            }
-        }
+        barrier.0.notified().await;
+        drop(client);
+        assert_eq!(
+            owner.lose_control(admitted, Duration::ZERO, None).await,
+            ControlLossResult::Recorded
+        );
+        barrier.1.notify_one();
+        Ok::<_, Box<dyn std::error::Error>>(())
     };
-    tokio::time::timeout(std::time::Duration::from_secs(30), async {
-        tokio::select! {
-            end = serving => Err(format!("connection ended before door callback: {end:?}").into()),
-            result = client => result,
-        }
+    let (end, sent) = tokio::time::timeout(Duration::from_secs(30), async {
+        tokio::join!(serving, client)
     })
-    .await?
+    .await?;
+    sent?;
+    let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
+        return Err(format!("STEP transport ended with {end:?}").into());
+    };
+    assert_eq!(
+        lost.continuity.next_command_id,
+        admitted.continuity.next_command_id + 1
+    );
+    // The fixture runs loss recording concurrently with the last command. Publish
+    // the returned continuity once dispatch has retained its unsent reply.
+    owner
+        .states
+        .insert_lost(lost)
+        .map_err(|()| "publish the final lost-session cursor")?;
+    Ok(lost)
 }
 
 async fn seed_quest_storage(harness: &Harness) -> TestResult {
