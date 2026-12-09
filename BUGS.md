@@ -4,4 +4,4 @@
 
 - `crates/gameplay/durability/src/durability/item_craft.rs:1143` omitted achievement progress after durable corpse skinning. Both the competing-command and interrupted-settlement tests committed one leather and observed Skin Deep at 499 instead of 500. Both passed against PostgreSQL with the fix in `eaf0d01c4b3553020c4044e723c14e5fa69918dd`, reaching 500 exactly once.
 
-- `crates/gameplay/dispatch/src/gameplay_transport/item_craft.rs:512` returned an unresolved command when an unsupported tool or target reached the Ground sculpture check. The skinning wire test expected `NothingToUse` and observed `command_receipt_unresolved` followed by early EOF. Fix commit `8ea8e3d78d10a5e91405b2eac6b5c88adfc27897`.
+- `crates/gameplay/dispatch/src/gameplay_transport/item_craft.rs:512` returned an unresolved command when an unsupported tool or target reached the Ground sculpture check. The skinning wire test expected `NothingToUse` and observed `command_receipt_unresolved` followed by early EOF. The PostgreSQL capture and replay passed with fix `8ea8e3d78d10a5e91405b2eac6b5c88adfc27897`, returning `NothingToUse` for the wrong stake and spent corpse.
