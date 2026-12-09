@@ -17,9 +17,47 @@ const POSITION: ActorPosition = ActorPosition {
 };
 const CONTENT: [u8; 32] = [0xa1; 32];
 const PLAYER: EntityRef = EntityRef {
-    identity: [0x5a; 16],
-    generation: 9,
+    identity: [
+        151, 173, 203, 168, 172, 93, 131, 75, 36, 24, 97, 103, 235, 25, 168, 209,
+    ],
+    generation: 1,
 };
+// Serialized by the live dispatch owner in f_s08_target_matrix.rs. The Optional
+// world capture follows a Red Fist request with secure mode off. The three
+// skull payloads use the same target placement in the Open world.
+const MODE_OVERRIDE: &[u8] = &[0x08, 0x02, 0x10, 0x01, 0x18, 0x00, 0x20, 0x00];
+const SKULL_PROGRESSION: [(u8, &str, &[u8]); 3] = [
+    (
+        3,
+        "White",
+        &[
+            0x0a, 0x18, 0x0a, 0x10, 0x34, 0x3a, 0xde, 0x02, 0x83, 0x5b, 0x9c, 0x63, 0x1d, 0x3f,
+            0xff, 0xc2, 0xf3, 0xe1, 0x25, 0xd6, 0x10, 0x01, 0x18, 0x00, 0x20, 0x00, 0x0a, 0x18,
+            0x0a, 0x10, 0x97, 0xad, 0xcb, 0xa8, 0xac, 0x5d, 0x83, 0x4b, 0x24, 0x18, 0x61, 0x67,
+            0xeb, 0x19, 0xa8, 0xd1, 0x10, 0x01, 0x18, 0x00, 0x20, 0x03,
+        ],
+    ),
+    (
+        4,
+        "Red",
+        &[
+            0x0a, 0x18, 0x0a, 0x10, 0x34, 0x3a, 0xde, 0x02, 0x83, 0x5b, 0x9c, 0x63, 0x1d, 0x3f,
+            0xff, 0xc2, 0xf3, 0xe1, 0x25, 0xd6, 0x10, 0x01, 0x18, 0x00, 0x20, 0x00, 0x0a, 0x18,
+            0x0a, 0x10, 0x97, 0xad, 0xcb, 0xa8, 0xac, 0x5d, 0x83, 0x4b, 0x24, 0x18, 0x61, 0x67,
+            0xeb, 0x19, 0xa8, 0xd1, 0x10, 0x01, 0x18, 0x00, 0x20, 0x04,
+        ],
+    ),
+    (
+        5,
+        "Black",
+        &[
+            0x0a, 0x18, 0x0a, 0x10, 0x34, 0x3a, 0xde, 0x02, 0x83, 0x5b, 0x9c, 0x63, 0x1d, 0x3f,
+            0xff, 0xc2, 0xf3, 0xe1, 0x25, 0xd6, 0x10, 0x01, 0x18, 0x00, 0x20, 0x00, 0x0a, 0x18,
+            0x0a, 0x10, 0x97, 0xad, 0xcb, 0xa8, 0xac, 0x5d, 0x83, 0x4b, 0x24, 0x18, 0x61, 0x67,
+            0xeb, 0x19, 0xa8, 0xd1, 0x10, 0x01, 0x18, 0x00, 0x20, 0x05,
+        ],
+    ),
+];
 const TIMEOUT: Duration = Duration::from_secs(5);
 
 fn id(marker: u8) -> [u8; 16] {
@@ -33,7 +71,11 @@ fn debug(error: impl std::fmt::Debug) -> Box<dyn std::error::Error + Send + Sync
     format!("{error:?}").into()
 }
 
-async fn accept(peer: &mut DuplexStream, initial: expert::ExpertFightModes) -> TestResult {
+async fn accept(
+    peer: &mut DuplexStream,
+    initial: expert::ExpertFightModes,
+    target_generation: u64,
+) -> TestResult {
     read_frame(peer).await?;
     write_frame(
         peer,
@@ -49,23 +91,40 @@ async fn accept(peer: &mut DuplexStream, initial: expert::ExpertFightModes) -> T
         })?,
     )
     .await?;
+    let roster = wire::party_skull::decode_party_icons(SKULL_PROGRESSION[0].2).map_err(debug)?;
+    let observer = roster
+        .iter()
+        .find(|icon| icon.entity != PLAYER)
+        .ok_or("captured observer")?
+        .entity;
+    let entities = roster
+        .into_iter()
+        .map(|icon| spatial::WorldSpatialEntity {
+            motion: None,
+            display_name: None,
+            kind: spatial::EntityKind::Player,
+            entity: if icon.entity == PLAYER {
+                EntityRef {
+                    generation: target_generation,
+                    ..PLAYER
+                }
+            } else {
+                icon.entity
+            },
+            position: POSITION,
+            detail: spatial::EntityDetail::Actor {
+                direction: wire::world_spatial::StepDirection::South,
+                appearance_ref: 1,
+                health_percent: 100,
+            },
+        })
+        .collect();
     let entities =
         spatial::encode_world_spatial_entities_snapshot(&spatial::WorldSpatialEntitiesSnapshot {
             content_generation: CONTENT,
             actor_position: POSITION,
-            own_identity: PLAYER.identity,
-            entities: vec![spatial::WorldSpatialEntity {
-                motion: None,
-                display_name: None,
-                kind: spatial::EntityKind::Player,
-                entity: PLAYER,
-                position: POSITION,
-                detail: spatial::EntityDetail::Actor {
-                    direction: wire::world_spatial::StepDirection::South,
-                    appearance_ref: 1,
-                    health_percent: 100,
-                },
-            }],
+            own_identity: observer.identity,
+            entities,
         })
         .map_err(debug)?;
     let overlay = wire::world_object::encode_world_object_overlay_snapshot(&[]).map_err(debug)?;
@@ -96,10 +155,11 @@ async fn accept(peer: &mut DuplexStream, initial: expert::ExpertFightModes) -> T
 
 async fn open(
     initial: expert::ExpertFightModes,
+    target_generation: u64,
 ) -> TestResult<(Session<DuplexStream>, DuplexStream)> {
     let (client, mut peer) = tokio::io::duplex(64 << 10);
     let (accepted, session) = tokio::join!(
-        accept(&mut peer, initial),
+        accept(&mut peer, initial, target_generation),
         Session::admit(
             client,
             Admission {
@@ -117,17 +177,23 @@ async fn open(
     Ok((session?, peer))
 }
 
-fn skull_frame(sequence: u64, revision: u64, entity: EntityRef, skull: u8) -> TestResult<Vec<u8>> {
-    let body = spatial::encode_world_spatial_entities_sidecar_delta(
-        CONTENT,
-        POSITION,
-        &spatial::DeltaSidecar::PartyIcons(vec![wire::party_skull::PartyIcon {
-            entity,
-            shield: 0,
-            skull,
-        }]),
-    )
-    .map_err(debug)?;
+fn skull_frame(sequence: u64, revision: u64, payload: &[u8]) -> TestResult<Vec<u8>> {
+    let mut body =
+        spatial::encode_world_spatial_entities_delta(&spatial::WorldSpatialEntitiesDelta {
+            content_generation: CONTENT,
+            actor_position: POSITION,
+            enter: vec![],
+            update: vec![],
+            leave: vec![],
+        })
+        .map_err(debug)?;
+    let length = u8::try_from(payload.len())?;
+    assert!(
+        length < 128,
+        "fixture sidecar length must use one varint byte"
+    );
+    body.extend([0x32, length]); // Spatial delta field 6, length-delimited PartyIcons.
+    body.extend_from_slice(payload);
     Ok(wire::encode_state_delta(
         GAME_GENERATION,
         sequence,
@@ -162,10 +228,18 @@ fn f_s08_client_confirms_overridden_mode_and_skull_progression() -> TestResult {
                         expert: expert::ExpertMode::WhiteHand,
                         ..expert::ExpertFightModes::default()
                     };
-                    let (session, mut peer) = open(initial).await?;
+                    let (session, mut peer) = open(initial, PLAYER.generation).await?;
                     let (link, commands, outbox) = play_channel();
                     let play = tokio::spawn(run_session(session, commands, outbox));
                     condition(|| link.pvp_expert_panel().confirmed == Some(initial)).await?;
+                    let requested = expert::ExpertFightModes {
+                        modes: attack::FightModes {
+                            secure: false,
+                            ..initial.modes
+                        },
+                        expert: expert::ExpertMode::RedFist,
+                    };
+                    link.pvp_expert_edit(2, "0".into());
                     link.pvp_expert_edit(3, "3".into());
                     link.pvp_expert_request(Intent::Apply);
                     let command = tokio::time::timeout(TIMEOUT, read_frame(&mut peer)).await??;
@@ -176,10 +250,8 @@ fn f_s08_client_confirms_overridden_mode_and_skull_progression() -> TestResult {
                         expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT
                     );
                     assert_eq!(
-                        expert::decode_expert_fight_modes(command.payload)
-                            .map_err(debug)?
-                            .expert,
-                        expert::ExpertMode::RedFist
+                        expert::decode_expert_fight_modes(command.payload).map_err(debug)?,
+                        requested
                     );
                     write_frame(
                         &mut peer,
@@ -198,54 +270,44 @@ fn f_s08_client_confirms_overridden_mode_and_skull_progression() -> TestResult {
                     assert_eq!(link.pvp_expert_panel().confirmed, Some(initial));
                     let confirmed = expert::ExpertFightModes {
                         expert: expert::ExpertMode::Dove,
-                        ..initial
+                        ..requested
                     };
                     write_frame(
                         &mut peer,
-                        &wire::encode_state_delta(
-                            GAME_GENERATION,
-                            3,
-                            52,
-                            1,
-                            2,
-                            1,
-                            &expert::encode_expert_fight_modes(&confirmed),
-                        )?,
+                        &wire::encode_state_delta(GAME_GENERATION, 3, 52, 1, 2, 1, MODE_OVERRIDE)?,
                     )
                     .await?;
-                    for (offset, (skull, label)) in [(3, "White"), (4, "Red"), (5, "Black")]
-                        .into_iter()
-                        .enumerate()
+                    for (offset, (skull, label, payload)) in
+                        SKULL_PROGRESSION.into_iter().enumerate()
                     {
                         let offset = u64::try_from(offset)?;
-                        write_frame(
-                            &mut peer,
-                            &skull_frame(4 + offset, 1 + offset, PLAYER, skull)?,
-                        )
-                        .await?;
+                        write_frame(&mut peer, &skull_frame(4 + offset, 1 + offset, payload)?)
+                            .await?;
                         condition(|| {
                             link.party_skull_panel()
                                 .icons
-                                .first()
-                                .is_some_and(|icon| icon.skull == skull)
+                                .iter()
+                                .any(|icon| icon.entity == PLAYER && icon.skull == skull)
                         })
                         .await?;
                         let panel = link.party_skull_panel();
                         assert_eq!(
-                            panel.icons.as_slice(),
-                            &[wire::party_skull::PartyIcon {
-                                entity: PLAYER,
-                                shield: 0,
-                                skull
-                            }]
+                            panel.icons,
+                            wire::party_skull::decode_party_icons(payload).map_err(debug)?
                         );
+                        let player = panel
+                            .icons
+                            .iter()
+                            .find(|icon| icon.entity == PLAYER)
+                            .ok_or("visible skull target")?;
+                        assert_eq!((player.shield, player.skull), (0, skull));
                         assert!(panel.summary.contains(&format!("Skull: {label}")));
                     }
                     assert_eq!(link.pvp_expert_panel().confirmed, Some(confirmed));
                     drop(peer);
                     tokio::time::timeout(TIMEOUT, play).await??;
 
-                    let (mut session, mut peer) = open(confirmed).await?;
+                    let (mut session, mut peer) = open(confirmed, PLAYER.generation).await?;
                     write_frame(
                         &mut peer,
                         &wire::encode_state_delta(
@@ -268,20 +330,8 @@ fn f_s08_client_confirms_overridden_mode_and_skull_progression() -> TestResult {
                     ));
                     assert!(session.take_events().is_empty());
 
-                    let (mut session, mut peer) = open(confirmed).await?;
-                    write_frame(
-                        &mut peer,
-                        &skull_frame(
-                            2,
-                            1,
-                            EntityRef {
-                                generation: 8,
-                                ..PLAYER
-                            },
-                            4,
-                        )?,
-                    )
-                    .await?;
+                    let (mut session, mut peer) = open(confirmed, PLAYER.generation + 1).await?;
+                    write_frame(&mut peer, &skull_frame(2, 1, SKULL_PROGRESSION[1].2)?).await?;
                     let error = session.wait_for_events(TIMEOUT).await;
                     assert!(matches!(
                         error,
