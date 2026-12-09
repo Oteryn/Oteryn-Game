@@ -552,10 +552,7 @@ fn task_board_weekly_delivery_replays_after_lost_ack_with_one_debit_and_credit()
             .bind(i64::from(delivery.required)).bind(&entry).execute(&mut *tx).await?;
             tx.commit().await?;
 
-            let xp = sqlx::query_scalar::<_, i64>(
-                "SELECT total_experience FROM game_character_progression_state",
-            );
-            let before_xp = xp.fetch_one(&h.pool).await?;
+            let before_xp = experience(h).await?;
             let (_resumed, reply) = recover_paid_command(
                 owner,
                 h,
@@ -575,7 +572,7 @@ fn task_board_weekly_delivery_replays_after_lost_ack_with_one_debit_and_credit()
             );
             assert_eq!(reply.weekly.pending_soulseals, 1);
             // Crystal 201189f8 src/io/ioweeklytasks.cpp:989-1029, at admitted level 8.
-            assert_eq!(xp.fetch_one(&h.pool).await?, before_xp + 1100);
+            assert_eq!(experience(h).await?, before_xp + 1100);
             let debits: Vec<i64> = sqlx::query_scalar(
             "SELECT amount FROM game_character_stash_entries WHERE definition_key=$1 AND quantity_after<quantity_before"
         ).bind(&item.key).fetch_all(&h.pool).await?;
@@ -636,9 +633,6 @@ fn task_board_weekly_kill_awards_recalculate_across_level_up_before_monday_settl
                 .await?;
             tx.commit().await?;
 
-            let xp = sqlx::query_scalar::<_, i64>(
-                "SELECT total_experience FROM game_character_progression_state",
-            );
             for (tag, expected) in [(1, before), (2, before + 162_050 + 165_503)] {
                 let fence = owner
                     .current_quest_fence(admitted.game_session_id)
@@ -652,9 +646,9 @@ fn task_board_weekly_kill_awards_recalculate_across_level_up_before_monday_settl
                 assert!(owner.credit_task_board_kill(fence, &race, occurrence).await);
                 // Crystal 201189f8 src/io/ioweeklytasks.cpp:228-267,989-1029.
                 // The any-creature completion levels 82 -> 83 before the race completion.
-                assert_eq!(xp.fetch_one(&h.pool).await?, expected);
+                assert_eq!(experience(h).await?, expected);
                 assert!(owner.credit_task_board_kill(fence, &race, occurrence).await);
-                assert_eq!(xp.fetch_one(&h.pool).await?, expected);
+                assert_eq!(experience(h).await?, expected);
             }
             let pending = board(owner, &mut admitted, 4, 0, "").await?;
             assert_eq!((pending.points, pending.soulseals), (0, 0));
@@ -896,10 +890,7 @@ fn task_board_gold_bounty_requires_matching_kills_and_credits_fixed_rewards() ->
                 dust: 0,
             });
             historical_board(h, &serde_json::to_value(data)?).await?;
-            let xp = sqlx::query_scalar::<_, i64>(
-                "SELECT total_experience FROM game_character_progression_state",
-            );
-            let before = xp.fetch_one(&h.pool).await?;
+            let before = experience(h).await?;
             for (tag, race, kills, state) in [
                 (1, "oteryn:creature.cave_rat", 48, 2),
                 (2, "oteryn:creature.rat", 49, 2),
@@ -919,14 +910,14 @@ fn task_board_gold_bounty_requires_matching_kills_and_credits_fixed_rewards() ->
                 assert_eq!(reply.bounty.state, state);
                 assert_eq!(reply.bounty.current, kills);
                 assert_eq!((reply.bounty_points, reply.bounty.rerolls), (0, 0));
-                assert_eq!(xp.fetch_one(&h.pool).await?, before);
+                assert_eq!(experience(h).await?, before);
             }
             let paid = board(owner, &mut admitted, 9, 0, "").await?;
             assert_eq!(
                 (paid.refusal, paid.bounty_points, paid.bounty.rerolls),
                 (0, 12, 1)
             );
-            assert_eq!(xp.fetch_one(&h.pool).await?, before + 600);
+            assert_eq!(experience(h).await?, before + 600);
             Ok(())
         },
     )
@@ -943,4 +934,12 @@ async fn historical_board(h: &Harness, body: &serde_json::Value) -> TestResult {
         .await?;
     tx.commit().await?;
     Ok(())
+}
+
+async fn experience(h: &Harness) -> TestResult<i64> {
+    Ok(
+        sqlx::query_scalar("SELECT total_experience FROM game_character_progression_state")
+            .fetch_one(&h.pool)
+            .await?,
+    )
 }

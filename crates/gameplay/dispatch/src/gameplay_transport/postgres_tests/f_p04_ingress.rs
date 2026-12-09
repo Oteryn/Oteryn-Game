@@ -58,11 +58,13 @@ fn task_board_rejects_invalid_ingress_without_creating_board_or_receipt() -> Tes
                     item_fence: None,
                     ..admitted
                 };
-                let durable_counts = sqlx::query_as::<_, (i64, i64)>(
-                    "SELECT (SELECT count(*) FROM game_character_task_boards), \
+                let durable_counts = || {
+                    sqlx::query_as::<_, (i64, i64)>(
+                        "SELECT (SELECT count(*) FROM game_character_task_boards), \
                             (SELECT count(*) FROM game_task_board_receipts)",
-                );
-                assert_eq!(durable_counts.fetch_one(&harness.pool).await?, (0, 0));
+                    )
+                };
+                assert_eq!(durable_counts().fetch_one(&harness.pool).await?, (0, 0));
                 for (index, (label, session, kind, payload)) in [
                     (
                         "unknown action",
@@ -136,7 +138,7 @@ fn task_board_rejects_invalid_ingress_without_creating_board_or_receipt() -> Tes
                         "{label}: {reply:?}"
                     );
                     assert_eq!(
-                        durable_counts.fetch_one(&harness.pool).await?,
+                        durable_counts().fetch_one(&harness.pool).await?,
                         (0, 0),
                         "{label}"
                     );
