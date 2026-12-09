@@ -2,7 +2,7 @@ use oteryn_client::combat_input::{CombatCommand, CombatReport};
 use oteryn_client::play::{PlayLink, Stepper, SubmissionStamp, play_channel, run_session};
 use oteryn_client_runtime::raw_feature::FeatureCommand;
 use oteryn_client_ui::cyclopedia_map::Intent;
-use oteryn_protocol_oteryn::CommandStatus;
+use oteryn_protocol_oteryn::{MessageType, decode_command_result, decode_wire_envelope};
 use oteryn_session::{
     ExchangeProgress, GatedCommandResult, LogoutResult, SessionError, SessionEvent, StepDirection,
     StepOutcome,
@@ -14,15 +14,12 @@ type TestResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
 struct Exchange {
     kind: u32,
     intent: &'static [u8],
-    payload: &'static [u8],
+    frame: &'static [u8],
 }
 
-struct WirePeer {
-    exchanges: VecDeque<Exchange>,
-    next: u64,
-}
+struct RecordedPeer(VecDeque<Exchange>);
 
-impl Stepper for WirePeer {
+impl Stepper for RecordedPeer {
     fn feature_selected(&self, capability: u32) -> bool {
         capability == 57
     }
@@ -42,14 +39,17 @@ impl Stepper for WirePeer {
             (command.kind, command.payload.as_slice()),
             (recorded.kind, recorded.intent)
         );
-        let id = self.next;
-        self.next += 1;
-        assert!(progress.fixture_first_write(command.kind, id));
+        let header =
+            decode_wire_envelope(recorded.frame).map_err(|_| SessionError::SessionUnusable)?;
+        assert_eq!(header.message_type(), MessageType::CommandResult);
+        let reply =
+            decode_command_result(header.payload()).map_err(|_| SessionError::SessionUnusable)?;
+        assert!(progress.fixture_first_write(command.kind, reply.command_id));
         Ok(GatedCommandResult {
-            command_id: id,
-            server_sequence: id,
-            status: CommandStatus::Accepted,
-            payload: recorded.payload.to_vec(),
+            command_id: reply.command_id,
+            server_sequence: header.server_sequence(),
+            status: reply.status,
+            payload: reply.payload.to_vec(),
         })
     }
 
@@ -89,16 +89,29 @@ async fn settle(link: &PlayLink) -> TestResult {
     Ok(())
 }
 
-// Fixed protocol payloads for initial discovery, a 15-gold donation, and reset.
-// Replace these draft vectors with the real dispatch CommandResult recordings.
-const DISCOVERED: &[u8] = &[
-    0, 2, 0, 0, 0, 0, 0, 0, 0, 1, 7, 100, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0,
+// CommandResult frames captured by the PostgreSQL case
+// discovery_speed_boundaries_change_the_routed_step_wait.
+// Keep them independent of the client-side encoder.
+const EXPLORATION: &[u8] = &[
+    0x08, 0x08, 0x10, 0x01, 0x18, 0x05, 0x22, 0x24, 0x08, 0x05, 0x10, 0x01, 0x2a, 0x1e, 0x00, 0x03,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x07, 0x64, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00,
 ];
-const DONATED: &[u8] = &[
-    0, 3, 0, 0, 0, 0, 0, 0, 0, 1, 7, 100, 15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0,
+const SPEED: &[u8] = &[
+    0x08, 0x08, 0x10, 0x01, 0x18, 0x06, 0x22, 0x08, 0x08, 0x06, 0x10, 0x01, 0x2a, 0x02, 0xc3, 0x00,
+];
+const DONATION: &[u8] = &[
+    0x08, 0x08, 0x10, 0x01, 0x18, 0x07, 0x22, 0x24, 0x08, 0x07, 0x10, 0x01, 0x2a, 0x1e, 0x00, 0x04,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x07, 0x64, 0x0f, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00,
 ];
 const RESET: &[u8] = &[
-    0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 50, 15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0,
+    0x08, 0x08, 0x10, 0x01, 0x18, 0x09, 0x22, 0x24, 0x08, 0x08, 0x10, 0x01, 0x2a, 0x1e, 0x00, 0x05,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x32, 0x0f, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00,
+];
+const RESET_SPEED: &[u8] = &[
+    0x08, 0x08, 0x10, 0x01, 0x18, 0x0a, 0x22, 0x08, 0x08, 0x09, 0x10, 0x01, 0x2a, 0x02, 0x00, 0x00,
 ];
 
 #[test]
@@ -121,35 +134,31 @@ async fn replay() -> TestResult {
         Exchange {
             kind: 72,
             intent: &[],
-            payload: DISCOVERED,
+            frame: EXPLORATION,
         },
         Exchange {
             kind: 6178,
             intent: &[],
-            payload: &[195, 0],
+            frame: SPEED,
         },
         Exchange {
             kind: 73,
             intent: &[4, 1, 0, 0, 0, 15, 0, 0, 0],
-            payload: DONATED,
+            frame: DONATION,
         },
         Exchange {
             kind: 73,
             intent: &[2, 1, 0, 0, 0, 0, 0, 0, 0],
-            payload: RESET,
+            frame: RESET,
         },
         Exchange {
             kind: 6178,
             intent: &[],
-            payload: &[0, 0],
+            frame: RESET_SPEED,
         },
     ]
     .into();
-    let task = tokio::spawn(run_session(
-        WirePeer { exchanges, next: 1 },
-        commands,
-        outbox,
-    ));
+    let task = tokio::spawn(run_session(RecordedPeer(exchanges), commands, outbox));
     settle(&link).await?;
 
     link.cyclopedia_map_request(Intent::Query);
