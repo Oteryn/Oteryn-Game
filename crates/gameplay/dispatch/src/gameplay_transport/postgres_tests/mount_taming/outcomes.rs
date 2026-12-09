@@ -394,7 +394,6 @@ pub(super) async fn recover_taming(
         .bind_attacker_lease(actor, session, current.current_character_lease())
         .map_err(debug)?;
     owner.states.command_ingress.admit(session);
-    let wire_owner = WireOwner { owner, ledger: true, lost_ack: false };
     let source = "oteryn:item.tibia.i5907";
     let source = index
         .definition_ref("Item", source, index.revision(source).ok_or("sling revision")?)
@@ -410,7 +409,7 @@ pub(super) async fn recover_taming(
     let (replies, lost) = STALL_MOUNT_TAMING_COMMIT
         .scope(Cell::new(false), async {
             let result = tokio::time::timeout(Duration::from_secs(30), wire::exchange_with(
-                &wire_owner, retained, retained.continuity.next_command_id, std::slice::from_ref(&payload),
+                owner, retained, retained.continuity.next_command_id, std::slice::from_ref(&payload),
             )).await??;
             assert!(STALL_MOUNT_TAMING_COMMIT.with(Cell::get), "actual COMMIT response held");
             Ok::<_, Box<dyn std::error::Error>>(result)
