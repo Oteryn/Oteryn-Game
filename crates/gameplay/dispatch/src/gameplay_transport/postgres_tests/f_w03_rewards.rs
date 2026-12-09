@@ -32,9 +32,6 @@ use oteryn_protocol_oteryn::{
 };
 use std::time::Duration;
 
-#[path = "support/boss_rewards/movement.rs"]
-mod movement;
-
 #[test]
 fn malformed_and_unknown_reward_selections_leave_the_live_entitlement_intact() -> TestResult {
     run_case(
@@ -117,7 +114,7 @@ fn scenario(case: Case) -> TestResult {
         };
         let reward_chest = "oteryn:item.tibia.i19250";
         let gold = "oteryn:item.tibia.i3031";
-        let (bytes, pins) = movement::bundle_with_reward_corridor(
+        let (bytes, pins) = reward_chest_bundle(
             (reward_chest, reference(reward_chest)?.get() - 1),
             (gold, reference(gold)?.get() - 1),
         )?;
@@ -265,6 +262,88 @@ fn scenario(case: Case) -> TestResult {
         h.cleanup().await?;
         result
     })
+}
+
+fn reward_chest_bundle(
+    chest: (&str, u32),
+    gold: (&str, u32),
+) -> TestResult<(Vec<u8>, crate::map::BundlePins)> {
+    let (bytes, mut pins) = crate::map::boot::tests::bundle_with_item_ids(chest, gold);
+    let mut bundle = oteryn_world_bundle::bundle::read(&bytes).map_err(debug)?;
+    let sector = bundle
+        .sectors
+        .iter_mut()
+        .find(|sector| sector.floor == -7 && sector.sx == 0 && sector.sy == 0)
+        .ok_or("reward chest sector")?;
+    let mut ground = sector
+        .tiles
+        .iter()
+        .find(|tile| tile.x == 2 && tile.y == 0)
+        .cloned()
+        .ok_or("walkable tile template")?;
+    // Extend the base row beside the chest with a peer tile and an out-of-reach tile.
+    ground.x = 7;
+    for y in [1, 2] {
+        assert!(!sector.tiles.iter().any(|tile| tile.x == 7 && tile.y == y));
+        ground.y = y;
+        sector.tiles.push(ground.clone());
+    }
+    sector.tiles.sort_by_key(|tile| (tile.y, tile.x));
+    let bytes = oteryn_world_bundle::writer::write_with_npcs(
+        &bundle.manifest,
+        &bundle.sectors,
+        &bundle.spawns,
+        &bundle.npcs,
+    )
+    .map_err(debug)?;
+    pins.digest = oteryn_world_bundle::bundle::read(&bytes)
+        .map_err(debug)?
+        .digest;
+    Ok((bytes, pins))
+}
+
+async fn walk_chest_corridor(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    ys: [i32; 3],
+) -> TestResult {
+    let _permit = owner
+        .optional_spell_lane_permit()
+        .await
+        .ok_or("current movement lane")?;
+    let mut runtime = owner.runtime.lock().await;
+    let actor = admitted.runtime_actor.ok_or("current movement actor")?;
+    let position = |y| MovementLocalPosition { x: 7, y, floor: 7 };
+    let [start, middle, end] = ys.map(position);
+    let mut current = runtime
+        .borrow_movement_position()
+        .read(actor)
+        .map_err(debug)?;
+    assert_eq!(current.position(), start);
+    for next in [middle, end] {
+        assert_eq!(
+            owner.movement_cells().index().lookup(
+                owner.movement_cells().scope(),
+                crate::content::LogicalCell {
+                    x: next.x,
+                    y: next.y,
+                    z: i32::from(next.floor)
+                },
+            ),
+            Ok(crate::content::CollisionClass::Walkable),
+        );
+        assert!(
+            !runtime
+                .position_occupied_by_other(actor, next)
+                .map_err(debug)?
+        );
+        current = runtime
+            .borrow_movement_position()
+            .commit_cardinal(current, next)
+            .map_err(debug)?;
+        assert_eq!(current.position(), next);
+    }
+    Ok(())
 }
 
 async fn seed_entitlement(
@@ -737,7 +816,7 @@ async fn lost_ack(
             remaining: 0
         }
     );
-    movement::walk_corridor(owner, resumed, [0, 1, 2]).await?;
+    walk_chest_corridor(owner, resumed, [0, 1, 2]).await?;
     let GuildReply::Payload(durable) = owner
         .boss_rewards_command(resumed, 2, COMMAND_TYPE_BOSS_REWARD_TAKE, &take)
         .await
@@ -766,7 +845,7 @@ async fn lost_ack(
         }
     );
 
-    movement::walk_corridor(owner, resumed, [2, 1, 0]).await?;
+    walk_chest_corridor(owner, resumed, [2, 1, 0]).await?;
     let (_, remainder) = exchange(
         owner,
         &mut resumed,
