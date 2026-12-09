@@ -25,11 +25,12 @@ pub(super) async fn exercise(
     // PlayLink::hotkey_equip_request -> hotkey_equip::command forwards these four
     // bytes. The session result codec is hotkey_equip::decode_reply.
     let payload = wire::Request { definition }.encode().to_vec();
-    let command = (1, wire::COMMAND_TYPE_HOTKEY_EQUIP, payload);
-    // Each `events` call owns one duplex connection and closes its client half. Reconnect with
-    // the queued command's original ordinal after losing the first connection.
-    let mut frames = support::events(owner, *admitted, std::slice::from_ref(&command)).await?;
-    frames.extend(support::events(owner, *admitted, std::slice::from_ref(&command)).await?);
+    // The client resends the queued command's original ordinal on the same connection.
+    let commands = [
+        (1, wire::COMMAND_TYPE_HOTKEY_EQUIP, payload.clone()),
+        (1, wire::COMMAND_TYPE_HOTKEY_EQUIP, payload),
+    ];
+    let frames = support::events(owner, *admitted, &commands).await?;
     let mut replies = 0;
     let mut statuses = Vec::new();
     let mut equipped = false;
