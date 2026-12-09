@@ -104,7 +104,7 @@ fn gate_map(
         min_y: 99,
         max_x: 33499,
         max_y: 32842,
-        floors: vec![-11, -10, -9, -8, -7],
+        floors: vec![-13, -11, -10, -9, -8, -7],
     };
     let ground = |x, y| sector::Tile {
         x,
@@ -151,6 +151,10 @@ fn gate_map(
         .entry((-8, 32616 / 32, 33497 / 32))
         .or_default()
         .extend([ground(33497, 32616), ground(33498, 32616)]);
+    groups
+        .entry((-13, 31786 / 32, 33290 / 32))
+        .or_default()
+        .extend([ground(33290, 31786), ground(33291, 31786)]);
     // Place each ladder one tile west of the previous landing so one actor can
     // exercise all selector IDs through ordinary movement in the same epoch.
     let mut predecessor = (99, 100, 7);
@@ -433,6 +437,54 @@ enum GateIntent<'a> {
     Steps(&'a [(StepDirection, MovementLocalPosition)]),
     LoseReply,
     RetireAtPreflight,
+    FuryEligibility(FuryEligibility),
+}
+
+#[derive(Clone, Copy)]
+struct FuryEligibility {
+    level: u32,
+    promoted: bool,
+    premium: bool,
+    destination: MovementLocalPosition,
+}
+
+#[test]
+fn f_w05b_fury_entry_requires_current_premium_promotion_and_level_sixty() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    scenario_thread::run("f-w05b-fury-eligibility", || {
+        // Crystal 201189f8 fury_gates.lua:40-60 and TibiaWiki Fury Gates
+        // Mini World Change 76237@1099676 describe all three requirements.
+        for (level, promoted, premium, destination) in [
+            (59, true, true, position(100, 100, 7)),
+            (60, false, true, position(100, 100, 7)),
+            (60, true, false, position(100, 100, 7)),
+            (60, true, true, position(33290, 31786, 13)),
+            (61, true, true, position(33290, 31786, 13)),
+        ] {
+            let eligibility = FuryEligibility {
+                level,
+                promoted,
+                premium,
+                destination,
+            };
+            run(async |admin| {
+                rotation_with_intent(
+                    admin,
+                    4,
+                    NIGHTMARE[2].0,
+                    true,
+                    GateIntent::FuryEligibility(eligibility),
+                )
+                .await
+            })?;
+        }
+        eprintln!(
+            "POSTGRES_CASE_COMPLETED f_w05b_fury_entry_requires_current_premium_promotion_and_level_sixty"
+        );
+        Ok(())
+    })
 }
 
 #[test]
@@ -688,6 +740,11 @@ async fn rotation_with_intent(
     } else {
         None
     };
+    let premium = if matches!(intent, GateIntent::FuryEligibility(_)) {
+        Some(crate::gameplay_transport::spell_premium_coordinator::purchase_fixture::expiring_travel(id(40), &h.root).await?)
+    } else {
+        None
+    };
     let mut owner = deps.owner(&h, &authority);
     if let Some(recovery) = &recovery {
         owner.evidence = &recovery.evidence;
@@ -695,7 +752,73 @@ async fn rotation_with_intent(
     owner.active_generation = Some(generation);
     owner.movement_cells = (&cells).into();
     owner.reset_epoch = epoch;
-    deps.initialize(&owner).await;
+    if let (GateIntent::FuryEligibility(eligibility), Some((premium, expire))) = (&intent, &premium)
+    {
+        owner.premium_coordinator = Some(premium);
+        let session = admitted.game_session_id;
+        owner.admit_premium(id(40), session);
+        super::atelier_fixtures::fixture::eligible_at_level(&h.pool, i64::from(eligibility.level))
+            .await?;
+        let fence = owner
+            .current_quest_fence(session)
+            .await
+            .map_err(|()| "Fury eligibility fence")?
+            .ok_or("Fury eligibility fence")?;
+        if eligibility.promoted {
+            let purchase = super::atelier_fixtures::fixture::prepare(&h).await?;
+            let promoted = owner
+                .revision_sequencer
+                .acquire(fence.character_id)
+                .await
+                .commit_npc_purchase(&h.root, &authority, &h.node, fence, purchase, premium)
+                .await
+                .map_err(debug)?;
+            assert!(matches!(
+                promoted,
+                crate::durability::npc_purchase::PurchaseOutcome::Committed(_)
+            ));
+        }
+        super::tutorial_vitals_fixture::native_asset_revisions(&h, generation).await?;
+        let crate::gameplay_transport::CastFactsLoad::Ready { facts, .. } =
+            crate::gameplay_transport::load_character_cast_facts(
+                &h.root,
+                &authority,
+                fence.character_id,
+            )
+            .await
+        else {
+            return Err("Fury actor SQL cast facts".into());
+        };
+        assert_eq!(facts.level, eligibility.level);
+        {
+            let runtime = deps.runtime.lock().await;
+            let mut states = owner.states.spell_states.lock().await;
+            assert!(
+                states
+                    .initialize(&runtime, actor, session, facts, (0, 0), owner.owner_now())
+                    .is_some()
+            );
+        }
+        if !eligibility.premium {
+            expire();
+        }
+        assert_eq!(
+            owner
+                .refresh_and_apply_spell_access(actor, session)
+                .await
+                .premium_gate()
+                .premium_current(),
+            eligibility.premium,
+        );
+        assert_eq!(
+            h.root
+                .read_promotion_for_session(&authority, &h.node, &fence.item_fence())
+                .await?,
+            eligibility.promoted,
+        );
+    } else {
+        deps.initialize(&owner).await;
+    }
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(owner.offered_capabilities(), &[6, 11, 53])
             .ok_or("movement and event capabilities")?;
@@ -720,47 +843,17 @@ async fn rotation_with_intent(
     }
     match intent {
         GateIntent::Steps(steps) => {
-            for (index, &(direction, expected)) in steps.iter().enumerate() {
-                let id = u64::try_from(index)? + 2;
-                let payload = encode_step_intent(direction);
-                let step = wire(
-                    &owner,
-                    &mut admitted,
-                    id,
-                    COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
-                    payload.clone(),
-                )
-                .await?;
-                assert_eq!(
-                    decode_step_result(&step).map_err(debug)?,
-                    StepDisposition::Moved
-                );
-                assert_eq!(step, encode_step_result(StepDisposition::Moved));
-                let arrival = deps
-                    .runtime
-                    .lock()
-                    .await
-                    .read_actor_position(actor)
-                    .map_err(debug)?;
-                assert_eq!(arrival.position(), expected, "epoch {epoch}, {direction:?}");
-                let replay = wire(
-                    &owner,
-                    &mut admitted,
-                    id,
-                    COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
-                    payload,
-                )
-                .await?;
-                assert_eq!(replay, step);
-                assert_eq!(
-                    deps.runtime
-                        .lock()
-                        .await
-                        .read_actor_position(actor)
-                        .map_err(debug)?,
-                    arrival
-                );
-            }
+            assert_gate_steps(&owner, &mut admitted, actor, epoch, steps).await?;
+        }
+        GateIntent::FuryEligibility(eligibility) => {
+            assert_gate_steps(
+                &owner,
+                &mut admitted,
+                actor,
+                epoch,
+                &[(StepDirection::West, eligibility.destination)],
+            )
+            .await?;
         }
         GateIntent::LoseReply => lose_gate_reply(&h, &owner, admitted, actor).await?,
         GateIntent::RetireAtPreflight => {
@@ -772,6 +865,59 @@ async fn rotation_with_intent(
     drop(authority);
     drop(seal);
     h.cleanup().await
+}
+
+async fn assert_gate_steps(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    actor: ExactActorRef,
+    epoch: u64,
+    steps: &[(StepDirection, MovementLocalPosition)],
+) -> TestResult {
+    for (index, &(direction, expected)) in steps.iter().enumerate() {
+        let id = u64::try_from(index)? + 2;
+        let payload = encode_step_intent(direction);
+        let step = wire(
+            owner,
+            admitted,
+            id,
+            COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+            payload.clone(),
+        )
+        .await?;
+        assert_eq!(
+            decode_step_result(&step).map_err(debug)?,
+            StepDisposition::Moved
+        );
+        assert_eq!(step, encode_step_result(StepDisposition::Moved));
+        let arrival = owner
+            .runtime
+            .lock()
+            .await
+            .read_actor_position(actor)
+            .map_err(debug)?;
+        assert_eq!(arrival.position(), expected, "epoch {epoch}, {direction:?}");
+        let replay = wire(
+            owner,
+            admitted,
+            id,
+            COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+            payload,
+        )
+        .await?;
+        assert_eq!(replay, step);
+        assert_eq!(
+            owner
+                .runtime
+                .lock()
+                .await
+                .read_actor_position(actor)
+                .map_err(debug)?,
+            arrival
+        );
+    }
+
+    Ok(())
 }
 
 #[derive(Default)]
