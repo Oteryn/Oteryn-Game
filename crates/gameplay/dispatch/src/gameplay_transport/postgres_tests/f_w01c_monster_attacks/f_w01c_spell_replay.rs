@@ -1,21 +1,21 @@
 //! Replay original monster spell and field publications through the client session.
+use super::super::Dependencies;
 use super::super::TestResult;
 use super::super::fixture::{debug, id, join_two};
 use super::super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
 use super::super::loop_monster_fixtures::fixture::run_case;
-use super::super::Dependencies;
-use crate::content::channel_content_pin::ChannelContentPin;
-use crate::foundation::MovementLocalPosition;
-use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use super::super::srx3_native_source_cast_fixtures::{
     NativeOwnerClock, drain_ready_monster_melee_at,
 };
+use crate::content::channel_content_pin::ChannelContentPin;
 use crate::durability::fresh_admission::FreshAdmissionStore;
+use crate::foundation::MovementLocalPosition;
 use crate::gameplay_transport::{
     capabilities::{BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities},
     connection::{FirstEntryOutcome, LivenessPolicy, serve_admitted},
     item_fence_of,
 };
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_protocol_oteryn::{
     MessageType, ServerAcceptedValue, actor_spell, decode_state_delta, decode_wire_envelope,
     encode_server_accepted, presentation, world_map,
@@ -70,20 +70,35 @@ fn replay_attack(name: &'static str, attack: ReplayAttack) -> TestResult {
         let entry = pin.qualified_room();
         let map = crate::map::spell_tiles::tests::movement_arena::world();
         let cells = map.movement_cells(entry.movement_cells()).map_err(debug)?;
-        let start_at = MovementLocalPosition { x: 100, y: 100, floor: 7 };
+        let start_at = MovementLocalPosition {
+            x: 100,
+            y: 100,
+            floor: 7,
+        };
         let source_at = MovementLocalPosition { x: 96, ..start_at };
-        let room = entry.bundle_view(
-            cells.clone(),
-            map.frame_binding_digest(world),
-            map.map_revision_digest(),
-            crate::content::NativeEntryStart { x: start_at.x, y: start_at.y, floor: start_at.floor },
-        ).ok_or("bundle combat room")?;
+        let room = entry
+            .bundle_view(
+                cells.clone(),
+                map.frame_binding_digest(world),
+                map.map_revision_digest(),
+                crate::content::NativeEntryStart {
+                    x: start_at.x,
+                    y: start_at.y,
+                    floor: start_at.floor,
+                },
+            )
+            .ok_or("bundle combat room")?;
         let channel_pin = ChannelContentPin::from_activation(
-            world, pin.activation_sequence(), pin.identity().server_artifact_digest(),
-            pin.identity().client_artifact_digest(), room.frame_binding().digest(),
-            room.map_revision_digest(), (start_at.x, start_at.y, start_at.floor),
+            world,
+            pin.activation_sequence(),
+            pin.identity().server_artifact_digest(),
+            pin.identity().client_artifact_digest(),
+            room.frame_binding().digest(),
+            room.map_revision_digest(),
+            (start_at.x, start_at.y, start_at.floor),
         );
-        let deps = Dependencies::with_content(channel_pin, entry.clone(), native.spell_book().clone())?;
+        let deps =
+            Dependencies::with_content(channel_pin, entry.clone(), native.spell_book().clone())?;
         let mut owner = deps.owner(h, &authority);
         owner.evidence = &recovery.evidence;
         owner.active_generation = Some(active);
@@ -136,8 +151,12 @@ fn replay_attack(name: &'static str, attack: ReplayAttack) -> TestResult {
             runtime
                 .bind_attacker_lease(deps.actor, session, lease)
                 .map_err(debug)?;
-            native.install_companion_policies(&mut runtime).map_err(debug)?;
-            runtime.initialize_first_entry_position(deps.actor).map_err(debug)?;
+            native
+                .install_companion_policies(&mut runtime)
+                .map_err(debug)?;
+            runtime
+                .initialize_first_entry_position(deps.actor)
+                .map_err(debug)?;
             let pin = runtime.content_pin().clone();
             runtime
                 .realize_native_qualification_spawn(pin, key, source_at)
@@ -256,7 +275,8 @@ fn replay_attack(name: &'static str, attack: ReplayAttack) -> TestResult {
                         .iter()
                         .any(|event| matches!(event, CombatEvent::Presentation(_)))
                 };
-                if saw_health && (saw_attack || field.is_none())
+                if saw_health
+                    && (saw_attack || field.is_none())
                     && envelope.message_type() == MessageType::LivenessProbe
                 {
                     probes_after_attack += 1;
