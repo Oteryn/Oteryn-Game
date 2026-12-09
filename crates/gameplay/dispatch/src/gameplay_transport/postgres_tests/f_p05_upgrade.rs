@@ -437,7 +437,8 @@ async fn elite_spell_hit(
     let now = owner.owner_now();
     let mut batch = OwnerCombatBatch {
         caster,
-        attacker: lease.character_id,
+        attacker: crate::foundation::CharacterId::decode(lease.character_id.as_bytes())
+            .map_err(debug)?,
         current_lease_generation: lease.character_lease_generation,
         command: CommandRef::new(session, CommandId::new(u64::from(source))?),
         occurrence: SpellOccurrenceBinding {
@@ -877,7 +878,8 @@ fn scenario_with_recovery(
                     deps.actor,
                     admitted.game_session_id,
                     crate::foundation::CharacterLease::new(
-                        item.character_id,
+                        crate::foundation::CharacterId::decode(item.character_id.as_bytes())
+                            .map_err(debug)?,
                         item.character_lease_generation,
                     )
                     .map_err(debug)?,
