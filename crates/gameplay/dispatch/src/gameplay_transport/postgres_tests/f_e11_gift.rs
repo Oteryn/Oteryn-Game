@@ -130,20 +130,40 @@ mod reconnect {
 
     const CAPABILITIES: &[u32] = &[4, 6, 18, 37, 63, wire::CAPABILITY];
 
+    #[derive(Clone, Copy)]
+    enum Case {
+        Reconnect,
+        MixedBalance,
+    }
+
     #[test]
     fn successor_generation_polls_original_gift_after_lost_ack_without_second_debit() -> TestResult
     {
+        run_case(
+            "successor_generation_polls_original_gift_after_lost_ack_without_second_debit",
+            Case::Reconnect,
+        )
+    }
+
+    #[test]
+    fn mixed_legacy_gift_balance_excludes_reservations_and_preserves_the_restricted_bucket()
+    -> TestResult {
+        run_case(
+            "mixed_legacy_gift_balance_excludes_reservations_and_preserves_the_restricted_bucket",
+            Case::MixedBalance,
+        )
+    }
+
+    fn run_case(name: &'static str, case: Case) -> TestResult {
         if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
             return Ok(());
         }
         std::thread::Builder::new()
             .stack_size(64 << 20)
-            .spawn(|| scenario().map_err(|err| err.to_string()))?
+            .spawn(move || scenario(case).map_err(|err| err.to_string()))?
             .join()
-            .map_err(|_| "gift reconnect scenario panicked")??;
-        println!(
-            "POSTGRES_CASE_COMPLETED successor_generation_polls_original_gift_after_lost_ack_without_second_debit"
-        );
+            .map_err(|_| format!("{name} panicked"))??;
+        println!("POSTGRES_CASE_COMPLETED {name}");
         Ok(())
     }
 
@@ -162,7 +182,81 @@ mod reconnect {
         )?)
     }
 
-    fn scenario() -> TestResult {
+    fn confirmation(quote: &Value, review: wire::Request) -> TestResult<wire::Request> {
+        let hex = quote["quote"]
+            .as_str()
+            .ok_or("gift quote")?
+            .replace('-', "");
+        assert_eq!(hex.len(), 32);
+        let mut quote_id = [0; 16];
+        for (byte, pair) in quote_id.iter_mut().zip(hex.as_bytes().chunks_exact(2)) {
+            *byte = u8::from_str_radix(std::str::from_utf8(pair)?, 16)?;
+        }
+        Ok(wire::Request {
+            action: 2,
+            operation: id(120),
+            quote: quote_id,
+            ..review
+        })
+    }
+
+    async fn mixed_balance(
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        admitted: &mut AdmittedSession,
+        review: &wire::Request,
+    ) -> TestResult {
+        // Tibia manual §6.1 and §6.2, capture 2026-09-28
+        // (docs/reference/tibia-manual/store.md:15-19,38-43): restricted coins
+        // cannot fund a gift, and gifts use 25-coin increments.
+        // Game's v1 compatibility rule sums the legacy available fields on review
+        // (docs/contracts/COIN_TRANSFER_GAME_V1.md:9-15). The Platform peer
+        // confirms the debit from the transferable bucket.
+        let available = call(
+            owner,
+            admitted,
+            &wire::Request {
+                amount: 150,
+                ..review.clone()
+            },
+        )
+        .await?;
+        assert_eq!(available["result"], "ok");
+        assert_eq!(available["amount"], "150");
+        assert_eq!(available["transferable"], "100");
+        assert_eq!(available["non_transferable"], "50");
+        let including_reserved = call(
+            owner,
+            admitted,
+            &wire::Request {
+                amount: 175,
+                ..review.clone()
+            },
+        )
+        .await?;
+        assert_eq!(
+            including_reserved,
+            serde_json::json!({"result":"insufficient_transferable"})
+        );
+
+        let eligible = wire::Request {
+            amount: 100,
+            ..review.clone()
+        };
+        let quote = call(owner, admitted, &eligible).await?;
+        assert_eq!(quote["result"], "ok");
+        let confirm = confirmation(&quote, eligible)?;
+        let settled = call(owner, admitted, &confirm).await?;
+        assert_eq!(settled["operation"], canonical_uuid(&confirm.operation));
+        assert_eq!(settled["pending"], false);
+        let receipt = &settled["receipt"]["receipt"];
+        assert_eq!(receipt["amount"], "100");
+        assert_eq!(receipt["transferable_after"], "0");
+        assert_eq!(receipt["non_transferable_after"], "50");
+        assert_eq!(receipt["reserved_after"], "25");
+        Ok(())
+    }
+
+    fn scenario(case: Case) -> TestResult {
         run(async |admin| {
             let h =
                 Harness::create_with_admission_seed(admin, "gift_reconnect", false, false).await?;
@@ -226,7 +320,7 @@ mod reconnect {
                 peer::Wallet {
                     transferable: 100,
                     non_transferable: 50,
-                    reserved: 15,
+                    reserved: 25,
                 },
             );
             state
@@ -247,25 +341,18 @@ mod reconnect {
                 amount: 25,
                 ..Default::default()
             };
+            if matches!(case, Case::MixedBalance) {
+                mixed_balance(&owner, &mut admitted, &review).await?;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return h.cleanup().await;
+            }
             let quote = call(&owner, &mut admitted, &review).await?;
             assert_eq!(quote["result"], "ok");
-            let hex = quote["quote"]
-                .as_str()
-                .ok_or("gift quote")?
-                .replace('-', "");
-            assert_eq!(hex.len(), 32);
-            let mut quote_id = [0; 16];
-            for (byte, pair) in quote_id.iter_mut().zip(hex.as_bytes().chunks_exact(2)) {
-                *byte = u8::from_str_radix(std::str::from_utf8(pair)?, 16)?;
-            }
-            let operation = id(120);
+            let confirm = confirmation(&quote, review)?;
+            let operation = confirm.operation;
             let operation_key = canonical_uuid(&operation);
-            let confirm = wire::Request {
-                action: 2,
-                operation,
-                quote: quote_id,
-                ..review
-            };
             wallet.lock().map_err(|_| "wallet")?.dropped_ack = true;
             let pending = call(&owner, &mut admitted, &confirm).await?;
             assert_eq!(pending["operation"], operation_key);
@@ -338,7 +425,7 @@ mod reconnect {
                         source.non_transferable,
                         source.reserved
                     ),
-                    (75, 50, 15)
+                    (75, 50, 25)
                 );
                 assert_eq!(
                     wallet
