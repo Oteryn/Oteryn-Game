@@ -12,7 +12,7 @@ use oteryn_gameplay_spell::spell::{
 fn a_greater_vessel_applies_independent_grades_before_combat_for_each_vocation()
 -> Result<(), Box<dyn std::error::Error>> {
     // Crystal 201189f8 player_wheel.cpp:2735–2752 uses each position's own grade.
-    // wheel_gems.cpp:167–168,657–668 gives 300/100 base HP for knight/sorcerer;
+    // wheel_gems.cpp:167–168,657–668 gives 300/200/100 base HP by vocation;
     // wheel_gems.cpp:48–65,260–262 gives 2% fire and 150 Gift of Life points.
     // Winter Update 2026 (official test server thread 559, post 60906) replaces
     // affinity resonance with quality slots and +1 damage/healing per opened vessel.
@@ -29,7 +29,10 @@ fn a_greater_vessel_applies_independent_grades_before_combat_for_each_vocation()
     };
     for (name, vocation, health_bonus) in [
         ("knight", Vocation::Knight, 330),
+        ("paladin", Vocation::Paladin, 220),
+        ("monk", Vocation::Monk, 220),
         ("sorcerer", Vocation::Sorcerer, 110),
+        ("druid", Vocation::Druid, 110),
     ] {
         let mut board = AtelierState {
             vocation: name.to_owned(),
