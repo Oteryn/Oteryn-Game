@@ -2,44 +2,32 @@
 
 use super::super::classic_quests_fixtures::{progress, talk};
 use super::super::fixture::{Harness, debug, id, xp_request};
-use super::super::item_look_fixtures::read_frame;
 use super::super::kill_reward_e2e_fixtures::scenario_thread;
 use super::super::questpc8_wrath_source_dragon;
 use super::super::{
     AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session,
 };
+use super::f_p11_counted_awards::{POLICY, live_notices, snapshot};
 use crate::durability::character_progression::ExperienceCommitOutcome;
 use crate::durability::fresh_admission::FreshAdmissionStore;
-use crate::foundation::{
-    ChannelContentPin, ChannelRuntimeV1, MessageType, NodeId, decode_wire_envelope,
-};
+use crate::foundation::{ChannelContentPin, ChannelRuntimeV1, NodeId};
 use crate::gameplay_transport::capabilities::{
     BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
 };
 use crate::gameplay_transport::connection::{
-    FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS, UseCommand, serve_admitted,
+    FirstEntryOutcome, FreshAdmissionAuthority, UseCommand, serve_admitted,
 };
 use crate::gameplay_transport::spell_premium_coordinator::{
     SpellPremiumCoordinator, purchase_fixture,
 };
 use oteryn_gameplay_quests::quest::{loader, wrath_sleeping_dragon as quest};
 use oteryn_protocol_oteryn::achievement_notices::{
-    CAPABILITY_ACHIEVEMENT_NOTICES_V1, STATE_DOMAIN_ACCOUNT_ACHIEVEMENT_NOTICES,
-    decode_achievement_earned,
+    AchievementEarned, AchievementWatermark, CAPABILITY_ACHIEVEMENT_NOTICES_V1,
 };
-use oteryn_protocol_oteryn::npc_service::{
-    CAPABILITY_NPC_SERVICE_V1, COMMAND_TYPE_NPC_TALK_INTENT, NpcIntentDisposition, NpcTalkIntent,
-    STATE_DOMAIN_NPC_CONVERSATION, decode_npc_conversation, decode_npc_intent_result,
-    encode_npc_talk_intent,
-};
+use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTalkIntent};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
-use oteryn_protocol_oteryn::{
-    ClientCommandValue, CommandStatus, decode_command_result, decode_state_delta,
-    encode_client_command,
-};
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::io::AsyncWriteExt;
 
 #[test]
 fn f_p11_sleeping_dragon_refuses_ineligible_dreams_and_rolls_back_failed_wayfarer_insert()
@@ -205,11 +193,7 @@ fn f_p11_sleeping_dragon_refuses_ineligible_dreams_and_rolls_back_failed_wayfare
         )
         .execute(&h.pool)
         .await?;
-        let command = UseCommand {
-            game_session_id: admitted.game_session_id,
-            command_id: 170,
-            item_fence: admitted.item_fence,
-        };
+        let command = quest_command(&owner, admitted, 170).await?;
         owner.clock_origin = owner
             .clock_origin
             .checked_sub(Duration::from_secs(2))
@@ -254,7 +238,7 @@ fn f_p11_sleeping_dragon_refuses_ineligible_dreams_and_rolls_back_failed_wayfare
             assert_eq!(result.disposition, NpcIntentDisposition::Rejected);
             assert!(result.conversation.is_none());
         }
-        complete_on_wire(&mut owner, admitted, dragon, finale, &last["messages"]).await?;
+        complete_and_read_notice(&mut owner, admitted, dragon, finale, &last["messages"]).await?;
         assert_eq!(counts(&h).await?, (1, 1, 1));
         assert_eq!(
             progress(&owner, &admitted, &authority, quest::QUESTLINE).await?,
@@ -264,18 +248,7 @@ fn f_p11_sleeping_dragon_refuses_ineligible_dreams_and_rolls_back_failed_wayfare
             progress(&owner, &admitted, &authority, quest::MISSION).await?,
             2
         );
-        let award = owner
-            .observe_achievement_notice_facts(admitted)
-            .await
-            .ok_or("Wayfarer observation")?;
-        assert_eq!(
-            (award.watermark.fact_count, award.watermark.total_points),
-            (1, 3)
-        );
-        let facts = award.facts.ok_or("complete achievement facts")?;
-        assert_eq!(facts.len(), 1);
-        assert_eq!(facts[0].key, "oteryn:achievement/wayfarer");
-        for id in [admitted.continuity.next_command_id, 172] {
+        for id in [171, 172] {
             talk(&mut owner, &admitted, dragon, id, finale).await?;
             assert_eq!(counts(&h).await?, (1, 1, 1));
         }
@@ -361,88 +334,83 @@ async fn counts(h: &Harness) -> TestResult<(i64, i64, i64)> {
     ).bind(quest::COMPLETE).fetch_one(&h.pool).await?)
 }
 
-async fn complete_on_wire(
+async fn quest_command(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    command_id: u64,
+) -> TestResult<UseCommand> {
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|()| "quest command fence")?
+        .ok_or("quest command fence")?;
+    Ok(UseCommand {
+        game_session_id: admitted.game_session_id,
+        command_id,
+        item_fence: Some(fence.item_fence()),
+    })
+}
+
+async fn complete_and_read_notice(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     mut admitted: AdmittedSession,
     dragon: EntityRef,
     finale: &str,
     expected_lines: &serde_json::Value,
 ) -> TestResult {
-    // Setup dialogue was read directly from the NPC owner outside the connection.
-    while let Some((id, _)) = owner.recovered_npc_reply(admitted.game_session_id) {
-        owner.recovered_npc_reply_delivered(admitted.game_session_id, id);
-    }
+    // The notice subscriber needs only achievement notices. Negotiating NPC
+    // snapshots here would close the conversation already open on the owner.
     admitted.continuity.selected_capabilities = SelectedCapabilities::select(
         BUNDLE_WORLD_OFFERED_CAPABILITIES,
-        &[CAPABILITY_NPC_SERVICE_V1, CAPABILITY_ACHIEVEMENT_NOTICES_V1],
+        &[CAPABILITY_ACHIEVEMENT_NOTICES_V1],
     )
-    .ok_or("NPC and achievement capability selection")?;
+    .ok_or("achievement capability selection")?;
     admitted.continuity.achievement_notice_revision = Some(0);
-    owner.states.command_ingress.admit(admitted.game_session_id);
+    let command = quest_command(owner, admitted, 171).await?;
+    admitted.item_fence = command.item_fence;
     owner.clock_origin = owner
         .clock_origin
         .checked_sub(Duration::from_secs(2))
         .ok_or("NPC clock")?;
-    let payload = encode_npc_talk_intent(&NpcTalkIntent {
-        npc_actor: dragon,
-        text: finale.into(),
-    })
-    .map_err(debug)?;
-    let id = admitted.continuity.next_command_id;
-    let frame = encode_client_command(
-        admitted.continuity.connection_generation,
-        &ClientCommandValue {
-            command_id: id,
-            command_type: COMMAND_TYPE_NPC_TALK_INTENT,
-            payload: &payload,
-        },
-    )
-    .map_err(debug)?;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
-    client.write_u32(u32::try_from(frame.len())?).await?;
-    client.write_all(&frame).await?;
-    client.shutdown().await?;
-    let end = tokio::time::timeout(
-        Duration::from_secs(15),
-        Box::pin(serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS)),
-    )
-    .await?;
-    drop(server);
-    let mut disposition = None;
-    let mut finish_lines = Vec::new();
-    let mut awards = Vec::new();
-    while let Ok(frame) = read_frame(&mut client).await {
-        let envelope = decode_wire_envelope(&frame).map_err(debug)?;
-        match envelope.message_type() {
-            MessageType::CommandResult => {
-                let reply = decode_command_result(envelope.payload()).map_err(debug)?;
-                assert_eq!(reply.command_id, id);
-                assert_eq!(reply.status, CommandStatus::Accepted);
-                assert!(
-                    disposition
-                        .replace(decode_npc_intent_result(reply.payload).map_err(debug)?)
-                        .is_none()
-                );
-            }
-            MessageType::StateDelta => {
-                let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
-                if delta.domain_id == STATE_DOMAIN_NPC_CONVERSATION {
-                    finish_lines
-                        .extend(decode_npc_conversation(delta.payload).map_err(debug)?.lines);
-                } else if delta.domain_id == STATE_DOMAIN_ACCOUNT_ACHIEVEMENT_NOTICES {
-                    let award = decode_achievement_earned(delta.payload).map_err(debug)?;
-                    awards.push((
-                        award.name,
-                        award.watermark.fact_count,
-                        award.watermark.total_points,
-                    ));
-                }
-            }
-            _ => {}
+    let mut serving = Box::pin(serve_admitted(&mut server, admitted, owner, POLICY));
+    tokio::select! {
+        end = &mut serving => return Err(format!("quest connection ended: {end:?}").into()),
+        watermark = tokio::time::timeout(Duration::from_secs(15), snapshot(&mut client)) => {
+            assert_eq!(watermark??, AchievementWatermark { fact_count: 0, total_points: 0 });
         }
     }
-    assert_eq!(disposition, Some(NpcIntentDisposition::Ok), "{end:?}");
-    assert_eq!(&serde_json::to_value(finish_lines)?, expected_lines);
-    assert_eq!(awards, [("Wayfarer".into(), 1, 3)]);
+    let reply = owner
+        .npc_talk(
+            admitted.runtime_actor.ok_or("quest actor")?,
+            command,
+            NpcTalkIntent {
+                npc_actor: dragon,
+                text: finale.into(),
+            },
+        )
+        .await;
+    assert!(!reply.unknown);
+    assert_eq!(reply.disposition, NpcIntentDisposition::Ok);
+    assert_eq!(
+        &serde_json::to_value(reply.conversation.ok_or("final dream reply")?.lines)?,
+        expected_lines
+    );
+    let awards = tokio::select! {
+        end = &mut serving => return Err(format!("quest connection ended: {end:?}").into()),
+        awards = tokio::time::timeout(Duration::from_secs(15), live_notices(&mut client)) => awards??,
+    };
+    // TibiaWiki, Wayfarer (62905@847498), lists grade 2 and 3 points.
+    assert_eq!(
+        awards,
+        [AchievementEarned {
+            key: "oteryn:achievement/wayfarer".into(),
+            name: "Wayfarer".into(),
+            watermark: AchievementWatermark {
+                fact_count: 1,
+                total_points: 3
+            },
+        }]
+    );
     Ok(())
 }
