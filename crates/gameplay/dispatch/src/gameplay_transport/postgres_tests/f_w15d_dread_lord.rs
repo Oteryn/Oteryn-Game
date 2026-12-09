@@ -46,6 +46,11 @@ enum Case {
     MissingOffering,
     StaleOverlay,
     LostAck,
+    Hoard(i64),
+}
+
+pub(super) fn run_hoard(name: &'static str, stage: i64) -> TestResult {
+    run(name, Case::Hoard(stage))
 }
 
 fn run(name: &'static str, case: Case) -> TestResult {
@@ -74,12 +79,25 @@ fn run(name: &'static str, case: Case) -> TestResult {
             )?;
         let generation = controller.active().ok_or("active generation")?;
         let native = generation.native_gameplay().ok_or("native gameplay")?;
-        let route = callback("dreamer-dread-lord-scroll")?;
-        let world = dread_lord_world(native, &route)?;
+        let (route, world, start) = if matches!(case, Case::Hoard(_)) {
+            let route = callback("qc-twenty-miles-hoard-4-reentry")?;
+            let source = route.selector.position.ok_or("hoard selector")?;
+            let world =
+                super::quest_world_callbacks_fixtures::world_ordinal(&route, source, 21750, 1)?;
+            let start = oteryn_gameplay_quests::quest::world_callbacks::Position {
+                x: source.x - 1,
+                ..source
+            };
+            (route, world, start)
+        } else {
+            let route = callback("dreamer-dread-lord-scroll")?;
+            let world = dread_lord_world(native, &route)?;
+            (route, world, DREAD_LORD_START)
+        };
         let cells = world
             .movement_cells(activated.qualified_room().movement_cells())
             .map_err(debug)?;
-        let origin = local(DREAD_LORD_START);
+        let origin = local(start);
         let pin = ChannelContentPin::from_activation(
             deps.admitted.world_id,
             1,
@@ -165,6 +183,16 @@ fn run(name: &'static str, case: Case) -> TestResult {
         owner.admit_progression_session(&mut admitted).await;
         deps.initialize(&owner).await;
         owner.admit_quest_session(&admitted).await;
+
+        if let Case::Hoard(stage) = case {
+            super::f_w15d_hoard_passage::exercise(&h, &owner, &mut admitted, &route, stage).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            h.cleanup().await?;
+            println!("POSTGRES_CASE_COMPLETED {name}");
+            return Ok(());
+        }
 
         let [rank, claim] = route.storage.as_slice() else {
             return Err("expected Dread Lord rank and claim guards".into());
