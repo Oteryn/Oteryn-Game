@@ -164,9 +164,15 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     if matches!(case, Case::HouseDenied | Case::LostReply) {
         owner.required_capabilities = BoundRequiredCapabilities::for_channel_boot(
             &[11, 18, 30],
-            crate::foundation::RuntimeScopeRefV1::channel(deps.admitted.world_id, deps.admitted.channel_id),
-            1, "policy-1", owner.offered_capabilities(),
-        ).map_err(debug)?;
+            crate::foundation::RuntimeScopeRefV1::channel(
+                deps.admitted.world_id,
+                deps.admitted.channel_id,
+            ),
+            1,
+            "policy-1",
+            owner.offered_capabilities(),
+        )
+        .map_err(debug)?;
     }
 
     let mut admitted = if case == Case::HouseDenied {
@@ -259,14 +265,22 @@ async fn seed_ground(
     let actor = admitted.runtime_actor.ok_or("actor")?;
     let (at, frame_binding) = {
         let mut runtime = owner.runtime.lock().await;
-        let at = crate::gameplay_transport::bundle_map_position(&mut runtime, owner.movement_cells(), actor)
-            .ok_or("map position")?
-            .at;
+        let at = crate::gameplay_transport::bundle_map_position(
+            &mut runtime,
+            owner.movement_cells(),
+            actor,
+        )
+        .ok_or("map position")?
+        .at;
         (at, runtime.content_pin().frame_binding_digest())
     };
     let content_revision = format!(
         "sha256:{}",
-        scope.content_generation.iter().map(|byte| format!("{byte:02x}")).collect::<String>()
+        scope
+            .content_generation
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
     );
     let drop_ref = [ITEM_LOOP_DROP_REF_PREFIX, id(71).as_slice()].concat();
     let mut tx = h.pool.begin().await?;
@@ -299,7 +313,9 @@ async fn enter_house_as_guest(
     admitted: AdmittedSession,
 ) -> TestResult<AdmittedSession> {
     let mut tx = h.pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
     sqlx::query(
         "INSERT INTO game_house_acl_entries(world_id,house_key,list_key,character_id)
          VALUES(encode($1,'hex')::uuid,$2,'guest',encode($3,'hex')::uuid)",
@@ -378,13 +394,13 @@ async fn interrupted_or_lost(
     let intent = rotate::encode(&UseTarget::Item(NonZeroU64::MIN)).map_err(debug)?;
     let (stream, reference) = item_mutation_receipt::reserve(owner, &admitted, &intent)?;
     if case == Case::Interrupted {
-    let operation = execute(
-        owner,
-        admitted,
-        reference.command_id().get(),
-        Target::Item(ItemKey::Instance(id(71))),
-        &intent,
-    );
+        let operation = execute(
+            owner,
+            admitted,
+            reference.command_id().get(),
+            Target::Item(ItemKey::Instance(id(71))),
+            &intent,
+        );
         antidup::interrupt(
             &h.pool,
             "LOCK TABLE game_generic_item_rotate_receipts IN SHARE MODE",
@@ -409,18 +425,35 @@ async fn interrupted_or_lost(
     } else {
         // Arm the write transaction, after the composed route's independent receipt probe.
         let fence = admitted.item_fence.ok_or("item fence")?;
-        let native = owner.active_generation.and_then(|active| active.native_gameplay()).ok_or("native content")?;
-        let permit = owner.optional_spell_lane_permit().await.ok_or("Channel lane")?;
-        owner.mark_item_mutation(reference, ItemMutationReceipt::ChannelRotation {
-            map: false,
-            intent: intent.clone(),
-            reply: RotationReply::Generic,
-        });
+        let native = owner
+            .active_generation
+            .and_then(|active| active.native_gameplay())
+            .ok_or("native content")?;
+        let permit = owner
+            .optional_spell_lane_permit()
+            .await
+            .ok_or("Channel lane")?;
+        owner.mark_item_mutation(
+            reference,
+            ItemMutationReceipt::ChannelRotation {
+                map: false,
+                intent: intent.clone(),
+                reply: RotationReply::Generic,
+            },
+        );
         let operation = owner.root.rotate_channel_item(
-            &permit, owner.character, owner.holder, fence, reference,
+            &permit,
+            owner.character,
+            owner.holder,
+            fence,
+            reference,
             owner.terrain_scope().ok_or("terrain scope")?,
-            rotate::COMMAND_TYPE_ITEM_ROTATE, intent.clone(),
-            ChannelRotateTarget::Instance { item: id(71), origin: (0, 0, 0) },
+            rotate::COMMAND_TYPE_ITEM_ROTATE,
+            intent.clone(),
+            ChannelRotateTarget::Instance {
+                item: id(71),
+                origin: (0, 0, 0),
+            },
             native,
         );
         let (reply, committed) = crate::durability::with_stalled_commit_response(operation).await;
@@ -429,7 +462,13 @@ async fn interrupted_or_lost(
             committed,
             "the database accepted COMMIT before its response was lost"
         );
-        assert!(matches!(reply, Err(crate::durability::DurabilityError::CommitOutcomeUnknown)), "{reply:?}");
+        assert!(
+            matches!(
+                reply,
+                Err(crate::durability::DurabilityError::CommitOutcomeUnknown)
+            ),
+            "{reply:?}"
+        );
         owner.states.command_ingress.wait_for_use_receipt(reference);
         drop(stream);
         assert_eq!(state(h).await?.2, 1);
@@ -605,7 +644,9 @@ async fn drive(
     };
     if case == Case::HouseDenied {
         let mut tx = h.pool.begin().await?;
-        sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
         let revoked = sqlx::query(
             "DELETE FROM game_house_acl_entries WHERE world_id=encode($1,'hex')::uuid
              AND house_key=$2 AND list_key='guest' AND character_id=encode($3,'hex')::uuid",
@@ -621,7 +662,10 @@ async fn drive(
             "SELECT EXISTS(SELECT 1 FROM game_house_access(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid)
              WHERE role IN ('OWNER','SUBOWNER','GUEST') AND NOT content_fenced)",
         ).bind(id(42).as_slice()).bind(TRANSFER_TEST_HOUSE).bind(id(41).as_slice()).fetch_one(&h.pool).await?;
-        assert!(!access, "the House access owner must observe the removed guest grant");
+        assert!(
+            !access,
+            "the House access owner must observe the removed guest grant"
+        );
     }
     let payload = if case == Case::Malformed {
         vec![0xff]
