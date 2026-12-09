@@ -231,7 +231,7 @@ async fn checkout_attempt(
     recovery: &Recovery,
     modal: Option<&Completion>,
 ) -> ReceiptOutcome<(CommandStatus, Vec<u8>)> {
-    let (pending_noncommit_probe, issued, token, journal) = {
+    let (pending_noncommit_probe, was_issued, token, journal) = {
         let Ok(mut state) = recovery.0.lock() else {
             return unresolved();
         };
@@ -244,10 +244,10 @@ async fn checkout_attempt(
     };
     // A token purchase has one atomic writer. After possible issuance it can
     // only settle from the original receipt, including a locked miss.
-    if pending_noncommit_probe || (issued && token) {
+    if pending_noncommit_probe || (was_issued && token) {
         return resolve_noncommit_probe(owner, recovery).await;
     }
-    if issued {
+    if was_issued {
         let Some(journal) = journal else {
             return unresolved();
         };
