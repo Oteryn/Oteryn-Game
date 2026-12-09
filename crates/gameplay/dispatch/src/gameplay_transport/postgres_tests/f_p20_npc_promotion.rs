@@ -12,9 +12,7 @@ use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::capabilities::{
     BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
 };
-use crate::gameplay_transport::connection::{
-    AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority, UseCommand,
-};
+use crate::gameplay_transport::connection::{AdmittedSession, FreshAdmissionAuthority, UseCommand};
 
 use crate::gameplay_transport::npc_talk::NpcTalkBook;
 
@@ -74,7 +72,7 @@ fn promotion_receipt_recovers_after_lost_reply_and_premium_expiry_for_exactly_on
 
 fn run(name: &'static str, case: Case) -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run_async(async move |admin| {
-        let h = Harness::create_with_admission_seed(admin, name, true, false).await?;
+        let h = Harness::create_with_admission_seed(admin, name, false, false).await?;
         let result = purchase(&h, case).await;
         let cleanup = h.cleanup().await;
         result.and(cleanup)?;
@@ -112,9 +110,9 @@ async fn purchase(h: &Harness, case: Case) -> TestResult {
     // the holder's idle lifetime on a contended CI worker.
     let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
     let (controller, pin) = activated_with_loot_tables(world, None);
-    seed_creation_vocation(h, vocation).await?;
     let recovery = super::house_transfer_fixtures::RecoverySource::start(h).await?;
-    super::house_transfer_fixtures::prepare_owned_session(h).await?;
+    let request = super::house_transfer_fixtures::prepare_owned_session_request(h).await?;
+    super::tutorial_vitals_fixture::publish_native_activation(h, &pin).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
         .root
@@ -122,17 +120,6 @@ async fn purchase(h: &Harness, case: Case) -> TestResult {
         .await
         .map_err(debug)?;
     let active = controller.active().ok_or("active content")?;
-    let policy = active
-        .native_gameplay()
-        .and_then(|native| native.progression())
-        .ok_or("production progression")?
-        .policy_for("profile-1", "ruleset-1", "content-1")
-        .map_err(debug)?;
-    let progression = crate::gameplay_transport::SessionProgressionBinding::from_content(policy);
-    let initial_experience = progression.policy.thresholds[usize::try_from(level - 1)?]
-        .minimum_experience
-        .get();
-
     let channel_pin = ChannelContentPin::from_activation(
         world,
         pin.activation_sequence(),
@@ -171,31 +158,20 @@ async fn purchase(h: &Harness, case: Case) -> TestResult {
         .chat
         .admit(session, "Fixture Hero", owner.owner_now());
     owner.states.chat.set_npc_service(session);
-    dependencies
-        .runtime
-        .lock()
-        .await
-        .initialize_first_entry_position(dependencies.actor)
-        .map_err(debug)?;
+    let mut admitted = dependencies.admitted;
+    super::srx3_activity_source_fixture::prepare_player_with_operation(
+        h,
+        &owner,
+        &mut admitted,
+        level,
+        vocation,
+        request.operation(),
+    )
+    .await?;
     let npc_key = format!("oteryn:npc.{npc_stem}");
-    let [npc] =
-        super::classic_quests_fixtures::install(&owner, &dependencies.admitted, [&npc_key]).await?;
-    dependencies.initialize(&owner).await;
+    let [npc] = super::classic_quests_fixtures::install(&owner, &admitted, [&npc_key]).await?;
     super::item_look_fixtures::seed_main_backpack(h, &[("oteryn:item.tibia.i3043", 5)]).await?;
-    // This scenario adds the purchase's level and purse to the existing admission fixture.
-    let mut tx = h.pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role=replica")
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("UPDATE game_character_progression_state SET level=$8,total_experience=$2,simulation_revision=$3,evidence_revision=$4,declaration_revision=$5,policy_revision=$6,reward_revision=$7 WHERE character_id=encode($1,'hex')::uuid")
-            .bind(id(41).as_slice()).bind(initial_experience).bind(&progression.context.simulation).bind(&progression.context.evidence).bind(&progression.context.declaration).bind(&progression.policy_revision).bind(&progression.reward_revision).bind(level).execute(&mut *tx).await?;
-    tx.commit().await?;
-    let fence = owner
-        .current_quest_fence(session)
-        .await
-        .map_err(|_| "current session fence")?
-        .ok_or("active fence")?
-        .item_fence();
+    let fence = admitted.item_fence.ok_or("active item fence")?;
 
     let position = async || {
         dependencies
@@ -209,9 +185,6 @@ async fn purchase(h: &Harness, case: Case) -> TestResult {
     let placement_before = position().await?;
     let before = purse(h).await?;
     assert_eq!(before, (0, 0, 0, 5));
-    let mut admitted = dependencies.admitted;
-    admitted.item_fence = Some(fence);
-    admitted.first_entry = FirstEntryOutcome::Positioned;
     admitted.continuity.selected_capabilities = SelectedCapabilities::select(
         BUNDLE_WORLD_OFFERED_CAPABILITIES,
         &[

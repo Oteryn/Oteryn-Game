@@ -52,7 +52,6 @@ fn run(name: &'static str, buy_promotion: bool, renew_after_placement: bool) -> 
 async fn relocate(h: &Harness, buy_promotion: bool, renew_after_placement: bool) -> TestResult {
     let source = RecoverySource::start(h).await?;
     let request = if buy_promotion {
-        seed_creation_vocation(h, "knight").await?;
         prepare_owned_session_request(h).await?
     } else {
         prepare_current_session(h).await?
@@ -168,7 +167,19 @@ async fn relocate(h: &Harness, buy_promotion: bool, renew_after_placement: bool)
             )
             .map_err(debug)?;
     }
-    deps.initialize(&owner).await;
+    if buy_promotion {
+        super::srx3_activity_source_fixture::prepare_player_with_operation(
+            h,
+            &owner,
+            &mut admitted,
+            20,
+            "knight",
+            request.operation(),
+        )
+        .await?;
+    } else {
+        deps.initialize(&owner).await;
+    }
     assert_eq!(owner.home_town(session, Some((actor, 11))).await, Some(11));
     let saved = {
         let runtime = owner.runtime.lock().await;
@@ -208,7 +219,7 @@ async fn relocate(h: &Harness, buy_promotion: bool, renew_after_placement: bool)
             owner.logout_session(admitted).await,
             LogoutReply::Result(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
         );
-        seed_buyer(h, active).await?;
+        super::item_look_fixtures::seed_main_backpack(h, &[("oteryn:item.tibia.i3043", 5)]).await?;
 
         let current = wire_login(&owner, 91).await?;
         let actor = current.runtime_actor.ok_or("current Premium actor")?;
@@ -442,38 +453,6 @@ async fn wire_login(
         admitted.continuity.connection_generation
     );
     Ok(admitted)
-}
-
-async fn seed_buyer(h: &Harness, active: &crate::content::ActiveGeneration) -> TestResult {
-    let policy = active
-        .native_gameplay()
-        .and_then(|native| native.progression())
-        .ok_or("native progression")?
-        .policy_for("profile-1", "ruleset-1", "content-1")
-        .map_err(debug)?;
-    let progression = crate::gameplay_transport::SessionProgressionBinding::from_content(policy);
-    let xp = progression.policy.thresholds[19].minimum_experience.get();
-    let mut tx = h.pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role=replica")
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query(
-        "UPDATE game_character_progression_state
-         SET level=20,total_experience=$2,simulation_revision=$3,evidence_revision=$4,
-             declaration_revision=$5,policy_revision=$6,reward_revision=$7
-         WHERE character_id=encode($1,'hex')::uuid",
-    )
-    .bind(id(41).as_slice())
-    .bind(xp)
-    .bind(&progression.context.simulation)
-    .bind(&progression.context.evidence)
-    .bind(&progression.context.declaration)
-    .bind(&progression.policy_revision)
-    .bind(&progression.reward_revision)
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await?;
-    super::item_look_fixtures::seed_main_backpack(h, &[("oteryn:item.tibia.i3043", 5)]).await
 }
 
 fn world(world: crate::foundation::WorldId) -> TestResult<crate::map::boot::BundleWorld> {
