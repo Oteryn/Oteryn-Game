@@ -279,7 +279,7 @@ fn scenario() -> TestResult {
         let draw_index = CharmHook::IncomingCreatureAttack.draw_ordinal() * 2
             + CharmCategory::Major.draw_ordinal();
         // TibiaWiki Dodge: grade 1 evades on 5% of eligible hits.
-        let mut proc_occurrence = None;
+        let mut proc_occurrences = Vec::with_capacity(2);
         for sample in 0_u128..1_000 {
             let occurrence = DecisionOccurrenceId::from_bytes(sample.to_be_bytes());
             let draw = deterministic_decision_u64(
@@ -290,11 +290,15 @@ fn scenario() -> TestResult {
             )
             .map_err(debug)?;
             if (u128::from(draw) * 10_000) >> 64 < 500 {
-                proc_occurrence = Some(occurrence);
-                break;
+                proc_occurrences.push(occurrence);
+                if proc_occurrences.len() == 2 {
+                    break;
+                }
             }
         }
-        let occurrence = proc_occurrence.ok_or("deterministic Dodge trigger occurrence")?;
+        let &[occurrence, next_occurrence] = proc_occurrences.as_slice() else {
+            return Err("two distinct deterministic Dodge trigger occurrences required".into());
+        };
         let outcomes = crate::gameplay_transport::attack::charm_combat::evaluate_event_category(
             &states,
             &runtime,
@@ -327,6 +331,11 @@ fn scenario() -> TestResult {
         let successor = crate::foundation::GameSessionId::decode(&id(98)).map_err(debug)?;
         let reserved = runtime.reserve_fresh_session(successor).map_err(debug)?;
         let next_actor = runtime.commit_fresh_session(reserved).map_err(debug)?;
+        assert_eq!(
+            next_actor.actor_local_id(),
+            dependencies.actor.actor_local_id()
+        );
+        assert!(next_actor.actor_local_generation() > dependencies.actor.actor_local_generation());
         runtime
             .bind_attacker_lease(
                 next_actor,
@@ -347,7 +356,7 @@ fn scenario() -> TestResult {
             next_actor,
             successor,
             completing.key(),
-            occurrence,
+            next_occurrence,
             CharmHookEvent::IncomingCreatureAttack,
             CharmCategory::Major,
             true,
