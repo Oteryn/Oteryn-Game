@@ -23,24 +23,39 @@ use tokio::io::AsyncWriteExt;
 
 #[test]
 fn renewal_after_edron_relocation_publishes_thais_once() -> TestResult {
-    run("p20_renewal_after_relocation", false, true)
+    run("p20_renewal_after_relocation", (11, 14), false, true)
 }
 
 #[test]
 fn wire_promotion_survives_expired_premium_relogin_in_the_thais_temple() -> TestResult {
-    run("p20_wire_promotion_then_expired_relogin", true, false)
+    run(
+        "p20_wire_promotion_then_expired_relogin",
+        (11, 14),
+        true,
+        false,
+    )
 }
 
 #[test]
 fn renewal_before_relocation_publication_and_stale_purchase_replay_settle_once() -> TestResult {
-    run("p20_renewal_and_stale_purchase", true, true)
+    run("p20_renewal_and_stale_purchase", (11, 14), true, true)
 }
 
-fn run(name: &'static str, buy_promotion: bool, renew_after_placement: bool) -> TestResult {
+#[test]
+fn expired_free_town_citizen_keeps_the_home_temple_and_citizenship() -> TestResult {
+    run("p20_expired_free_town", (6, 8), false, false)
+}
+
+fn run(
+    name: &'static str,
+    home: (u32, i32),
+    buy_promotion: bool,
+    renew_after_placement: bool,
+) -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run_async(async move |admin| {
         reset();
         let h = Harness::create_with_admission_seed(admin, name, false, false).await?;
-        let result = relocate(&h, buy_promotion, renew_after_placement).await;
+        let result = relocate(&h, home, buy_promotion, renew_after_placement).await;
         let cleanup = h.cleanup().await;
         result.and(cleanup)?;
         println!("POSTGRES_CASE_COMPLETED {name}");
@@ -48,7 +63,12 @@ fn run(name: &'static str, buy_promotion: bool, renew_after_placement: bool) -> 
     })
 }
 
-async fn relocate(h: &Harness, buy_promotion: bool, renew_after_placement: bool) -> TestResult {
+async fn relocate(
+    h: &Harness,
+    (home_town, home_temple_x): (u32, i32),
+    buy_promotion: bool,
+    renew_after_placement: bool,
+) -> TestResult {
     let source = RecoverySource::start(h).await?;
     let request = if buy_promotion {
         prepare_owned_session_request(h).await?
@@ -142,16 +162,16 @@ async fn relocate(h: &Harness, buy_promotion: bool, renew_after_placement: bool)
     let session = deps.admitted.game_session_id;
     let mut admitted = deps.admitted;
     owner.admit_progression_session(&mut admitted).await;
-    let edron = MovementLocalPosition {
-        x: 14,
+    let home_temple = MovementLocalPosition {
+        x: home_temple_x,
         y: 11,
         floor: 7,
     };
     {
         let mut runtime = deps.runtime.lock().await;
         runtime
-            .initialize_admitted_player_position(actor, session, Some(edron), false, |cell| {
-                cell == edron
+            .initialize_admitted_player_position(actor, session, Some(home_temple), false, |cell| {
+                cell == home_temple
             })
             .map_err(debug)?;
         runtime
@@ -179,10 +199,13 @@ async fn relocate(h: &Harness, buy_promotion: bool, renew_after_placement: bool)
     } else {
         deps.initialize(&owner).await;
     }
-    assert_eq!(owner.home_town(session, Some((actor, 11))).await, Some(11));
+    assert_eq!(
+        owner.home_town(session, Some((actor, home_town))).await,
+        Some(home_town)
+    );
     let saved = {
         let runtime = owner.runtime.lock().await;
-        owner.placed_record(&runtime, edron)
+        owner.placed_record(&runtime, home_temple)
     };
     let fence = owner
         .current_quest_fence(session)
@@ -230,11 +253,11 @@ async fn relocate(h: &Harness, buy_promotion: bool, renew_after_placement: bool)
                 .read_actor_position(actor)
                 .map_err(debug)?
                 .position(),
-            edron
+            home_temple
         );
         assert_eq!(
             owner.home_town(current.game_session_id, None).await,
-            Some(11)
+            Some(home_town)
         );
         let [npc] = super::classic_quests_fixtures::install_with_offsets(
             &owner,
@@ -316,25 +339,29 @@ async fn relocate(h: &Harness, buy_promotion: bool, renew_after_placement: bool)
         }
     };
     assert_eq!(admitted.first_entry, FirstEntryOutcome::Positioned);
-    // Tibia manual §world 5.2.2(c), captured in docs/reference/tibia-manual/world.md:37,
-    // sends an expired Edron citizen to the Thais temple. Crystal 201189f8,
-    // data/scripts/creaturescripts/player/login.lua:44-54, suspends the promotion on expiry.
-    let thais = MovementLocalPosition {
-        x: 2,
-        y: 11,
-        floor: 7,
+    // Crystal 201189f8, data-global/scripts/creaturescripts/others/login.lua:5-15,
+    // sends an expired Edron citizen to the Thais temple and preserves free-town citizenship.
+    // Its data/scripts/creaturescripts/player/login.lua:44-54 suspends promotion on expiry.
+    let (expected_town, expected_x, expected_relocations) = match home_town {
+        11 => (8, 2, 1),
+        6 => (6, 8, 0),
+        _ => unreachable!("fixture only places Edron and the free-account control town"),
     };
     let durable: (i32, i32, i32, i16, i64) = sqlx::query_as(
         "SELECT t.town_id, p.tile_x, p.tile_y, p.tile_floor,
                 (SELECT count(*) FROM game_character_home_town_receipts
-                 WHERE character_id=t.character_id AND town_before=11 AND town_after=8)
+                 WHERE character_id=t.character_id AND town_before=$2 AND town_after=8 AND town_before<>town_after)
          FROM game_character_home_towns t JOIN game_character_last_positions p USING (character_id)
          WHERE t.character_id=encode($1,'hex')::uuid",
     )
     .bind(id(41).as_slice())
+    .bind(i32::try_from(home_town)?)
     .fetch_one(&h.pool)
     .await?;
-    assert_eq!(durable, (8, thais.x, thais.y, thais.floor, 1));
+    assert_eq!(
+        durable,
+        (expected_town, expected_x, 11, 7, expected_relocations)
+    );
     // The runtime actor and durable relocation now exist. Renew before the server
     // publishes the snapshot so the transport observes the committed placement.
     if buy_promotion {
@@ -380,9 +407,9 @@ async fn relocate(h: &Harness, buy_promotion: bool, renew_after_placement: bool)
         assert_eq!(
             position,
             Some(ActorPosition {
-                x: thais.x,
-                y: thais.y,
-                floor: thais.floor
+                x: expected_x,
+                y: 11,
+                floor: 7
             })
         );
         client.shutdown().await?;
@@ -400,9 +427,9 @@ async fn relocate(h: &Harness, buy_promotion: bool, renew_after_placement: bool)
         assert_eq!(purse(h).await?, (1, 1, 1, 3));
     }
     let relocations: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM game_character_home_town_receipts WHERE town_before=11 AND town_after=8",
-    ).fetch_one(&h.pool).await?;
-    assert_eq!(relocations, 1);
+        "SELECT count(*) FROM game_character_home_town_receipts WHERE town_before=$1 AND town_after=8 AND town_before<>town_after",
+    ).bind(i32::try_from(home_town)?).fetch_one(&h.pool).await?;
+    assert_eq!(relocations, expected_relocations);
     Ok(())
 }
 
