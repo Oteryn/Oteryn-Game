@@ -42,7 +42,7 @@ fn recorded_reward_take_stays_absent_from_browse_after_session_resume() -> Resul
                 .block_on(async { tokio::time::timeout(DEADLINE, scenario()).await? })
         })?
         .join()
-        .map_err(|_| "reward reconnect test panicked")?
+        .map_err(|_| "reward reconnect test panicked")??
 }
 
 async fn scenario() -> Result<(), Error> {
