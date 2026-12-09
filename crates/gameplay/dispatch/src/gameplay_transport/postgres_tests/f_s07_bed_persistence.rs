@@ -215,4 +215,131 @@ mod replay {
         })
         })
     }
+    #[test]
+    fn wake_hands_the_reserved_pair_to_a_waiting_sleep_without_overlap() -> TestResult {
+        use crate::bestiary_postgres_harness::id;
+        use std::time::Duration;
+
+        const NAME: &str = "wake_hands_the_reserved_pair_to_a_waiting_sleep_without_overlap";
+        let Some(admin) = configured_admin() else {
+            return Ok(());
+        };
+        scenario_thread::run(NAME, move || {
+            runtime()?.block_on(async {
+                let h = fixture("s07_concurrent_wake_sleep", &admin).await?;
+                let request = request()?;
+                let other = id(81);
+                let waking_session = id(82);
+                sqlx::query(
+                    "INSERT INTO game_character_roots(character_id,account_id,world_id,lifecycle,
+                       character_revision,profile_revision,ruleset_revision,content_revision,
+                       starter_template_revision,name)
+                     SELECT encode($1,'hex')::uuid,account_id,world_id,1,1,profile_revision,
+                       ruleset_revision,content_revision,starter_template_revision,'Waking Sleeper'
+                     FROM game_character_roots WHERE character_id=encode($2,'hex')::uuid",
+                )
+                .bind(other.as_slice())
+                .bind(request.fence.character_id.as_bytes().as_slice())
+                .execute(&h.pool)
+                .await?;
+                sqlx::query(
+                    "INSERT INTO game_house_bed_sleepers(character_id,world_id,house_key,bed_x,bed_y,
+                       bed_z,lease_generation,occupied_variant,slept_at)
+                     VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,$4,$5,$6,1,'male',1000)",
+                )
+                .bind(other.as_slice())
+                .bind(request.house.world_id().as_bytes().as_slice())
+                .bind(request.house.house_key())
+                .bind(request.head.x)
+                .bind(request.head.y)
+                .bind(request.head.z)
+                .execute(&h.pool)
+                .await?;
+                // The older sleeper has no saved vitals. Qualify the reservation
+                // handoff while a Channel wake is settling its historical row.
+                sqlx::query(
+                    "INSERT INTO game_durability_reconnect_sessions(game_session_id,account_id,
+                       character_id,world_id,runtime_scope_kind,runtime_scope_world_id,
+                       runtime_scope_channel_id,control_loss_epoch,original_grace_deadline,
+                       predecessor_generation,character_lease_generation,scope_ownership_generation,
+                       current_generation,session_state)
+                     SELECT encode($1,'hex')::uuid,account_id,character_id,world_id,1,world_id,
+                       encode($2,'hex')::uuid,1,999999,1,2,1,1,1
+                     FROM game_character_roots WHERE character_id=encode($3,'hex')::uuid",
+                )
+                .bind(waking_session.as_slice())
+                .bind(id(43).as_slice())
+                .bind(other.as_slice())
+                .execute(&h.pool)
+                .await?;
+                let seal = h.recovery.seal_current().map_err(debug)?;
+                let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+                let presence = presence()?;
+                let owner = BedSleepOwner {
+                    root: &h.root,
+                    recovery: &authority,
+                    node: &h.node,
+                    presence: &presence,
+                    request,
+                };
+                let mut wake = h.pool.begin().await?;
+                let wake_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+                    .fetch_one(&mut *wake)
+                    .await?;
+                sqlx::query("SET LOCAL ROLE oteryn_game_runtime")
+                    .execute(&mut *wake).await?;
+                // Hold the actual wake transaction open after it retires the
+                // reservation. The real sleep owner must wait on that writer.
+                sqlx::query("SELECT game_bed_regen_finish(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,2)")
+                    .bind(waking_session.as_slice())
+                    .bind(other.as_slice())
+                    .execute(&mut *wake)
+                    .await?;
+                let mut sleep = std::pin::pin!(owner.commit());
+                let wait_for_sleep_lock = async {
+                    loop {
+                        let blocked: bool = sqlx::query_scalar(
+                            "SELECT EXISTS(SELECT 1 FROM pg_locks WHERE NOT granted AND $1=ANY(pg_blocking_pids(pid)))",
+                        )
+                        .bind(wake_pid)
+                        .fetch_one(&h.pool)
+                        .await?;
+                        if blocked {
+                            return Ok::<(), sqlx::Error>(());
+                        }
+                        tokio::task::yield_now().await;
+                    }
+                };
+                tokio::select! {
+                    outcome = sleep.as_mut() => return Err(format!("sleep did not wait for wake: {outcome:?}").into()),
+                    result = tokio::time::timeout(Duration::from_secs(5), wait_for_sleep_lock) => result??,
+                }
+                let incumbent: Vec<bool> = sqlx::query_scalar(
+                    "SELECT character_id=encode($1,'hex')::uuid FROM game_house_bed_sleepers
+                     WHERE freed_at IS NULL LIMIT 2",
+                )
+                .bind(other.as_slice())
+                .fetch_all(&h.pool)
+                .await?;
+                assert_eq!(incumbent, [true]);
+                wake.commit().await?;
+                assert_eq!(sleep.await.map_err(debug)?, BedSleepOutcome::Slept);
+                let successor: Vec<bool> = sqlx::query_scalar(
+                    "SELECT character_id=encode($1,'hex')::uuid FROM game_house_bed_sleepers
+                     WHERE freed_at IS NULL LIMIT 2",
+                )
+                .bind(id(41).as_slice())
+                .fetch_all(&h.pool)
+                .await?;
+                assert_eq!(successor, [true]);
+                assert_eq!(h.count("game_bed_regen_receipts").await?, 1);
+                assert_eq!(h.count("game_house_bed_sleep_receipts").await?, 1);
+                drop(authority);
+                drop(seal);
+                h.cleanup().await?;
+                eprintln!("POSTGRES_CASE_COMPLETED {NAME}");
+                Ok(())
+            })
+        })
+    }
 }
