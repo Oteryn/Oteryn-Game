@@ -234,6 +234,15 @@ fn campaign(soul: bool, name: &'static str) -> TestResult {
         let item = if soul {
             Some(claim_chest(&h, &mut owner, &mut admitted).await?)
         } else {
+            let grant = "oteryn:appearance-grant/quest/rotten-blood/decaying-defender-base";
+            let rows: (i64, i64) = sqlx::query_as(
+                "SELECT (SELECT count(*) FROM game_account_appearance_unlocks WHERE unlock_key=$1),
+                        (SELECT count(*) FROM game_account_appearance_unlock_receipts WHERE unlock_key=$1)",
+            )
+            .bind(grant)
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!(rows, (1, 1), "one durable outfit grant and receipt");
             None
         };
 
@@ -310,7 +319,7 @@ async fn grant_access(
             .await?;
         (
             "oteryn:npc.bloodshade_sacrifice",
-            &["hi", "quest", "detour", "yes"],
+            &["hi", "quest", "detour"],
         )
     };
     let npc = rotten_blood_progression_fixtures::place_npc(owner, player, session, npc).await?;
