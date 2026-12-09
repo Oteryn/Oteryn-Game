@@ -434,10 +434,7 @@ fn pending_market_ordinal_replays_its_recorded_receipt_exactly_once()
     admitted.continuity.next_command_id = stream.next_command_id();
     drop(stream);
 
-    assert_eq!(
-        owner.committed_receipt_for_resume(&admitted),
-        Some(Some(key))
-    );
+    assert!(owner.committed_receipt_for_resume(&admitted) == Some(Some(key)));
     owner
         .complete_committed_receipt(&admitted, Arc::clone(&proof), false, &[9])
         .ok_or("first reconciliation")?;

@@ -270,30 +270,6 @@ fn house_move_out_refusal(refusal: Option<&str>) -> HouseDispositionError {
     }
 }
 
-#[cfg(test)]
-mod refusal_tests {
-    use super::{HouseDispositionError, house_move_out_refusal};
-
-    #[test]
-    fn house_move_out_refusal_codes_map_to_their_domain_errors() {
-        for (code, expected) in [
-            ("invalid_request", "InvalidRequest"),
-            ("authority_changed", "AuthorityChanged"),
-            ("not_house_owner", "NotHouseOwner"),
-            ("invalid_notice_window", "InvalidNoticeWindow"),
-            ("move_out_already_pending", "MoveOutAlreadyPending"),
-            ("no_cancellable_notice", "NoCancellableNotice"),
-            ("house_sale_pending", "HouseSalePending"),
-            ("replay_conflict", "Conflict"),
-        ] {
-            assert_eq!(format!("{:?}", house_move_out_refusal(Some(code))), expected);
-        }
-        assert!(matches!(
-            house_move_out_refusal(Some("unknown")),
-            HouseDispositionError::Unavailable(_)
-        ));
-    }
-}
 pub(in crate::durability) async fn write_disposition_audit(
     tx: &mut Transaction<'_, Postgres>,
     node: &NodeIncarnationProof,
@@ -374,4 +350,29 @@ fn reply(v: &Value) -> Result<HouseMoveOutReply> {
     };
     let bytes = encode_house_move_out_reply(&r).map_err(|_| bad())?;
     decode_house_move_out_reply(&bytes).map_err(|_| bad())
+}
+
+#[cfg(test)]
+mod refusal_tests {
+    use super::{HouseDispositionError, house_move_out_refusal};
+
+    #[test]
+    fn house_move_out_refusal_codes_map_to_their_domain_errors() {
+        for (code, expected) in [
+            ("invalid_request", "InvalidRequest"),
+            ("authority_changed", "AuthorityChanged"),
+            ("not_house_owner", "NotHouseOwner"),
+            ("invalid_notice_window", "InvalidNoticeWindow"),
+            ("move_out_already_pending", "MoveOutAlreadyPending"),
+            ("no_cancellable_notice", "NoCancellableNotice"),
+            ("house_sale_pending", "HouseSalePending"),
+            ("replay_conflict", "Conflict"),
+        ] {
+            assert_eq!(format!("{:?}", house_move_out_refusal(Some(code))), expected);
+        }
+        assert!(matches!(
+            house_move_out_refusal(Some("unknown")),
+            HouseDispositionError::Unavailable(_)
+        ));
+    }
 }
