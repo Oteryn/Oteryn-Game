@@ -14,6 +14,31 @@ const CAPS: &[u32] = &[
 ];
 const TIMEOUT: Duration = Duration::from_secs(10);
 
+// Server payloads captured by the dispatch P20 relocation tests with OTERYN_P20_RECORD=1.
+const EDRON_SPAWN: &[u8] = &[
+    10, 32, 81, 34, 235, 183, 159, 116, 69, 205, 252, 240, 171, 195, 212, 58, 162, 155, 239, 8,
+    251, 192, 11, 69, 70, 145, 107, 211, 163, 147, 141, 207, 50, 191, 18, 6, 8, 28, 16, 22, 24, 14,
+];
+const THAIS_SPAWN: &[u8] = &[
+    10, 32, 81, 34, 235, 183, 159, 116, 69, 205, 252, 240, 171, 195, 212, 58, 162, 155, 239, 8,
+    251, 192, 11, 69, 70, 145, 107, 211, 163, 147, 141, 207, 50, 191, 18, 6, 8, 4, 16, 22, 24, 14,
+];
+const PROMOTION_CONFIRMATION: &[u8] = &[
+    10, 20, 10, 16, 151, 173, 203, 168, 172, 93, 131, 75, 36, 24, 97, 103, 235, 25, 168, 209, 16,
+    1, 16, 1, 26, 21, 89, 111, 117, 32, 97, 114, 101, 32, 110, 111, 119, 32, 112, 114, 111, 109,
+    111, 116, 101, 100, 46,
+];
+const EXPIRED_KNIGHT_STATS: &[u8] = &[
+    1, 240, 129, 1, 0, 0, 0, 0, 0, 20, 0, 0, 0, 0, 0, 10, 0, 10, 0, 10, 0, 10, 0, 10, 0, 10, 0, 10,
+    0, 216, 9, 208, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6,
+];
+// Expected current-Premium projection. The recording ended in vocation id 6
+// and this fixture ends in id 7 for Elite Knight. See BUGS.md.
+const ELITE_KNIGHT_STATS: &[u8] = &[
+    1, 240, 129, 1, 0, 0, 0, 0, 0, 20, 0, 0, 0, 0, 0, 10, 0, 10, 0, 10, 0, 10, 0, 10, 0, 10, 0, 10,
+    0, 216, 9, 208, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7,
+];
+
 fn id(marker: u8) -> [u8; 16] {
     let mut bytes = [marker; 16];
     bytes[6] = 0x70;
@@ -207,41 +232,19 @@ fn promotion_confirmation_and_expired_reentry_project_vocation_and_spawn() -> Re
                 .enable_all()
                 .build()?;
             runtime.block_on(async {
-                use wire::cyclopedia_character::{GeneralStats, TabExtension, TabView};
-                use wire::npc_service::{NpcConversation, NpcConversationState};
-                use wire::world_spatial::{ActorPosition, WorldSpatialObservation};
-                let conversation = wire::npc_service::encode_npc_conversation(&NpcConversation {
-                    open: Some((
-                        wire::world_spatial_entities::EntityRef {
-                            identity: id(5),
-                            generation: 1,
-                        },
-                        NpcConversationState::Open,
-                    )),
-                    lines: vec!["You are now promoted.".into()],
-                })
-                .map_err(|e| format!("{e:?}"))?;
-                for (x, vocation, title, promotion) in [
-                    (14, 7, "Elite Knight", Some(conversation.as_slice())),
-                    (2, 6, "Knight", None),
+                for (spawn, stats, promotion, x, title) in [
+                    (
+                        EDRON_SPAWN,
+                        ELITE_KNIGHT_STATS,
+                        Some(PROMOTION_CONFIRMATION),
+                        14,
+                        "Elite Knight",
+                    ),
+                    (THAIS_SPAWN, EXPIRED_KNIGHT_STATS, None, 2, "Knight"),
                 ] {
-                    let spawn =
-                        wire::world_spatial::encode_world_spatial(&WorldSpatialObservation {
-                            content_generation: [0x11; 32],
-                            actor_position: ActorPosition { x, y: 11, floor: 7 },
-                        });
-                    let stats = TabView::GeneralStats(GeneralStats {
-                        level: 20,
-                        ..Default::default()
-                    })
-                    .encode_extended(&TabExtension {
-                        vocation_id: Some(vocation),
-                        deaths: None,
-                    })
-                    .map_err(|e| format!("{e:?}"))?;
                     tokio::time::timeout(
                         TIMEOUT,
-                        consume_replay(&spawn, &stats, promotion, (x, 11, 7), title),
+                        consume_replay(spawn, stats, promotion, (x, 11, 7), title),
                     )
                     .await??;
                 }
