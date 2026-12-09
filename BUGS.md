@@ -1,0 +1,3 @@
+# ADD-0286 verification
+
+- **NOT FIXED** — `crates/gameplay/dispatch/src/gameplay_transport/paced_movement.rs:425`. A first east STEP from a positioned native session with its current durable lease was expected to return `Accepted/Moved`. On the pinned base, the field-step and ordinary bundle routes returned `Rejected` with `step_rejected_operation_deadline` after about five seconds. The attempted walk-into-range and lost STEP-ack replay assertions therefore could not reach name publication. The deadline is in the movement owner's path, outside ADD-0286. The earlier test drafts and reproductions are in branch history, most recently at `4cf0209ef`.
