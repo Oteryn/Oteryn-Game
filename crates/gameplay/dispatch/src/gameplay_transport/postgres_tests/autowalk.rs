@@ -768,15 +768,11 @@ async fn expire_map_pickup_after_mint(
         .ok_or("original pickup receipt binding")?;
     assert_eq!(reference, command);
     owner.root.await_ready().await?;
-    assert_eq!(
-        owner
-            .lose_control_for_cause(lost, Duration::ZERO, None)
-            .await,
-        ControlLossResult::Recorded
-    );
     if matches!(expiry, PickupExpiry::MintRolledBackWithoutResume) {
         use crate::gameplay_transport::connection::GraceExpiryResult;
         use crate::gameplay_transport::loop_move::map_pickup::reconcile_ground_origins;
+        let actor = lost.runtime_actor.ok_or("lost pickup actor")?;
+        super::seed_control_loss(harness, &owner.runtime, actor, lost.game_session_id, -1).await?;
         assert_eq!(
             tokio::time::timeout(Duration::from_secs(30), owner.expire_control_loss(lost)).await?,
             GraceExpiryResult::Released,
@@ -788,6 +784,12 @@ async fn expire_map_pickup_after_mint(
         assert_eq!(owner.states.loop_ground.pending_origin(origin), Some(None), "rolled-back origin must be released without resume");
         return Ok(());
     }
+    assert_eq!(
+        owner
+            .lose_control_for_cause(lost, Duration::ZERO, None)
+            .await,
+        ControlLossResult::Recorded
+    );
     let (successor, reply) = super::item_mutation_receipt::resume_replay_move(
         owner,
         lost,

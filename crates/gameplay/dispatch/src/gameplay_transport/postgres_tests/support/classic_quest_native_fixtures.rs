@@ -1777,8 +1777,12 @@ async fn key_door_recovery(
     assert_eq!(immediate, None);
     assert!(walkable(owner, door));
     super::maintain_ready(owner.root).await?;
-    assert_eq!(owner.lose_control_for_cause(lost, Duration::ZERO, None).await,
-        crate::gameplay_transport::connection::ControlLossResult::Recorded);
+    if fault == KeyDoorFault::RollbackAtGrace {
+        super::seed_control_loss(h, &owner.runtime, lost.runtime_actor.ok_or("door actor")?, lost.game_session_id, -1).await?;
+    } else {
+        assert_eq!(owner.lose_control_for_cause(lost, Duration::ZERO, None).await,
+            crate::gameplay_transport::connection::ControlLossResult::Recorded);
+    }
     let (original, retained, _) = ingress.pending_use_receipt(lost.game_session_id, lost.item_fence)
         .flatten().ok_or("numbered-door USE binding")?;
     assert_eq!(retained, actual);
@@ -1797,6 +1801,11 @@ async fn key_door_recovery(
         );
         assert!(!walkable(owner, door), "grace expiry must settle an absent quest transition");
         return Ok(());
+    }
+    if roll_back {
+        super::maintain_ready(owner.root).await?;
+        assert_eq!(owner.recover_pending_use_receipt(&lost).await, Some(()));
+        assert!(!walkable(owner, door), "confirmed absence must roll back the live opening");
     }
     let (_, replay) = super::item_mutation_receipt::resume_replay_command(
         owner, lost, original, COMMAND_TYPE_USE_INTENT, &actual, lost.continuity.server_sequence,

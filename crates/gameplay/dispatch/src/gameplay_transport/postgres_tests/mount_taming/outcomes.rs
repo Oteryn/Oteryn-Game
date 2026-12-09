@@ -433,7 +433,11 @@ pub(super) async fn recover_taming(
     assert_eq!(h.count("game_mount_taming_attempts").await?, 1);
     assert!(owner.runtime.lock().await.actor_spell_reserved(bear));
     super::super::maintain_ready(owner.root).await?;
-    assert_eq!(owner.lose_control_for_cause(lost, Duration::ZERO, None).await, ControlLossResult::Recorded);
+    if matches!(case, Cases::CreatureGrace) {
+        super::super::seed_control_loss(h, &owner.runtime, actor, session, -1).await?;
+    } else {
+        assert_eq!(owner.lose_control_for_cause(lost, Duration::ZERO, None).await, ControlLossResult::Recorded);
+    }
     let ingress = &owner.states.command_ingress;
     let (original, original_payload, _) = ingress.pending_use_receipt(session, lost.item_fence)
         .flatten().ok_or("creature taming USE binding")?;
