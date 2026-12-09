@@ -202,7 +202,7 @@ async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
         (2, 11, floor),
     );
     let mut deps =
-        Dependencies::with_content_and_capacity(cp, room.clone(), native.spell_book().clone(), 6)?;
+        Dependencies::with_content_and_capacity(cp, room.clone(), native.spell_book().clone(), 8)?;
     deps.combat_room = Some(room);
     let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
     h.root
@@ -324,15 +324,19 @@ async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
             ),
             (caster.x + 3, caster.y + 3, caster.floor),
         ];
+        let rat_maximum = runtime
+            .companion_policy("oteryn:creature.rat")
+            .map_err(debug)?
+            .maximum_health;
         runtime
             .realize_activation_spawns(vec![(
                 coordinates.to_vec(),
                 60_000,
                 5_000,
                 "oteryn:creature.rat".into(),
-                HEALTH,
+                u64::try_from(rat_maximum)?,
             )])
-            .map_err(debug)?;
+            .map_err(|error| format!("realize wave fixture rats: {error:?}"))?;
         let visible = runtime.visible_entities();
         let rat_at = |index: usize| {
             let (x, y, floor) = coordinates[index];
@@ -999,7 +1003,11 @@ async fn exchange(
         client.write_all(&frame).await?;
     }
     client.shutdown().await?;
-    let serving = async move { serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await };
+    let serving = async move {
+        let end = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
+        drop(server);
+        end
+    };
     let driving = async {
         let mut results = Vec::new();
         if read_replies {
