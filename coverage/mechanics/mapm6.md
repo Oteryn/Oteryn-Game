@@ -20,6 +20,11 @@
 | S11 | FULL | PARTIAL | PARTIAL | NONE | PARTIAL | M |
 | S14a | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
 | S14b | FULL | PARTIAL | PARTIAL | NONE | PARTIAL | M |
+| S14c | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
+| S17a | EXCLUDED (owner) | — | — | — | — | — |
+| S17b | EXCLUDED (owner) | — | — | — | — | — |
+| S17c | EXCLUDED (owner) | — | — | — | — | — |
+| S18 | PARTIAL | PARTIAL | NONE | PARTIAL | PARTIAL | M |
 
 Coverage mapped at `16fe2d513bddc44394352cf46b08283604893f45`. Read-only wire routes and live-only fan-out are assessed against their actual state owners. Client fixtures are identified by the exercised boundary. Parity requires assertions against reference behavior.
 
@@ -238,3 +243,39 @@ Gap size: M — `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/
 | client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0232-team-finder-members/tests/play.rs:75` sends Browse and Request through scripted session and asserts free slots and stale request action disabled. | Replay server-recorded next page, cancellation and applicant notice -> correct row, cursor and current status on resume. |
 
 Gap size: M — `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### S14c Team Finder: decyzje lidera
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | FULL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/team_finder_members/cases.rs:354` sends Invite/Deny and checks exact PG statuses + browse. At line 421 Accept creates exactly one Party invitation and at line 473 the applicant wire accepts into Party. `crates/gameplay/dispatch/src/gameplay_transport/connection/routing/team_finder_members.rs:13` delegates decisions to owner. | — |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/team_finder_members/cases.rs:504` asserts a full listing records a refused acceptance without creating invitation. At line 693 wrong actor cannot deny. | Malformed decision, unselected operation, stale applicant handle, missing pending row, invalid status transition or unavailable owner -> exact rejection/unsettled response and no Party or member mutation. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/team_finder_members/cases.rs:443` checks wire replay and conflicting durable replay, preserving exactly one invitation. | Drop ack after final-slot accept while another acceptance races -> one invitation/occupation and exact replay. Connect successor before stale leader sends decision -> no change by old generation. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/team_finder_members/cases.rs:401` checks Crystal map-insert semantics preserve invited or denied status after repeat Request. At line 466 declared capacity is unchanged while occupation is tracked separately. | Reference decision matrix across pending, invited, accepted and denied -> exact transitions, invitation ordering and applicant notification. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0232-team-finder-members/tests/play.rs:112` exercises framed session fixture for Applicants then Accept refused, surface shows refusal. | Replay actual Accept/Invite/Deny and Party invitation frames -> correct applicant state, occupancy and notification for both peers. |
+
+Gap size: M — `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### S17a Transmisja: ustawienia nadawcy
+
+EXCLUDED (owner)
+
+### S17b Transmisja: widzowie i obraz
+
+EXCLUDED (owner)
+
+### S17c Transmisja: czat i moderacja
+
+EXCLUDED (owner)
+
+### S18 Mowa lokalna: say, whisper, yell
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/capability_chat_wire_tests.rs:241` drives a framed Say through real serve and ChatRuntime-backed fixture authority, checks accepted result and exact recipient delta. Production dispatch calls completion at `crates/gameplay/dispatch/src/gameplay_transport/guild_chat/wire.rs:120` and composed owner calls local fan-out at `crates/gameplay/dispatch/src/gameplay_transport/chat_intent.rs:1384`. Ordinary speech is live state. | Send Say/Whisper/Yell through composed authority and real recipient wire, with players at in-range, redacted and out-of-range cells -> precise text and audience per mode. |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/chat_intent.rs:1621` calls the production channel path. At lines 1686–1732 it asserts invalid text, low-level Yell, exhausted/muted spam and no invalid delivery. | Malformed wire, invalid actor or missing speech state, staff mute, Premium level boundary and repeat-Yell cooldown -> exact result and wait, no rejected fan-out. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | NONE | — | Drop speech acknowledgment after enqueue, reconnect then replay -> one recipient line and no second limiter charge. Send pending speech with stale generation -> no delivery, no new-session queue mutation. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/chat_intent.rs:1698` pins local Yell threshold at 20; at line 2048 repeated low-level Yells exhaust shared budget before further channel work. | Crystal/current Tibia reference at radius and floor boundaries and Whisper redaction, Yell transform, time limits and Premium gates -> exact recipient text and cooldown. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0007-chat/tests/play.rs:92` drives the local composer Say through real session queue and records intent. | Capture Say/Whisper/Yell recipient deltas and rejected Yell from server -> correct labels, redacted text and retry state in native console. |
+
+Gap size: M — `apps/game-server/src/lifted_tests/auto/`
