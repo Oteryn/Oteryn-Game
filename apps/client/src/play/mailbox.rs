@@ -11,7 +11,7 @@ use oteryn_platform_client::native_login::PublicClass;
 use oteryn_session::{LogoutResult, SessionEvent, StepOutcome, WorldSpatialEntity};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, WeakUnboundedSender};
 
 mod activity_scope;
 mod diagonal;
@@ -188,6 +188,7 @@ pub(super) struct Mailbox {
     pub(super) world_event_shutdown: bool,
     pub(super) daily_boost: oteryn_client_ui::daily_boost::DailyBoostPanel,
     pub(super) highscores: oteryn_client_ui::highscores::HighscoresPanel,
+    pub(super) highscores_refresh_after_admission: Option<WeakUnboundedSender<PlayCommand>>,
     pub(super) highscores_shutdown: bool,
     pub(super) tutorial_vocation: oteryn_client_ui::tutorial_vocation::VocationPanel,
     pub(super) sanctions: oteryn_client_ui::sanction_record::SanctionsPanel,
@@ -216,6 +217,7 @@ pub(super) struct Mailbox {
     pub(super) weapon_proficiency: oteryn_client_ui::weapon_proficiency::WeaponProficiencyPanel,
 
     pub(super) achievements: oteryn_client_ui::account_achievements::AchievementsPanel,
+    pub(super) achievements_refresh_after_admission: Option<WeakUnboundedSender<PlayCommand>>,
     pub(super) animus: oteryn_client_ui::animus_mastery::AnimusPanel,
     pub(super) wheel: oteryn_client_ui::wheel_allocation::WheelPanel,
     pub(super) wheel_shutdown: bool,

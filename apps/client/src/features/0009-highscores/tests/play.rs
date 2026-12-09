@@ -167,6 +167,31 @@ impl Stepper for HighscoresPeer {
 }
 
 #[test]
+fn highscores_open_during_admission_sends_refresh_when_ready() -> Result<(), String> {
+    let (link, mut commands, outbox) = play_channel();
+    outbox.begin_exchange_admission();
+    outbox.highscores_initialize(true, true, true);
+    assert!(link.highscores_panel().selected);
+    let open = NormalizedInputEvent::Key {
+        code: KeyCode::new(11).map_err(|error| error.to_string())?,
+        state: ButtonState::Pressed,
+        modifiers: Modifiers::one(Modifier::Control),
+        repeat: false,
+    };
+    assert!(link.highscores_input(&[open]));
+    assert!(commands.try_recv().is_err());
+
+    outbox.scope_initialized();
+    let marker = commands.try_recv().map_err(|error| error.to_string())?;
+    let refresh = outbox
+        .fixture_feature_command(marker)
+        .ok_or("missing highscores refresh after admission")?;
+    assert_eq!(refresh.capability, wire::CAPABILITY_HIGHSCORES_V1);
+    assert_eq!(refresh.kind, wire::COMMAND_TYPE_HIGHSCORES_QUERY_V1);
+    Ok(())
+}
+
+#[test]
 fn shell_input_queries_live_highscores_and_projects_reply() -> Result<(), String> {
     std::thread::Builder::new()
         .stack_size(64 << 20)

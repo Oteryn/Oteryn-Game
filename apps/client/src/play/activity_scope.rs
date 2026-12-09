@@ -31,6 +31,35 @@ pub(super) fn discard_scope_commands(mailbox: &mut mailbox::Mailbox) {
         discard_source_commands(&mut receiver);
     }
 }
+
+fn drain_admission_refreshes(mailbox: &mut mailbox::Mailbox) {
+    if mailbox.scope_pending || mailbox.scope_initialize || mailbox.activity_reset_commands {
+        return;
+    }
+    if let Some(commands) = mailbox
+        .achievements_refresh_after_admission
+        .take()
+        .and_then(|sender| sender.upgrade())
+    {
+        super::feature_local_account_achievements::input::submit_intent(
+            mailbox,
+            &commands,
+            oteryn_client_ui::account_achievements::Intent::Refresh,
+        );
+    }
+    if let Some(commands) = mailbox
+        .highscores_refresh_after_admission
+        .take()
+        .and_then(|sender| sender.upgrade())
+    {
+        super::feature_0009_highscores::protocol::request(
+            mailbox,
+            &commands,
+            oteryn_client_ui::highscores::Action::Refresh,
+        );
+    }
+}
+
 impl Outbox {
     pub(super) fn scope_receiver(&self, receiver: &Receiver) {
         lock(&self.0).command_receiver = Arc::downgrade(receiver);
@@ -61,6 +90,7 @@ impl Outbox {
         );
         if retiring {
             drain_cyclopedia_intents(&mut mailbox);
+            drain_admission_refreshes(&mut mailbox);
         }
         command
     }
@@ -72,6 +102,7 @@ impl Outbox {
         let mut mailbox = lock(&self.0);
         mailbox.scope_initialize = false;
         drain_cyclopedia_intents(&mut mailbox);
+        drain_admission_refreshes(&mut mailbox);
     }
 
     pub(super) fn scope_waiting(&self) -> bool {

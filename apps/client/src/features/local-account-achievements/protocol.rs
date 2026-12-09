@@ -64,6 +64,11 @@ pub(super) fn submit(
     commands: &UnboundedSender<PlayCommand>,
     read: AccountRead,
 ) {
+    // Admission can publish capability selection before the FIFO accepts reads.
+    if mailbox.scope_initialize && matches!(read, AccountRead::Intent(Intent::Refresh)) {
+        mailbox.achievements_refresh_after_admission = Some(commands.downgrade());
+        return;
+    }
     let panel = &mut mailbox.achievements;
     if !panel.selected {
         if matches!(read, AccountRead::Intent(_)) {

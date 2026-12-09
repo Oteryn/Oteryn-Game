@@ -40,7 +40,7 @@ impl PlayLink {
     }
 }
 
-pub(super) fn submit_intent(
+pub(in crate::play) fn submit_intent(
     mailbox: &mut Mailbox,
     commands: &UnboundedSender<PlayCommand>,
     intent: Intent,

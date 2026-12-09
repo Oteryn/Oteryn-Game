@@ -200,6 +200,8 @@ impl ExchangeRegistry {
 
     pub(super) fn retire(mailbox: &mut Mailbox, transition: Retirement) {
         mailbox.exchanges.queue.clear();
+        mailbox.achievements_refresh_after_admission = None;
+        mailbox.highscores_refresh_after_admission = None;
         let entries = std::mem::take(&mut mailbox.exchanges.entries);
         mailbox
             .exchanges
@@ -393,6 +395,8 @@ impl ExchangeRegistry {
 
     pub(super) fn begin_admission(mailbox: &mut Mailbox) {
         mailbox.scope_initialize = true;
+        mailbox.achievements_refresh_after_admission = None;
+        mailbox.highscores_refresh_after_admission = None;
         mailbox.connection.personal_map_marks_next = None;
         if mailbox.exchanges.registration_closed {
             mailbox.ended = None;

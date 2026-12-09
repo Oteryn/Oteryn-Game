@@ -162,11 +162,15 @@ impl ExchangeProjection for HighscoresExchange {
     }
 }
 
-pub(super) fn request(
+pub(in crate::play) fn request(
     mailbox: &mut Mailbox,
     commands: &tokio::sync::mpsc::UnboundedSender<crate::combat_input::PlayCommand>,
     action: highscores::Action,
 ) {
+    if mailbox.scope_initialize && matches!(action, highscores::Action::Refresh) {
+        mailbox.highscores_refresh_after_admission = Some(commands.downgrade());
+        return;
+    }
     let mut panel = mailbox.highscores.clone();
     let command = if panel.catalogue_selected {
         oteryn_client_ui::highscores_catalogue::request(&mut panel, action)
