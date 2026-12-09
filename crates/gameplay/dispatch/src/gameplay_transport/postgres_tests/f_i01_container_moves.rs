@@ -209,6 +209,15 @@ fn scenario(case: Case) -> TestResult {
         .current_session_at(deps.admitted.game_session_id)
         .await?
         .0;
+        deps.runtime
+            .lock()
+            .await
+            .bind_attacker_lease(
+                deps.actor,
+                deps.admitted.game_session_id,
+                current.current_character_lease(),
+            )
+            .map_err(debug)?;
         let fence = crate::gameplay_transport::item_fence_of(current).ok_or("item fence")?;
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&harness.pool).await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
@@ -308,7 +317,7 @@ async fn exercise(harness: &Harness, client: &mut DuplexStream, case: Case) -> T
         .handle;
     let before = custody(harness).await?;
     let view = open_bag(client, bag).await?;
-    assert_eq!((view.capacity, view.entries.len()), (8, 2));
+    assert_eq!((view.capacity, view.entries.len()), (20, 2));
 
     match case {
         Case::Overflow => {
