@@ -330,6 +330,8 @@ fn earned_outfit_addon_and_mount_survive_lost_apply_reply_and_reload() -> TestRe
         let observer_view = AdmittedSession {
             runtime_actor: Some(observer),
             game_session_id: observer_session,
+            controller: None,
+            item_fence: None,
             continuity: SessionContinuity {
                 selected_capabilities,
                 ..SessionContinuity::FRESH
@@ -395,7 +397,7 @@ async fn joined_appearances(
         Ok::<_, Box<dyn std::error::Error>>(())
     };
     let receiving = async {
-        let mut client = Session::admit(
+        let client = Session::admit(
             client,
             Admission {
                 appearance_items: None,
