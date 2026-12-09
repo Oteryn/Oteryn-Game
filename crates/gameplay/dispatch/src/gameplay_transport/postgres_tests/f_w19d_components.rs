@@ -244,7 +244,7 @@ fn scenario(case: Case) -> TestResult {
             owner.appearance_available(),
         );
         let supported: &[u32] = if unsupported {
-            &[4, 6, 11, 15, 25]
+            &[4, 6, 11, 15, 18, 25]
         } else {
             &[4, 6, 15, 25]
         };
