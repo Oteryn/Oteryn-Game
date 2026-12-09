@@ -5,6 +5,11 @@ use super::super::guild_bank_fixtures::bank_seed;
 const HOUSE: &str = "oteryn:content.house.rent_boundary";
 
 async fn age_owner(h: &Harness, age: &str) -> TestResult {
+    let mut tx = h.pool.begin().await?;
+    // Install historical admission time using the same fixture convention as house_rent.rs.
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
     let updated = sqlx::query(
         "UPDATE game_durability_reconnect_sessions
          SET training_created_at_us=floor(extract(epoch FROM statement_timestamp()-$2::interval)*1000000)::bigint
@@ -12,9 +17,10 @@ async fn age_owner(h: &Harness, age: &str) -> TestResult {
     )
     .bind(id(41).as_slice())
     .bind(age)
-    .execute(&h.pool)
+    .execute(&mut *tx)
     .await?;
     assert_eq!(updated.rows_affected(), 1);
+    tx.commit().await?;
     Ok(())
 }
 
