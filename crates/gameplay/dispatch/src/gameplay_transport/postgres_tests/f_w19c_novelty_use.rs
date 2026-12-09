@@ -459,11 +459,18 @@ fn scenario(case: Use) -> TestResult {
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(fence);
-        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-            owner.offered_capabilities(),
-            &[4, 6, 11, 12, 15, 18, 350],
-        )
-        .ok_or("USE and ITEM-EFFECTS capabilities")?;
+        // TargetIllegal is a widened USE result under capability 22.
+        let supported: &[u32] = if matches!(case, Use::IllegalTarget) {
+            &[4, 6, 11, 12, 15, 18, 22, 350]
+        } else {
+            &[4, 6, 11, 12, 15, 18, 350]
+        };
+        admitted.continuity.selected_capabilities =
+            SelectedCapabilities::select(owner.offered_capabilities(), supported)
+                .ok_or("USE and ITEM-EFFECTS capabilities")?;
+        if matches!(case, Use::IllegalTarget) {
+            assert!(admitted.continuity.selected_capabilities.contains(22));
+        }
         let missing = matches!(case, Use::MissingTrumpet);
         let intent = UseIntent {
             target: if missing {
