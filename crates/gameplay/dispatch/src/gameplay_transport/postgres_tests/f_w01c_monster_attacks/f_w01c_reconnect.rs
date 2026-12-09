@@ -1,9 +1,11 @@
-use super::TestResult;
-use super::e2e_eqp_wire::publish_loss;
-use super::fixture::debug;
-use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session, resume_same_session};
-use super::loop_monster_fixtures::fixture::{dependencies, run_case};
-use super::srx3_native_source_cast_fixtures::drain_ready_monster_melee_at;
+use super::super::TestResult;
+use super::super::e2e_eqp_wire::publish_loss;
+use super::super::fixture::debug;
+use super::super::house_transfer_fixtures::{
+    RecoverySource, prepare_owned_session, resume_same_session,
+};
+use super::super::loop_monster_fixtures::fixture::{dependencies, run_case};
+use super::super::srx3_native_source_cast_fixtures::drain_ready_monster_melee_at;
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::gameplay_transport::{
     ComposedFreshAdmission,
@@ -30,7 +32,8 @@ fn w01c_successor_observes_committed_melee_damage_once_when_the_update_was_lost(
             .open_character_authority(&seal)
             .await
             .map_err(debug)?;
-        let world = crate::foundation::WorldId::decode(&super::fixture::id(42)).map_err(debug)?;
+        let world =
+            crate::foundation::WorldId::decode(&super::super::fixture::id(42)).map_err(debug)?;
         let (controller, pin) =
             crate::content::native_gameplay::test_support::activated_loop_monster(world, false);
         let active = controller.active().ok_or("active native generation")?;
@@ -94,7 +97,7 @@ fn w01c_successor_observes_committed_melee_damage_once_when_the_update_was_lost(
         let durable = sqlx::query_as::<_, (i64, i64)>(
             "SELECT health::bigint, write_sequence::bigint FROM game_character_last_positions WHERE character_id = encode($1,'hex')::uuid",
         )
-        .bind(super::fixture::id(41).as_slice())
+        .bind(super::super::fixture::id(41).as_slice())
         .fetch_one(&harness.pool)
         .await?;
         assert_eq!(durable.0, i64::from(after_hit.0));
@@ -148,7 +151,7 @@ fn w01c_successor_observes_committed_melee_damage_once_when_the_update_was_lost(
         let saved = sqlx::query_as::<_, (i64, i64)>(
             "SELECT health::bigint, write_sequence::bigint FROM game_character_last_positions WHERE character_id = encode($1,'hex')::uuid",
         )
-        .bind(super::fixture::id(41).as_slice())
+        .bind(super::super::fixture::id(41).as_slice())
         .fetch_one(&harness.pool)
         .await?;
         assert_eq!(saved, durable);
@@ -189,7 +192,7 @@ async fn attack_cancel_without_ack(
     )
     .map_err(debug)?;
     let (server, mut client) = tokio::io::duplex(64 << 10);
-    let mut server = super::wire_ready_fixtures::ready_input(server, owner.root);
+    let mut server = super::super::wire_ready_fixtures::ready_input(server, owner.root);
     let serving = async {
         let result = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
         drop(server);
@@ -217,11 +220,11 @@ async fn attack_cancel_without_ack(
     };
     let (end, frames) = tokio::time::timeout(
         std::time::Duration::from_secs(10),
-        super::fixture::join_two(serving, driving),
+        super::super::fixture::join_two(serving, driving),
     )
     .await?;
     Ok((
-        super::e2e_eqp_wire::disconnected(end, "attack cancellation")?,
+        super::super::e2e_eqp_wire::disconnected(end, "attack cancellation")?,
         frames?,
     ))
 }

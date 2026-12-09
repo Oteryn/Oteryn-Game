@@ -1,6 +1,6 @@
-use super::fixture::{Harness, debug, id};
-use super::srx3_activity_source_fixture::{SourceScene, install_scene, prepare_player};
-use super::{Dependencies, TestResult, reset};
+use super::super::fixture::{Harness, debug, id};
+use super::super::srx3_activity_source_fixture::{SourceScene, install_scene, prepare_player};
+use super::super::{Dependencies, TestResult, reset};
 use crate::content::bosses::activity_template::PinnedActivitySourceRoom;
 use crate::foundation::{ExactActorRef, GameSessionId, MovementLocalPosition, RuntimeScopeRefV1};
 use crate::gameplay_transport::ComposedFreshAdmission;
@@ -53,7 +53,7 @@ fn run_case(name: &'static str, interruption: AttackInterruption) -> TestResult 
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async move |admin| {
+    super::super::kill_reward_e2e_fixtures::scenario_thread::run_async(async move |admin| {
         reset();
         let source_room = PinnedActivitySourceRoom::GoshnarsMegalomania;
         let origin = MovementLocalPosition {
@@ -76,11 +76,11 @@ fn run_case(name: &'static str, interruption: AttackInterruption) -> TestResult 
         sqlx::query("INSERT INTO game_character_soul_war(character_id,teleport_access,defeated_bosses,first_taint_at,megalomania_completed,final_reward_claimed) VALUES(encode($1,'hex')::uuid,true,$2,CASE WHEN $2=0 THEN NULL ELSE floor(extract(epoch FROM clock_timestamp()))::bigint END,false,false)")
                 .bind(id(41).as_slice()).bind(31_i16).execute(&mut *historical).await?;
         historical.commit().await?;
-        let evidence = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
-        super::house_transfer_fixtures::prepare_owned_session(&h).await?;
+        let evidence = super::super::house_transfer_fixtures::RecoverySource::start(&h).await?;
+        super::super::house_transfer_fixtures::prepare_owned_session(&h).await?;
         // Historical carried units only; every tested use goes through the
         // actual fenced Item/Quest owner after fresh admission.
-        super::item_look_fixtures::seed_main_backpack(
+        super::super::item_look_fixtures::seed_main_backpack(
             &h,
             &[
                 ("oteryn:item.tibia.i33891", 1),
@@ -103,7 +103,7 @@ fn run_case(name: &'static str, interruption: AttackInterruption) -> TestResult 
                 .clone(),
         ));
         install_scene(&mut owner, &scene, source_room)?;
-        super::boss_activity_fixtures::issue_content_and_reset(&h, &scene.pin).await?;
+        super::super::boss_activity_fixtures::issue_content_and_reset(&h, &scene.pin).await?;
         let mut admitted = deps.admitted;
         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
             BUNDLE_WORLD_OFFERED_CAPABILITIES,
@@ -122,10 +122,11 @@ fn run_case(name: &'static str, interruption: AttackInterruption) -> TestResult 
         )
         .ok_or("actual native boss capabilities")?;
         prepare_player(&h, &owner, &mut admitted, 1999).await?;
-        let instance = super::activity_runtime_fixtures::allocate_ready_instance(&h, 216).await?;
+        let instance =
+            super::super::activity_runtime_fixtures::allocate_ready_instance(&h, 216).await?;
 
         let mut frames = Vec::new();
-        let (_, reply, barrier) = super::boss_activity_fixtures::exchange_capture(
+        let (_, reply, barrier) = super::super::boss_activity_fixtures::exchange_capture(
             &owner,
             &mut admitted,
             entry_key,
