@@ -343,6 +343,11 @@ pub(super) async fn rename_input(
         let (Reply::Dialog(choice), None) = decode_reply_with_input(&choice.1)? else {
             return Err("Hireling selector missing".into());
         };
+        assert_eq!(
+            exchange(&mut client, &mut next, (START, payload.clone())).await?,
+            (CommandStatus::Accepted, oteryn_protocol_oteryn::server_modal::input::encode_dialog_with_input(&choice, None)?),
+            "the original request still owns the pending selector after Continue",
+        );
         assert_ne!(choice.id, prompt.id);
         assert_eq!(choice.choices, vec![(1, "#1 - Alex Moon".into())]);
         let select = InputAnswer {
@@ -374,6 +379,39 @@ pub(super) async fn rename_input(
     };
     let (_, result) = tokio::join!(serving, playing);
     result
+}
+
+#[test]
+fn server_modal_hireling_rename_does_not_replay_an_expired_prompt() -> TestResult {
+    if !enabled() {
+        return Ok(());
+    }
+    super::super::kill_reward_e2e_fixtures::scenario_thread::run("modal-hireling-expired", || {
+        super::scenario(Case::ModalExpired)
+    })
+}
+
+pub(super) async fn expired_rename(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+) -> TestResult {
+    use super::super::daily_reward_fixtures::{results, serve_from};
+    use oteryn_protocol_oteryn::server_modal::{
+        COMMAND_TYPE_HIRELING_STORE_SELECTION as START, input::decode_reply_with_input,
+    };
+
+    bind_modal_actor(owner, *admitted).await?;
+    let (_, wire) = command(70, 25438, 250, None)?;
+    let original = admitted.continuity.next_command_id;
+    let request = [(START, wire.as_slice())];
+    let (_, frames) = serve_from(owner, admitted, original, &request).await?;
+    let first = results(&frames)?;
+    assert_eq!(first[0].1, CommandStatus::Accepted);
+    assert!(matches!(decode_reply_with_input(&first[0].2)?, (Reply::Dialog(_), Some(_))));
+    // The first connection exited and removed its modal root, while ingress retained the ordinal.
+    let (_, frames) = serve_from(owner, admitted, original, &request).await?;
+    assert_eq!(results(&frames)?, [(original, CommandStatus::DuplicateReplay, Vec::new())]);
+    Ok(())
 }
 
 async fn bind_modal_actor(

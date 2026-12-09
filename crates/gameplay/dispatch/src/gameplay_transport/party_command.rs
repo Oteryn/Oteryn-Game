@@ -74,6 +74,7 @@ fn party_handle(admitted: AdmittedSession, kind: u8, id: [u8; 16]) -> Option<u64
 #[cfg(test)]
 tokio::task_local! {
     pub(super) static FULL_PARTY_HUNT_HANDLES: ();
+    pub(super) static FAIL_PARTY_HUNT_INLINE_RECEIPT_READ: ();
     pub(super) static LOSE_PARTY_HUNT_COMMIT_ACK: std::cell::Cell<bool>;
 }
 
@@ -164,7 +165,7 @@ fn unavailable(step: &'static str) -> Option<Vec<u8>> {
 #[derive(Default)]
 struct PartyAttempt {
     busy: bool,
-    hunt_plan: Option<super::analyser_party::shared::Plan>,
+    hunt_plan: Option<std::sync::Arc<super::analyser_party::shared::Plan>>,
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -361,10 +362,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             hunt_request,
             Some(HuntRequest::Reset | HuntRequest::Valuation(..))
         );
-        if hunt_mutation {
-            binding_bytes.extend_from_slice(&hunt_request?.encode().ok()?.1);
+        let hunt_payload = if hunt_mutation {
+            Some(hunt_request?.encode().ok()?.1)
+        } else {
+            None
+        };
+        if let Some(payload) = &hunt_payload {
+            binding_bytes.extend_from_slice(payload);
         }
         let binding: [u8; 32] = Sha256::digest(binding_bytes).into();
+        let reference = CommandRef::new(admitted.game_session_id, command);
+        if let Some(payload) = hunt_payload {
+            self.states.command_ingress.bind_use_receipt(
+                reference,
+                &payload,
+                super::session_ingress::UseReceipt::PartyHunt {
+                    fence,
+                    binding,
+                    plan: None,
+                },
+            );
+        }
         let hunt_index = if hunt {
             Some(super::item_ref_admission::pinned_index(
                 &runtime,
@@ -441,6 +459,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 **step = "party_view_read";
                 let view = world_party::ingress::read_in_transaction(&mut tx, &authority).await.map_err(|_| DurabilityError::Unavailable)?;
                 if hunt_mutation {
+                    #[cfg(test)]
+                    if hunt_plan.is_some()
+                        && FAIL_PARTY_HUNT_INLINE_RECEIPT_READ.try_with(|()| ()).is_ok()
+                    {
+                        return Err(DurabilityError::Unavailable);
+                    }
                     match world_party::ingress::read_hunt_receipt(&mut tx, &authority, binding).await {
                         Ok(Some(payload)) => {
                             **hunt_reply = Some((payload, view.source));
@@ -483,6 +507,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         return Ok(Err(RefusalDetail::Unavailable));
                     };
                     world_party::ingress::write_hunt_receipt(&mut tx, &authority, command_type, binding, &payload).await?;
+                    let plan = std::sync::Arc::new(plan);
+                    owner.states.command_ingress.set_use_receipt(
+                        reference,
+                        Some(super::session_ingress::UseReceipt::PartyHunt {
+                            fence, binding, plan: Some(std::sync::Arc::clone(&plan)),
+                        }),
+                    );
                     **hunt_plan = Some(plan);
                     **step = "hunt_commit";
                     let committed = crate::durability::party_kill_xp::commit_party_kill_transaction(tx, deadline).await;

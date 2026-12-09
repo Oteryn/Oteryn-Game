@@ -4,6 +4,26 @@ use oteryn_protocol_oteryn::{
     CommandStatus, actor_motion, attack, pvp_expert, refusal_detail, store::browse,
 };
 
+/// Only the existing movement and item result contracts used field 15 before capability 744.
+pub(super) fn refusal_detail(
+    command_type: u32,
+    payload: &[u8],
+    selected: &[u32],
+) -> Result<(), oteryn_protocol_oteryn::charm_progression::CyclopediaWireError> {
+    use oteryn_protocol_oteryn::{hotkey_equip, item_view, world_object, world_spatial};
+    if matches!(
+        command_type,
+        world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
+            | world_object::COMMAND_TYPE_USE_INTENT
+            | item_view::COMMAND_TYPE_ITEM_MOVE_INTENT
+            | hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP
+    ) {
+        refusal_detail::check_negotiated_refusal_detail(payload, selected)
+    } else {
+        refusal_detail::check_negotiated_command_refusal_detail(payload, selected)
+    }
+}
+
 /// Whether a correlated result for `command_type` has a body its client handler can read.
 pub(super) fn conforms(
     command_type: u32,

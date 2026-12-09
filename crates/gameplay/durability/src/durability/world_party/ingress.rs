@@ -148,7 +148,16 @@ pub async fn read_hunt_receipt(
     authority: &SpellItemAuthority,
     binding: [u8; 32],
 ) -> std::result::Result<Option<Vec<u8>>, RefusalDetail> {
-    let command = authority.command();
+    read_hunt_receipt_for_command(tx, authority.command(), authority.character_id_bytes(), binding)
+        .await
+}
+
+async fn read_hunt_receipt_for_command(
+    tx: &mut Transaction<'_, Postgres>,
+    command: CommandRef,
+    character: [u8; 16],
+    binding: [u8; 32],
+) -> std::result::Result<Option<Vec<u8>>, RefusalDetail> {
     let row = sqlx::query(
         "SELECT binding, result FROM game_world_party_receipts
          WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric
@@ -156,7 +165,7 @@ pub async fn read_hunt_receipt(
     )
     .bind(command.game_session_id().as_bytes().as_slice())
     .bind(command.command_id().get().to_string())
-    .bind(authority.character_id_bytes().as_slice())
+    .bind(character.as_slice())
     .fetch_optional(&mut **tx)
     .await
     .map_err(|_| RefusalDetail::Unavailable)?;
@@ -169,6 +178,37 @@ pub async fn read_hunt_receipt(
     let payload = serde_json::from_value(result["hunt_reply"].clone())
         .map_err(|_| RefusalDetail::Unavailable)?;
     Ok(Some(payload))
+}
+
+impl crate::durability::DurabilityRoot {
+    /// Read a proved original analyser result without executing a second mutation.
+    pub async fn recover_party_hunt_receipt(
+        &self,
+        authority: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
+        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+        command: CommandRef,
+        binding: [u8; 32],
+    ) -> std::result::Result<Option<Vec<u8>>, DurabilityError> {
+        use crate::durability::character_authority::assert_recovery_fence;
+        use crate::durability::db::{begin_semantic_transaction, commit_semantic_read};
+
+        if command.game_session_id() != fence.game_session_id {
+            return Err(DurabilityError::InvalidStoredState);
+        }
+        let record = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            assert_recovery_fence(&mut tx, &record).await?;
+            lock_world_owner(&mut tx, fence.runtime_scope.world_id().as_bytes()).await?;
+            let reply = read_hunt_receipt_for_command(&mut tx, command, *fence.character_id.as_bytes(), binding)
+                .await.map_err(|reason| match reason {
+                    RefusalDetail::Unavailable => DurabilityError::Unavailable,
+                    _ => DurabilityError::InvalidStoredState,
+                })?;
+            commit_semantic_read(tx, deadline).await?;
+            Ok(reply)
+        })).await
+    }
 }
 
 pub async fn write_hunt_receipt(

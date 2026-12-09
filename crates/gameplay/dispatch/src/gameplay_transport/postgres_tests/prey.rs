@@ -258,6 +258,40 @@ fn scenario(refusals: Option<bool>) -> TestResult {
             .bind("a9f248eab2b6a601f753a75c7741a6c8be1e428c3923b13995e3f3ef64b0ac2a")
             .execute(&h.pool)
             .await?;
+        let session = admitted.game_session_id;
+        let actor = admitted.runtime_actor.ok_or("Prey actor")?;
+        {
+            let runtime = owner.runtime.lock().await;
+            owner.states.spell_states.lock().await.load_stamina(&runtime, actor, session, 2520);
+        }
+        let owner_ref = &owner;
+        let creature = selected.slots[0].selected.as_str();
+        let tick = |now| async move {
+            let runtime = owner_ref.runtime.lock().await;
+            owner_ref.states.spell_states.lock().await.prey_activity(
+                &runtime,
+                actor,
+                session,
+                crate::gameplay_transport::prey::PreyActivity {
+                    creature,
+                    kind: oteryn_gameplay_progression::prey::PreyActivityKind::DealtDamage,
+                    now,
+                },
+            );
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        tick(0).await?;
+        tick(60_000_000).await?;
+        sqlx::raw_sql(
+            "CREATE FUNCTION fail_prey_checkpoint() RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN RAISE EXCEPTION 'injected periodic Prey write failure'; END $$;
+             CREATE TRIGGER fail_prey_checkpoint BEFORE INSERT ON game_character_prey_receipts
+             FOR EACH ROW EXECUTE FUNCTION fail_prey_checkpoint();",
+        ).execute(&h.pool).await?;
+        assert!(!owner.flush_prey(admitted.game_session_id).await);
+        sqlx::query("DROP TRIGGER fail_prey_checkpoint ON game_character_prey_receipts")
+            .execute(&h.pool).await?;
+        tick(120_000_000).await?;
         let values = exchange(&owner, &mut admitted, &[(5, &reroll)]).await?;
         let rerolled = wire::decode_reply(&values[0].1).map_err(debug)?;
         assert_eq!(rerolled.slots[0].state, 1);
@@ -266,6 +300,10 @@ fn scenario(refusals: Option<bool>) -> TestResult {
         assert_eq!(rerolled.slots[0].hunting_seconds, 0);
         assert_eq!(rerolled.slots[0].creatures.len(), 9);
         assert!(rerolled.slots[0].free_reroll_at > state.slots[0].free_reroll_at);
+        let consumed: i64 = sqlx::query_scalar(
+            "SELECT consumed_combat_seconds FROM game_character_prey_history WHERE slot=1 AND end_reason='CANCELLED'",
+        ).fetch_one(&h.pool).await?;
+        assert_eq!(consumed, 120, "reroll settles the retained minute and the next minute");
         // No coins or bank: paid reroll is refused and preserves its free deadline.
         assert_eq!(
             exchange(&owner, &mut admitted, &[(6, &reroll)]).await?[0].0,

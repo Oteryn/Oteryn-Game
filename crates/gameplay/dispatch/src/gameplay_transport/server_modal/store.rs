@@ -25,6 +25,18 @@ pub(super) struct RenamePrompt {
     selection: Selection,
 }
 
+impl Selection {
+    pub(super) fn same_request(&self, other: &Self) -> bool {
+        self.request == other.request && self.customization == other.customization
+    }
+}
+
+impl RenamePrompt {
+    pub(super) fn same_request(&self, other: &Self) -> bool {
+        self.selection.same_request(&other.selection)
+    }
+}
+
 fn selected(admitted: AdmittedSession) -> bool {
     [
         wire::CAPABILITY_STORE_V1,
@@ -90,7 +102,7 @@ pub(super) async fn start(
     };
     // Re-prove the connected actor after the fenced read, before publishing the offer.
     let runtime = owner.runtime.lock().await;
-    if !super::super::battle_instinct_status::actor_is_current(&runtime, admitted)
+    if !super::actor_is_current(&runtime, admitted)
         || owner.states.server_messages.connection_root(
             admitted.game_session_id,
             admitted.continuity.connection_generation,
@@ -179,7 +191,7 @@ async fn advance_rename(
     };
     let name = canonical_hireling_name(&name)?;
     let runtime = owner.runtime.lock().await;
-    if !super::super::battle_instinct_status::actor_is_current(&runtime, admitted)
+    if !super::actor_is_current(&runtime, admitted)
         || owner.states.server_messages.connection_root(
             admitted.game_session_id,
             admitted.continuity.connection_generation,
@@ -233,7 +245,7 @@ async fn complete(
     }
     let result = wire::decode_purchase_result(&bytes).ok()?;
     let runtime = owner.runtime.lock().await;
-    if !super::super::battle_instinct_status::actor_is_current(&runtime, admitted)
+    if !super::actor_is_current(&runtime, admitted)
         || owner.states.server_messages.connection_root(
             admitted.game_session_id,
             admitted.continuity.connection_generation,

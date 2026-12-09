@@ -124,7 +124,8 @@ impl<S: SessionStream> Session<S> {
         // A refusal detail must use the carrier this session negotiated; otherwise the reply is
         // malformed and no panel may act on it.
         if result.status == CommandStatus::Rejected {
-            let detail = oteryn_protocol_oteryn::refusal_detail::check_negotiated_refusal_detail(
+            let detail = gated_result::refusal_detail(
+                command_type,
                 &result.payload,
                 self.selected_capabilities(),
             )

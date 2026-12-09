@@ -16,6 +16,8 @@ struct Entry {
     answered_terminal: bool,
     terminal_replies: bool,
     selection: Option<super::rules::Selection>,
+    /// The first phase owns the request even after the answer handler advances.
+    initial_selection: Option<super::rules::Selection>,
     notification: Option<Dialog>,
     submitted: Option<Answer>,
     /// Capability 490: dialog replies carry their input block on this connection.
@@ -50,6 +52,7 @@ impl Entry {
     fn record_answer(&mut self, answer: Answer, terminal: bool) {
         self.pending = None;
         self.selection = None;
+        self.initial_selection = None;
         self.submitted = None;
         self.input = None;
         self.answered = Some(answer);
@@ -100,9 +103,9 @@ impl ModalHub {
         }
         if let Some(entry) = state.entries.get(&root) {
             if let Some(pending) = &entry.pending {
-                return (entry.selection.as_ref() == Some(&selection))
-                    .then(|| entry.dialog_reply(pending))
-                    .flatten();
+                let original = entry.initial_selection.as_ref().or(entry.selection.as_ref());
+                return original.filter(|original| original.same_request(&selection))
+                    .and_then(|_| entry.dialog_reply(pending));
             }
             if entry.notification.is_some() || (input.is_some() && !entry.input_replies) {
                 return None;
@@ -243,7 +246,9 @@ impl ModalHub {
         dialog.id = next.checked_add(1)?;
         let acknowledgement = Reply::Answered(answer).encode().ok()?;
         *next = dialog.id;
+        let original = entry.initial_selection.take().or_else(|| entry.selection.take());
         entry.record_answer(answer, false);
+        entry.initial_selection = original;
         entry.pending = Some(dialog);
         entry.selection = Some(selection);
         Some(acknowledgement)
@@ -290,6 +295,13 @@ impl ModalHub {
         state.entries.get_mut(&root)?.notification = Some(dialog);
         Some(())
     }
+    pub(super) fn pending_dialog(&self, root: Root, dialog_id: u32) -> bool {
+        self.state.lock().is_ok_and(|state| {
+            state.entries.get(&root).and_then(|entry| entry.pending.as_ref())
+                .is_some_and(|dialog| dialog.id == dialog_id)
+        })
+    }
+
     pub(in crate::gameplay_transport) fn leave(&self, root: Root) {
         if let Ok(mut state) = self.state.lock() {
             state.entries.remove(&root);

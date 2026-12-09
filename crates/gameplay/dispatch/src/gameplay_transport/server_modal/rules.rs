@@ -18,6 +18,18 @@ pub(super) enum Selection {
     Bed(BedSelection),
 }
 
+impl Selection {
+    pub(super) fn same_request(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::HirelingStore(left), Self::HirelingStore(right)) =>
+                left.same_request(right),
+            (Self::HirelingRenameName(left), Self::HirelingRenameName(right)) =>
+                left.same_request(right),
+            _ => self == other,
+        }
+    }
+}
+
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct BedSelection {
     target: ItemKey,

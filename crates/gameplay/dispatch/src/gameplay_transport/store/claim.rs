@@ -95,6 +95,14 @@ pub(super) async fn execute(
         let command = CommandRef::new(admitted.game_session_id, CommandId::new(command_id).ok()?);
         let native = owner.active_generation?.native_gameplay()?;
         let permit = super::super::flag_lane_checkout(owner.try_spell_lane_permit().await.checkout_outcome())?;
+        let original_wire = wire::encode_inbox_claim_request(&request).ok()?;
+        owner.states.command_ingress.bind_use_receipt(
+            command,
+            &original_wire,
+            super::super::session_ingress::UseReceipt::StoreInboxClaim {
+                fence: fence.item_fence(), delivery, operation, item,
+            },
+        );
         let result = owner
             .root
             .commit_store_inbox_retrieval(
@@ -121,6 +129,10 @@ pub(super) async fn execute(
             Ok(result) => result.ok()??,
             Err(DurabilityError::CommitOutcomeUnknown) => {
                 super::super::command_write::record_unresolved();
+                #[cfg(test)]
+                if super::FAIL_INBOX_CLAIM_INLINE_RECEIPT_READ.try_with(|()| ()).is_ok() {
+                    return None;
+                }
                 check_binding = discovered;
                 owner.root.read_store_claim_source(delivery).await
                     .inspect_err(super::flag_claim_checkout).ok()??
@@ -170,6 +182,17 @@ pub(super) async fn execute(
     })
     .await;
 
+    committed_receipt(operation, request, &receipt)
+}
+
+pub(in crate::gameplay_transport) fn committed_receipt(
+    operation: [u8; 16],
+    request: wire::StoreInboxClaimRequest,
+    receipt: &crate::durability::store::DeliveryReceipt,
+) -> Option<wire::StoreClaimReceipt> {
+    if request.fulfilment_unit_id != receipt.fulfilment_unit_id {
+        return None;
+    }
     Some(wire::StoreClaimReceipt {
         operation_id: operation,
         fulfilment_unit_id: request.fulfilment_unit_id,

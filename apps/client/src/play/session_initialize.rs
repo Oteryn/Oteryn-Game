@@ -299,6 +299,9 @@ pub(super) fn initialize<T: Stepper>(
     let store_selected = session.server_mechanic_selected(154);
     let store_modal_selected = session.feature_selected(450);
     outbox.store_initialize(store_selected, store_modal_selected);
+    outbox.store_hireling_modal_input(session.feature_selected(
+        oteryn_client_runtime::server_modal::input::CAPABILITY_SERVER_MODAL_INPUT_V1,
+    ));
     {
         use oteryn_client_runtime::cui3::store::{
             CAPABILITY_NAME_INPUT_V1, browse::CAPABILITY_HOME_V1,

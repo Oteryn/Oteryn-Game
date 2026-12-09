@@ -26,6 +26,14 @@ pub(in crate::gameplay_transport) struct Boundary {
     membership_order: u64,
 }
 
+impl Boundary {
+    pub(in crate::gameplay_transport) fn follows(self, earlier: Self) -> bool {
+        self.party == earlier.party
+            && self.membership_order == earlier.membership_order
+            && self.interval > earlier.interval
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(in crate::gameplay_transport) struct LocalMember {
     pub actor: ExactActorRef,
@@ -198,6 +206,13 @@ impl Plan {
     pub(in crate::gameplay_transport) fn apply(&self, streams: &AnalyserStreams) -> Option<()> {
         if self.settings.interval > 0 {
             streams.set_hunt_boundaries(&self.local, self.reset)?;
+        }
+        Some(())
+    }
+
+    pub(in crate::gameplay_transport) fn apply_recovered(&self, streams: &AnalyserStreams) -> Option<()> {
+        if self.reset && self.settings.interval > 0 {
+            streams.restore_hunt_boundary(&self.local)?;
         }
         Some(())
     }

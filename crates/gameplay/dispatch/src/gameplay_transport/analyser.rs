@@ -195,6 +195,26 @@ impl AnalyserStreams {
         members: &[super::analyser_party::shared::LocalMember],
         reset: bool,
     ) -> Option<()> {
+        self.project_hunt_boundaries(members, reset, |current, next| current != next)
+    }
+
+    pub(super) fn restore_hunt_boundary(
+        &self,
+        members: &[super::analyser_party::shared::LocalMember],
+    ) -> Option<()> {
+        // Recovery can run after another member starts a newer interval.
+        self.project_hunt_boundaries(members, true, |current, next| next.follows(current))
+    }
+
+    fn project_hunt_boundaries(
+        &self,
+        members: &[super::analyser_party::shared::LocalMember],
+        reset: bool,
+        should_replace: impl Fn(
+            super::analyser_party::shared::Boundary,
+            super::analyser_party::shared::Boundary,
+        ) -> bool,
+    ) -> Option<()> {
         let mut streams = self.0.lock().ok()?;
         for member in members {
             if let Some(held) = streams
@@ -203,7 +223,7 @@ impl AnalyserStreams {
                 && held
                     .hunt
                     .as_ref()
-                    .is_none_or(|(boundary, _)| *boundary != member.boundary)
+                    .is_none_or(|(boundary, _)| should_replace(*boundary, member.boundary))
             {
                 let totals = if reset {
                     super::analyser_party::Totals::default()

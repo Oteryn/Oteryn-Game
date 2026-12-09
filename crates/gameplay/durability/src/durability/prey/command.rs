@@ -18,7 +18,7 @@ use super::super::{
 use super::{
     draw::{Draw, PreyCatalogue},
     storage,
-    types::{PreyCheckpoint, PreyCommandError, PreyMutation, PreyRefusal, PreyStoreDelivery},
+    types::{PreyCheckpointBatch, PreyCommandError, PreyMutation, PreyRefusal, PreyStoreDelivery},
 };
 use oteryn_gameplay_progression::prey::{
     BonusType, HUNTING_SECONDS, ListReroll, PreyBonus, RerollQuote,
@@ -67,8 +67,16 @@ impl DurabilityRoot {
     ) -> Result<CommitResult, PreyCommandError> {
         let (result, _) = self
             .commit_prey_transaction(
-                authority, node, fence, occurrence, mutation, catalogue, coins, gate, delivery,
-                None,
+                authority,
+                node,
+                fence,
+                occurrence,
+                mutation,
+                catalogue,
+                coins,
+                gate,
+                delivery,
+                Vec::new(),
             )
             .await?;
         Ok(result)
@@ -89,8 +97,8 @@ impl DurabilityRoot {
         catalogue: &PreyCatalogue,
         coins: Option<FeeChangeFacts>,
         gate: &G,
-        checkpoint: Option<([u8; 16], Vec<PreyCheckpoint>)>,
-    ) -> Result<(Reply, [bool; 3], bool), PreyCommandError> {
+        checkpoints: Vec<PreyCheckpointBatch>,
+    ) -> Result<(Reply, [bool; 3], usize), PreyCommandError> {
         let ((reply, permanent, _), checkpoint_committed) = self
             .commit_prey_transaction(
                 authority,
@@ -102,7 +110,7 @@ impl DurabilityRoot {
                 coins,
                 gate,
                 None,
-                checkpoint,
+                checkpoints,
             )
             .await?;
         Ok((reply, permanent, checkpoint_committed))
@@ -123,8 +131,8 @@ impl DurabilityRoot {
         coins: Option<FeeChangeFacts>,
         gate: &G,
         delivery: Option<StoreGrant>,
-        checkpoint: Option<([u8; 16], Vec<PreyCheckpoint>)>,
-    ) -> Result<(CommitResult, bool), PreyCommandError> {
+        checkpoints: Vec<PreyCheckpointBatch>,
+    ) -> Result<(CommitResult, usize), PreyCommandError> {
         let recovery = authority
             .record_for(self)
             .map_err(|_| Error::AuthorityRejected)?;
@@ -152,16 +160,18 @@ impl DurabilityRoot {
                 node: &node, fence, occurrence, catalogue, coins, account: &account, premium, recovery_generation,
             };
             let prior = mutation_receipt && has_receipt(&mut tx, fence, occurrence).await?;
-            let savepoint = !prior && (mutation_receipt || checkpoint.is_some());
+            let savepoint = !prior && (mutation_receipt || !checkpoints.is_empty());
             if savepoint {
                 sqlx::query("SAVEPOINT prey_request").execute(&mut **tx).await?;
             }
-            let mut checkpoint_committed = false;
-            if let Some((checkpoint_id, deltas)) = checkpoint {
+            let mut checkpoint_committed = 0;
+            for (checkpoint_id, deltas) in checkpoints {
+                let already_committed = has_receipt(&mut tx, fence, checkpoint_id).await?;
                 if prior {
-                    checkpoint_committed = has_receipt(&mut tx, fence, checkpoint_id).await?;
+                    if !already_committed {
+                        break;
+                    }
                 } else {
-                    let already_committed = has_receipt(&mut tx, fence, checkpoint_id).await?;
                     let result = decide_prey(&mut tx, Decision {
                         occurrence: checkpoint_id, coins: None, ..decision
                     }, PreyMutation::Checkpoint(deltas), None).await?;
@@ -170,12 +180,12 @@ impl DurabilityRoot {
                     }
                     if !already_committed {
                         decision.fence.expected_character_revision = crate::domain::CharacterRevision::new(
-                            fence.expected_character_revision.get().checked_add(1)
+                            decision.fence.expected_character_revision.get().checked_add(1)
                                 .ok_or(DurabilityError::InvalidStoredState)?
                         ).map_err(|_| DurabilityError::InvalidStoredState)?;
                     }
-                    checkpoint_committed = true;
                 }
+                checkpoint_committed += 1;
             }
 
             let binding = mutation.binding().map_err(|_| DurabilityError::InvalidStoredState)?;

@@ -41,7 +41,10 @@ impl DurabilityRoot {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
-            if assert_item_only_fence(&mut tx, &fence, &node).await?.is_err() {
+            let current = assert_item_only_fence(&mut tx, &fence, &node).await?.is_ok()
+                || (matches!(fence.runtime_scope, crate::foundation::RuntimeScopeRefV1::Instance { .. })
+                    && active_house_session_account(&mut tx, &node, &fence).await?.is_some());
+            if !current {
                 return Ok(Err(HouseManagementError::Rejected));
             }
             let world = house.world_id().as_bytes().to_vec();

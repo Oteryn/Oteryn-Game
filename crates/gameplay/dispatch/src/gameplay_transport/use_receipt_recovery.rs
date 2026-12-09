@@ -512,6 +512,60 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !ingress.pending_reconciliation(reference) {
             return Some(());
         }
+        if let UseReceipt::StoreInboxClaim {
+            fence,
+            delivery,
+            operation,
+            item,
+        } = receipt
+        {
+            use oteryn_protocol_oteryn::store as wire;
+
+            if lost.item_fence != Some(fence) {
+                return None;
+            }
+            let request = wire::decode_inbox_claim_request(&wire).ok()?;
+            let Some((receipt, _)) = self
+                .root
+                .recover_store_inbox_claim(
+                    self.character,
+                    fence,
+                    reference,
+                    delivery,
+                    operation,
+                    item,
+                )
+                .await
+                .ok()?
+            else {
+                return ingress.complete_reconciled(reference, true, &[]);
+            };
+            let receipt = super::store::committed_receipt(operation, request, &receipt)?;
+            let bytes = wire::encode_claim_receipt(&receipt).ok()?;
+            return ingress.complete_reconciled(reference, false, &bytes);
+        }
+        if let UseReceipt::PartyHunt {
+            fence,
+            binding,
+            ref plan,
+        } = receipt
+        {
+            if lost.item_fence != Some(fence) {
+                return None;
+            }
+            let Some(bytes) = self
+                .root
+                .recover_party_hunt_receipt(self.character, fence, reference, binding)
+                .await
+                .ok()?
+            else {
+                return ingress.complete_reconciled(reference, true, &[]);
+            };
+            if let Some(plan) = plan {
+                plan.apply_recovered(&self.states.analyser)?;
+            }
+            return ingress.complete_reconciled(reference, false, &bytes);
+        }
         if let UseReceipt::Consumable(retained) = &receipt {
             return self
                 .recover_consumable(
@@ -1175,6 +1229,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             | UseReceipt::Consumable(_)
             | UseReceipt::Forge(_)
             | UseReceipt::PackedNpcTrade
+            | UseReceipt::PartyHunt { .. }
+            | UseReceipt::StoreInboxClaim { .. }
             | UseReceipt::HouseCommand(..)
             | UseReceipt::TimedItem { .. } => return None,
             UseReceipt::MagicConverter { .. } => return None,

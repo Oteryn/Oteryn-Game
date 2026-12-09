@@ -4,6 +4,9 @@ use serde::{Deserialize, Serialize};
 
 /// Trusted deltas bound to one selected race and one selection lifetime.
 /// A zero-time delta records settled kills/loot without consuming a minute.
+/// An immutable activity sample with its own durable occurrence.
+pub type PreyCheckpointBatch = ([u8; 16], Vec<PreyCheckpoint>);
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PreyCheckpoint {
     pub slot: u8,

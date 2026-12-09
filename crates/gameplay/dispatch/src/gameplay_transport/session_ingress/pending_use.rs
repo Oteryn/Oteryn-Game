@@ -54,6 +54,11 @@ pub(in crate::gameplay_transport) enum UseReceipt {
         super::super::npc_trade_command::Mode,
     ),
     PackedNpcTrade,
+    PartyHunt {
+        fence: CurrentCharacterItemFence,
+        binding: [u8; 32],
+        plan: Option<std::sync::Arc<super::super::analyser_party::shared::Plan>>,
+    },
     Planting(Vec<u8>),
     PromotionScroll(PromotionScrollReceiptKey),
     QuickLoot {
@@ -61,6 +66,12 @@ pub(in crate::gameplay_transport) enum UseReceipt {
     },
     RewardBag([u8; 16]),
     Skinning(Vec<u8>),
+    StoreInboxClaim {
+        fence: CurrentCharacterItemFence,
+        delivery: [u8; 16],
+        operation: [u8; 16],
+        item: [u8; 16],
+    },
     TaskBoard,
     Terrain,
     TimedItem {

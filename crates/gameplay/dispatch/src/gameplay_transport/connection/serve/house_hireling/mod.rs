@@ -138,8 +138,15 @@ impl State {
             command.command_type,
             oteryn_protocol_oteryn::server_modal::COMMAND_TYPE_SERVER_MODAL_QUERY
                 | oteryn_protocol_oteryn::server_modal::COMMAND_TYPE_SERVER_MODAL_ANSWER
+                | oteryn_protocol_oteryn::server_modal::COMMAND_TYPE_HIRELING_STORE_SELECTION
         ) {
             return Ok(routing::server_modal::route(authority, admitted, command).await);
+        }
+        if command.command_type == oteryn_protocol_oteryn::house::COMMAND_TYPE_HOUSE_QUERY
+            && oteryn_protocol_oteryn::house::decode_house_query(command.payload)
+                .is_ok_and(|query| query.acl.is_some())
+        {
+            return Ok(routing::house::route(authority, self.actor, admitted, command).await);
         }
         if routing::store::handles_command(command.command_type) {
             self.stash_rows = None;

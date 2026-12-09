@@ -349,6 +349,24 @@ fn gated_refusal_detail_must_match_the_negotiated_carrier() -> Result<(), BoxErr
         .map_err(|_| "refusal detail thread panicked")?
 }
 
+#[test]
+fn gated_sort_rejects_a_legacy_code_without_the_command_carrier() -> Result<(), BoxError> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            block_on(async {
+                let (result, usable) = refused_sort(&[4, 6, 12, 14, 66, 146], &[0x78, 0x01]).await?;
+                assert!(result.is_err() && !usable, "{result:?}");
+                let (result, usable) = refused_sort(&[4, 6, 12, 14, 66, 146, 744], &[0x78, 0x01]).await?;
+                assert_eq!(result?.payload, [0x78, 0x01]);
+                assert!(usable);
+                Ok::<(), BoxError>(())
+            })?
+        })?
+        .join()
+        .map_err(|_| "sort refusal carrier thread panicked")?
+}
+
 async fn context_use_reply(
     status: CommandStatus,
     reply: Vec<u8>,

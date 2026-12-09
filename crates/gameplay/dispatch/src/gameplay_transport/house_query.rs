@@ -170,7 +170,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let content_digest = {
             let runtime = self.runtime.lock().await;
-            let house_actor = auction_order
+            let house_actor = (auction_order || query.acl.is_some())
                 && super::house_transfer::current_house_actor(
                     &runtime,
                     actor,

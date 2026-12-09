@@ -26,20 +26,25 @@ fn analyser_npc_mean_buy_price_through_route() -> super::TestResult {
 
 #[test]
 fn analyser_party_write_distinguishes_leadership_and_invalid_valuation() -> super::TestResult {
-    analyser_party_write(None)
+    analyser_party_write(None, false)
 }
 
 #[test]
 fn analyser_party_mutations_rollback_when_reply_projection_fails() -> super::TestResult {
-    analyser_party_write(Some(false))
+    analyser_party_write(Some(false), false)
 }
 
 #[test]
 fn analyser_party_mutations_reconcile_lost_commit_ack() -> super::TestResult {
-    analyser_party_write(Some(true))
+    analyser_party_write(Some(true), false)
 }
 
-fn analyser_party_write(lose_ack: Option<bool>) -> super::TestResult {
+#[test]
+fn analyser_party_mutations_resume_after_inline_receipt_read_fails() -> super::TestResult {
+    analyser_party_write(Some(true), true)
+}
+
+fn analyser_party_write(lose_ack: Option<bool>, resume: bool) -> super::TestResult {
     use super::admitted_wire_fixtures::drive;
     use super::cyclopedia_fixtures::support::exchange;
     use super::kill_reward_e2e_fixtures::scenario_thread::run_async;
@@ -202,6 +207,37 @@ fn analyser_party_write(lose_ack: Option<bool>) -> super::TestResult {
                     "SELECT hunt_interval, NOT hunt_uses_leader_prices AND hunt_leader_prices = '[]'::jsonb FROM game_parties",
                 ).fetch_one(&h.pool).await?;
                 assert_eq!((interval, market), (0, true));
+                continue;
+            }
+            if resume {
+                use crate::gameplay_transport::party_command::FAIL_PARTY_HUNT_INLINE_RECEIPT_READ;
+                use super::daily_reward_fixtures::{results, serve_from};
+
+                let id = admitted.continuity.next_command_id;
+                let request = [(kind, payload.as_slice())];
+                let (_, frames) = LOSE_PARTY_HUNT_COMMIT_ACK.scope(std::cell::Cell::new(true),
+                    FAIL_PARTY_HUNT_INLINE_RECEIPT_READ.scope((),
+                        serve_from(&owner, &mut admitted, id, &request),
+                    ),
+                ).await?;
+                assert!(results(&frames)?.is_empty(), "no fabricated refusal");
+                let retained: serde_json::Value = sqlx::query_scalar(
+                    "SELECT result->'hunt_reply' FROM game_world_party_receipts WHERE command_id=$1::text::numeric",
+                ).bind(id.to_string()).fetch_one(&h.pool).await?;
+                assert!(!owner.states.command_ingress.resumable(&admitted));
+                owner.recover_pending_use_receipt(&admitted).await.ok_or("party recovery")?;
+                owner.states.command_ingress.recover_trade_continuity(&mut admitted)
+                        .ok_or("recovered command counters")?;
+                    assert!(owner.states.command_ingress.resumable(&admitted), "party ordinal settled");
+                let (_, frames) = serve_from(&owner, &mut admitted, id, &request).await?;
+                let replay = results(&frames)?;
+                assert_eq!(
+                    replay,
+                    [(id, CommandStatus::DuplicateReplay, serde_json::from_value(retained)?)],
+                );
+                let interval: i64 = sqlx::query_scalar("SELECT hunt_interval FROM game_parties")
+                    .fetch_one(&h.pool).await?;
+                assert_eq!(interval, 1, "recovery did not execute a second reset");
                 continue;
             }
             let send = drive(&owner, &mut admitted, async |peer| {

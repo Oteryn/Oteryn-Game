@@ -187,6 +187,35 @@ impl DurabilityRoot {
         })).await
     }
 
+    /// Resolve a lost Store Inbox acknowledgement under the original retrieval lock.
+    pub async fn recover_store_inbox_claim(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        delivery: [u8; 16],
+        operation: [u8; 16],
+        item: [u8; 16],
+    ) -> Result<Option<StoreClaimSource>, DurabilityError> {
+        if command.game_session_id() != fence.game_session_id {
+            return Err(DurabilityError::InvalidStoredState);
+        }
+        let record = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
+            assert_recovery_fence(&mut tx, &record).await?;
+            lock_loop_command(&mut tx, command).await?;
+            let bound = store_claim_binding(&mut tx, fence, delivery, operation, item).await?;
+            let source = if bound {
+                claim_source_in_transaction(&mut tx, delivery).await?
+            } else {
+                None
+            };
+            super::super::db::commit_semantic_read(tx, deadline).await?;
+            Ok(source)
+        })).await
+    }
+
     /// Claim one exact Store Inbox instance through the native retrieval transaction.
     #[allow(clippy::too_many_arguments, reason = "same authorities and native content as depot search")]
     pub async fn commit_store_inbox_retrieval<C: ItemLoopContent>(
@@ -308,17 +337,7 @@ impl DurabilityRoot {
                     ).bind(delivery.as_slice()).bind(operation.as_slice()).bind(item.as_slice())
                         .bind(fence.character_id.as_bytes().as_slice()).bind(world.as_bytes().as_slice())
                         .execute(&mut *tx).await?;
-                    let exact = sqlx::query_scalar::<_, bool>(
-                        "SELECT EXISTS(SELECT 1 FROM game_store_claim_operations c
-                         JOIN store_delivery_receipts r ON r.operation_id=c.delivery_operation_id
-                         WHERE c.delivery_operation_id=encode($1,'hex')::uuid
-                           AND c.claim_operation_id=encode($2,'hex')::uuid
-                           AND r.item_instance_id=encode($3,'hex')::uuid
-                           AND r.character_id=encode($4,'hex')::uuid AND r.world_id=encode($5,'hex')::uuid)",
-                    ).bind(delivery.as_slice()).bind(operation.as_slice()).bind(item.as_slice())
-                        .bind(fence.character_id.as_bytes().as_slice()).bind(world.as_bytes().as_slice())
-                        .fetch_one(&mut *tx).await?;
-                    if !exact {
+                    if !store_claim_binding(&mut tx, fence, delivery, operation, item).await? {
                         return Err(LoopError::Refused(LoopMoveRefusal::Rejected));
                     }
                 }
@@ -467,6 +486,30 @@ impl DurabilityRoot {
 
 type CustodyRetrieval = (DepotSearchRetrieval, Option<StoreClaimSource>);
 type CustodyRetrievalResult = std::result::Result<CustodyRetrieval, LoopMoveRefusal>;
+
+async fn store_claim_binding(
+    tx: &mut Transaction<'_, Postgres>,
+    fence: CurrentCharacterItemFence,
+    delivery: [u8; 16],
+    operation: [u8; 16],
+    item: [u8; 16],
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_store_claim_operations c
+         JOIN store_delivery_receipts r ON r.operation_id=c.delivery_operation_id
+         WHERE c.delivery_operation_id=encode($1,'hex')::uuid
+           AND c.claim_operation_id=encode($2,'hex')::uuid
+           AND r.item_instance_id=encode($3,'hex')::uuid
+           AND r.character_id=encode($4,'hex')::uuid AND r.world_id=encode($5,'hex')::uuid)",
+    )
+    .bind(delivery.as_slice())
+    .bind(operation.as_slice())
+    .bind(item.as_slice())
+    .bind(fence.character_id.as_bytes().as_slice())
+    .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
+    .fetch_one(&mut **tx)
+    .await
+}
 
 async fn finish_retrieval(
     mut tx: Transaction<'_, Postgres>,

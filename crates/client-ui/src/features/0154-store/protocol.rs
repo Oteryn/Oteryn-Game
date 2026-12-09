@@ -109,6 +109,13 @@ pub fn purchase(panel: &mut StorePanel) -> Option<ServerMechanicCommand> {
             name: Some(panel.hireling_name.clone()),
             sex: Some(panel.hireling_sex),
         }),
+        "store:hireling:25438"
+            if panel.hireling_id.is_none()
+                && panel.hireling_name.is_empty()
+                && panel.hireling_modal_input_selected =>
+        {
+            None
+        }
         "store:hireling:25438" | "store:hireling:25437" => (panel.hireling_id.is_some()
             || offer.offer_key == "store:hireling:25438")
             .then(|| StoreHirelingCustomization {
@@ -295,9 +302,19 @@ pub fn apply_result(panel: &mut StorePanel, result: &ServerMechanicResponse) {
     if panel.pending_action
         == oteryn_client_runtime::server_modal::COMMAND_TYPE_HIRELING_STORE_SELECTION
     {
+        if result.status == CommandStatus::DuplicateReplay && result.payload.is_empty() {
+            panel.hireling_modal_id = None;
+            panel.feedback =
+                action_refusal(panel.pending_action, CommandStatus::DuplicateOutcomeExpired)
+                    .map(str::to_owned);
+            return;
+        }
         panel.feedback = Some(
-            match oteryn_client_runtime::server_modal::Reply::decode(&result.payload) {
-                Ok(oteryn_client_runtime::server_modal::Reply::Dialog(dialog)) => {
+            match crate::server_modal_input::decode_reply(
+                panel.hireling_modal_input_selected,
+                &result.payload,
+            ) {
+                Ok((oteryn_client_runtime::server_modal::Reply::Dialog(dialog), _)) => {
                     panel.hireling_modal_id = Some(dialog.id);
                     dialog.message
                 }
@@ -559,6 +576,80 @@ mod tests {
             assert!(purchase(&mut panel).is_none());
         }
     }
+    #[test]
+    fn native_hireling_rename_opens_the_name_prompt() -> Result<(), Box<dyn std::error::Error>> {
+        use oteryn_client_runtime::server_modal::{Dialog, input};
+
+        let mut id = [1; 16];
+        id[6] = 0x70;
+        id[8] = 0x80;
+        let mut panel = StorePanel {
+            selected: true,
+            hireling_modal_selected: true,
+            hireling_modal_input_selected: true,
+            purchase_confirmed: true,
+            purchase_request_id: id,
+            catalogue: Some(StoreCataloguePage {
+                catalog_revision: "revision".into(),
+                offers: vec![StoreOffer {
+                    offer_key: "store:hireling:25438".into(),
+                    title: "Rename Hireling".into(),
+                    price: 120,
+                    currency: "TIBIA_COIN".into(),
+                }],
+                next_page_cursor: String::new(),
+                total_coins: 1000,
+                transferable_coins: 0,
+            }),
+            ..Default::default()
+        };
+        let dialog = Dialog {
+            id: 42,
+            title: "Rename a Hireling".into(),
+            message: "Enter the new name.".into(),
+            choices: Vec::new(),
+            buttons: vec![(1, "Continue".into()), (2, "Cancel".into())],
+            default_button: None,
+            cancel_button: Some(2),
+            image: None,
+        };
+        let payload = input::encode_dialog_with_input(
+            &dialog,
+            Some(&input::DialogInput {
+                kind: input::InputKind::Text,
+                minimum: 3,
+                maximum: 18,
+                initial: None,
+            }),
+        )
+        .map_err(|_| "encode name prompt")?;
+        let command = purchase(&mut panel);
+        // Feed the reply independently so the regression reports both broken halves.
+        panel.pending = true;
+        panel.pending_action = COMMAND_TYPE_HIRELING_STORE_SELECTION;
+        apply_result(
+            &mut panel,
+            &ServerMechanicResponse {
+                command_id: 1,
+                server_sequence: 1,
+                status: CommandStatus::Accepted,
+                payload,
+            },
+        );
+        assert_eq!(
+            (
+                command.as_ref().map(|c| c.command_type),
+                panel.hireling_modal_id
+            ),
+            (Some(COMMAND_TYPE_HIRELING_STORE_SELECTION), Some(dialog.id)),
+        );
+        let (_, customization) =
+            store::decode_purchase_request_with_hireling(&command.ok_or("rename command")?.payload)
+                .map_err(|_| "decode rename request")?;
+        assert_eq!(customization, None);
+        Ok(())
+    }
+
     #[test]
     fn gap_store_hireling_fields_follow_offer_kind() {
         let mut id = [1; 16];

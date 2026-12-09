@@ -103,13 +103,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(error) if error.is_holder_unavailable() => return Err(Reason::Busy),
             Err(_) => return Err(Reason::Unavailable),
         };
-        let Some(checkpoint) = self.prey_request_checkpoint(admitted.game_session_id, &permit).await else {
+        let Some(checkpoints) = self.prey_request_checkpoint(admitted.game_session_id, &permit).await else {
             return Err(Reason::Unavailable);
         };
         let occurrence =
             super::npc_trade_command::derived(b"prey:command:v1", admitted.game_session_id, id);
         match self
-            .prey_commit_with_checkpoint(admitted, occurrence, PreyMutation::Command(request), checkpoint.clone())
+            .prey_commit_with_checkpoint(admitted, occurrence, PreyMutation::Command(request), checkpoints.clone())
             .await
         {
             Ok((reply, _, checkpoint_committed)) => {
@@ -134,10 +134,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .map_or(GuildReply::Unavailable, GuildReply::Payload));
                     }
                 };
-                if checkpoint_committed
-                    && let Some((_, deltas)) = checkpoint
+                if checkpoint_committed > 0
                     && self.settle_prey_checkpoint(
-                        admitted.game_session_id, &deltas, current.0.clone(), current.1,
+                        admitted.game_session_id, &checkpoints[..checkpoint_committed],
+                        current.0.clone(), current.1,
                     ).await
                 {
                     return Ok(wire::encode_reply(&reply).map_or(GuildReply::Unavailable, GuildReply::Payload));
@@ -170,7 +170,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }),
             Err(PreyCommandError::Progression(Error::Unavailable(DurabilityError::CommitOutcomeUnknown))) => {
                 super::command_write::record_unresolved();
-                self.retain_prey_checkpoint(admitted.game_session_id, checkpoint).await;
+                self.retain_prey_checkpoint(admitted.game_session_id, checkpoints).await;
                 Ok(GuildReply::Unavailable)
             }
             Err(PreyCommandError::Progression(error)) => match error {
@@ -190,7 +190,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         mutation: PreyMutation,
     ) -> Result<(wire::Reply, [bool; 3]), PreyCommandError> {
         let (reply, permanent, _) = self
-            .prey_commit_with_checkpoint(admitted, occurrence, mutation, None)
+            .prey_commit_with_checkpoint(admitted, occurrence, mutation, Vec::new())
             .await?;
         Ok((reply, permanent))
     }
@@ -200,8 +200,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         admitted: AdmittedSession,
         occurrence: [u8; 16],
         mutation: PreyMutation,
-        checkpoint: Option<live::PendingCheckpoint>,
-    ) -> Result<(wire::Reply, [bool; 3], bool), PreyCommandError> {
+        checkpoints: Vec<crate::durability::prey::PreyCheckpointBatch>,
+    ) -> Result<(wire::Reply, [bool; 3], usize), PreyCommandError> {
         let catalogue = self
             .prey_catalogue()
             .ok_or(PreyCommandError::Refused(PreyRefusal::Unavailable))?;
@@ -258,12 +258,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let result = match mutation {
             PreyMutation::Command(request) => self.root.commit_prey_request(
                 self.character, self.holder, fence, occurrence, request,
-                &catalogue, coins, &gate, checkpoint,
+                &catalogue, coins, &gate, checkpoints,
             ).await,
             mutation => self.root.commit_prey_command(
                 self.character, self.holder, fence, occurrence, mutation,
                 &catalogue, coins, &gate,
-            ).await.map(|(reply, permanent)| (reply, permanent, false)),
+            ).await.map(|(reply, permanent)| (reply, permanent, 0)),
         };
         slot.observe_loop_training();
         #[cfg(test)]

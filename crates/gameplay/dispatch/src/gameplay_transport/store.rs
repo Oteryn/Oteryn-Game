@@ -9,6 +9,7 @@ mod character_services;
 pub(super) use character_services::recover_at_login;
 #[path = "store/claim.rs"]
 mod claim;
+pub(super) use claim::committed_receipt;
 #[path = "store/coin_history.rs"]
 mod coin_history;
 #[path = "store/delivery_status.rs"]
@@ -274,6 +275,7 @@ pub(super) use composed_methods;
 #[cfg(test)]
 tokio::task_local! {
     pub(super) static LOSE_INBOX_CLAIM_COMMIT_ACK: ();
+    pub(super) static FAIL_INBOX_CLAIM_INLINE_RECEIPT_READ: ();
 }
 
 const REJECTED: (CommandStatus, Vec<u8>) = (CommandStatus::Rejected, Vec::new());

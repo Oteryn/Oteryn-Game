@@ -116,6 +116,38 @@ async fn authorize_retained_command(
     if binding.command_type == oteryn_protocol_oteryn::house::COMMAND_TYPE_HOUSE_QUERY {
         return Ok(false);
     }
+    use oteryn_protocol_oteryn::server_modal::{
+        COMMAND_TYPE_HIRELING_STORE_SELECTION, COMMAND_TYPE_SERVER_MODAL_QUERY, Reply, input,
+    };
+    if matches!(
+        binding.command_type,
+        COMMAND_TYPE_HIRELING_STORE_SELECTION | COMMAND_TYPE_SERVER_MODAL_QUERY
+    ) {
+        let Ok(result) = decode_wire_envelope(frame)
+            .and_then(|envelope| oteryn_protocol_oteryn::decode_command_result(envelope.payload()))
+        else {
+            return Ok(false);
+        };
+        if result.payload.is_empty() {
+            return Ok(true);
+        }
+        let reply = if admitted
+            .continuity
+            .selected_capabilities
+            .contains(input::CAPABILITY_SERVER_MODAL_INPUT_V1)
+        {
+            input::decode_reply_with_input(result.payload).map(|(reply, _)| reply)
+        } else {
+            Reply::decode(result.payload)
+        };
+        return Ok(match reply {
+            Ok(Reply::Dialog(dialog)) => {
+                authority.server_modal_dialog_is_pending(admitted, dialog.id)
+            }
+            Ok(Reply::None) => true,
+            _ => false,
+        });
+    }
     if binding.target.is_none() {
         return Ok(true);
     }

@@ -354,3 +354,20 @@ fn negotiated_refusal_detail_check_follows_the_selected_carrier() {
     // Another wire type belongs to the command's own decoder.
     assert!(check_negotiated_refusal_detail(&[0x0a, 0x01, 0x78], &[]).is_ok());
 }
+
+#[test]
+fn negotiated_refusal_check_rejects_truncated_field_15() {
+    for payload in [&[0x78][..], &[0x08, 0x03, 0x78, 0x82], &[0x7a, 0x00]] {
+        assert_eq!(
+            check_negotiated_refusal_detail(
+                payload,
+                &[
+                    CAPABILITY_REFUSAL_DETAIL_V1,
+                    CAPABILITY_COMMAND_REFUSAL_DETAIL_V1
+                ],
+            ),
+            Err(CyclopediaWireError::Malformed),
+            "{payload:02x?}"
+        );
+    }
+}
