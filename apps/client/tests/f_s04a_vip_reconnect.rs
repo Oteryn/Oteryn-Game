@@ -8,7 +8,9 @@ use oteryn_session::{
 };
 use std::time::Duration;
 use tokio::io::DuplexStream;
-use wire::{chat, vip_presence as presence, world_object, world_spatial};
+use wire::{
+    chat, vip_presence as presence, world_object, world_spatial, world_spatial_entities as entities,
+};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const ID: [u8; 16] = [1, 3, 4, 5, 6, 7, 0x70, 9, 0x80, 11, 12, 13, 14, 15, 16, 17];
@@ -212,14 +214,33 @@ fn presence_payload(status: presence::Status, announce: bool) -> TestResult<Vec<
 }
 
 async fn snapshot(server: &mut DuplexStream, generation: u64, sequence: u64) -> TestResult {
-    let spatial = world_spatial::encode_world_spatial(&world_spatial::WorldSpatialObservation {
-        content_generation: [1; 32],
-        actor_position: world_spatial::ActorPosition {
-            x: 100,
-            y: 100,
-            floor: 7,
-        },
-    });
+    let position = world_spatial::ActorPosition {
+        x: 100,
+        y: 100,
+        floor: 7,
+    };
+    let spatial =
+        entities::encode_world_spatial_entities_snapshot(&entities::WorldSpatialEntitiesSnapshot {
+            content_generation: [1; 32],
+            actor_position: position,
+            own_identity: ID,
+            entities: vec![entities::WorldSpatialEntity {
+                entity: entities::EntityRef {
+                    identity: ID,
+                    generation: 1,
+                },
+                kind: entities::EntityKind::Player,
+                position,
+                detail: entities::EntityDetail::Actor {
+                    direction: world_spatial::StepDirection::South,
+                    appearance_ref: 1,
+                    health_percent: 100,
+                },
+                motion: None,
+                display_name: None,
+            }],
+        })
+        .map_err(|error| format!("{error:?}"))?;
     let overlay = world_object::encode_world_object_overlay_snapshot(&[])
         .map_err(oteryn_session::SessionError::from)?;
     let rooms = chat::encode_chat_rooms(chat::ChatRoomSet::default());
@@ -227,7 +248,7 @@ async fn snapshot(server: &mut DuplexStream, generation: u64, sequence: u64) -> 
         wire::DomainSnapshot {
             domain_id: world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
             revision: 1,
-            snapshot_type: world_spatial::SNAPSHOT_TYPE_WORLD_SPATIAL_V1,
+            snapshot_type: entities::SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2,
             payload: &spatial,
         },
         wire::DomainSnapshot {
