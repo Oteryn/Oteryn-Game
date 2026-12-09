@@ -45,6 +45,7 @@ pub(super) const MAX_PUSHED_MARKERS: usize = 1024;
 pub(super) struct ConnectionInputs {
     pub(super) store_receipt_required: bool,
     pub(super) store_receipt: Option<store_receipt::Record>,
+    pub(super) recovering_hireling_purchase: bool,
     #[cfg(bevy_shell)]
     session_task: Option<tokio::task::AbortHandle>,
     #[cfg(bevy_shell)]

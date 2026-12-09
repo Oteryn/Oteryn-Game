@@ -2,18 +2,30 @@ use crate::play::{
     Outbox, feature_0199_cyclopedia_character::input::refresh_inbox_summary_after_claim,
     mailbox::lock,
 };
+use oteryn_client_runtime::server_modal::COMMAND_TYPE_HIRELING_STORE_SELECTION;
+
 impl crate::play::mailbox::Mailbox {
-    pub(in crate::play) fn apply_store_modal_answer(&mut self, answer: oteryn_client_runtime::server_modal::Answer) {
-        if self.store.hireling_modal_id == Some(answer.dialog_id) {
-            self.store.hireling_modal_id = None;
-            if let (Some(record), Some(confirmation)) = (
-                &self.connection.store_receipt,
-                self.store.confirmed_purchase.take(),
-            ) {
-                record.clear_completed(&confirmation);
-            }
-            self.store.feedback = None;
+    pub(in crate::play) fn apply_store_modal_answer(
+        &mut self,
+        answer: oteryn_client_runtime::server_modal::Answer,
+    ) {
+        if self.store.hireling_modal_id != Some(answer.dialog_id) {
+            return;
         }
+        self.store.hireling_modal_id = None;
+        if answer.button_id == 2 && self.connection.recovering_hireling_purchase {
+            self.store.feedback =
+                Some("Use Retry purchase to recover the original Hireling purchase.".into());
+            return;
+        }
+        self.connection.recovering_hireling_purchase = false;
+        if let (Some(record), Some(confirmation)) = (
+            &self.connection.store_receipt,
+            self.store.confirmed_purchase.take(),
+        ) {
+            record.clear_completed(&confirmation);
+        }
+        self.store.feedback = None;
     }
 }
 
@@ -29,11 +41,7 @@ impl Outbox {
         let mut mailbox = lock(&self.0);
         mailbox.store.selected = selected;
         if mailbox.store.confirmed_purchase.is_none() {
-            mailbox.store.confirmed_purchase = mailbox
-                .connection
-                .store_receipt
-                .as_ref()
-                .and_then(|record| record.confirmation());
+            mailbox.restore_store_confirmation();
         }
         mailbox.store_inbox_query_queued &= selected;
         mailbox.store_inbox_request_opening = None;
@@ -140,7 +148,9 @@ impl Outbox {
             &mut retired_claim
         };
         oteryn_client_ui::store::apply_result_with_modal_input(panel, response, modal_input);
-        let terminal_purchase = matches!(action, 185 | 6188) && panel.confirmed_purchase.is_none();
+        let terminal_purchase =
+            matches!(action, 185 | 6188 | COMMAND_TYPE_HIRELING_STORE_SELECTION)
+                && panel.confirmed_purchase.is_none();
         let quantity_changed = inbox_claim
             && panel.feedback.is_none()
             && panel.claim.as_ref().is_some_and(|claim| {
@@ -173,11 +183,15 @@ impl Outbox {
         } else {
             return;
         };
-        if terminal_purchase
-            && let (Some(record), Some(confirmation)) =
+        if terminal_purchase {
+            if action == COMMAND_TYPE_HIRELING_STORE_SELECTION {
+                mailbox.connection.recovering_hireling_purchase = false;
+            }
+            if let (Some(record), Some(confirmation)) =
                 (&mailbox.connection.store_receipt, confirmation)
-        {
-            record.clear_completed(&confirmation);
+            {
+                record.clear_completed(&confirmation);
+            }
         }
         if quantity_changed {
             refresh_inbox_summary_after_claim(&mut mailbox);

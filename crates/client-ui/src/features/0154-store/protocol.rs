@@ -254,6 +254,16 @@ pub fn apply_result_with_modal_input(
             _ => {}
         }
     }
+    if panel.pending_action
+        == oteryn_client_runtime::server_modal::COMMAND_TYPE_HIRELING_STORE_SELECTION
+        && result.status == CommandStatus::Rejected
+        && store::decode_purchase_result(&result.payload)
+            .is_ok_and(|purchase| purchase.code == StorePurchaseCode::OfferUnavailable)
+    {
+        panel.confirmed_purchase = None;
+        panel.feedback = Some("You do not own a Hireling for this purchase.".into());
+        return;
+    }
     if !matches!(
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay

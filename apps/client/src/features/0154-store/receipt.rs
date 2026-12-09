@@ -110,10 +110,6 @@ impl Record {
         std::fs::rename(temporary, &self.0)
     }
 
-    pub(crate) fn confirmation(&self) -> Option<Vec<u8>> {
-        self.load().map(|record| record.bytes)
-    }
-
     pub(crate) fn clear_completed(&self, expected: &[u8]) {
         let clear = || -> io::Result<()> {
             let guard = std::fs::OpenOptions::new()
@@ -162,16 +158,30 @@ impl PlayLink {
             return;
         };
         let record = Record::at(&directory, &config.gateway_url, character);
-        let restored = record.load();
         let mut mailbox = lock(&self.mailbox);
         mailbox.connection.store_receipt = Some(record);
-        if let Some(restored) = restored {
-            // Keep the exact original bytes; no quote or offer is reconstructed.
-            mailbox.store.confirmed_purchase = Some(restored.bytes);
+        mailbox.restore_store_confirmation();
+        if mailbox.store.confirmed_purchase.is_some() {
             mailbox.store.feedback = Some(
                 "A Store purchase needs reconciliation. Open the Store and use Retry purchase."
                     .into(),
             );
+        }
+    }
+}
+
+impl crate::play::mailbox::Mailbox {
+    pub(in crate::play) fn restore_store_confirmation(&mut self) {
+        if let Some(restored) = self
+            .connection
+            .store_receipt
+            .as_ref()
+            .and_then(Record::load)
+        {
+            self.connection.recovering_hireling_purchase =
+                restored.kind == COMMAND_TYPE_HIRELING_STORE_SELECTION;
+            // Keep the exact original bytes; no quote or offer is reconstructed.
+            self.store.confirmed_purchase = Some(restored.bytes);
         }
     }
 }
@@ -213,6 +223,16 @@ mod tests {
     #[test]
     fn store_restore_conflict_releases_confirmation_on_fresh_entry()
     -> Result<(), Box<dyn std::error::Error>> {
+        assert_refusal_releases_confirmation(false)
+    }
+
+    #[test]
+    fn hireling_selector_refusal_releases_confirmation_on_fresh_entry()
+    -> Result<(), Box<dyn std::error::Error>> {
+        assert_refusal_releases_confirmation(true)
+    }
+
+    fn assert_refusal_releases_confirmation(modal: bool) -> Result<(), Box<dyn std::error::Error>> {
         use oteryn_client_runtime::server_mechanic::{CommandStatus, ServerMechanicResponse};
 
         let directory = tempfile::tempdir()?;
@@ -232,16 +252,29 @@ mod tests {
         id[8] = 0x80;
         let payload = wire::encode_purchase_request(&wire::StorePurchaseRequest {
             purchase_request_id: id,
-            offer_key: "store:exercise-sword".into(),
+            offer_key: if modal {
+                "store:hireling:25437"
+            } else {
+                "store:exercise-sword"
+            }
+            .into(),
             catalog_revision: "revision".into(),
-            price: 25,
+            price: if modal { 120 } else { 25 },
             currency: "TIBIA_COIN".into(),
             requested_name: None,
         })
         .map_err(|error| format!("{error:?}"))?;
         let command = ServerMechanicCommand {
-            capability: wire::CAPABILITY_STORE_V1,
-            command_type: wire::COMMAND_TYPE_STORE_PURCHASE,
+            capability: if modal {
+                oteryn_client_runtime::server_modal::CAPABILITY_SERVER_MODAL_V1
+            } else {
+                wire::CAPABILITY_STORE_V1
+            },
+            command_type: if modal {
+                COMMAND_TYPE_HIRELING_STORE_SELECTION
+            } else {
+                wire::COMMAND_TYPE_STORE_PURCHASE
+            },
             payload,
         };
         assert!(outbox.retain_store_confirmation(&command));
@@ -279,10 +312,10 @@ mod tests {
         ] {
             let (reentered, _commands, events) = crate::play::play_channel();
             reentered.configure_store_receipt(Some(&config), "character");
-            events.store_initialize(true, false);
+            events.store_initialize(true, modal);
             let retry = {
                 let mut mailbox = lock(&reentered.mailbox);
-                mailbox.store.paid_awaiting_delivery_supported = true;
+                mailbox.store.paid_awaiting_delivery_supported = !modal;
                 mailbox.store.purchase_confirmed = true;
                 oteryn_client_ui::store::purchase(&mut mailbox.store).ok_or("restored retry")?
             };
@@ -298,7 +331,7 @@ mod tests {
 
             let (fresh, mut commands, events) = crate::play::play_channel();
             fresh.configure_store_receipt(Some(&config), "character");
-            events.store_initialize(true, false);
+            events.store_initialize(true, modal);
             assert_eq!(
                 fresh.store_panel().confirmed_purchase.as_deref(),
                 (!terminal).then_some(command.payload.as_slice()),
@@ -401,7 +434,7 @@ mod tests {
             };
             assert_eq!(command.command_type, COMMAND_TYPE_HIRELING_STORE_SELECTION);
             assert!(outbox.retain_store_confirmation(&command));
-            Ok((link, outbox, command))
+            Ok((link, outbox, commands, command))
         };
         let purchase_id = |command: &ServerMechanicCommand| {
             wire::decode_purchase_request_with_hireling(&command.payload)
@@ -434,12 +467,12 @@ mod tests {
             },
         };
 
-        let (link, outbox, original) = confirm()?;
+        let (link, outbox, _, original) = confirm()?;
         outbox.store_result(&reply);
         // Simulate exiting before the client can apply an answer acknowledgement.
         drop((link, outbox));
 
-        let (reentered, outbox, retry) = confirm()?;
+        let (reentered, outbox, mut commands, retry) = confirm()?;
         assert_eq!(purchase_id(&retry)?, purchase_id(&original)?);
         assert_eq!(retry, original);
 
@@ -452,11 +485,32 @@ mod tests {
             dialog_id: answer.dialog_id + 1,
             ..answer
         });
-        let (_, _, still_pending) = confirm()?;
+        let (_, _, _, still_pending) = confirm()?;
         assert_eq!(still_pending, original);
 
+        outbox.store_modal_answered(Answer {
+            button_id: 2,
+            choice_id: None,
+            ..answer
+        });
+        assert_eq!(reentered.store_panel().hireling_modal_id, None);
+        assert_eq!(
+            reentered.store_panel().confirmed_purchase.as_deref(),
+            Some(original.payload.as_slice())
+        );
+        let (_, _, _, restored_after_cancel) = confirm()?;
+        assert_eq!(restored_after_cancel, original);
+
+        assert!(reentered.store_confirm_purchase(&quote, "", "", ""));
+        let PlayCommand::ServerMechanic(after_cancel) = commands.try_recv()? else {
+            return Err("expected Retry purchase after Cancel".into());
+        };
+        assert_eq!(after_cancel, original);
+        assert!(outbox.retain_store_confirmation(&after_cancel));
+        outbox.store_result(&reply);
         outbox.store_modal_answered(answer);
-        let (_, _, next) = confirm()?;
+        assert!(reentered.store_panel().confirmed_purchase.is_none());
+        let (_, _, _, next) = confirm()?;
         assert_ne!(purchase_id(&next)?, purchase_id(&original)?);
         Ok(())
     }

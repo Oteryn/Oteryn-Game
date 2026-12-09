@@ -485,11 +485,18 @@ pub(super) async fn lock_request(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     request: &PurchaseRequest,
 ) -> Result<(), DurabilityError> {
+    lock_request_id(tx, request.purchase_request_id).await
+}
+
+pub(super) async fn lock_request_id(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    purchase_request_id: [u8; 16],
+) -> Result<(), DurabilityError> {
     sqlx::query(
         "SELECT pg_advisory_xact_lock(hashtextextended(\
          'oteryn:store-purchase:'||encode($1,'hex'),0))",
     )
-    .bind(request.purchase_request_id.as_slice())
+    .bind(purchase_request_id.as_slice())
     .execute(&mut **tx)
     .await?;
     Ok(())

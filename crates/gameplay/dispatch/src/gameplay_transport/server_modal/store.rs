@@ -29,7 +29,7 @@ pub(super) async fn start(
     admitted: AdmittedSession,
     root: Root,
     payload: &[u8],
-) -> Option<Vec<u8>> {
+) -> Option<super::ServerModalOutcome> {
     if !selected(admitted) {
         return None;
     }
@@ -43,32 +43,17 @@ pub(super) async fn start(
     }
     let hirelings = owner
         .root
-        .read_owned_hirelings(
+        .read_hireling_store_targets(
             owner.character,
             owner.holder,
             admitted.item_fence?,
             *admitted.channel_id.as_bytes(),
+            request.purchase_request_id,
         )
         .await
+        .inspect_err(super::super::flag_checkout_ref)
         .ok()?;
-    if hirelings.is_empty() {
-        return None;
-    }
-    let dialog = Dialog {
-        id: 1,
-        title: "Choose a Hireling".into(),
-        message: "Select a hireling below".into(),
-        choices: hirelings
-            .iter()
-            .enumerate()
-            .map(|(i, hireling)| ((i + 1) as u8, format!("#{} - {}", i + 1, hireling.name)))
-            .collect(),
-        buttons: vec![(1, "Select".into()), (2, "Cancel".into())],
-        default_button: Some(1),
-        cancel_button: Some(2),
-        image: None,
-    };
-    // Re-prove the connected actor after the fenced read, before publishing the offer.
+    // Re-prove the connected actor after the fenced read, before replying.
     let runtime = owner.runtime.lock().await;
     if !super::super::battle_instinct_status::actor_is_current(&runtime, admitted)
         || owner.states.server_messages.connection_root(
@@ -78,15 +63,44 @@ pub(super) async fn start(
     {
         return None;
     }
-    owner.states.server_modals.offer_rule(
-        root,
-        dialog,
-        super::rules::Selection::HirelingStore(Selection {
-            request,
-            customization,
-            identities: hirelings.into_iter().map(|h| h.id).collect(),
-        }),
-    )
+    if hirelings.is_empty() {
+        let payload = wire::encode_purchase_result(&wire::StorePurchaseResult {
+            code: wire::StorePurchaseCode::OfferUnavailable,
+            order_id: None,
+            operation_id: None,
+        })
+        .ok()?;
+        return Some(super::ServerModalOutcome::Receipt(
+            ReceiptOutcome::Committed((CommandStatus::Rejected, payload)),
+        ));
+    }
+    let dialog = Dialog {
+        id: 1,
+        title: "Choose a Hireling".into(),
+        message: "Select a hireling below".into(),
+        choices: hirelings
+            .iter()
+            .enumerate()
+            .map(|(i, (_, name))| ((i + 1) as u8, format!("#{} - {name}", i + 1)))
+            .collect(),
+        buttons: vec![(1, "Select".into()), (2, "Cancel".into())],
+        default_button: Some(1),
+        cancel_button: Some(2),
+        image: None,
+    };
+    owner
+        .states
+        .server_modals
+        .offer_rule(
+            root,
+            dialog,
+            super::rules::Selection::HirelingStore(Selection {
+                request,
+                customization,
+                identities: hirelings.into_iter().map(|(id, _)| id).collect(),
+            }),
+        )
+        .map(super::ServerModalOutcome::Reply)
 }
 
 /// Dispatch an answer only when this dialog belongs to Hireling checkout.

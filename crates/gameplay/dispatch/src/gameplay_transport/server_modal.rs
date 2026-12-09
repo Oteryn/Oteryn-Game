@@ -128,9 +128,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             payload
         };
         if kind == oteryn_protocol_oteryn::server_modal::COMMAND_TYPE_HIRELING_STORE_SELECTION {
-            return store::start(self, admitted, root, payload)
-                .await
-                .map(ServerModalOutcome::Reply);
+            return store::start(self, admitted, root, payload).await;
         }
         if kind == oteryn_protocol_oteryn::server_modal::COMMAND_TYPE_SERVER_MODAL_ANSWER
             && let Some(reply) = store::answer(self, admitted, root, command_id, payload, original_payload).await

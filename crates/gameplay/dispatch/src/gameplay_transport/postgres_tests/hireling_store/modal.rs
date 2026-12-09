@@ -438,3 +438,201 @@ async fn exchange(
         }
     }
 }
+
+#[test]
+fn hireling_selector_no_owned_hirelings_refuses_before_debit_postgres() -> TestResult {
+    if !enabled() {
+        return Ok(());
+    }
+    super::super::kill_reward_e2e_fixtures::scenario_thread::run("hireling-selector-empty", || {
+        super::scenario(Case::ModalEmpty)
+    })
+}
+
+#[test]
+fn hireling_sex_change_fresh_retry_cancel_then_confirm_debits_once_postgres() -> TestResult {
+    if !enabled() {
+        return Ok(());
+    }
+    super::super::kill_reward_e2e_fixtures::scenario_thread::run("hireling-sex-fresh-retry", || {
+        super::scenario(Case::ModalFresh)
+    })
+}
+
+pub(super) async fn empty_refusal(
+    harness: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    ledger: &Arc<SyncMutex<Ledger>>,
+) -> TestResult {
+    bind_actor(owner, admitted).await?;
+    let (_, payload) = command(76, 25437, 120, None)?;
+    let replies = super::super::store_fixtures::serve(
+        owner,
+        admitted,
+        &[(COMMAND_TYPE_HIRELING_STORE_SELECTION, payload)],
+    )
+    .await?;
+    let [(status, payload)] = replies.as_slice() else {
+        return Err("expected one selector refusal".into());
+    };
+    assert_eq!(*status, CommandStatus::Rejected);
+    assert_eq!(
+        wire::decode_purchase_result(payload),
+        Ok(wire::StorePurchaseResult {
+            code: wire::StorePurchaseCode::OfferUnavailable,
+            order_id: None,
+            operation_id: None,
+        })
+    );
+    assert_eq!(ledger.lock().map_err(debug)?.debits, 0);
+    assert_eq!(ledger.lock().map_err(debug)?.balance, 10000);
+    assert_eq!(
+        count(harness, "SELECT count(*) FROM store_purchase_requests").await?,
+        0
+    );
+    Ok(())
+}
+
+pub(super) async fn fresh_retry(
+    harness: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    ledger: &Arc<SyncMutex<Ledger>>,
+    hireling: [u8; 16],
+) -> TestResult {
+    let second = purchase(
+        owner,
+        admitted,
+        command(77, 25440, 150, Some(new_hire("Morgan")))?,
+    )
+    .await?;
+    assert_eq!(second.code, wire::StorePurchaseCode::Accepted);
+    bind_actor(owner, admitted).await?;
+    let (_, payload) = command(78, 25437, 120, None)?;
+    let purchase_payload = payload.as_slice();
+    let sex = || async {
+        sqlx::query_scalar::<_, i16>("SELECT sex FROM game_house_hirelings WHERE hireling_id=$1")
+            .bind(sqlx::types::Uuid::from_bytes(hireling))
+            .fetch_one(&harness.pool)
+            .await
+    };
+    assert_eq!(sex().await?, 1);
+    let before_balance = ledger.lock().map_err(debug)?.balance;
+
+    for recovering in [false, true] {
+        let (mut server, mut client) = tokio::io::duplex(1 << 20);
+        let mut next = admitted.continuity.next_command_id;
+        let serving = async {
+            serve_admitted(&mut server, *admitted, owner, IDLE_LIVENESS).await;
+            drop(server);
+        };
+        let playing = async {
+            let mut dialog = open_selector(&mut client, &mut next, purchase_payload).await?;
+            if recovering {
+                assert_eq!(
+                    dialog.choices.len(),
+                    1,
+                    "retry must bind the original Hireling"
+                );
+                assert!(dialog.choices[0].1.contains("Alex Moon"));
+                let cancel = Answer {
+                    dialog_id: dialog.id,
+                    button_id: 2,
+                    choice_id: None,
+                };
+                assert_eq!(
+                    submit_answer(&mut client, &mut next, cancel).await?,
+                    Reply::Answered(cancel)
+                );
+                dialog = open_selector(&mut client, &mut next, purchase_payload).await?;
+                assert_eq!(dialog.choices.len(), 1);
+            } else {
+                assert_eq!(dialog.choices.len(), 2);
+            }
+
+            let choice = dialog
+                .choices
+                .iter()
+                .find(|(_, name)| name.contains("Alex Moon"))
+                .ok_or("original Hireling choice")?
+                .0;
+            let select = Answer {
+                dialog_id: dialog.id,
+                button_id: 1,
+                choice_id: Some(choice),
+            };
+            if recovering {
+                assert_eq!(
+                    submit_answer(&mut client, &mut next, select).await?,
+                    Reply::Answered(select)
+                );
+            } else {
+                // Complete the real checkout, but discard the reply before it can
+                // acknowledge the saved purchase to the original client.
+                let _lost_reply = submit_answer(&mut client, &mut next, select).await?;
+            }
+            client.shutdown().await?;
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        let (_, result) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            tokio::join!(serving, playing)
+        })
+        .await?;
+        result?;
+        assert_eq!(sex().await?, 2);
+        assert_eq!(ledger.lock().map_err(debug)?.balance, before_balance - 120);
+        assert_eq!(ledger.lock().map_err(debug)?.debits, 3);
+        assert_eq!(
+            count(
+                harness,
+                "SELECT count(*) FROM game_store_hireling_effects WHERE kind=4"
+            )
+            .await?,
+            1
+        );
+        if !recovering {
+            *admitted = fresh_store_session(harness, owner, *admitted, 109).await?.0;
+        }
+    }
+    Ok(())
+}
+
+async fn open_selector(
+    client: &mut tokio::io::DuplexStream,
+    next: &mut u64,
+    purchase_payload: &[u8],
+) -> TestResult<oteryn_protocol_oteryn::server_modal::Dialog> {
+    let (status, reply) = exchange(
+        client,
+        next,
+        (
+            COMMAND_TYPE_HIRELING_STORE_SELECTION,
+            purchase_payload.to_vec(),
+        ),
+    )
+    .await?;
+    assert_eq!(status, CommandStatus::Accepted);
+    let Reply::Dialog(dialog) = Reply::decode(&reply).map_err(debug)? else {
+        return Err("expected Hireling selector".into());
+    };
+    Ok(dialog)
+}
+
+async fn submit_answer(
+    client: &mut tokio::io::DuplexStream,
+    next: &mut u64,
+    answer: Answer,
+) -> TestResult<Reply> {
+    let (status, bytes) = exchange(
+        client,
+        next,
+        (
+            COMMAND_TYPE_SERVER_MODAL_ANSWER,
+            answer.encode().map_err(debug)?,
+        ),
+    )
+    .await?;
+    assert_eq!(status, CommandStatus::Accepted);
+    Reply::decode(&bytes).map_err(debug)
+}
