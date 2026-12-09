@@ -32,7 +32,7 @@ enum Case {
     LowLevel,
     ExpiredQuote,
     WrongVocation,
-    ConfirmedPurchase,
+    ConfirmedPurchase(&'static str),
     RecoveredPurchase,
 }
 
@@ -52,8 +52,17 @@ fn enpa_rudra_refuses_to_promote_a_knight() -> TestResult {
 }
 
 #[test]
-fn level_twenty_promotion_has_confirmed_wire_reply_and_reference_fee() -> TestResult {
-    run("p20_promotion_confirmed", Case::ConfirmedPurchase)
+fn eligible_vocations_pay_twenty_thousand_gold_at_level_twenty() -> TestResult {
+    for (name, vocation) in [
+        ("p20_promotion_knight", "knight"),
+        ("p20_promotion_druid", "druid"),
+        ("p20_promotion_paladin", "paladin"),
+        ("p20_promotion_sorcerer", "sorcerer"),
+        ("p20_promotion_monk", "monk"),
+    ] {
+        run(name, Case::ConfirmedPurchase(vocation))?;
+    }
+    Ok(())
 }
 
 #[test]
@@ -88,9 +97,14 @@ async fn purchase(h: &Harness, case: Case) -> TestResult {
             20,
             "You are not eligible for this service yet.",
         ),
-        Case::ConfirmedPurchase | Case::RecoveredPurchase => {
+        Case::ConfirmedPurchase("monk") => ("enpa_rudra", 20, "You are now promoted."),
+        Case::ConfirmedPurchase(_) | Case::RecoveredPurchase => {
             ("king_tibianus", 20, "You are now promoted.")
         }
+    };
+    let vocation = match case {
+        Case::ConfirmedPurchase(vocation) => vocation,
+        _ => "knight",
     };
     reset();
     // Compile content before opening the admission holder; cold Native setup can exceed
@@ -173,22 +187,21 @@ async fn purchase(h: &Harness, case: Case) -> TestResult {
         .await?;
     sqlx::query("UPDATE game_character_progression_state SET level=$8,total_experience=$2,simulation_revision=$3,evidence_revision=$4,declaration_revision=$5,policy_revision=$6,reward_revision=$7 WHERE character_id=encode($1,'hex')::uuid")
             .bind(id(41).as_slice()).bind(initial_experience).bind(&progression.context.simulation).bind(&progression.context.evidence).bind(&progression.context.declaration).bind(&progression.policy_revision).bind(&progression.reward_revision).bind(level).execute(&mut *tx).await?;
-    if let Case::WrongVocation = case {
-        sqlx::query(
+    sqlx::query(
                 "INSERT INTO game_character_build_state
                     (character_id,vocation,magic_level,mana_spent,fist_level,fist_tries,
                      club_level,club_tries,sword_level,sword_tries,axe_level,axe_tries,
                      distance_level,distance_tries,shielding_level,shielding_tries,
                      fishing_level,fishing_tries,committed_character_revision,last_build_occurrence_id)
-                 VALUES (encode($1,'hex')::uuid,'knight',0,0,10,0,10,0,10,0,10,0,10,0,10,0,10,0,2,
+                 VALUES (encode($1,'hex')::uuid,$3,0,0,10,0,10,0,10,0,10,0,10,0,10,0,10,0,2,
                          encode($2,'hex')::uuid)
-                 ON CONFLICT (character_id) DO UPDATE SET vocation='knight'",
+                 ON CONFLICT (character_id) DO UPDATE SET vocation=EXCLUDED.vocation",
             )
             .bind(id(41).as_slice())
             .bind(id(76).as_slice())
+            .bind(vocation)
             .execute(&mut *tx)
             .await?;
-    }
     tx.commit().await?;
     let fence = owner
         .current_quest_fence(session)
@@ -230,7 +243,7 @@ async fn purchase(h: &Harness, case: Case) -> TestResult {
         expected,
     )
     .await?;
-    if matches!(case, Case::ConfirmedPurchase | Case::RecoveredPurchase) {
+    if matches!(case, Case::ConfirmedPurchase(_) | Case::RecoveredPurchase) {
         assert_eq!(purse(h).await?, (1, 1, 1, 3));
         let fee: i64 =
             sqlx::query_scalar("SELECT fee_gold_units FROM game_character_npc_purchase_receipts")
