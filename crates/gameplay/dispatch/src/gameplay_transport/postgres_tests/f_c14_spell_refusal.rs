@@ -2,14 +2,15 @@ use super::cyclopedia_fixtures::support::exchange;
 use super::death_ml_loss_composed_fixtures::{current_fence, production_input_with_source};
 use super::fixture::{Harness, debug, id};
 use super::kill_reward_e2e_fixtures::scenario_thread::run_async;
-use super::tutorial_vitals_fixture::{admit, native_asset_revisions, publish_native_activation};
+use super::tutorial_vitals_fixture::{native_asset_revisions, publish_native_activation};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::content::native_gameplay::PinnedGameplayBytes;
 use crate::durability::character_build::{
     BuildCause, BuildChangeRequest, BuildOccurrence, DurableBuildState, convert_vocation,
 };
-use crate::foundation::{ChannelContentPin, WorldId};
+use crate::foundation::{ChannelContentPin, CharacterLease, WorldId};
 use crate::gameplay_transport::connection::FirstEntryOutcome;
+use crate::gameplay_transport::spell_character_facts::{CastFactsLoad, load_character_cast_facts};
 use crate::spell::Vocation;
 use oteryn_protocol_oteryn::{CommandStatus, actor_spell as wire};
 use sha2::{Digest, Sha256};
@@ -20,7 +21,7 @@ fn automatic_learning_preserves_manual_unlocks_and_cast_refuses_ineligible_spell
     run_async(async |admin| {
         let h =
             Harness::create_with_admission_seed(admin, "f_c14_spell_refusal", false, false).await?;
-        let request = prepare_current_session(&h).await?;
+        prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
             .root
@@ -28,7 +29,12 @@ fn automatic_learning_preserves_manual_unlocks_and_cast_refuses_ineligible_spell
             .await
             .map_err(debug)?;
         let world = WorldId::decode(&id(42)).map_err(debug)?;
-        let mut input = production_input_with_source("content-1", None)?;
+        let mut input = production_input_with_source(
+            "content-1",
+            Some(include_bytes!(
+                "../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
+            )),
+        )?;
         let mut catalog: serde_json::Value = serde_json::from_slice(&input.catalog.bytes)?;
         let definitions = catalog["bundles"].as_array_mut().ok_or("spell bundles")?;
         // The catalog represents both purchased and quest-granted spells with learning_required.
@@ -65,7 +71,7 @@ fn automatic_learning_preserves_manual_unlocks_and_cast_refuses_ineligible_spell
             pin.identity().client_artifact_digest(),
             room.frame_binding().digest(),
             room.map_revision_digest(),
-            (2, 0, 7),
+            (2, 11, -7),
         );
         let mut deps =
             Dependencies::with_content(channel_pin, room.clone(), native.spell_book().clone())?;
@@ -85,6 +91,7 @@ fn automatic_learning_preserves_manual_unlocks_and_cast_refuses_ineligible_spell
         let session = admitted.game_session_id;
         Box::pin(owner.admit_progression_session(&mut admitted)).await;
         let seed = DurableBuildState::default();
+        let build = convert_vocation(formula, &seed, "druid").map_err(debug)?;
         h.root
             .commit_character_build(
                 &authority,
@@ -93,7 +100,7 @@ fn automatic_learning_preserves_manual_unlocks_and_cast_refuses_ineligible_spell
                 BuildChangeRequest {
                     occurrence: BuildOccurrence::from_bytes(id(90)).map_err(debug)?,
                     cause: BuildCause::VocationChoice,
-                    after: convert_vocation(formula, &seed, "druid").map_err(debug)?,
+                    after: build.clone(),
                     before: seed,
                     pruned_stance: None,
                 },
@@ -101,9 +108,43 @@ fn automatic_learning_preserves_manual_unlocks_and_cast_refuses_ineligible_spell
             )
             .await
             .map_err(debug)?;
-        admit(&owner, &deps, &request).await?;
+        h.root
+            .initialize_familiar_group(&authority, &h.node, current_fence(&owner, session).await?)
+            .await
+            .map_err(debug)?;
 
         let fence = current_fence(&owner, session).await?;
+        let CastFactsLoad::Ready { facts, .. } =
+            load_character_cast_facts(&h.root, &authority, fence.character_id).await
+        else {
+            return Err("durable Druid cast facts".into());
+        };
+        assert_eq!((facts.level, facts.vocation), (1, Vocation::Druid));
+        {
+            let actor = deps.actor;
+            let mut runtime = owner.runtime.lock().await;
+            runtime
+                .initialize_first_entry_position(actor)
+                .map_err(debug)?;
+            runtime
+                .bind_attacker_lease(
+                    actor,
+                    session,
+                    CharacterLease::new(fence.character_id, fence.character_lease_generation)
+                        .map_err(debug)?,
+                )
+                .map_err(debug)?;
+            let mut states = owner.states.spell_states.lock().await;
+            states
+                .initialize(&runtime, actor, session, facts, (0, 0), owner.owner_now())
+                .ok_or("live Druid cast facts")?;
+            assert!(states.load_owned_build(&runtime, actor, session, &build));
+            states
+                .get_mut(&runtime, actor, session)
+                .ok_or("caster")?
+                .enable_owned_training(&build, formula)
+                .map_err(debug)?;
+        }
         let initial = h
             .root
             .read_character_progression(&authority, fence.character_id)
