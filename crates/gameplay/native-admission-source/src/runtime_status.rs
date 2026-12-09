@@ -212,8 +212,8 @@ fn private_key_spki(key: PrivateKeyDer<'static>) -> Result<Vec<u8>, SourceError>
         .ok_or(SourceError::InvalidDescriptor)
 }
 
-/// Compare an optional credential's private key with other credentials' leaves
-/// when its own certificate is unavailable.
+/// Compare a private key with other credentials' leaves independently of
+/// its certificate.
 pub fn private_key_conflicts(
     key: PrivateKeyDer<'static>,
     other_purposes: &[&[CertificateDer<'_>]],
@@ -221,9 +221,21 @@ pub fn private_key_conflicts(
     let Ok(own) = private_key_spki(key) else {
         return false;
     };
+    spki_conflicts(&own, other_purposes)
+}
+
+/// Compare a parseable leaf's SPKI with other credentials' leaves.
+pub fn certificate_key_conflicts(
+    chain: &[CertificateDer<'_>],
+    other_purposes: &[&[CertificateDer<'_>]],
+) -> bool {
+    leaf_spki(chain).is_ok_and(|own| spki_conflicts(&own, other_purposes))
+}
+
+fn spki_conflicts(own: &[u8], other_purposes: &[&[CertificateDer<'_>]]) -> bool {
     other_purposes
         .iter()
-        .any(|chain| leaf_spki(chain).is_ok_and(|other| other == own))
+        .any(|chain| leaf_spki(chain).is_ok_and(|other| other.as_slice() == own))
 }
 
 impl RuntimeStatusDescriptor {

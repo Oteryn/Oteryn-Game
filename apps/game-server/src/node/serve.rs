@@ -83,7 +83,7 @@ use crate::native_admission_source::public_projections::{
 };
 use crate::native_admission_source::recovery_locator::{MAX_COUNTER, RecoveryLocatorDescriptor};
 use crate::native_admission_source::runtime_status::{
-    RuntimeStatusDescriptor, SystemClock, private_key_conflicts,
+    RuntimeStatusDescriptor, SystemClock, certificate_key_conflicts, private_key_conflicts,
 };
 use crate::native_admission_source::{CHARACTER_BOOTSTRAP_INTENT_ISSUER, TransientCapacity};
 use crate::{GameplayListenerConfig, GameplaySeamOwners};
@@ -4065,10 +4065,6 @@ fn load_recovery_locator(
     )
     .map_err(BootError::from)
     .and_then(|pem| private_key(KEY, &pem));
-    let key = match key {
-        Ok(key) => key,
-        Err(error) => return Err(chain.err().unwrap_or(error)),
-    };
     let mut other_chains = Vec::new();
     for identity in [
         crate::premium::client::IDENTITY_VAR,
@@ -4101,22 +4097,26 @@ fn load_recovery_locator(
         .chain(other_chains.iter().map(Vec::as_slice))
         .chain(coin_leaf.map(std::slice::from_ref))
         .collect::<Vec<_>>();
-    let chain = match chain {
-        Ok(chain) => chain,
-        Err(error) => {
-            if private_key_conflicts(key, &others) {
-                return Err(invalid(KEY));
-            }
-            return Err(error);
-        }
-    };
+    // An unusable certificate can still accompany a readable, reused key.
+    let key_conflicts = key
+        .as_ref()
+        .is_ok_and(|key| private_key_conflicts(key.clone_key(), &others));
+    let certificate_conflicts = chain
+        .as_ref()
+        .is_ok_and(|chain| certificate_key_conflicts(chain, &others));
+    if key_conflicts {
+        return Err(invalid(KEY));
+    }
+    if certificate_conflicts {
+        return Err(invalid(CERT));
+    }
     let platform = &config.platform;
     RecoveryLocatorDescriptor::new(
         (platform.endpoint.ip().to_string(), platform.endpoint.port()),
         platform.peer_name.clone(),
         roots.to_vec(),
-        chain,
-        key,
+        chain?,
+        key?,
         &others,
     )
     .map_err(|_| invalid("platform.recovery_locator"))
@@ -4969,6 +4969,30 @@ mod tests {
     #[test]
     fn recovery_locator_with_broken_cert_refuses_runtime_status_key_reuse()
     -> Result<(), Box<dyn std::error::Error>> {
+        recovery_locator_refuses_runtime_status_key_reuse(LocatorCertificate::InvalidPem)
+    }
+
+    #[test]
+    fn recovery_locator_with_stale_cert_refuses_runtime_status_key_reuse()
+    -> Result<(), Box<dyn std::error::Error>> {
+        recovery_locator_refuses_runtime_status_key_reuse(LocatorCertificate::Stale)
+    }
+
+    #[test]
+    fn recovery_locator_with_malformed_spki_refuses_runtime_status_key_reuse()
+    -> Result<(), Box<dyn std::error::Error>> {
+        recovery_locator_refuses_runtime_status_key_reuse(LocatorCertificate::MalformedSpki)
+    }
+
+    enum LocatorCertificate {
+        InvalidPem,
+        Stale,
+        MalformedSpki,
+    }
+
+    fn recovery_locator_refuses_runtime_status_key_reuse(
+        certificate: LocatorCertificate,
+    ) -> Result<(), Box<dyn std::error::Error>> {
         use std::os::unix::fs::PermissionsExt;
 
         let directory = tempfile::Builder::new()
@@ -4991,8 +5015,38 @@ mod tests {
             base64::engine::general_purpose::STANDARD.encode(status.signing_key.serialize_der());
         let key_pem = format!("-----BEGIN PRIVATE KEY-----\n{key}\n-----END PRIVATE KEY-----\n");
         let status_key_file = write("status.key", key_pem.as_bytes())?;
+        let locator_pem = match certificate {
+            LocatorCertificate::InvalidPem => "invalid PEM".into(),
+            LocatorCertificate::Stale | LocatorCertificate::MalformedSpki => {
+                let mut params = rcgen::CertificateParams::new(vec!["locator.test".into()])?;
+                params.extended_key_usages = vec![rcgen::ExtendedKeyUsagePurpose::ClientAuth];
+                let der = if matches!(certificate, LocatorCertificate::Stale) {
+                    params
+                        .signed_by(&rcgen::KeyPair::generate()?, &ca)?
+                        .der()
+                        .to_vec()
+                } else {
+                    let leaf = params.signed_by(&status.signing_key, &ca)?;
+                    let mut der = leaf.der().to_vec();
+                    let spki = rustls::server::ParsedCertificate::try_from(leaf.der())?
+                        .subject_public_key_info();
+                    let offset = der
+                        .windows(spki.as_ref().len())
+                        .position(|bytes| bytes == spki.as_ref())
+                        .ok_or("missing SPKI in fixture")?;
+                    // Change the P-256 SPKI's AlgorithmIdentifier SEQUENCE tag.
+                    assert_eq!(der[offset + 2], 0x30);
+                    der[offset + 2] = 0x04;
+                    der
+                };
+                let leaf = CertificateDer::from(der.as_slice());
+                rustls::server::ParsedCertificate::try_from(&leaf)?;
+                let encoded = base64::engine::general_purpose::STANDARD.encode(der);
+                format!("-----BEGIN CERTIFICATE-----\n{encoded}\n-----END CERTIFICATE-----\n")
+            }
+        };
         let locator = super::super::config::RecoveryLocatorConfig {
-            client_certificate_file: write("locator.pem", b"invalid PEM")?,
+            client_certificate_file: write("locator.pem", locator_pem.as_bytes())?,
             client_key_file: write("locator.key", key_pem.as_bytes())?,
         };
         let status_chain = [status.cert.der().clone()];
