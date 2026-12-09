@@ -24,6 +24,7 @@ use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 
 use super::f_p20_promotion_wire::{
     Confirmation, assert_old_generation_is_refused, assert_promotion_dialogue, purse,
+    seed_creation_vocation,
 };
 use std::sync::Arc;
 
@@ -111,6 +112,7 @@ async fn purchase(h: &Harness, case: Case) -> TestResult {
     // the holder's idle lifetime on a contended CI worker.
     let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
     let (controller, pin) = activated_with_loot_tables(world, None);
+    seed_creation_vocation(h, vocation).await?;
     let recovery = super::house_transfer_fixtures::RecoverySource::start(h).await?;
     super::house_transfer_fixtures::prepare_owned_session(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
@@ -187,21 +189,6 @@ async fn purchase(h: &Harness, case: Case) -> TestResult {
         .await?;
     sqlx::query("UPDATE game_character_progression_state SET level=$8,total_experience=$2,simulation_revision=$3,evidence_revision=$4,declaration_revision=$5,policy_revision=$6,reward_revision=$7 WHERE character_id=encode($1,'hex')::uuid")
             .bind(id(41).as_slice()).bind(initial_experience).bind(&progression.context.simulation).bind(&progression.context.evidence).bind(&progression.context.declaration).bind(&progression.policy_revision).bind(&progression.reward_revision).bind(level).execute(&mut *tx).await?;
-    sqlx::query(
-                "INSERT INTO game_character_build_state
-                    (character_id,vocation,magic_level,mana_spent,fist_level,fist_tries,
-                     club_level,club_tries,sword_level,sword_tries,axe_level,axe_tries,
-                     distance_level,distance_tries,shielding_level,shielding_tries,
-                     fishing_level,fishing_tries,committed_character_revision,last_build_occurrence_id)
-                 VALUES (encode($1,'hex')::uuid,$3,0,0,10,0,10,0,10,0,10,0,10,0,10,0,10,0,2,
-                         encode($2,'hex')::uuid)
-                 ON CONFLICT (character_id) DO UPDATE SET vocation=EXCLUDED.vocation",
-            )
-            .bind(id(41).as_slice())
-            .bind(id(76).as_slice())
-            .bind(vocation)
-            .execute(&mut *tx)
-            .await?;
     tx.commit().await?;
     let fence = owner
         .current_quest_fence(session)

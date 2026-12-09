@@ -2,6 +2,7 @@
 use super::character_home_town_fixtures::towns;
 use super::f_p20_promotion_wire::{
     Confirmation, assert_old_generation_is_refused, assert_promotion_dialogue, purse,
+    seed_creation_vocation,
 };
 use super::fixture::{Harness, debug, fence, id};
 use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session_request};
@@ -51,6 +52,7 @@ fn run(name: &'static str, buy_promotion: bool, renew_after_placement: bool) -> 
 async fn relocate(h: &Harness, buy_promotion: bool, renew_after_placement: bool) -> TestResult {
     let source = RecoverySource::start(h).await?;
     let request = if buy_promotion {
+        seed_creation_vocation(h, "knight").await?;
         prepare_owned_session_request(h).await?
     } else {
         prepare_current_session(h).await?
@@ -468,21 +470,6 @@ async fn seed_buyer(h: &Harness, active: &crate::content::ActiveGeneration) -> T
     .bind(&progression.context.declaration)
     .bind(&progression.policy_revision)
     .bind(&progression.reward_revision)
-    .execute(&mut *tx)
-    .await?;
-    sqlx::query(
-        "INSERT INTO game_character_build_state
-            (character_id,vocation,magic_level,mana_spent,fist_level,fist_tries,
-             club_level,club_tries,sword_level,sword_tries,axe_level,axe_tries,
-             distance_level,distance_tries,shielding_level,shielding_tries,
-             fishing_level,fishing_tries,committed_character_revision,last_build_occurrence_id)
-         SELECT character_id,'knight',0,0,10,0,10,0,10,0,10,0,10,0,10,0,10,0,
-                character_revision,encode($2,'hex')::uuid
-         FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid
-         ON CONFLICT (character_id) DO UPDATE SET vocation=EXCLUDED.vocation",
-    )
-    .bind(id(41).as_slice())
-    .bind(id(76).as_slice())
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
