@@ -1,0 +1,463 @@
+use super::autowalk_fixtures::{COIN, DOOR, at, bundle, object, place, pos, read, result, send};
+use super::fixture::{Harness, debug, id, join_two, run};
+use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session, resume_same_session};
+use super::{Dependencies, TestResult, prepare_current_session};
+use crate::content::channel_content_pin::ChannelContentPin;
+use crate::foundation::ChannelRuntimeV1;
+use crate::gameplay_transport::ComposedFreshAdmission;
+use crate::gameplay_transport::capabilities::SelectedCapabilities;
+use crate::gameplay_transport::connection::{
+    AdmittedSession, ConnectionEnd, ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority,
+    IDLE_LIVENESS, serve_admitted,
+};
+use crate::map::boot::{BootPins, boot};
+use crate::map::facts::ItemDefinition;
+use oteryn_protocol_oteryn::item_view::{
+    ItemHandle, ItemMoveDestination, ItemMoveIntent, ItemMoveSelection, encode_item_move_intent_for,
+};
+use oteryn_protocol_oteryn::world_object::encode_use_intent;
+use oteryn_protocol_oteryn::world_spatial::{StepDirection, encode_step_intent};
+use oteryn_protocol_oteryn::{
+    ClientCommandValue, CommandStatus, MessageType, decode_command_result, decode_wire_envelope,
+    encode_client_command,
+};
+use std::time::Duration;
+use tokio::io::{AsyncWriteExt, DuplexStream};
+
+#[test]
+fn blocked_step_locked_use_and_stale_move_get_exact_trailers_only_when_selected() -> TestResult {
+    on_connection_stack(false)
+}
+
+#[test]
+fn lost_blocked_step_reply_replays_the_detail_on_the_new_generation_without_moving() -> TestResult {
+    on_connection_stack(true)
+}
+
+fn on_connection_stack(reconnect: bool) -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || scenario(reconnect).map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "ADD-0066 dispatch thread panicked")?
+        .map_err(Into::into)
+}
+
+fn with_locked_doors(
+    bytes: &[u8],
+    mut pins: crate::map::BundlePins,
+) -> TestResult<(Vec<u8>, crate::map::BundlePins)> {
+    let mut map = oteryn_world_bundle::bundle::read(bytes).map_err(debug)?;
+    let tiles = &mut map.sectors[0].tiles;
+    let distant = tiles
+        .iter_mut()
+        .find(|tile| (tile.x, tile.y) == (12, 1))
+        .and_then(|tile| tile.items.last_mut())
+        .ok_or("distant door")?;
+    distant.attrs.action = Some(101);
+    let adjacent = distant.clone();
+    tiles
+        .iter_mut()
+        .find(|tile| (tile.x, tile.y) == (2, 2))
+        .ok_or("adjacent tile")?
+        .items
+        .push(adjacent);
+    let bytes = oteryn_world_bundle::writer::write(&map.manifest, &map.sectors, &map.spawns)
+        .map_err(debug)?;
+    pins.digest = oteryn_world_bundle::bundle::read(&bytes)
+        .map_err(debug)?
+        .digest;
+    Ok((bytes, pins))
+}
+
+fn scenario(reconnect: bool) -> TestResult {
+    run(async move |admin| {
+        let h = Harness::create_with_admission_seed(
+            admin,
+            if reconnect { "f66_resume" } else { "f66_wire" },
+            true,
+            false,
+        )
+        .await?;
+        let recovery = if reconnect {
+            let recovery = RecoverySource::start(&h).await?;
+            prepare_owned_session(&h).await?;
+            Some(recovery)
+        } else {
+            prepare_current_session(&h).await?;
+            None
+        };
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let mut deps = Dependencies::new()?;
+        let (controller, pin) =
+            super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+                deps.admitted.world_id,
+                "content-1",
+            )?;
+        let active = controller.active().ok_or("active")?;
+        deps.room = pin.qualified_room().clone();
+        let native = active.native_gameplay().ok_or("native")?;
+        let index = native.item_index().ok_or("item index")?;
+        let reference = |key: &str| {
+            index
+                .definition_ref("Item", key, "definition-r1")
+                .ok_or("item ref")
+        };
+        let (bytes, pins) = bundle(reference(DOOR)?.get() - 1, reference(COIN)?.get() - 1)?;
+        let (bytes, pins) = with_locked_doors(&bytes, pins)?;
+        let base = crate::map::load(&bytes, &pins).map_err(debug)?;
+        let world = boot(
+            &bytes,
+            &BootPins {
+                map_revision: crate::map::overlay::map_revision(&base),
+                bundle: pins,
+                start: pos(1, 1),
+            },
+            deps.admitted.world_id,
+            deps.admitted.channel_id,
+            |key| {
+                Some(ItemDefinition {
+                    reference: reference(key).ok()?,
+                    solid: Some(key == DOOR),
+                    blocks_projectile: key == DOOR,
+                    pickupable: key == COIN,
+                    door: key == DOOR,
+                })
+            },
+        )
+        .map_err(debug)?;
+        let cells = world
+            .movement_cells(deps.room.movement_cells())
+            .map_err(debug)?;
+        let channel_pin = ChannelContentPin::from_activation(
+            deps.admitted.world_id,
+            1,
+            active.identity().server_artifact_digest(),
+            active.identity().client_artifact_digest(),
+            pin.frame_binding().digest(),
+            world.map_revision_digest(),
+            (1, 1, 7),
+        );
+        let mut runtime = ChannelRuntimeV1::from_committed_assignment(
+            deps.admitted.world_id,
+            deps.admitted.channel_id,
+            crate::foundation::NodeId::decode(&id(1)).map_err(debug)?,
+            1,
+            1,
+            1,
+            "runtime-scope-assignment:1",
+            2,
+            channel_pin,
+        )
+        .map_err(debug)?;
+        let reservation = runtime
+            .reserve_fresh_session(deps.admitted.game_session_id)
+            .map_err(debug)?;
+        deps.actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
+        runtime
+            .initialize_pinned_test_position(deps.actor, at(1, 1))
+            .map_err(debug)?;
+        deps.runtime = tokio::sync::Mutex::new(runtime);
+        let mut owner = deps.owner(&h, &authority);
+        if let Some(recovery) = &recovery {
+            owner.evidence = &recovery.evidence;
+        }
+        owner.active_generation = Some(active);
+        owner.movement_cells = (&cells).into();
+        let current =
+            crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
+                .current_session_at(deps.admitted.game_session_id)
+                .await?
+                .0;
+        let fence = crate::gameplay_transport::item_fence_of(current).ok_or("item fence")?;
+        sqlx::query("INSERT INTO game_control_scope_grants VALUES (session_user, encode($1,'hex')::uuid, encode($2,'hex')::uuid, 4)")
+            .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
+        sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid, encode($2,'hex')::uuid, 1, NULL, $3, $4, $5)")
+            .bind(id(42).as_slice()).bind(id(43).as_slice()).bind(active.identity().server_artifact_digest().as_slice())
+            .bind(active.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&h.pool).await?;
+        let mut admitted = deps.admitted;
+        admitted.runtime_actor = Some(deps.actor);
+        admitted.first_entry = FirstEntryOutcome::Positioned;
+        admitted.item_fence = Some(fence);
+        let digest = world.base().digest();
+        deps.initialize(&owner).await;
+        let negotiated = &[4, 6, 11, 15, 18, 31, 66];
+        let completed = if reconnect {
+            deps.runtime
+                .lock()
+                .await
+                .bind_attacker_lease(
+                    deps.actor,
+                    admitted.game_session_id,
+                    current.current_character_lease(),
+                )
+                .map_err(debug)?;
+            admit_selection(&owner, &mut admitted, negotiated)?;
+            place(&owner, admitted, at(2, 1)).await?;
+            let before = super::full_world_support::ledger(&h).await?;
+            lost_refusal(&owner, admitted).await?;
+            assert_eq!(super::full_world_support::ledger(&h).await?, before);
+            "lost_blocked_step_reply_replays_the_detail_on_the_new_generation_without_moving"
+        } else {
+            for requested in [negotiated.as_slice(), &[4, 6, 11, 15, 18, 31][..]] {
+                admit_selection(&owner, &mut admitted, requested)?;
+                place(&owner, admitted, at(2, 1)).await?;
+                admitted = check_refusals(&owner, admitted, digest).await?;
+            }
+            for door in [pos(2, 2), pos(12, 1)] {
+                let key = crate::map::view::placement_key(door, 1).ok_or("door placement")?;
+                assert_eq!(world.facts().doors().revision(key), 0);
+            }
+            "blocked_step_locked_use_and_stale_move_get_exact_trailers_only_when_selected"
+        };
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        h.cleanup().await?;
+        eprintln!("POSTGRES_CASE_COMPLETED {completed}");
+        Ok(())
+    })
+}
+
+fn admit_selection(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    capabilities: &[u32],
+) -> TestResult {
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(owner.offered_capabilities(), capabilities)
+            .ok_or("selection")?;
+    assert_eq!(
+        admitted.continuity.selected_capabilities.as_slice(),
+        capabilities
+    );
+    Ok(())
+}
+
+async fn check_refusals(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    digest: [u8; 32],
+) -> TestResult<AdmittedSession> {
+    let detail = admitted.continuity.selected_capabilities.contains(66);
+    let stale_move = encode_item_move_intent_for(
+        &ItemMoveIntent {
+            source: ItemHandle::MAX,
+            destination: ItemMoveDestination::MainBackpack,
+        },
+        ItemMoveSelection::default(),
+    )
+    .map_err(debug)?;
+    let use_at = |x, y, revision| -> TestResult<Vec<u8>> {
+        encode_use_intent(&object(digest, pos(x, y), revision)?)
+            .map_err(|error| debug(error).into())
+    };
+    let cases = [
+        ("invalid STEP", 1, vec![8, 127], &[8, 3][..], &[][..]),
+        (
+            "blocked STEP",
+            1,
+            encode_step_intent(StepDirection::East),
+            &[8, 2],
+            &[120, 1],
+        ),
+        ("invalid MOVE", 9, vec![8, 0], &[8, 9], &[120, 1]),
+        ("stale MOVE", 9, stale_move, &[8, 2], &[120, 1]),
+        ("invalid USE", 2, vec![0], &[8, 6], &[120, 1]),
+        ("stale USE", 2, use_at(2, 2, 99)?, &[8, 4], &[]),
+        // Crystal 201189f8 data/scripts/actions/doors/key_door.lua:29-34.
+        // https://tibia.fandom.com/wiki/Door describes the retail key lock.
+        ("locked USE", 2, use_at(2, 2, 0)?, &[8, 11], &[120, 8]),
+        // Crystal 201189f8 src/game/game.cpp:4219-4243 checks range and path before
+        // the key-door script. Oteryn reports TooFar for the blocked route.
+        (
+            "distant locked USE",
+            2,
+            use_at(12, 1, 0)?,
+            &[8, 5],
+            &[120, 2],
+        ),
+    ];
+    let success_id = admitted.continuity.next_command_id + u64::try_from(cases.len())?;
+    let (mut server, mut peer) = tokio::io::duplex(1 << 20);
+    let flow = async {
+        read_join(&mut peer).await?;
+        for (offset, (label, command, intent, legacy, trailer)) in cases.into_iter().enumerate() {
+            let id = admitted.continuity.next_command_id + u64::try_from(offset)?;
+            if command == 2 {
+                super::m44_source_lifecycle_fixtures::wait_for_world_action(owner, &admitted)
+                    .await?;
+            }
+            send(&mut peer, id, command, &intent).await?;
+            let (payload, steps) = result(&mut peer, id).await?;
+            let expected = if detail {
+                [legacy, trailer].concat()
+            } else {
+                legacy.to_vec()
+            };
+            assert_eq!(
+                payload, expected,
+                "{label}, capability 66 selected: {detail}"
+            );
+            assert_eq!(steps, 0, "{label}");
+        }
+        send(
+            &mut peer,
+            success_id,
+            1,
+            &encode_step_intent(StepDirection::West),
+        )
+        .await?;
+        let (payload, _) = result(&mut peer, success_id).await?;
+        assert_eq!(payload, &[8, 1], "successful STEP carries no detail");
+        peer.shutdown().await?;
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let (end, outcome) = join_two(
+        serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
+        flow,
+    )
+    .await;
+    outcome?;
+    let ended = disconnected(end)?;
+    assert_position(owner, ended, at(1, 1)).await?;
+    Ok(ended)
+}
+
+async fn lost_refusal(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult {
+    let id = admitted.continuity.next_command_id;
+    let generation = admitted.continuity.connection_generation;
+    let (mut server, mut proxy) = tokio::io::duplex(1 << 20);
+    let proxy_flow = async {
+        read_join(&mut proxy).await?;
+        send(&mut proxy, id, 1, &encode_step_intent(StepDirection::East)).await?;
+        // The proxy receives the server reply and drops it before delivery to the client.
+        let lost = read_refused_result(&mut proxy).await?;
+        proxy.shutdown().await?;
+        Ok::<_, Box<dyn std::error::Error>>(lost)
+    };
+    let (end, lost) = join_two(
+        serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
+        proxy_flow,
+    )
+    .await;
+    let lost = lost?;
+    let envelope = decode_wire_envelope(&lost)?;
+    let lost = decode_command_result(envelope.payload())?;
+    assert_eq!(envelope.connection_generation(), generation);
+    assert_eq!(
+        (lost.command_id, lost.status, lost.payload),
+        (id, CommandStatus::Accepted, &[8, 2, 120, 1][..])
+    );
+    let ended = disconnected(end)?;
+    assert_position(owner, ended, at(2, 1)).await?;
+    assert_eq!(
+        owner.lose_control(ended, Duration::ZERO, None).await,
+        ControlLossResult::Recorded
+    );
+    let resumed = resume_same_session(
+        owner,
+        ended.game_session_id,
+        &RecoverySource::token(7)?,
+        10,
+        ended.continuity.selected_capabilities.as_slice(),
+    )
+    .await?;
+    assert_eq!(resumed.continuity.connection_generation, generation + 1);
+    assert_eq!(resumed.continuity.next_command_id, id + 1);
+    // The same intent could now move east if executed again.
+    place(owner, resumed, at(1, 1)).await?;
+
+    let (mut server, mut peer) = tokio::io::duplex(1 << 20);
+    let retry_flow = async {
+        read_join(&mut peer).await?;
+        let retry = encode_client_command(
+            generation + 1,
+            &ClientCommandValue {
+                command_id: id,
+                command_type: 1,
+                payload: &encode_step_intent(StepDirection::East),
+            },
+        )?;
+        peer.write_u32(u32::try_from(retry.len())?).await?;
+        peer.write_all(&retry).await?;
+        let frame = read_refused_result(&mut peer).await?;
+        let envelope = decode_wire_envelope(&frame)?;
+        let reply = decode_command_result(envelope.payload())?;
+        assert_eq!(envelope.connection_generation(), generation + 1);
+        assert_eq!(
+            (reply.command_id, reply.status, reply.payload),
+            (id, CommandStatus::DuplicateReplay, lost.payload)
+        );
+        peer.shutdown().await?;
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let (end, retried) = join_two(
+        serve_admitted(&mut server, resumed, owner, IDLE_LIVENESS),
+        retry_flow,
+    )
+    .await;
+    retried?;
+    let ended = disconnected(end)?;
+    assert_eq!(ended.continuity.next_command_id, id + 1);
+    assert_position(owner, ended, at(1, 1)).await
+}
+
+fn disconnected(end: ConnectionEnd) -> TestResult<AdmittedSession> {
+    match end {
+        ConnectionEnd::AdmittedThenDisconnected(admitted) => Ok(admitted),
+        other => Err(format!("{other:?}").into()),
+    }
+}
+
+async fn assert_position(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    expected: crate::foundation::MovementLocalPosition,
+) -> TestResult {
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    assert_eq!(
+        owner
+            .runtime
+            .lock()
+            .await
+            .read_actor_position(actor)
+            .map_err(debug)?
+            .position(),
+        expected
+    );
+    Ok(())
+}
+
+async fn read_join(peer: &mut DuplexStream) -> TestResult {
+    loop {
+        let frame = read(peer).await?;
+        if decode_wire_envelope(&frame)?.message_type() == MessageType::SnapshotCommit {
+            return Ok(());
+        }
+    }
+}
+
+async fn read_refused_result(peer: &mut DuplexStream) -> TestResult<Vec<u8>> {
+    loop {
+        let frame = read(peer).await?;
+        let envelope = decode_wire_envelope(&frame)?;
+        match envelope.message_type() {
+            MessageType::CommandResult => return Ok(frame),
+            MessageType::StateDelta => assert_ne!(
+                oteryn_protocol_oteryn::decode_state_delta(envelope.payload())?.domain_id,
+                1
+            ),
+            MessageType::ProtocolError => return Err("unexpected protocol error".into()),
+            _ => {}
+        }
+    }
+}
