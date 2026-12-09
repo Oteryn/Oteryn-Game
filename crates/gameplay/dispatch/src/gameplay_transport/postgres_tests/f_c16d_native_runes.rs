@@ -201,7 +201,7 @@ async fn scenario(admin: String, rune: u32, delivery: Delivery) -> TestResult {
     let room = pin.qualified_room().clone();
     let cells = room.movement_cells();
     let (start, target) = match delivery {
-        Delivery::Obstructed => ((9, 14), (12, 11)),
+        Delivery::Obstructed => ((9, 8), (12, 11)),
         _ => ((13, 11), (12, 11)),
     };
     let start = MovementLocalPosition {
