@@ -15,7 +15,7 @@ use oteryn_protocol_oteryn::{
 use oteryn_session::{Admission, CharacterId, CommandStatus, Session, read_frame, write_frame};
 use std::num::NonZeroU32;
 use std::time::Duration;
-use tokio::io::DuplexStream;
+use tokio::io::{AsyncReadExt, DuplexStream};
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
@@ -54,7 +54,7 @@ fn vitals(mana: u32) -> Result<Vec<u8>, Error> {
     .map_err(|e| format!("{e:?}").into())
 }
 
-async fn peer(mut stream: DuplexStream) -> Result<DuplexStream, Error> {
+async fn peer(mut stream: DuplexStream) -> Result<(), Error> {
     read_frame(&mut stream).await?;
     write_frame(
         &mut stream,
@@ -75,26 +75,43 @@ async fn peer(mut stream: DuplexStream) -> Result<DuplexStream, Error> {
         y: 200,
         floor: 7,
     };
+    let own = world_spatial_entities::WorldSpatialEntity {
+        motion: None,
+        entity: EntityRef {
+            identity: [5; 16],
+            generation: 1,
+        },
+        kind: world_spatial_entities::EntityKind::Player,
+        display_name: None,
+        position,
+        detail: world_spatial_entities::EntityDetail::Actor {
+            direction: world_spatial::StepDirection::South,
+            appearance_ref: 1,
+            health_percent: 100,
+        },
+    };
+    let east = world_spatial_entities::WorldSpatialEntity {
+        entity: HELD,
+        position: ActorPosition {
+            x: position.x + 2,
+            ..position
+        },
+        ..own
+    };
+    let west = world_spatial_entities::WorldSpatialEntity {
+        entity: REPLACEMENT,
+        position: ActorPosition {
+            x: position.x - 2,
+            ..position
+        },
+        ..own
+    };
     let spatial = world_spatial_entities::encode_world_spatial_entities_snapshot(
         &WorldSpatialEntitiesSnapshot {
             content_generation: [1; 32],
             actor_position: position,
-            own_identity: [5; 16],
-            entities: vec![world_spatial_entities::WorldSpatialEntity {
-                motion: None,
-                entity: EntityRef {
-                    identity: [5; 16],
-                    generation: 1,
-                },
-                kind: world_spatial_entities::EntityKind::Player,
-                display_name: None,
-                position,
-                detail: world_spatial_entities::EntityDetail::Actor {
-                    direction: world_spatial::StepDirection::South,
-                    appearance_ref: 1,
-                    health_percent: 100,
-                },
-            }],
+            own_identity: own.entity.identity,
+            entities: vec![own, east, west],
         },
     )
     .map_err(|e| format!("spatial: {e:?}"))?;
@@ -190,7 +207,8 @@ async fn peer(mut stream: DuplexStream) -> Result<DuplexStream, Error> {
             .await?;
         }
     }
-    Ok(stream)
+    assert_eq!(stream.read(&mut [0]).await?, 0, "unexpected extra cast");
+    Ok(())
 }
 
 async fn wait_for_feedback(
@@ -269,8 +287,9 @@ fn f_c18a_native_bar_replays_cast_and_target_refusal_across_target_replacement()
                     .await??;
                     link.cast_spell_slot(NonZeroU32::MIN);
                     wait_for_feedback(&mut view, &link, "Illegal target", 32).await?;
-                    let _stream = tokio::time::timeout(Duration::from_secs(5), peer).await???;
                     play.abort();
+                    assert!(play.await.is_err_and(|error| error.is_cancelled()));
+                    tokio::time::timeout(Duration::from_secs(5), peer).await???;
                     Ok(())
                 })
         })?
