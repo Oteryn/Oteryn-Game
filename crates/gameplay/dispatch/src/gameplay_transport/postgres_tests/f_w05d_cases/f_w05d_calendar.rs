@@ -6,6 +6,10 @@ use crate::foundation::{ChannelId, WorldId};
 use crate::gameplay_transport::connection::UseCommand;
 use oteryn_protocol_oteryn::world_event::decode_world_event_state;
 
+#[allow(
+    clippy::duplicate_mod,
+    reason = "The existing private reset fixture is shared without changing its original mount."
+)]
 #[path = "../support/world_event/reset_fixture.rs"]
 mod reset_fixture;
 
