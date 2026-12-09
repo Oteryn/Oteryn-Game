@@ -202,7 +202,7 @@ fn soul_rise_cap_and_spend_wire_replay_updates_the_hud_and_rest_panel() -> TestR
                 drop(link);
                 tokio::time::timeout(DEADLINE, playing).await??;
                 Ok(())
-            })
+            })?
         })?
         .join()
         .map_err(|_| "C10 client replay thread panicked")?
