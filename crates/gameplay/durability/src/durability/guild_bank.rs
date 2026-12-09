@@ -123,7 +123,10 @@ impl DurabilityRoot {
             .await?
     }
 }
-async fn lock_occurrence(tx: &mut Transaction<'_, Postgres>, operation_id: [u8; 16]) -> Result<()> {
+async fn lock_occurrence(
+    tx: &mut Transaction<'_, Postgres>,
+    operation_id: [u8; 16],
+) -> std::result::Result<(), sqlx::Error> {
     sqlx::query(
         "SELECT pg_advisory_xact_lock(hashtextextended('guild-bank:'||encode($1,'hex'),0))",
     )
