@@ -89,8 +89,8 @@ async fn lifecycle(h: &Harness) -> TestResult {
             .and_then(|revision| index.definition_ref("Item", key, revision))
     };
     let (bytes, pins) = wire::bundle(
-        item_ref(wire::DOOR).ok_or("door reference")?.get(),
-        item_ref(wire::COIN).ok_or("coin reference")?.get(),
+        item_ref(wire::DOOR).ok_or("door reference")?.get() - 1,
+        item_ref(wire::COIN).ok_or("coin reference")?.get() - 1,
     )?;
     let base = crate::map::load(&bytes, &pins).map_err(debug)?;
     let bundle = boot(
