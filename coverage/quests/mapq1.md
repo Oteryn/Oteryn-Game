@@ -2,7 +2,7 @@
 
 Base SHA `16fe2d513bddc44394352cf46b08283604893f45`.
 
-**Quests 120 · FULL 12 · CLAIM-ONLY 95 · NONE 13 · Owner-excluded 0.** Checkpoint through definition ordinal 119.
+**Quests 125 · FULL 12 · CLAIM-ONLY 96 · NONE 17 · Owner-excluded 0.** Checkpoint through definition ordinal 124.
 
 Quest IDs are the definition identity keys with the shared `oteryn:quest.` prefix omitted. The two definition shards each store their records on line 1. Mission/step labels come from the definition and its chosen recipe where present. A dash means no qualifying evidence was located. NONE describes the two headline test columns and can include verified partial coverage. Owner exclusions are outside the status totals.
 
@@ -130,3 +130,8 @@ Quest IDs are the definition identity keys with the shared `oteryn:quest.` prefi
 | `bored_mini_world_change` | Bored Mini World Change | s1 talk, s2 collect, s3 kill, s4 complete | — | — | — | — | **NONE** — Journey stages s1–s4 |
 | `brotherhood_outfits_quest` | Brotherhood Outfits Quest | s1 talk, s2 collect, s3 use, s4 use, s5 complete | — | — | — | — | **NONE** — Journey stages s1–s5 |
 | `cave_explorer_outfits_quest` | Cave Explorer Outfits Quest | s1 talk, s2 kill, s3 talk, s4 collect, s5 complete | — | — | — | — | **NONE** — Journey stages s1–s5 |
+| `chayenne_realm` | Realm of Dreams Quest | s1 collect, s2 collect, s3 kill, s4 use, s5 explore, s6 complete | — | — | — | — | **NONE** — Journey stages s1–s6 |
+| `children_of_the_revolution_quest` | Children of the Revolution Quest | s1 talk, s2 explore, s3 use, s4 use, s5 kill, s6 complete; 3 claims | [`quest_catalogue_chests.rs:782`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quest_catalogue_chests.rs#L782) (3/3 definition claims) | — | Already claimed (catalogue) | Duplicate and command replay (catalogue) | **CLAIM-ONLY** — Journey stages s1–s6 |
+| `chyllfroest_mini_world_change` | Chyllfroest Mini World Change | s1 explore, s2 collect, s3 use, s4 complete | — | — | — | — | **NONE** — Journey stages s1–s4 |
+| `citizen_outfits_quest_on_rook` | Citizen Outfits Quest on Rook | s1 talk, s2 collect, s3 collect, s4 talk, s5 collect, s6 complete | — | — | — | — | **NONE** — Journey stages s1–s6 |
+| `cradle_of_monsters` | The Cradle of Monsters Quest | s1 talk, s2 collect, s3 use, s4 kill, s5 collect, s6 use, s7 kill, s8 collect, s9 use, s10 kill, s11 complete | — | — | — | — | **NONE** — Journey stages s1–s11 |
