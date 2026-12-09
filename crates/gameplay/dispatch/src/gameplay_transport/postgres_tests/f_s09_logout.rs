@@ -260,17 +260,24 @@ fn wire_logout(name: &'static str, flow: ClientFlow) -> TestResult {
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
         // Complete the training admission prerequisites before driving the router directly.
-        admitted.item_fence = crate::gameplay_transport::item_fence_of(
-            FreshAdmissionStore::from_root(h.root.clone())
-                .current_session(admitted.game_session_id)
-                .await?,
-        );
+        let store = FreshAdmissionStore::from_root(h.root.clone());
+        let current = store.current_session(admitted.game_session_id).await?;
+        owner
+            .runtime
+            .lock()
+            .await
+            .bind_attacker_lease(
+                deps.actor,
+                admitted.game_session_id,
+                current.current_character_lease(),
+            )
+            .map_err(debug)?;
+        admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
         owner.admit_loop_training(&mut admitted).await;
         assert_eq!(admitted.first_entry, FirstEntryOutcome::Positioned);
         admitted.continuity.selected_capabilities =
             SelectedCapabilities::select(owner.offered_capabilities(), &[21, 31])
                 .ok_or("logout and notice capabilities")?;
-        let store = FreshAdmissionStore::from_root(h.root.clone());
         let session = admitted.game_session_id;
         sqlx::raw_sql(
             "CREATE TABLE s09_position_writes (x integer, y integer, floor smallint);
