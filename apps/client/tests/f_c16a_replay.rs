@@ -410,7 +410,7 @@ fn replayed_wall_and_growth_render_above_ground_and_update_walk_prediction() -> 
                 .build()?
                 .block_on(async {
                     let mut atlas = Vec::new();
-                    for (appearance, source) in [(2128, 3180), (2130, 3156)] {
+                    for (appearance, source) in [(2128, 3180_u32), (2130, 3156_u32)] {
                         let [snapshot, placement, removal] = scripted_map(appearance)?;
                         let refusal = wire::world_object::encode_use_result(
                             wire::world_object::UseDisposition::TargetIllegal,

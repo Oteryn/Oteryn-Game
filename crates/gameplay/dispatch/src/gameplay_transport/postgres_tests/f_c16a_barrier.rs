@@ -69,7 +69,7 @@ fn aimed_wall_and_growth_publish_their_variant_and_gate_the_step() -> TestResult
                     admin.clone(),
                     rune,
                     Some((output, blocking, lifetime)),
-                    false,
+                    BarrierCheck::Step,
                 ),
             )
             .await??;
