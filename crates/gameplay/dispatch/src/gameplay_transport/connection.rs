@@ -1462,7 +1462,7 @@ where
         }
         Err(_) => return ConnectionEnd::AdmittedThenDisconnected(admitted),
     };
-    let error = match decode_wire_envelope(&frame) {
+    let error = match super::tcp_tls::decode_ingress_envelope(&frame) {
         Err(error) => error,
         Ok(envelope)
             if envelope.connection_generation() != admitted.continuity.connection_generation =>
@@ -1471,12 +1471,7 @@ where
         }
         Ok(_) => FoundationProtocolError::UnknownMessageType,
     };
-    let _ = join_leaf_wait(
-        ADMISSION_REFUSAL_WRITE_BOUND,
-        send_error(stream, error, admitted.continuity.connection_generation),
-    )
-    .await;
-    ConnectionEnd::AdmittedThenClosed(admitted, error)
+    close_admitted(stream, admitted, error).await
 }
 
 /// ARCH-PROGRESSION-SOURCE-0 §1.5: an admitted session that is not playable but holds a runtime
@@ -1666,6 +1661,7 @@ where
             ready.await;
         }
     }
+    super::listener::transport_owner(admitted);
     let end = serve::start_admitted_actor(stream, admitted, authority, policy, deadline).await;
     if deadline.is_some_and(|deadline| tokio::time::Instant::now() >= deadline)
         && join_recovery::JOIN_RECOVERY
@@ -1682,6 +1678,9 @@ where
         _ => admitted,
     };
     let ended = authority.current_activity_connection(ended);
+    super::listener::transport_owner(ended);
+    #[cfg(test)]
+    super::listener::reconnect_checkpoint(super::listener::ReconnectCheckpoint::ServeEnded).await;
     let (actor, session) = (ended.runtime_actor, ended.game_session_id);
     // CHASE-1 (`RANGED0-RL-03`): the ended connection drives no more chase, so its waiting
     // search leaves the Channel's ordering now rather than holding a place through the grace.
@@ -2062,6 +2061,8 @@ async fn close_admitted<S: AsyncWrite + Unpin>(
     admitted: AdmittedSession,
     error: FoundationProtocolError,
 ) -> ConnectionEnd {
+    super::listener::transport_owner(admitted);
+    super::tcp_tls::record_protocol_failure(&error);
     let _ = join_leaf_wait(
         ADMISSION_REFUSAL_WRITE_BOUND,
         send_error(stream, error, admitted.continuity.connection_generation),

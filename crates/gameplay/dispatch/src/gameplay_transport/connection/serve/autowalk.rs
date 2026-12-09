@@ -405,7 +405,7 @@ where
         if let Some(input) = inbound::receive(stream, authority, session, event).await? {
             // Do not consume another player action on behalf of this pending item command.
             // The normal command decoder handles stop, logout and malformed/stale frames too.
-            if let Ok(envelope) = decode_wire_envelope(&input.frame)
+            if let Ok(envelope) = decode_ingress_envelope(&input.frame)
                 && envelope.connection_generation() == session.generation
                 && envelope.message_type() == MessageType::LivenessAck
             {
@@ -419,7 +419,7 @@ where
                 }
                 continue;
             }
-            let command = decode_wire_envelope(&input.frame)
+            let command = decode_ingress_envelope(&input.frame)
                 .and_then(|envelope| envelope.client_command(session.generation));
             if let Ok(command) = command {
                 if super::command::consume_duplicate(stream, authority, session, command).await? {

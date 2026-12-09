@@ -83,7 +83,7 @@ where
                 }
                 PendingSpellEvent::Frame(frame) => {
                     let frame = frame.map_err(|_| ServeEnd::Disconnected)?;
-                    decode_wire_envelope(&frame)
+                    decode_ingress_envelope(&frame)
                         .and_then(|envelope| envelope.liveness_ack(generation))
                         .and_then(|ack| liveness.ack(ack.probe_id))
                         .map_err(ServeEnd::Closed)?;

@@ -342,7 +342,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 if matches!(
                     command_session_matches(&input.frame, admitted, require_session_binding),
                     Ok(true)
-                ) && let Ok(command) = decode_wire_envelope(&input.frame)
+                ) && let Ok(command) = decode_ingress_envelope(&input.frame)
                     .and_then(|envelope| envelope.client_command(generation))
                     && command.command_id == commands.next_command_id()
                     && matches!(
@@ -463,7 +463,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 }
                 house_hireling::step::Event::Input(input) => input,
             };
-            let envelope = decode_wire_envelope(&frame).map_err(ServeEnd::Closed)?;
+            let envelope = decode_ingress_envelope(&frame).map_err(ServeEnd::Closed)?;
             if envelope.connection_generation() != generation {
                 return Err(ServeEnd::Closed(
                     FoundationProtocolError::StaleConnectionGeneration,
@@ -1201,6 +1201,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             admitted.continuity.next_command_id = commands.next_command_id();
             if let Some(next) = next {
                 admitted = next;
+                crate::gameplay_transport::listener::transport_owner(admitted);
             }
             if gameplay_activity {
                 admission.record_activity(&mut admitted.continuity);

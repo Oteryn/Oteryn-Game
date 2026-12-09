@@ -124,6 +124,7 @@ pub(super) async fn exchange_capture(
 enum CaptureGoal {
     Reply,
     Switch,
+    MalformedAck,
     Effect(u16),
     SwitchEffect(u16),
 }
@@ -194,6 +195,18 @@ pub(super) async fn exchange_capture_switch_effect(
         capture,
     )
     .await
+}
+
+pub(super) async fn exchange_malformed_activity_ack(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    kind: u32,
+    build_payload: impl FnOnce(&[Vec<u8>]) -> TestResult<Vec<u8>>,
+) -> TestResult {
+    exchange_capture_goal(
+        owner, admitted, 1, kind, build_payload, CaptureGoal::MalformedAck, &mut Vec::new(),
+    ).await?;
+    Ok(())
 }
 
 async fn exchange_capture_goal(
@@ -357,6 +370,10 @@ async fn exchange_capture_goal(
                 && barrier_commits == 2
                 && let Some(receipt) = barrier.as_ref().filter(|receipt| receipt.requires_ack)
             {
+                if matches!(goal, CaptureGoal::MalformedAck) {
+                    write_frame(&mut client, &[0xff]).await?;
+                    break;
+                }
                 acknowledge_captured_activity(&mut client, receipt, capture).await?;
                 acknowledged = true;
             }
@@ -364,6 +381,7 @@ async fn exchange_capture_goal(
                 && match goal {
                     CaptureGoal::Reply => true,
                     CaptureGoal::Switch => barrier_commits == 2,
+                    CaptureGoal::MalformedAck => false,
                     CaptureGoal::Effect(_) => effect_seen,
                     CaptureGoal::SwitchEffect(_) => barrier_commits == 2 && effect_seen,
                 }
@@ -399,6 +417,20 @@ async fn exchange_capture_goal(
             capture_end_kind(&ended)
         )
     })?;
+    if matches!(goal, CaptureGoal::MalformedAck) {
+        assert_eq!(result.0, CommandStatus::Accepted);
+        use crate::foundation::FoundationProtocolError;
+        use crate::gameplay_transport::connection::ConnectionEnd;
+        assert!(
+            matches!(ended, ConnectionEnd::AdmittedThenClosed(_, FoundationProtocolError::MalformedEnvelope)),
+            "activity ack reader lost MalformedEnvelope: {}", capture_end_kind(&ended)
+        );
+        let scope = result.2.as_ref().ok_or("actual activity scope barrier")?;
+        assert!(scope.requires_ack);
+        assert_eq!(scope.session, *admitted.game_session_id.as_bytes());
+        assert_ne!(before.game_session_id, admitted.game_session_id);
+        assert_eq!(admitted.continuity.next_command_id, 1);
+    }
     if expect_switch {
         let scope = result.2.as_ref().ok_or("actual activity scope barrier")?;
         assert_eq!(scope.source_session, *before.game_session_id.as_bytes());

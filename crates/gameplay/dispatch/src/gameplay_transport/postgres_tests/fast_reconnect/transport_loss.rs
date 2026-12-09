@@ -72,21 +72,7 @@ pub(super) async fn reconnect_after_drop(
     bootstrap: &[u8],
     failure: Failure,
 ) -> TestResult {
-    let certificate = rcgen::generate_simple_self_signed(vec!["localhost".into()])?;
-    let cert = certificate.cert.der().clone();
-    let key = PrivatePkcs8KeyDer::from(certificate.signing_key.serialize_der());
-    let server = tls_config(vec![cert.clone()], key.into())?;
-    let mut roots = rustls::RootCertStore::empty();
-    roots.add(cert)?;
-    let mut config = rustls::ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::aws_lc_rs::default_provider(),
-    ))
-    .with_protocol_versions(&[&rustls::version::TLS13])?
-    .with_root_certificates(roots)
-    .with_no_client_auth();
-    config.alpn_protocols = server.alpn_protocols.clone();
-    let connector = TlsConnector::from(Arc::new(config));
-
+    let (server, connector) = tls_pair()?;
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let address = listener.local_addr()?;
     let shutdown = CancellationToken::new();
@@ -222,4 +208,443 @@ pub(super) async fn reconnect_after_drop(
 fn is_liveness_probe(bytes: &[u8]) -> bool {
     decode_wire_envelope(bytes)
         .is_ok_and(|frame| frame.message_type() == MessageType::LivenessProbe)
+}
+
+fn tls_pair() -> TestResult<(Arc<rustls::ServerConfig>, TlsConnector)> {
+    let certificate = rcgen::generate_simple_self_signed(vec!["localhost".into()])?;
+    let cert = certificate.cert.der().clone();
+    let key = PrivatePkcs8KeyDer::from(certificate.signing_key.serialize_der());
+    let server = tls_config(vec![cert.clone()], key.into())?;
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add(cert)?;
+    let mut config = rustls::ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_protocol_versions(&[&rustls::version::TLS13])?
+    .with_root_certificates(roots)
+    .with_no_client_auth();
+    config.alpn_protocols = server.alpn_protocols.clone();
+    let connector = TlsConnector::from(Arc::new(config));
+
+    Ok((server, connector))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Overlap {
+    BeforeEnd(Failure),
+    Security,
+    Hotkey,
+    Preframed,
+    Budget,
+}
+
+#[test]
+fn fast_reconnect_loss_overlap_before_end_postgres() -> TestResult {
+    scenario(Case::PrepareOverlap(Overlap::BeforeEnd(Failure::Eof)))
+}
+
+#[test]
+fn fast_reconnect_loss_overlap_invalid_length_postgres() -> TestResult {
+    scenario(Case::PrepareOverlap(Overlap::BeforeEnd(
+        Failure::FrameLength,
+    )))
+}
+
+#[test]
+fn fast_reconnect_loss_overlap_tls_read_postgres() -> TestResult {
+    scenario(Case::PrepareOverlap(Overlap::BeforeEnd(Failure::TlsRecord)))
+}
+
+#[test]
+fn fast_reconnect_loss_overlap_malformed_envelope_postgres() -> TestResult {
+    scenario(Case::PrepareOverlap(Overlap::BeforeEnd(Failure::Envelope)))
+}
+
+#[test]
+fn fast_reconnect_loss_overlap_framed_write_postgres() -> TestResult {
+    scenario(Case::PrepareOverlap(Overlap::BeforeEnd(Failure::Write)))
+}
+
+#[test]
+fn fast_reconnect_loss_overlap_security_read_postgres() -> TestResult {
+    scenario(Case::PrepareOverlap(Overlap::Security))
+}
+
+#[test]
+fn fast_reconnect_loss_overlap_hotkey_settle_postgres() -> TestResult {
+    scenario(Case::PrepareOverlap(Overlap::Hotkey))
+}
+
+#[test]
+fn fast_reconnect_loss_overlap_preframed_write_postgres() -> TestResult {
+    scenario(Case::PrepareOverlap(Overlap::Preframed))
+}
+
+#[test]
+fn fast_reconnect_loss_overlap_budget_postgres() -> TestResult {
+    scenario(Case::PrepareOverlap(Overlap::Budget))
+}
+
+use crate::gameplay_transport::ComposedFreshAdmission;
+use crate::gameplay_transport::listener::{
+    RECONNECT_PAUSES, ReconnectCheckpoint as At, ReconnectPause,
+};
+use oteryn_protocol_oteryn::{decode_server_accepted, decode_state_delta};
+
+pub(super) async fn reconnect_overlap(
+    harness: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    bootstrap: &[u8],
+    overlap: Overlap,
+) -> TestResult {
+    let points: &[At] = match overlap {
+        Overlap::BeforeEnd(_) | Overlap::Preframed => &[At::ServeEnded, At::ProofRead],
+        Overlap::Hotkey => &[At::HotkeyEof, At::ProofRead],
+        Overlap::Security => &[At::SecurityRead],
+        Overlap::Budget => &[At::LossLifecycle, At::ProofRead],
+    };
+    let pauses: Vec<_> = points
+        .iter()
+        .map(|point| (*point, std::rc::Rc::new(ReconnectPause::default())))
+        .collect();
+    let pause = std::rc::Rc::clone(&pauses[0].1);
+    let proof_read = pauses.get(1).map(|(_, pause)| pause.clone());
+    let (server, connector) = tls_pair()?;
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let address = listener.local_addr()?;
+    let shutdown = CancellationToken::new();
+    let limits = ListenerLimits::new(4, 4, Duration::from_secs(10)).ok_or("listener limits")?;
+    let (ends, mut ended) = mpsc::unbounded_channel();
+    let observer = Ends(ends);
+    let ids = TransportIds(AtomicU8::new(FRESH_TRANSPORT));
+    let serve = RECONNECT_PAUSES.scope(
+        pauses,
+        serve_listener(
+            &listener, &server, limits, owner, &ids, &observer, &shutdown,
+        ),
+    );
+    let serve = async {
+        match overlap {
+            Overlap::Preframed => FAIL_FRAME_WRITE.scope(is_cooldown_delta, serve).await,
+            Overlap::BeforeEnd(Failure::Write) => {
+                FAIL_FRAME_WRITE.scope(is_liveness_probe, serve).await;
+            }
+            _ => serve.await,
+        }
+    };
+    let connect = || async {
+        Ok::<_, Box<dyn std::error::Error>>(
+            connector
+                .connect(
+                    ServerName::try_from("localhost")?,
+                    TcpStream::connect(address).await?,
+                )
+                .await?,
+        )
+    };
+    let drive = async {
+        let mut original = connect().await?;
+        write_frame(&mut original, bootstrap).await?;
+        let bytes = read_frame(&mut original).await?;
+        let accepted = decode_wire_envelope(&bytes)?;
+        assert_eq!(accepted.message_type(), MessageType::ServerAccepted);
+        let proof = accepted.reconnect_material()?.ok_or("reconnect proof")?;
+        let accepted = decode_server_accepted(accepted.payload())?;
+        let required = match overlap {
+            Overlap::Hotkey => {
+                Some(oteryn_protocol_oteryn::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_V1)
+            }
+            Overlap::Preframed => {
+                Some(oteryn_protocol_oteryn::presentation::CAPABILITY_PRESENTATION_V1)
+            }
+            _ => None,
+        };
+        if let Some(required) = required {
+            assert!(
+                accepted.selected_capabilities.contains(&required),
+                "{overlap:?} negotiated capability {required}: {:?}",
+                accepted.selected_capabilities
+            );
+        }
+        let mut sequence = None;
+        loop {
+            let bytes = read_frame(&mut original).await?;
+            let envelope = decode_wire_envelope(&bytes)?;
+            match envelope.message_type() {
+                MessageType::SnapshotBegin => {
+                    sequence =
+                        Some(decode_snapshot_begin(envelope.payload())?.target_server_sequence);
+                }
+                MessageType::SnapshotCommit => break,
+                _ => {}
+            }
+        }
+        let resume = |proof: &[u8]| -> TestResult<Vec<u8>> {
+            Ok(encode_client_resume(&ClientResumeValue {
+                game_session_id: accepted.game_session_id,
+                reconnect_material: proof,
+                last_applied_server_sequence: sequence.ok_or("original SnapshotBegin")?,
+                schema_revision: 1,
+                client_build_id: "fast-reconnect-overlap",
+                supported_capabilities: &accepted.selected_capabilities,
+            })?)
+        };
+        let mut replacement = connect().await?;
+        let started = Instant::now();
+        match overlap {
+            Overlap::BeforeEnd(Failure::Eof) | Overlap::Budget => original.shutdown().await?,
+            Overlap::BeforeEnd(Failure::FrameLength) => original.write_all(&[0; 4]).await?,
+            Overlap::BeforeEnd(Failure::Envelope) => write_frame(&mut original, &[0xff]).await?,
+            Overlap::BeforeEnd(Failure::TlsRecord) => {
+                original.get_mut().0.write_all(&[0xff; 5]).await?
+            }
+            Overlap::BeforeEnd(Failure::Write) => {}
+            Overlap::Security => write_frame(&mut replacement, &resume(proof)?).await?,
+            Overlap::Hotkey => {
+                arm_hotkey(owner, &accepted, &mut original).await?;
+                original.shutdown().await?;
+            }
+            Overlap::Preframed => publish_cooldown(owner, accepted.game_session_id).await?,
+        }
+        timeout(Duration::from_secs(7), pause.reached.notified())
+            .await
+            .map_err(|_| {
+                format!(
+                    "{overlap:?}: incumbent/Prepare did not reach {:?}",
+                    points[0]
+                )
+            })?;
+        if overlap == Overlap::Security {
+            original.shutdown().await?;
+            timeout(Duration::from_secs(2), ended.recv())
+                .await?
+                .ok_or("incumbent end")?;
+            timeout(Duration::from_secs(2), async {
+                loop {
+                    let state: i16 = sqlx::query_scalar(
+                        "SELECT session_state FROM game_durability_reconnect_sessions WHERE game_session_id=encode($1,'hex')::uuid",
+                    ).bind(accepted.game_session_id.as_bytes().as_slice()).fetch_one(&harness.pool).await?;
+                    if state == 1 { break Ok::<_, sqlx::Error>(()); }
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            }).await??;
+            pause.proceed.notify_one();
+        } else {
+            if overlap != Overlap::Budget {
+                assert!(
+                    ended.try_recv().is_err(),
+                    "Prepare starts before the incumbent end observer"
+                );
+            }
+            let prepare_started = Instant::now();
+            write_frame(&mut replacement, &resume(proof)?).await?;
+            let proof_read = proof_read.ok_or("proof checkpoint")?;
+            if overlap == Overlap::Budget {
+                return budget_response(
+                    harness,
+                    &mut replacement,
+                    &pause,
+                    &proof_read,
+                    prepare_started,
+                )
+                .await;
+            }
+            timeout(Duration::from_secs(2), proof_read.reached.notified()).await?;
+            proof_read.proceed.notify_one();
+            // Keep the incumbent paused until the contender has had a chance to
+            // return a stale conflict. The read remains in flight across release.
+            let mut reply = Box::pin(read_frame(&mut replacement));
+            let early = timeout(Duration::from_millis(350), reply.as_mut()).await;
+            pause.proceed.notify_one();
+            if let Ok(bytes) = early {
+                return Err(format!(
+                    "{overlap:?}: Prepare returned before incumbent loss settled: {}",
+                    describe_reply(&bytes?)?
+                )
+                .into());
+            }
+            let bytes = timeout(Duration::from_secs(4), reply).await??;
+            confirm_resume(&mut replacement, &bytes, &accepted, resume).await?;
+            if overlap == Overlap::Hotkey {
+                let equipped: i64 = sqlx::query_scalar(
+                    "SELECT count(*) FROM game_character_equipment_slots WHERE slot=5",
+                )
+                .fetch_one(&harness.pool)
+                .await?;
+                assert_eq!(equipped, 1, "the pending equip must settle before loss");
+            }
+            eprintln!(
+                "PG_EXECUTED {overlap:?}: ServerResumeAccepted in {:?}",
+                started.elapsed()
+            );
+            return Ok(());
+        }
+        let bytes = timeout(Duration::from_secs(4), read_frame(&mut replacement)).await??;
+        confirm_resume(&mut replacement, &bytes, &accepted, resume).await?;
+        eprintln!(
+            "PG_EXECUTED {overlap:?}: ServerResumeAccepted in {:?}",
+            started.elapsed()
+        );
+        Ok(())
+    };
+    tokio::select! {
+        result = timeout(Duration::from_secs(14), drive) => result?,
+        () = serve => Err("listener stopped before driving overlap".into()),
+    }
+}
+
+async fn confirm_resume(
+    replacement: &mut (impl tokio::io::AsyncRead + AsyncWriteExt + Unpin),
+    response: &[u8],
+    original: &oteryn_protocol_oteryn::ServerAcceptedFields,
+    resume: impl FnOnce(&[u8]) -> TestResult<Vec<u8>>,
+) -> TestResult {
+    let prepared = decode_wire_envelope(response)?;
+    if prepared.message_type() != MessageType::ServerResumePrepared {
+        return Err(format!(
+            "Prepare expected ServerResumePrepared, got {}",
+            describe_reply(response)?
+        )
+        .into());
+    }
+    let prepared = decode_resume_prepared(prepared.payload())?;
+    let generation = original.connection_generation + 1;
+    assert_eq!(prepared.game_session_id, original.game_session_id);
+    assert_eq!(prepared.candidate_generation, generation);
+    write_frame(replacement, &resume(prepared.reconnect_material)?).await?;
+    let bytes = timeout(Duration::from_secs(4), read_frame(replacement)).await??;
+    let accepted = decode_wire_envelope(&bytes)?;
+    assert_eq!(accepted.message_type(), MessageType::ServerResumeAccepted);
+    let accepted = decode_server_resume_accepted(accepted.payload())?;
+    assert_eq!(accepted.game_session_id, original.game_session_id);
+    assert_eq!(accepted.connection_generation, generation);
+    Ok(())
+}
+
+fn describe_reply(bytes: &[u8]) -> TestResult<String> {
+    let envelope = decode_wire_envelope(bytes)?;
+    Ok(if envelope.message_type() == MessageType::ProtocolError {
+        format!("E{}", decode_protocol_error(envelope.payload())?.error_code)
+    } else {
+        format!("{:?}", envelope.message_type())
+    })
+}
+
+async fn budget_response(
+    harness: &Harness,
+    replacement: &mut (impl tokio::io::AsyncRead + Unpin),
+    lifecycle: &ReconnectPause,
+    proof: &ReconnectPause,
+    started: Instant,
+) -> TestResult {
+    timeout(Duration::from_secs(2), proof.reached.notified()).await?;
+    let mut lock = harness.pool.begin().await?;
+    let blocker: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *lock)
+        .await?;
+    sqlx::query("SELECT singleton FROM game_reconnect_signing_key FOR UPDATE")
+        .execute(&mut *lock)
+        .await?;
+    proof.proceed.notify_one();
+    let budget = crate::durability::ROOT_RECOVERY_WINDOW;
+    tokio::time::sleep_until(started + budget - Duration::from_millis(1400)).await;
+    lifecycle.proceed.notify_one();
+    timeout(
+        Duration::from_millis(1300),
+        super::super::boss_activity_fixtures::wait_for_blocked_query(&harness.pool, blocker),
+    )
+    .await
+    .map_err(|_| "PostgreSQL never began the blocked proof reread")??;
+    let bytes =
+        timeout_at_reply(started + budget + Duration::from_millis(350), replacement).await?;
+    let reply = describe_reply(&bytes)?;
+    let expected = crate::foundation::FoundationProtocolError::ReconnectReconciliationUnavailable;
+    assert_eq!(reply, format!("E{}", expected.code()));
+    lock.rollback().await?;
+    eprintln!(
+        "PG_EXECUTED Budget: {reply} in {:?} with proof reread blocked",
+        started.elapsed()
+    );
+    Ok(())
+}
+
+async fn timeout_at_reply(
+    deadline: Instant,
+    stream: &mut (impl tokio::io::AsyncRead + Unpin),
+) -> TestResult<Vec<u8>> {
+    Ok(tokio::time::timeout_at(deadline, read_frame(stream))
+        .await
+        .map_err(
+            |_| "Prepare exceeded its five-second budget during the PostgreSQL proof reread",
+        )??)
+}
+
+async fn arm_hotkey(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    accepted: &oteryn_protocol_oteryn::ServerAcceptedFields,
+    original: &mut (impl AsyncWriteExt + Unpin),
+) -> TestResult {
+    use oteryn_protocol_oteryn::{ClientCommandValue, encode_client_command, hotkey_equip};
+    let (actor, _) = owner
+        .runtime
+        .lock()
+        .await
+        .positioned_player_for_session(accepted.game_session_id)
+        .map_err(debug)?
+        .ok_or("positioned incumbent actor")?;
+    let definition = owner
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+        .and_then(|native| native.item_index())
+        .and_then(|index| index.definition_ref("Item", "oteryn:item.tibia.i3264", "definition-r1"))
+        .ok_or("sword definition")?;
+    owner
+        .states
+        .world_gate
+        .lock()
+        .map_err(debug)?
+        .equip_committed(actor, 5, owner.clock_origin.elapsed());
+    let frame = encode_client_command(
+        accepted.connection_generation,
+        &ClientCommandValue {
+            command_id: accepted.next_command_id,
+            command_type: hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP,
+            payload: &hotkey_equip::Request { definition }.encode(),
+        },
+    )?;
+    write_frame(original, &frame).await?;
+    Ok(())
+}
+
+fn is_cooldown_delta(bytes: &[u8]) -> bool {
+    use oteryn_protocol_oteryn::presentation::STATE_DOMAIN_ACTOR_COOLDOWNS;
+    decode_wire_envelope(bytes).is_ok_and(|envelope| {
+        envelope.message_type() == MessageType::StateDelta
+            && decode_state_delta(envelope.payload())
+                .is_ok_and(|delta| delta.domain_id == STATE_DOMAIN_ACTOR_COOLDOWNS)
+    })
+}
+
+async fn publish_cooldown(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    session: GameSessionId,
+) -> TestResult {
+    let runtime = owner.runtime.lock().await;
+    let (actor, _) = runtime
+        .positioned_player_for_session(session)
+        .map_err(debug)?
+        .ok_or("positioned cooldown subscriber")?;
+    let (spell, _) = owner
+        .spells
+        .source_indexed(std::num::NonZeroU32::MIN)
+        .ok_or("fixture spell")?;
+    let mut after = oteryn_gameplay_spell_rules::cast::Cooldowns::default();
+    after.rearm(spell, owner.owner_now()).map_err(debug)?;
+    owner
+        .states
+        .spell_states
+        .lock()
+        .await
+        .record_cooldown_changes(&runtime, actor, session, &Default::default(), &after, None);
+    Ok(())
 }

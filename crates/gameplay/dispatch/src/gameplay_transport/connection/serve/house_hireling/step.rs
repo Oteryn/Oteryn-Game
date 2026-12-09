@@ -281,7 +281,7 @@ pub(in crate::gameplay_transport::connection::serve) struct HeldFrame {
 }
 
 fn command_id(frame: &[u8], generation: u64) -> Option<u64> {
-    decode_wire_envelope(frame)
+    decode_ingress_envelope(frame)
         .and_then(|envelope| envelope.client_command(generation))
         .ok()
         .map(|command| command.command_id)
@@ -518,7 +518,7 @@ impl Queue {
                 })
             });
             let buffered_command = self.buffered.as_ref().and_then(|step| {
-                decode_wire_envelope(&step.frame)
+                decode_ingress_envelope(&step.frame)
                     .and_then(|envelope| envelope.client_command(generation))
                     .ok()
             });
@@ -709,7 +709,7 @@ impl Queue {
                     if self.buffered.is_some() || self.podium_successor.is_some() {
                         let retry =
                             retry_before.is_some_and(|next| held.precedes(generation, next));
-                        let ack = matches!(decode_wire_envelope(&held.frame),
+                        let ack = matches!(decode_ingress_envelope(&held.frame),
                             Ok(envelope) if envelope.connection_generation() == generation
                                 && envelope.message_type() == MessageType::LivenessAck);
                         if !retry && !ack {

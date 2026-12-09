@@ -2,6 +2,7 @@
 mod vip_presence;
 
 use super::*;
+use crate::gameplay_transport::tcp_tls::decode_ingress_envelope;
 use crate::gameplay_transport::{ReceiptOutcome, operator_event, record_join_progress};
 
 mod achievement_notices;
@@ -271,7 +272,7 @@ fn command_session_matches(
     admitted: AdmittedSession,
     required: bool,
 ) -> Result<bool, FoundationProtocolError> {
-    let envelope = decode_wire_envelope(frame)?;
+    let envelope = decode_ingress_envelope(frame)?;
     if envelope.message_type() != MessageType::ClientCommand
         || envelope.connection_generation() != admitted.continuity.connection_generation
     {
@@ -334,6 +335,10 @@ impl ServeEnd {
         admitted: AdmittedSession,
         phase: Option<&'static str>,
     ) -> ConnectionEnd {
+        if let Self::Closed(error) = &self {
+            crate::gameplay_transport::listener::transport_owner(admitted);
+            crate::gameplay_transport::tcp_tls::record_protocol_failure(error);
+        }
         let reason = match &self {
             Self::Transferred(_) => "transferred",
             Self::Disconnected => "disconnected",
@@ -480,6 +485,7 @@ where
     let mut require_session_binding = false;
     let mut handoff_effect_start = None;
     loop {
+        crate::gameplay_transport::listener::transport_owner(admitted);
         let authority = scoped_authority.as_ref().unwrap_or(root_authority);
         let generation = admitted.continuity.connection_generation;
         // Keep the deadline-scoped join work from enlarging the live connection future.
@@ -587,6 +593,7 @@ where
             join_deadline =
                 Some(tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW);
         }
+        crate::gameplay_transport::listener::transport_owner(admitted);
         let generation = admitted.continuity.connection_generation;
         let playable = matches!(
             admitted.first_entry,

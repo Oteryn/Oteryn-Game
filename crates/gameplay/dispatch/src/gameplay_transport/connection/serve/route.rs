@@ -133,7 +133,7 @@ fn waiting_command(
     admitted: AdmittedSession,
     require_session_binding: bool,
 ) -> Option<oteryn_protocol_oteryn::ClientCommandView<'_>> {
-    let command = decode_wire_envelope(frame)
+    let command = decode_ingress_envelope(frame)
         .and_then(|envelope| envelope.client_command(admitted.continuity.connection_generation))
         .ok()?;
     matches!(

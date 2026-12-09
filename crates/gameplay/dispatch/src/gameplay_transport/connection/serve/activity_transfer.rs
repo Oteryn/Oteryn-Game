@@ -78,6 +78,7 @@ where
     // failure while sending the barrier must lose the exact destination control,
     // rather than try to release the terminal source or reset a stale generation.
     session.admitted = switch.destination;
+    crate::gameplay_transport::listener::transport_owner(session.admitted);
     for frame in frames {
         write_frame(stream, &frame)
             .await
@@ -113,10 +114,10 @@ where
     )
     .await
     .map_err(|_| ServeEnd::ControlLost("activity_transfer"))??;
-    let envelope = decode_wire_envelope(&frame).map_err(|_| ServeEnd::Disconnected)?;
+    let envelope = decode_ingress_envelope(&frame).map_err(ServeEnd::Closed)?;
     let command = envelope
         .client_command(session.generation)
-        .map_err(|_| ServeEnd::Disconnected)?;
+        .map_err(ServeEnd::Closed)?;
     if !super::command::selected_for_controller(authority, session.admitted, command).await? {
         return Err(ServeEnd::Disconnected);
     }
@@ -169,14 +170,14 @@ async fn read_acknowledgement<S: AsyncRead + Unpin>(
             .next(stream)
             .await
             .map_err(|_| ServeEnd::Disconnected)?;
-        let envelope = decode_wire_envelope(&frame).map_err(|_| ServeEnd::Disconnected)?;
+        let envelope = decode_ingress_envelope(&frame).map_err(ServeEnd::Closed)?;
         envelope
             .validate(crate::foundation::Direction::ClientToServer, true)
-            .map_err(|_| ServeEnd::Disconnected)?;
+            .map_err(ServeEnd::Closed)?;
         if envelope.message_type() == MessageType::ClientCommand {
             let command = envelope
                 .client_command(envelope.connection_generation())
-                .map_err(|_| ServeEnd::Disconnected)?;
+                .map_err(ServeEnd::Closed)?;
             if envelope.connection_generation() == generation
                 && command.command_id == 1
                 && command.command_type == COMMAND_TYPE_ACTIVITY_SCOPE_ACK

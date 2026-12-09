@@ -1,6 +1,6 @@
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+use std::io;
 use std::sync::Arc;
-use std::{cell::Cell, io};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_rustls::{TlsAcceptor, rustls, server::TlsStream};
@@ -13,19 +13,28 @@ pub(super) struct FrameFailure {
     pub(super) kind: io::ErrorKind,
 }
 
-tokio::task_local! {
-    pub(super) static FRAME_FAILURE: Cell<Option<FrameFailure>>;
+fn record_failure(stage: &'static str, error: &io::Error) {
+    super::listener::record_transport_failure(FrameFailure {
+        stage,
+        kind: error.kind(),
+    });
 }
 
-fn record_failure(stage: &'static str, error: &io::Error) {
-    let _ = FRAME_FAILURE.try_with(|slot| {
-        if slot.get().is_none() {
-            slot.set(Some(FrameFailure {
-                stage,
-                kind: error.kind(),
-            }));
-        }
-    });
+pub(super) fn record_protocol_failure(error: &crate::foundation::FoundationProtocolError) {
+    use crate::foundation::FoundationProtocolError::{MalformedEnvelope, MalformedFrame};
+    let stage = match error {
+        MalformedEnvelope => "envelope",
+        MalformedFrame => "frame_length",
+        _ => return,
+    };
+    record_failure(stage, &io::ErrorKind::InvalidData.into());
+}
+
+pub(super) fn decode_ingress_envelope(
+    frame: &[u8],
+) -> Result<crate::foundation::WireEnvelopeView<'_>, crate::foundation::FoundationProtocolError> {
+    crate::foundation::decode_wire_envelope(frame)
+        .inspect_err(|_| record_failure("envelope", &io::ErrorKind::InvalidData.into()))
 }
 
 pub(super) fn tls_config(
@@ -62,11 +71,18 @@ pub(super) async fn accept_tls(
 
 pub(super) async fn read_frame<R: AsyncRead + Unpin>(reader: &mut R) -> io::Result<Vec<u8>> {
     let mut prefix = [0u8; 4];
-    reader.read_exact(&mut prefix).await?;
+    reader
+        .read_exact(&mut prefix)
+        .await
+        .inspect_err(|error| record_failure("read", error))?;
     let length = crate::foundation::FrameLength::from_prefix(&prefix)
-        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+        .inspect_err(|error| record_failure("frame_length", error))?;
     let mut body = vec![0; length.get() as usize];
-    reader.read_exact(&mut body).await?;
+    reader
+        .read_exact(&mut body)
+        .await
+        .inspect_err(|error| record_failure("read", error))?;
     Ok(body)
 }
 

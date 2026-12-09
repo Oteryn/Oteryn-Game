@@ -75,6 +75,11 @@ where
             };
             let Ok(frame) = frame else {
                 // Preserve execution before EOF for the pending equip.
+                #[cfg(test)]
+                crate::gameplay_transport::listener::reconnect_checkpoint(
+                    crate::gameplay_transport::listener::ReconnectCheckpoint::HotkeyEof,
+                )
+                .await;
                 tokio::time::sleep_until(due).await;
                 return Ok(false);
             };
@@ -87,7 +92,7 @@ where
             Err(error) => return Err(close(stream, session.admitted, error).await),
         }
         if !previously_held
-            && let Ok(envelope) = decode_wire_envelope(frame)
+            && let Ok(envelope) = decode_ingress_envelope(frame)
             && envelope.connection_generation() == session.generation
             && envelope.message_type() == MessageType::LivenessAck
         {
@@ -164,7 +169,7 @@ async fn is_replacement<A: FreshAdmissionAuthority>(
     ) {
         return false;
     }
-    let Ok(envelope) = decode_wire_envelope(frame) else {
+    let Ok(envelope) = decode_ingress_envelope(frame) else {
         return false;
     };
     let Ok(command) = envelope.client_command(session.generation) else {

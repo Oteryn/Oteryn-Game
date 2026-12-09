@@ -212,7 +212,7 @@ pub(super) async fn next_with_held<
 }
 
 pub(super) fn is_receipt_input(frame: &[u8], generation: u64) -> bool {
-    decode_wire_envelope(frame)
+    decode_ingress_envelope(frame)
         .and_then(|envelope| envelope.client_command(generation))
         .is_ok_and(|command| {
             crate::durability::command_replay::ReceiptKey::covers(command.command_type)
