@@ -1802,14 +1802,15 @@ async fn key_door_recovery(
         assert!(!walkable(owner, door), "grace expiry must settle an absent quest transition");
         return Ok(());
     }
-    if roll_back {
-        super::maintain_ready(owner.root).await?;
-        assert_eq!(owner.recover_pending_use_receipt(&lost).await, Some(()));
+    let (_, replay) = if roll_back {
+        let replay = super::item_mutation_receipt::recover(owner, lost, original).await?;
         assert!(!walkable(owner, door), "confirmed absence must roll back the live opening");
-    }
-    let (_, replay) = super::item_mutation_receipt::resume_replay_command(
-        owner, lost, original, COMMAND_TYPE_USE_INTENT, &actual, lost.continuity.server_sequence,
-    ).await?;
+        replay
+    } else {
+        super::item_mutation_receipt::resume_replay_command(
+            owner, lost, original, COMMAND_TYPE_USE_INTENT, &actual, lost.continuity.server_sequence,
+        ).await?
+    };
     assert_eq!(decode_use_result(&replay).map_err(debug)?, if roll_back { UseDisposition::Rejected } else { UseDisposition::Committed });
     assert_eq!(walkable(owner, door), !roll_back, "live door must agree with the proven quest outcome");
     assert!(!ingress.pending_reconciliation(original));
