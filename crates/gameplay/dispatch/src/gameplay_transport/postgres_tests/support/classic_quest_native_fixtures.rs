@@ -1739,10 +1739,9 @@ async fn key_door_recovery(
 ) -> TestResult {
     let roll_back = fault != KeyDoorFault::CommitAcknowledgement;
     use super::item_craft_fixtures::{ExchangeOperands, exchange_for_receipt};
-    use crate::durability::quest_state::native_doors::with_stalled_native_door_commit;
+    use crate::durability::quest_state::native_doors::{with_native_door_commit_transport_loss, with_stalled_native_door_commit};
     use oteryn_protocol_oteryn::item_view::ItemHandle;
     use oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT;
-    use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
     use std::time::Duration;
 
     eprintln!("key-door recovery fixture database created");
@@ -1769,9 +1768,7 @@ async fn key_door_recovery(
         owner, admitted, ordinal, &payload, ExchangeOperands { current_source: Some(source), ..Default::default() },
     );
     let (exchanged, reached) = if roll_back {
-        let armed = Arc::new(AtomicBool::new(true));
-        let result = crate::durability::with_commit_transport_loss(Arc::clone(&armed), exchange).await;
-        (result, !armed.load(Ordering::Acquire))
+        with_native_door_commit_transport_loss(exchange).await
     } else {
         with_stalled_native_door_commit(exchange).await
     };
