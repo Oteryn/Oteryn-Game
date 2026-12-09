@@ -1,12 +1,17 @@
 use super::character_home_town_fixtures::towns;
 use super::fixture::{Harness, debug, fence, id, run};
+use super::house_transfer_fixtures::{
+    RecoverySource, prepare_owned_session_request, resume_same_session,
+};
 use super::{ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session, reset};
 use crate::foundation::{
     CharacterLease, ExactActorRef, GameSessionId, MessageType, MovementLocalPosition,
 };
 use crate::gameplay_transport::{
     capabilities::SelectedCapabilities,
-    connection::{ConnectionEnd, FreshAdmissionAuthority, IDLE_LIVENESS, serve_admitted},
+    connection::{
+        ConnectionEnd, ControlLossResult, FreshAdmissionAuthority, IDLE_LIVENESS, serve_admitted,
+    },
     tcp_tls::{read_frame, write_frame},
 };
 use oteryn_gameplay_combat::ability::creature_bite::CreatureBiteVitals;
@@ -110,7 +115,12 @@ fn scenario(case: Case) -> TestResult {
     run(async |admin| {
         reset();
         let h = Harness::create_with_admission_seed(admin, case.tag(), false, false).await?;
-        let request = prepare_current_session(&h).await?;
+        let (request, recovery) = if matches!(case, Case::WireDeath) {
+            let recovery = RecoverySource::start(&h).await?;
+            (prepare_owned_session_request(&h).await?, Some(recovery))
+        } else {
+            (prepare_current_session(&h).await?, None)
+        };
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
             .root
@@ -182,6 +192,9 @@ fn scenario(case: Case) -> TestResult {
                 Some(h.root.clone()),
             );
         let mut owner = deps.owner(&h, &authority);
+        if let Some(recovery) = &recovery {
+            owner.evidence = &recovery.evidence;
+        }
         owner.active_generation = Some(active);
         owner.movement_cells = (&cells).into();
         let actor = deps.actor;
@@ -237,7 +250,7 @@ fn scenario(case: Case) -> TestResult {
         }
         let check = Box::pin(async {
             let (town, receipts) = if matches!(case, Case::WireDeath) {
-                wire_step_and_replay(&owner, admitted).await?;
+                let lost = wire_step_and_replay(&owner, admitted).await?;
                 let temple = MovementLocalPosition {
                     x: 8,
                     y: 11,
@@ -333,6 +346,48 @@ fn scenario(case: Case) -> TestResult {
                         .map_err(debug)?
                         .position(),
                     temple
+                );
+                assert_eq!(
+                    owner
+                        .lose_control_for_cause(lost, std::time::Duration::ZERO, None)
+                        .await,
+                    ControlLossResult::Recorded
+                );
+                let token = RecoverySource::token(72)?;
+                let resumed =
+                    resume_same_session(&owner, session, &token, 72, &[CAPABILITY_CHAT_V1]).await?;
+                let resumed_fence = resumed.item_fence.ok_or("resumed item fence")?;
+                assert_eq!(resumed.game_session_id, session);
+                assert_eq!(resumed.runtime_actor, Some(actor));
+                assert_eq!(
+                    resumed_fence.connection_generation.get(),
+                    current.connection_generation.get() + 1
+                );
+                assert_eq!(
+                    resumed_fence.character_lease_generation,
+                    current.character_lease_generation
+                );
+                assert_eq!(
+                    resumed.continuity.next_command_id,
+                    lost.continuity.next_command_id
+                );
+                assert!(
+                    h.root
+                        .character_home_town(&authority, &h.node, current, 8, Some(8), None)
+                        .await
+                        .is_err(),
+                    "the old connection generation cannot change the new controller's town"
+                );
+                assert_eq!(owner.home_temple(session).await, Some(temple));
+                assert_eq!(
+                    owner
+                        .runtime
+                        .lock()
+                        .await
+                        .read_actor_position(actor)
+                        .map_err(debug)?
+                        .position(),
+                    temple,
                 );
                 (6, 1)
             } else if matches!(case, Case::PremiumDeath) {
@@ -606,7 +661,7 @@ async fn refusal(
 async fn wire_step_and_replay(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     mut admitted: super::AdmittedSession,
-) -> TestResult {
+) -> TestResult<super::AdmittedSession> {
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(owner.offered_capabilities(), &[CAPABILITY_CHAT_V1])
             .ok_or("legacy private chat capability")?;
@@ -688,11 +743,10 @@ async fn wire_step_and_replay(
     })
     .await?;
     checked?;
-    assert!(
-        matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
-        "{end:?}"
-    );
-    Ok(())
+    match end {
+        ConnectionEnd::AdmittedThenDisconnected(lost) => Ok(lost),
+        end => Err(format!("unexpected citizenship connection end: {end:?}").into()),
+    }
 }
 
 // Crystal 201189f8 data-global/scripts/movements/teleport/citizen.lua:1-19,39-49.
