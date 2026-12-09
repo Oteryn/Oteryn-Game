@@ -140,8 +140,7 @@ fn open_party_world(
     use crate::map::boot;
     use oteryn_world_bundle::{bundle, writer};
 
-    // The captured Thalom slice is only 32 tiles wide. Use a longer open row so
-    // the distant member has real ground beyond the 36-tile party spell range.
+    // Give every admitted actor a walkable starting tile in the local bundle.
     let (bytes, mut pins) = boot::tests::bundle();
     let mut data = bundle::read(&bytes).map_err(debug)?;
     data.manifest.world.max_x = 64;
@@ -186,7 +185,6 @@ fn open_party_world(
         world,
         channel,
         |_| None,
-        false,
     )
     .map_err(debug)?)
 }
