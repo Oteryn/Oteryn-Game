@@ -10,13 +10,14 @@ use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::gameplay_transport::{
     ComposedFreshAdmission,
     capabilities::{BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities},
-    connection::{AdmittedSession, IDLE_LIVENESS, serve_admitted},
+    connection::{AdmittedSession, ConnectionEnd, IDLE_LIVENESS, serve_admitted},
     item_fence_of,
     last_position::AdmissionPosition,
     tcp_tls::write_frame,
 };
 use oteryn_protocol_oteryn::{
-    ClientCommandValue, CommandStatus, MessageType, actor_spell, attack, decode_command_result,
+    ClientCommandValue, CommandStatus, FoundationProtocolError, MessageType, actor_spell, attack,
+    decode_command_result,
     decode_snapshot_chunk, decode_wire_envelope, encode_client_command_for_session,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -167,6 +168,26 @@ fn w01c_successor_observes_committed_melee_damage_once_when_the_update_was_lost(
             }
         }
         assert_eq!(wire_health, [after_hit.0]);
+        let (end, refused) = drive_attack_cancel(
+            &owner,
+            replayed,
+            replayed.continuity.next_command_id,
+            prior.continuity.connection_generation,
+        )
+        .await?;
+        assert!(matches!(
+            end,
+            ConnectionEnd::AdmittedThenClosed(current, FoundationProtocolError::StaleConnectionGeneration)
+                if current.continuity.next_command_id == command_id + 1
+        ));
+        for bytes in refused {
+            assert_ne!(
+                decode_wire_envelope(&bytes).map_err(debug)?.message_type(),
+                MessageType::CommandResult,
+                "an older connection cannot execute a fresh attack intent"
+            );
+        }
+        assert_eq!(vitals(&owner, replayed).await?, after_hit);
         let saved = sqlx::query_as::<_, (i64, i64)>(
             "SELECT health::bigint, write_sequence::bigint FROM game_character_last_positions WHERE character_id = encode($1,'hex')::uuid",
         )
@@ -199,9 +220,24 @@ async fn attack_cancel_without_ack(
     admitted: AdmittedSession,
     command_id: u64,
 ) -> TestResult<(AdmittedSession, Vec<Vec<u8>>)> {
+    let (end, frames) =
+        drive_attack_cancel(owner, admitted, command_id, admitted.continuity.connection_generation)
+            .await?;
+    Ok((
+        super::super::e2e_eqp_wire::disconnected(end, "attack cancellation")?,
+        frames,
+    ))
+}
+
+async fn drive_attack_cancel(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    command_id: u64,
+    generation: u64,
+) -> TestResult<(ConnectionEnd, Vec<Vec<u8>>)> {
     let body = attack::encode_attack_target_intent(None).map_err(debug)?;
     let command = encode_client_command_for_session(
-        admitted.continuity.connection_generation,
+        generation,
         &ClientCommandValue {
             command_id,
             command_type: attack::COMMAND_TYPE_ATTACK_TARGET_INTENT,
@@ -242,10 +278,7 @@ async fn attack_cancel_without_ack(
         super::super::fixture::join_two(serving, driving),
     )
     .await?;
-    Ok((
-        super::super::e2e_eqp_wire::disconnected(end, "attack cancellation")?,
-        frames?,
-    ))
+    Ok((end, frames?))
 }
 
 fn assert_cancel(frames: &[Vec<u8>], command_id: u64, status: CommandStatus) -> TestResult {
