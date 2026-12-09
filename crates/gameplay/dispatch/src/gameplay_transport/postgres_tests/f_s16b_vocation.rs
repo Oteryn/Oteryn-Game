@@ -121,7 +121,8 @@ fn run_scenario(case: Case, name: &str) -> TestResult {
         owner.evidence = &recovery.evidence;
         let mut admitted = deps.admitted;
         Box::pin(owner.admit_progression_session(&mut admitted)).await;
-        seed_trained_vocationless_build(&h, case == Case::Parity).await?;
+        seed_trained_vocationless_build(&h, &owner, admitted.game_session_id, case == Case::Parity)
+            .await?;
         admit(&owner, &deps, &request).await?;
         let current =
             crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
@@ -298,11 +299,17 @@ fn run_scenario(case: Case, name: &str) -> TestResult {
             } else {
                 before
             };
-            let next = admitted.continuity.next_command_id;
-            assert_eq!(
-                exchange(&owner, &mut admitted, next, kind, &[4]).await?,
-                (CommandStatus::Rejected, vec![])
-            );
+            if case == Case::Unavailable {
+                // With no active content, a new inventory handshake cannot run.
+                // Exercise the command owner on the session already admitted above.
+                assert_eq!(owner.tutorial_vocation_wire(admitted, &[4]).await, None);
+            } else {
+                let next = admitted.continuity.next_command_id;
+                assert_eq!(
+                    exchange(&owner, &mut admitted, next, kind, &[4]).await?,
+                    (CommandStatus::Rejected, vec![])
+                );
+            }
             assert_eq!(
                 h.root
                     .read_character_build_state(&authority, fence.character_id)
@@ -596,7 +603,16 @@ async fn grant_count(h: &Harness) -> TestResult<i64> {
     ).bind(id(41).as_slice()).fetch_one(&h.pool).await?)
 }
 
-async fn seed_trained_vocationless_build(h: &Harness, all_families: bool) -> TestResult {
+async fn seed_trained_vocationless_build(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    session: crate::foundation::GameSessionId,
+    all_families: bool,
+) -> TestResult {
+    use crate::durability::character_build::{
+        BuildCause, BuildChangeRequest, BuildCommitOutcome, BuildOccurrence, DurableBuildState,
+    };
+
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
@@ -609,28 +625,44 @@ async fn seed_trained_vocationless_build(h: &Harness, all_families: bool) -> Tes
     .execute(&mut *tx)
     .await?;
     assert_eq!(updated.rows_affected(), 1);
-    sqlx::query(
-        "INSERT INTO game_character_build_state (character_id,vocation,magic_level,mana_spent, \
-         fist_level,fist_tries,club_level,club_tries,sword_level,sword_tries,axe_level,axe_tries, \
-         distance_level,distance_tries,shielding_level,shielding_tries,fishing_level,fishing_tries, \
-         committed_character_revision,last_build_occurrence_id) \
-         SELECT character_id,'none',0,0,10,0,10,0,11,80,10,0,10,0,10,0,10,0, \
-         GREATEST(character_revision,2),encode($2,'hex')::uuid FROM game_character_roots \
-         WHERE character_id=encode($1,'hex')::uuid \
-         ON CONFLICT(character_id) DO UPDATE SET sword_level=11,sword_tries=80",
-    ).bind(id(41).as_slice()).bind(id(30).as_slice()).execute(&mut *tx).await?;
-    if all_families {
-        sqlx::query(
-            "UPDATE game_character_build_state SET magic_level=1,mana_spent=400, \
-             fist_level=11,fist_tries=1,club_level=11,club_tries=1,axe_level=11,axe_tries=1, \
-             distance_level=11,distance_tries=1,shielding_level=11,shielding_tries=1, \
-             fishing_level=11,fishing_tries=1 WHERE character_id=encode($1,'hex')::uuid",
-        )
-        .bind(id(41).as_slice())
-        .execute(&mut *tx)
-        .await?;
-    }
     tx.commit().await?;
+
+    let formula = owner
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+        .and_then(|native| native.training_formula())
+        .ok_or("native training formula")?;
+    let fence = owner
+        .npc_vocation_fence(session)
+        .await
+        .ok_or("training fence")?;
+    let (magic, mut skills) = if all_families {
+        ((1, 400), [(11, 1); 7])
+    } else {
+        ((0, 0), [(10, 0); 7])
+    };
+    skills[2] = (11, 80);
+    let request = BuildChangeRequest {
+        occurrence: BuildOccurrence::from_bytes(id(89)).map_err(debug)?,
+        cause: BuildCause::Training,
+        before: DurableBuildState::default(),
+        after: DurableBuildState::new("none", magic, skills).map_err(debug)?,
+        pruned_stance: None,
+    };
+    let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
+    let outcome = slot
+        .commit_build(
+            &h.root,
+            owner.character,
+            owner.holder,
+            fence,
+            request,
+            formula,
+            Some(fence.expected_character_revision),
+        )
+        .await
+        .map_err(debug)?;
+    assert!(matches!(outcome, BuildCommitOutcome::Committed(_)));
     Ok(())
 }
 
