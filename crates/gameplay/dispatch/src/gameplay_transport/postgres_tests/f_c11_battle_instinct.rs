@@ -16,7 +16,7 @@ use crate::durability::npc_purchase::PurchaseOutcome;
 use crate::foundation::{AuthenticatedTransportRefV1, CharacterLease};
 use crate::gameplay_transport::capabilities::{OfferedCapability, SelectedCapabilities};
 use crate::gameplay_transport::connection::{
-    ControlLossResult, FreshAdmissionAuthority, ResumeAttempt,
+    ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority, ResumeAttempt,
 };
 use crate::gameplay_transport::spell_premium_coordinator::purchase_fixture;
 use oteryn_gameplay_progression::wheel_gem_data::WheelGemData;
@@ -28,6 +28,7 @@ use oteryn_protocol_oteryn::battle_instinct_status::{
 use oteryn_protocol_oteryn::skill_display::{
     CAPABILITY_SKILL_DISPLAY_V1, COMMAND_TYPE_SKILL_DISPLAY_QUERY, SkillDisplay,
 };
+use oteryn_protocol_oteryn::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES;
 use oteryn_simulation_determinism::ExactI64;
 use std::{sync::Arc, time::Duration};
 
@@ -232,16 +233,24 @@ async fn exercise(admin: String, name: &str, compare_skills: bool) -> TestResult
             .position()
     };
     admitted.item_fence = Some(fence.item_fence());
+    admitted.first_entry = FirstEntryOutcome::Positioned;
     let supported: &[u32] = if compare_skills {
         &[
             CAPABILITY_BATTLE_INSTINCT_STATUS_V1,
             CAPABILITY_SKILL_DISPLAY_V1,
         ]
     } else {
-        &[CAPABILITY_BATTLE_INSTINCT_STATUS_V1]
+        &[
+            CAPABILITY_WORLD_SPATIAL_ENTITIES,
+            CAPABILITY_BATTLE_INSTINCT_STATUS_V1,
+        ]
     };
     admitted.continuity.selected_capabilities = SelectedCapabilities::select(
         &[
+            OfferedCapability {
+                id: CAPABILITY_WORLD_SPATIAL_ENTITIES,
+                requires: &[],
+            },
             OfferedCapability {
                 id: CAPABILITY_BATTLE_INSTINCT_STATUS_V1,
                 requires: &[],
@@ -330,7 +339,10 @@ async fn exercise(admin: String, name: &str, compare_skills: bool) -> TestResult
                     recovery_material: recovery_token.as_bytes(),
                     transport: AuthenticatedTransportRefV1::decode(&[2; 16]).map_err(debug)?,
                     last_applied_server_sequence: predecessor.continuity.server_sequence,
-                    supported_capabilities: &[CAPABILITY_BATTLE_INSTINCT_STATUS_V1],
+                    supported_capabilities: &[
+                        CAPABILITY_WORLD_SPATIAL_ENTITIES,
+                        CAPABILITY_BATTLE_INSTINCT_STATUS_V1,
+                    ],
                 })
                 .await
                 .map_err(debug)?;
