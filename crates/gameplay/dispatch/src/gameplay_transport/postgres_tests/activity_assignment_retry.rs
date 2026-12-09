@@ -64,6 +64,14 @@ fn activity_assignment_retry_releases_transition_during_backoff_postgres() -> Te
 }
 
 #[test]
+fn activity_assignment_retry_bounds_transition_lock_after_backoff_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    boss_lever(Fault::TransitionDeadline)
+}
+
+#[test]
 fn activity_assignment_retry_rejects_revocation_before_registration_postgres() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
@@ -91,6 +99,7 @@ fn activity_assignment_retry_rejects_invalid_registration_reread_postgres() -> T
 enum Fault {
     Read(AssignmentReadFault),
     Backoff,
+    TransitionDeadline,
     RevokeAssignment,
     RevokeNode,
     CorruptAssignmentHistory,
@@ -99,7 +108,7 @@ enum Fault {
 fn boss_lever(scenario: Fault) -> TestResult {
     let fault = match scenario {
         Fault::Read(fault) => Some(fault),
-        Fault::Backoff => Some(AssignmentReadFault::UnavailableOnce),
+        Fault::Backoff | Fault::TransitionDeadline => Some(AssignmentReadFault::UnavailableOnce),
         _ => None,
     };
     super::kill_reward_e2e_fixtures::scenario_thread::run("activity-assignment-retry", move || {
@@ -209,7 +218,7 @@ fn boss_lever(scenario: Fault) -> TestResult {
                 };
                 ASSIGNMENT_READ_FAILURES.scope((fault, Cell::new(0)), async {
                     tokio::pin!(command);
-                    if matches!(scenario, Fault::Backoff) {
+                    if matches!(scenario, Fault::Backoff | Fault::TransitionDeadline) {
                         use std::{future::Future, task::Poll};
 
                         std::future::poll_fn(|cx| match command.as_mut().poll(cx) {
@@ -222,10 +231,18 @@ fn boss_lever(scenario: Fault) -> TestResult {
                             Poll::Pending => Poll::Pending,
                         })
                         .await?;
-                        assert!(
-                            owner.activity_runtimes.transitions.try_lock().is_ok(),
-                            "another room must be able to take the transition lock during backoff"
-                        );
+                        let transition = owner
+                            .activity_runtimes
+                            .transitions
+                            .try_lock()
+                            .map_err(|_| "another room must be able to take the transition lock during backoff")?;
+                        if matches!(scenario, Fault::TransitionDeadline) {
+                            let reply = tokio::time::timeout(COMMAND_HOLDER_WINDOW * 2, command.as_mut())
+                                .await
+                                .map_err(|_| "boss lever outlived the retry budget while waiting for the transition lock")?;
+                            drop(transition);
+                            return Ok((reply, ASSIGNMENT_READ_FAILURES.with(|(_, failures)| failures.get())));
+                        }
                     }
                     Ok::<_, &str>((
                         command.await,
@@ -243,7 +260,7 @@ fn boss_lever(scenario: Fault) -> TestResult {
             );
             let (status, bytes) = reply.ok_or("boss lever command result")?;
             let reply = wire::decode_boss_activity_reply(&bytes).map_err(debug)?;
-            if !matches!(
+            if matches!(scenario, Fault::TransitionDeadline) || !matches!(
                 fault,
                 Some(AssignmentReadFault::UnavailableOnce | AssignmentReadFault::UnavailableOnceThenActivation)
             ) {

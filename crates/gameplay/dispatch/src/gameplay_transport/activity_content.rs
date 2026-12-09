@@ -44,7 +44,12 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         if !retry_read {
             return Err(ActivityRefusal::Busy);
         }
-        let transition = self.activity_runtimes.transitions.lock().await;
+        let transition =
+            tokio::time::timeout_at(budget.deadline, self.activity_runtimes.transitions.lock())
+                .await
+                .map_err(|_| ActivityRefusal::Busy)?;
+        // A mutex that became available at the deadline can win the timeout poll.
+        budget.check_deadline().map_err(|_| ActivityRefusal::Busy)?;
         let runtime = self.runtime.lock().await;
         if runtime.binding().runtime_scope() != source_scope || runtime.owner_fence().is_err() {
             return Err(ActivityRefusal::AuthorityRejected);
