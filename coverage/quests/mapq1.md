@@ -2,7 +2,7 @@
 
 Base SHA `16fe2d513bddc44394352cf46b08283604893f45`.
 
-**Quests 180 in scope · Mapped 179 · FULL 20 · CLAIM-ONLY 114 · NONE 45 · Owner-excluded 1.** Checkpoint through definition ordinal 179.
+**Quests 185 in scope · Mapped 184 · FULL 20 · CLAIM-ONLY 115 · NONE 49 · Owner-excluded 1.** Checkpoint through definition ordinal 184.
 
 Quest IDs are definition identities. Mission/step labels come from `content/quests/definitions/quests-00000-00099.json:1` and `content/quests/definitions/quests-00100-00199.json:1`. Lowered counts come from `content/quests/missions/quest-state.json:1`. A dash means no qualifying evidence was located. NONE describes the two headline test columns and can include verified partial coverage. Owner exclusions are outside the status totals.
 
@@ -189,5 +189,10 @@ Quest IDs are definition identities. Mission/step labels come from `content/ques
 | `oteryn:quest.obsidian_knife_quest` | Obsidian Knife Quest | s1 talk, s2 collect, s3 use, s4 collect, s5 talk, s6 complete; 1 lowered tracks, 1 transitions | — | — | — | — | **NONE** — Journey stages s1–s6 |
 | `oteryn:quest.opticording_sphere_quest` | Opticording Sphere Quest | 15 recipe stages (use ×10, collect ×1, explore ×1, kill ×2, complete ×1) | — | — | — | — | **NONE** — Journey stages s1–s15 |
 | `oteryn:quest.oramond_quest` | Oramond Quest | s1 talk, s2 collect, s3 use, s4 use, s5 explore, s6 complete; 9 lowered tracks, 29 transitions | — | — | — | — | **NONE** — Journey stages s1–s6 |
+| `oteryn:quest.oriental_outfits_quest` | Oriental Outfits Quest | s1 talk, s2 collect, s3 talk, s4 explore, s5 collect, s6 complete; 1 lowered tracks, 2 transitions; 1 claim | [`quest_catalogue_chests.rs:104`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quest_catalogue_chests.rs#L104) (1/1 definition claims); [`qengine_outfit_stories.rs:56`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qengine_outfit_stories.rs#L56) | — | Already claimed (catalogue) | Same-command payout replay ([`support/qengine_outfit_stories_fixtures.rs:3112`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/qengine_outfit_stories_fixtures.rs#L3112)) | **CLAIM-ONLY** — Acquisition or prerequisite legs before the scripted outfit exchanges; selected dialogue, consumptions and grants are asserted at [`support/qengine_outfit_stories_fixtures.rs:2899`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/qengine_outfit_stories_fixtures.rs#L2899) |
+| `oteryn:quest.oriental_trader_mini_world_change` | Oriental Trader Mini World Change | s1 explore, s2 talk, s3 collect, s4 complete | — | — | — | — | **NONE** — Journey stages s1–s4 |
+| `oteryn:quest.outfit_and_addon_quests` | Outfit and Addon Quests | 40 recipe stages (talk ×19, collect ×18, use ×2, complete ×1); 41 lowered tracks, 152 transitions | — | — | — | — | **NONE** — Journey stages s1–s40 |
+| `oteryn:quest.overhunting_world_change` | Overhunting World Change | s1 talk, s2 explore, s3 use, s4 complete | — | — | — | — | **NONE** — Journey stages s1–s4 |
+| `oteryn:quest.pick_quest` | Pick Quest | s1 explore, s2 collect, s3 complete | — | — | — | — | **NONE** — Journey stages s1–s3 |
 
 `oteryn:quest.dawnport_quest` — EXCLUDED (owner)
