@@ -1,4 +1,4 @@
-use oteryn_client::play::{PlayView, play_channel, run_session};
+use oteryn_client::play::{PlayLink, PlayView, play_channel, run_session};
 use oteryn_client_runtime::world_interaction::Action;
 use oteryn_renderer::TileCoord;
 use oteryn_session::test_support::wire::{
@@ -12,7 +12,7 @@ use tokio::io::DuplexStream;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
-const CAPS: &[u32] = &[4, 6, 11, 16, 18, 66];
+const CAPS: &[u32] = &[4, 6, 11, 16, 18, 66, 594];
 const OWN: wire::world_spatial::ActorPosition = wire::world_spatial::ActorPosition {
     x: 100,
     y: 200,
@@ -135,28 +135,17 @@ async fn scenario(room: bool) -> TestResult {
                 tokio::task::yield_now().await;
             };
             let before = link.inventory_panel().rows();
-            assert_eq!(before, inventory(false)?.entries);
+            assert_eq!(before, inventory_rows(false)?);
             assert!(view.world_context_choose(&link, &menu, Action::Use));
-            let feedback = |previous| async {
-                loop {
-                    if let Some(text) = link.world_context_feedback()
-                        && text != "Waiting for server"
-                        && text != previous
-                    {
-                        return text;
-                    }
-                    tokio::task::yield_now().await;
-                }
-            };
-            let first = feedback("").await;
+            let first = feedback(&link).await;
             if room {
                 assert_eq!(first, "You found a reward.");
                 let menu = view
                     .world_context(cell, &link)
                     .ok_or("same chest still visible")?;
                 assert!(view.world_context_choose(&link, &menu, Action::Use));
-                assert_eq!(feedback("You found a reward.").await, "Use: nothing to use");
-                assert_eq!(link.inventory_panel().rows(), inventory(true)?.entries);
+                assert_eq!(feedback(&link).await, "Use: nothing to use here");
+                assert_eq!(link.inventory_panel().rows(), inventory_rows(true)?);
                 assert_eq!(link.quest_panel().state.log.view, journal(true).view);
             } else {
                 assert_eq!(first, "There is not enough room.");
@@ -175,6 +164,26 @@ async fn scenario(room: bool) -> TestResult {
     };
     tokio::try_join!(server, client)?;
     Ok(())
+}
+
+async fn feedback(link: &PlayLink) -> String {
+    loop {
+        if let Some(text) = link.world_context_feedback()
+            && text != "Waiting for server"
+        {
+            return text;
+        }
+        tokio::task::yield_now().await;
+    }
+}
+
+fn inventory_rows(claimed: bool) -> TestResult<Vec<ItemEntry>> {
+    let snapshot = inventory(claimed)?;
+    Ok(snapshot
+        .main_backpack
+        .into_iter()
+        .chain(snapshot.entries)
+        .collect())
 }
 
 async fn admit(peer: &mut DuplexStream) -> TestResult {
