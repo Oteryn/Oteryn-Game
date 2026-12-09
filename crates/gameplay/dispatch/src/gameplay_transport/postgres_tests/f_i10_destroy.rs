@@ -84,7 +84,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     let (start_x, start_y) = START;
     let (x, y) = TARGET;
     super::reset();
-    prepare_current_session(&h).await?;
+    prepare_current_session(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
         .root
