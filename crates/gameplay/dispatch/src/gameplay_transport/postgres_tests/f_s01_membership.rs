@@ -791,7 +791,8 @@ fn a_captured_kill_across_a_transport_handoff_awards_each_party_member_once() ->
             use crate::gameplay_transport::kill_reward::{DrainOutcome, TakeOutcome};
             use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
             let _events = test_clock::set(Schedule::default(), 0);
-            let death = capture_shared_rat_kill(h, owner, sessions, targets).await?;
+            let death =
+                capture_shared_rat_kill(h, owner, sessions, targets, ["monk", "knight"]).await?;
             let principal = death.facts.principal.session;
             assert_eq!(h.count("game_party_kill_xp_receipts").await?, 0);
 
@@ -869,6 +870,7 @@ async fn capture_shared_rat_kill(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     sessions: &mut [AdmittedSession],
     targets: &[EntityRef],
+    vocations: [&str; 2],
 ) -> TestResult<crate::gameplay_transport::kill_reward::PendingKillSettlement> {
     use crate::gameplay_transport::kill_reward::TakeOutcome;
     use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
@@ -899,7 +901,7 @@ async fn capture_shared_rat_kill(
         let (facts, build) = super::party_xp_fixtures::initialize_build(
             owner,
             session,
-            ["monk", "knight"][index],
+            vocations[index],
             90 + u8::try_from(index)?,
         )
         .await?;
@@ -1008,4 +1010,119 @@ async fn capture_shared_rat_kill(
         }
     }
     Err("missing lethal capture".into())
+}
+
+async fn planned_xp(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    death: &crate::gameplay_transport::kill_reward::PendingKillSettlement,
+) -> TestResult<(bool, Vec<i64>)> {
+    use crate::durability::spell_item_transaction::assert_spell_item_scope_in_transaction;
+    let permit = owner
+        .optional_spell_lane_permit()
+        .await
+        .ok_or("party XP lane")?;
+    let runtime = owner.runtime.lock().await;
+    let states = owner.states.spell_states.lock().await;
+    let binding = runtime.binding();
+    let mut tx = h.pool.begin().await?;
+    let scope = assert_spell_item_scope_in_transaction(
+        &mut tx,
+        &permit,
+        owner.root,
+        owner.character,
+        owner.holder,
+        binding.runtime_scope(),
+        binding.scope_generation().get(),
+    )
+    .await
+    .map_err(debug)?;
+    let plan = crate::gameplay_transport::party_xp::plan_shared_xp_in_transaction(
+        &mut tx, owner.root, &scope, &runtime, &states, death,
+    )
+    .await
+    .map_err(debug)?;
+    tx.rollback().await?;
+    Ok((
+        plan.shared,
+        plan.members.iter().map(|member| member.share).collect(),
+    ))
+}
+
+#[test]
+fn shared_xp_uses_inclusive_crystal_level_distance_and_activity_limits() -> TestResult {
+    postgres_owner(
+        "f_s01_xp_eligibility",
+        true,
+        async |h, owner, sessions, targets| {
+            use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
+            use oteryn_simulation_determinism::{ExactI64, SemanticTimeMicros};
+            let _events = test_clock::set(Schedule::default(), 0);
+            let mut death =
+                capture_shared_rat_kill(h, owner, sessions, targets, ["monk", "monk"]).await?;
+            // Use the real captured death, contributor identities and leases. Vary only
+            // the eligible base reward and the inputs to the party planner under test.
+            death.row = None;
+            death.encounter_experience = Some(ExactI64::new(101));
+            let at = death.activity_observed_at.ok_or("lethal clock")?.get();
+            let lead = sessions[0].item_fence.ok_or("leader fence")?.character_id;
+            let ally = sessions[1].item_fence.ok_or("ally fence")?.character_id;
+            let actor = sessions[1].runtime_actor.ok_or("ally actor")?;
+            let set_level = async |character: crate::domain::CharacterId,
+                                   level: i64|
+                   -> TestResult {
+                let updated = sqlx::query(
+                "UPDATE game_character_progression_state SET level=$2 WHERE uuid_send(character_id)=$1",
+            ).bind(character.as_bytes().as_slice()).bind(level).execute(&h.pool).await?;
+                assert_eq!(updated.rows_affected(), 1);
+                Ok(())
+            };
+            set_level(lead, 100).await?;
+            let mut old_x = 0_i32;
+            // Crystal 201189f8, src/creatures/players/grouping/party.cpp:548–566, 594,
+            // 615–621 and config.lua.dist:302–305. Boundaries are ceil(100/1.5)=67,
+            // 30 tiles, and 120 seconds inclusive. data/events/scripts/party.lua:73–91
+            // multiplies by 1.20, divides by two, then ceilings 60.6 to 61.
+            for (level, x, age, expected) in [
+                (66, 0, 0, (false, vec![101])),
+                (67, 0, 0, (true, vec![61, 61])),
+                (67, 30, 0, (true, vec![61, 61])),
+                (67, 31, 0, (false, vec![101])),
+                (67, 30, 120_000_000, (true, vec![61, 61])),
+                (67, 30, 120_000_001, (false, vec![101])),
+            ] {
+                set_level(ally, level).await?;
+                {
+                    let mut runtime = owner.runtime.lock().await;
+                    let mut position = runtime.read_actor_position(actor).map_err(debug)?;
+                    while old_x != x {
+                        let dx = (x - old_x).signum();
+                        let mut next = position.position();
+                        next.x += dx;
+                        position = runtime
+                            .borrow_movement_position()
+                            .commit_cardinal(position, next)
+                            .map_err(debug)?;
+                        old_x += dx;
+                    }
+                }
+                let cells = death
+                    .activity_at_death
+                    .as_mut()
+                    .ok_or("captured activity")?;
+                let cell = cells
+                    .iter_mut()
+                    .find(|cell| cell.character == *ally.as_bytes())
+                    .ok_or("ally committed activity")?;
+                cell.at =
+                    SemanticTimeMicros::from_micros(at.checked_sub(age).ok_or("activity clock")?);
+                assert_eq!(
+                    planned_xp(h, owner, &death).await?,
+                    expected,
+                    "level={level}, x={x}, age_us={age}"
+                );
+            }
+            Ok(())
+        },
+    )
 }
