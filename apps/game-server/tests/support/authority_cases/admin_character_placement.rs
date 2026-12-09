@@ -394,6 +394,380 @@ fn admin_placement_owner_channel_commits_consumes_permit_and_replays_exact_recei
 }
 
 #[test]
+fn admin_placement_uses_numeric_recovery_generation() -> TestResult {
+    run_case("placement_generation", async |h| {
+        for _ in 1..10 {
+            admit_recovery(h).await?;
+        }
+        let (draft, _) = setup(h, true).await?;
+        install_policy(h).await?;
+        install_grants(h, &draft, true).await?;
+        let reply = deliver(h, &draft).await?;
+        assert!(
+            matches!(&reply, NodeAdminReply::Completed { .. }),
+            "{reply:?}"
+        );
+        assert_eq!(
+            serde_json::to_value(complete(reply)?)?["result"]["result"]["recovery_generation"],
+            "10"
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn admin_placement_world_refuses_pending_paid_character_service() -> TestResult {
+    run_case("placement_paid_service", async |h| {
+        let (draft, _) = setup(h, false).await?;
+        install_policy(h).await?;
+        install_grants(h, &draft, true).await?;
+        let preview = complete(deliver(h, &draft).await?)?;
+        let command = approve(h, &draft, preview).await?;
+        seed_paid_service(h).await?;
+        assert!(matches!(
+            register(h, &command).await?,
+            Ok(Attempt::Registered)
+        ));
+        let first = offline_reply(h, command.clone()).await;
+        clear_paid_service(h).await?;
+        let replay = offline_reply(h, command).await;
+        assert_precondition_replay(first, replay)?;
+        assert_eq!(projection(h).await?, (uuid(WORLD), "1".into(), 0));
+        Ok(())
+    })
+}
+
+async fn seed_paid_service(h: &Harness) -> TestResult {
+    sqlx::query(
+        "WITH purchase AS (
+            INSERT INTO store_purchase_requests
+                (purchase_request_id, account_id, character_id, binding_digest, state, checkout_world_id)
+            VALUES ($1::uuid,$2::uuid,$3::uuid,decode(repeat('ab',32),'hex'),1,$4::uuid)
+            RETURNING purchase_request_id,character_id,checkout_world_id
+         )
+         INSERT INTO game_store_character_service_reservations
+             (purchase_request_id,character_id,world_id,old_sex,new_sex)
+         SELECT purchase_request_id,character_id,checkout_world_id,2,1 FROM purchase",
+    )
+    .bind(uuid(98))
+    .bind(uuid(ACCOUNT))
+    .bind(uuid(CHARACTER))
+    .bind(uuid(WORLD))
+    .execute(&h.pool)
+    .await?;
+    Ok(())
+}
+
+async fn clear_paid_service(h: &Harness) -> TestResult {
+    sqlx::query(
+        r#"WITH refused AS (
+            UPDATE store_purchase_requests
+            SET state=2, answer=convert_to('{"result":"INSUFFICIENT_BALANCE"}','UTF8')
+            WHERE purchase_request_id=$1::uuid
+            RETURNING purchase_request_id
+        )
+        UPDATE game_store_character_service_reservations
+        SET state=3 WHERE purchase_request_id IN (SELECT purchase_request_id FROM refused)"#,
+    )
+    .bind(uuid(98))
+    .execute(&h.pool)
+    .await?;
+    Ok(())
+}
+
+#[test]
+fn admin_placement_channel_lock_timeout_is_retryable_and_executes_nothing() -> TestResult {
+    run_case("placement_full_channel_lock_timeout", async |h| {
+        let (draft, _) = setup(h, true).await?;
+        install_policy(h).await?;
+        install_grants(h, &draft, true).await?;
+        let command = approve(h, &draft, complete(deliver(h, &draft).await?)?).await?;
+        fill_destination(h).await?;
+        assert!(matches!(
+            register(h, &command).await?,
+            Ok(Attempt::Registered)
+        ));
+        // A concurrent re-registration holds the command row past the lock timeout,
+        // and the destination empties before it lets go.
+        let mut gate = h.pool.begin().await?;
+        let gate_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *gate)
+            .await?;
+        sqlx::query(
+            "SELECT FROM admin_effect_commands c JOIN admin_effect_attempts a USING(operation_id)
+             WHERE a.request_id=$1::uuid FOR NO KEY UPDATE OF c",
+        )
+        .bind(&command.request_id)
+        .execute(&mut *gate)
+        .await?;
+        let seam = async {
+            let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+            let mut first_wait = None;
+            loop {
+                let waiter = gate_waiter(h, gate_pid).await?;
+                match (&first_wait, waiter) {
+                    (None, Some(waiter)) => first_wait = Some(waiter),
+                    (Some(first), waiter) if waiter.as_ref() != Some(first) => break,
+                    _ => {}
+                }
+                if tokio::time::Instant::now() >= deadline {
+                    return Err("the executor's lock wait did not end".into());
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            }
+            empty_destination(&h.pool).await?;
+            gate.rollback().await?;
+            TestResult::Ok(())
+        };
+        let (first, seam) = tokio::join!(offline_reply(h, command.clone()), seam);
+        seam?;
+        assert!(
+            matches!(
+                first,
+                OfflineCharacterAdminReply::Node(NodeAdminReply::NotIssued { code: E::AdmBusy })
+            ),
+            "expected a retryable refusal, got {first:?}"
+        );
+        let state: String =
+            sqlx::query_scalar("SELECT state FROM admin_effect_attempts WHERE request_id=$1::uuid")
+                .bind(&command.request_id)
+                .fetch_one(&h.pool)
+                .await?;
+        assert_eq!(state, "pending");
+        assert_eq!(projection(h).await?, (uuid(WORLD), "1".into(), 0));
+        let replay = offline_reply(h, command).await;
+        assert!(
+            matches!(
+                replay,
+                OfflineCharacterAdminReply::Node(NodeAdminReply::Completed { .. })
+            ),
+            "expected the retry to execute, got {replay:?}"
+        );
+        Ok(())
+    })
+}
+
+/// The backend `holder` blocks, with the start of the statement that waits.
+async fn gate_waiter(h: &Harness, holder: i32) -> TestResult<Option<(i32, String)>> {
+    Ok(sqlx::query_as(
+        "SELECT pid, query_start::text FROM pg_stat_activity
+         WHERE $1 = ANY(pg_blocking_pids(pid)) ORDER BY pid LIMIT 1",
+    )
+    .bind(holder)
+    .fetch_optional(&h.pool)
+    .await?)
+}
+
+#[test]
+fn admin_placement_channel_refuses_full_destination_on_replay() -> TestResult {
+    run_case("placement_full_channel", async |h| {
+        let (draft, _) = setup(h, true).await?;
+        install_policy(h).await?;
+        install_grants(h, &draft, true).await?;
+        let command = approve(h, &draft, complete(deliver(h, &draft).await?)?).await?;
+        fill_destination(h).await?;
+        assert!(matches!(
+            register(h, &command).await?,
+            Ok(Attempt::Registered)
+        ));
+        let first = offline_reply(h, command.clone()).await;
+        empty_destination(&h.pool).await?;
+        let replay = offline_reply(h, command).await;
+        assert_precondition_replay(first, replay)?;
+        assert_eq!(projection(h).await?, (uuid(WORLD), "1".into(), 0));
+        Ok(())
+    })
+}
+
+async fn fill_destination(h: &Harness) -> TestResult {
+    sqlx::query(
+        "UPDATE game_channel_pvp_types SET player_capacity=1 WHERE world_id=$1::uuid AND channel_id=$2::uuid",
+    )
+    .bind(uuid(WORLD)).bind(uuid(DESTINATION)).execute(&h.pool).await?;
+    sqlx::query(
+        "INSERT INTO game_durability_reconnect_sessions (
+             game_session_id,account_id,character_id,world_id,runtime_scope_kind,runtime_scope_world_id,
+             runtime_scope_channel_id,control_loss_epoch,original_grace_deadline,predecessor_generation,
+             character_lease_generation,scope_ownership_generation,current_generation,current_transport_ref,session_state)
+         VALUES ($1::uuid,$2::uuid,$3::uuid,$4::uuid,1,$4::uuid,$5::uuid,1,10,1,1,1,1,decode(repeat('09',16),'hex'),2)",
+    )
+    .bind(uuid(91)).bind(uuid(92)).bind(uuid(93)).bind(uuid(WORLD)).bind(uuid(DESTINATION))
+    .execute(&h.pool).await?;
+    Ok(())
+}
+
+async fn empty_destination(db: impl sqlx::PgExecutor<'_>) -> TestResult {
+    sqlx::query("DELETE FROM game_durability_reconnect_sessions WHERE game_session_id=$1::uuid")
+        .bind(uuid(91))
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+fn assert_precondition_replay(
+    first: OfflineCharacterAdminReply,
+    replay: OfflineCharacterAdminReply,
+) -> TestResult {
+    let (OfflineCharacterAdminReply::NoEffect(first), OfflineCharacterAdminReply::NoEffect(replay)) =
+        (&first, &replay)
+    else {
+        return Err(
+            format!("expected sealed refusal and replay, got {first:?} and {replay:?}").into(),
+        );
+    };
+    assert_eq!(first.reason, E::AdmPreconditionFailed);
+    assert_eq!(serde_json::to_value(first)?, serde_json::to_value(replay)?);
+    Ok(())
+}
+
+#[test]
+fn offline_stats_refusal_for_pending_paid_service_is_sealed() -> TestResult {
+    run_case("stats_paid_service", async |h| {
+        let (draft, _) = setup(h, false).await?;
+        assert!(
+            sqlx::query_scalar::<_, bool>(
+                "SELECT game_admin_replace_effect_authority('test',1,'[]')"
+            )
+            .fetch_one(&h.pool)
+            .await?
+        );
+        // Exercise the database proof independently of native content activation.
+        let vectors: Value = serde_json::from_str(include_str!(
+            "../../../../../docs/contracts/admin-control/v1/fixtures/adm-g10/player.stats.set.vectors.json"
+        ))?;
+        let mut command: Request =
+            serde_json::from_value(vectors["cases"]["success"]["request"].clone())?;
+        command.target = draft.target;
+        command.issued_at = draft.issued_at;
+        command.expires_at = draft.expires_at;
+        command.actor.step_up_at = Some(command.issued_at.clone());
+        command.params["expected_character_revision"] = json!("1");
+        signed(&mut command)?;
+        assert!(matches!(
+            register(h, &command).await?,
+            Ok(Attempt::Registered)
+        ));
+        assert_eq!(
+            reconcile_refusal(h, &command, Some("ADM_PRECONDITION_FAILED")).await?,
+            None
+        );
+        seed_paid_service(h).await?;
+        let first = reconcile_refusal(h, &command, Some("ADM_PRECONDITION_FAILED")).await?;
+        clear_paid_service(h).await?;
+        let replay = offline_reply(h, command).await;
+        let receipt = first.ok_or("missing sealed stats refusal")?;
+        assert_precondition_replay(
+            OfflineCharacterAdminReply::NoEffect(serde_json::from_value(receipt)?),
+            replay,
+        )?;
+        Ok(())
+    })
+}
+
+async fn reconcile_refusal(
+    h: &Harness,
+    request: &Request,
+    reason: Option<&str>,
+) -> TestResult<Option<Value>> {
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL ROLE oteryn_game_control")
+        .execute(&mut *tx)
+        .await?;
+    let receipt = sqlx::query_scalar("SELECT game_admin_reconcile_offline_refusal($1,$2,$3)")
+        .bind(Json(request))
+        .bind(AGENT)
+        .bind(reason)
+        .fetch_one(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(receipt)
+}
+
+#[test]
+fn admin_control_fences_migration_is_rerunnable() -> TestResult {
+    run_case("admin_control_fences_rerun", async |h| {
+        let definition = "SELECT pg_get_functiondef('game_admin_world_placement_blocked(uuid,uuid,bigint)'::regprocedure)";
+        let before: String = sqlx::query_scalar(definition).fetch_one(&h.pool).await?;
+        for _ in 0..2 {
+            sqlx::raw_sql(include_str!(
+                "../../../migrations/3694_admin_control_fences.sql"
+            ))
+            .execute(&h.pool)
+            .await?;
+            let after: String = sqlx::query_scalar(definition).fetch_one(&h.pool).await?;
+            assert_eq!(after, before);
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn admin_placement_preserves_selection_after_destination_revocation() -> TestResult {
+    run_case("placement_destination_revoked", async |h| {
+        let (draft, destination) = setup(h, true).await?;
+        install_policy(h).await?;
+        install_grants(h, &draft, true).await?;
+        let command = approve(h, &draft, complete(deliver(h, &draft).await?)?).await?;
+        complete(deliver(h, &command).await?)?;
+        revoke(h, destination).await?;
+        let admission = consume_at_admission(h, CHANNEL, 2).await;
+        assert!(
+            matches!(
+                &admission,
+                Err(sqlx::Error::Database(error)) if error.code().as_deref()==Some("OTH02")
+            ),
+            "{admission:?}"
+        );
+        let selected: String = sqlx::query_scalar(
+            "SELECT t.channel_id::text FROM game_character_pending_channel_placements p
+             JOIN game_character_channel_transfers t USING(operation_id)
+             WHERE p.character_id=$1::uuid",
+        )
+        .bind(uuid(CHARACTER))
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(selected, uuid(DESTINATION));
+        assert_eq!(projection(h).await?, (uuid(WORLD), "2".into(), 1));
+        Ok(())
+    })
+}
+
+async fn revoke(h: &Harness, scope: RuntimeScopeRefV1) -> TestResult {
+    let RuntimeScopeRefV1::Channel {
+        world_id,
+        channel_id,
+    } = scope
+    else {
+        return Err("expected a channel scope".into());
+    };
+    sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,$1::uuid,$2::uuid,3) ON CONFLICT DO NOTHING")
+        .bind(uuid_text(world_id.as_bytes()))
+        .bind(uuid_text(channel_id.as_bytes()))
+        .execute(&h.pool)
+        .await?;
+    h.root.await_ready().await?;
+    let predecessor = h
+        .root
+        .read_runtime_scope_predecessor(scope)
+        .await
+        .map_err(fixture::debug)?
+        .ok_or("missing source assignment")?;
+    h.root.await_ready().await?;
+    assert!(matches!(
+        h.writer
+            .submit(&AssignmentRequest {
+                operation_key: OperationKey::from_bytes([93; 32]),
+                actor: ControlActor::new("oteryn_test_admin").map_err(fixture::debug)?,
+                command: AssignmentCommand::Revoke { scope, predecessor },
+            })
+            .await
+            .map_err(fixture::debug)?,
+        AssignmentOutcome::Committed(_)
+    ));
+    Ok(())
+}
+
+#[test]
 fn admin_placement_case_bound_staff_world_commits_root_projection_and_replay() -> TestResult {
     run_case("placement_world", async |h| {
         let (draft, _) = setup(h, false).await?;
@@ -494,6 +868,34 @@ fn admin_placement_disabled_bad_input_and_missing_approver_scope_are_refused() -
         let command = approve(h, &draft, preview).await?;
         assert_refused(deliver(h, &command).await?, E::AdmForbidden);
         assert_eq!(projection(h).await?, (uuid(WORLD), "1".into(), 0));
+        Ok(())
+    })
+}
+
+#[test]
+fn admin_placement_world_preview_refuses_pending_rename() -> TestResult {
+    run_case("placement_preview_pending_rename", async |h| {
+        let (draft, _) = setup(h, false).await?;
+        install_policy(h).await?;
+        install_grants(h, &draft, true).await?;
+        let purchase = reserve_rename(h).await?;
+
+        assert_refused(deliver(h, &draft).await?, E::AdmPreconditionFailed);
+        let proof = ledger(h, &draft, None)
+            .await?
+            .ok_or("missing World placement preview refusal")?;
+        assert_eq!(proof["status"], "no_effect");
+        assert_eq!(proof["receipt"]["reason"], "ADM_PRECONDITION_FAILED");
+        assert_eq!(projection(h).await?, (uuid(WORLD), "1".into(), 0));
+        let hold: (String, i16, String) = sqlx::query_as(
+            "SELECT world_id::text, state, name_key FROM game_store_character_service_reservations
+             WHERE purchase_request_id=$1::uuid",
+        )
+        .bind(&purchase)
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(hold, (uuid(WORLD), 1, "redwoodvale".into()));
+        eprintln!("PG_ASSERT admin_placement_preview_pending_rename_refused ok");
         Ok(())
     })
 }
@@ -1220,7 +1622,7 @@ async fn admit_recovery(h: &Harness) -> TestResult {
     drop(seal);
     let transition = h
         .recovery
-        .begin_recovery(predecessor, id(96), issued_at)
+        .begin_recovery(predecessor, id(95 + u8::try_from(predecessor)?), issued_at)
         .map_err(fixture::debug)?;
     h.root
         .reconcile_character_recovery(&transition)

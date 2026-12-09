@@ -650,6 +650,95 @@
         "production requires separate explicit authority"
       ],
       "notes": "Accepted with notes for testing, pre-production and staging (owner 2026-11-28); production needs a separate owner decision. Activation needs a Game per-command gate first: the shared v2 switch currently dispatches every v2 command, including sex change and World transfer. ChangeCharacterSex remains unsupported and flag-off. World transfer (Oteryn/Oteryn-Platform#320) is a follow-up only and outside this slice. No canonical Game commit is recorded before merge."
+    },
+    {
+      "coordination_id": "GAME-CHAR-DELETION-V1",
+      "contract_name": "oteryn-game-character-deletion-v1",
+      "status": "PENDING_CANONICAL_MERGE",
+      "pending_pull_request": 3874,
+      "canonical_repository": "Oteryn/Oteryn-Game",
+      "canonical_contract_path": "docs/contracts/OTERYN_GAME_CHARACTER_DELETION_V1.md",
+      "contract_status": "DRAFT_PENDING_CANONICAL_MERGE",
+      "governing_issues": [
+        "Oteryn/Oteryn-Platform#317"
+      ],
+      "accepted_for_fnd02": false,
+      "production_enabled": false,
+      "consumer_side_evidence": {
+        "repository": "Oteryn/Oteryn-Platform",
+        "pull_request": 2132,
+        "commit": "b75ee1055b82ee5aa06484ead16a475346173f04",
+        "path": "docs/contracts/OTERYN_V2_CHARACTER_DELETION_LIFECYCLE_DRAFT.md",
+        "sha256": "8e48a20c2b83bf831e19245806a34b01b80409f016ead37d4679a03d68fc9ef1",
+        "disposition": "COMPARED_READ_ONLY_DRAFT"
+      },
+      "producers": [
+        {
+          "repository": "Oteryn/Oteryn-Game",
+          "owner": "Character Authority",
+          "status": "PRODUCER_CANDIDATE"
+        }
+      ],
+      "consumers": [
+        {
+          "repository": "Oteryn/Oteryn-Platform",
+          "status": "INACTIVE_COMPATIBILITY_PENDING"
+        }
+      ],
+      "rollout_order": [
+        "lock the merged Game contract revision and digest",
+        "Platform must send the owner-confirmed name revision as expected_character_revision before issuance is enabled",
+        "keep v2 issuance off in restored scopes until freshness proof and missing-receipt reconciliation qualify",
+        "qualify offline and session-generation fences for schedule, cancel and automatic finalization",
+        "qualify the deletion tombstone, Platform restore reconciliation and cancellation drain before enabling scheduling",
+        "qualify the existing Platform v2 exchange before coordinated activation",
+        "production requires separate explicit authority"
+      ]
+    },
+    {
+      "coordination_id": "GAME-CHAR-RENAME-V1",
+      "contract_name": "oteryn-game-character-rename-v1",
+      "status": "PENDING_CANONICAL_MERGE",
+      "pending_pull_request": 3874,
+      "canonical_repository": "Oteryn/Oteryn-Game",
+      "canonical_contract_path": "docs/contracts/OTERYN_GAME_CHARACTER_RENAME_V1.md",
+      "contract_status": "DRAFT_PENDING_CANONICAL_MERGE",
+      "governing_issues": [
+        "Oteryn/Oteryn-Platform#319"
+      ],
+      "accepted_for_fnd02": false,
+      "production_enabled": false,
+      "consumer_side_evidence": {
+        "repository": "Oteryn/Oteryn-Platform",
+        "pull_request": 2132,
+        "commit": "b75ee1055b82ee5aa06484ead16a475346173f04",
+        "path": "docs/contracts/OTERYN_V2_CHARACTER_RENAME_DRAFT.md",
+        "sha256": "dfdf5de8ae928b2716483404377a9c41d3f7bfc81342e6a41566995827dda4d0",
+        "disposition": "COMPARED_READ_ONLY_DRAFT"
+      },
+      "producers": [
+        {
+          "repository": "Oteryn/Oteryn-Game",
+          "owner": "Character Authority",
+          "status": "PRODUCER_CANDIDATE"
+        }
+      ],
+      "consumers": [
+        {
+          "repository": "Oteryn/Oteryn-Platform",
+          "status": "INACTIVE_COMPATIBILITY_PENDING"
+        }
+      ],
+      "rollout_order": [
+        "lock the merged Game contract revision and digest",
+        "Platform must send the owner-confirmed name revision as expected_character_revision before issuance is enabled",
+        "keep v2 issuance off in restored scopes until freshness proof and missing-receipt reconciliation qualify",
+        "#3882 refuses fresh portal rename with CHAR_CMD_UNSUPPORTED, preserves retained receipt replay and blocks admin World placement over a pending ADM5 hold. Keep paid portal rename off until a trusted ADM5 purchase binding exists",
+        "qualify reuse of the ADM5 paid reservation, Platform cooldown and single settlement",
+        "qualify offline ADM5 reuse, Platform restore reconciliation and rename drain before enabling paid issuance",
+        "qualify the existing Platform v2 exchange before coordinated activation",
+        "production requires separate explicit authority"
+      ]
     }
   ]
 }

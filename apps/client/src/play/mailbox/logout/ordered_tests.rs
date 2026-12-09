@@ -116,6 +116,143 @@ fn fifo_step_cannot_overtake_earlier_cast_attack_and_bulk_commands()
     Ok(())
 }
 
+#[test]
+fn ordered_container_bulk_finishes_both_moves_before_later_cast() -> Result<(), TestError> {
+    use oteryn_client_runtime::container_tree::{ContainerView, ContainerViews, ItemEntry};
+    use oteryn_client_runtime::inventory::{ItemMoveDestination, ItemMoveOutcome, MoveResponse};
+
+    let (link, mut commands, outbox) = play_channel();
+    let sources = [
+        NonZeroU64::new(1).ok_or("first handle")?,
+        NonZeroU64::new(2).ok_or("second handle")?,
+    ];
+    let destination = NonZeroU64::new(200).ok_or("destination handle")?;
+    outbox.container_initialize(Some(ContainerViews {
+        views: vec![
+            ContainerView {
+                view_id: 0,
+                container_handle: NonZeroU64::new(100).ok_or("source container")?,
+                parent_handle: None,
+                capacity: 20,
+                entries: sources
+                    .into_iter()
+                    .map(|handle| ItemEntry {
+                        handle,
+                        item_definition_ref: NonZeroU32::MIN,
+                        appearance_id: 0,
+                        count: NonZeroU32::MIN,
+                        sub_type: 0,
+                    })
+                    .collect(),
+                browse: None,
+            },
+            ContainerView {
+                view_id: 1,
+                container_handle: destination,
+                parent_handle: None,
+                capacity: 20,
+                entries: vec![],
+                browse: None,
+            },
+        ],
+    }));
+    assert!(link.container_move_all(1));
+    let cast = CombatCommand::Cast(NonZeroU32::MIN);
+    link.request_combat(cast);
+    let mut attempt = take(&outbox, commands.try_recv()?).ok_or("first container move")?;
+    for (index, source) in sources.into_iter().enumerate() {
+        assert!(matches!(attempt.command, ExchangeCommand::ItemMove(request)
+        if request == (MoveRequest {
+            source,
+            destination: ItemMoveDestination::Container(destination, None),
+            count: None,
+        })));
+        let command_id = u64::try_from(index)? + 1;
+        assert!(attempt.progress.fixture_first_write(
+            oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT,
+            command_id,
+        ));
+        outbox.hold_registered_reply(
+            attempt.id,
+            Ok(ExchangeReply::ItemMove {
+                command_id,
+                response: MoveResponse {
+                    outcome: ItemMoveOutcome::Moved,
+                    detail: None,
+                },
+            }),
+        )?;
+        let (ended, next) = outbox.publish_exchange_reply_and_next(attempt.id);
+        assert!(!ended);
+        assert_eq!(link.container_panel().bulk.completed, index + 1);
+        if index == 0 {
+            attempt = next.ok_or("second move must dispatch before reading the later cast")?;
+        } else {
+            assert!(next.is_none());
+        }
+    }
+    assert!(!link.container_panel().bulk.pending);
+    assert_eq!(commands.try_recv()?, PlayCommand::Combat(cast));
+    assert!(commands.is_empty());
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn ordered_ready_step_refused_too_early_retries_behind_later_cast() -> Result<(), TestError> {
+    use oteryn_session::{CommandStatus, StepDisposition, StepOutcome};
+
+    let (link, mut commands, outbox) = play_channel();
+    link.request(crate::input::StepDir::East);
+    let first = take(&outbox, commands.try_recv()?).ok_or("ready step")?;
+    assert!(matches!(
+        first.command,
+        ExchangeCommand::Step {
+            direction: StepDirection::East,
+            not_before: None,
+        }
+    ));
+    assert!(first.progress.fixture_first_write(
+        oteryn_protocol_oteryn::world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+        1,
+    ));
+    outbox.hold_registered_reply(
+        first.id,
+        Ok(ExchangeReply::Step {
+            outcome: StepOutcome {
+                disposition: StepDisposition::TooEarly,
+                status: CommandStatus::Rejected,
+                step_wait_ms: 0,
+                command_id: 1,
+                result_server_sequence: 1,
+                world_spatial_delta: None,
+                world_object_overlay_delta: None,
+                gate_message_id: None,
+            },
+            detail: None,
+        }),
+    )?;
+    let (ended, next) = outbox.publish_exchange_reply_and_next(first.id);
+    assert!(!ended);
+    assert!(next.is_none());
+    assert!(commands.is_empty());
+    let cast = CombatCommand::Cast(NonZeroU32::MIN);
+    link.request_combat(cast);
+    tokio::time::advance(oteryn_session::STEP_RETRY_INITIAL_BACKOFF).await;
+    outbox.enqueue_eligible_ordered_exchange();
+    assert_eq!(commands.try_recv()?, PlayCommand::Combat(cast));
+    let retry = take(&outbox, commands.try_recv()?).ok_or("eligible retry at FIFO tail")?;
+    assert_ne!(retry.id, first.id);
+    assert!(matches!(
+        retry.command,
+        ExchangeCommand::Step {
+            direction: StepDirection::East,
+            ..
+        }
+    ));
+    assert!(commands.is_empty());
+    Ok(())
+}
+
 fn register(link: &PlayLink, request: ExchangeRequest<ExchangeCommand>) -> Option<ExchangeId> {
     lock(&link.mailbox).register_ordered_exchange(&link.commands, request)
 }

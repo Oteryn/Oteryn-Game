@@ -147,6 +147,18 @@ pub(in crate::play) fn apply(
             ),
         };
         let id: String = id.iter().map(|byte| format!("{byte:02x}")).collect();
+        let id = if matches!(entry.source, wire::GuildBankEntrySource::War(_)) {
+            format!(
+                "{}-{}-{}-{}-{}",
+                &id[..8],
+                &id[8..12],
+                &id[12..16],
+                &id[16..20],
+                &id[20..]
+            )
+        } else {
+            id
+        };
         panel.summary.push_str(&lfmt!(
             "\r\n#{}: {} {} ({} → {}) — {}: {}",
             entry.ordinal,

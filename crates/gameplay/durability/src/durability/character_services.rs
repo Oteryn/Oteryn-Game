@@ -162,8 +162,21 @@ impl DurabilityRoot {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             if !prove_current_incarnation(&mut tx, &proof).await? { return Err(DurabilityError::Unavailable); }
-            let candidate = sqlx::query("SELECT character_id::text,account_id::text FROM game_character_service_deletions d WHERE finalized_at IS NULL AND effective_at<=game_character_service_now() AND NOT game_account_closure_closed(d.account_id) AND NOT EXISTS(SELECT 1 FROM game_durability_reconnect_sessions s WHERE s.character_id=d.character_id AND s.session_state IN(1,2)) AND NOT EXISTS(SELECT 1 FROM game_durability_admission_character_guards g WHERE g.character_id=d.character_id AND g.holder_game_session_id IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM game_durability_admission_account_guards g WHERE g.account_id=d.account_id AND g.presence_character_id=d.character_id) ORDER BY effective_at,character_id LIMIT 1")
-                .fetch_optional(&mut *tx).await?;
+            let obligations = deletion_obligations();
+            // Skip blocked rows before taking ownership locks so the oldest
+            // unresolved character cannot starve later eligible schedules.
+            let candidate = sqlx::query(sqlx::AssertSqlSafe(format!(
+                "SELECT character_id::text,account_id::text
+                 FROM game_character_service_deletions subject
+                 WHERE finalized_at IS NULL AND effective_at<=game_character_service_now()
+                   AND NOT game_account_closure_closed(subject.account_id)
+                   AND NOT ({obligations})
+                   AND NOT EXISTS (SELECT 1 FROM game_house_ownership h WHERE h.owner_character_id=subject.character_id)
+                   AND NOT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions s WHERE s.character_id=subject.character_id AND s.session_state IN(1,2))
+                   AND NOT EXISTS (SELECT 1 FROM game_durability_admission_character_guards g WHERE g.character_id=subject.character_id AND g.holder_game_session_id IS NOT NULL)
+                   AND NOT EXISTS (SELECT 1 FROM game_durability_admission_account_guards g WHERE g.account_id=subject.account_id AND g.presence_character_id=subject.character_id)
+                 ORDER BY effective_at,character_id LIMIT 1",
+            ))).fetch_optional(&mut *tx).await?;
             let Some(candidate) = candidate else { return Ok(false); };
             let character: String = candidate.try_get("character_id")?; let account: String = candidate.try_get("account_id")?;
             portfolio(&mut tx, &account).await?;
@@ -174,7 +187,11 @@ impl DurabilityRoot {
                 .bind(&character).fetch_optional(&mut *tx).await?;
             if root.try_get::<i16,_>("lifecycle")? != 3 || deadline_row.is_none_or(|d| d.get::<i64,_>("effective_at") > now) { return Ok(false); }
             let closing:bool=sqlx::query_scalar("SELECT game_account_closure_closed($1::uuid)").bind(&account).fetch_one(&mut *tx).await?;
-            if closing || in_session(&mut tx, &character, &account).await? { return Ok(false); }
+            if closing || in_session(&mut tx, &character, &account).await?
+                || deletion_blocked(&mut tx, &character).await?
+            {
+                return Ok(false);
+            }
             sqlx::query("UPDATE game_character_service_deletions SET finalized_at=$2 WHERE character_id=$1::uuid")
                 .bind(&character).bind(now).execute(&mut *tx).await?;
             change(&mut tx, Change { character: &character, operation: None, purpose: "FINALIZE", store_purchase: None, sex_change: None, revision: &root.try_get::<String,_>("character_revision")?, old_name: &root.try_get::<String,_>("name")?, new_name: &root.try_get::<String,_>("name")?, old_lifecycle: 3, new_lifecycle: 4, worlds: None, now }).await?;
@@ -209,6 +226,31 @@ async fn in_session(
 ) -> Result<bool, DurabilityError> {
     Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_durability_reconnect_sessions WHERE character_id=$1::uuid AND session_state IN(1,2)) OR EXISTS(SELECT 1 FROM game_durability_admission_character_guards WHERE character_id=$1::uuid AND holder_game_session_id IS NOT NULL) OR EXISTS(SELECT 1 FROM game_durability_admission_account_guards WHERE account_id=$2::uuid AND presence_character_id=$1::uuid)")
         .bind(character).bind(account).fetch_one(&mut **tx).await?)
+}
+
+fn deletion_obligations() -> String {
+    use world_transfer::{HOUSING_OBLIGATIONS, UNFINISHED_PREY_OR_CHARM};
+
+    format!(
+        "{HOUSING_OBLIGATIONS} OR {UNFINISHED_PREY_OR_CHARM}
+         OR EXISTS (SELECT 1 FROM game_hireling_store_reservations
+                    WHERE character_id=subject.character_id AND state=1)
+         OR EXISTS (SELECT 1 FROM game_store_item_reservations
+                    WHERE character_id=subject.character_id)
+         OR EXISTS (SELECT 1 FROM game_store_character_service_reservations
+                    WHERE character_id=subject.character_id AND state=1)"
+    )
+}
+
+async fn deletion_blocked(tx: &mut Tx<'_>, character: &str) -> Result<bool, DurabilityError> {
+    let obligations = deletion_obligations();
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT game_character_service_has_house(subject.character_id) OR {obligations}
+         FROM (VALUES($1::uuid)) AS subject(character_id)",
+    )))
+    .bind(character)
+    .fetch_one(&mut **tx)
+    .await?)
 }
 
 fn text<'a>(intent: &'a CharacterCommandIntentV2, key: &str) -> Result<&'a str, DurabilityError> {
@@ -286,10 +328,15 @@ async fn decide(
         return Ok(Decision::Conflict);
     }
     if let Some(stored)=replay_receipt(tx,command,operation,listed_source_revision,raw,recovery).await? {return Ok(stored);}
-    let enabled = character_service_command_enabled(command);
     if operation_decided_by_another_profile(tx, operation).await? {
         return Ok(Decision::Conflict);
     }
+    // Recovery can erase a previous outcome. The v2 intent cannot prove it was
+    // issued in the current generation, so only surviving receipts can replay.
+    if recovery > 1 {
+        return Ok(Decision::Transient);
+    }
+    let enabled = character_service_command_enabled(command);
     let intent = CharacterCommandIntentV2::decode(raw).ok();
     let mut code = if intent.is_some() {
         "CHAR_CMD_UNSUPPORTED"
@@ -396,6 +443,19 @@ async fn decide(
     })
 }
 
+async fn store_character_service_pending(
+    tx: &mut Tx<'_>,
+    character: &str,
+) -> Result<bool, DurabilityError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(SELECT FROM game_store_character_service_reservations
+                       WHERE character_id=$1::uuid AND state=1)",
+    )
+    .bind(character)
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
 async fn execute(
     durability: &DurabilityRoot,
     tx: &mut Tx<'_>,
@@ -425,11 +485,7 @@ async fn execute(
     if in_session(tx, character, account).await? {
         return Ok("CHAR_CMD_CHARACTER_IN_SESSION");
     }
-    let store_pending: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM game_store_character_service_reservations
-                       WHERE character_id=$1::uuid AND state=1)",
-    ).bind(character).fetch_one(&mut **tx).await?;
-    if store_pending {
+    if store_character_service_pending(tx, character).await? {
         return Ok("CHAR_CMD_LIFECYCLE_CONFLICT");
     }
     let mut new_name = name.clone();
@@ -469,6 +525,9 @@ async fn execute(
             ("SEX_CHANGE", 1)
         }
         "ScheduleCharacterDeletion" => {
+            if deletion_blocked(tx, character).await? {
+                return Ok("CHAR_CMD_LIFECYCLE_CONFLICT");
+            }
             let effective = now
                 .checked_add(DELETION_GRACE_SECONDS)
                 .ok_or(DurabilityError::Unavailable)?;
