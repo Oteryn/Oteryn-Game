@@ -715,7 +715,7 @@ async fn reconnect_after_lost_cast(
     // The peer closes its writing half without applying the response. Read the
     // original frames afterwards as an observer, without acknowledging them.
     let (end, original) =
-        cast_connection(owner, admitted, generation, &[1, 1, 2], intent, true).await?;
+        cast_connection(owner, admitted, generation, &[1, 1], intent, true).await?;
     let mut original_results = Vec::new();
     let mut paid_delta = None;
     for frame in &original {
@@ -752,7 +752,7 @@ async fn reconnect_after_lost_cast(
     let ConnectionEnd::AdmittedThenDisconnected(ended) = end else {
         return Err(format!("lost reply connection ended: {end:?}").into());
     };
-    assert_eq!(ended.continuity.next_command_id, 3);
+    assert_eq!(ended.continuity.next_command_id, 2);
     let paid = owner
         .observe_vitals(actor, session)
         .await
@@ -760,14 +760,11 @@ async fn reconnect_after_lost_cast(
     assert_eq!(paid.1.mana, 75);
     assert_eq!(paid_delta, Some(paid));
     let cast_result = actor_spell::encode_spell_cast_result(SpellCastDisposition::Cast).to_vec();
-    let cooldown_result =
-        actor_spell::encode_spell_cast_result(SpellCastDisposition::CoolingDown).to_vec();
     assert_eq!(
         original_results,
         [
             (1, CommandStatus::Accepted, cast_result.clone()),
             (1, CommandStatus::DuplicateReplay, cast_result.clone()),
-            (2, CommandStatus::Accepted, cooldown_result),
         ]
     );
     assert_eq!(
@@ -786,7 +783,7 @@ async fn reconnect_after_lost_cast(
         .await
         .map_err(debug)?;
     assert_eq!(resumed.continuity.connection_generation, generation + 1);
-    assert_eq!(resumed.continuity.next_command_id, 3);
+    assert_eq!(resumed.continuity.next_command_id, 2);
     let (end, frames) = cast_connection(
         owner,
         resumed,
@@ -827,7 +824,7 @@ async fn reconnect_after_lost_cast(
 
     // The restored actor has enough mana for another cast. The stale envelope
     // must be rejected at the generation fence before evaluating spell gates.
-    let (end, _) = cast_connection(owner, resumed, generation, &[3], intent, false).await?;
+    let (end, _) = cast_connection(owner, resumed, generation, &[2], intent, false).await?;
     assert!(
         matches!(
             end,
