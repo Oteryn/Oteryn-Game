@@ -170,6 +170,11 @@ fn scenario(
             .current_session_at(session)
             .await?
             .0;
+            deps.runtime
+                .lock()
+                .await
+                .bind_attacker_lease(deps.actor, session, current.current_character_lease())
+                .map_err(debug)?;
             let fence = item_fence_of(current).ok_or("item fence")?;
             admitted.item_fence = Some(fence);
             admitted.first_entry = FirstEntryOutcome::Positioned;
@@ -277,11 +282,6 @@ fn scenario(
                     assert_eq!(outcome, Ok(ReceiptOutcome::Committed(expected)));
                 }
                 Attempt::LoseAck => {
-                    deps.runtime
-                        .lock()
-                        .await
-                        .bind_attacker_lease(deps.actor, session, current.current_character_lease())
-                        .map_err(debug)?;
                     let bag = generation
                         .native_gameplay()
                         .and_then(|native| native.item_index())
