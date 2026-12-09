@@ -54,7 +54,7 @@ enum Case {
 }
 
 fn run_cases(name: &'static str, cases: &'static [Case]) -> TestResult {
-    if fixture::configured_admin().is_none() {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     super::antidup::run_case(name, move || {
