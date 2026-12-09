@@ -1,7 +1,10 @@
 //! One frozen confirmation per server and globally unique character. Character
 //! membership is account-owned; this stricter key permits at most one per account/character.
 use crate::play::{Outbox, PlayLink, mailbox::lock};
-use oteryn_client_runtime::{cui3::store as wire, server_mechanic::ServerMechanicCommand};
+use oteryn_client_runtime::{
+    cui3::store as wire, server_mechanic::ServerMechanicCommand,
+    server_modal::COMMAND_TYPE_HIRELING_STORE_SELECTION,
+};
 use sha2::{Digest, Sha256};
 use std::{
     io::{self, Read, Write},
@@ -17,6 +20,15 @@ struct Confirmation {
     kind: u32,
     bytes: Vec<u8>,
     digest: Vec<u8>,
+}
+
+fn is_purchase_confirmation(kind: u32) -> bool {
+    matches!(
+        kind,
+        wire::COMMAND_TYPE_STORE_PURCHASE
+            | wire::cosmetic_tokens::PURCHASE
+            | COMMAND_TYPE_HIRELING_STORE_SELECTION
+    )
 }
 
 impl Record {
@@ -43,10 +55,8 @@ impl Record {
                 return Err(io::Error::other("oversized confirmation"));
             }
             let record: Confirmation = serde_json::from_slice(&bytes).map_err(io::Error::other)?;
-            if !matches!(
-                record.kind,
-                wire::COMMAND_TYPE_STORE_PURCHASE | wire::cosmetic_tokens::PURCHASE
-            ) || wire::decode_purchase_request_with_hireling(&record.bytes).is_err()
+            if !is_purchase_confirmation(record.kind)
+                || wire::decode_purchase_request_with_hireling(&record.bytes).is_err()
                 || record.digest != Sha256::digest(&record.bytes).as_slice()
             {
                 return Err(io::Error::other("invalid confirmation"));
@@ -171,10 +181,7 @@ impl Outbox {
         &self,
         command: &ServerMechanicCommand,
     ) -> bool {
-        if !matches!(
-            command.command_type,
-            wire::COMMAND_TYPE_STORE_PURCHASE | wire::cosmetic_tokens::PURCHASE
-        ) {
+        if !is_purchase_confirmation(command.command_type) {
             return true;
         }
         let mut mailbox = lock(&self.0);
@@ -202,6 +209,118 @@ impl Outbox {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn fresh_entry_reuses_modal_hireling_sex_change_purchase_id()
+    -> Result<(), Box<dyn std::error::Error>> {
+        for modal_input in [false, true] {
+            assert_modal_purchase_reuses_id(modal_input)?;
+        }
+        Ok(())
+    }
+
+    fn assert_modal_purchase_reuses_id(
+        modal_input: bool,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::combat_input::PlayCommand;
+        use oteryn_client_runtime::server_mechanic::{CommandStatus, ServerMechanicResponse};
+        use oteryn_client_runtime::server_modal::{
+            Answer, Dialog, Reply, input::encode_dialog_with_input,
+        };
+
+        let directory = tempfile::tempdir()?;
+        let mut config = crate::NativeLoginConfig::from_env(|name| match name {
+            "OTERYN_PLATFORM_URL" | "OTERYN_GATEWAY_URL" | "OTERYN_OAUTH_CLIENT_ID" => {
+                Some("invalid".into())
+            }
+            _ => None,
+        })?
+        .ok_or("native config")?;
+        config.preference_path = Some(directory.path().join("preferences.json"));
+
+        let quote = wire::StoreCataloguePage {
+            catalog_revision: "revision".into(),
+            offers: vec![wire::StoreOffer {
+                offer_key: "store:hireling:25437".into(),
+                title: "Change Hireling sex".into(),
+                price: 120,
+                currency: "TIBIA_COIN".into(),
+            }],
+            next_page_cursor: String::new(),
+            total_coins: 1000,
+            transferable_coins: 0,
+        };
+        let confirm = || -> Result<_, Box<dyn std::error::Error>> {
+            let (link, mut commands, outbox) = crate::play::play_channel();
+            link.configure_store_receipt(Some(&config), "character");
+            outbox.store_initialize(true, true);
+            outbox.initialize_modal_selection(true, true, modal_input);
+            lock(&link.mailbox).store.catalogue = Some(quote.clone());
+            assert!(link.store_confirm_purchase(&quote, "", "", ""));
+            let PlayCommand::ServerMechanic(command) = commands.try_recv()? else {
+                return Err("expected a Store purchase command".into());
+            };
+            assert_eq!(command.command_type, COMMAND_TYPE_HIRELING_STORE_SELECTION);
+            assert!(outbox.retain_store_confirmation(&command));
+            Ok((link, outbox, command))
+        };
+        let purchase_id = |command: &ServerMechanicCommand| {
+            wire::decode_purchase_request_with_hireling(&command.payload)
+                .map(|(request, _)| request.purchase_request_id)
+                .map_err(|_| "invalid purchase")
+        };
+        let selection = Dialog {
+            id: 42,
+            title: "Choose a Hireling".into(),
+            message: "Select a hireling below".into(),
+            choices: vec![(1, "Alex".into())],
+            buttons: vec![(1, "Select".into()), (2, "Cancel".into())],
+            default_button: Some(1),
+            cancel_button: Some(2),
+            image: None,
+        };
+        let answer = Answer {
+            dialog_id: selection.id,
+            button_id: 1,
+            choice_id: Some(1),
+        };
+        let reply = ServerMechanicResponse {
+            command_id: 1,
+            server_sequence: 1,
+            status: CommandStatus::Accepted,
+            payload: if modal_input {
+                encode_dialog_with_input(&selection, None)?
+            } else {
+                Reply::Dialog(selection).encode()?
+            },
+        };
+
+        let (link, outbox, original) = confirm()?;
+        outbox.store_result(&reply);
+        // Simulate exiting before the client can apply an answer acknowledgement.
+        drop((link, outbox));
+
+        let (reentered, outbox, retry) = confirm()?;
+        assert_eq!(purchase_id(&retry)?, purchase_id(&original)?);
+        assert_eq!(retry, original);
+
+        outbox.store_result(&reply);
+        assert_eq!(
+            lock(&reentered.mailbox).store.hireling_modal_id,
+            Some(answer.dialog_id)
+        );
+        outbox.store_modal_answered(Answer {
+            dialog_id: answer.dialog_id + 1,
+            ..answer
+        });
+        let (_, _, still_pending) = confirm()?;
+        assert_eq!(still_pending, original);
+
+        outbox.store_modal_answered(answer);
+        let (_, _, next) = confirm()?;
+        assert_ne!(purchase_id(&next)?, purchase_id(&original)?);
+        Ok(())
+    }
+
     #[test]
     fn fresh_entry_restores_exact_confirmation_and_corrupt_record_is_discarded()
     -> Result<(), Box<dyn std::error::Error>> {
