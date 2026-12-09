@@ -77,7 +77,8 @@ fn scenario() -> TestResult {
     let mut states = ChannelSpellStates::default();
     states
         .initialize(&runtime, target, session, FACTS, (0, 0), now)
-        .map_err(debug)?;
+        .ok_or("initialize player vitals")?;
+    let now = crate::foundation::owner_timer::SemanticTimeMicros::from_micros(now.get());
     let character = crate::domain::CharacterId::from_bytes(id(41)).map_err(debug)?;
     let parry = crate::domain::charm::CharmKey::new("oteryn:charm.parry").map_err(debug)?;
     let assignment = crate::durability::charm_state::CharacterCharmState {

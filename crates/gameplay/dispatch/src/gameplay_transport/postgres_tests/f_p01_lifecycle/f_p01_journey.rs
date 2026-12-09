@@ -428,7 +428,7 @@ fn scenario() -> TestResult {
                 (0, 0),
                 oteryn_simulation_determinism::SemanticTimeMicros::from_micros(0),
             )
-            .map_err(debug)?;
+            .ok_or("initialize replacement player vitals")?;
         assert!(
             !CharmSourceVitals {
                 states: &mut states,

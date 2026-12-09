@@ -236,6 +236,7 @@ fn scenario() -> TestResult {
         .ok_or("selection")?;
 
         let query = reply(&owner, &mut admitted, CharmProgressionAction::Query).await?;
+        assert_eq!(query.outcome, CharmProgressionOutcome::Query);
         assert_eq!(query.charms.charm_points_available, 246);
         assert_eq!(query.charms.minor_charm_echoes_available, 0);
         for ((name, thresholds), race) in EXPECTED_THRESHOLDS.iter().zip(&completed) {
