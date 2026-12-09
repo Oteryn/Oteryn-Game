@@ -16,6 +16,7 @@ enum Case {
     Walk,
     StalePlayer,
     NameLimit,
+    CreatureVariants,
 }
 
 #[test]
@@ -71,6 +72,14 @@ fn maximum_length_npc_name_is_preserved_and_overlong_name_is_rejected() -> TestR
     run_case(
         Case::NameLimit,
         "maximum_length_npc_name_is_preserved_and_overlong_name_is_rejected",
+    )
+}
+
+#[test]
+fn rat_and_cave_rat_keep_distinct_catalogue_names_in_live_projection() -> TestResult {
+    run_case(
+        Case::CreatureVariants,
+        "rat_and_cave_rat_keep_distinct_catalogue_names_in_live_projection",
     )
 }
 
@@ -270,6 +279,26 @@ fn scenario(case: Case) -> TestResult {
                     owner.observe_projected_entities(deps.actor, named).await,
                     Err(AdmissionRefusal::Rejected)
                 );
+            }
+            Case::CreatureVariants => {
+                let cave_rat = super::creature_push_fixtures::spawn(
+                    &owner,
+                    "oteryn:creature.cave_rat",
+                    crate::foundation::MovementLocalPosition {
+                        x: 3,
+                        y: 12,
+                        floor: -7,
+                    },
+                )
+                .await?;
+                let channel = owner
+                    .observe_projected_entities(deps.actor, named)
+                    .await
+                    .map_err(debug)?;
+                // Current Tibia: https://tibia.fandom.com/wiki/Rat and
+                // https://tibia.fandom.com/wiki/Cave_Rat.
+                assert_name(&channel, rat, "Rat")?;
+                assert_name(&channel, cave_rat, "Cave Rat")?;
             }
             Case::NameLimit => {
                 let npc = owner
