@@ -34,10 +34,19 @@ fn w01c_aborted_map_transaction_retries_the_same_callback_without_early_cues() -
     )
 }
 
+#[test]
+fn w01c_purple_native_cadence_preserves_the_donor_attack_slots_and_delayed_heal() -> TestResult {
+    run_case(
+        "w01c_purple_native_cadence_preserves_the_donor_attack_slots_and_delayed_heal",
+        AttackInterruption::DonorCadence,
+    )
+}
+
 enum AttackInterruption {
     TargetReplaced,
     SourceDespawned,
     MapTransactionAborted,
+    DonorCadence,
 }
 
 fn run_case(name: &'static str, interruption: AttackInterruption) -> TestResult {
@@ -159,6 +168,7 @@ fn run_case(name: &'static str, interruption: AttackInterruption) -> TestResult 
             AttackInterruption::MapTransactionAborted => {
                 retry_after_sql_abort(&view, player, session, due).await
             }
+            AttackInterruption::DonorCadence => donor_cadence(&view, player, session, due).await,
         };
         drop(view);
         drop(owner);
@@ -215,7 +225,10 @@ async fn stale_target(
         replacement
     };
     let expected = health(owner, replacement, replacement_session).await?;
-    drain_due(owner, due, MapTransaction::Available).await?;
+    assert_eq!(
+        drain_due(owner, due, MapTransaction::Available).await?,
+        None
+    );
     assert_eq!(
         cues(owner)?,
         before,
@@ -258,7 +271,10 @@ async fn despawned_source(
                 .any(|(actor, _)| *actor == boss)
         );
     }
-    drain_due(owner, due, MapTransaction::Available).await?;
+    assert_eq!(
+        drain_due(owner, due, MapTransaction::Available).await?,
+        None
+    );
     assert_eq!(
         cues(owner)?,
         cues_before,
@@ -309,7 +325,10 @@ async fn retry_after_sql_abort(
         .await
         .soul_war_callbacks
         .source_attack_schedule_for_test();
-    drain_due(owner, due, MapTransaction::Aborted).await?;
+    assert_eq!(
+        drain_due(owner, due, MapTransaction::Aborted).await?,
+        Some(due)
+    );
     assert_eq!(health(owner, player, session).await?, before);
     assert_eq!(
         cues(owner)?,
@@ -327,7 +346,10 @@ async fn retry_after_sql_abort(
         schedule
     );
 
-    drain_due(owner, due, MapTransaction::Available).await?;
+    assert_eq!(
+        drain_due(owner, due, MapTransaction::Available).await?,
+        None
+    );
     let after = health(owner, player, session).await?;
     let healed = owner
         .states
@@ -345,10 +367,156 @@ async fn retry_after_sql_abort(
     let cues_after = cues(owner)?;
     assert!(!cues_after[cues_before.len()..].is_empty());
     assert!(cues_after[cues_before.len()..].iter().all(|cue| cue.2 == 7));
-    drain_due(owner, due, MapTransaction::Available).await?;
+    assert_eq!(
+        drain_due(owner, due, MapTransaction::Available).await?,
+        None
+    );
     assert_eq!(health(owner, player, session).await?, after);
     assert_eq!(cues(owner)?, cues_after);
     Ok(())
+}
+
+async fn donor_cadence(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    player: ExactActorRef,
+    session: GameSessionId,
+    due: u64,
+) -> TestResult {
+    use crate::content::{ProjectV2AbilityArea, ProjectV2AuthoringProfileData};
+
+    let native = owner
+        .active_generation
+        .and_then(|active| active.native_gameplay())
+        .ok_or("active native attack content")?;
+    let record = native
+        .creature_profiles()
+        .records
+        .iter()
+        .find(|record| record.profile.target.key == "oteryn:creature.goshnar_s_megalomania_purple")
+        .ok_or("actual Purple creature definition")?;
+    let ProjectV2AuthoringProfileData::Behavior(legacy) =
+        &record.behavior.as_ref().ok_or("legacy attack list")?.data
+    else {
+        return Err("expected creature behavior".into());
+    };
+    let restored = native
+        .soul_war_source_attacks(&record.profile.target)
+        .ok_or("restored source attack")?;
+    let attacks = &restored.behavior().attacks;
+    let callback_key = "oteryn:ability.srx3.soul-war.goshnar_s_megalomania_purple";
+
+    // Crystal 201189f8, data-global/monster/quests/soul_war/goshnar's_megalomania_purple.lua:63-73.
+    let intervals: Vec<_> = attacks
+        .iter()
+        .map(|row| (row.interval_ms, row.chance_ppm))
+        .collect();
+    assert_eq!(
+        intervals,
+        [
+            (2_000, 1_000_000),
+            (2_000, 300_000),
+            (2_000, 300_000),
+            (2_000, 300_000),
+            (2_000, 300_000),
+            (2_000, 300_000),
+            (35_000, 1_000_000),
+            (7_000, 500_000),
+            (30_000, 1_000_000),
+        ]
+    );
+    assert_eq!(attacks[7].ability.key, callback_key);
+    assert!(attacks[..7].iter().chain(&attacks[8..]).eq(&legacy.attacks));
+    let schedule = owner
+        .states
+        .spell_states
+        .lock()
+        .await
+        .soul_war_callbacks
+        .source_attack_schedule_for_test();
+    assert!(
+        schedule[0].1.ends_with(":attack:7"),
+        "runtime accepted the restored slot at its donor index"
+    );
+
+    let melee = record
+        .monster_melee
+        .as_ref()
+        .ok_or("native melee profile")?;
+    assert_eq!((melee.minimum, melee.maximum), (800, 2_500));
+    let native_spells = record
+        .attack_definitions
+        .as_ref()
+        .ok_or("native spell definitions")?;
+    for (index, minimum, maximum, area, targeted) in [
+        (
+            1,
+            1550,
+            2620,
+            ProjectV2AbilityArea::Beam {
+                length_tiles: 8,
+                spread_tiles: 0,
+            },
+            false,
+        ),
+        (
+            2,
+            1550,
+            2620,
+            ProjectV2AbilityArea::Beam {
+                length_tiles: 8,
+                spread_tiles: 0,
+            },
+            false,
+        ),
+        (
+            3,
+            1050,
+            2020,
+            ProjectV2AbilityArea::Beam {
+                length_tiles: 8,
+                spread_tiles: 3,
+            },
+            false,
+        ),
+        (
+            4,
+            1050,
+            2020,
+            ProjectV2AbilityArea::Beam {
+                length_tiles: 8,
+                spread_tiles: 3,
+            },
+            false,
+        ),
+        (
+            5,
+            950,
+            1400,
+            ProjectV2AbilityArea::Circle { radius_tiles: 3 },
+            true,
+        ),
+    ] {
+        let spell = crate::creature_damage_spell::SpellSource::from_native(
+            &record.profile.target,
+            index,
+            &native_spells.records,
+            &native_spells.profiles,
+            native.source_digest(),
+        )
+        .map_err(debug)?;
+        assert_eq!(spell.ability, attacks[index].ability);
+        assert_eq!((spell.minimum, spell.maximum), (minimum, maximum));
+        assert_eq!(spell.element.as_deref(), Some("death"));
+        assert_eq!(spell.area, Some(area));
+        assert_eq!(spell.needs_target, targeted);
+    }
+    let before = health(owner, player, session).await?;
+    let old_cues = cues(owner)?;
+    let next = drain_due(owner, due - 1, MapTransaction::Available).await?;
+    assert_eq!(next, Some(due));
+    assert_eq!(health(owner, player, session).await?, before);
+    assert_eq!(cues(owner)?, old_cues);
+    retry_after_sql_abort(owner, player, session, due).await
 }
 
 async fn await_telegraph(
@@ -437,7 +605,7 @@ async fn drain_due(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     now: u64,
     transaction: MapTransaction,
-) -> TestResult {
+) -> TestResult<Option<u64>> {
     owner.root.await_ready().await?;
     use crate::durability::DurabilityError;
     use crate::durability::spell_item_transaction::{
@@ -477,7 +645,7 @@ async fn drain_due(
             .await
             .map_err(|_| DurabilityError::Unavailable)?;
             let objects = owner.door.lock().await;
-            {
+            let next = {
                 let mut map =
                     CurrentMonsterMap::new(&mut tx, &authority, runtime, room, &objects, native);
                 if transaction == MapTransaction::Aborted {
@@ -490,15 +658,16 @@ async fn drain_due(
                 ).await;
                 if transaction == MapTransaction::Aborted {
                     assert!(result.is_err(), "the actual due callback refuses an aborted PostgreSQL transaction");
+                    states.soul_war_callbacks.next_attack_due()
                 } else {
-                    assert_eq!(result, Ok(None), "the original callback leaves no pending timer");
+                    result.map_err(|_| DurabilityError::Unavailable)?
                 }
-            }
+            };
             tx.rollback().await?;
-            Ok(())
+            Ok(next)
         })
     })
     .await
-    .map_err(debug)?;
-    Ok(())
+    .map_err(debug)
+    .map_err(Into::into)
 }
