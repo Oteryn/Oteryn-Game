@@ -3,11 +3,17 @@ use super::kill_reward_e2e_fixtures::scenario_thread;
 use super::w22a_loot_fixtures::{CASE, Case, table_override};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::fresh_admission::FreshAdmissionStore;
-use crate::foundation::{CharacterId, CharacterLease, MovementLocalPosition, WorldId};
-use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+use crate::foundation::{
+    AuthenticatedTransportRefV1, CharacterId, CharacterLease, MovementLocalPosition, WorldId,
+};
+use crate::gameplay_transport::connection::{
+    ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority, ResumeAttempt,
+};
 use crate::gameplay_transport::container_view::{ContainerPlan, ContainerViewState};
 use crate::gameplay_transport::item_view::{ItemKey, OpenDecision, SessionItemView};
-use crate::gameplay_transport::kill_reward::DrainOutcome;
+use crate::gameplay_transport::kill_reward::{
+    DrainOutcome, KillSink, TakeOutcome, record_creature_kill,
+};
 use oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
@@ -19,7 +25,6 @@ use oteryn_protocol_oteryn::item_view::decode_open_container_with_appearances;
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use std::time::Duration;
 
-const NAME: &str = "f_w22a_attack_then_open_replies_with_the_durable_loot_tree";
 const PLAYER: MovementLocalPosition = MovementLocalPosition {
     x: 2,
     y: 11,
@@ -30,22 +35,37 @@ const RAT: &str = "oteryn:creature.rat";
 
 #[test]
 fn f_w22a_attack_then_open_replies_with_the_durable_loot_tree() -> TestResult {
+    postgres(
+        "f_w22a_attack_then_open_replies_with_the_durable_loot_tree",
+        false,
+    )
+}
+
+#[test]
+fn f_w22a_reconnect_with_a_queued_death_then_replay_keeps_original_loot() -> TestResult {
+    postgres(
+        "f_w22a_reconnect_with_a_queued_death_then_replay_keeps_original_loot",
+        true,
+    )
+}
+
+fn postgres(name: &'static str, reconnect: bool) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    scenario_thread::run_async(async |admin| {
+    scenario_thread::run_async(async move |admin| {
         let _calendar = test_clock::set(Schedule::default(), 0);
         let h =
             Harness::create_with_admission_seed(admin, "w22a_attack_open", false, false).await?;
-        let result = exercise(&h).await;
+        let result = exercise(&h, reconnect).await;
         h.cleanup().await?;
         result?;
-        println!("POSTGRES_CASE_COMPLETED {NAME}");
+        println!("POSTGRES_CASE_COMPLETED {name}");
         Ok(())
     })
 }
 
-async fn exercise(h: &Harness) -> TestResult {
+async fn exercise(h: &Harness, reconnect: bool) -> TestResult {
     let world = WorldId::decode(&id(42)).map_err(debug)?;
     let loot = nested_loot_table()?;
     let (controller, active_pin) =
@@ -87,7 +107,14 @@ async fn exercise(h: &Harness) -> TestResult {
         crate::spell::cast::v1_spell_book().map_err(debug)?,
     )?;
     deps.combat_room = Some(room.clone());
-    prepare_current_session(h).await?;
+    let recovery = if reconnect {
+        let source = super::house_transfer_fixtures::RecoverySource::start(h).await?;
+        super::house_transfer_fixtures::prepare_owned_session(h).await?;
+        Some(source)
+    } else {
+        prepare_current_session(h).await?;
+        None
+    };
     sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
         .bind(id(41).as_slice()).execute(&h.pool).await?;
     sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
@@ -106,6 +133,9 @@ async fn exercise(h: &Harness) -> TestResult {
         .map_err(debug)?;
     let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(active);
+    if let Some(recovery) = &recovery {
+        owner.evidence = &recovery.evidence;
+    }
     owner.movement_cells = room.movement_cells().into();
     owner.clock_origin = owner
         .clock_origin
@@ -178,11 +208,87 @@ async fn exercise(h: &Harness) -> TestResult {
             .ok_or("swing clock")?;
     }
     assert!(queued, "the attack intent queued a native death");
+    let replay = if reconnect {
+        let captured = {
+            let attack = owner.states.attack.lock().await;
+            let TakeOutcome::Taken(taken) = attack.kills().take(session, 2) else {
+                return Err("lethal attack's queued death".into());
+            };
+            let entry = taken.entry().ok_or("captured death")?;
+            let captured = (entry.facts, entry.target, entry.activity_observed_at);
+            taken.requeue();
+            captured
+        };
+        assert!(
+            mint_ids(h).await?.is_empty(),
+            "death is still pending at disconnect"
+        );
+        let mut admitted = deps.admitted;
+        admitted.first_entry = FirstEntryOutcome::Positioned;
+        admitted.item_fence = Some(fence);
+        owner.states.command_ingress.admit(session);
+        assert_eq!(
+            owner.lose_control(admitted, Duration::ZERO, None).await,
+            ControlLossResult::Recorded,
+        );
+        let token = super::house_transfer_fixtures::RecoverySource::token(2)?;
+        let resumed = owner
+            .resume(ResumeAttempt {
+                game_session_id: session,
+                recovery_material: token.as_bytes(),
+                transport: AuthenticatedTransportRefV1::decode(&[2; 16]).map_err(debug)?,
+                last_applied_server_sequence: admitted.continuity.server_sequence,
+                supported_capabilities: &[],
+            })
+            .await
+            .map_err(debug)?;
+        assert_eq!(resumed.game_session_id, session);
+        assert_eq!(resumed.continuity.connection_generation, 2);
+        Some(captured)
+    } else {
+        None
+    };
     for _ in 0..8 {
         if owner.drain_kill_rewards(session).await == DrainOutcome::Drained {
             break;
         }
         super::maintain_ready(&h.root).await?;
+    }
+    if let Some((facts, target, observed)) = replay {
+        let settled = mint_ids(h).await?;
+        assert_eq!(
+            settled.len(),
+            4,
+            "one corpse plus the three selected loot items"
+        );
+        {
+            let mut runtime = owner.runtime.lock().await;
+            let attack = owner.states.attack.lock().await;
+            record_creature_kill(
+                &mut runtime,
+                KillSink {
+                    prey: None,
+                    activity: &[],
+                    queue: attack.kills(),
+                    rewards: native.reward_table(),
+                    charms: None,
+                },
+                target,
+                facts.principal,
+                facts.death_at_ms,
+                observed,
+            );
+            assert!(
+                attack.kills().has_session(session),
+                "replayed death entered settlement"
+            );
+        }
+        assert_eq!(
+            owner.drain_kill_rewards(session).await,
+            DrainOutcome::Drained
+        );
+        assert_eq!(mint_ids(h).await?, settled);
+        return Ok(());
     }
     let corpse = owner
         .runtime
@@ -251,6 +357,14 @@ async fn exercise(h: &Harness) -> TestResult {
         .collect();
     assert_eq!(rows, [(3081, 1, 5), (2874, 1, 1)]);
     Ok(())
+}
+
+async fn mint_ids(h: &Harness) -> TestResult<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT item_instance_id::text FROM game_item_mint_receipts ORDER BY item_instance_id",
+    )
+    .fetch_all(&h.pool)
+    .await?)
 }
 
 fn nested_loot_table() -> TestResult<Vec<u8>> {
