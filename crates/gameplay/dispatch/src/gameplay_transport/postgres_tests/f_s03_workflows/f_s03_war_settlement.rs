@@ -475,7 +475,7 @@ async fn score_limit_frag(
             .bind(id(41).as_slice()).bind(attacker.as_slice()).execute(&h.pool).await?;
         sqlx::query("INSERT INTO game_character_pvp_harm(game_session_id,command_id,ordinal,victim,attacker,binding,damage,unjustified,created_at)
             VALUES(encode($1,'hex')::uuid,211,$2,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5,100,false,clock_timestamp()+$2*interval '1 second')")
-            .bind(victim.game_session_id.as_bytes().as_slice()).bind(ordinal).bind(id(41).as_slice()).bind(attacker.as_slice()).bind([211;32].as_slice()).execute(&h.pool).await?;
+            .bind(victim.game_session_id.as_bytes().as_slice()).bind(ordinal).bind(id(41).as_slice()).bind(attacker.as_slice()).bind([211_u8;32].as_slice()).execute(&h.pool).await?;
     }
     let mut request = crate::gameplay_transport::death_ml_loss_postgres::death(211)?;
     request.pvp_contributors = [opponent, outsider]
