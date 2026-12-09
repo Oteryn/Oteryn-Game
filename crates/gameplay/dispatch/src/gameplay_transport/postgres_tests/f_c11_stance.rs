@@ -1,9 +1,14 @@
-use super::death_ml_loss_composed_fixtures::{current_fence, production_generation_with_pin};
+use super::death_ml_loss_composed_fixtures::{
+    current_fence, production_generation_with_pin, production_generation_with_source,
+};
 use super::fixture::{Harness, debug, id, run};
-use super::parameter_spell_fixtures::exchange;
+use super::parameter_spell_fixtures::{exchange, exchange_from};
 use super::party_buffs_fixtures::initialize_build;
-use super::{Dependencies, TestResult, prepare_current_session, reset};
-use crate::foundation::CharacterLease;
+use super::srx3_native_source_cast_fixtures::NativeOwnerClock;
+use super::{Dependencies, TestResult, prepare_current_session, reset, tutorial_vitals_fixture};
+use crate::foundation::{ChannelContentPin, CharacterLease, WorldId};
+use crate::gameplay_transport::ComposedFreshAdmission;
+use crate::gameplay_transport::connection::AdmittedSession;
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use crate::gameplay_transport::spell_premium_coordinator::{
     SpellPremiumCoordinator, purchase_fixture,
@@ -20,7 +25,7 @@ fn framed_harmony_stance_persists_and_duplicate_pays_once() -> TestResult {
         "monk",
         SpellTarget::None,
         (CommandStatus::Accepted, SpellCastDisposition::Cast),
-        false,
+        FollowUp::None,
     )
 }
 
@@ -31,7 +36,7 @@ fn framed_harmony_stance_rejects_attack_target_without_payment() -> TestResult {
         "monk",
         SpellTarget::AttackTarget,
         (CommandStatus::Rejected, SpellCastDisposition::Rejected),
-        false,
+        FollowUp::None,
     )
 }
 
@@ -42,7 +47,7 @@ fn framed_harmony_stance_refuses_knight_without_payment() -> TestResult {
         "knight",
         SpellTarget::None,
         (CommandStatus::Accepted, SpellCastDisposition::NotAvailable),
-        false,
+        FollowUp::None,
     )
 }
 
@@ -53,8 +58,26 @@ fn harmony_stance_interrupted_after_commit_recovers_and_pays_once() -> TestResul
         "monk",
         SpellTarget::None,
         (CommandStatus::Accepted, SpellCastDisposition::Cast),
-        true,
+        FollowUp::Interrupt,
     )
+}
+
+#[test]
+fn framed_swift_jab_fills_harmony_and_tiger_clash_refunds_one_charge_on_replay() -> TestResult {
+    scenario(
+        "framed_swift_jab_fills_harmony_and_tiger_clash_refunds_one_charge_on_replay",
+        "monk",
+        SpellTarget::None,
+        (CommandStatus::Accepted, SpellCastDisposition::Cast),
+        FollowUp::Spender,
+    )
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FollowUp {
+    None,
+    Interrupt,
+    Spender,
 }
 
 fn scenario(
@@ -62,7 +85,7 @@ fn scenario(
     vocation: &'static str,
     target: SpellTarget,
     expected: (CommandStatus, SpellCastDisposition),
-    interrupt: bool,
+    follow_up: FollowUp,
 ) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
@@ -71,7 +94,7 @@ fn scenario(
         .stack_size(64 << 20)
         .spawn(move || {
             run(async move |admin| {
-                Box::pin(exercise(admin, name, vocation, target, expected, interrupt)).await
+                Box::pin(exercise(admin, name, vocation, target, expected, follow_up)).await
             })
             .map_err(|error| error.to_string())
         })?
@@ -86,7 +109,7 @@ async fn exercise(
     vocation: &str,
     target: SpellTarget,
     expected: (CommandStatus, SpellCastDisposition),
-    interrupt: bool,
+    follow_up: FollowUp,
 ) -> TestResult {
     reset();
     let h = Harness::create_with_admission_seed(admin, "f_c11_stance", true, false).await?;
@@ -97,11 +120,42 @@ async fn exercise(
         .open_character_authority(&seal)
         .await
         .map_err(debug)?;
-    let mut deps = Dependencies::new()?;
-    let (generation, _) = production_generation_with_pin(deps.admitted.world_id, "content-1")?;
+    let world = WorldId::decode(&id(42)).map_err(debug)?;
+    let (generation, pin) = if follow_up == FollowUp::Spender {
+        production_generation_with_source(
+            world,
+            "content-1",
+            Some(include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
+            ))),
+        )?
+    } else {
+        production_generation_with_pin(world, "content-1")?
+    };
     let active = generation.active().ok_or("active generation")?;
     let native = active.native_gameplay().ok_or("native gameplay")?;
-    deps.spells = native.spell_book().clone();
+    let mut deps = if follow_up == FollowUp::Spender {
+        tutorial_vitals_fixture::publish_native_activation(&h, &pin).await?;
+        let room = pin.qualified_room().clone();
+        let content_pin = ChannelContentPin::from_activation(
+            world,
+            1,
+            pin.identity().server_artifact_digest(),
+            pin.identity().client_artifact_digest(),
+            room.frame_binding().digest(),
+            room.map_revision_digest(),
+            (2, 11, -7),
+        );
+        Dependencies::with_content_and_capacity(content_pin, room, native.spell_book().clone(), 24)?
+    } else {
+        let mut deps = Dependencies::new()?;
+        deps.spells = native.spell_book().clone();
+        deps
+    };
+    if follow_up == FollowUp::Spender {
+        deps.combat_room = Some(deps.room.clone());
+    }
     let mut owner = deps.owner(&h, &authority);
     owner.active_generation = Some(active);
     let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
@@ -152,16 +206,7 @@ async fn exercise(
         );
         assert!(states.load_owned_build(&runtime, actor, session, &build));
     }
-    let spell = (1..=u32::try_from(deps.spells.source_len())?)
-        .filter_map(NonZeroU32::new)
-        .find(|index| {
-            deps.spells
-                .source_indexed(*index)
-                .is_some_and(|(spell, active)| {
-                    active && spell.key == "candidate:spell/virtue_of_harmony"
-                })
-        })
-        .ok_or("active native Harmony slot")?;
+    let spell = spell_slot(&owner, "candidate:spell/virtue_of_harmony")?;
     let (_, before) = owner
         .observe_vitals(actor, session)
         .await
@@ -171,7 +216,7 @@ async fn exercise(
         target,
         aim_at_target: false,
     };
-    if interrupt {
+    if follow_up == FollowUp::Interrupt {
         owner.refresh_and_apply_spell_access(actor, session).await;
         let pause = Arc::new((Notify::new(), Notify::new()));
         let mut cast = Box::pin(owner.cast_stance_with_readback_pause(
@@ -261,10 +306,181 @@ async fn exercise(
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_stance_receipts WHERE character_id=encode($1,'hex')::uuid")
         .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&h.pool).await?;
     assert_eq!(count, i64::from(committed));
+    if follow_up == FollowUp::Spender {
+        h.root
+            .initialize_familiar_group(&authority, &h.node, current_fence(&owner, session).await?)
+            .await
+            .map_err(debug)?;
+        sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision,combat_mode) VALUES(encode($1,'hex')::uuid,1,1)")
+            .bind(fence.character_id.as_bytes().as_slice()).execute(&h.pool).await?;
+        Box::pin(spend_harmony(&owner, &mut admitted)).await?;
+    }
     drop(owner);
     drop(authority);
     drop(seal);
     h.cleanup().await?;
     eprintln!("POSTGRES_CASE_COMPLETED {name}");
+    Ok(())
+}
+
+fn spell_slot(owner: &ComposedFreshAdmission<'_, '_, '_>, key: &str) -> TestResult<NonZeroU32> {
+    (1..=u32::try_from(owner.spells.source_len())?)
+        .filter_map(NonZeroU32::new)
+        .find(|index| {
+            owner
+                .spells
+                .source_indexed(*index)
+                .is_some_and(|(spell, active)| active && spell.key == key)
+        })
+        .ok_or_else(|| format!("active native spell {key} missing").into())
+}
+
+async fn spend_harmony(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+) -> TestResult {
+    use oteryn_protocol_oteryn::{
+        attack::AttackIntentDisposition, world_spatial_entities::EntityRef,
+    };
+    let actor = admitted.runtime_actor.ok_or("Monk's actor")?;
+    let session = admitted.game_session_id;
+    let native = owner
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+        .ok_or("native gameplay")?;
+    let (foe, entity) = {
+        let mut runtime = owner.runtime.lock().await;
+        let mut position = runtime
+            .read_actor_position(actor)
+            .map_err(debug)?
+            .position();
+        position.x += 1;
+        runtime
+            .install_companion_policies(native.policies().clone())
+            .map_err(debug)?;
+        let foe = runtime
+            .admit_pinned_monster_lab_creature(position, "oteryn:creature.rat", 100_000)
+            .map_err(debug)?;
+        runtime
+            .install_creature_policy(foe, "oteryn:creature.rat")
+            .map_err(debug)?;
+        runtime
+            .set_test_creature_health(foe, 100_000)
+            .map_err(debug)?;
+        let entity = runtime
+            .visible_entities()
+            .creatures
+            .into_iter()
+            .find(|row| row.actor == foe)
+            .map(|row| EntityRef {
+                identity: foe.placement_identity(),
+                generation: row.generation,
+            })
+            .ok_or("adjacent rat")?;
+        (foe, entity)
+    };
+    assert_eq!(
+        owner
+            .select_attack_target(actor, session, 1000, Some(entity))
+            .await,
+        AttackIntentDisposition::Ok
+    );
+    let clock = NativeOwnerClock::new(owner);
+    let start = owner.owner_now().get();
+    let cast = |key| -> TestResult<_> {
+        Ok((
+            COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
+            encode_spell_cast_intent(&SpellCastIntent {
+                spell: spell_slot(owner, key)?,
+                target: SpellTarget::AttackTarget,
+                aim_at_target: false,
+            }),
+        ))
+    };
+    let jab = cast("candidate:spell/swift_jab")?;
+    for charge in 1..=5 {
+        clock.set(start + u64::from(charge) * 2_000_000);
+        let (replies, _) =
+            exchange(owner, admitted, std::slice::from_ref(&jab), false, false).await?;
+        let [(status, payload)] = replies.as_slice() else {
+            return Err("one builder reply".into());
+        };
+        assert_eq!(*status, CommandStatus::Accepted);
+        assert_eq!(
+            decode_spell_cast_result(payload).map_err(debug)?,
+            SpellCastDisposition::Cast
+        );
+        let (_, vitals) = owner
+            .observe_vitals(actor, session)
+            .await
+            .ok_or("builder vitals")?;
+        assert_eq!((vitals.harmony, vitals.serene), (charge, true));
+    }
+
+    clock.set(start + 12_000_000);
+    let (_, before) = owner
+        .observe_vitals(actor, session)
+        .await
+        .ok_or("pre-spend vitals")?;
+    let before_hp = owner
+        .runtime
+        .lock()
+        .await
+        .companion_snapshot(foe)
+        .map_err(debug)?
+        .health;
+    let spender = [cast("candidate:spell/tiger_clash")?];
+    let occurrence = admitted.continuity.next_command_id;
+    let (replies, _) = exchange(owner, admitted, &spender, false, false).await?;
+    let [(status, payload)] = replies.as_slice() else {
+        return Err("one spender reply".into());
+    };
+    assert_eq!(*status, CommandStatus::Accepted);
+    assert_eq!(
+        decode_spell_cast_result(payload).map_err(debug)?,
+        SpellCastDisposition::Cast
+    );
+    let (_, paid) = owner
+        .observe_vitals(actor, session)
+        .await
+        .ok_or("paid vitals")?;
+    // Crystal 201189f8 data/scripts/spells/attack/tiger_clash.lua:59 costs 18 mana.
+    // https://www.tibiawiki.com.br/wiki/Virtue_of_Harmony describes the one-charge refund.
+    assert_eq!(
+        (paid.mana, paid.harmony, paid.serene),
+        (before.mana - 18, 1, true)
+    );
+    let after_hp = owner
+        .runtime
+        .lock()
+        .await
+        .companion_snapshot(foe)
+        .map_err(debug)?
+        .health;
+    assert!(after_hp < before_hp);
+
+    let (replies, _) = exchange_from(owner, admitted, &spender, true, false, occurrence).await?;
+    let [(status, _)] = replies.as_slice() else {
+        return Err("one replay reply".into());
+    };
+    assert_eq!(*status, CommandStatus::DuplicateReplay);
+    assert_eq!(
+        owner
+            .observe_vitals(actor, session)
+            .await
+            .ok_or("replayed vitals")?
+            .1,
+        paid
+    );
+    assert_eq!(
+        owner
+            .runtime
+            .lock()
+            .await
+            .companion_snapshot(foe)
+            .map_err(debug)?
+            .health,
+        after_hp
+    );
     Ok(())
 }
