@@ -1,0 +1,164 @@
+//! Client half of the PostgreSQL Game listener case in client_directory_game.rs.
+use oteryn_client::character_selection::{SelectionAction, TopologySelection};
+use oteryn_client::{ClientBootstrap, NativeLoginConfig, native_login::{LoginForm, LoginSettings}};
+use serde_json::{Value, json};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use url::Url;
+
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
+const VECTOR: &[u8] = include_bytes!("../../../docs/contracts/fixtures/client-directory-v1/directory-three-channels.json");
+const TOKEN: &str = "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpbXF1eX2A";
+const OAUTH_CLIENT: &str = "019a5f4a-1000-7000-8000-000000000001";
+
+fn field<'a>(input: &'a Value, key: &str) -> TestResult<&'a str> {
+    input[key].as_str().ok_or_else(|| format!("missing {key}").into())
+}
+
+fn serve(listener: &TcpListener, directory: Value, input: &Value) -> TestResult {
+    for (index, expected) in [
+        "GET /v1/client/directory",
+        "POST /oauth/token",
+        "GET /api/v1/game-auth/native-characters",
+        "GET /v1/client/directory",
+        "POST /api/v1/game-auth/tickets",
+        "POST /v1/login",
+    ].into_iter().enumerate() {
+        let (mut stream, _) = listener.accept()?;
+        stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+        let mut reader = BufReader::new(&mut stream);
+        let mut line = String::new();
+        reader.read_line(&mut line)?;
+        assert_eq!(line.trim_end().strip_suffix(" HTTP/1.1"), Some(expected));
+        let mut length = 0;
+        let mut bearer = false;
+        loop {
+            line.clear();
+            if reader.read_line(&mut line)? == 0 || line == "\r\n" {
+                break;
+            }
+            if let Some((name, value)) = line.split_once(':') {
+                if name.eq_ignore_ascii_case("content-length") {
+                    length = value.trim().parse()?;
+                }
+                if name.eq_ignore_ascii_case("authorization") {
+                    bearer = value.trim() == format!("Bearer {TOKEN}");
+                }
+            }
+        }
+        assert_eq!(bearer, matches!(index, 2..=4));
+        let mut body = vec![0; length];
+        reader.read_exact(&mut body)?;
+        let response = match index {
+            0 | 3 => directory.clone(),
+            1 => json!({"token_type":"Bearer","access_token":TOKEN,"expires_in":300,"scope":"game:ticket"}),
+            2 => json!({"protocol_version":2,"characters":[{"character_id":input["character_id"],"world_id":input["world_id"],"name":"Directory Knight","availability":"AVAILABLE"}]}),
+            4 => json!({"protocol_version":1,"ticket":"synthetic-ticket","expires_in":60}),
+            _ => {
+                let login: Value = serde_json::from_slice(&body)?;
+                assert_eq!(login["character_id"], input["character_id"]);
+                assert_eq!(login["channel_id"], input["channel_id"]);
+                json!({
+                    "protocol_version":2,"attempt_ref":login["attempt_ref"],
+                    "world_id":input["world_id"],"channel_id":input["channel_id"],
+                    "endpoint":{"host":"127.0.0.1","port":input["port"],"tls_server_name":"source.test","alpn":"oteryn-game/1","protocol_major":1,"transport_profile":1},
+                    "grant":{"profile":"oteryn-pre-admission-v1","token":input["grant"],"valid_for_seconds":15}
+                })
+            }
+        }.to_string();
+        write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}", response.len())?;
+    }
+    Ok(())
+}
+
+fn browser_callback(url: &str) -> TestResult {
+    let url = Url::parse(url)?;
+    let parameters: std::collections::HashMap<_, _> = url.query_pairs().collect();
+    let mut redirect = Url::parse(parameters.get("redirect_uri").ok_or("redirect URI")?)?;
+    redirect.query_pairs_mut().append_pair("code", "synthetic").append_pair("state", parameters.get("state").ok_or("OAuth state")?);
+    let port = redirect.port().ok_or("loopback port")?;
+    let mut stream = TcpStream::connect(("127.0.0.1", port))?;
+    let query = redirect.query().ok_or("callback query")?;
+    write!(stream, "GET {}?{query} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n", redirect.path())?;
+    Ok(())
+}
+
+fn enter(scratch: &Path) -> TestResult {
+    let input: Value = serde_json::from_slice(&std::fs::read(scratch.join("input.json"))?)?;
+    let world = field(&input, "world_id")?;
+    let channel = field(&input, "channel_id")?;
+    let character = field(&input, "character_id")?;
+    let mut directory: Value = serde_json::from_slice(VECTOR)?;
+    // The Game harness owns the seeded UUIDs. Bind its scope to Obscura in memory.
+    directory["worlds"][0]["id"] = world.into();
+    directory["worlds"][0]["channels"][1]["id"] = channel.into();
+
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let base = format!("http://{}", listener.local_addr()?);
+    let root = scratch.join("game.der");
+    let mut config = NativeLoginConfig::from_env(|name| match name {
+        "OTERYN_PLATFORM_URL" | "OTERYN_GATEWAY_URL" => Some(base.clone()),
+        "OTERYN_OAUTH_CLIENT_ID" => Some(OAUTH_CLIENT.into()),
+        "OTERYN_DEV_ROOT" => Some(root.to_string_lossy().into_owned()),
+        _ => None,
+    })?.ok_or("native configuration")?;
+    config.preference_path = None;
+    config.open_browser = Arc::new(|url| browser_callback(url).is_ok());
+    config.select_topology = Some(Arc::new(|worlds, _, invalid, _| {
+        assert!(!invalid);
+        let [world] = worlds else { return None };
+        assert_eq!(world.name, "Aurora");
+        let channel = world.channels.iter().find(|channel| channel.name == "Obscura")?;
+        Some(TopologySelection { world_id: world.id.clone(), channel_id: channel.id.clone() })
+    }));
+    config.select_character = Arc::new(|rows, _, _| {
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].available);
+        SelectionAction::Play { character_id: rows[0].character.character_id.clone(), channel_id: None }
+    });
+    let server = std::thread::spawn({
+        let input = input.clone();
+        move || serve(&listener, directory, &input)
+    });
+    let mut form = LoginForm::new(LoginSettings::from_values([
+        base.clone(), base, OAUTH_CLIENT.into(), world.into(), character.into(),
+        root.to_string_lossy().into_owned(),
+    ]));
+    form.submit()?;
+    let client = ClientBootstrap::new()?.with_native_login(config);
+    let admitted = client.request_gameplay_entry();
+    form.finish(admitted.as_ref().map(|_| ()).map_err(Clone::clone));
+    let admitted = admitted?;
+    assert_eq!((admitted.world_id(), admitted.channel_id(), admitted.character_id()), (world, channel, character));
+    server.join().map_err(|_| "Platform fixture thread failed")??;
+    let (view, link) = client.start_play(admitted)?;
+    assert_eq!(form.message(), "Connected.");
+    assert_eq!(view.floor(), i16::try_from(input["floor"].as_i64().ok_or("entry floor")?)?);
+    std::fs::write(scratch.join("playing"), [])?;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !scratch.join("verified").exists() {
+        if Instant::now() >= deadline {
+            return Err("Game did not verify the live session".into());
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    drop(link);
+    client.shutdown();
+    Ok(())
+}
+
+#[test]
+fn client_directory_enters_selected_game_channel() -> TestResult {
+    let Some(scratch) = std::env::var_os("CLIDIR_HANDOFF") else {
+        return Ok(());
+    };
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || enter(Path::new(&scratch)))?
+        .join()
+        .map_err(|_| "native client thread failed")?
+}
