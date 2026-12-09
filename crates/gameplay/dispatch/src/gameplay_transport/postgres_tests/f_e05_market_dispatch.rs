@@ -54,10 +54,6 @@ async fn market_payload(
     client: &mut Session<DuplexStream>,
     payload: &[u8],
 ) -> TestResult<wire::MarketReply> {
-    wire::decode_reply(&market_frame(client, payload).await?).map_err(debug)
-}
-
-async fn market_frame(client: &mut Session<DuplexStream>, payload: &[u8]) -> TestResult<Vec<u8>> {
     let result = client
         .gated_command(
             wire::CAPABILITY_MARKET_V1,
@@ -66,7 +62,7 @@ async fn market_frame(client: &mut Session<DuplexStream>, payload: &[u8]) -> Tes
         )
         .await?;
     assert_eq!(result.status, CommandStatus::Accepted);
-    Ok(result.payload)
+    wire::decode_reply(&result.payload).map_err(debug)
 }
 
 async fn premium_for(
@@ -93,16 +89,25 @@ async fn premium_for(
     ))
 }
 
-async fn move_to_locker(
-    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+async fn position_at_locker(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
 ) -> TestResult {
-    use super::full_world_support::{position, step_west};
+    // Place the admitted actor through the runtime position owner. Fixture
+    // setup does not need the separate paced-movement command or SQL pass.
+    let mut runtime = owner.runtime.lock().await;
     let actor = admitted.runtime_actor.ok_or("Market actor")?;
-    while position(owner, actor).await?.x > LOCKER_CELL.x {
-        step_west(owner, actor, admitted.game_session_id).await?;
+    let mut position = runtime.read_actor_position(actor).map_err(debug)?;
+    let mut movement = runtime.borrow_movement_position();
+    for x in (LOCKER_CELL.x..position.position().x).rev() {
+        position = movement
+            .commit_cardinal(
+                position,
+                crate::foundation::MovementLocalPosition { x, ..LOCKER_CELL },
+            )
+            .map_err(debug)?;
     }
-    assert_eq!(position(owner, actor).await?, LOCKER_CELL);
+    assert_eq!(position.position(), LOCKER_CELL);
     Ok(())
 }
 
@@ -147,7 +152,7 @@ fn sale() -> TestResult {
             owner.premium_coordinator = Some(&premium);
             owner.admit_premium(id(40), session);
             select_market(&owner, &mut admitted)?;
-            move_to_locker(&mut owner, admitted).await?;
+            position_at_locker(&owner, admitted).await?;
             let buyer = buyer(&h, &deps, &owner, admitted, 90, "Market Buyer").await?;
             seed_stock(&h, 1).await?;
             seed_gold(&h, id(40), id(41), 210).await?;
@@ -336,7 +341,7 @@ fn refusals() -> TestResult {
          fence,
          admitted| {
             select_market(&owner, &mut admitted)?;
-            move_to_locker(&mut owner, admitted).await?;
+            position_at_locker(&owner, admitted).await?;
             let definition = native
                 .item_index()
                 .ok_or("item index")?
@@ -465,7 +470,7 @@ fn fee_boundaries() -> TestResult {
         owner.premium_coordinator = Some(&premium);
         owner.admit_premium(id(40), session);
         select_market(&owner, &mut admitted)?;
-        move_to_locker(&mut owner, admitted).await?;
+        position_at_locker(&owner, admitted).await?;
         let definition = native
             .item_index()
             .ok_or("item index")?
@@ -561,7 +566,7 @@ fn matching() -> TestResult {
             owner.premium_coordinator = Some(&premium);
             owner.admit_premium(id(40), session);
             select_market(&owner, &mut admitted)?;
-            move_to_locker(&mut owner, admitted).await?;
+            position_at_locker(&owner, admitted).await?;
             let buyer = buyer(&h, &deps, &owner, admitted, 90, "Market Buyer").await?;
             owner.admit_premium(buyer_account, buyer.game_session_id);
             seed_stock(&h, 3).await?;
@@ -594,20 +599,17 @@ fn matching() -> TestResult {
                     offers.push(placed.offer);
                 }
                 with_step_peer(&owner, buyer, async |mut buyer| {
-                    let buy = wire::MarketRequest {
-                        action: 5,
-                        definition,
-                        amount: 1,
-                        price: 85,
-                        ..EMPTY
-                    };
-                    let capture = std::env::var_os("OTERYN_E05_WIRE_CAPTURE_DIR")
-                        .map(std::path::PathBuf::from);
-                    let placed = if let Some(directory) = &capture {
-                        capture_market_reply(&mut buyer, directory, "matched", buy).await?
-                    } else {
-                        market(&mut buyer, buy).await?
-                    };
+                    let placed = market(
+                        &mut buyer,
+                        wire::MarketRequest {
+                            action: 5,
+                            definition,
+                            amount: 1,
+                            price: 85,
+                            ..EMPTY
+                        },
+                    )
+                    .await?;
                     assert_eq!((placed.action, placed.code), (5, 1));
                     assert_eq!(offer_state(&h, offers[0]).await?, (1, 1, 1));
                     assert_eq!(offer_state(&h, offers[1]).await?, (2, 0, 0));
@@ -618,10 +620,6 @@ fn matching() -> TestResult {
                         (START_GOLD - 60 + 70, START_GOLD - 20 - 70, 0, 80)
                     );
                     assert_eq!(super::e2e_mkt_rows::custody(&h, 201).await?, (0, 0, 0, 1));
-                    if let Some(directory) = &capture {
-                        capture_history_pages(&mut buyer, directory, definition, placed.offer)
-                            .await?;
-                    }
                     Ok(())
                 })
                 .await
@@ -634,91 +632,6 @@ fn matching() -> TestResult {
             h.cleanup().await
         }
     )
-}
-
-async fn capture_history_pages(
-    client: &mut Session<DuplexStream>,
-    directory: &std::path::Path,
-    definition: u32,
-    matched_offer: [u8; 16],
-) -> TestResult {
-    // A real second page requires at least 33 terminal rows. The crossing buy
-    // supplies the oldest row, and these cancellations fill page zero.
-    let buy = wire::MarketRequest {
-        action: 5,
-        definition,
-        amount: 1,
-        price: 1,
-        ..EMPTY
-    };
-    let mut cancelled_offer = [0; 16];
-    for ordinal in 0..32 {
-        let placed = market(client, buy).await?;
-        assert_eq!((placed.action, placed.code), (5, 1));
-        let cancel = wire::MarketRequest {
-            action: 7,
-            offer: placed.offer,
-            ..EMPTY
-        };
-        if ordinal == 31 {
-            cancelled_offer = placed.offer;
-            let own = capture_market_reply(
-                client,
-                directory,
-                "own-before",
-                wire::MarketRequest { action: 3, ..EMPTY },
-            )
-            .await?;
-            assert_eq!(
-                own.rows.iter().map(|row| row.offer).collect::<Vec<_>>(),
-                [cancelled_offer]
-            );
-            let outcome = capture_market_reply(client, directory, "cancel", cancel).await?;
-            assert_eq!((outcome.action, outcome.code), (7, 1));
-        } else {
-            assert_eq!(market(client, cancel).await?.code, 1);
-        }
-    }
-    let own = capture_market_reply(
-        client,
-        directory,
-        "own-after",
-        wire::MarketRequest { action: 3, ..EMPTY },
-    )
-    .await?;
-    assert_eq!((own.action, own.code, own.rows.len()), (3, 1, 0));
-    let history = wire::MarketRequest { action: 4, ..EMPTY };
-    let page_zero = capture_market_reply(client, directory, "history-zero", history).await?;
-    let page_one = capture_market_reply(
-        client,
-        directory,
-        "history-one",
-        wire::MarketRequest { page: 1, ..history },
-    )
-    .await?;
-    assert_eq!(
-        (page_zero.action, page_zero.code, page_zero.rows.len()),
-        (4, 1, 32)
-    );
-    assert_eq!(page_zero.rows[0].offer, cancelled_offer);
-    assert_eq!(
-        (page_one.action, page_one.code, page_one.rows.len()),
-        (4, 1, 1)
-    );
-    assert_eq!(page_one.rows[0].offer, matched_offer);
-    Ok(())
-}
-
-async fn capture_market_reply(
-    client: &mut Session<DuplexStream>,
-    directory: &std::path::Path,
-    name: &str,
-    request: wire::MarketRequest,
-) -> TestResult<wire::MarketReply> {
-    let request = wire::encode_request(request).map_err(debug)?;
-    let frame = market_frame(client, &request).await?;
-    std::fs::write(directory.join(format!("{name}.bin")), &frame)?;
-    wire::decode_reply(&frame).map_err(debug)
 }
 
 async fn recovery_buyer(
@@ -840,7 +753,7 @@ fn partial_fills() -> TestResult {
             owner.premium_coordinator = Some(&premium);
             owner.admit_premium(id(40), session);
             select_market(&owner, &mut admitted)?;
-            move_to_locker(&mut owner, admitted).await?;
+            position_at_locker(&owner, admitted).await?;
             // Native first entry initializes Prey using the world's reset calendar.
             let calendar_initialized: bool = sqlx::query_scalar(
                 "SELECT game_world_reset_initialize(c.world_id,c.server_artifact_digest,$3,
@@ -858,23 +771,7 @@ fn partial_fills() -> TestResult {
             .await?;
             assert!(calendar_initialized);
             let first = recovery_buyer(&h, &owner).await?;
-            {
-                // Position the freshly admitted buyer at the fixture locker through
-                // the runtime position owner. Market is the command under test.
-                let mut runtime = owner.runtime.lock().await;
-                let first_actor = first.runtime_actor.ok_or("recovering buyer actor")?;
-                let mut position = runtime.read_actor_position(first_actor).map_err(debug)?;
-                let mut movement = runtime.borrow_movement_position();
-                for x in (LOCKER_CELL.x..position.position().x).rev() {
-                    position = movement
-                        .commit_cardinal(
-                            position,
-                            crate::foundation::MovementLocalPosition { x, ..LOCKER_CELL },
-                        )
-                        .map_err(debug)?;
-                }
-                assert_eq!(position.position(), LOCKER_CELL);
-            }
+            position_at_locker(&owner, first).await?;
             super::maintain_ready(owner.root).await?;
             let second = buyer(&h, &deps, &owner, admitted, 91, "Second Market Buyer").await?;
             seed_stock(&h, 3).await?;
