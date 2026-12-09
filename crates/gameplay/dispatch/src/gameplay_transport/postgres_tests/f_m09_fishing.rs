@@ -648,14 +648,15 @@ fn scenario(case: Case) -> TestResult {
 async fn observe_fishing_frames(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
-    mut intent: UseIntent,
+    intent: UseIntent,
     refs: [std::num::NonZeroU32; 7],
     digest: [u8; 32],
 ) -> TestResult {
     use oteryn_client_ui::inventory::InventoryPanel;
     use oteryn_protocol_oteryn::{CommandStatus, world_object::decode_use_result};
 
-    super::source_boss_handoff_fixtures::with_step_peer(owner, admitted, async |mut client| {
+    super::f_m09_client_replay::record_and_replay(owner, admitted, async |mut client| {
+        let mut intent = intent.clone();
         let mut panel = InventoryPanel::default();
         panel.apply(client.inventory().cloned());
         let original = panel.rows();
@@ -748,7 +749,7 @@ async fn observe_fishing_frames(
 }
 
 fn assert_client_hole(
-    client: &oteryn_session::Session<tokio::io::DuplexStream>,
+    client: &oteryn_session::Session<impl oteryn_session::SessionStream>,
     expected: u16,
 ) -> TestResult {
     let snapshot = client.world_map_snapshot().ok_or("no client map")?;
