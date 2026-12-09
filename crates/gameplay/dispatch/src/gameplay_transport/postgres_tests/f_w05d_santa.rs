@@ -7,9 +7,7 @@ use crate::durability::reward_claim_mint::{
     SANTA_PRESENT_CLAIM, SantaPresentRequest,
 };
 use crate::foundation::{CommandId, CommandRef};
-use crate::gameplay_transport::connection::{
-    ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority,
-};
+use crate::gameplay_transport::connection::{ControlLossResult, FirstEntryOutcome};
 use crate::gameplay_transport::item_ref_admission::{NativeItemWeights, generation_item_facts};
 
 #[test]
