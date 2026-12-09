@@ -772,7 +772,7 @@ async fn expire_map_pickup_after_mint(
         use crate::gameplay_transport::connection::GraceExpiryResult;
         use crate::gameplay_transport::loop_move::map_pickup::reconcile_ground_origins;
         let actor = lost.runtime_actor.ok_or("lost pickup actor")?;
-        super::seed_control_loss(harness, &owner.runtime, actor, lost.game_session_id, -1).await?;
+        super::seed_control_loss(&harness.pool, &owner.runtime, actor, lost.game_session_id, -1).await?;
         assert_eq!(
             tokio::time::timeout(Duration::from_secs(30), owner.expire_control_loss(lost)).await?,
             GraceExpiryResult::Released,

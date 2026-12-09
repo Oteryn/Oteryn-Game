@@ -434,7 +434,7 @@ pub(super) async fn recover_taming(
     assert!(owner.runtime.lock().await.actor_spell_reserved(bear));
     super::super::maintain_ready(owner.root).await?;
     if matches!(case, Cases::CreatureGrace) {
-        super::super::seed_control_loss(h, &owner.runtime, actor, session, -1).await?;
+        super::super::seed_control_loss(&h.pool, &owner.runtime, actor, session, -1).await?;
     } else {
         assert_eq!(owner.lose_control_for_cause(lost, Duration::ZERO, None).await, ControlLossResult::Recorded);
     }

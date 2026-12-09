@@ -1778,7 +1778,7 @@ async fn key_door_recovery(
     assert!(walkable(owner, door));
     super::maintain_ready(owner.root).await?;
     if fault == KeyDoorFault::RollbackAtGrace {
-        super::seed_control_loss(h, &owner.runtime, lost.runtime_actor.ok_or("door actor")?, lost.game_session_id, -1).await?;
+        super::seed_control_loss(&h.pool, &owner.runtime, lost.runtime_actor.ok_or("door actor")?, lost.game_session_id, -1).await?;
     } else {
         assert_eq!(owner.lose_control_for_cause(lost, Duration::ZERO, None).await,
             crate::gameplay_transport::connection::ControlLossResult::Recorded);
