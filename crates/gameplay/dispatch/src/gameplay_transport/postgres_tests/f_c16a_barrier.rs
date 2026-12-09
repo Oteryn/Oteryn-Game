@@ -88,7 +88,7 @@ fn wall_and_growth_refuse_occupied_blocked_off_floor_and_stale_targets_without_d
         for rune in [3180, 3156] {
             tokio::time::timeout(
                 Duration::from_secs(180),
-                barrier_case(admin.clone(), rune, None, false),
+                barrier_case(admin.clone(), rune, None, BarrierCheck::Step),
             )
             .await??;
         }
@@ -108,7 +108,12 @@ fn wall_and_growth_replay_lost_cast_and_step_results_once_across_generations() -
         ] {
             tokio::time::timeout(
                 Duration::from_secs(180),
-                barrier_case(admin.clone(), rune, Some((output, false, lifetime)), true),
+                barrier_case(
+                    admin.clone(),
+                    rune,
+                    Some((output, false, lifetime)),
+                    BarrierCheck::Replay,
+                ),
             )
             .await??;
         }
@@ -119,16 +124,50 @@ fn wall_and_growth_replay_lost_cast_and_step_results_once_across_generations() -
     })
 }
 
+#[test]
+fn wall_and_growth_keep_occupied_fire_then_replace_it_before_minting() -> TestResult {
+    run_async(async |admin| {
+        // Crystal 201189f8 src/creatures/combat/spells.cpp:607 checks an occupied
+        // tile before dispatching the placement callback.
+        for (rune, output, lifetime) in [
+            (3180, 10181, 16_000..=24_000),
+            (3156, 10182, 30_000..=60_000),
+        ] {
+            tokio::time::timeout(
+                Duration::from_secs(180),
+                barrier_case(
+                    admin.clone(),
+                    rune,
+                    Some((output, false, lifetime)),
+                    BarrierCheck::Replace,
+                ),
+            )
+            .await??;
+        }
+        println!(
+            "POSTGRES_CASE_COMPLETED wall_and_growth_keep_occupied_fire_then_replace_it_before_minting"
+        );
+        Ok(())
+    })
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BarrierCheck {
+    Step,
+    Replay,
+    Replace,
+}
+
 async fn barrier_case(
     admin: String,
     rune: u32,
     placement: Option<(u32, bool, std::ops::RangeInclusive<i64>)>,
-    recovery: bool,
+    check: BarrierCheck,
 ) -> TestResult {
     let blocking = placement.as_ref().is_none_or(|(_, blocking, _)| *blocking);
     let harness = Harness::create_with_admission_seed(admin, "c16a_barrier", true, false).await?;
     prepare_current_session(&harness).await?;
-    let recovery_source = if recovery {
+    let recovery_source = if check == BarrierCheck::Replay {
         Some(RecoverySource::start(&harness).await?)
     } else {
         None
@@ -294,7 +333,10 @@ async fn barrier_case(
     sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
         .bind(id(41).as_slice()).execute(&harness.pool).await?;
     let key = format!("oteryn:item.tibia.i{rune}");
-    seed_main_backpack(&harness, &[(key.as_str(), 3)]).await?;
+    const FIRE_RUNE: &str = "oteryn:item.tibia.i3188";
+    let inventory = [(key.as_str(), 3), (FIRE_RUNE, 3)];
+    let count = 1 + usize::from(check == BarrierCheck::Replace);
+    seed_main_backpack(&harness, &inventory[..count]).await?;
     sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
         .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
     sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
@@ -321,6 +363,9 @@ async fn barrier_case(
     let rune_definition = index
         .definition_ref("Item", &key, index.revision(&key).ok_or("rune revision")?)
         .ok_or("rune definition")?;
+    let fire_definition = index
+        .revision(FIRE_RUNE)
+        .and_then(|revision| index.definition_ref("Item", FIRE_RUNE, revision));
     let mut map_view = SessionMapView::default();
     let mut map_items = SessionItemView::resume(admitted.continuity.item_view).with_map_view();
     let Some(MapUpdate::Snapshot(snapshot)) = owner
@@ -338,17 +383,24 @@ async fn barrier_case(
     let casting = async {
         let mut client = client;
         let mut handle = None;
+        let mut fire_handle = None;
         let last_applied = loop {
             let frame = read_frame(&mut client).await?;
             let envelope = decode_wire_envelope(&frame).map_err(debug)?;
             if envelope.message_type() == MessageType::SnapshotChunk {
                 for domain in decode_snapshot_chunk(envelope.payload()).map_err(debug)?.1 {
                     if domain.domain_id == STATE_DOMAIN_CHARACTER_INVENTORY {
-                        handle = decode_character_inventory(domain.payload)
-                            .map_err(debug)?
+                        let inventory =
+                            decode_character_inventory(domain.payload).map_err(debug)?;
+                        handle = inventory
                             .entries
                             .iter()
                             .find(|item| item.item_definition_ref == rune_definition)
+                            .map(|item| item.handle);
+                        fire_handle = inventory
+                            .entries
+                            .iter()
+                            .find(|item| Some(item.item_definition_ref) == fire_definition)
                             .map(|item| item.handle);
                     }
                 }
@@ -446,7 +498,20 @@ async fn barrier_case(
         };
         let command = admitted.continuity.next_command_id;
         let payload = encode_item_use_intent(&intent).map_err(debug)?;
-        if recovery {
+        if check == BarrierCheck::Replace {
+            verify_field_replacement_precedence(
+                &owner,
+                &harness,
+                &mut client,
+                command,
+                &intent,
+                fire_handle.ok_or("Fire Field rune handle")?,
+                output,
+            )
+            .await?;
+            return Ok(None);
+        }
+        if check == BarrierCheck::Replay {
             write_command(
                 &mut client,
                 admitted.continuity.connection_generation,
@@ -1018,5 +1083,106 @@ async fn assert_barrier_recovery_counts(
         actual, expected,
         "rune {key}: receipts, removals, live barriers, charges"
     );
+    Ok(())
+}
+
+async fn verify_field_replacement_precedence(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    harness: &Harness,
+    client: &mut DuplexStream,
+    command: u64,
+    barrier: &UseIntent,
+    fire_handle: std::num::NonZeroU64,
+    output: u32,
+) -> TestResult {
+    let fire = UseIntent {
+        target: UseTarget::Item(fire_handle),
+        ..barrier.clone()
+    };
+    let result = send(
+        client,
+        command,
+        COMMAND_TYPE_USE_INTENT,
+        &encode_item_use_intent(&fire).map_err(debug)?,
+    )
+    .await?;
+    assert_eq!(
+        decode_use_result(&result).map_err(debug)?,
+        UseDisposition::Committed
+    );
+    let field: (String, String) = sqlx::query_as(
+        "SELECT item_instance_id::text, definition_production_key
+         FROM game_item_ground_locations JOIN game_item_instances USING(item_instance_id)",
+    )
+    .fetch_one(&harness.pool)
+    .await?;
+    assert_eq!(field.1, "oteryn:item.tibia.i21465");
+
+    let result = send(
+        client,
+        command + 1,
+        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+        &encode_step_intent(StepDirection::East),
+    )
+    .await?;
+    assert_eq!(
+        decode_step_result(&result).map_err(debug)?,
+        StepDisposition::Moved
+    );
+    owner.states.test_owner_time.store(
+        owner.owner_now().get() + 3_000_001,
+        std::sync::atomic::Ordering::Relaxed,
+    );
+    let cast = encode_item_use_intent(barrier).map_err(debug)?;
+    let result = send(client, command + 2, COMMAND_TYPE_USE_INTENT, &cast).await?;
+    assert_eq!(
+        decode_use_result(&result).map_err(debug)?,
+        UseDisposition::TargetIllegal
+    );
+    let still_ground: Vec<String> =
+        sqlx::query_scalar("SELECT item_instance_id::text FROM game_item_ground_locations LIMIT 2")
+            .fetch_all(&harness.pool)
+            .await?;
+    assert_eq!(still_ground, [field.0.as_str()]);
+    let occupied_receipts: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_spell_item_receipts WHERE command_id=$1::text::numeric",
+    )
+    .bind((command + 2).to_string())
+    .fetch_one(&harness.pool)
+    .await?;
+    assert_eq!(occupied_receipts, 0);
+
+    let result = send(
+        client,
+        command + 3,
+        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+        &encode_step_intent(StepDirection::West),
+    )
+    .await?;
+    assert_eq!(
+        decode_step_result(&result).map_err(debug)?,
+        StepDisposition::Moved
+    );
+    let result = send(client, command + 4, COMMAND_TYPE_USE_INTENT, &cast).await?;
+    assert_eq!(
+        decode_use_result(&result).map_err(debug)?,
+        UseDisposition::Committed
+    );
+    let replacement: (String, String) = sqlx::query_as(
+        "SELECT item_instance_id::text, definition_production_key
+         FROM game_item_ground_locations JOIN game_item_instances USING(item_instance_id)",
+    )
+    .fetch_one(&harness.pool)
+    .await?;
+    assert_eq!(replacement.1, format!("oteryn:item.tibia.i{output}"));
+    let operations: Vec<(i16, String)> = sqlx::query_as(
+        "SELECT l.operation_kind,l.item_instance_id::text
+         FROM game_spell_item_lines l JOIN game_spell_item_receipts r USING(transaction_id)
+         WHERE r.command_id=$1::text::numeric ORDER BY l.ordinal LIMIT 3",
+    )
+    .bind((command + 4).to_string())
+    .fetch_all(&harness.pool)
+    .await?;
+    assert_eq!(operations, [(2, field.0), (1, replacement.0)]);
     Ok(())
 }
