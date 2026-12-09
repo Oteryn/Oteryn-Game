@@ -117,6 +117,10 @@ async fn cast_and_relogin(
 ) -> TestResult {
     let recovery = RecoverySource::start(h).await?;
     prepare_owned_session(h).await?;
+    // Fresh native admission initializes Prey against the world's committed reset.
+    if access == Access::Eligible {
+        super::daily_reward_fixtures::epoch(h, 1).await?;
+    }
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
         .root
