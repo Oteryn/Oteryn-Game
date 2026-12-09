@@ -8,7 +8,7 @@ type TestResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
 
 const TEST_NAME: &str =
     "zoomed_minimap_click_uses_the_last_opaque_icon_and_preserves_palette_colors";
-const WORLD: &str = "11111111-1111-4111-8111-111111111111";
+const WORLD: &str = "11111111-1111-7111-8111-111111111111";
 const ORIGIN: ActorPosition = ActorPosition {
     x: 100,
     y: 200,
@@ -66,7 +66,7 @@ fn zoomed_minimap_click_uses_the_last_opaque_icon_and_preserves_palette_colors()
 
 async fn check_projection() -> TestResult {
     let game_session_id = wire::GameSessionId::decode(&[
-        0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x41, 0x11, 0x81, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11,
+        0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x71, 0x11, 0x81, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11,
         0x11,
     ])?;
     let (client, mut peer) = tokio::io::duplex(65536);
