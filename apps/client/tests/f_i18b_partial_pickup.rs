@@ -56,7 +56,8 @@ async fn replay() -> Result<(), TestError> {
             tokio::task::yield_now().await;
         }
     })
-    .await?;
+    .await
+    .map_err(|_| "initial Browse Field and backpack views did not arrive")?;
     let [stack, neighbour] = source.entries.as_slice() else {
         return Err("recording must start with two adjacent coin stacks".into());
     };
@@ -88,7 +89,8 @@ async fn replay() -> Result<(), TestError> {
             tokio::task::yield_now().await;
         }
     })
-    .await?;
+    .await
+    .map_err(|_| "Browse Field did not apply the recorded pickup page delta")?;
     let [after_source, after_target] = panel.views.views.as_slice() else {
         return Err("the same page delta must retain both open views".into());
     };
@@ -105,6 +107,7 @@ async fn replay() -> Result<(), TestError> {
     };
     assert_eq!((picked_up.handle.get(), picked_up.count.get()), (53, 3));
     assert_eq!(picked_up.item_definition_ref, stack.item_definition_ref);
+    assert!(!link.item_movement().pending);
     assert_eq!(link.container_panel().views.as_ref(), Some(&panel.views));
 
     drop(link);
