@@ -276,6 +276,32 @@ impl Dependencies {
         owner.rooms = crate::gameplay_transport::SeamRooms::new(None, self.combat_room.as_ref());
         owner
     }
+    /// Direct installs need the same admitted Character lease as normal first entry.
+    async fn bind_current_lease(&self, owner: &ComposedFreshAdmission<'_, '_, '_>) -> TestResult {
+        let fence =
+            death_ml_loss_composed_fixtures::current_fence(owner, self.admitted.game_session_id)
+                .await?;
+        self.bind_lease(fence.item_fence()).await
+    }
+
+    async fn bind_lease(
+        &self,
+        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    ) -> TestResult {
+        use crate::foundation::{CharacterId, CharacterLease};
+        let lease = CharacterLease::new(
+            CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,
+            fence.character_lease_generation,
+        )
+        .map_err(debug)?;
+        self.runtime
+            .lock()
+            .await
+            .bind_attacker_lease(self.actor, fence.game_session_id, lease)
+            .map_err(debug)?;
+        Ok(())
+    }
+
     async fn initialize(&self, owner: &ComposedFreshAdmission<'_, '_, '_>) {
         self.initialize_player(owner, self.actor, self.admitted.game_session_id)
             .await;

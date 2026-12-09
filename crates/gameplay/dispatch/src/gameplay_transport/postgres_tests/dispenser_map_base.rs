@@ -381,6 +381,7 @@ async fn scenario(admin: String, case: CaskCase, test: &str) -> TestResult {
         }
     }
     if case == CaskCase::Step {
+        deps.bind_lease(fence).await?;
         let retired: bool = sqlx::query_scalar(
             "SELECT lifecycle=2 FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
         ).bind(&cask).fetch_one(&harness.pool).await?;
