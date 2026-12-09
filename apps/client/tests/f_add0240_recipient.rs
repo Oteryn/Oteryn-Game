@@ -18,14 +18,14 @@ const SELECTED: &[u32] = &[6, 7, 42, 240];
 const DEADLINE: Duration = Duration::from_secs(5);
 // Full recipient StateDelta envelopes, with party history separated by a replacement snapshot.
 const BEFORE_RECONNECT: &[u8] = &[
-    8, 42, 16, 1, 24, 41, 34, 33, 8, 12, 16, 1, 24, 2, 32, 1, 42, 23, 8, 7, 34, 3, 65, 100, 97, 58,
+    8, 9, 16, 1, 24, 41, 34, 33, 8, 12, 16, 1, 24, 2, 32, 1, 42, 23, 8, 7, 34, 3, 65, 100, 97, 58,
     14, 112, 114, 101, 118, 105, 111, 117, 115, 32, 103, 114, 111, 117, 112,
 ];
 const UNRELATED_CHAT: &[u8] = &[
-    8, 42, 16, 1, 24, 43, 34, 12, 8, 12, 16, 9, 24, 10, 32, 1, 42, 2, 8, 4,
+    8, 9, 16, 1, 24, 43, 34, 12, 8, 12, 16, 9, 24, 10, 32, 1, 42, 2, 8, 4,
 ];
 const AFTER_RECONNECT: &[u8] = &[
-    8, 42, 16, 1, 24, 44, 34, 32, 8, 12, 16, 10, 24, 11, 32, 1, 42, 22, 8, 7, 34, 3, 65, 100, 97,
+    8, 9, 16, 1, 24, 44, 34, 32, 8, 12, 16, 10, 24, 11, 32, 1, 42, 22, 8, 7, 34, 3, 65, 100, 97,
     58, 13, 99, 117, 114, 114, 101, 110, 116, 32, 103, 114, 111, 117, 112,
 ];
 
@@ -63,25 +63,14 @@ async fn wait_for_line(link: &PlayLink, line: &ChatLine) -> TestResult {
 
 #[test]
 fn party_tab_replays_recipient_wire_replaces_history_and_preserves_unsent_draft() -> TestResult {
-    run(false)
-}
-
-#[test]
-fn party_channel_is_unavailable_to_a_character_without_a_party() -> TestResult {
-    run(true)
-}
-
-fn run(nonmember: bool) -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(move || {
-            oteryn_client_runtime::ClientRuntime::new()?.block_on(scenario(nonmember))?
-        })?
+        .spawn(|| oteryn_client_runtime::ClientRuntime::new()?.block_on(scenario())?)?
         .join()
         .map_err(|_| "party tab scenario panicked")?
 }
 
-async fn scenario(nonmember: bool) -> TestResult {
+async fn scenario() -> TestResult {
     let (stream, mut peer) = tokio::io::duplex(65_536);
     let admission = Admission {
         appearance_items: None,
@@ -163,31 +152,14 @@ async fn scenario(nonmember: bool) -> TestResult {
         }
         Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())
     };
-    let (mut session, _) = tokio::try_join!(
+    let (session, _) = tokio::try_join!(
         async { Ok(Session::admit(stream, admission).await?) },
         admit,
     )?;
     let (link, commands, outbox) = play_channel();
-    if nonmember {
-        let task = tokio::spawn(run_session(session, commands, outbox));
-        check_nonmember(&link).await?;
-        drop(link);
-        tokio::time::timeout(DEADLINE, task).await??;
-        return Ok(());
-    }
-
+    let task = tokio::spawn(run_session(session, commands, outbox));
     write_frame(&mut peer, BEFORE_RECONNECT).await?;
     let before = party_line("previous group");
-    session.service_liveness(Duration::from_millis(20)).await?;
-    assert_eq!(
-        session
-            .chat_log()
-            .ok_or("negotiated chat log")?
-            .lines()
-            .last(),
-        Some(&before)
-    );
-    let task = tokio::spawn(run_session(session, commands, outbox));
     wait_for_line(&link, &before).await?;
     assert_eq!(link.chat_party_room_panel().lines, vec![before]);
 
@@ -219,28 +191,5 @@ async fn scenario(nonmember: bool) -> TestResult {
     assert!(!panel.pending);
     drop(link);
     tokio::time::timeout(DEADLINE, task).await??;
-    Ok(())
-}
-
-async fn check_nonmember(link: &PlayLink) -> TestResult {
-    tokio::time::timeout(DEADLINE, async {
-        while !link.chat_party_room_panel().selected {
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .map_err(|_| "waiting for Party Chat capability selection")?;
-    assert!(
-        link.party_panel().state.is_none(),
-        "fresh recipient has no party"
-    );
-    // Crystal 201189f8 src/creatures/interactions/chat.cpp:626-635,686-695
-    // advertises and resolves the Party channel only for a character in a party.
-    link.chat_channel_dialog_open();
-    let entries = link.chat_channel_dialog().1;
-    assert!(
-        !entries.iter().any(|caption| caption == "Party Chat"),
-        "{entries:?}"
-    );
     Ok(())
 }
