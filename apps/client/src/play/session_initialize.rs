@@ -299,6 +299,9 @@ pub(super) fn initialize<T: Stepper>(
             session.server_mechanic_selected(CAPABILITY_NAME_INPUT_V1),
         );
     }
+    mailbox::lock(&outbox.0)
+        .store
+        .paid_awaiting_delivery_supported = session.feature_selected(753);
     outbox.store_tokens_initialize(session.server_mechanic_selected(479));
     outbox.premium_game_initialize(session.feature_selected(97));
     outbox.vip_presence_initialize(session.feature_selected(258), session.feature_selected(513));

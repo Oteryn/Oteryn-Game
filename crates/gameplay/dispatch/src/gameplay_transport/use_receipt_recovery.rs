@@ -515,6 +515,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !ingress.pending_reconciliation(reference) {
             return Some(());
         }
+        if let UseReceipt::StoreClaim(original, recovery) = &receipt {
+            if lost.item_fence != Some(*original) {
+                return None;
+            }
+            return super::store::claim::recover(self, reference, *original, recovery, &wire).await;
+        }
+        if let UseReceipt::StorePurchase(original, recovery) = &receipt {
+            if lost.item_fence != Some(*original) {
+                return None;
+            }
+            return super::store::purchase_recovery::recover(self, reference, recovery).await;
+        }
         if let UseReceipt::Consumable(retained) = &receipt {
             return self
                 .recover_consumable(
@@ -1171,7 +1183,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(());
         }
         let disposition = match receipt {
-            UseReceipt::ItemMutation(_)
+            UseReceipt::StorePurchase(..)
+            | UseReceipt::StoreClaim(..)
+            | UseReceipt::ItemMutation(_)
             | UseReceipt::ConsumeTransform(_)
             | UseReceipt::FieldRemoval { .. }
             | UseReceipt::Dispenser(_)

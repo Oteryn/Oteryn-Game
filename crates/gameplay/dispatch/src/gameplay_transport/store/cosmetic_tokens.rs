@@ -8,7 +8,7 @@ pub(super) async fn purchase(
     let request = wire::decode_purchase_request(payload).ok()?;
     if owner.store_purchases != StorePurchaseMode::Enabled {
         let fence = admitted.item_fence?;
-        let retained = owner.root.has_store_purchase_request(request.purchase_request_id, admitted.controller?.account_id, *fence.character_id.as_bytes()).await.ok()?;
+        let retained = owner.root.has_store_purchase_request(request.purchase_request_id, admitted.controller?.account_id, *fence.character_id.as_bytes()).await.inspect_err(purchase_recovery::flag).ok()?;
         if !retained { return Some(refusal(wire::StorePurchaseCode::PurchaseDisabled)); }
     }
     let fence = gameplay_fence(owner, admitted).await?;
@@ -20,8 +20,9 @@ pub(super) async fn purchase(
         character_id: *fence.character_id.as_bytes(),
         binding,
     };
+    purchase_recovery::journal(&journal, true);
     if request.currency == wire::cosmetic_tokens::CURRENCY
-        && let Some(answer) = owner.root.read_store_purchase_answer(journal.clone()).await.ok()?
+        && let Some(answer) = owner.root.read_store_purchase_answer(journal.clone()).await.inspect_err(purchase_recovery::flag).ok()?
     {
         return wire::decode_purchase_result(&answer).ok();
     }
@@ -47,7 +48,7 @@ pub(super) async fn purchase(
     if !crate::content::store_cosmetics::compatible(native, cosmetic) {
         return Some(refusal(wire::StorePurchaseCode::OfferUnavailable));
     }
-    owner
+    let write = owner
         .root
         .purchase_store_cosmetic_tokens(
             owner.character,
@@ -57,7 +58,14 @@ pub(super) async fn purchase(
             request.offer_key,
             request.catalog_revision,
             native.clone(),
-        )
-        .await
-        .ok()
+        );
+    #[cfg(test)]
+    let result = if purchase_recovery::LOSE_TOKEN_COMMIT.try_with(|()| ()).is_ok() {
+        crate::durability::with_commit_transport_loss(
+            std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)), write,
+        ).await
+    } else { write.await };
+    #[cfg(not(test))]
+    let result = write.await;
+    result.inspect_err(purchase_recovery::flag).ok()
 }

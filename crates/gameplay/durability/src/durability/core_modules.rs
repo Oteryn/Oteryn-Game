@@ -176,11 +176,11 @@ pub mod world_reset;
 
 pub use admission_journal::AdmissionReconnectJournal;
 #[cfg(any(test, feature = "test-support"))]
-pub use db::{with_commit_transport_loss, with_stalled_commit_response, with_stalled_food_mint_response};
+pub use db::{with_store_commit_ack_loss, with_commit_transport_loss, with_stalled_commit_response, with_stalled_food_mint_response};
 pub use db::{
     DB_PASS_DEADLINE, DurabilityRoot, DurabilityRootConfig, ForegroundDemand, HolderPoolMetrics, HolderWaiter,
     IssuedSemanticPass, ROOT_RECOVERY_WINDOW, SemanticPassReturn, holder_deadline,
-    holder_wait_forbidden, observe_checkout_refusal, observe_house_command_commit, outside_holder_deadline,
+    holder_wait_forbidden, observe_checkout_refusal, observe_house_command_commit, observe_store_command_commit, outside_holder_deadline,
     with_holder_contention, with_holder_deadline, with_pass_issuance_deadline, with_holder_trace,
 };
 pub use schema::{MigrationExecutor, SchemaCompatibility};

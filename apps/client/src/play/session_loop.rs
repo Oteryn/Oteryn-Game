@@ -307,7 +307,9 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 }
                 Err(error) => error,
             },
-            Ok(PlayCommand::ServerMechanic(request)) => match session.server_mechanic(&request).await {
+            Ok(PlayCommand::ServerMechanic(request)) => {
+                if !outbox.retain_store_confirmation(&request) { continue; }
+                match session.server_mechanic(&request).await {
                 Ok(response) => {
                     match request.capability {
                         290 if request.command_type==505 => outbox.cast_chat_result(&response),
@@ -337,6 +339,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                     continue;
                 }
                 Err(error) => error,
+                }
             },
             Ok(PlayCommand::Animus(payload)) => match session.animus(&payload).await {
                 Ok(result) => {

@@ -1,0 +1,31 @@
+[
+  {
+    "mechanic": "0753-store-paid-awaiting-delivery",
+    "kind": "panels",
+    "id": "0753-store-paid-awaiting-delivery-panel",
+    "status": "supported",
+    "entry": "protocol.rs::apply_result"
+  },
+  {
+    "mechanic": "0753-store-paid-awaiting-delivery",
+    "kind": "handlers",
+    "id": "0753-store-paid-awaiting-delivery-result",
+    "status": "supported",
+    "commands": [],
+    "direction": "server_to_client",
+    "capability": 753,
+    "entry": "protocol.rs::apply_result",
+    "not_applicable": {
+      "input": "Retry purchase uses the original Store command.",
+      "settings": "No new local setting.",
+      "state": "The existing StorePanel owns the pending confirmation.",
+      "protocol": "Uses the selected Store purchase result decoder.",
+      "view": "The existing Store purchase notice renders the result."
+    },
+    "push_messages": [
+      "CommandResult::StorePurchaseResult"
+    ],
+    "reducer": "protocol.rs::apply_result",
+    "test": "protocol.rs::paid_pending_preserves_confirmation"
+  }
+]
