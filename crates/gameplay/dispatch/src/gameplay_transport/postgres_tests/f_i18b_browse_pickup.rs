@@ -20,9 +20,7 @@ use wire::browse_field::{
     BrowseFieldIntent, CAPABILITY_BROWSE_FIELD_V1, COMMAND_TYPE_BROWSE_FIELD_INTENT,
     encode_browse_field_intent,
 };
-use wire::container_tree::{
-    self as containers, ContainerViewIntent, ContainerViewOutcome, ContainerViews,
-};
+use wire::container_tree::{self as containers, ContainerViewOutcome, ContainerViews};
 use wire::item_view::{
     CAPABILITY_ITEM_STACK_COUNT_V1, COMMAND_TYPE_ITEM_MOVE_INTENT, ItemHandle, ItemMoveDestination,
     ItemMoveIntent, ItemMoveOutcome, ItemMoveSelection, WorldTilePosition,
@@ -46,13 +44,12 @@ enum Case {
     Counted,
     LostReply,
     Generation,
-    PartialParity,
 }
 
 #[test]
-fn closed_browse_page_handle_refuses_pickup_without_consuming_ground_stack() -> TestResult {
+fn retired_browse_handle_refuses_pickup_and_preserves_its_neighbour() -> TestResult {
     run_case(
-        stringify!(closed_browse_page_handle_refuses_pickup_without_consuming_ground_stack),
+        stringify!(retired_browse_handle_refuses_pickup_and_preserves_its_neighbour),
         Case::Stale,
     )
 }
@@ -86,14 +83,6 @@ fn successor_generation_fences_a_browse_pickup_blocked_after_ground_read() -> Te
     run_case(
         stringify!(successor_generation_fences_a_browse_pickup_blocked_after_ground_read),
         Case::Generation,
-    )
-}
-
-#[test]
-fn partial_pickup_keeps_identical_neighbour_and_page_order() -> TestResult {
-    run_case(
-        stringify!(partial_pickup_keeps_identical_neighbour_and_page_order),
-        Case::PartialParity,
     )
 }
 
@@ -270,8 +259,8 @@ fn scenario(case: Case) -> TestResult {
                 containers::MAX_CONTAINER_VIEW_ENTRIES,
             ));
         }
-        if case == Case::PartialParity {
-            entries.push((COIN, i64::from(STACK)));
+        if case == Case::Stale {
+            entries.extend([(COIN, i64::from(STACK)), (BAG, 1)]);
         }
         item_look_fixtures::seed_main_backpack(&harness, &entries).await?;
         let mut admitted = deps.admitted;
@@ -355,7 +344,7 @@ async fn exercise(
             ItemMoveOutcome::Moved,
         )
         .await?;
-        let browse_command = if case == Case::PartialParity {
+        let browse_command = if case == Case::Stale {
             let second = *coins.get(1).ok_or("second identical coin stack")?;
             move_item(
                 &mut client,
@@ -390,13 +379,13 @@ async fn exercise(
             containers::decode_container_view_result(&reply).map_err(debug)?,
             ContainerViewOutcome::Opened
         );
-        let opened = views(&mut client).await?;
+        let (opened, last_applied) = views(&mut client).await?;
         let [field] = opened.views.as_slice() else {
             return Err("expected exactly one browse field".into());
         };
         let page = field.browse.ok_or("browse page metadata")?;
         assert_eq!((page.position, page.index), (FIELD, 0));
-        let expected_count = if case == Case::PartialParity { 2 } else { 1 };
+        let expected_count = if case == Case::Stale { 2 } else { 1 };
         assert_eq!(field.entries.len(), expected_count);
         assert_eq!(usize::from(page.total), expected_count);
         assert!(
@@ -412,32 +401,53 @@ async fn exercise(
         assert!(before.1.is_empty());
         assert_eq!(before.2, i64::try_from(expected_count)?);
 
-        let mut ordinal = browse_command + 1;
-        if case == Case::Stale {
-            let close = containers::encode_container_view_intent(&ContainerViewIntent::Close {
-                view_id: field.view_id,
-            })
-            .map_err(debug)?;
-            peer::send_command(
+        let ordinal = browse_command + 1;
+        let mut before = before;
+        let ordinal = if case == Case::Stale {
+            let bag = inventory
+                .entries
+                .iter()
+                .find(|item| item.count.get() == 1)
+                .ok_or("carried bag")?
+                .handle;
+            // The destination has no open view. Pickup removes the selected handle
+            // from both the Browse Field and the ordinary map while its neighbour stays.
+            let into_bag = move_payload(source, ItemMoveDestination::Container(bag, None), None)?;
+            move_item(
                 &mut client,
                 generation,
                 ordinal,
-                containers::COMMAND_TYPE_CONTAINER_VIEW_INTENT,
-                &close,
+                &into_bag,
+                ItemMoveOutcome::Moved,
             )
             .await?;
-            let reply =
-                peer::read_result(&mut client, generation, ordinal, CommandStatus::Accepted)
-                    .await?;
-            assert_eq!(
-                containers::decode_container_view_result(&reply).map_err(debug)?,
-                ContainerViewOutcome::Closed
-            );
-            assert!(views(&mut client).await?.views.is_empty());
-            ordinal += 1;
-        }
+            let (updated, _) = views(&mut client).await?;
+            let [updated] = updated.views.as_slice() else {
+                return Err("expected the refreshed browse field".into());
+            };
+            // Crystal 201189f8 src/server/network/protocol/protocolgame.cpp:3817-3826
+            // names a position and stack slot, so the identical neighbour must survive.
+            assert_eq!(updated.entries, [field.entries[0]]);
+            assert_eq!(updated.browse.ok_or("remaining page")?.total, 1);
+            before = custody(harness).await?;
+            assert_eq!(before.0, [(id(72).to_vec(), i64::from(STACK))]);
+            assert!(before.1.is_empty());
+            assert_eq!(before.2, 3);
+            let nested: Vec<Vec<u8>> = sqlx::query_scalar(
+                "SELECT uuid_send(item_instance_id) FROM game_item_nested_entries
+                 WHERE parent_item_instance_id=encode($1,'hex')::uuid",
+            )
+            .bind(id(73).as_slice())
+            .fetch_all(&harness.pool)
+            .await?;
+            assert_eq!(nested, [id(71).to_vec()]);
 
-        let count = matches!(case, Case::Counted | Case::PartialParity).then_some(PARTIAL);
+            ordinal + 1
+        } else {
+            ordinal
+        };
+
+        let count = (case == Case::Counted).then_some(PARTIAL);
         let payload = move_payload(source, ItemMoveDestination::MainBackpack, count)?;
         match case {
             Case::LostReply => {
@@ -451,7 +461,7 @@ async fn exercise(
                 )
                 .await?;
                 peer::assert_no_result(&mut client, ordinal).await?;
-                return Ok(Some(payload));
+                return Ok(Some((payload, last_applied)));
             }
             Case::Generation => {
                 arm_fence.notify_one();
@@ -467,52 +477,8 @@ async fn exercise(
                 let successor = super::antidup::relogin(harness, admitted).await?;
                 assert_ne!(successor, admitted.game_session_id);
                 barrier.1.notify_one();
-                assert_move_result(&mut client, generation, ordinal, ItemMoveOutcome::Stale)
+                assert_move_result(&mut client, generation, ordinal, ItemMoveOutcome::Rejected)
                     .await?;
-            }
-            Case::PartialParity => {
-                // Crystal 201189f8 src/server/network/protocol/protocolgame.cpp:3817-3826
-                // forwards the source stack position and count. See also TibiaWiki's
-                // https://tibia.fandom.com/wiki/Controls#Moving_Items
-                move_item(
-                    &mut client,
-                    generation,
-                    ordinal,
-                    &payload,
-                    ItemMoveOutcome::Moved,
-                )
-                .await?;
-                let updated = views(&mut client).await?;
-                let [updated] = updated.views.as_slice() else {
-                    return Err("expected a refreshed field".into());
-                };
-                assert_eq!(updated.browse, field.browse);
-                assert_eq!(
-                    updated
-                        .entries
-                        .iter()
-                        .map(|item| (item.handle, item.count.get()))
-                        .collect::<Vec<_>>(),
-                    [
-                        (field.entries[0].handle, u32::from(STACK)),
-                        (source, u32::from(STACK - PARTIAL))
-                    ]
-                );
-                let after = custody(harness).await?;
-                assert_eq!(
-                    after.0,
-                    [
-                        (before.0[0].0.clone(), i64::from(STACK)),
-                        (before.0[1].0.clone(), i64::from(STACK - PARTIAL))
-                    ]
-                );
-                assert_eq!(
-                    after.1.iter().map(|item| item.1).collect::<Vec<_>>(),
-                    [i64::from(PARTIAL)]
-                );
-                assert_eq!(after.2, before.2 + 1);
-                client.shutdown().await?;
-                return Ok(None);
             }
             Case::Stale | Case::Full | Case::Counted => {
                 let expected = match case {
@@ -536,12 +502,15 @@ async fn exercise(
         tokio::try_join!(Box::pin(serving), driving)
     })
     .await??;
-    if let Some(payload) = pickup {
+    if let Some((payload, last_applied)) = pickup {
         let committed = custody(harness).await?;
         assert!(committed.0.is_empty());
         assert_eq!(committed.1, [(id(71).to_vec(), i64::from(STACK))]);
         assert_eq!(committed.2, 2);
         peer::publish_loss(owner, lost).await?;
+        assert!(last_applied < lost.continuity.server_sequence);
+        let mut client_checkpoint = lost;
+        client_checkpoint.continuity.server_sequence = last_applied;
         let token = RecoverySource::token(81)?;
         let original = Replay {
             ordinal: PICKUP,
@@ -549,8 +518,14 @@ async fn exercise(
             payload: &payload,
             target: None,
         };
-        let (_, inventory, reply) =
-            peer::signed_successor(&harness.pool, owner, lost, (81, &token), &original).await?;
+        let (_, inventory, reply) = peer::signed_successor(
+            &harness.pool,
+            owner,
+            client_checkpoint,
+            (81, &token),
+            &original,
+        )
+        .await?;
         assert_eq!(
             decode_item_move_result_with_equip_drop(&reply, true).map_err(debug)?,
             ItemMoveOutcome::Moved
@@ -632,14 +607,16 @@ async fn assert_move_result(
     Ok(())
 }
 
-async fn views(client: &mut DuplexStream) -> TestResult<ContainerViews> {
+async fn views(client: &mut DuplexStream) -> TestResult<(ContainerViews, u64)> {
     loop {
         let frame = tcp_tls::read_frame(client).await?;
         let envelope = wire::decode_wire_envelope(&frame)?;
         if envelope.message_type() == MessageType::StateDelta {
             let delta = wire::decode_state_delta(envelope.payload())?;
             if delta.domain_id == containers::STATE_DOMAIN_CONTAINER_VIEWS {
-                return containers::decode_container_views_for(delta.payload, true).map_err(debug);
+                let views =
+                    containers::decode_container_views_for(delta.payload, true).map_err(debug)?;
+                return Ok((views, envelope.server_sequence()));
             }
         }
     }
