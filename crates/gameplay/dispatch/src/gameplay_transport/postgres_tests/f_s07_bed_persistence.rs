@@ -58,6 +58,7 @@ fn bed_wake_consumes_only_whole_food_periods_even_at_the_vitals_caps() -> TestRe
                 }
                 drop(owner);
                 drop(authority);
+                drop(seal);
                 h.cleanup().await?;
             }
             eprintln!("POSTGRES_CASE_COMPLETED {NAME}");
