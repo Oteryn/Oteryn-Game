@@ -185,31 +185,31 @@ async fn replay_session(
         join(&mut peer, selected),
     );
     joined?;
-    let (link, commands, outbox) = play_channel();
-    let task = tokio::spawn(run_session(session?, commands, outbox));
-    while link.spell_catalog_panel().catalog.entries().is_empty() {
-        tokio::task::yield_now().await;
-    }
-    assert_eq!(link.actor_vitals().ok_or("initial HUD vitals")?.mana, 100);
+    let session = session?;
     let origin = ActorPosition {
         x: 100,
         y: 200,
         floor: 8,
     };
-    let at = destination.unwrap_or(origin);
-    let mut position = None;
-    while position.is_none() {
-        if let Some(PlayEvent::Pushed(pushed)) = link.poll() {
-            position = pushed.own;
-        }
+    assert_eq!(session.world_spatial().actor_position, origin);
+    let (link, commands, outbox) = play_channel();
+    let task = tokio::spawn(run_session(session, commands, outbox));
+    while link.spell_catalog_panel().catalog.entries().is_empty() {
+        assert!(
+            !task.is_finished(),
+            "play loop ended before publishing the catalogue"
+        );
         tokio::task::yield_now().await;
     }
-    assert_eq!(position, Some(origin));
+    assert_eq!(link.actor_vitals().ok_or("initial HUD vitals")?.mana, 100);
+    let at = destination.unwrap_or(origin);
+    let mut position = origin;
     assert!(link.assign_bar_action(
         0,
-        BarAction::Text {
-            text: "exani tera".into(),
-            send_automatically: true,
+        BarAction::Spell {
+            name: "Magic Rope".into(),
+            words: "exani tera".into(),
+            aim: Default::default(),
         }
     ));
     link.cast_spell_slot(NonZeroU32::MIN);
@@ -261,16 +261,20 @@ async fn replay_session(
     let mut effects = Vec::new();
     while effects.is_empty()
         || link.actor_vitals().is_none_or(|vitals| vitals.mana != 80)
-        || position != Some(at)
+        || position != at
     {
         if let Some(PlayEvent::Pushed(pushed)) = link.poll() {
-            position = pushed.own.or(position);
+            position = pushed.own.unwrap_or(position);
             effects.extend(pushed.visuals);
             assert!(pushed.chat_lines.is_empty());
         }
+        assert!(
+            !task.is_finished(),
+            "play loop ended before publishing the cast"
+        );
         tokio::task::yield_now().await;
     }
-    assert_eq!(position, Some(at));
+    assert_eq!(position, at);
     assert_eq!(
         effects,
         [PresentationEventKind::MagicEffect {
