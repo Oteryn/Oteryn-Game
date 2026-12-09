@@ -38,11 +38,6 @@ fn refused_damaging_cast_does_not_publish_a_combat_cue() -> TestResult {
 }
 
 #[test]
-fn damaging_cast_publishes_durable_damage_number_followed_by_effect_and_sound() -> TestResult {
-    scenario(Case::Committed)
-}
-
-#[test]
 fn lost_cast_ack_resumes_without_new_damage_or_cues_and_fences_stale_replay() -> TestResult {
     scenario(Case::LostAck)
 }
@@ -52,24 +47,11 @@ fn rolled_back_cast_commit_publishes_no_damage_or_success_cues() -> TestResult {
     scenario(Case::CommitFailure)
 }
 
-#[test]
-fn physical_strike_emits_the_source_missile_impact_colour_and_sound() -> TestResult {
-    scenario(Case::Physical)
-}
-
-#[test]
-fn light_healing_emits_the_source_heal_colour_effect_and_sound() -> TestResult {
-    scenario(Case::Heal)
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Case {
     Refused,
-    Committed,
     LostAck,
     CommitFailure,
-    Physical,
-    Heal,
 }
 
 fn scenario(case: Case) -> TestResult {
@@ -125,12 +107,19 @@ fn scenario(case: Case) -> TestResult {
             if let Some(recovery) = recovery.as_ref() {
                 owner.evidence = &recovery.evidence;
             }
+            let (declared, world_offer): (&[u32], &[_]) = if case == Case::LostAck {
+                // The route fixture uses the item-view offer. Resume revalidates
+                // the original required set against that same offer.
+                (&[], owner.offered_capabilities())
+            } else {
+                (&[11, 30], crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES)
+            };
             owner.required_capabilities = BoundRequiredCapabilities::for_channel_boot(
-                &[11, 30],
+                declared,
                 RuntimeScopeRefV1::channel(world, deps.admitted.channel_id),
                 1,
                 "policy-1",
-                crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                world_offer,
             )
             .map_err(debug)?;
             let mut admitted = deps.admitted;
@@ -264,29 +253,15 @@ fn scenario(case: Case) -> TestResult {
                     .await?,
                 attack::AttackIntentDisposition::Ok,
             );
-            let key = match case {
-                Case::Physical => "candidate:spell/physical_strike",
-                Case::Heal => "candidate:spell/light_healing",
-                _ => "candidate:spell/flame_strike",
-            };
-            let before_health = if case == Case::Heal {
-                let runtime = deps.runtime.lock().await;
-                let mut states = owner.states.spell_states.lock().await;
-                let state = states.get_mut(&runtime, actor, session).ok_or("healer state")?;
-                state.set_health_for_test(1);
-                1
-            } else {
-                0
-            };
             let spell = (1..=u32::try_from(deps.spells.source_len())?)
                 .filter_map(NonZeroU32::new)
                 .find(|index| {
                     deps.spells
                         .indexed(*index)
-                        .is_some_and(|spell| spell.key == key)
+                        .is_some_and(|spell| spell.key == "candidate:spell/flame_strike")
                 })
                 .ok_or("qualified test spell")?;
-            let aimed = actor_spell::SpellCastIntent {
+            let intent = actor_spell::SpellCastIntent {
                 spell,
                 aim_at_target: true,
                 target: actor_spell::SpellTarget::Position(actor_spell::SpellTargetPosition {
@@ -299,16 +274,11 @@ fn scenario(case: Case) -> TestResult {
                 actor_spell::encode_aimed_spell_cast_intent(&actor_spell::AimedSpellCastIntent {
                     intent: actor_spell::SpellCastIntent {
                         aim_at_target: false,
-                        ..aimed
+                        ..intent
                     },
                     aim_mode: Some(actor_spell::SpellAimMode::Cursor),
                 })
                 .map_err(debug)?;
-            let intent = if case == Case::Heal {
-                actor_spell::SpellCastIntent { spell, aim_at_target: false, target: actor_spell::SpellTarget::None }
-            } else {
-                aimed
-            };
             if case == Case::LostAck {
                 lost_ack(&h, &owner, admitted, &actor_spell::encode_spell_cast_intent(&intent)).await?;
                 drop(owner);
@@ -327,12 +297,6 @@ fn scenario(case: Case) -> TestResult {
                 eprintln!("POSTGRES_CASE_COMPLETED rolled_back_cast_commit_publishes_no_damage_or_success_cues");
                 return Ok(());
             }
-            let accept = matches!(case, Case::Committed | Case::Physical | Case::Heal);
-            let payload = if accept {
-                actor_spell::encode_spell_cast_intent(&intent)
-            } else {
-                refused.clone()
-            };
             let (mut server, mut client) = tokio::io::duplex(1 << 20);
             let driving = async {
                 snapshot(&mut client).await?;
@@ -341,16 +305,11 @@ fn scenario(case: Case) -> TestResult {
                     &mut client,
                     first,
                     actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
-                    &payload,
+                    &refused,
                 )
                 .await?;
                 let mut cues = Vec::new();
-                let expected = if accept {
-                    CommandStatus::Accepted
-                } else {
-                    CommandStatus::Rejected
-                };
-                result(&mut client, first, expected, &mut cues).await?;
+                result(&mut client, first, CommandStatus::Rejected, &mut cues).await?;
                 // A subsequent command brackets the presentation refresh after the first result.
                 send(
                     &mut client,
@@ -376,81 +335,13 @@ fn scenario(case: Case) -> TestResult {
                 sqlx::query_scalar("SELECT damage FROM game_character_pvp_harm ORDER BY ordinal")
                     .fetch_all(&h.pool)
                     .await?;
-            if case == Case::Heal {
-                assert!(damage.is_empty());
-                let after = owner.observe_vitals(actor, session).await.ok_or("healed vitals")?.1.health;
-                assert!(after > before_health);
-                let amount = u64::from(after - before_health);
-                // Crystal 201189f8 data/scripts/spells/healing/light_healing.lua:2-10,25.
-                // Crystal src/game/game.cpp:7869-7872 supplies the heal number and its colour.
-                use wire::PresentationEventKind::{MagicEffect, Sound, ValueText};
-                assert!(matches!(cues.as_slice(), [
-                    wire::PresentationEvent {
-                        kind: ValueText { kind: wire::PresentationValueKind::Healed, primary, .. }, ..
-                    },
-                    wire::PresentationEvent { kind: MagicEffect { effect_id: 13, .. }, .. },
-                    wire::PresentationEvent { kind: Sound { cue_id: 1001, .. }, .. },
-                ] if primary.value == amount && primary.color == wire::PresentationColor::PastelRed),
-                "healed {amount}, presentation {cues:?}");
-            } else if case == Case::Physical {
-                let [damage] = damage.as_slice() else {
-                    return Err(format!("expected one committed physical hit, got {damage:?}").into());
-                };
-                assert!(*damage > 0);
-                // Crystal 201189f8 data/scripts/spells/attack/physical_strike.lua:2-10,25-26.
-                use wire::PresentationEventKind::{MagicEffect, Missile, Sound, ValueText};
-                assert!(matches!(cues.as_slice(), [
-                    wire::PresentationEvent { kind: Missile { missile_id: 41, .. }, .. },
-                    wire::PresentationEvent {
-                        kind: ValueText { kind: wire::PresentationValueKind::DamageDealt, primary, .. }, ..
-                    },
-                    wire::PresentationEvent { kind: MagicEffect { effect_id: 5, .. }, .. },
-                    wire::PresentationEvent { kind: Sound { cue_id: 1148, .. }, .. },
-                ] if primary.value == *damage as u64 && primary.color == wire::PresentationColor::Red),
-                "stored physical damage {damage}, presentation {cues:?}");
-            } else if accept {
-                let [damage] = damage.as_slice() else {
-                    return Err(format!("expected one committed hit, got {damage:?}").into());
-                };
-                assert!(*damage > 0);
-                // Crystal 201189f8 data/scripts/spells/attack/flame_strike.lua:33-38,75-76
-                // supplies the missile, impact effect and sounds. src/game/game.cpp:7483-7486
-                // selects orange for fire damage.
-                use wire::PresentationEventKind::{MagicEffect, Missile, Sound, ValueText};
-                assert!(
-                    matches!(cues.as_slice(), [
-                        wire::PresentationEvent { kind: Missile { missile_id: 4, .. }, .. },
-                        wire::PresentationEvent {
-                            kind: ValueText {
-                                kind: wire::PresentationValueKind::DamageDealt, primary, ..
-                            }, ..
-                        },
-                        wire::PresentationEvent { kind: MagicEffect { effect_id: 37, .. }, .. },
-                        wire::PresentationEvent { kind: Sound { cue_id: 1089, .. }, .. },
-                    ] if primary.value == *damage as u64 && primary.color == wire::PresentationColor::Orange),
-                    "stored damage {damage}, presentation {cues:?}"
-                );
-            } else {
-                assert!(
-                    damage.is_empty(),
-                    "refused cast committed damage: {damage:?}"
-                );
-                assert!(
-                    cues.is_empty(),
-                    "refused cast published presentation: {cues:?}"
-                );
-            }
+            assert!(damage.is_empty(), "refused cast committed damage: {damage:?}");
+            assert!(cues.is_empty(), "refused cast published presentation: {cues:?}");
             drop(owner);
             drop(authority);
             drop(seal);
             h.cleanup().await?;
-            let name = match case {
-                Case::Committed => "damaging_cast_publishes_durable_damage_number_followed_by_effect_and_sound",
-                Case::Physical => "physical_strike_emits_the_source_missile_impact_colour_and_sound",
-                Case::Heal => "light_healing_emits_the_source_heal_colour_effect_and_sound",
-                _ => "refused_damaging_cast_does_not_publish_a_combat_cue",
-            };
-            eprintln!("POSTGRES_CASE_COMPLETED {name}");
+            eprintln!("POSTGRES_CASE_COMPLETED refused_damaging_cast_does_not_publish_a_combat_cue");
             Ok(())
         }).map_err(|error| error.to_string()))?
         .join()

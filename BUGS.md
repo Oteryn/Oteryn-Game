@@ -1,0 +1,9 @@
+# ADD-0023 production failures
+
+The PostgreSQL probes in commit `fef09082f8667c35f6d9493ac067b2139d917992` reached the cast route, the combat owner and client frame decoding. The failing probes are preserved in that commit.
+
+- **NOT FIXED. Flame Strike.** PostgreSQL stored an 8-point hit. The client received sounds 10 and 1089 in that order. The expected projectile 4, orange damage number 8 and impact effect 37 were absent. Crystal `201189f8` supplies the cast identifiers at `data/scripts/spells/attack/flame_strike.lua:33-38,75-76` and the fire damage colour at `src/game/game.cpp:7483-7486`.
+- **NOT FIXED. Physical Strike.** PostgreSQL stored a 9-point hit. The client received sounds 10 and 1148 in that order. The expected projectile 41, red damage number 9 and impact effect 5 were absent. Crystal `201189f8` supplies the identifiers at `data/scripts/spells/attack/physical_strike.lua:2-10,25-26` and the blood-race damage colour at `src/game/game.cpp:7415-7419`.
+- **NOT FIXED. Light Healing.** The live vitals increased by 12 HP. The client received sound 1001. The expected pastel-red heal number 12 and effect 13 were absent. Crystal `201189f8` supplies the cue identifiers at `data/scripts/spells/healing/light_healing.lua:2-10,25` and the number colour at `src/game/game.cpp:7869-7872`.
+
+The live connection reads the sound journal at `crates/gameplay/dispatch/src/gameplay_transport/connection/serve/refresh.rs:907-913`. Its capture loop at `crates/gameplay/dispatch/src/gameplay_transport/spell_presentation_publisher.rs:675-687` drains the committed spell outbox and copies only sound cues. The outbox cue type at `crates/gameplay/spell/src/spell/spell_presentations.rs:21-25` carries resource IDs. Publishing the expected numbers requires changes in the combat and healing owners to forward committed amounts and target attribution across their presentation boundary. Those changes are outside this task's permitted mechanic files.
