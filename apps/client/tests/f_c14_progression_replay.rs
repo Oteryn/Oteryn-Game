@@ -1,8 +1,11 @@
+use oteryn_client::combat_input::CombatCommand;
 use oteryn_client::play::{play_channel, run_session};
 use oteryn_protocol_oteryn as wire;
 use oteryn_session::{Admission, Session, read_frame, write_frame};
+use std::num::NonZeroU32;
 use std::time::Duration;
 use tokio::io::DuplexStream;
+use wire::actor_spell;
 use wire::actor_spell_catalog::{
     CAPABILITY_ACTOR_SPELL_CATALOG_V1, STATE_DOMAIN_ACTOR_SPELL_CATALOG,
 };
@@ -17,54 +20,48 @@ const CAPS: &[u32] = &[
     CAPABILITY_SKILL_DISPLAY_V1,
 ];
 
-// A Light Healing catalogue entry at level 8, with both learning and availability set.
-const LEARNED_CATALOG: &[u8] =
-    b"\x0a\x22\x08\x13\x12\x0dLight Healing\x1a\x05exura\x20\x08\x28\x14\x40\x01\x48\x01\x50\x01";
+// The skill replies and the Light Healing catalog entry were captured from
+// native_lethal_hit_trains_fist_crosses_an_xp_threshold_and_refreshes_spell_knowledge.
+// Session envelopes and command IDs are rebuilt for this replay, with the recorded payloads.
+const SKILLS_BEFORE: &[u8] = b"\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x40\x06\x00\x00\x00\x00\
+    \x00\x00\x00\x00\x0a\x00\x31\x00\x00\x00\x00\x00\x00\x00\x32\x00\
+    \x00\x00\x00\x00\x00\x00\x48\x26\x0a\x00\x00\x00\x00\x00\x00\x00\
+    \x00\x00\x32\x00\x00\x00\x00\x00\x00\x00\x00\x00\x0a\x00\x00\x00\
+    \x00\x00\x00\x00\x00\x00\x32\x00\x00\x00\x00\x00\x00\x00\x00\x00\
+    \x0a\x00\x00\x00\x00\x00\x00\x00\x00\x00\x32\x00\x00\x00\x00\x00\
+    \x00\x00\x00\x00\x0a\x00\x00\x00\x00\x00\x00\x00\x00\x00\x1e\x00\
+    \x00\x00\x00\x00\x00\x00\x00\x00\x0a\x00\x00\x00\x00\x00\x00\x00\
+    \x00\x00\x64\x00\x00\x00\x00\x00\x00\x00\x00\x00\x0a\x00\x00\x00\
+    \x00\x00\x00\x00\x00\x00\x14\x00\x00\x00\x00\x00\x00\x00\x00\x00\
+    \x07\x00\x00\x00\x67\x10\x00\x00\x00\x00\x00\x00\x0a\x27\x00\x00\
+    \x00\x0a\x00\x0a\x00\x0a\x00\x0a\x00\x0a\x00\x0a\x00\x0a\x00\x01\
+    \x00\x00\x00\x00\x0a\x00\x00\x00\x0a\x00\x00\x00\x0a\x00\x00\x00\
+    \x0a\x00\x00\x00\x0a\x00\x00\x00\x0a\x00\x00\x00\x0a\x00\x00\x00";
+const SKILLS_AFTER: &[u8] = b"\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x40\x06\x00\x00\x00\x00\
+    \x00\x00\x00\x00\x0b\x00\x00\x00\x00\x00\x00\x00\x00\x00\x4b\x00\
+    \x00\x00\x00\x00\x00\x00\x00\x00\x0a\x00\x00\x00\x00\x00\x00\x00\
+    \x00\x00\x32\x00\x00\x00\x00\x00\x00\x00\x00\x00\x0a\x00\x00\x00\
+    \x00\x00\x00\x00\x00\x00\x32\x00\x00\x00\x00\x00\x00\x00\x00\x00\
+    \x0a\x00\x00\x00\x00\x00\x00\x00\x00\x00\x32\x00\x00\x00\x00\x00\
+    \x00\x00\x00\x00\x0a\x00\x00\x00\x00\x00\x00\x00\x00\x00\x1e\x00\
+    \x00\x00\x00\x00\x00\x00\x00\x00\x0a\x00\x00\x00\x00\x00\x00\x00\
+    \x00\x00\x64\x00\x00\x00\x00\x00\x00\x00\x00\x00\x0a\x00\x00\x00\
+    \x00\x00\x00\x00\x00\x00\x14\x00\x00\x00\x00\x00\x00\x00\x00\x00\
+    \x08\x00\x00\x00\x70\x10\x00\x00\x00\x00\x00\x00\x24\x00\x00\x00\
+    \x00\x0b\x00\x0a\x00\x0a\x00\x0a\x00\x0a\x00\x0a\x00\x0a\x00\x01\
+    \x00\x00\x00\x00\x0b\x00\x00\x00\x0a\x00\x00\x00\x0a\x00\x00\x00\
+    \x0a\x00\x00\x00\x0a\x00\x00\x00\x0a\x00\x00\x00\x0a\x00\x00\x00";
+const CATALOG_BEFORE: &[u8] = b"\x0a\x27\x08\x84\x01\x12\x0d\x4c\x69\x67\x68\x74\x20\x48\x65\x61\
+    \x6c\x69\x6e\x67\x1a\x05\x65\x78\x75\x72\x61\x20\x08\x28\x14\x30\
+    \x00\x38\x00\x40\x00\x48\x00\x50\x02";
+const CATALOG_AFTER: &[u8] = b"\x0a\x27\x08\x84\x01\x12\x0d\x4c\x69\x67\x68\x74\x20\x48\x65\x61\
+    \x6c\x69\x6e\x67\x1a\x05\x65\x78\x75\x72\x61\x20\x08\x28\x14\x30\
+    \x00\x38\x00\x40\x01\x48\x01\x50\x02";
 
 fn id(marker: u8) -> [u8; 16] {
     let mut bytes = [marker; 16];
     bytes[6] = 0x70;
     bytes[8] = 0x80;
-    bytes
-}
-
-fn skills_wire(earned: bool) -> [u8; 224] {
-    let mut bytes = [0; 224];
-    for family in 0..8 {
-        let level = match (family, earned) {
-            (0, _) => 0_u16,
-            (1, true) => 11,
-            _ => 10,
-        };
-        let offset = family * 20;
-        bytes[offset..offset + 2].copy_from_slice(&level.to_le_bytes());
-        let required: u64 = match (family, earned) {
-            (0, _) => 1600,
-            (1, true) => 75,
-            _ => 50,
-        };
-        bytes[offset + 10..offset + 18].copy_from_slice(&required.to_le_bytes());
-        let loyalty = if family == 1 { 11_u16 } else { level };
-        let offset = 175 + 2 * family;
-        bytes[offset..offset + 2].copy_from_slice(&loyalty.to_le_bytes());
-        let current = match (family, earned) {
-            (1, false) => 12_u32,
-            (1, true) => 13,
-            _ => u32::from(loyalty),
-        };
-        let offset = 192 + 4 * family;
-        bytes[offset..offset + 4].copy_from_slice(&current.to_le_bytes());
-    }
-    let (level, xp): (u32, u64) = if earned { (8, 4200) } else { (7, 4199) };
-    if !earned {
-        bytes[22..30].copy_from_slice(&49_u64.to_le_bytes());
-        bytes[38..40].copy_from_slice(&9800_u16.to_le_bytes());
-        bytes[172..174].copy_from_slice(&9993_u16.to_le_bytes());
-    }
-    bytes[160..164].copy_from_slice(&level.to_le_bytes());
-    bytes[164..172].copy_from_slice(&xp.to_le_bytes());
-    bytes[174] = 10;
-    bytes[191] = 1;
     bytes
 }
 
@@ -116,7 +113,7 @@ async fn accept(peer: &mut DuplexStream) -> Result<(), Error> {
                 domain_id: STATE_DOMAIN_ACTOR_SPELL_CATALOG,
                 revision: 1,
                 snapshot_type: 1,
-                payload: &[],
+                payload: CATALOG_BEFORE,
             },
         ],
     )? {
@@ -177,13 +174,13 @@ fn earned_xp_and_spell_replay_refresh_client_skills_and_keep_one_catalog_entry()
                                 phase - 1,
                                 phase,
                                 1,
-                                LEARNED_CATALOG,
+                                CATALOG_AFTER,
                             )?,
                         )
                         .await?;
                         sequence += 1;
                     }
-                    let payload = skills_wire(earned);
+                    let payload = if earned { SKILLS_AFTER } else { SKILLS_BEFORE };
                     if let Some(previous) = earned_command {
                         write_frame(
                             &mut peer,
@@ -192,7 +189,7 @@ fn earned_xp_and_spell_replay_refresh_client_skills_and_keep_one_catalog_entry()
                                 sequence,
                                 previous,
                                 wire::CommandStatus::DuplicateReplay,
-                                &payload,
+                                payload,
                             )?,
                         )
                         .await?;
@@ -208,7 +205,7 @@ fn earned_xp_and_spell_replay_refresh_client_skills_and_keep_one_catalog_entry()
                             sequence,
                             command.command_id,
                             wire::CommandStatus::Accepted,
-                            &payload,
+                            payload,
                         )?,
                     )
                     .await?;
@@ -225,9 +222,9 @@ fn earned_xp_and_spell_replay_refresh_client_skills_and_keep_one_catalog_entry()
                     let skills: SkillDisplay =
                         link.skill_progress_panel().complete.ok_or("skills")?;
                     let expected = if earned {
-                        (8, 4200, 11, 13)
+                        (8, 4208, 11, 11)
                     } else {
-                        (7, 4199, 10, 12)
+                        (7, 4199, 10, 10)
                     };
                     assert_eq!(
                         (
@@ -239,14 +236,26 @@ fn earned_xp_and_spell_replay_refresh_client_skills_and_keep_one_catalog_entry()
                         expected
                     );
                     let panel = link.spell_catalog_panel();
-                    if earned {
-                        let [entry] = panel.catalog.entries() else {
-                            return Err("expected one learned spell".into());
-                        };
-                        assert_eq!(entry.words, "exura");
-                        assert!(entry.learned && entry.available);
-                    } else {
-                        assert!(panel.catalog.entries().is_empty());
+                    let [entry] = panel.catalog.entries() else {
+                        return Err("expected exactly one Light Healing entry".into());
+                    };
+                    assert_eq!(entry.name, "Light Healing");
+                    assert_eq!(entry.words, "exura");
+                    assert_eq!((entry.learned, entry.available), (earned, earned));
+                    if phase == 3 {
+                        let spell = NonZeroU32::new(entry.cast_index).ok_or("cast index")?;
+                        link.request_combat(CombatCommand::Cast(spell));
+                        let frame = tokio::time::timeout(DEADLINE, read_frame(&mut peer)).await??;
+                        let envelope = wire::decode_wire_envelope(&frame)?;
+                        let command = envelope.client_command(1)?;
+                        assert_eq!(
+                            command.command_type,
+                            actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT
+                        );
+                        let intent = actor_spell::decode_spell_cast_intent(command.payload)
+                            .map_err(|error| format!("{error:?}"))?;
+                        assert_eq!(intent.spell, spell);
+                        assert_eq!(intent.target, actor_spell::SpellTarget::None);
                     }
                 }
                 drop(peer);
