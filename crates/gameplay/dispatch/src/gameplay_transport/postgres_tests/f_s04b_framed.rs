@@ -1,0 +1,306 @@
+use super::chat_world_fixture as world;
+use super::fixture::{Harness, debug, id, join_two, run};
+use super::{Dependencies, TestResult, prepare_current_session, reset};
+use crate::chat::relay::{RelayKey, RelayKeyRing};
+use crate::foundation::{CharacterId, CharacterLease, MessageType, decode_wire_envelope};
+use crate::gameplay_transport::{
+    capabilities::{BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities},
+    chat_relay::ChatRelay,
+    connection::{AdmittedSession, FirstEntryOutcome, IDLE_LIVENESS, serve_admitted},
+    spell_premium_coordinator::{SpellPremiumCoordinator, purchase_fixture},
+    tcp_tls::{read_frame, write_frame},
+};
+use oteryn_foundation::CancellationToken;
+use oteryn_protocol_oteryn::{
+    ClientCommandValue, CommandStatus,
+    chat::{
+        self, ChatDisposition, ChatIntent, ChatLine,
+        private_channel::{
+            self, ChatChannelList, InvitedChannel, PrivateChannelIntent as Room, PrivateChannelLine,
+        },
+    },
+    decode_command_result, decode_state_delta, encode_client_command,
+};
+use std::{collections::VecDeque, future::Future, sync::Arc, time::Duration};
+use tokio::io::{AsyncWriteExt, DuplexStream};
+
+#[test]
+fn framed_private_room_lifecycle_and_tell_reach_their_cross_node_recipients() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            run(async |admin| {
+                reset();
+                let h = Harness::create_with_admission_seed(admin, "s04b_framed", true, false).await?;
+                prepare_current_session(&h).await?;
+                {
+                    let (node, mut recipient) = world::admit_second_node(&h).await?;
+                    let seal = h.recovery.seal_current().map_err(debug)?;
+                    let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+                    let mut sender = Dependencies::new()?;
+                    let mut fence = super::fixture::fence(1)?.item_fence();
+                    fence.character_lease_generation = 2;
+                    sender.admitted.item_fence = Some(fence);
+                    {
+                        let mut runtime = sender.runtime.lock().await;
+                        runtime.initialize_first_entry_position(sender.actor).map_err(debug)?;
+                        runtime.bind_attacker_lease(
+                            sender.actor,
+                            sender.admitted.game_session_id,
+                            CharacterLease::new(CharacterId::decode(&id(41)).map_err(debug)?, 2).map_err(debug)?,
+                        ).map_err(debug)?;
+                    }
+                    sender.admitted.first_entry = FirstEntryOutcome::Positioned;
+                    let selected = SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &[6, 7, 42, 80])
+                        .ok_or("private chat capabilities")?;
+                    sender.admitted.continuity.selected_capabilities = selected;
+                    recipient.admitted.continuity.selected_capabilities = selected;
+
+                    let (consumer, clock, _, _) = purchase_fixture::current(id(40));
+                    let premium = SpellPremiumCoordinator::new(consumer, Some(clock), None, Some(h.root.clone()));
+                    let mut owner = sender.owner(&h, &authority);
+                    owner.premium_coordinator = Some(&premium);
+                    let target_root = h.independent_root()?;
+                    assert!(target_root.maintain_ready_once().await?);
+                    let target_authority = target_root.open_character_authority(&seal).await.map_err(debug)?;
+                    let mut target = recipient.owner(&h, &target_authority);
+                    target.root = &target_root;
+                    target.holder = &node;
+                    assert_eq!(owner.world_id, target.world_id);
+                    assert_ne!(owner.channel_id, target.channel_id);
+                    assert_ne!(owner.holder.fact().node_id(), target.holder.fact().node_id());
+                    sender.initialize(&owner).await;
+                    recipient.initialize(&target).await;
+
+                    let keys = RelayKeyRing::new(vec![RelayKey::new(1, 0, [19; 32])]).map_err(debug)?;
+                    let options = h.root.chat_relay_connect_options().ok_or("relay endpoint")?;
+                    let left = Arc::new(ChatRelay::new(keys.clone(), id(42), options.clone()).map_err(debug)?);
+                    let right = Arc::new(ChatRelay::new(keys, id(42), options).map_err(debug)?);
+                    owner.states.chat.install_relay(left.clone());
+                    target.states.chat.install_relay(right.clone());
+                    let stop = CancellationToken::new();
+                    let mut listeners = std::pin::pin!(join_two(
+                        left.run(&owner.states.chat, &stop),
+                        right.run(&target.states.chat, &stop),
+                    ));
+                    let mut scenario = std::pin::pin!(async {
+                        while !left.is_ready() || !right.is_ready() {
+                            tokio::task::yield_now().await;
+                        }
+                        let (mut owner_io, mut sender_wire) = Wire::new(sender.admitted);
+                        let (mut target_io, mut recipient_wire) = Wire::new(recipient.admitted);
+                        let owner_serve = async {
+                            let _ = serve_admitted(&mut owner_io, sender.admitted, &owner, IDLE_LIVENESS).await;
+                            owner_io.shutdown().await
+                        };
+                        let target_serve = async {
+                            let _ = serve_admitted(&mut target_io, recipient.admitted, &target, IDLE_LIVENESS).await;
+                            target_io.shutdown().await
+                        };
+                        let drive = async {
+                            sender_wire.snapshot().await?;
+                            recipient_wire.snapshot().await?;
+                            let owner_name: String = sqlx::query_scalar(
+                                "SELECT name FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
+                            )
+                            .bind(id(41).as_slice())
+                            .fetch_one(&h.pool)
+                            .await?;
+                            // Crystal 201189f8 src/game/game.cpp:3848-3859 gates creation on Premium.
+                            recipient_wire.room(Room::Create, ChatDisposition::NotAllowed).await?;
+                            sender_wire.room(Room::Create, ChatDisposition::Ok).await?;
+                            let channel = sender_wire.list_where(|list| list.own_channel.is_some()).await?
+                                .own_channel.ok_or("owner's channel")?;
+                            // Crystal 201189f8 src/creatures/interactions/chat.cpp:458-472 allocates the first free slot.
+                            assert_eq!(channel, 100);
+                            sender_wire.room(Room::Invite { name: world::RECIPIENT_NAME.into() }, ChatDisposition::Ok).await?;
+                            let invite = recipient_wire.list_where(|list| !list.invited.is_empty()).await?;
+                            assert_eq!(invite.own_channel, None);
+                            assert_eq!(invite.invited, [InvitedChannel { channel_id: channel, owner_name: owner_name.clone() }]);
+                            recipient_wire.room(Room::Say { channel_id: channel, text: "before joining".into() }, ChatDisposition::RoomNotOpen).await?;
+                            recipient_wire.room(Room::Join { channel_id: channel }, ChatDisposition::Ok).await?;
+                            sender_wire.room(Room::Say { channel_id: channel, text: "in the room".into() }, ChatDisposition::Ok).await?;
+                            let room_line = ChatLine::PrivateChannel(PrivateChannelLine {
+                                channel_id: channel, speaker_name: owner_name.clone(), text: "in the room".into(),
+                            });
+                            assert_eq!(sender_wire.line().await?, room_line);
+                            assert_eq!(recipient_wire.line().await?, room_line);
+
+                            // Crystal 201189f8 src/game/game.cpp:6861-6884 sends the private line to the named player.
+                            sender_wire.command(ChatIntent::Private {
+                                recipient_name: world::RECIPIENT_NAME.into(), text: "only for you".into(),
+                            }, ChatDisposition::Ok).await?;
+                            assert_eq!(recipient_wire.line().await?, ChatLine::Private {
+                                speaker_name: owner_name.clone(), text: "only for you".into(),
+                            });
+                            recipient_wire.command(ChatIntent::Private {
+                                recipient_name: owner_name, text: "only for the owner".into(),
+                            }, ChatDisposition::Ok).await?;
+                            assert_eq!(sender_wire.line().await?, ChatLine::Private {
+                                speaker_name: world::RECIPIENT_NAME.into(), text: "only for the owner".into(),
+                            });
+
+                            sender_wire.room(Room::Exclude { name: world::RECIPIENT_NAME.into() }, ChatDisposition::Ok).await?;
+                            recipient_wire.list_where(|list| list.invited.is_empty()).await?;
+                            recipient_wire.room(Room::Join { channel_id: channel }, ChatDisposition::NotInvited).await?;
+                            sender_wire.room(Room::Invite { name: world::RECIPIENT_NAME.into() }, ChatDisposition::Ok).await?;
+                            recipient_wire.list_where(|list| !list.invited.is_empty()).await?;
+                            // Crystal 201189f8 src/creatures/interactions/chat.cpp:537-545 deletes the owner's room.
+
+                            sender_wire.room(Room::Leave { channel_id: channel }, ChatDisposition::Ok).await?;
+                            sender_wire.list_where(|list| list.own_channel.is_none()).await?;
+                            recipient_wire.list_where(|list| list.invited.is_empty()).await?;
+                            for (query, expected) in [
+                                ("SELECT count(*) FROM game_private_chat_channels", 0_i64),
+                                ("SELECT count(*) FROM game_private_chat_members", 0),
+                                ("SELECT count(*) FROM game_private_chat_receipts", 10),
+                            ] {
+                                let rows: i64 = sqlx::query_scalar(query)
+                                    .fetch_one(&h.pool).await?;
+                                assert_eq!(rows, expected, "{query}");
+                            }
+                            Ok::<(), Box<dyn std::error::Error>>(())
+                        };
+                        // Dropping the driving future also cancels both serving futures on any assertion failure.
+                        let mut serving = std::pin::pin!(join_two(owner_serve, target_serve));
+                        let mut drive = std::pin::pin!(drive);
+                        std::future::poll_fn(|cx| {
+                            let _ = serving.as_mut().poll(cx);
+                            drive.as_mut().poll(cx)
+                        }).await
+                    });
+                    tokio::time::timeout(Duration::from_secs(90), std::future::poll_fn(|cx| {
+                        let _ = listeners.as_mut().poll(cx);
+                        scenario.as_mut().poll(cx)
+                    })).await??;
+                }
+                h.cleanup().await?;
+                eprintln!("POSTGRES_CASE_COMPLETED framed_private_room_lifecycle_and_tell_reach_their_cross_node_recipients");
+                Ok(())
+            }).map_err(|error| error.to_string())
+        })?
+        .join().map_err(|_| "framed private chat scenario panicked")?
+        .map_err(Into::into)
+}
+
+struct Wire {
+    stream: DuplexStream,
+    admitted: AdmittedSession,
+    next_id: u64,
+    lines: VecDeque<ChatLine>,
+    lists: VecDeque<ChatChannelList>,
+}
+
+impl Wire {
+    fn new(admitted: AdmittedSession) -> (DuplexStream, Self) {
+        let (server, stream) = tokio::io::duplex(1 << 20);
+        (
+            server,
+            Self {
+                stream,
+                admitted,
+                next_id: admitted.continuity.next_command_id,
+                lines: VecDeque::new(),
+                lists: VecDeque::new(),
+            },
+        )
+    }
+
+    async fn snapshot(&mut self) -> TestResult {
+        loop {
+            let frame = read_frame(&mut self.stream).await?;
+            if decode_wire_envelope(&frame).map_err(debug)?.message_type()
+                == MessageType::SnapshotCommit
+            {
+                return Ok(());
+            }
+        }
+    }
+
+    async fn room(&mut self, intent: Room, expected: ChatDisposition) -> TestResult {
+        self.command(ChatIntent::PrivateChannel(intent), expected)
+            .await
+    }
+
+    async fn command(&mut self, intent: ChatIntent, expected: ChatDisposition) -> TestResult {
+        let command_id = self.next_id;
+        self.next_id += 1;
+        let payload = chat::encode_chat_intent(&intent).map_err(debug)?;
+        let frame = encode_client_command(
+            self.admitted.continuity.connection_generation,
+            &ClientCommandValue {
+                command_id,
+                command_type: chat::COMMAND_TYPE_CHAT_INTENT,
+                payload: &payload,
+            },
+        )
+        .map_err(debug)?;
+        write_frame(&mut self.stream, &frame).await?;
+        loop {
+            let frame = self.read().await?;
+            let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+            if envelope.message_type() == MessageType::CommandResult {
+                let result = decode_command_result(envelope.payload()).map_err(debug)?;
+                assert_eq!(result.command_id, command_id);
+                assert_eq!(result.status, CommandStatus::Accepted, "{intent:?}");
+                assert_eq!(
+                    chat::decode_chat_intent_result(result.payload)
+                        .map_err(debug)?
+                        .disposition,
+                    expected,
+                    "{intent:?}"
+                );
+                return Ok(());
+            }
+        }
+    }
+
+    async fn read(&mut self) -> TestResult<Vec<u8>> {
+        let frame = read_frame(&mut self.stream).await?;
+        let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+        if envelope.message_type() == MessageType::StateDelta {
+            let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
+            if delta.domain_id == chat::STATE_DOMAIN_CHAT {
+                if self.admitted.game_session_id.as_bytes() == &id(world::RECIPIENT_SESSION) {
+                    eprintln!("S04B_CAPTURE {} {frame:?}", delta.delta_type);
+                }
+                match delta.delta_type {
+                    chat::DELTA_TYPE_CHAT_LINE_V1 => self
+                        .lines
+                        .push_back(chat::decode_chat_line(delta.payload).map_err(debug)?),
+                    private_channel::DELTA_TYPE_CHAT_CHANNEL_LIST_V1 => self.lists.push_back(
+                        private_channel::decode_channel_list(delta.payload).map_err(debug)?,
+                    ),
+                    _ => {}
+                }
+            }
+        }
+        Ok(frame)
+    }
+
+    async fn line(&mut self) -> TestResult<ChatLine> {
+        loop {
+            if let Some(line) = self.lines.pop_front() {
+                return Ok(line);
+            }
+            self.read().await?;
+        }
+    }
+
+    async fn list_where(
+        &mut self,
+        matches: impl Fn(&ChatChannelList) -> bool,
+    ) -> TestResult<ChatChannelList> {
+        loop {
+            while let Some(list) = self.lists.pop_front() {
+                if matches(&list) {
+                    return Ok(list);
+                }
+            }
+            self.read().await?;
+        }
+    }
+}
