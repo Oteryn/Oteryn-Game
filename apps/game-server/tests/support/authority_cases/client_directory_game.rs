@@ -38,6 +38,27 @@ async fn exercise(
     let scope = fixture::scope()?;
     let world = scope.world_id();
     let channel = scope.channel_id().ok_or("Channel")?;
+    // The Open PvP destination needs its World policy for the expert-mode join snapshot.
+    sqlx::query(
+        "INSERT INTO game_control_field_policy_grants
+         VALUES(session_user,encode($1,'hex')::uuid,$2)",
+    )
+    .bind(world.as_bytes().as_slice())
+    .bind(fixture::WORLD_POLICY_REVISION)
+    .execute(&h.pool)
+    .await?;
+    sqlx::query(
+        "INSERT INTO game_spell_field_world_policies
+         (world_id,world_policy_revision,world_type,protection_level,in_fight_ms,
+          source_pin,control_role,decision_identity)
+         VALUES(encode($1,'hex')::uuid,$2,2,20,60000,
+                '99902524e052f37574194466c2949c576e4ab269',session_user,'client-directory-fixture')",
+    )
+    .bind(world.as_bytes().as_slice())
+    .bind(fixture::WORLD_POLICY_REVISION)
+    .execute(&h.pool)
+    .await?;
+
     let (_, pin) =
         oteryn_gameplay_content::content::native_gameplay::test_support::activated_with_loot_tables(
             world, None,
