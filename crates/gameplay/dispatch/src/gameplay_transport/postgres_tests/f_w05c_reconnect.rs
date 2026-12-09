@@ -89,12 +89,13 @@ fn f_w05c_reconnect_after_rashid_rollover_closes_the_prior_conversation() -> Tes
                 return Err("expected exactly one Rashid after rollover".into());
             };
             assert_eq!(runtime.npc_key(current.actor), Some(RASHID_NPC_KEY));
-            assert_ne!(
+            let today = destination_at(now).placement;
+            assert_eq!(
                 current.position,
                 MovementLocalPosition {
-                    x: i32::from(yesterday.x),
-                    y: i32::from(yesterday.y),
-                    floor: -i16::from(yesterday.floor),
+                    x: i32::from(today.x),
+                    y: i32::from(today.y),
+                    floor: -i16::from(today.floor),
                 }
             );
         }
