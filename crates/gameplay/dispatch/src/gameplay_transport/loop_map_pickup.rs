@@ -461,12 +461,16 @@ pub(super) async fn move_map_item(
                 crate::durability::DurabilityError::CommitRejected
                 | crate::durability::DurabilityError::CommitTransactionTimeout,
             )) => super::super::CheckoutOutcome::Acquired(None),
-            // The cause-locked reader can prove that the original did not MINT.
-            // Only an unresolved read or an actual MINT needs receipt recovery.
+            // The read-only cause lookup proves absence without another write
+            // to charge the candidate's work budget after the lost COMMIT.
             Err(MapItemMintError::Unavailable(_)) => {
                 let receipt = admission
                     .root
-                    .checkout_map_item_mint_receipt(admission.character, &mut candidate)
+                    .checkout_bound_map_item_mint_receipt(
+                        admission.character,
+                        &fence,
+                        candidate.request(),
+                    )
                     .await
                     .checkout_outcome();
                 if !matches!(receipt, super::super::CheckoutOutcome::Acquired(None)) {
@@ -515,6 +519,9 @@ pub(super) async fn move_map_item(
                 MintResolution::ProvenNotCommitted,
             );
             pending_origin(ground_cache, placement_key, None);
+            // Confirmed absence settles the command even if a previous poll
+            // recorded MINT issuance before losing its response.
+            super::super::record_committed();
             return refused(LoopMoveRefusal::Rejected);
         }
         super::super::CheckoutOutcome::Busy(busy) => {
