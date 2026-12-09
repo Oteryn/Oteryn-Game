@@ -8,7 +8,7 @@ use std::time::Duration;
 use tokio::io::DuplexStream;
 use wire::item_view::{CharacterInventory, ItemEntry, STATE_DOMAIN_CHARACTER_INVENTORY};
 use wire::party::{PartyDisposition, PartyEntry, PartyListEntity, PartyResult};
-use wire::presentation::{self, PresentationEvent, PresentationEventKind, PresentationSource};
+use wire::presentation::{self, PresentationEventKind};
 use wire::world_map::{self, MapDefinition, MapItem, MapOrigin, MapTile, MapViewHeader};
 use wire::world_object::{self, UseDisposition, UseIntent, UseTarget};
 use wire::world_spatial::{ActorPosition, STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY, StepDirection};
@@ -18,6 +18,15 @@ use wire::world_spatial_entities::{EntityDetail, EntityKind, EntityRef, WorldSpa
 type Error = Box<dyn std::error::Error + Send + Sync>;
 const CAPS: &[u32] = &[4, 6, 11, 15, 18, 22, 23, 30, 42, 461];
 const DEADLINE: Duration = Duration::from_secs(10);
+// Domain-19 payloads from the live companion rune PostgreSQL dispatch cases.
+const CONVINCE_EFFECT: &[u8] = &[
+    10, 20, 8, 1, 16, 1, 26, 14, 10, 8, 8, 200, 1, 16, 200, 1, 24, 14, 16, 13, 24, 1, 10, 20, 8, 2,
+    16, 1, 58, 14, 10, 8, 8, 200, 1, 16, 200, 1, 24, 14, 16, 10, 24, 1,
+];
+const ANIMATE_EFFECT: &[u8] = &[
+    10, 20, 8, 1, 16, 1, 26, 14, 10, 8, 8, 202, 1, 16, 200, 1, 24, 14, 16, 13, 24, 1, 10, 20, 8, 2,
+    16, 1, 58, 14, 10, 8, 8, 200, 1, 16, 200, 1, 24, 14, 16, 10, 24, 1,
+];
 const RUNE: NonZeroU64 = NonZeroU64::MIN;
 const CORPSE: NonZeroU64 = NonZeroU64::MIN.saturating_add(2);
 const CASTER: ActorPosition = ActorPosition {
@@ -91,8 +100,19 @@ async fn scenario(animate: bool) -> Result<(), Error> {
         let task = tokio::spawn(run_session(session, commands, outbox));
         let mut view = PlayView::new(TileCoord::new(CASTER.x, CASTER.y), CASTER.floor, &[])?;
         let mut map_ready = false;
-        while !map_ready || link.inventory_panel().inventory.is_none() {
-            if let Some(PlayEvent::Pushed(pushed)) = link.poll() {
+        let mut actors_ready = false;
+        while !map_ready || !actors_ready || link.inventory_panel().inventory.is_none() {
+            if let Some(pushed) = next_push(&link)? {
+                if let Some(actors) = &pushed.entities {
+                    assert_eq!(
+                        actors
+                            .iter()
+                            .find(|actor| actor.position == TARGET)
+                            .map(|actor| actor.entity),
+                        (!animate).then_some(RAT)
+                    );
+                    actors_ready = true;
+                }
                 if let Some(map) = &pushed.map {
                     let target = map
                         .tiles
@@ -124,7 +144,7 @@ async fn scenario(animate: bool) -> Result<(), Error> {
         let mut visible = None;
         let mut queried = false;
         loop {
-            if let Some(PlayEvent::Pushed(pushed)) = link.poll() {
+            if let Some(pushed) = next_push(&link)? {
                 effects.extend(pushed.visuals.iter().filter_map(|event| match event {
                     PresentationEventKind::MagicEffect {
                         position,
@@ -167,15 +187,7 @@ async fn scenario(animate: bool) -> Result<(), Error> {
                     [(PLAYER, false), (expected, true)]
                 );
                 assert_eq!(state.members.len(), 1);
-                assert_eq!(effects.len(), 1);
-                assert_eq!(
-                    (effects[0].x, effects[0].y),
-                    if animate {
-                        (TARGET.x, TARGET.y)
-                    } else {
-                        (CASTER.x, CASTER.y)
-                    }
-                );
+                assert_eq!(effects, [if animate { TARGET } else { CASTER }]);
                 if animate {
                     assert_eq!(map.ok_or("reduced corpse tile")?, tile(false).items);
                     assert_eq!(visible.ok_or("reduced Skeleton appearance")?, [SKELETON]);
@@ -207,6 +219,16 @@ async fn scenario(animate: bool) -> Result<(), Error> {
     };
     tokio::try_join!(client, server)?;
     Ok(())
+}
+
+fn next_push(
+    link: &oteryn_client::play::PlayLink,
+) -> Result<Option<Box<oteryn_client::play::Pushed>>, Error> {
+    match link.poll() {
+        Some(PlayEvent::Pushed(pushed)) => Ok(Some(pushed)),
+        Some(PlayEvent::Ended(error)) => Err(format!("play session ended: {error:?}").into()),
+        _ => Ok(None),
+    }
 }
 
 fn rune(count: NonZeroU32) -> ItemEntry {
@@ -419,16 +441,12 @@ async fn replay(mut peer: DuplexStream, animate: bool) -> Result<DuplexStream, E
     updates.push((
         presentation::STATE_DOMAIN_WORLD_PRESENTATION,
         1,
-        presentation::encode_presentation_batch(&[PresentationEvent {
-            decision_ordinal: 1,
-            emission_ordinal: 1,
-            kind: PresentationEventKind::MagicEffect {
-                effect_id: 13,
-                source: PresentationSource::Own,
-                position: if animate { TARGET } else { CASTER },
-            },
-        }])
-        .map_err(|error| format!("{error:?}"))?,
+        if animate {
+            ANIMATE_EFFECT
+        } else {
+            CONVINCE_EFFECT
+        }
+        .to_vec(),
     ));
     for (domain, delta_type, payload) in updates {
         sequence += 1;
@@ -438,12 +456,6 @@ async fn replay(mut peer: DuplexStream, animate: bool) -> Result<DuplexStream, E
         )
         .await?;
     }
-    sequence += 1;
-    write_frame(
-        &mut peer,
-        &wire::encode_command_result(1, sequence, 1, DuplicateReplay, &result)?,
-    )
-    .await?;
 
     let query = read_frame(&mut peer).await?;
     let query = wire::decode_wire_envelope(&query)?.client_command(1)?;
@@ -451,6 +463,12 @@ async fn replay(mut peer: DuplexStream, animate: bool) -> Result<DuplexStream, E
         (query.command_id, query.command_type),
         (2, wire::party::COMMAND_TYPE_PARTY_QUERY)
     );
+    sequence += 1;
+    write_frame(
+        &mut peer,
+        &wire::encode_command_result(1, sequence, 1, DuplicateReplay, &result)?,
+    )
+    .await?;
     let member = |entity, name: &str, summon| PartyListEntity {
         entity,
         name: name.into(),
