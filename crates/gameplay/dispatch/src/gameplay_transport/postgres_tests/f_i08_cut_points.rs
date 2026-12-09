@@ -110,7 +110,7 @@ enum Case {
 }
 
 fn run_single(name: &'static str, case: Case) -> TestResult {
-    // The first roll selects the armor, which weighs more than the bag.
+    // Force the quiver for replay and the first donor result for refusal cases.
     let (roll, reward_id) = if matches!(case, Case::LostReply | Case::AcceptedReply) {
         (8_000, 39150)
     } else {
@@ -583,10 +583,11 @@ async fn set_weight_limit(
             })
             .map_err(debug)
     };
-    let bag_weight = weight(PRIMAL_BAG)?;
     let reward_weight = weight(&format!("oteryn:item.tibia.i{reward_id}"))?;
     let backpack_weight = weight("oteryn:item.tibia.i2854")?;
-    assert!(reward_weight > bag_weight);
+    // The one reward fits the vacated slot. Put the limit one centi-ounce
+    // below the post-conversion weight, which also covers an already laden player.
+    let limit = u64::from(reward_weight) + u64::from(backpack_weight) - 1;
     let mut tx = harness.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
@@ -596,7 +597,7 @@ async fn set_weight_limit(
         VALUES (encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid)",
     )
     .bind(id(41).as_slice())
-    .bind(i64::from(bag_weight + backpack_weight))
+    .bind(i64::try_from(limit)?)
     .bind(id(79).as_slice())
     .execute(&mut *tx)
     .await?;

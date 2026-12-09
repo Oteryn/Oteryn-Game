@@ -12,15 +12,16 @@ use tokio::io::DuplexStream;
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 const CAPABILITIES: &[u32] = &[4, 6, 14, 15];
-// Wire payloads for the scripted exchange. The peer supplies a separate
-// startup snapshot and sends a delayed duplicate during the open command.
+// USE, reply and domain-9 payloads captured from the live dispatch PostgreSQL
+// exchange at roll 8000. This peer re-sequences them and sends a delayed duplicate
+// while the client opens the empty quiver.
 const BAG_INVENTORY: &[u8] = &[
-    10, 7, 8, 1, 16, 166, 22, 24, 1, 18, 8, 8, 2, 16, 250, 180, 2, 24, 1,
+    10, 8, 8, 1, 16, 239, 128, 1, 24, 1, 18, 8, 8, 2, 16, 216, 190, 1, 24, 1,
 ];
 const PRIMAL_USE: &[u8] = &[18, 2, 8, 2];
 const PRIMAL_RESULT: &[u8] = &[8, 1];
 const QUIVER_INVENTORY: &[u8] = &[
-    10, 7, 8, 1, 16, 166, 22, 24, 1, 18, 8, 8, 3, 16, 238, 177, 2, 24, 1,
+    10, 8, 8, 1, 16, 239, 128, 1, 24, 1, 18, 8, 8, 4, 16, 240, 187, 1, 24, 1,
 ];
 
 fn id(seed: u8) -> [u8; 16] {
@@ -127,9 +128,12 @@ fn primal_bag_wire_replay_replaces_the_bag_and_displays_the_result_once() -> Res
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(|| {
-            oteryn_client_runtime::ClientRuntime::new()?.block_on(async {
-                tokio::time::timeout(Duration::from_secs(15), play_exchange()).await?
-            })
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(async {
+                    tokio::time::timeout(Duration::from_secs(15), play_exchange()).await?
+                })
         })?
         .join()
         .map_err(|_| "client replay thread panicked")?
