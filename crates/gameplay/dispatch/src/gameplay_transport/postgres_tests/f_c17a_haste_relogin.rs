@@ -380,14 +380,24 @@ async fn cast_and_relogin(
             (expected_speed, paid)
         );
         clock.set(START + ELAPSED);
-        send(&mut client, 5, COMMAND_TYPE_LOGOUT_INTENT, &[]).await?;
-        let (status, reply) = command_reply(&mut client, 5).await?;
-        assert_eq!(status, CommandStatus::Accepted);
-        assert_eq!(
-            decode_logout_result(&reply).map_err(debug)?,
-            LogoutResult::Accepted
-        );
-        Ok::<(), Box<dyn std::error::Error>>(())
+        // A timed-out durability holder can produce a nonterminal Busy.
+        // Keep the exact owner clock while retrying with the next wire ordinal.
+        for command_id in 5..=7 {
+            h.root.await_ready().await.map_err(debug)?;
+            send(&mut client, command_id, COMMAND_TYPE_LOGOUT_INTENT, &[]).await?;
+            let (status, reply) = command_reply(&mut client, command_id).await?;
+            let result = decode_logout_result(&reply).map_err(debug)?;
+            if result == LogoutResult::Busy {
+                assert_eq!(status, CommandStatus::Rejected);
+                continue;
+            }
+            assert_eq!(
+                (status, result),
+                (CommandStatus::Accepted, LogoutResult::Accepted)
+            );
+            return Ok::<u64, Box<dyn std::error::Error>>(command_id);
+        }
+        Err("logout remained Busy on all three wire attempts".into())
     };
     let (end, result) = tokio::time::timeout(
         Duration::from_secs(45),
@@ -397,7 +407,7 @@ async fn cast_and_relogin(
         ),
     )
     .await?;
-    result?;
+    let logout_command_id = result?;
     assert!(
         matches!(end, ConnectionEnd::AdmittedThenLoggedOut(_)),
         "{end:?}"
@@ -478,7 +488,7 @@ async fn cast_and_relogin(
     // generation fence is exercised when replaying the lost result below.
     assert!(
         owner
-            .cast_core_spell_completion(actor, &admitted, 6, intent)
+            .cast_core_spell_completion(actor, &admitted, logout_command_id + 1, intent)
             .await
             .is_none(),
         "a retired session must not publish a cast result"
