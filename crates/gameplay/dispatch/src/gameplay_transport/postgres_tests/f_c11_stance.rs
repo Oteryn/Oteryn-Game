@@ -199,7 +199,7 @@ async fn exercise(
         .await
         .map_err(debug)?;
     let world = WorldId::decode(&id(42)).map_err(debug)?;
-    let (generation, pin) = if matches!(
+    let combat = matches!(
         follow_up,
         FollowUp::Spender
             | FollowUp::Serene
@@ -207,7 +207,8 @@ async fn exercise(
             | FollowUp::EmptyHarmony
             | FollowUp::StaleEquipment
             | FollowUp::Ascetic
-    ) {
+    );
+    let (generation, pin) = if combat {
         production_generation_with_source(
             world,
             "content-1",
@@ -223,15 +224,7 @@ async fn exercise(
     let native = active.native_gameplay().ok_or("native gameplay")?;
     tutorial_vitals_fixture::publish_native_activation(&h, &pin).await?;
     let room = pin.qualified_room().clone();
-    let mut deps = if matches!(
-        follow_up,
-        FollowUp::Spender
-            | FollowUp::Serene
-            | FollowUp::LostSpenderReply
-            | FollowUp::EmptyHarmony
-            | FollowUp::StaleEquipment
-            | FollowUp::Ascetic
-    ) {
+    let mut deps = if combat {
         let content_pin = ChannelContentPin::from_activation(
             world,
             1,
@@ -245,15 +238,7 @@ async fn exercise(
     } else {
         Dependencies::with_content(pin.into_channel_pin(), room, native.spell_book().clone())?
     };
-    if matches!(
-        follow_up,
-        FollowUp::Spender
-            | FollowUp::Serene
-            | FollowUp::LostSpenderReply
-            | FollowUp::EmptyHarmony
-            | FollowUp::StaleEquipment
-            | FollowUp::Ascetic
-    ) {
+    if combat {
         deps.combat_room = Some(deps.room.clone());
     }
     let mut owner = deps.owner(&h, &authority);
@@ -332,6 +317,13 @@ async fn exercise(
                 .is_some()
         );
         assert!(states.load_owned_build(&runtime, actor, session, &build));
+        if combat {
+            states
+                .get_mut(&runtime, actor, session)
+                .ok_or("Monk training state")?
+                .enable_owned_training(&build, native.training_formula().ok_or("training formula")?)
+                .map_err(debug)?;
+        }
     }
     admitted.first_entry = FirstEntryOutcome::Positioned;
     admitted.continuity.selected_capabilities = SelectedCapabilities::select(
@@ -439,15 +431,7 @@ async fn exercise(
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_stance_receipts WHERE character_id=encode($1,'hex')::uuid")
         .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&h.pool).await?;
     assert_eq!(count, i64::from(committed));
-    if matches!(
-        follow_up,
-        FollowUp::Spender
-            | FollowUp::Serene
-            | FollowUp::LostSpenderReply
-            | FollowUp::EmptyHarmony
-            | FollowUp::StaleEquipment
-            | FollowUp::Ascetic
-    ) {
+    if combat {
         h.root
             .initialize_familiar_group(&authority, &h.node, current_fence(&owner, session).await?)
             .await
