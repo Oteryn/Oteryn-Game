@@ -109,7 +109,7 @@ fn scenario() -> TestResult {
             let state = states
                 .get_mut(&runtime, actor, session)
                 .ok_or("player owner")?;
-            let mut health = state.vitals().health;
+            let health = state.vitals().health;
             let facts = ApplicationFacts {
                 now: start,
                 base_speed: 220,
@@ -204,6 +204,13 @@ fn scenario() -> TestResult {
                         "{key} pulse {ordinal} arrived early"
                     );
                 }
+                // The pre-deadline turn also drives the independent hungry
+                // regeneration clock. Measure the pulse from that turn's HP.
+                let health_before = states
+                    .get(&runtime, actor, session)
+                    .ok_or("player before pulse")?
+                    .vitals()
+                    .health;
                 let receipt =
                     tick(&mut states, &mut runtime, at).ok_or("scheduled damage pulse")?;
                 assert_eq!(receipt.damage, amount, "{key} pulse {ordinal}");
@@ -221,11 +228,14 @@ fn scenario() -> TestResult {
                 assert_eq!(pulse.provenance.source.as_deref(), Some(source.as_str()));
                 assert_eq!(pulse.provenance.source_kind, ConditionSourceKind::Creature);
                 assert_eq!(pulse.provenance.definition_key, key);
-                health -= amount;
                 let state = states
                     .get(&runtime, actor, session)
                     .ok_or("ticked condition owner")?;
-                assert_eq!(state.vitals().health, health, "{key} pulse {ordinal}");
+                assert_eq!(
+                    state.vitals().health,
+                    health_before - amount,
+                    "{key} pulse {ordinal}"
+                );
                 assert_eq!(
                     state
                         .owned_conditions()
