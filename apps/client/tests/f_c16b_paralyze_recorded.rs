@@ -241,7 +241,13 @@ fn recorded_paralyze_click_sends_exact_entity_and_condition_display_clears_at_ex
         .spawn(|| {
             oteryn_client_runtime::ClientRuntime::new()?.block_on(async {
                 let (client, server) = tokio::io::duplex(64 * 1024);
-                let peer = tokio::spawn(recorded_peer(server));
+                let peer = tokio::spawn(async {
+                    let result = recorded_peer(server).await;
+                    if let Err(error) = &result {
+                        eprintln!("Paralyze recording peer: {error}");
+                    }
+                    result
+                });
                 let session = Session::admit(
                     client,
                     Admission {
