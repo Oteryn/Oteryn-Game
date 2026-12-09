@@ -970,7 +970,8 @@
  "Inbox": "Caixa de entrada",
  "\nMore matching locations": "\nMais locais correspondentes",
  "Depot town {}, box {}": "Depósito da cidade {}, caixa {}",
- "\n{} · placement {} · {} items": "\n{} · posição {} · {} itens",
+ "\n{} · placement {} · quantity {}": "\n{} · posição {} · quantidade {}",
  "\r\n#{}: {} {} ({} → {}) — {}: {}": "\r\n#{}: {} {} ({} → {}) — {}: {}",
- "\r\nDeclaring guild stake: {} gold\r\nOpposing guild stake: {} gold": "\r\nAposta da guilda declarante: {} de ouro\r\nAposta da guilda adversária: {} de ouro"
+ "\r\nDeclaring guild stake: {} gold\r\nOpposing guild stake: {} gold": "\r\nAposta da guilda declarante: {} de ouro\r\nAposta da guilda adversária: {} de ouro",
+ "Opposing guild stake (gold, blank to match, 0 for no stake, plus a 1,000-gold fee)": "Aposta da guilda adversária (ouro, deixe em branco para igualar, 0 sem aposta, mais taxa de 1.000 de ouro)"
 }

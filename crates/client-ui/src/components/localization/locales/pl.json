@@ -970,7 +970,8 @@
  "Inbox": "Skrzynka odbiorcza",
  "\nMore matching locations": "\nWięcej pasujących lokalizacji",
  "Depot town {}, box {}": "Depozyt w mieście {}, skrzynia {}",
- "\n{} · placement {} · {} items": "\n{} · miejsce {} · {} przedmiotów",
+ "\n{} · placement {} · quantity {}": "\n{} · pozycja {} · liczba sztuk {}",
  "\r\n#{}: {} {} ({} → {}) — {}: {}": "\r\n#{}: {} {} ({} → {}) — {}: {}",
- "\r\nDeclaring guild stake: {} gold\r\nOpposing guild stake: {} gold": "\r\nStawka gildii wypowiadającej wojnę: {} szt. złota\r\nStawka przeciwnej gildii: {} szt. złota"
+ "\r\nDeclaring guild stake: {} gold\r\nOpposing guild stake: {} gold": "\r\nStawka gildii wypowiadającej wojnę: {} szt. złota\r\nStawka przeciwnej gildii: {} szt. złota",
+ "Opposing guild stake (gold, blank to match, 0 for no stake, plus a 1,000-gold fee)": "Stawka przeciwnej gildii (złoto, puste pole wyrównuje stawkę, 0 oznacza brak stawki, plus opłata 1000 złota)"
 }

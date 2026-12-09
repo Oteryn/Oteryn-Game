@@ -25,7 +25,7 @@ pub(in crate::play) fn command(panel: &Panel, intent: Intent) -> Result<FeatureC
                 return Err(format!("{} (7–180)", tr!("Enter a valid duration in days")));
             }
             let stake_gold = stake(&panel.fields[3])?;
-            if panel.stakes_selected {
+            if panel.stakes_selected && !panel.fields[4].trim().is_empty() {
                 wire::GuildWarIntent::DeclareWithStakes {
                     opponent: id,
                     frag_limit,

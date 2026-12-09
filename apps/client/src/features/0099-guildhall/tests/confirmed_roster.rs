@@ -20,7 +20,7 @@ fn id(marker: u8) -> [u8; 16] {
     bytes
 }
 
-async fn admit() -> Result<(Session<DuplexStream>, DuplexStream), Error> {
+async fn admit(capabilities: &[u32]) -> Result<(Session<DuplexStream>, DuplexStream), Error> {
     let (client, mut peer) = tokio::io::duplex(256 * 1024);
     let admission = Session::admit(
         client,
@@ -30,7 +30,7 @@ async fn admit() -> Result<(Session<DuplexStream>, DuplexStream), Error> {
             character_id: wire::CharacterId::decode(&id(4))?,
             admission_material: b"grant",
             client_build_id: "guildhall-roster-test",
-            supported_capabilities: CAPABILITIES,
+            supported_capabilities: oteryn_session::CLIENT_SUPPORTED_CAPABILITIES,
             deadline: Duration::from_secs(3),
         },
     );
@@ -46,7 +46,7 @@ async fn admit() -> Result<(Session<DuplexStream>, DuplexStream), Error> {
                 current_server_sequence: 0,
                 next_command_id: 1,
                 schema_revision: 1,
-                selected_capabilities: CAPABILITIES,
+                selected_capabilities: capabilities,
             })?,
         )
         .await?;
@@ -218,7 +218,7 @@ async fn transfer(
 }
 
 pub(super) async fn scenario() -> Result<(), Error> {
-    let (session, mut peer) = admit().await?;
+    let (session, mut peer) = admit(CAPABILITIES).await?;
     let (link, commands, outbox) = play_channel();
     let task = tokio::spawn(run_session(session, commands, outbox));
     ready(&link).await?;
@@ -298,5 +298,96 @@ pub(super) async fn scenario() -> Result<(), Error> {
     drop(peer);
     drop(link);
     task.await?;
+    Ok::<(), Error>(())
+}
+
+#[test]
+fn s6nsb_guildhall_authority_refusal_replaces_previous_transfer_summary() -> Result<(), Error> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(async {
+                    tokio::time::timeout(Duration::from_secs(5), authority_refusal()).await?
+                })
+        })?
+        .join()
+        .map_err(|_| "guildhall authority scenario thread failed")?
+}
+
+async fn authority_refusal() -> Result<(), Error> {
+    use oteryn_protocol_oteryn::refusal_detail::{RefusalDetail, append_command_refusal_detail};
+    for detail in [true, false] {
+        let mut caps = CAPABILITIES.to_vec();
+        if detail {
+            caps.extend([66, 744]);
+            caps.sort_unstable();
+        }
+        let (session, mut peer) = admit(&caps).await?;
+        let (link, commands, outbox) = play_channel();
+        let task = tokio::spawn(run_session(session, commands, outbox));
+        ready(&link).await?;
+        link.guildhall_open();
+        guild_refresh(&mut peer, 23, 1).await?;
+        wait_for_guild(&link).await;
+        let leadership = form(&link, "Guildhall leadership")?;
+
+        click(&link, leadership, "Next successor")?;
+        click(&link, leadership, "Transfer")?;
+        transfer(&mut peer, 23, 6, 1).await?;
+        // Leadership returned to this character before the roster refresh.
+        guild_refresh(&mut peer, 25, 1).await?;
+        wait_for_guild(&link).await;
+        assert!(
+            link.feature_form_view(leadership)
+                .text
+                .contains("Leadership transferred")
+        );
+
+        click(&link, leadership, "Next successor")?;
+        click(&link, leadership, "Transfer")?;
+        let frame = read_frame(&mut peer).await?;
+        let command = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+        assert_eq!(
+            command.command_type,
+            guildhall::COMMAND_TYPE_GUILDHALL_LEADERSHIP
+        );
+        assert_eq!(
+            guildhall::decode_guildhall_leadership(command.payload)
+                .checked()?
+                .expected_revision,
+            25
+        );
+        let reason = RefusalDetail::AuthorityChanged;
+        let mut payload = Vec::new();
+        append_command_refusal_detail(&mut payload, &caps, reason);
+        write_frame(
+            &mut peer,
+            &wire::encode_command_result(
+                1,
+                command.command_id,
+                command.command_id,
+                wire::CommandStatus::Rejected,
+                &payload,
+            )?,
+        )
+        .await?;
+        guild_refresh(&mut peer, 26, 3).await?;
+        wait_for_guild(&link).await;
+        let text = link.feature_form_view(leadership).text;
+        assert!(
+            text.contains(if detail {
+                reason.reference_message()
+            } else {
+                "The server refused the request"
+            }),
+            "{text}"
+        );
+        assert_eq!(text.contains("Leadership transferred"), !detail, "{text}");
+        drop(link);
+        task.await?;
+    }
     Ok::<(), Error>(())
 }
