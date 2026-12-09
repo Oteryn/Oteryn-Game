@@ -260,30 +260,34 @@ async fn play_exchange(client: DuplexStream) -> Result<(), TestError> {
         PlayView::new(TileCoord::new(100, 200), 0, &[])?.with_entities(actors()[1..].to_vec())?;
     let (link, commands, outbox) = play_channel();
     let session_task = tokio::spawn(run_session(session, commands, outbox));
-    let observed =
-        |sd, heal, blank| link.inventory_panel().inventory == inventory(sd, heal, blank).ok();
-    until(|| observed(2, 2, 2)).await;
+    let initial = inventory(2, 2, 2)?;
+    let after_attack = inventory(1, 2, 2)?;
+    let after_heal = inventory(1, 1, 2)?;
+    let after_conjure = inventory(1, 2, 1)?;
+    let observed = |expected| link.inventory_panel().inventory.as_ref() == Some(expected);
+    until(|| observed(&initial)).await;
 
-    assert!(link.inventory_select(2.try_into()?));
+    assert!(link.inventory_select(2_u64.try_into()?));
     assert!(link.inventory_use_rune());
     view.primary_click(TileCoord::new(101, 200), &link)?;
     until(|| {
-        observed(1, 2, 2) && link.world_context_feedback().as_deref() == Some("Use with: completed")
+        observed(&after_attack)
+            && link.world_context_feedback().as_deref() == Some("Use with: completed")
     })
     .await;
 
     assert!(link.assign_bar_action(
         1,
         BarAction::Use {
-            definition: 3152.try_into()?,
+            definition: 3152_u32.try_into()?,
             sub_type: None,
             mode: ItemUseMode::SelfActor,
         }
     ));
-    link.cast_spell_slot(2.try_into()?);
-    until(|| observed(1, 1, 2)).await;
+    link.cast_spell_slot(2_u32.try_into()?);
+    until(|| observed(&after_heal)).await;
 
-    assert!(link.inventory_select(3.try_into()?));
+    assert!(link.inventory_select(3_u64.try_into()?));
     assert!(link.inventory_use_rune());
     view.primary_click(TileCoord::new(102, 200), &link)?;
     until(|| {
@@ -291,11 +295,11 @@ async fn play_exchange(client: DuplexStream) -> Result<(), TestError> {
             == Some("Use with: illegal target or blocked line of sight")
     })
     .await;
-    assert!(observed(1, 1, 2));
+    assert!(observed(&after_heal));
 
     assert!(link.spell_bar_bind(&["42".into(), String::new(), String::new(), String::new()]));
     link.cast_spell_slot(NonZeroU32::MIN);
-    until(|| observed(1, 2, 1) && link.actor_vitals() == Some(vitals(380, 98))).await;
+    until(|| observed(&after_conjure) && link.actor_vitals() == Some(vitals(380, 98))).await;
     drop(link);
     session_task.await?;
     Ok(())
