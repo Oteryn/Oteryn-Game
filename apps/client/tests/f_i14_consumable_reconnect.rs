@@ -5,13 +5,34 @@ use oteryn_session::{
 };
 use std::time::Duration;
 use tokio::io::DuplexStream;
-use wire::actor_spell::{self, ActorVitals};
+use wire::actor_spell::ActorVitals;
 use wire::item_view;
 use wire::world_object::{self, MapUseTarget, UseDisposition, UseTarget};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const CAPS: &[u32] = &[4, 6, 11, 12, 15, 18, 39, 593];
 const DEADLINE: Duration = Duration::from_secs(5);
+
+// Native PostgreSQL-backed dispatch capture from
+// f_i14_potions::i14_server_wire_records_potion_vitals_flask_return_and_keg_charges.
+// Admission, resume and envelope sequence numbers are supplied by the replay peer.
+const INVENTORY_BEFORE: &[u8] = &[
+    10, 8, 8, 1, 16, 239, 128, 1, 24, 1, 18, 7, 8, 2, 16, 206, 114, 24, 1, 18, 7, 8, 3, 16, 170,
+    117, 24, 1,
+];
+const VITALS_BEFORE: &[u8] = &[8, 100, 16, 232, 7, 32, 90, 40, 100];
+const DRINK_REPLY: &[u8] = &[8, 1, 24, 1];
+const DRINK_INVENTORY: &[u8] = &[
+    10, 8, 8, 1, 16, 239, 128, 1, 24, 1, 18, 8, 8, 4, 16, 196, 128, 1, 24, 1, 18, 7, 8, 2, 16, 206,
+    114, 24, 1,
+];
+const DRINK_VITALS: &[u8] = &[8, 139, 2, 16, 232, 7, 32, 90, 40, 100];
+const REFILL_REPLY: &[u8] = &[8, 1];
+const REFILL_INVENTORY: &[u8] = &[
+    10, 8, 8, 1, 16, 239, 128, 1, 24, 1, 18, 7, 8, 5, 16, 170, 117, 24, 1, 18, 7, 8, 2, 16, 206,
+    114, 24, 1,
+];
+const CHARGES_REPLY: &[u8] = &[8, 1, 16, 1, 24, 243, 3, 40, 0, 48, 0];
 
 #[test]
 fn i14_refill_after_reconnect_keeps_inventory_vitals_and_cask_charges_in_agreement() -> TestResult {
@@ -49,8 +70,9 @@ async fn snapshot(
     generation: u64,
     sequence: u64,
     revision: u64,
-    inventory: &CharacterInventory,
-    vitals: &ActorVitals,
+    inventory: &[u8],
+    vitals: &[u8],
+    health_percent: u8,
 ) -> TestResult {
     use wire::world_spatial_entities as entities;
     let position = wire::world_spatial::ActorPosition {
@@ -76,15 +98,12 @@ async fn snapshot(
                 detail: entities::EntityDetail::Actor {
                     direction: wire::world_spatial::StepDirection::South,
                     appearance_ref: 1,
-                    health_percent: u8::try_from(vitals.health * 100 / vitals.max_health)?,
+                    health_percent,
                 },
             }],
         },
     )
     .map_err(|e| format!("{e:?}"))?;
-    let inventory = item_view::encode_character_inventory_with_equip_drop(inventory, true)
-        .map_err(|e| format!("{e:?}"))?;
-    let vitals = actor_spell::encode_actor_vitals(vitals).map_err(|e| format!("{e:?}"))?;
     let open_container = item_view::encode_open_container(&item_view::OpenContainer::default())
         .map_err(|e| format!("{e:?}"))?;
     let map = wire::world_map::encode_world_map_snapshot(&wire::world_map::WorldMapViewSnapshot {
@@ -102,12 +121,12 @@ async fn snapshot(
         (
             1,
             entities::SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2,
-            spatial,
+            spatial.as_slice(),
         ),
         (3, 1, vitals),
         (9, 1, inventory),
-        (11, 1, open_container),
-        (17, 1, map),
+        (11, 1, open_container.as_slice()),
+        (17, 1, map.as_slice()),
     ];
     let domains = domains
         .iter()
@@ -126,28 +145,28 @@ async fn snapshot(
 
 async fn scenario() -> TestResult {
     let session_id = wire::GameSessionId::decode(&id(1))?;
-    let backpack = item(1, 2854, 1)?;
-    let potion = item(2, 266, 1)?;
-    let keg = item(3, 25903, 1)?;
-    let flask = item(4, 285, 1)?;
-    let refill = item(5, 266, 1)?;
+    let backpack = item(1, 16_495, 1)?;
+    let keg = item(2, 15_018, 1)?;
+    let potion = item(3, 14_670, 1)?;
+    let flask = item(4, 16_452, 1)?;
+    let refill = item(5, 14_670, 1)?;
     let inventory = |entries| CharacterInventory {
         main_backpack: Some(backpack),
         entries,
         ..CharacterInventory::default()
     };
-    let before = inventory(vec![potion, keg]);
-    let after_drink = inventory(vec![keg, flask]);
-    let after_refill = inventory(vec![keg, refill]);
+    let before = inventory(vec![keg, potion]);
+    let after_drink = inventory(vec![flask, keg]);
+    let after_refill = inventory(vec![refill, keg]);
     let wounded = ActorVitals {
         health: 100,
-        max_health: 500,
-        mana: 40,
-        max_mana: 50,
+        max_health: 1_000,
+        max_mana: 90,
+        soul: 100,
         ..ActorVitals::default()
     };
     let healed = ActorVitals {
-        health: 225,
+        health: 267,
         ..wounded
     };
 
@@ -168,7 +187,7 @@ async fn scenario() -> TestResult {
             })?,
         )
         .await?;
-        snapshot(&mut peer, 1, 1, 1, &before, &wounded).await?;
+        snapshot(&mut peer, 1, 1, 1, INVENTORY_BEFORE, VITALS_BEFORE, 10).await?;
         let request = read_frame(&mut peer).await?;
         let command = wire::decode_wire_envelope(&request)?.client_command(1)?;
         assert_eq!(command.command_id, 1);
@@ -177,21 +196,18 @@ async fn scenario() -> TestResult {
             command.payload,
             world_object::encode_use_item_intent(potion.handle)
         );
-        let vitals = actor_spell::encode_actor_vitals(&healed).map_err(|e| format!("{e:?}"))?;
-        let items = item_view::encode_character_inventory_with_equip_drop(&after_drink, true)
-            .map_err(|e| format!("{e:?}"))?;
-        for (sequence, domain, payload) in [(2, 3, vitals), (3, 9, items)] {
+        write_frame(
+            &mut peer,
+            &wire::encode_command_result(1, 2, 1, wire::CommandStatus::Accepted, DRINK_REPLY)?,
+        )
+        .await?;
+        for (sequence, domain, payload) in [(3, 9, DRINK_INVENTORY), (4, 3, DRINK_VITALS)] {
             write_frame(
                 &mut peer,
-                &wire::encode_state_delta(1, sequence, domain, 1, 2, 1, &payload)?,
+                &wire::encode_state_delta(1, sequence, domain, 1, 2, 1, payload)?,
             )
             .await?;
         }
-        write_frame(
-            &mut peer,
-            &wire::encode_command_result(1, 4, 1, wire::CommandStatus::Accepted, &[8, 1, 24, 1])?,
-        )
-        .await?;
         Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())
     };
     let drink = async {
@@ -208,10 +224,17 @@ async fn scenario() -> TestResult {
             },
         )
         .await?;
-        assert_eq!(
-            session.use_item(potion.handle).await?.disposition,
-            UseDisposition::Committed
-        );
+        assert_eq!(session.inventory(), Some(&before));
+        assert_eq!(session.actor_vitals(), Some(&wounded));
+        let outcome = session.use_item(potion.handle).await?;
+        assert_eq!(outcome.disposition, UseDisposition::Committed);
+        tokio::time::timeout(DEADLINE, async {
+            while session.actor_vitals() == Some(&wounded) || session.inventory() == Some(&before) {
+                session.wait_for_events(DEADLINE).await?;
+            }
+            Ok::<(), oteryn_session::SessionError>(())
+        })
+        .await??;
         assert_eq!(session.actor_vitals(), Some(&healed));
         assert_eq!(session.inventory(), Some(&after_drink));
         Ok::<_, Box<dyn std::error::Error + Send + Sync>>(session.disconnect())
@@ -240,7 +263,7 @@ async fn scenario() -> TestResult {
             })?,
         )
         .await?;
-        snapshot(&mut peer, 2, 5, 2, &after_drink, &healed).await
+        snapshot(&mut peer, 2, 5, 2, DRINK_INVENTORY, DRINK_VITALS, 26).await
     };
     let (served, resumed) = tokio::join!(
         resume_peer,
@@ -286,16 +309,14 @@ async fn scenario() -> TestResult {
         Some(MapUseTarget::Item(keg.handle))
     );
 
-    let items = item_view::encode_character_inventory_with_equip_drop(&after_refill, true)
-        .map_err(|e| format!("{e:?}"))?;
     write_frame(
         &mut peer,
-        &wire::encode_state_delta(2, 6, 9, 2, 3, 1, &items)?,
+        &wire::encode_command_result(2, 6, 2, wire::CommandStatus::Accepted, REFILL_REPLY)?,
     )
     .await?;
     write_frame(
         &mut peer,
-        &wire::encode_command_result(2, 7, 2, wire::CommandStatus::Accepted, &[8, 1])?,
+        &wire::encode_state_delta(2, 7, 9, 2, 3, 1, REFILL_INVENTORY)?,
     )
     .await?;
     tokio::time::timeout(DEADLINE, async {
@@ -317,15 +338,6 @@ async fn scenario() -> TestResult {
         .map_err(|e| format!("{e:?}"))?;
     assert_eq!(inspection.target, keg.handle);
     assert_eq!(inspection.action, wire::timed_item::TimedAction::Inspect);
-    let charges = wire::timed_item::encode_timed_item_result(wire::timed_item::TimedItemResult {
-        disposition: wire::timed_item::TimedDisposition::Ok,
-        revision: 1,
-        charges: Some(499),
-        remaining_ms: None,
-        retired: false,
-        fee_gold: 0,
-    })
-    .map_err(|e| format!("{e:?}"))?;
     write_frame(
         &mut peer,
         &wire::encode_command_result(
@@ -333,7 +345,7 @@ async fn scenario() -> TestResult {
             8,
             command.command_id,
             wire::CommandStatus::Accepted,
-            &charges,
+            CHARGES_REPLY,
         )?,
     )
     .await?;
