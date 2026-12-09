@@ -90,6 +90,13 @@ async fn scenario(admin: String, case: Case) -> TestResult {
     };
     let harness = Harness::create_with_admission_seed(admin, tag, true, false).await?;
     prepare_current_session(&harness).await?;
+    sqlx::query(
+        "INSERT INTO game_character_equipment_state(character_id, revision) \
+         VALUES (encode($1,'hex')::uuid, 1) ON CONFLICT DO NOTHING",
+    )
+    .bind(id(41).as_slice())
+    .execute(&harness.pool)
+    .await?;
     let seal = harness.recovery.seal_current().map_err(debug)?;
     let authority = harness
         .root
