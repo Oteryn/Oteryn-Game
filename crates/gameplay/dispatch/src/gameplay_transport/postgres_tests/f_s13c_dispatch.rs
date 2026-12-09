@@ -30,6 +30,7 @@ enum Case {
     UnavailableOwner,
     PartyChanged,
     ReplacedActor,
+    RecipientReconnect,
 }
 
 #[test]
@@ -88,6 +89,14 @@ fn f_s13c_party_predecessor_rejects_reused_recipient_actor_generation() -> TestR
     )
 }
 
+#[test]
+fn f_s13c_recipient_resumes_after_staged_cast_refusal_without_ghost_effects() -> TestResult {
+    run(
+        Case::RecipientReconnect,
+        "f_s13c_recipient_resumes_after_staged_cast_refusal_without_ghost_effects",
+    )
+}
+
 fn run(case: Case, name: &'static str) -> TestResult {
     let Some(admin) = fixture::configured_admin() else {
         return Ok(());
@@ -98,9 +107,14 @@ fn run(case: Case, name: &'static str) -> TestResult {
             fixture::runtime()
                 .map_err(debug)?
                 .block_on(async move {
-                    let h = Harness::create(admin, "f_s13c_dispatch", false)
-                        .await
-                        .map_err(debug)?;
+                    let h = Harness::create_with_admission_seed(
+                        admin,
+                        "f_s13c_dispatch",
+                        false,
+                        !matches!(case, Case::RecipientReconnect),
+                    )
+                    .await
+                    .map_err(debug)?;
                     let result = scenario(&h, case).await;
                     let cleanup = h.cleanup().await;
                     result.and(cleanup)?;
@@ -170,16 +184,48 @@ fn open_party_world(
 }
 
 async fn scenario(h: &Harness, case: Case) -> TestResult {
+    use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
+    use crate::durability::fresh_admission::FreshAdmissionStore;
+    use crate::world_party_runtime_postgres_cases::{
+        FreshPlayerOwners, committed_fresh_player, committed_fresh_player_from_source_owned,
+    };
+
+    let recovery_source = if matches!(case, Case::RecipientReconnect) {
+        let source = RecoverySource::start(h).await?;
+        prepare_owned_session(h).await?;
+        Some(source)
+    } else {
+        None
+    };
     let now: i64 =
         sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
             .fetch_one(&h.pool)
             .await?;
-    let first =
-        crate::world_party_runtime_postgres_cases::committed_fresh_player(h, 60, 62, 70, now)
+    let (first, second, member_account) = if recovery_source.is_some() {
+        let (leader, _) = committed_fresh_player_from_source_owned(
+            &FreshPlayerOwners {
+                root: h.root.clone(),
+                node: h.node.clone(),
+                recovery: &h.recovery,
+            },
+            60,
+            62,
+            70,
+            now,
+            Some("platform-test"),
+        )
+        .await?;
+        let member = FreshAdmissionStore::from_root(h.root.clone())
+            .current_session(GameSessionId::decode(&id(fixture::SESSION)).map_err(debug)?)
             .await?;
-    let second =
-        crate::world_party_runtime_postgres_cases::committed_fresh_player(h, 61, 63, 71, now)
-            .await?;
+        (leader, member, id(40))
+    } else {
+        (
+            committed_fresh_player(h, 60, 62, 70, now).await?,
+            committed_fresh_player(h, 61, 63, 71, now).await?,
+            id(63),
+        )
+    };
     let seal = h.recovery.seal_current().map_err(debug)?;
     let recovery = h
         .root
@@ -369,7 +415,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         root: &h.root,
         character: &recovery,
         holder: &h.node,
-        evidence: &evidence,
+        evidence: recovery_source.as_ref().map_or(&evidence, |source| &source.evidence),
         world_id: world,
         channel_id: channel,
         required_capabilities:
@@ -378,7 +424,10 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
                 first.current_runtime_scope(),
                 1,
                 "policy-1",
-                crate::gameplay_transport::world_required_capabilities::offered_for_scope(false, None),
+                crate::gameplay_transport::world_required_capabilities::offered_for_scope(
+                    recovery_source.is_some(),
+                    recovery_source.as_ref().map(|_| active),
+                ),
             )
             .map_err(debug)?,
         runtime: &runtime,
@@ -393,7 +442,9 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     let (consumer, clock, activation, _) =
         crate::gameplay_transport::spell_premium_coordinator::purchase_fixture::current(id(62));
     let (_, _, _, member_premium) =
-        crate::gameplay_transport::spell_premium_coordinator::purchase_fixture::current(id(63));
+        crate::gameplay_transport::spell_premium_coordinator::purchase_fixture::current(
+            member_account,
+        );
     consumer.prove_for_test(member_premium);
     h.root
         .latch_premium_activation(
@@ -492,8 +543,13 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     if matches!(case, Case::ReplacedActor) {
         return stale_party_predecessor(h, &owner, &players, intent).await;
     }
-    if matches!(case, Case::PartyChanged) {
-        return staged_party_change(h, &owner, &players, intent).await;
+    if matches!(case, Case::PartyChanged | Case::RecipientReconnect) {
+        staged_party_change(h, &owner, &players, intent, member_account).await?;
+        if matches!(case, Case::RecipientReconnect) {
+            assert_recipient_resume_after_rejected_cast(h, &owner, players[1], member_account)
+                .await?;
+        }
+        return Ok(());
     }
     if matches!(case, Case::Attachment | Case::UnavailableOwner) {
         let (member, member_session) = players[1];
@@ -569,7 +625,11 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     assert_eq!(receipts(h).await?, vec![20]);
 
     match case {
-        Case::Attachment | Case::UnavailableOwner | Case::PartyChanged | Case::ReplacedActor => {
+        Case::Attachment
+        | Case::UnavailableOwner
+        | Case::PartyChanged
+        | Case::ReplacedActor
+        | Case::RecipientReconnect => {
             return Err("unexpected fault case".into());
         }
         Case::Cooldown => {
@@ -685,6 +745,7 @@ async fn staged_party_change(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     players: &[(ExactActorRef, GameSessionId)],
     intent: SpellCastIntent,
+    member_account: [u8; 16],
 ) -> TestResult {
     use crate::durability::{spell_item_transaction, spell_owner_commit::SpellLane, world_party};
 
@@ -722,7 +783,7 @@ async fn staged_party_change(
             member,
             crate::gameplay_transport::connection::ControllerBinding {
                 transport: original.current_transport().ok_or("recipient transport")?,
-                account_id: id(63),
+                account_id: member_account,
             },
         )
         .await;
@@ -796,6 +857,98 @@ async fn staged_party_change(
             .assert_actor_spell_unreserved(member)
             .is_ok()
     );
+    Ok(())
+}
+
+async fn assert_recipient_resume_after_rejected_cast(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    (actor, session): (ExactActorRef, GameSessionId),
+    account_id: [u8; 16],
+) -> TestResult {
+    use super::house_transfer_fixtures::{RecoverySource, resume_same_session};
+    use crate::durability::fresh_admission::FreshAdmissionStore;
+    use crate::gameplay_transport::{
+        capabilities::{BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities},
+        connection::{ControlLossResult, ControllerBinding, FreshAdmissionAuthority},
+    };
+    use oteryn_protocol_oteryn::party_effects::{CAPABILITY_PARTY_EFFECTS_V1, PartyEffects};
+    use std::time::Duration;
+
+    let store = FreshAdmissionStore::from_root(h.root.clone());
+    let current = store.current_session(session).await?;
+    let prior_generation = current.current_connection_generation().get();
+    let supported = [CAPABILITY_PARTY_EFFECTS_V1];
+    let selected = SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &supported)
+        .ok_or("party effects capability")?;
+    assert!(selected.contains(CAPABILITY_PARTY_EFFECTS_V1));
+    let old = AdmittedSession {
+        game_session_id: session,
+        world_id: owner.world_id,
+        channel_id: owner.channel_id,
+        runtime_actor: Some(actor),
+        first_entry: FirstEntryOutcome::Positioned,
+        controller: Some(ControllerBinding {
+            transport: current
+                .current_transport()
+                .ok_or("original recipient transport")?,
+            account_id,
+        }),
+        continuity: SessionContinuity {
+            connection_generation: prior_generation,
+            selected_capabilities: selected,
+            ..SessionContinuity::FRESH
+        },
+        item_fence: crate::gameplay_transport::item_fence_of(current),
+    };
+    owner.states.command_ingress.admit(session);
+    assert_eq!(
+        owner.lose_control(old, Duration::ZERO, None).await,
+        ControlLossResult::Recorded
+    );
+    let token = RecoverySource::token(95)?;
+    let resumed = resume_same_session(owner, session, &token, 95, &supported).await?;
+    assert_eq!(resumed.game_session_id, session);
+    assert_eq!(resumed.runtime_actor, Some(actor));
+    assert_eq!(
+        resumed.continuity.connection_generation,
+        prior_generation + 1
+    );
+    let current = store.current_session(session).await?;
+    assert_eq!(
+        current.current_connection_generation().get(),
+        prior_generation + 1
+    );
+    assert_eq!(
+        current.session_state(),
+        crate::foundation::GameSessionState::Active
+    );
+
+    let policy = h.readiness_world_policy_revision().await?;
+    sqlx::query(
+        "INSERT INTO game_control_field_policy_grants VALUES (session_user, encode($1,'hex')::uuid, $2)
+         ON CONFLICT DO NOTHING",
+    ).bind(owner.world_id.as_bytes().as_slice()).bind(&policy).execute(&h.pool).await?;
+    sqlx::query(
+        "INSERT INTO game_spell_field_world_policies
+         (world_id, world_policy_revision, world_type, protection_level, in_fight_ms, source_pin,
+          control_role, decision_identity)
+         VALUES (encode($1,'hex')::uuid, $2, 2, 8, 60000,
+                 '99902524e052f37574194466c2949c576e4ab269', session_user, 's13c-resume')
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(owner.world_id.as_bytes().as_slice())
+    .bind(&policy)
+    .execute(&h.pool)
+    .await?;
+    let bytes = owner
+        .party_effects_query(resumed, 21)
+        .await
+        .ok_or("resumed recipient effects")?;
+    let effects = PartyEffects::decode(&bytes).ok_or("decode resumed party effects")?;
+    assert_eq!(effects.party_spell_remaining_ms, [0; 5]);
+    assert!(owner.party_effects_query(old, 21).await.is_none());
+    assert!(receipts(h).await?.is_empty());
     Ok(())
 }
 
