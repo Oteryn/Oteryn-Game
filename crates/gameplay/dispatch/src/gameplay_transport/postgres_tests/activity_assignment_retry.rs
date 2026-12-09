@@ -20,7 +20,7 @@ fn activity_assignment_retry_enters_after_one_unavailable_read_postgres() -> Tes
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    boss_lever(AssignmentReadFault::UnavailableOnce)
+    boss_lever(AssignmentReadFault::UnavailableOnce, false)
 }
 
 #[test]
@@ -29,7 +29,7 @@ fn activity_assignment_retry_refuses_persistent_unavailability_without_writes_po
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    boss_lever(AssignmentReadFault::Unavailable)
+    boss_lever(AssignmentReadFault::Unavailable, false)
 }
 
 #[test]
@@ -37,10 +37,18 @@ fn activity_assignment_retry_rejects_invalid_stored_state_without_retry_postgres
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    boss_lever(AssignmentReadFault::InvalidStoredState)
+    boss_lever(AssignmentReadFault::InvalidStoredState, false)
 }
 
-fn boss_lever(fault: AssignmentReadFault) -> TestResult {
+#[test]
+fn activity_assignment_retry_releases_transition_during_backoff_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    boss_lever(AssignmentReadFault::UnavailableOnce, true)
+}
+
+fn boss_lever(fault: AssignmentReadFault, check_transition: bool) -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("activity-assignment-retry", move || {
         run(async move |admin| {
             reset();
@@ -127,22 +135,39 @@ fn boss_lever(fault: AssignmentReadFault) -> TestResult {
             let (reply, failures) = tokio::time::timeout(
                 COMMAND_HOLDER_WINDOW * 5,
                 ASSIGNMENT_READ_FAILURES.scope((fault, Cell::new(0)), async {
-                    let reply = owner
-                        .boss_activity_wire(
-                            admitted,
-                            admitted.continuity.next_command_id,
-                            wire::COMMAND_TYPE_BOSS_LEVER,
-                            &payload,
-                        )
-                        .await;
-                    (
-                        reply,
+                    let command = owner.boss_activity_wire(
+                        admitted,
+                        admitted.continuity.next_command_id,
+                        wire::COMMAND_TYPE_BOSS_LEVER,
+                        &payload,
+                    );
+                    tokio::pin!(command);
+                    if check_transition {
+                        use std::{future::Future, task::Poll};
+
+                        std::future::poll_fn(|cx| match command.as_mut().poll(cx) {
+                            Poll::Ready(_) => Poll::Ready(Err("boss lever completed before backoff")),
+                            Poll::Pending
+                                if ASSIGNMENT_READ_FAILURES.with(|(_, failures)| failures.get() > 0) =>
+                            {
+                                Poll::Ready(Ok(()))
+                            }
+                            Poll::Pending => Poll::Pending,
+                        })
+                        .await?;
+                        assert!(
+                            owner.activity_runtimes.transitions.try_lock().is_ok(),
+                            "another room must be able to take the transition lock during backoff"
+                        );
+                    }
+                    Ok::<_, &str>((
+                        command.await,
                         ASSIGNMENT_READ_FAILURES.with(|(_, failures)| failures.get()),
-                    )
+                    ))
                 }),
             )
             .await
-            .map_err(|_| "boss lever exceeded its assignment retry deadline")?;
+            .map_err(|_| "boss lever exceeded its assignment retry deadline")??;
             assert!(
                 failures > 0,
                 "the boss lever must reach the injected assignment read"

@@ -21,15 +21,16 @@ pub(super) enum AssignmentReadFault {
 }
 
 impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
-    async fn retry_activity_assignment(
+    async fn retry_activity_load<T>(
         &self,
-        scope: RuntimeScopeRefV1,
-        retry: &mut Option<AdmissionRetryBudget<'a>>,
-    ) -> Result<Option<RuntimeScopeAssignment>, ActivityRefusal> {
+        mut load: impl AsyncFnMut() -> Result<T, ActivityRefusal>,
+    ) -> Result<T, ActivityRefusal> {
+        // Each attempt holds the transition lock and revalidates its inputs.
+        // Back off after the attempt has released the lock.
+        let mut retry = None;
         loop {
-            match self.read_activity_assignment(scope).await {
-                Ok(assignment) => return Ok(assignment),
-                Err(AssignmentError::Unavailable(error)) if error.is_holder_unavailable() => {
+            match load().await {
+                Err(ActivityRefusal::Busy) => {
                     // Start the retry window at the first failure. The initial
                     // read's own pass deadline can exceed the retry window.
                     let budget =
@@ -47,9 +48,23 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                         return Err(ActivityRefusal::Busy);
                     }
                 }
-                Err(_) => return Err(ActivityRefusal::AuthorityRejected),
+                result => return result,
             }
         }
+    }
+
+    async fn load_activity_assignment(
+        &self,
+        scope: RuntimeScopeRefV1,
+    ) -> Result<Option<RuntimeScopeAssignment>, ActivityRefusal> {
+        self.read_activity_assignment(scope)
+            .await
+            .map_err(|error| match error {
+                AssignmentError::Unavailable(error) if error.is_holder_unavailable() => {
+                    ActivityRefusal::Busy
+                }
+                _ => ActivityRefusal::AuthorityRejected,
+            })
     }
 
     async fn read_activity_assignment(
@@ -78,6 +93,19 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
     /// A pinned source map uses its own frame. Allocation and readiness still
     /// come only from the existing control owner; this method creates neither.
     pub(super) async fn ensure_pinned_source_runtime(
+        &self,
+        source: crate::content::bosses::activity_template::PinnedActivitySourceRoom,
+        initial_boss: Option<(&str, crate::foundation::MovementLocalPosition)>,
+        capacity: usize,
+    ) -> Result<super::activity_runtime::RegisteredRuntime<'a>, ActivityRefusal> {
+        self.retry_activity_load(async || {
+            self.load_pinned_source_runtime(source, initial_boss, capacity)
+                .await
+        })
+        .await
+    }
+
+    async fn load_pinned_source_runtime(
         &self,
         source: crate::content::bosses::activity_template::PinnedActivitySourceRoom,
         initial_boss: Option<(&str, crate::foundation::MovementLocalPosition)>,
@@ -127,7 +155,6 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             revision: "crystal-201189f".into(),
         };
         let owner = ActivityHandoffOwner::new(self.root.clone());
-        let mut retry = None;
         let helper = super::soul_war_callbacks::initial_helper_key(source);
         let mut after = None;
         loop {
@@ -202,7 +229,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                     continue;
                 }
                 let assignment = self
-                    .retry_activity_assignment(allocation.scope, &mut retry)
+                    .load_activity_assignment(allocation.scope)
                     .await?
                     .ok_or(ActivityRefusal::NoCapacity)?;
                 if assignment.ownership_generation != allocation.generation.get()
@@ -348,6 +375,14 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         if super::primal_entry::is_primal(&definition.boss_key) {
             return self.ensure_primal_definition_runtime(definition).await;
         }
+        self.retry_activity_load(async || self.load_activity_template_runtime(definition).await)
+            .await
+    }
+
+    async fn load_activity_template_runtime(
+        &self,
+        definition: &BossRoomDefinition,
+    ) -> Result<(), ActivityRefusal> {
         let _transition = self.activity_runtimes.transitions.lock().await;
         let Some(template) = self
             .activity_runtimes
@@ -472,7 +507,6 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             return Err(ActivityRefusal::ContentChanged);
         }
         let owner = ActivityHandoffOwner::new(self.root.clone());
-        let mut retry = None;
         let mut after = None;
         loop {
             let candidates = owner
@@ -495,9 +529,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                     }
                     continue;
                 }
-                let Some(assignment) = self
-                    .retry_activity_assignment(allocation.scope, &mut retry)
-                    .await?
+                let Some(assignment) = self.load_activity_assignment(allocation.scope).await?
                 else {
                     continue;
                 };
