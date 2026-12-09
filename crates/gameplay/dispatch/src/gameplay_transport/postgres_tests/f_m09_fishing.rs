@@ -24,6 +24,7 @@ enum Case {
     MissingWorm,
     DryRiver,
     MechanicalSewer,
+    OrdinarySewer,
     StaleWater,
     CatchBoundary,
     SkillCurve { level: u16, cutoff: i64 },
@@ -56,6 +57,15 @@ fn mechanical_sewer_fishing_consumes_nail_and_keeps_worm() -> TestResult {
     run_cases(
         [Case::MechanicalSewer],
         "mechanical_sewer_fishing_consumes_nail_and_keeps_worm",
+    )
+}
+
+#[test]
+fn ordinary_rod_in_sewer_water_still_requires_and_spends_a_worm() -> TestResult {
+    // Crystal 201189f8, data-global/scripts/actions/other/fishing.lua:276-283.
+    run_cases(
+        [Case::OrdinarySewer],
+        "ordinary_rod_in_sewer_water_still_requires_and_spends_a_worm",
     )
 }
 
@@ -162,14 +172,15 @@ fn scenario(case: Case) -> TestResult {
         let active = controller.active().ok_or("active")?;
         let native = active.native_gameplay().ok_or("native")?;
         let index = native.item_index().ok_or("index")?;
-        let sewer = matches!(case, Case::MechanicalSewer);
+        let mechanical = matches!(case, Case::MechanicalSewer);
+        let sewer = mechanical || matches!(case, Case::OrdinarySewer);
         let water = match case {
             Case::IceYield { .. } | Case::ClientFrames => "oteryn:item.tibia.i7236",
             Case::DryRiver => "oteryn:item.tibia.i231",
             _ => "oteryn:item.tibia.i4597",
         };
         let bag = "oteryn:item.tibia.i2854";
-        let rod = if sewer {
+        let rod = if mechanical {
             "oteryn:item.tibia.i9306"
         } else {
             "oteryn:item.tibia.i3483"
@@ -428,7 +439,7 @@ fn scenario(case: Case) -> TestResult {
         let expected = match case {
             Case::MissingWorm | Case::DryRiver => vec![(10_000, UseDisposition::NothingToUse)],
             Case::StaleWater => vec![(10_000, UseDisposition::StaleState)],
-            Case::LostAck | Case::IceYield { .. } | Case::MechanicalSewer => {
+            Case::LostAck | Case::IceYield { .. } | Case::MechanicalSewer | Case::OrdinarySewer => {
                 vec![(10_000, UseDisposition::Committed)]
             }
             Case::ClientFrames => return Err("client fishing was not exercised".into()),
@@ -487,10 +498,10 @@ fn scenario(case: Case) -> TestResult {
             let assert_quantities = async || -> TestResult {
                 for (key, expected_quantity) in [
                     (rod, 1),
-                    (nail, 3 - i64::from(sewer) * committed),
+                    (nail, 3 - i64::from(mechanical) * committed),
                     (
                         worm,
-                        i64::from(has_worm) * 2 - i64::from(!sewer) * committed,
+                        i64::from(has_worm) * 2 - i64::from(!mechanical) * committed,
                     ),
                     (fish.as_str(), committed),
                 ] {
@@ -511,12 +522,12 @@ fn scenario(case: Case) -> TestResult {
                 Ok(())
             };
             assert_quantities().await?;
-            let earned = (committed == 1 && !sewer).then_some(if yield_item == 3578 {
+            let earned = (committed == 1 && !mechanical).then_some(if yield_item == 3578 {
                 "oteryn:achievement/here_fishy_fishy"
             } else {
                 "oteryn:achievement/exquisite_taste"
             });
-            if sewer || matches!(case, Case::IceYield { .. }) {
+            if mechanical || matches!(case, Case::IceYield { .. }) {
                 let spent_appearance = if sewer { 4609 } else { 7237 };
                 let full_appearance = if sewer { 4597 } else { 7236 };
                 let spent: i64 =
