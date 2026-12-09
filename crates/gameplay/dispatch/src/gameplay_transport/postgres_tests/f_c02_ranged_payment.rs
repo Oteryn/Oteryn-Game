@@ -245,17 +245,17 @@ fn ranged_scenario(
             (rat_cell.x + distance, rat_cell.y, rat_cell.floor),
         );
 
-        let dependencies = Dependencies::with_content(
+        let mut dependencies = Dependencies::with_content(
             channel_pin,
             room,
             crate::spell::cast::v1_spell_book().map_err(debug)?,
         )?;
+        dependencies.combat_room = Some(dependencies.room.clone());
         let mut owner = dependencies.owner(&harness, &authority);
         owner.active_generation = Some(active);
         if let Some(recovery) = &recovery {
             owner.evidence = &recovery.evidence;
         }
-        owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&dependencies.room));
         owner.clock_origin = std::time::Instant::now()
             .checked_sub(std::time::Duration::from_secs(60))
             .ok_or("owner clock")?;
