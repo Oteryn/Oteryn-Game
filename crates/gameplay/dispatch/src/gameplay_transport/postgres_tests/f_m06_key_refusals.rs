@@ -285,6 +285,7 @@ async fn scenario(admin: String, case: DoorCase, name: &str) -> TestResult {
         .map_err(debug)?;
     let frame = map.frame_binding_digest(deps.admitted.world_id);
     if quest_door || level_door || matches!(case, DoorCase::ClientKey) {
+        deps.room = pin.qualified_room().clone();
         deps.combat_room = Some(
             deps.room
                 .bundle_view(
