@@ -298,6 +298,7 @@ async fn execute(
             return Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected));
         }
     }
+    let accepting = request.is_some();
     let result = admission
         .root
         .exchange_carried_coins(
@@ -317,6 +318,12 @@ async fn execute(
         Ok(None) => None,
         Err(_) => Some(held_bank_outcome()),
         Ok(Some(receipt)) => {
+            if accepting {
+                admission
+                    .states
+                    .npc_conversations
+                    .retain_recovered_bank_lines(reference, vec![receipt.line.clone()])?;
+            }
             let intent = NpcTalkIntent {
                 npc_actor: EntityRef {
                     identity: receipt.npc_identity,
