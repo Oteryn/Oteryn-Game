@@ -2,7 +2,7 @@
 
 Base SHA `16fe2d513bddc44394352cf46b08283604893f45`.
 
-**Quests 185 in scope · Mapped 184 · FULL 20 · CLAIM-ONLY 115 · NONE 49 · Owner-excluded 1.** Checkpoint through definition ordinal 184.
+**Quests 190 in scope · Mapped 189 · FULL 20 · CLAIM-ONLY 115 · NONE 54 · Owner-excluded 1.** Checkpoint through definition ordinal 189.
 
 Quest IDs are definition identities. Mission/step labels come from `content/quests/definitions/quests-00000-00099.json:1` and `content/quests/definitions/quests-00100-00199.json:1`. Lowered counts come from `content/quests/missions/quest-state.json:1`. A dash means no qualifying evidence was located. NONE describes the two headline test columns and can include verified partial coverage. Owner exclusions are outside the status totals.
 
@@ -194,5 +194,10 @@ Quest IDs are definition identities. Mission/step labels come from `content/ques
 | `oteryn:quest.outfit_and_addon_quests` | Outfit and Addon Quests | 40 recipe stages (talk ×19, collect ×18, use ×2, complete ×1); 41 lowered tracks, 152 transitions | — | — | — | — | **NONE** — Journey stages s1–s40 |
 | `oteryn:quest.overhunting_world_change` | Overhunting World Change | s1 talk, s2 explore, s3 use, s4 complete | — | — | — | — | **NONE** — Journey stages s1–s4 |
 | `oteryn:quest.pick_quest` | Pick Quest | s1 explore, s2 collect, s3 complete | — | — | — | — | **NONE** — Journey stages s1–s3 |
+| `oteryn:quest.pilgrimage_of_ashes` | Pilgrimage of Ashes Quest | s1 talk, s2 talk, s3 talk, s4 talk, s5 talk, s6 talk, s7 talk, s8 complete | — | — | — | — | **NONE** — Journey stages s1–s8 |
+| `oteryn:quest.poltergeist_outfits_quest` | Poltergeist Outfits Quest | s1 use, s2 collect, s3 use, s4 collect, s5 complete; 1 lowered tracks, 1 transitions | — | — | — | — | **NONE** — Journey stages s1–s5 |
+| `oteryn:quest.primal_ordeal_quest` | Primal Ordeal Quest | s1 explore, s2 use, s3 kill, s4 kill, s5 explore, s6 kill, s7 complete; 2 lowered tracks, 2 transitions | — | — | — | — | **NONE** — Journey stages s1–s7 |
+| `oteryn:quest.rapier_quest` | Rapier Quest | s1 explore, s2 explore, s3 complete | — | — | — | — | **NONE** — Journey stages s1–s3 |
+| `oteryn:quest.rascoohan_outfits_quest` | Rascoohan Outfits Quest | s1 use, s2 collect, s3 use, s4 collect, s5 complete | — | — | — | — | **NONE** — Journey stages s1–s5 |
 
 `oteryn:quest.dawnport_quest` — EXCLUDED (owner)
