@@ -668,7 +668,26 @@ pub(super) async fn talk(
     admission
         .refresh_quest_session(command.game_session_id, false)
         .await;
-    reward_reply(admission, actor, command, &intent, reply.line).await
+    committed_reply(admission, actor, command, &intent, cause, reply.line).await
+}
+
+async fn committed_reply(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    command: UseCommand,
+    intent: &NpcTalkIntent,
+    cause: QuestCause,
+    line: String,
+) -> NpcTalkOutcome {
+    let reply = reward_reply(admission, actor, command, intent, line).await;
+    if let (QuestCause::Command(original), Some(conversation)) = (cause, &reply.conversation) {
+        // Keep the committed dialogue until the client acknowledges its domain delta.
+        admission
+            .states
+            .npc_conversations
+            .retain_recovered_bank_lines(original, conversation.lines.clone());
+    }
+    reply
 }
 
 async fn reward_reply(
@@ -848,7 +867,17 @@ pub(in crate::gameplay_transport) async fn resume(
     admission
         .refresh_quest_session(command.game_session_id, false)
         .await;
-    Some(reward_reply(admission, actor, command, &pending.intent, pending.reply).await)
+    Some(
+        committed_reply(
+            admission,
+            actor,
+            command,
+            &pending.intent,
+            pending.cause,
+            pending.reply,
+        )
+        .await,
+    )
 }
 
 #[path = "grizzly/recovery.rs"]
