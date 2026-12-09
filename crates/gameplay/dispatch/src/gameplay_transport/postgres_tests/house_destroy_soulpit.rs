@@ -335,9 +335,7 @@ async fn exchange(
                     if envelope.message_type() == MessageType::CommandResult {
                         let result = decode_command_result(envelope.payload()).map_err(debug)?;
                         if result.command_id == command_id {
-                            return Ok::<_, Box<dyn std::error::Error>>(
-                                decode_use_result(result.payload).map_err(debug)?,
-                            );
+                            return decode_use_result(result.payload).map_err(debug);
                         }
                     }
                 }
