@@ -12,6 +12,29 @@ type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const DEADLINE: Duration = Duration::from_secs(5);
 const CAPS: &[u32] = &[4, 6, 11, 12, 14, 15, 18, rotate::CAPABILITY_ITEM_ROTATE_V1];
 
+// Post-admission frames from the scripted Rotate exchange, with transport lengths
+// supplied by write_frame. Keeping the bytes fixed exercises the client's decoder
+// independently of the server-side frame and map delta encoders.
+const ROTATE_REPLY: &[u8] = &[
+    0x08, 0x08, 0x10, 0x01, 0x18, 0x29, 0x22, 0x08, 0x08, 0x07, 0x10, 0x01, 0x2a, 0x02, 0x08, 0x01,
+];
+const ROTATE_DELTA: &[u8] = &[
+    0x08, 0x09, 0x10, 0x01, 0x18, 0x2a, 0x22, 0x6f, 0x08, 0x11, 0x10, 0x01, 0x18, 0x02, 0x20, 0x01,
+    0x2a, 0x65, 0x0a, 0x4e, 0x0a, 0x20, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11,
+    0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11,
+    0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x12, 0x20, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22,
+    0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22,
+    0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x06, 0x08, 0x14, 0x10, 0x28, 0x18, 0x0e,
+    0x28, 0x0e, 0x12, 0x13, 0x0a, 0x06, 0x08, 0x14, 0x10, 0x28, 0x18, 0x0e, 0x12, 0x09, 0x08, 0x2b,
+    0x10, 0x01, 0x28, 0x07, 0x38, 0xb7, 0x12,
+];
+const DUPLICATE_REPLY: &[u8] = &[
+    0x08, 0x08, 0x10, 0x01, 0x18, 0x2b, 0x22, 0x08, 0x08, 0x07, 0x10, 0x03, 0x2a, 0x02, 0x08, 0x01,
+];
+const NEXT_REPLY: &[u8] = &[
+    0x08, 0x08, 0x10, 0x01, 0x18, 0x2c, 0x22, 0x08, 0x08, 0x08, 0x10, 0x01, 0x2a, 0x02, 0x08, 0x04,
+];
+
 #[test]
 fn native_rotate_reply_and_duplicate_publish_one_sprite_update() -> TestResult {
     std::thread::Builder::new()
@@ -70,15 +93,6 @@ async fn replay() -> TestResult {
         tiles: vec![tile(before)],
     })
     .map_err(|error| format!("map snapshot {error:?}"))?;
-    let delta = map::encode_world_map_delta(
-        &header,
-        &map::WorldMapViewDelta {
-            header,
-            tiles: vec![tile(after)],
-            cleared: vec![],
-        },
-    )
-    .map_err(|error| format!("map delta {error:?}"))?;
     let target = UseTarget::Item(handle);
     let peer = tokio::spawn(async move {
         read_frame(&mut peer).await?;
@@ -169,8 +183,6 @@ async fn replay() -> TestResult {
 
         // Replay the original result and delta, then a delayed duplicate receipt
         // before the next command's own refusal. There is only one map update.
-        let committed = &[0x08, 0x01];
-        let refused = &[0x08, 0x04];
         for command_id in [7, 8] {
             let frame = read_frame(&mut peer).await?;
             let command = wire::decode_wire_envelope(&frame)?.client_command(1)?;
@@ -178,47 +190,11 @@ async fn replay() -> TestResult {
             assert_eq!(command.command_type, rotate::COMMAND_TYPE_ITEM_ROTATE);
             assert_eq!(rotate::decode(command.payload), Ok(UseTarget::Item(handle)));
             if command_id == 7 {
-                write_frame(
-                    &mut peer,
-                    &wire::encode_command_result(
-                        1,
-                        41,
-                        7,
-                        wire::CommandStatus::Accepted,
-                        committed,
-                    )?,
-                )
-                .await?;
-                write_frame(
-                    &mut peer,
-                    &wire::encode_state_delta(
-                        1,
-                        42,
-                        map::STATE_DOMAIN_WORLD_MAP_VIEW,
-                        1,
-                        2,
-                        map::DELTA_TYPE_WORLD_MAP_VIEW_DELTA_V1,
-                        &delta,
-                    )?,
-                )
-                .await?;
+                write_frame(&mut peer, ROTATE_REPLY).await?;
+                write_frame(&mut peer, ROTATE_DELTA).await?;
             } else {
-                write_frame(
-                    &mut peer,
-                    &wire::encode_command_result(
-                        1,
-                        43,
-                        7,
-                        wire::CommandStatus::DuplicateReplay,
-                        committed,
-                    )?,
-                )
-                .await?;
-                write_frame(
-                    &mut peer,
-                    &wire::encode_command_result(1, 44, 8, wire::CommandStatus::Accepted, refused)?,
-                )
-                .await?;
+                write_frame(&mut peer, DUPLICATE_REPLY).await?;
+                write_frame(&mut peer, NEXT_REPLY).await?;
             }
         }
         Ok::<_, Box<dyn std::error::Error + Send + Sync>>(peer)
