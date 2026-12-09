@@ -356,3 +356,83 @@ async fn rollback(
     );
     Ok(())
 }
+
+pub(super) async fn recover_taming(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    actor: ExactActorRef,
+    session: GameSessionId,
+    index: &ItemDefinitionIndex,
+) -> TestResult {
+    use crate::foundation::AuthenticatedTransportRefV1;
+    use crate::gameplay_transport::connection::{ControlLossResult, ControllerBinding};
+    use crate::gameplay_transport::mount_taming::{STALL_MOUNT_TAMING_COMMIT, test_draw};
+    use crate::durability::fresh_admission::FreshAdmissionStore;
+    use oteryn_protocol_oteryn::world_object as uses;
+    use std::cell::Cell;
+
+    let (current, _) = FreshAdmissionStore::from_root(h.root.clone())
+        .current_session_at(session)
+        .await?;
+    let mut retained = admitted(owner, actor, session)?;
+    let fence = crate::gameplay_transport::item_fence_of(current).ok_or("admitted item fence")?;
+    retained.item_fence = Some(fence);
+    retained.continuity.connection_generation = fence.connection_generation.get();
+    retained.controller = Some(ControllerBinding {
+        account_id: id(40),
+        transport: AuthenticatedTransportRefV1::decode(&[9; 16]).map_err(debug)?,
+    });
+    owner
+        .runtime
+        .lock()
+        .await
+        .bind_attacker_lease(actor, session, current.current_character_lease())
+        .map_err(debug)?;
+    owner.states.command_ingress.admit(session);
+    let wire_owner = WireOwner { owner, ledger: true, lost_ack: false };
+    let source = "oteryn:item.tibia.i5907";
+    let source = index
+        .definition_ref("Item", source, index.revision(source).ok_or("sling revision")?)
+        .ok_or("sling definition")?;
+    let (bear, entity) = spawn(owner, actor, "oteryn:creature.bear", 1).await?;
+    let payload = uses::encode_item_use_intent(&UseIntent {
+        target: uses::UseTarget::ItemByDefinition(source),
+        use_with: Some(entity),
+        use_with_map_item: None,
+        use_with_position: None,
+    }).map_err(debug)?;
+    test_draw::set(0);
+    let (replies, lost) = STALL_MOUNT_TAMING_COMMIT
+        .scope(Cell::new(false), async {
+            let result = tokio::time::timeout(Duration::from_secs(30), wire::exchange_with(
+                &wire_owner, retained, retained.continuity.next_command_id, std::slice::from_ref(&payload),
+            )).await??;
+            assert!(STALL_MOUNT_TAMING_COMMIT.with(Cell::get), "actual COMMIT response held");
+            Ok::<_, Box<dyn std::error::Error>>(result)
+        }).await?;
+    assert!(replies.is_empty());
+    assert_eq!(h.count("game_mount_taming_attempts").await?, 1);
+    assert!(owner.runtime.lock().await.actor_spell_reserved(bear));
+    super::super::maintain_ready(owner.root).await?;
+    assert_eq!(owner.lose_control_for_cause(lost, Duration::ZERO, None).await, ControlLossResult::Recorded);
+    let ingress = &owner.states.command_ingress;
+    let (original, original_payload, _) = ingress.pending_use_receipt(session, lost.item_fence)
+        .flatten().ok_or("creature taming USE binding")?;
+    assert_eq!(original_payload, payload);
+    sqlx::query("ALTER TABLE game_mount_taming_attempts RENAME TO unreadable_mount_taming_attempts")
+        .execute(&h.pool).await?;
+    let unreadable = owner.recover_pending_use_receipt(&lost).await;
+    sqlx::query("ALTER TABLE unreadable_mount_taming_attempts RENAME TO game_mount_taming_attempts")
+        .execute(&h.pool).await?;
+    assert_eq!(unreadable, None);
+    assert!(ingress.pending_reconciliation(original));
+    let (_, reply) = super::super::item_mutation_receipt::resume_replay_command(
+        owner, lost, original, uses::COMMAND_TYPE_USE_INTENT, &payload, lost.continuity.server_sequence,
+    ).await?;
+    assert_eq!(uses::decode_use_result(&reply).map_err(debug)?, UseDisposition::Committed);
+    assert!(!ingress.pending_reconciliation(original));
+    assert!(owner.runtime.lock().await.current_live_creature_identity(bear).is_err());
+    assert_eq!(h.count("game_mount_taming_attempts").await?, 1);
+    assert_eq!(quantity(h).await?, 19);
+    Ok(())
+}

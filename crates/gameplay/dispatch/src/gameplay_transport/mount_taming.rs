@@ -14,9 +14,15 @@ use crate::domain::appearance::{AppearanceContent, EarnedCosmetic, UnlockFact};
 use crate::durability::account_achievement::{AchievementGrantRequest, AchievementSourceEvent};
 use crate::durability::item_use::mount_taming::MountTamingRequest;
 use crate::durability::item_use::{ItemUseError, ItemUseFlaskPlan, ItemUseKind, ItemUseRequest};
-use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef};
+use crate::foundation::{
+    ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef, RuntimeScopeRefV1,
+    ScopeOwnershipGeneration,
+};
 use crate::map::overlay::TilePos;
 use crate::map::view::{self, MapEntryKey, MapFacts};
+use oteryn_gameplay_entities::carrier::runtime_actor_source_reservation::{
+    ScopeCreatureReservationProof, source_reservation_seal,
+};
 use oteryn_protocol_oteryn::world_map::{MAP_TARGET_BYTES, MapDefinition};
 use oteryn_protocol_oteryn::world_object::{
     MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget, encode_item_use_intent,
@@ -25,6 +31,7 @@ use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
 };
 use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 fn outcome(disposition: UseDisposition) -> UseOutcome {
     UseOutcome {
@@ -153,22 +160,112 @@ pub(super) fn world_item_rule(
     }))
 }
 
-// Once a DB commit can be ambiguous, cancellation must not leave a possibly removed creature
-// available to combat or another tamer. Retire this owner on uncertainty; normal Channel
-// recovery rereads the durable grants. Known rollback refusals disarm this guard.
-struct CommitGuard<'a> {
-    runtime: &'a mut ChannelRuntimeV1,
-    uncertain: bool,
+pub(super) struct Receipt {
+    binding: [u8; 32],
+    subject: Option<TamingSubject>,
 }
-impl Drop for CommitGuard<'_> {
-    fn drop(&mut self) {
-        if self.uncertain {
-            self.runtime.retire_owner_cycle();
+
+struct TamingSubject {
+    actor: ExactActorRef,
+    event: [u8; 16],
+    binding: [u8; 32],
+    content: [u8; 32],
+    rule: &'static TamingRule,
+}
+
+impl source_reservation_seal::Sealed for TamingSubject {}
+
+impl ScopeCreatureReservationProof for TamingSubject {
+    fn scope(&self) -> (RuntimeScopeRefV1, ScopeOwnershipGeneration) {
+        (self.actor.runtime_scope(), self.actor.scope_generation())
+    }
+
+    fn event_identity(&self) -> [u8; 16] {
+        self.event
+    }
+
+    fn source_binding_digest(&self) -> [u8; 32] {
+        self.binding
+    }
+
+    fn affected_creatures(&self) -> &[ExactActorRef] {
+        std::slice::from_ref(&self.actor)
+    }
+
+    fn current_for(&self, runtime: &ChannelRuntimeV1) -> bool {
+        runtime.content_pin().server_artifact_digest() == self.content
+            && runtime.matches_live_creature_identity(self.actor, self.rule.creature_key.as_bytes())
+    }
+}
+
+impl TamingSubject {
+    fn settle(&self, runtime: &mut ChannelRuntimeV1, outcome: Option<u8>) -> Option<()> {
+        // Recovery can follow a successful live projection whose result was lost.
+        if !self.current_for(runtime) {
+            return Some(());
+        }
+        let remove = match outcome {
+            Some(outcome) => self.rule.effects(outcome)?.1,
+            None => false,
+        };
+        if !runtime.actor_spell_reserved(self.actor) {
+            return (!remove).then_some(());
+        }
+        let reservation = runtime.prepare_scope_creature_reservation(self).ok()?;
+        if remove {
+            runtime
+                .remove_scope_creature_after_observed_outcome(
+                    reservation,
+                    self,
+                    self.actor,
+                    &self.rule.creature_key,
+                    self.content,
+                )
+                .ok()
+        } else {
+            runtime
+                .release_scope_creatures_after_observed_outcome(reservation, self)
+                .ok()
         }
     }
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static STALL_MOUNT_TAMING_COMMIT: std::cell::Cell<bool>;
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) async fn recover_mount_taming(
+        &self,
+        command: CommandRef,
+        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+        retained: &Receipt,
+    ) -> Option<()> {
+        let outcome = self
+            .root
+            .read_mount_taming_receipt(self.character, fence, command, retained.binding)
+            .await
+            .ok()?
+            .map(|receipt| receipt.outcome);
+        let ingress = &self.states.command_ingress;
+        if !ingress.pending_reconciliation(command) {
+            return Some(());
+        }
+        if let Some(subject) = &retained.subject {
+            let mut runtime = self.runtime.lock().await;
+            subject.settle(&mut runtime, outcome)?;
+        }
+        ingress.complete_item_use(
+            command,
+            if outcome.is_some() {
+                UseDisposition::Committed
+            } else {
+                UseDisposition::Rejected
+            },
+        )
+    }
+
     pub(in crate::gameplay_transport) fn is_mount_taming_machine(
         &self,
         intent: &UseIntent,
@@ -202,12 +299,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let world_machine = self.is_mount_taming_machine(&intent);
         // Machine receipts have their own durable owner. Reconcile them before
         // quest work or fresh input admission, including after tool consumption.
-        if world_machine {
-            self.mark_use_receipt(
-                command,
-                Some(super::session_ingress::UseReceipt::MountTaming),
-            );
-        } else {
+        if !world_machine {
             if world_object
                 && let Some(result) = self
                     .use_carried_quest_item(actor, command, &intent, source, None, None)
@@ -452,6 +544,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         );
         let binding: [u8; 32] =
             Sha256::digest(encode_item_use_intent(&intent).map_err(|_| reject)?).into();
+        if world_machine {
+            self.mark_use_receipt(
+                command,
+                Some(super::session_ingress::UseReceipt::MountTaming(Arc::new(
+                    Receipt {
+                        binding,
+                        subject: None,
+                    },
+                ))),
+            );
+        }
         let probe_receipt =
             world_machine || !matches!(intent.use_with_map_item, Some(MapUseTarget::Object(_)));
         let mut permit = if world_machine {
@@ -754,77 +857,67 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             draw,
             achievements,
         };
-        let mut guard = if world_target.is_some() {
-            // The machine remains in place. Only the fenced durable transaction
-            // can change the tool or grant, so no runtime recovery is needed.
+        let subject = creature_target.map(|(_, actor)| TamingSubject {
+            actor,
+            event: transaction_id,
+            binding,
+            content: runtime.content_pin().server_artifact_digest(),
+            rule,
+        });
+        let retained = Arc::new(Receipt { binding, subject });
+        self.mark_use_receipt(
+            command,
+            Some(super::session_ingress::UseReceipt::MountTaming(Arc::clone(
+                &retained,
+            ))),
+        );
+        let mut guarded_runtime = if let Some(subject) = &retained.subject {
+            let mut reservation = runtime
+                .prepare_scope_creature_reservation(subject)
+                .map_err(|_| reject)?;
+            runtime
+                .reserve_scope_creatures(&mut reservation, subject)
+                .map_err(|_| reject)?;
+            Some(runtime)
+        } else {
             drop(runtime);
             None
-        } else {
-            Some(CommitGuard {
-                runtime: &mut runtime,
-                uncertain: true,
-            })
         };
-        match self
+        let write = self
             .root
-            .commit_mount_taming(self.character, self.holder, fence, request)
-            .await
+            .commit_mount_taming(self.character, self.holder, fence, request);
+        #[cfg(test)]
+        let write = async {
+            if STALL_MOUNT_TAMING_COMMIT.try_with(|_| ()).is_err() {
+                return write.await;
+            }
+            let (result, reached) = crate::durability::with_stalled_commit_response(write).await;
+            let _ = STALL_MOUNT_TAMING_COMMIT.try_with(|withheld| withheld.set(reached));
+            result
+        };
+        let result = write.await;
+        if matches!(&result, Err(ItemUseError::Unavailable(error))
+            if !matches!(error, crate::durability::DurabilityError::CommitRejected | crate::durability::DurabilityError::CommitTransactionTimeout))
         {
+            return Err(None);
+        }
+        let attempted = result.as_ref().ok().and_then(|receipt| receipt.as_ref());
+        if let (Some(subject), Some(runtime)) = (&retained.subject, guarded_runtime.as_mut()) {
+            subject
+                .settle(runtime, attempted.map(|receipt| receipt.outcome))
+                .ok_or(None)?;
+        }
+        match result {
             Ok(Some(receipt)) => {
-                let (_, remove, text) = rule.effects(receipt.outcome).ok_or(reject)?;
-                if remove
-                    && let Some((_, target)) = creature_target
-                    && let Some(guard) = &mut guard
-                {
-                    guard
-                        .runtime
-                        .remove_mount_taming_subject(target, &rule.creature_key)
-                        .map_err(|_| None)?;
-                }
-                if let Some(guard) = &mut guard {
-                    guard.uncertain = false;
-                }
+                let (_, _, text) = rule.effects(receipt.outcome).ok_or(reject)?;
                 self.states
                     .chat
                     .push_party_spell_feedback(command.game_session_id, text);
                 Ok(Some(UseDisposition::Committed))
             }
-            Ok(None) => {
-                if let Some(guard) = &mut guard {
-                    guard.uncertain = false;
-                }
-                Err(Some(UseDisposition::RequirementNotMet))
-            }
-            Err(ItemUseError::Unavailable(_)) => Err(None),
-            Err(error) => {
-                if let Some(guard) = &mut guard {
-                    guard.uncertain = false;
-                }
-                Err(Some(if matches!(error, ItemUseError::StaleState) {
-                    UseDisposition::StaleState
-                } else {
-                    UseDisposition::Rejected
-                }))
-            }
+            Ok(None) => Err(Some(UseDisposition::RequirementNotMet)),
+            Err(ItemUseError::StaleState) => Err(Some(UseDisposition::StaleState)),
+            Err(_) => Err(reject),
         }
-    }
-}
-
-fn draw(draw: u64) -> u64 {
-    #[cfg(test)]
-    if let Some(injected) = test_draw::take() {
-        return injected;
-    }
-    draw
-}
-#[cfg(test)]
-pub(super) mod test_draw {
-    use std::cell::Cell;
-    thread_local! { static NEXT:Cell<Option<u64>>=const {Cell::new(None)}; }
-    pub(in crate::gameplay_transport) fn set(draw: u64) {
-        NEXT.set(Some(draw));
-    }
-    pub(super) fn take() -> Option<u64> {
-        NEXT.take()
     }
 }

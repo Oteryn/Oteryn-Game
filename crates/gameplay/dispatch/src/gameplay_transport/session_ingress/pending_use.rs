@@ -52,7 +52,7 @@ pub(in crate::gameplay_transport) enum UseReceipt {
         CurrentCharacterItemFence,
         std::sync::Arc<super::super::mail::Receipt>,
     ),
-    MountTaming,
+    MountTaming(std::sync::Arc<super::super::mount_taming::Receipt>),
     NpcTrade(
         oteryn_protocol_oteryn::npc_service::NpcTradeIntent,
         super::super::npc_trade_command::Mode,

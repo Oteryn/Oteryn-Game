@@ -548,6 +548,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             return super::mail::recover(self, reference, fence, receipt).await;
         }
+        if let UseReceipt::MountTaming(retained) = &receipt {
+            return self.recover_mount_taming(reference, fence, retained).await;
+        }
         if let UseReceipt::RewardMint = receipt {
             let committed = self
                 .root
@@ -1168,17 +1171,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // A terminal result can complete the ledger without lane-owned gameplay cleanup.
         let probe = async || {
             Some(match receipt {
-                UseReceipt::MountTaming => self
-                    .root
-                    .read_mount_taming_receipt(
-                        self.character,
-                        fence,
-                        reference,
-                        Sha256::digest(&encoded).into(),
-                    )
-                    .await
-                    .ok()?
-                    .map(|_| UseDisposition::Committed),
                 UseReceipt::Coin => self
                     .root
                     .read_coin_use_receipt(self.character, fence, reference)
@@ -1222,6 +1214,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             | UseReceipt::HousePodiumSet(_)
             | UseReceipt::BankTalk
             | UseReceipt::NpcTrade(_, _)
+            | UseReceipt::MountTaming(_)
             | UseReceipt::Mail(..)
             | UseReceipt::Consumable(_)
             | UseReceipt::Forge(_)
@@ -1394,7 +1387,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .ok()?
                 .unwrap_or(UseDisposition::Rejected),
-            UseReceipt::MountTaming | UseReceipt::Coin | UseReceipt::CrystalOutcome(_) => {
+            UseReceipt::Coin | UseReceipt::CrystalOutcome(_) => {
                 // A write can commit after the first probe while we wait for the lane.
                 probe().await?.unwrap_or(UseDisposition::Rejected)
             }
