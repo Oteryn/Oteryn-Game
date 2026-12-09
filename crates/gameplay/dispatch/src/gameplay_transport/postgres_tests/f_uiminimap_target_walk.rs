@@ -377,6 +377,7 @@ async fn walk_and_replay(client: &mut DuplexStream) -> TestResult {
     send(client, 1, COMMAND_TYPE_TARGET_MOVE_INTENT, &wire).await?;
     expect_result(client, 1, CommandStatus::Accepted, 1).await?;
     let mut replayed = false;
+    let mut actor_position = header.origin;
     while !replayed || header.origin != destination {
         let frame = read(client).await?;
         let envelope = decode_wire_envelope(&frame)?;
@@ -392,6 +393,9 @@ async fn walk_and_replay(client: &mut DuplexStream) -> TestResult {
             }
             MessageType::StateDelta => {
                 let delta = decode_state_delta(envelope.payload())?;
+                if delta.domain_id == 1 {
+                    actor_position = decode_actor_position(delta.payload)?;
+                }
                 if delta.domain_id == STATE_DOMAIN_WORLD_MAP_VIEW {
                     assert_eq!(
                         (delta.base_revision, delta.new_revision),
@@ -399,6 +403,10 @@ async fn walk_and_replay(client: &mut DuplexStream) -> TestResult {
                     );
                     let map = decode_world_map_delta(&header, delta.payload).map_err(debug)?;
                     let (from, to) = (header.origin, map.header.origin);
+                    assert_eq!(
+                        to, actor_position,
+                        "map origin must track the authoritative actor"
+                    );
                     assert_eq!(from.floor, to.floor);
                     assert_eq!(from.x.abs_diff(to.x) + from.y.abs_diff(to.y), 1);
                     assert!(
@@ -428,14 +436,18 @@ async fn disconnect_after_first_step(client: &mut DuplexStream) -> TestResult {
             let delta = decode_state_delta(envelope.payload())?;
             if delta.domain_id == 1 {
                 capture(envelope.connection_generation(), 1, 1, &frame);
-                let step = oteryn_protocol_oteryn::world_spatial_entities::decode_world_spatial_entities_delta_with_item_handles(delta.payload).map_err(debug)?;
-                assert_eq!(step.actor_position, tile(1, 2, 7));
+                assert_eq!(decode_actor_position(delta.payload)?, tile(1, 2, 7));
                 // The commit reached the spatial stream. Drop the map update for the
                 // same step and disconnect while later route steps are still queued.
                 return Ok(());
             }
         }
     }
+}
+
+fn decode_actor_position(payload: &[u8]) -> TestResult<ActorPosition> {
+    let delta = oteryn_protocol_oteryn::world_spatial_entities::decode_world_spatial_entities_delta_with_item_handles(payload).map_err(debug)?;
+    Ok(delta.actor_position)
 }
 
 async fn resume_and_fence(
@@ -448,11 +460,9 @@ async fn resume_and_fence(
             .await,
         ControlLossResult::Recorded
     );
-    let mut supported = ended.continuity.selected_capabilities.as_slice().to_vec();
-    supported.push(67);
-    supported.sort_unstable();
+    let supported = ended.continuity.selected_capabilities.as_slice();
     let token = RecoverySource::token(81)?;
-    let resumed = resume_same_session(owner, ended.game_session_id, &token, 81, &supported).await?;
+    let resumed = resume_same_session(owner, ended.game_session_id, &token, 81, supported).await?;
     assert_eq!(resumed.runtime_actor, ended.runtime_actor);
     assert_eq!(resumed.continuity.connection_generation, 2);
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
