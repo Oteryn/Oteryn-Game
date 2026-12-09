@@ -59,7 +59,23 @@ fn movement_case(name: &'static str, lose_ack: bool) -> TestResult {
                     .open_character_authority(&seal)
                     .await
                     .map_err(debug)?;
-                let deps = Dependencies::new()?;
+                let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
+                let room = crate::content::qualify_native_entry_room(world).map_err(debug)?;
+                let start = room.entry_start();
+                let pin = crate::content::channel_content_pin::ChannelContentPin::from_activation(
+                    world,
+                    1,
+                    room.compiled().server_digest(),
+                    room.compiled().client_digest(),
+                    room.frame_binding().digest(),
+                    room.map_revision_digest(),
+                    (start.x, start.y, start.floor),
+                );
+                let deps = Dependencies::with_content(
+                    pin,
+                    room,
+                    crate::spell::cast::v1_spell_book().map_err(debug)?,
+                )?;
                 let mut owner = deps.owner(&h, &authority);
                 owner.evidence = &recovery.evidence;
                 deps.initialize(&owner).await;

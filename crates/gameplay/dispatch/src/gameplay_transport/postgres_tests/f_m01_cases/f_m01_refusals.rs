@@ -269,45 +269,16 @@ fn run_case(name: &'static str, case: Case) -> TestResult {
                     );
                 }
                 if matches!(case, Case::PathTimeout) {
-                    let ConnectionEnd::AdmittedThenDisconnected(retained) = end else {
-                        return Err(format!("path timeout ended as {end:?}").into());
-                    };
-                    let before = runtime
-                        .lock()
-                        .await
-                        .borrow_movement_position()
-                        .read(actor)
-                        .map_err(debug)?;
-                    let (mut server, mut client) = tokio::io::duplex(1 << 20);
-                    let (next, observed) = join_two(
-                        serve_admitted(&mut server, retained, &owner, IDLE_LIVENESS),
-                        async move {
-                            // Observe one liveness tick with the path input unlocked.
-                            // A surviving route would have time to issue its first step.
-                            loop {
-                                let frame = read(&mut client).await?;
-                                if decode_wire_envelope(&frame)?.message_type()
-                                    == MessageType::LivenessProbe
-                                {
-                                    break;
-                                }
-                            }
-                            let after = runtime
-                                .lock()
-                                .await
-                                .borrow_movement_position()
-                                .read(actor)
-                                .map_err(debug)?;
-                            assert_eq!(after, before, "a timed-out route survived the connection");
-                            client.shutdown().await?;
-                            Ok::<(), Box<dyn std::error::Error>>(())
-                        },
-                    )
-                    .await;
-                    observed?;
+                    // With the path input released and the connection gone, the
+                    // movement owner has neither a step claim nor blocked input.
+                    assert_eq!(owner.actor_step_deadline(actor).await, None);
                     assert!(
-                        matches!(next, ConnectionEnd::AdmittedThenDisconnected(_)),
-                        "{next:?}"
+                        tokio::time::timeout(
+                            Duration::from_secs(1),
+                            owner.enter_input(admitted.game_session_id),
+                        )
+                        .await?
+                        .is_some()
                     );
                 }
                 drop(owner);

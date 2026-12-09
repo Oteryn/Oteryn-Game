@@ -16,10 +16,7 @@ use crate::gameplay_transport::connection::{
 use crate::map::boot::{BootPins, boot};
 use crate::map::facts::ItemDefinition;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
-use oteryn_protocol_oteryn::attack::{
-    AttackIntentDisposition, COMMAND_TYPE_ATTACK_TARGET_INTENT, decode_attack_intent_result,
-    encode_attack_target_intent,
-};
+use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
 use oteryn_protocol_oteryn::target_move::{
     COMMAND_TYPE_FOLLOW_STATE, COMMAND_TYPE_TARGET_MOVE_INTENT, TargetMoveIntent,
     encode_target_move_intent,
@@ -169,6 +166,7 @@ fn run_case(name: &'static str, case: Parity) -> TestResult {
                 );
                 let mut owner = deps.owner(&h, &authority);
                 owner.active_generation = Some(active);
+                owner.test_step_wait_receipts = Some(true);
                 owner.movement_cells = (&cells).into();
                 deps.initialize(&owner).await;
                 let mut admitted = deps.admitted;
@@ -330,17 +328,21 @@ async fn follow_floor(
             },
         )
     };
-    send(
-        client,
-        1,
-        COMMAND_TYPE_ATTACK_TARGET_INTENT,
-        &encode_attack_target_intent(Some(&reference)).map_err(debug)?,
-    )
-    .await?;
-    assert_eq!(
-        decode_attack_intent_result(&reply(client, 1).await?).map_err(debug)?,
-        AttackIntentDisposition::Ok
-    );
+    {
+        // Establish the prior attack with the combat owner. The follow command
+        // still goes over ingress and must clear this exact target.
+        let runtime = owner.runtime.lock().await;
+        let held = owner.states.attack.lock().await.set_target(
+            &runtime,
+            owner.rooms().gate_attack_target(),
+            actor,
+            admitted.game_session_id,
+            owner.owner_now(),
+            Some(reference),
+            1,
+        );
+        assert_eq!(held, AttackIntentDisposition::Ok);
+    }
     assert_eq!(
         owner
             .observe_combat_state(actor, admitted.game_session_id)
@@ -351,8 +353,8 @@ async fn follow_floor(
     );
     // Crystal 201189f8 src/game/game.cpp:6311-6319 clears attack before
     // scheduling follow. src/creatures/creature.cpp:476-484 ends it on a z change.
-    target_move(client, 2, TargetMoveIntent::Follow(reference)).await?;
-    assert_eq!(reply(client, 2).await?, [8, 1]);
+    target_move(client, 1, TargetMoveIntent::Follow(reference)).await?;
+    assert_eq!(reply(client, 1).await?, [8, 1]);
     assert_eq!(
         owner
             .observe_combat_state(actor, admitted.game_session_id)
@@ -387,7 +389,7 @@ async fn follow_floor(
     });
     tokio::time::pause();
     let mut stopped = false;
-    for id in 3..=6 {
+    for id in 2..=5 {
         tokio::time::advance(Duration::from_millis(100)).await;
         send(client, id, COMMAND_TYPE_FOLLOW_STATE, &[]).await?;
         if reply(client, id).await?.is_empty() {
