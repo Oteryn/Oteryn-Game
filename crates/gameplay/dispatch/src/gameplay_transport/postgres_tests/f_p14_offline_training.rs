@@ -223,9 +223,17 @@ fn scenario(target: Target) -> TestResult {
         let store = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
             harness.root.clone(),
         );
-        admitted.item_fence = crate::gameplay_transport::item_fence_of(
-            store.current_session(admitted.game_session_id).await?,
-        );
+        let current = store.current_session(admitted.game_session_id).await?;
+        deps.runtime
+            .lock()
+            .await
+            .bind_attacker_lease(
+                deps.actor,
+                admitted.game_session_id,
+                current.current_character_lease(),
+            )
+            .map_err(debug)?;
+        admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
         if let Target::Settlement { vocation, .. } = target
             && vocation != "none"
         {
