@@ -86,6 +86,8 @@ fn private_chat_refusals_never_publish_and_only_room_commands_record_receipts() 
                 // Crystal 201189f8 src/creatures/interactions/chat.cpp:458-472 allows one owned room per Premium player.
                 assert_eq!(dispatch(&owner, sender.admitted, 105, &ChatIntent::PrivateChannel(Room::Create)).await?, refuse(ChatDisposition::Rejected));
 
+                check_invitation_limit(&h, &owner, sender.admitted, room).await?;
+
                 let keys = RelayKeyRing::new(vec![RelayKey::new(1, 0, [19; 32])]).map_err(debug)?;
                 let options = h.root.chat_relay_connect_options().ok_or("relay endpoint")?;
                 let relay = Arc::new(ChatRelay::new(keys, id(42), options).map_err(debug)?);
@@ -124,7 +126,7 @@ fn private_chat_refusals_never_publish_and_only_room_commands_record_receipts() 
                     assert!(owner.chat_next_bound(sender.admitted, &mut 64).await.is_none());
                     assert!(target.chat_next_bound(foreign.admitted, &mut 64).await.is_none());
                     let receipts: Vec<(String, i32)> = sqlx::query_as(
-                        "SELECT command_id::text, wait_seconds FROM game_private_chat_receipts ORDER BY command_id",
+                        "SELECT command_id::text, wait_seconds FROM game_private_chat_receipts WHERE command_id < 200 ORDER BY command_id",
                     ).fetch_all(&h.pool).await?;
                     assert_eq!(receipts, [
                         ("103".into(), 0), ("104".into(), 0), ("105".into(), 0),
@@ -170,4 +172,67 @@ async fn dispatch(
     .ok_or("no chat result")?;
     assert!(spell.is_none());
     Ok(result)
+}
+
+async fn check_invitation_limit(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    room: u16,
+) -> TestResult {
+    use super::private_channel_peers::active_peer;
+    use oteryn_protocol_oteryn::chat::private_channel::MAX_PRIVATE_CHANNEL_INVITES;
+
+    // Crystal 201189f8 src/creatures/interactions/chat.cpp:50-54 inserts one invitation per
+    // player. The 16-place bound is Oteryn's CHATPM-RL-01 in chat-private-channel-world-v1.md.
+    assert_eq!(MAX_PRIVATE_CHANNEL_INVITES, 16);
+    let fence = admitted.item_fence.ok_or("invitation owner fence")?;
+    let mut invited = Vec::new();
+    for offset in 0..=u8::try_from(MAX_PRIVATE_CHANNEL_INVITES)? {
+        let name = format!("Invite {}", char::from(b'A' + offset));
+        active_peer(h, owner, fence, 600 + u32::from(offset), id(42), &name).await?;
+        let command = 200 + u64::from(offset);
+        let invite = ChatIntent::PrivateChannel(Room::Invite { name: name.clone() });
+        if usize::from(offset) == MAX_PRIVATE_CHANNEL_INVITES {
+            assert_eq!(
+                dispatch(owner, admitted, command, &invite).await?,
+                refuse(ChatDisposition::Rejected)
+            );
+        } else {
+            assert_eq!(
+                dispatch(owner, admitted, command, &invite).await?,
+                refuse(ChatDisposition::Ok)
+            );
+            invited.push(name);
+        }
+    }
+    assert_eq!(
+        dispatch(
+            owner,
+            admitted,
+            217,
+            &ChatIntent::PrivateChannel(Room::Invite {
+                name: "Invite A".into()
+            })
+        )
+        .await?,
+        refuse(ChatDisposition::Ok)
+    );
+    let members: Vec<String> = sqlx::query_scalar(
+        "SELECT r.name FROM game_private_chat_members m
+         JOIN game_private_chat_participants p USING (game_session_id)
+         JOIN game_character_roots r USING (character_id)
+         WHERE m.channel_id=$1 AND NOT m.joined ORDER BY r.name",
+    )
+    .bind(i32::from(room))
+    .fetch_all(&h.pool)
+    .await?;
+    assert_eq!(members, invited);
+    let quota_receipt: (i16, i32) = sqlx::query_as(
+        "SELECT disposition, wait_seconds FROM game_private_chat_receipts WHERE command_id=216",
+    )
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(quota_receipt, (9, 0));
+    Ok(())
 }
