@@ -1,5 +1,7 @@
-use super::{equipment_mods_fixtures, fixture};
-use crate::bestiary_postgres_harness::{CHANNEL, Harness, TestResult, WORLD, debug, id};
+use super::equipment_mods_fixtures;
+use crate::bestiary_postgres_harness::{
+    self as fixture, CHANNEL, Harness, TestResult, WORLD, debug, id,
+};
 use crate::foundation::{
     ChannelId, ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition, WorldId,
 };
