@@ -24,6 +24,7 @@ enum Case {
     MissingWorm,
     StaleWater,
     CatchBoundary,
+    SkillCurve { level: u16, cutoff: i64 },
     LostAck,
     IceYield { roll: u32, item: u16 },
     ClientFrames,
@@ -50,6 +51,16 @@ fn fishing_at_skill_ten_catches_at_ten_percent_and_spends_worm_before_nail() -> 
     run_cases(
         [Case::CatchBoundary],
         "fishing_at_skill_ten_catches_at_ten_percent_and_spends_worm_before_nail",
+    )
+}
+
+#[test]
+fn fishing_reads_owned_skill_and_rounds_the_curve_at_the_upper_cap() -> TestResult {
+    // Crystal 201189f8, data-global/scripts/actions/other/fishing.lua:276-283.
+    run_cases(
+        [(20, 15_000), (77, 49_000), (78, 50_000)]
+            .map(|(level, cutoff)| Case::SkillCurve { level, cutoff }),
+        "fishing_reads_owned_skill_and_rounds_the_curve_at_the_upper_cap",
     )
 }
 
@@ -217,6 +228,24 @@ fn scenario(case: Case) -> TestResult {
         owner.active_generation = Some(active);
         owner.movement_cells = (&cells).into();
         deps.initialize(&owner).await;
+        if let Case::SkillCurve { level, .. } = case {
+            use crate::durability::character_build::DurableBuildState;
+            use oteryn_gameplay_progression::hit_training::SkillFamily;
+
+            let mut skills = [(10, 0); 7];
+            skills[SkillFamily::Fishing.index()] = (level, 0);
+            let magic =
+                u16::try_from(crate::gameplay_transport::actor_spell::tests::FACTS.magic_level)?;
+            let build = DurableBuildState::new("monk", (magic, 0), skills)?;
+            let runtime = deps.runtime.lock().await;
+            assert!(owner.states.spell_states.lock().await.load_owned_build(
+                &runtime,
+                deps.actor,
+                deps.admitted.game_session_id,
+                &build,
+            ));
+        }
+
         let current = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
             harness.root.clone(),
         )
@@ -344,6 +373,10 @@ fn scenario(case: Case) -> TestResult {
             Case::StaleWater => vec![(10_000, UseDisposition::StaleState)],
             Case::LostAck | Case::IceYield { .. } => vec![(10_000, UseDisposition::Committed)],
             Case::ClientFrames => return Err("client fishing was not exercised".into()),
+            Case::SkillCurve { cutoff, .. } => vec![
+                (cutoff + 1, UseDisposition::NothingToUse),
+                (cutoff, UseDisposition::Committed),
+            ],
             Case::CatchBoundary => vec![
                 (10_001, UseDisposition::NothingToUse),
                 (10_000, UseDisposition::Committed),
