@@ -167,7 +167,7 @@ mod wire {
     ) -> TestResult<Option<Vec<u8>>> {
         if matches!(
             case,
-            Case::Approach | Case::ReconnectMoving | Case::ReconnectLostAck
+            Case::Approach | Case::MixedStack | Case::ReconnectMoving | Case::ReconnectLostAck
         ) {
             let session =
                 crate::gameplay_transport::FreshAdmissionStore::from_root(owner.root.clone())
