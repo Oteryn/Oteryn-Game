@@ -314,7 +314,7 @@ pub(super) async fn observe_world_party(
         });
     };
     let party = uuid(row.try_get("party_id")?)?;
-    let rows=sqlx::query("SELECT m.character_id::text,m.seq::text,m.presence_revision::text,m.presence_state,m.presence_channel_id::text FROM game_party_members m WHERE party_id=encode($1,'hex')::uuid ORDER BY seq FOR SHARE")
+    let rows=sqlx::query("SELECT m.character_id::text,m.seq::text,m.presence_revision::text,m.presence_state,m.presence_channel_id::text FROM game_party_members m WHERE party_id=encode($1,'hex')::uuid ORDER BY m.seq FOR SHARE")
   .bind(party.as_slice()).fetch_all(&mut **tx).await?;
     if rows.len() > 50 {
         return Err(reject("party size50"));
