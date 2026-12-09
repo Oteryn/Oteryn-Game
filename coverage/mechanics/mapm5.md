@@ -10,6 +10,11 @@
 | P11 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | FULL | L |
 | P12a | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
 | P12b | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
+| P12c | FULL | PARTIAL | NONE | PARTIAL | PARTIAL | M |
+| P13 | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
+| P14 | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
+| P15 | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
+| P16 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | L |
 
 Coverage mapped at `16fe2d513bddc44394352cf46b08283604893f45`. Assessments are from source inspection. Client fixtures that encode or inject replies cover the feature slice. Parity is partial when production assertions pin only selected reference values or ordering. Gap sizes estimate individual scenarios, including cases grouped into a single table-driven test.
 
@@ -132,3 +137,63 @@ Gap size: M · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
 | client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0199-cyclopedia-character/tests/visibility.rs:11` uses PlayLink for query, hide and refusal and checks server-confirmed filtering. | Feed recorded self and consenting viewer replies -> earned/hidden separation survives reconnect. |
 
 Gap size: M · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### P12c Cyklopedia: postać, zgony i PvP
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | FULL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/cyclopedia_character.rs:278`, `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/cyclopedia_character.rs:291` and `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/cyclopedia_character.rs:323` send tabs through `crates/gameplay/dispatch/src/gameplay_transport/connection/routing/cyclopedia_character.rs:10` and compare accepted replies to PG death, build and PvP facts. | — |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/cyclopedia_character.rs:253` rejects missing capability, undefined tab, zero page limit and malformed tab via `crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_character.rs:106`. | Query another character without consent, stale session generation and unavailable PG -> reject without leaking prior target data. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | NONE | — | Page while a PvP row arrives then reconnect and resend -> repeat snapshot stays stable for the old command and fresh page uses current data. Old fenced session -> reject. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/cyclopedia_character.rs:379` pins extended death field order and `apps/client/src/features/0199-cyclopedia-character/tests/play.rs:204` pins donor defence field order. | Drive live stat changes and PvP kills in reference order -> exact derived values, tie-breaks and history paging. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0199-cyclopedia-character/tests/play.rs:83` decodes general and combat payloads, `apps/client/src/features/0199-cyclopedia-character/tests/navigation.rs:234` filters confirmed PvP history. | Feed captured extended death and PvP pages -> render names, justified flag and page boundaries. |
+
+Gap size: M · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### P13 Lojalność i premie umiejętności
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | FULL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/loyalty.rs:149` seeds the PG Platform projection and sends a skill query through `crates/gameplay/dispatch/src/gameplay_transport/loyalty_skills.rs:104`; :154–166 asserts full base and projected levels and :210–230 checks the read preserves stored build. | — |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/loyalty.rs:104`, `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/loyalty.rs:115`, `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/loyalty.rs:192` and `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/loyalty.rs:199` cover absent capability, malformed request, inactive generation and stale fences via `crates/gameplay/dispatch/src/gameplay_transport/loyalty_skills.rs:33`. | No published training formula and PG content digest mismatch -> absent projection with no build update. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/loyalty.rs:169` checks duplicate returns retained bytes after account points change and :199–222 verifies generation/lease rejection and unchanged build via `crates/gameplay/dispatch/src/gameplay_transport/loyalty_skills.rs:59`. | Drop reply after projection read and reconnect -> retained or fresh data according to command lineage, no revision change. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/loyalty.rs:154`–189 pins title, 50% cap and eight Paladin outputs through `crates/gameplay/dispatch/src/gameplay_transport/loyalty_skills.rs:68`. | Reference threshold vectors for other vocations and exact fractional progress rollovers -> correct title and absolute levels. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0274-loyalty-skills/tests/play.rs:241` drives query/replay and clears UI on logout. | Inject a recorded extended projection after reconnect -> HUD retains distinct trained/current/loyalty fields. |
+
+Gap size: M · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### P14 Trening offline
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | FULL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/loop_training/exercise.rs:496` sends statue handle and verifies wire reply at :503 and durable logout state at :323. `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/loop_training/exercise.rs:1740` exercises the subsequent admission settlement through `crates/gameplay/dispatch/src/gameplay_transport/loop_training/mod.rs:199`. | — |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/loop_training/exercise.rs:293` and :335–372 cover blocked statue and absent choice capability, invalid choice and stale generation through `crates/gameplay/dispatch/src/gameplay_transport/loop_training/wire.rs:21`. | Unmapped handle, wrong item policy, occupied or no-logout tile at commit -> refusal with no reservation or logout marker. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/loop_training/exercise.rs:1772`–1815 asserts duplicate admission keeps the same settlement and build. `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/loop_training.rs:122` rejects stale settlement with no build initialization via `crates/gameplay/dispatch/src/gameplay_transport/loop_training/mod.rs:199`. | Drop statue acknowledgement before disconnect completes and reconnect twice -> one logout reservation and one settlement under current lease. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/loop_training/exercise.rs:1635` pins 43200 seconds and :1772 checks settled tries/default pool behavior through `crates/gameplay/dispatch/src/gameplay_transport/loop_training/wire.rs:28` and `crates/gameplay/dispatch/src/gameplay_transport/loop_training/mod.rs:199`. | Reference minimum break, cap and per-vocation rates for all families -> exact tries and elapsed-pool debit. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0054-training/tests/play.rs:243` verifies statue intent encoding and :262–265 asserts receipt drives logout UI. | Play captured choose-skill and reconnect settlement frames -> correct skill and pool appear on next login. |
+
+Gap size: M · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### P15 Trening na manekinach
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | FULL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/loop_training/exercise.rs:956` starts through `crates/gameplay/dispatch/src/gameplay_transport/loop_training/wire.rs:54`, checks stop result plus PG charges/tries/receipt at :1335–1361 and checks accepted framed replay at :1444–1472. | — |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/loop_training/exercise.rs:1114` asserts second start refusal without replacing the lease and :1484–1502 checks cooldown with no new receipt through `crates/gameplay/dispatch/src/gameplay_transport/loop_training/wire.rs:54`. | Concurrent players starting the same reserved dummy, malformed start and a no-charge weapon -> correct refusal before either item/cadence changes. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/loop_training/exercise.rs:1185` rejects stale activity, :1250 tests blocked stop and :1408–1472 checks replay and one PG receipt through `crates/gameplay/dispatch/src/gameplay_transport/loop_training/wire.rs:54`. | Cut the socket after a committed final charge and reconnect -> one burn, exactly one award and dummy reservation released. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/loop_training/exercise.rs:1053` pins two spent charges and 7/14 tries at server save through `crates/gameplay/dispatch/src/gameplay_transport/loop_training/wire.rs:54`. | Compare donor public/private dummy and weapon-family cadence at event cutover -> exact tries, charge count and cooldown. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0054-training/tests/play.rs:132` exercises real client feature with encoded start/status/stop and checks charges and refusal. | Replay captured expiry/burn status after reconnect -> stop feedback and disabled controls match durable charges. |
+
+Gap size: M · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### P16 Błogosławieństwa i Twist of Fate
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/henricus.rs:280` drives production NPC dialogue into `crates/gameplay/dispatch/src/gameplay_transport/npc_command/premium_purchase.rs:169`, verifies five PG blessings and fee at :298–309. `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/death_protection.rs:129` proves committed Twist of Fate consumption reaches wire. | Buy Twist of Fate via eligible NPC, die in PvP, then query holdings over the same session -> only Twist of Fate consumed and regular blessings retained. |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/henricus.rs:200` and :241 check partial ownership and funds with no writes via `crates/gameplay/dispatch/src/gameplay_transport/npc_command/premium_purchase.rs:229`. `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/retro_twist_of_fate.rs:76` checks retro refusal from the durable owner. | Expired/mismatched quote, closed NPC context and missing Premium through normal dialogue -> exact text and no blessing or charge. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/henricus.rs:326` and :396 replay paid dialogue including after death without charging or restoring holdings. `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/adventurer_blessing.rs:180` replays death settlement once. | Drop purchase acknowledgement, reconnect with stale buy in flight and retry after death -> one fee, one consumption and no bless restoration. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/henricus.rs:302` pins package price and `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/adventurer_blessing.rs:152`–175 verifies exact XP loss and preservation. `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/death_protection.rs:135` checks Twist of Fate priority. | Reference PvE/PvP matrix across world types, skull, blessing counts and levels -> exact loss, consumption order and cost. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0199-cyclopedia-character/tests/play.rs:332` drives dedicated holdings and refuses while retaining Twist of Fate. `apps/client/src/features/0003-npc-service/tests/play.rs:195` fences closed dialogue frames. | Captured NPC quote/success and death protection update -> holdings and fee reconcile across relogin. |
+
+Gap size: L · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
