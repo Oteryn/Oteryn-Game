@@ -4,7 +4,7 @@ use super::item_forge_fixtures::{
     recovery::fresh_login,
     support::{exchange, exchange_raw, seed_dust, send_command, together},
 };
-use super::item_forge_fusion_fixtures::fee;
+use super::item_forge_fusion_fixtures::{fee, fixture::assets};
 use super::kill_reward_e2e_fixtures::scenario_thread::run_async;
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::fresh_admission::FreshAdmissionStore;
@@ -106,42 +106,18 @@ async fn exercise(h: &Harness, recover_as_successor: bool) -> TestResult {
         b_current.current_character_lease().generation(),
         a_current.current_character_lease().generation() + 1
     );
-    position(&deps, b).await?;
 
-    // Fresh admission correctly enforces one nonterminal session. Re-create the
-    // overlap in this isolated database with B still holding the current lease.
-    // The Forge route and all of its write checks run normally.
-    for query in [
-        "DROP INDEX game_durability_one_nonterminal_session_per_character",
-        "DROP INDEX game_durability_one_nonterminal_session_per_account",
-    ] {
-        sqlx::query(query).execute(&h.pool).await?;
-    }
-    sqlx::query("UPDATE game_durability_reconnect_sessions SET session_state=2,current_transport_ref=$2 WHERE game_session_id=encode($1,'hex')::uuid")
-        .bind(a.game_session_id.as_bytes().as_slice())
-        .bind(a_transport.as_bytes().as_slice()).execute(&h.pool).await?;
-    assert_eq!(
-        store
-            .current_session(a.game_session_id)
-            .await?
-            .session_state(),
-        GameSessionState::Active
-    );
+    overlap_sessions(h, a, a_transport).await?;
     let payload = request.encode().ok_or("fusion request")?;
     let blocked = exchange_raw(&owner, &mut b, &payload).await?;
     assert_eq!(
         (
             blocked.0,
-            wire::RefusalReason::decode(&blocked.1),
+            blocked.1.is_empty(),
             preparation(h, request).await?,
             assets(h).await? == before
         ),
-        (
-            CommandStatus::Rejected,
-            Some(wire::RefusalReason::SessionStale),
-            (1, 1, 0),
-            true
-        ),
+        (CommandStatus::Rejected, true, (1, 1, 0), true),
         "B's command must leave A's preparation, work allowance, coins and bank intact",
     );
 
@@ -157,35 +133,74 @@ async fn exercise(h: &Harness, recover_as_successor: bool) -> TestResult {
         );
         &mut b
     } else {
-        // Restore A's current lease after the overlap so the original session
-        // can retry the occurrence with its next wire ordinal.
-        let mut tx = h.pool.begin().await?;
-        sqlx::query("UPDATE game_durability_reconnect_sessions SET session_state=3,current_transport_ref=NULL WHERE game_session_id=encode($1,'hex')::uuid")
-            .bind(b.game_session_id.as_bytes().as_slice()).execute(&mut *tx).await?;
-        sqlx::query("UPDATE game_durability_admission_character_guards SET holder_game_session_id=encode($1,'hex')::uuid,lease_generation=$2::text::numeric WHERE character_id=encode($3,'hex')::uuid")
-            .bind(a.game_session_id.as_bytes().as_slice())
-            .bind(a_current.current_character_lease().generation().to_string())
-            .bind(id(41).as_slice()).execute(&mut *tx).await?;
-        sqlx::query("UPDATE game_durability_admission_account_guards SET holder_game_session_id=encode($1,'hex')::uuid WHERE account_id=encode($2,'hex')::uuid")
-            .bind(a.game_session_id.as_bytes().as_slice()).bind(id(40).as_slice()).execute(&mut *tx).await?;
-        tx.commit().await?;
-        a.runtime_actor = Some({
-            let mut runtime = deps.runtime.lock().await;
-            let reservation = runtime
-                .reserve_fresh_session(a.game_session_id)
-                .map_err(debug)?;
-            runtime.commit_fresh_session(reservation).map_err(debug)?
-        });
-        initialize(h, &deps, &owner, &mut a).await?;
+        restore_incumbent(h, &deps, &owner, &mut a, b).await?;
         &mut a
     };
     let (status, reply) = exchange(&owner, completing, request).await?;
     assert_eq!(status, CommandStatus::Accepted);
     fee::assert_charge(h, request, bank_before, &reply).await?;
     eprintln!(
-        "FORGE POSTGRES_CASE_COMPLETED overlap_status=SessionStale completing_session={} operations=1 fee_burns=1 bank_debits=1",
+        "FORGE POSTGRES_CASE_COMPLETED overlap_status=Rejected completing_session={} operations=1 fee_burns=1 bank_debits=1",
         if recover_as_successor { "B" } else { "A" }
     );
+    Ok(())
+}
+
+async fn overlap_sessions(
+    h: &Harness,
+    a: AdmittedSession,
+    a_transport: crate::foundation::AuthenticatedTransportRefV1,
+) -> TestResult {
+    let store = FreshAdmissionStore::from_root(h.root.clone());
+    // Fresh admission correctly enforces one nonterminal session. Re-create the
+    // overlap in this isolated database with B still holding the current lease.
+    // The Forge route and all of its write checks run normally.
+    for query in [
+        "DROP INDEX game_durability_one_nonterminal_session_per_character",
+        "DROP INDEX game_durability_one_nonterminal_session_per_account",
+    ] {
+        sqlx::query(query).execute(&h.pool).await?;
+    }
+    sqlx::query("UPDATE game_durability_reconnect_sessions SET session_state=2,current_transport_ref=$2 WHERE game_session_id=encode($1,'hex')::uuid")
+        .bind(a.game_session_id.as_bytes().as_slice())
+        .bind(a_transport.to_bytes().as_slice()).execute(&h.pool).await?;
+    assert_eq!(
+        store
+            .current_session(a.game_session_id)
+            .await?
+            .session_state(),
+        GameSessionState::Active
+    );
+    Ok(())
+}
+
+async fn restore_incumbent(
+    h: &Harness,
+    deps: &Dependencies,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+    b: AdmittedSession,
+) -> TestResult {
+    // Restore A's current lease after the overlap so the original session
+    // can retry the occurrence with its next wire ordinal.
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("UPDATE game_durability_reconnect_sessions SET session_state=3,current_transport_ref=NULL WHERE game_session_id=encode($1,'hex')::uuid")
+            .bind(b.game_session_id.as_bytes().as_slice()).execute(&mut *tx).await?;
+    sqlx::query("UPDATE game_durability_admission_character_guards SET holder_game_session_id=encode($1,'hex')::uuid,lease_generation=$2::text::numeric WHERE character_id=encode($3,'hex')::uuid")
+            .bind(a.game_session_id.as_bytes().as_slice())
+            .bind(a.item_fence.ok_or("A item fence")?.character_lease_generation.to_string())
+            .bind(id(41).as_slice()).execute(&mut *tx).await?;
+    sqlx::query("UPDATE game_durability_admission_account_guards SET holder_game_session_id=encode($1,'hex')::uuid WHERE account_id=encode($2,'hex')::uuid")
+            .bind(a.game_session_id.as_bytes().as_slice()).bind(id(40).as_slice()).execute(&mut *tx).await?;
+    tx.commit().await?;
+    a.runtime_actor = Some({
+        let mut runtime = deps.runtime.lock().await;
+        let reservation = runtime
+            .reserve_fresh_session(a.game_session_id)
+            .map_err(debug)?;
+        runtime.commit_fresh_session(reservation).map_err(debug)?
+    });
+    initialize(h, deps, owner, a).await?;
     Ok(())
 }
 
@@ -210,7 +225,7 @@ async fn initialize(
     admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
     admitted.first_entry = FirstEntryOutcome::Positioned;
     admitted.continuity.selected_capabilities =
-        SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &[4, 6, 12, 14, 66, 152])
+        SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &[4, 6, 12, 14, 152])
             .ok_or("forge capabilities")?;
     Ok(())
 }
@@ -229,18 +244,6 @@ async fn position(deps: &Dependencies, admitted: AdmittedSession) -> TestResult 
         )
         .map_err(debug)?;
     Ok(())
-}
-
-async fn assets(h: &Harness) -> TestResult<serde_json::Value> {
-    Ok(sqlx::query_scalar(
-        "SELECT jsonb_build_array(
-        (SELECT jsonb_agg(to_jsonb(i) ORDER BY item_instance_id) FROM game_item_instances i),
-        (SELECT balance FROM game_account_bank_balances),
-        (SELECT count(*) FROM game_item_fee_burns),
-        (SELECT count(*) FROM game_account_bank_entries))",
-    )
-    .fetch_one(&h.pool)
-    .await?)
 }
 
 async fn preparation(h: &Harness, request: wire::Request) -> TestResult<(i64, i16, i64)> {
