@@ -474,6 +474,23 @@ async fn lost_ack(
     };
     let payload = v2::encode_reshape(&request).map_err(debug)?;
     let kind = v2::COMMAND_TYPE_ATELIER_V2_RESHAPE;
+    // Capture the reply payloads consumed by the client regression on request.
+    let capture = std::env::var_os("OTERYN_P07_CAPTURE_DIR").map(std::path::PathBuf::from);
+    if let Some(directory) = &capture {
+        let stale = v2::encode_reshape(&v2::ReshapeRequest {
+            occurrence: id(179),
+            expected_revision: before.revision + 1,
+            ..request
+        })
+        .map_err(debug)?;
+        let refused = command(owner, &mut admitted, kind, &stale).await?;
+        let reply = v2::decode_reply(&refused).map_err(debug)?;
+        assert!(reply.refused);
+        assert_eq!(reply.revision, before.revision);
+        std::fs::write(directory.join("current.bin"), &bytes)?;
+        std::fs::write(directory.join("refused.bin"), refused)?;
+        next_action(owner)?;
+    }
     let fragment_quantity = || async {
         sqlx::query_scalar::<_, i64>("SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid")
             .bind(id(229).as_slice()).fetch_one(&h.pool).await
@@ -568,6 +585,9 @@ async fn lost_ack(
     };
 
     let recovered = command(owner, &mut successor, kind, &payload).await?;
+    if let Some(directory) = capture {
+        std::fs::write(directory.join("recovered.bin"), &recovered)?;
+    }
     let recovered = v2::decode_reply(&recovered).map_err(debug)?;
     assert!(!recovered.refused);
     assert_eq!(recovered.revision, before.revision + 1);
