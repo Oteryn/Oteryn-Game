@@ -43,8 +43,14 @@ fn f_p08_unread_orb_reply_recovers_after_fresh_login_and_burns_once() -> TestRes
     )
 }
 
+#[test]
+fn f_p08_rank_steps_debit_the_reference_dust_curve() -> TestResult {
+    run_case("f_p08_rank_steps_debit_the_reference_dust_curve", Case::RankCurve)
+}
+
 #[derive(Clone, Copy)]
 enum Case {
+    RankCurve,
     Refusals,
     PaidOperations,
     LostOrbReply,
@@ -197,7 +203,11 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(generation.identity().server_artifact_digest().as_slice()).bind(generation.identity().client_artifact_digest().as_slice()).bind(frame_digest.as_slice()).execute(&harness.pool).await?;
         assert!(in_zone);
         super::item_look_fixtures::seed_character_backpack(&harness, 41, 170, &[(ORB, 2)]).await?;
-        let starting_dust = if matches!(case, Case::Refusals) { 100 } else { 1_000 };
+        let starting_dust = match case {
+            Case::Refusals => 100,
+            Case::RankCurve => 4600,
+            _ => 1000,
+        };
         seed_dust(&harness, starting_dust).await?;
         let fence = owner
             .current_quest_fence(session)
@@ -263,6 +273,39 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
             assert_eq!(SelectPerkReply::decode(&bytes).ok_or("select reply")?.result, SelectPerkResult::Accepted);
             let before = snapshot().await?;
             assert_eq!((before.1, before.2, before.3, before.4), (i64::from(progress), starting_dust, 2, 0));
+            if matches!(case, Case::RankCurve) {
+                // TibiaMonk perk shaping, Refine table:
+                // https://www.tibiamonk.com/en/info/perk-shaping
+                let steps = [125, 200, 275, 350, 425, 500, 575, 650, 725, 800];
+                let mut expected_balance = starting_dust;
+                for (rank, cost) in std::iter::once(250).chain(steps).enumerate() {
+                    if rank == 10 {
+                        // The maximum wallet is 4600, below the complete 4875-dust bill.
+                        super::item_forge_fixtures::support::gain_dust(&harness, admitted, 300).await?;
+                        expected_balance += 300;
+                    }
+                    reset_cap()?;
+                    let operation = if rank == 0 {
+                        ModificationOperation::Modify { level: 0 }
+                    } else {
+                        ModificationOperation::RankUp
+                    };
+                    let request = ModificationRequest {
+                        definition: sword, slot: 1, operation, expected_revision: revision().await?,
+                    };
+                    let (status, bytes) = send(client, generation, u64::try_from(rank)? + 2,
+                        operation.command_type(), &request.encode()).await?;
+                    assert_eq!(status, CommandStatus::Accepted);
+                    let reply = ModificationReply::decode(&bytes).ok_or("rank step reply")?;
+                    assert_eq!(reply.result, ModificationResult::Accepted);
+                    assert_eq!(reply.slot.map(|slot| slot.rank), Some(u8::try_from(rank)?));
+                    expected_balance -= cost;
+                    let row = snapshot().await?;
+                    assert_eq!((row.2, row.3, row.4), (expected_balance, 2, i64::try_from(rank)? + 1));
+                    assert_eq!(persisted().await?.2, Some(i16::try_from(rank)?));
+                }
+                return Ok(());
+            }
             if !matches!(case, Case::Refusals) {
                 let mut command = 2;
                 let mut offer = None;
@@ -456,8 +499,7 @@ async fn write_command(
 }
 
 /// Credit the Character `amount` dust (one creature_kill GAIN, the chain's first entry).
-/// MODIFY costs 250, above the base limit of 100; a fixture-only chain starts at limit 1000
-/// (replica role skips the first-entry trigger, as `prey` seeds its fixtures).
+/// Replica role allows the fixture chain to start at the maximum dust limit.
 async fn seed_dust(h: &Harness, amount: i64) -> TestResult {
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
@@ -471,8 +513,8 @@ async fn seed_dust(h: &Harness, amount: i64) -> TestResult {
             balance_after, dust_limit_before, dust_limit_after) \
          SELECT '01020304-0506-7008-8000-0000000000e1', character_id, 'GAIN', 'creature_kill', \
             '01020304-0506-7008-8000-0000000000e2', '01020304-0506-7008-8000-0000000000e3', \
-            $1, 0, 0, $1, 1000, 1000 FROM game_character_roots",
-        "UPDATE game_character_forge_dust SET balance = $1, dust_limit = 1000, \
+            $1, 0, 0, $1, 4600, 4600 FROM game_character_roots",
+        "UPDATE game_character_forge_dust SET balance = $1, dust_limit = 4600, \
             last_entry_id = '01020304-0506-7008-8000-0000000000e1'",
     ] {
         sqlx::query(sql).bind(amount).execute(&mut *tx).await?;
