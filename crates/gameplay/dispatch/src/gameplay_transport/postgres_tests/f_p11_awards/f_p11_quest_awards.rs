@@ -282,8 +282,8 @@ async fn set_prerequisites(
                     admitted.game_session_id,
                     CommandId::new(command).map_err(debug)?,
                 )),
-                catalogue,
             },
+            catalogue,
         )
         .await
         .map_err(debug)?;
