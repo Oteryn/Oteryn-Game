@@ -268,9 +268,10 @@ async fn reply(
         (command.command_id, command.command_type),
         (command_id, kind)
     );
+    let bound_session = id(session);
     assert_eq!(
         envelope.client_command_session_id()?,
-        Some(id(session).as_slice())
+        (generation != 1).then_some(bound_session.as_slice())
     );
     assert_eq!(
         wire::boss_encounter::decode_boss_key(command.payload)
