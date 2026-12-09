@@ -312,8 +312,8 @@ async fn observed_push(
                 if delta.domain_id == STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY
                     && delta.delta_type == DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2
                 {
-                    let view =
-                        decode_world_spatial_entities_delta_with_item_handles(delta.payload)?;
+                    let view = decode_world_spatial_entities_delta_with_item_handles(delta.payload)
+                        .map_err(debug)?;
                     if own {
                         published |= view.actor_position == landing;
                     } else {
