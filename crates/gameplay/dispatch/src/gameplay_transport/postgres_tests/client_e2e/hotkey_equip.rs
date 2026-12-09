@@ -25,15 +25,18 @@ pub(super) async fn exercise(
     // PlayLink::hotkey_equip_request -> hotkey_equip::command forwards these four
     // bytes. The session result codec is hotkey_equip::decode_reply.
     let payload = wire::Request { definition }.encode().to_vec();
+    // The client resends the queued command's original ordinal on the same connection.
     let commands = [
         (1, wire::COMMAND_TYPE_HOTKEY_EQUIP, payload.clone()),
         (1, wire::COMMAND_TYPE_HOTKEY_EQUIP, payload),
     ];
     let frames = support::events(owner, *admitted, &commands).await?;
     let mut replies = 0;
+    let mut statuses = Vec::new();
+    let mut first_reply_payload = None;
     let mut equipped = false;
-    for frame in frames {
-        let envelope = protocol::decode_wire_envelope(&frame).map_err(debug)?;
+    for frame in &frames {
+        let envelope = protocol::decode_wire_envelope(frame).map_err(debug)?;
         match envelope.message_type() {
             protocol::MessageType::CommandResult => {
                 let result = protocol::decode_command_result(envelope.payload()).map_err(debug)?;
@@ -41,10 +44,19 @@ pub(super) async fn exercise(
                     result.status,
                     protocol::CommandStatus::Accepted | protocol::CommandStatus::DuplicateReplay
                 ));
+                statuses.push(result.status);
                 assert_eq!(
                     wire::decode_reply(result.payload).map_err(debug)?,
                     protocol::item_view::ItemMoveOutcome::Moved
                 );
+                if let Some(first_reply_payload) = first_reply_payload {
+                    assert_eq!(
+                        result.payload, first_reply_payload,
+                        "duplicate replay must return the original reply bytes"
+                    );
+                } else {
+                    first_reply_payload = Some(result.payload);
+                }
                 replies += 1;
             }
             protocol::MessageType::StateDelta => {
@@ -66,6 +78,13 @@ pub(super) async fn exercise(
         }
     }
     assert_eq!(replies, 2);
+    assert_eq!(
+        statuses,
+        [
+            protocol::CommandStatus::Accepted,
+            protocol::CommandStatus::DuplicateReplay
+        ]
+    );
     assert!(equipped, "client inventory event equips the sword");
     assert_eq!(
         count(h, "SELECT count(*) FROM game_character_equipment_slots").await?,
