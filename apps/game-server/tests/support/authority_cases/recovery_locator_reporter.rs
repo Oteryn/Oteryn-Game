@@ -20,7 +20,87 @@ use super::recovery_locator_reconnect::tls;
 #[path = "../../../src/node/recovery_locator.rs"]
 mod reporter;
 
-fn event_traced(_: &str, _: Option<&str>) {}
+thread_local! {
+    static ACKNOWLEDGED: std::sync::Arc<tokio::sync::Notify> = Default::default();
+}
+
+fn event_traced(event: &str, _: Option<&str>) {
+    if event.contains("result=acknowledged ") || event.contains("result=stale_ack ") {
+        ACKNOWLEDGED.with(|ack| ack.notify_one());
+    }
+}
+
+#[test]
+fn recovery_locator_same_epoch_replacement_revises_present() -> TestResult {
+    run("locator_same_epoch_present", async |h| same_epoch(h, true, false).await)
+}
+
+#[test]
+fn recovery_locator_same_epoch_replacement_revises_tombstone() -> TestResult {
+    run("locator_same_epoch_absent", async |h| same_epoch(h, false, false).await)
+}
+
+#[test]
+fn recovery_locator_retired_ack_cannot_deliver_replacement_send() -> TestResult {
+    run("locator_stale_ack", async |h| same_epoch(h, true, true).await)
+}
+
+async fn same_epoch(h: &Harness, present: bool, stale_ack: bool) -> TestResult {
+    bind_assignment(h).await?;
+    super::engnpc2_live_transport::fresh(h).await?;
+    if !present {
+        use crate::durability::fresh_admission::{FreshAdmissionStore, ExpiredLossReleaseV1};
+        use crate::foundation::{GameSessionId, AuthenticatedTransportRefV1};
+        let session = GameSessionId::decode(&fixture::id(50)).map_err(debug)?;
+        let transport = AuthenticatedTransportRefV1::decode(&[9; 16]).map_err(debug)?;
+        let account = super::recovery_locator_postgres::uuid(40);
+        assert!(matches!(
+            FreshAdmissionStore::from_root(h.root.clone())
+                .release_logout_session(session, &account, transport).await?,
+            ExpiredLossReleaseV1::Released { .. }
+        ));
+    }
+    let original = h.root.read_runtime_scope_assignment(fixture::scope()?)
+        .await.map_err(debug)?.ok_or("original assignment")?;
+    let first_peer = Peer::new().await?;
+    let first_reporter = reporter::start(
+        &h.root, original, h.node.fact(), EPOCH, SOURCE.into(),
+        first_peer.descriptor()?, CancellationToken::new(),
+    ).ok_or("first reporter")?;
+    let (first, mut awaiting_ack) = first_peer.receive().await?;
+    assert_eq!(first["present"], present);
+    let mut first_reporter = Some(first_reporter);
+    if !stale_ack {
+        drop(first_reporter.take());
+    }
+    h.root.revoke_node_registration(h.node.fact()).await.map_err(debug)?;
+    let (replacement, node) = replace_owner(h).await?;
+    let generation = replacement.ownership_generation;
+    let second_peer = Peer::new().await?;
+    let second_source = "locator-test-replacement";
+    let _second_reporter = reporter::start(
+        &h.root, replacement, node.fact(), EPOCH, second_source.into(),
+        second_peer.descriptor()?, CancellationToken::new(),
+    ).ok_or("replacement reporter")?;
+    let (second, mut replacement_ack) = second_peer.receive().await?;
+    assert_eq!(second["assignment_epoch"], first["assignment_epoch"]);
+    assert_eq!(second["present"], present);
+    assert_eq!(second["scope_ownership_generation"], generation);
+    assert_eq!(second["source_authority"], second_source);
+    assert_eq!(second["committed_at"], first["committed_at"]);
+    if stale_ack {
+        Peer::respond(&mut awaiting_ack, 200).await?;
+        drop(awaiting_ack);
+        let acknowledged = ACKNOWLEDGED.with(std::sync::Arc::clone);
+        tokio::time::timeout(Duration::from_secs(2), acknowledged.notified()).await?;
+        assert_eq!(row(h).await?["delivered_revision"], 0, "stale ack delivered a replacement send");
+    }
+    let revision = first["locator_revision"].as_i64().ok_or("first revision")? + 1;
+    assert_eq!(second["locator_revision"], revision, "rebound payload must advance the revision");
+    Peer::respond(&mut replacement_ack, 200).await?;
+    drop(replacement_ack);
+    assert_delivered(h, revision).await
+}
 
 #[test]
 fn recovery_locator_current_owner_delivers_retired_owner_offline_logout() -> TestResult {
@@ -46,9 +126,9 @@ fn recovery_locator_current_owner_delivers_retired_owner_offline_logout() -> Tes
             .expect("new owner must report the pending logout");
         assert_eq!(body["assignment_epoch"], EPOCH + 1);
         assert_eq!(body["scope_ownership_generation"], generation);
-        assert_eq!(body["locator_revision"], 2);
+        assert_eq!(body["locator_revision"], 3);
         assert_eq!(body["present"], false);
-        assert_delivered(h, 2).await
+        assert_delivered(h, 3).await
     })
 }
 
@@ -99,9 +179,9 @@ fn recovery_locator_replacement_delivers_the_retired_holder_release() -> TestRes
             .expect("new owner must report the retired holder release");
         assert_eq!(body["assignment_epoch"], EPOCH + 1);
         assert_eq!(body["scope_ownership_generation"], generation);
-        assert_eq!(body["locator_revision"], 2);
+        assert_eq!(body["locator_revision"], 3);
         assert_eq!(body["present"], false);
-        assert_delivered(h, 2).await
+        assert_delivered(h, 3).await
     })
 }
 
@@ -220,6 +300,12 @@ impl Peer {
     }
 
     async fn exchange(&self, status: u16) -> TestResult<Value> {
+        let (body, mut stream) = self.receive().await?;
+        Self::respond(&mut stream, status).await?;
+        Ok(body)
+    }
+
+    async fn receive(&self) -> TestResult<(Value, PeerStream)> {
         tokio::time::timeout(Duration::from_secs(5), async {
             let (tcp, _) = self.listener.accept().await?;
             let mut stream = BufReader::new(self.acceptor.accept(tcp).await?);
@@ -240,9 +326,14 @@ impl Peer {
             assert!(length <= 1024);
             let mut request = vec![0; length];
             stream.read_exact(&mut request).await?;
-            let body = if status == 200 { r#"{"contract_version":1,"result":"accepted"}"# } else { "" };
-            stream.write_all(format!("HTTP/1.1 {status} Result\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await?;
-            Ok(serde_json::from_slice(&request)?)
+            Ok((serde_json::from_slice(&request)?, stream))
         }).await?
     }
+
+    async fn respond(stream: &mut PeerStream, status: u16) -> std::io::Result<()> {
+        let body = if status == 200 { r#"{"contract_version":1,"result":"accepted"}"# } else { "" };
+        stream.write_all(format!("HTTP/1.1 {status} Result\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await
+    }
 }
+
+type PeerStream = BufReader<tokio_rustls::server::TlsStream<tokio::net::TcpStream>>;

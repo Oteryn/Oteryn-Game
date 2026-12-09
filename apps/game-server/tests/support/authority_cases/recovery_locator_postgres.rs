@@ -461,13 +461,29 @@ fn recovery_locator_forward_migration_preserves_published_and_conflicted_rows() 
                     let upgraded: Vec<serde_json::Value> = sqlx::query_scalar(outbox).fetch_all(&mut connection).await?;
                     assert_eq!(upgraded, rows);
                     assert_eq!(sqlx::query_scalar::<_, serde_json::Value>(binding).fetch_one(&mut connection).await?, assignment);
-                    let (marker_present, pending): (bool, i64) = sqlx::query_as(
-                        "SELECT EXISTS (SELECT 1 FROM pg_attribute
-                            WHERE attrelid = 'game_recovery_locator_outbox'::regclass
-                              AND attname = 'conflicted_revision' AND NOT attisdropped),
-                            (SELECT count(*) FROM game_recovery_locator_outbox WHERE locator_revision > delivered_revision)",
+                    // Use the serving 3701 reporter's bind types, poll and in-flight 409 UPDATE.
+                    sqlx::query("SET ROLE oteryn_game_runtime").execute(&mut connection).await?;
+                    let next = sqlx::query(r#"SELECT character_id::text AS character, account_id::text AS account,
+                      source_authority AS source, present, locator_revision AS revision,
+                      to_char(committed_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') AS committed
+               FROM game_recovery_locator_outbox
+               WHERE world_id=$1::text::uuid AND channel_id=$2::text::uuid
+                 AND scope_ownership_generation=$3 AND assignment_epoch=$4
+                 AND locator_revision>delivered_revision AND locator_revision>conflicted_revision
+                 AND committed_at<=clock_timestamp()
+                 AND character_id>coalesce($5::text::uuid,'00000000-0000-0000-0000-000000000000'::uuid)
+               ORDER BY character_id LIMIT 1"#)
+                        .bind(uuid(21)).bind(uuid(22)).bind(3_i64).bind(4_i64).bind(None::<String>)
+                        .fetch_optional(&mut connection).await?;
+                    assert!(next.is_none(), "3701 still suppresses its known conflicts");
+                    let conflict = sqlx::query("UPDATE game_recovery_locator_outbox SET conflicted_revision=locator_revision
+                         WHERE character_id=$1::text::uuid AND locator_revision=$2 AND assignment_epoch=$3")
+                        .bind(uuid(25)).bind(8_i64).bind(4_i64).execute(&mut connection).await?;
+                    assert_eq!(conflict.rows_affected(), 1);
+                    sqlx::query("RESET ROLE").execute(&mut connection).await?;
+                    let pending: i64 = sqlx::query_scalar(
+                        "SELECT count(*) FROM game_recovery_locator_outbox WHERE locator_revision > delivered_revision"
                     ).fetch_one(&mut connection).await?;
-                    assert!(!marker_present);
                     assert_eq!(pending, 1);
                     connection.close().await?;
                     println!("RECOVERY_LOCATOR_PG_EXECUTED locator_forward");
@@ -477,4 +493,14 @@ fn recovery_locator_forward_migration_preserves_published_and_conflicted_rows() 
                 result
             }).map_err(debug)
         })?.join().unwrap_or_else(|failure| std::panic::resume_unwind(failure)).map_err(Into::into)
+}
+
+
+#[test]
+fn recovery_locator_3702_can_be_replayed() -> TestResult {
+    run("locator_migration_replay", async |h| {
+        sqlx::raw_sql(include_str!("../../../migrations/3702_recovery_locator_delivery.sql"))
+            .execute(&h.pool).await?;
+        Ok(())
+    })
 }

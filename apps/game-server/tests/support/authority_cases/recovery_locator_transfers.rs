@@ -296,6 +296,47 @@ fn recovery_locator_house_release_reports_absence_on_origin_channel() -> TestRes
 }
 
 #[test]
+fn recovery_locator_house_inactivity_eviction_stages_tombstone() -> TestResult {
+    run("locator_house_inactivity", async |h| rent_eviction(h, true).await)
+}
+
+#[test]
+fn recovery_locator_house_rent_default_stages_tombstone() -> TestResult {
+    run("locator_house_rent_default", async |h| rent_eviction(h, false).await)
+}
+
+async fn rent_eviction(h: &Harness, inactivity: bool) -> TestResult {
+    let (_, _, peer) = enter_house(h).await?;
+    peer.abort();
+    assert_row(h, Some((true, 2))).await?;
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+    if inactivity {
+        sqlx::query("UPDATE game_house_rent_config SET rent_period='never', lose_after_inactivity_days=30")
+            .execute(&mut *tx).await?;
+        sqlx::query("UPDATE game_durability_reconnect_sessions
+                     SET training_created_at_us = (extract(epoch FROM clock_timestamp() - interval '31 days') * 1000000)::bigint")
+            .execute(&mut *tx).await?;
+    } else {
+        sqlx::query("UPDATE game_house_rent_config SET rent_period='daily', lose_after_inactivity_days=0")
+            .execute(&mut *tx).await?;
+        sqlx::query("UPDATE game_house_properties SET rent_gold=100, paid_until=clock_timestamp()-interval '1 day'")
+            .execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO game_house_rent_state(world_id,house_key,next_rent_at,warnings)
+                     SELECT world_id, house_key, paid_until, 7 FROM game_house_properties WHERE house_key=$1")
+            .bind(HOUSE_KEY).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+    assert!(h.root.advance_house_rent(&authority, &h.node, fixture::scope()?, 1).await?);
+    assert_eq!(sqlx::query_scalar::<_, i16>(
+        "SELECT session_state FROM game_durability_reconnect_sessions WHERE game_session_id=$1::uuid"
+    ).bind(uuid(61)).fetch_one(&h.pool).await?, 3);
+    assert_row(h, Some((false, 3))).await
+}
+
+#[test]
 fn recovery_locator_house_exit_resume_advances_the_committed_placement() -> TestResult {
     run("locator_house_resume", async |h| {
         let (house, evidence, peer) = enter_house(h).await?;

@@ -549,6 +549,7 @@ struct Material {
     intents: ProducerDescriptor,
     platform_client_leaves: Vec<CertificateDer<'static>>,
     store: ProducerDescriptor,
+    coins: std::sync::Mutex<Option<crate::native_admission_source::coins::CoinClient>>,
     /// Reporting credentials and their shared assignment epoch.
     runtime_status: Option<RuntimeReportingMaterial>,
     /// `ListCharactersForAccount` publisher: its identity, source authority
@@ -1205,6 +1206,8 @@ fn load(config_path: &Path) -> Result<Material, BootError> {
         secret,
     )?;
     platform_client_leaves.extend(store_leaf);
+    let coins = crate::native_admission_source::coins::CoinClient::configured()
+        .map_err(|_| BootError::Serve)?;
     if let (Some(locator), Some(reporting)) = (&platform.recovery_locator, &mut runtime_status) {
         let started = tokio::time::Instant::now();
         match load_recovery_locator(
@@ -1214,12 +1217,9 @@ fn load(config_path: &Path) -> Result<Material, BootError> {
             &gameplay_chain,
             &roots,
             owner,
-            std::env::var_os("OTERYN_COIN_SOURCE_CONFIG")
-                .as_deref()
-                .map(Path::new),
+            coins.as_ref().and_then(|client| client.client_leaf()),
         ) {
-            Ok((reporter, leaf)) => {
-                platform_client_leaves.push(leaf);
+            Ok(reporter) => {
                 reporting.recovery_locator = std::sync::Mutex::new(Some(reporter));
             }
             Err(_) => {
@@ -1288,6 +1288,7 @@ fn load(config_path: &Path) -> Result<Material, BootError> {
         gameplay_chain,
         gameplay_key,
         store,
+        coins: std::sync::Mutex::new(coins),
         evidence: FreshEvidenceSource::new(evidence),
         intents,
         platform_client_leaves,
@@ -4030,8 +4031,8 @@ fn load_recovery_locator(
     gameplay_chain: &[CertificateDer<'static>],
     roots: &[CertificateDer<'static>],
     owner: u32,
-    coin_config: Option<&Path>,
-) -> Result<(RecoveryLocatorDescriptor, CertificateDer<'static>), BootError> {
+    coin_leaf: Option<&CertificateDer<'static>>,
+) -> Result<RecoveryLocatorDescriptor, BootError> {
     use oteryn_gameplay_social::platform_streams::{
         LOYALTY_IDENTITY_VAR, SANCTION_IDENTITY_VAR, SECURITY_REVOCATION_IDENTITY_VAR,
         enforcement::transport::{READER_IDENTITY_VAR, RESULTS_IDENTITY_VAR},
@@ -4039,14 +4040,6 @@ fn load_recovery_locator(
     };
     const CERT: &str = "platform.recovery_locator.client_certificate_file";
     const KEY: &str = "platform.recovery_locator.client_key_file";
-    if config
-        .platform
-        .runtime_status
-        .as_ref()
-        .is_some_and(|status| status.client_key_file == locator.client_key_file)
-    {
-        return Err(invalid(KEY));
-    }
     let read_chain = |key, path: &Path| {
         certificates(&read_file(
             key,
@@ -4058,7 +4051,6 @@ fn load_recovery_locator(
         .map_err(|_| invalid(key))
     };
     let chain = read_chain(CERT, &locator.client_certificate_file)?;
-    let leaf = platform_client_leaf(&chain, CERT)?;
     let key = private_key(
         KEY,
         &read_file(
@@ -4094,40 +4086,15 @@ fn load_recovery_locator(
             &journal.client_certificate_file,
         )?);
     }
-    if let Some(path) = coin_config {
-        #[derive(serde::Deserialize)]
-        struct CoinIdentity {
-            client_certificate_der: std::path::PathBuf,
-            client_key_der: std::path::PathBuf,
-        }
-        const COINS: &str = "OTERYN_COIN_SOURCE_CONFIG";
-        let identity: CoinIdentity =
-            serde_json::from_slice(&read_file(COINS, path, FileClass::Trusted, owner, 8192)?)
-                .map_err(|_| invalid(COINS))?;
-        if [&locator.client_certificate_file, &locator.client_key_file]
-            .into_iter()
-            .any(|path| {
-                path == &identity.client_certificate_der || path == &identity.client_key_der
-            })
-        {
-            return Err(invalid(CERT));
-        }
-        other_chains.push(vec![CertificateDer::from(read_file(
-            COINS,
-            &identity.client_certificate_der,
-            FileClass::Trusted,
-            owner,
-            4096,
-        )?)]);
-    }
     let others = native_leaves
         .iter()
         .map(std::slice::from_ref)
         .chain(std::iter::once(gameplay_chain))
         .chain(other_chains.iter().map(Vec::as_slice))
+        .chain(coin_leaf.map(std::slice::from_ref))
         .collect::<Vec<_>>();
     let platform = &config.platform;
-    let descriptor = RecoveryLocatorDescriptor::new(
+    RecoveryLocatorDescriptor::new(
         (platform.endpoint.ip().to_string(), platform.endpoint.port()),
         platform.peer_name.clone(),
         roots.to_vec(),
@@ -4135,8 +4102,7 @@ fn load_recovery_locator(
         key,
         &others,
     )
-    .map_err(|_| invalid("platform.recovery_locator"))?;
-    Ok((descriptor, leaf))
+    .map_err(|_| invalid("platform.recovery_locator"))
 }
 
 fn platform_client_identity_paths(config: &NodeConfig) -> Vec<(&'static str, &Path)> {
@@ -4441,8 +4407,7 @@ async fn boot_and_serve(
         *proof.fact().node_id().as_bytes(),
     )
     .map_err(|_| BootError::Serve)?;
-    let coins = crate::native_admission_source::coins::CoinClient::configured()
-        .map_err(|_| BootError::Serve)?;
+    let coins = material.coins.lock().map_err(|_| BootError::Serve)?.take();
     boot_report::ok(Step::ServingConfig);
     with_retries(
         root,
@@ -4961,6 +4926,40 @@ mod tests {
     #[test]
     fn recovery_locator_loads_trusted_coin_config_and_public_der()
     -> Result<(), Box<dyn std::error::Error>> {
+        locator_with_coin_paths(CoinPath::Absolute, CoinPath::Absolute)
+    }
+
+    #[test]
+    fn recovery_locator_accepts_relative_coin_config() -> Result<(), Box<dyn std::error::Error>> {
+        locator_with_coin_paths(CoinPath::Relative, CoinPath::Absolute)
+    }
+
+    #[test]
+    fn recovery_locator_accepts_relative_coin_der() -> Result<(), Box<dyn std::error::Error>> {
+        locator_with_coin_paths(CoinPath::Absolute, CoinPath::Relative)
+    }
+
+    #[test]
+    fn recovery_locator_accepts_symlinked_coin_config() -> Result<(), Box<dyn std::error::Error>> {
+        locator_with_coin_paths(CoinPath::Symlink, CoinPath::Absolute)
+    }
+
+    #[test]
+    fn recovery_locator_accepts_symlinked_coin_der() -> Result<(), Box<dyn std::error::Error>> {
+        locator_with_coin_paths(CoinPath::Absolute, CoinPath::Symlink)
+    }
+
+    #[derive(Clone, Copy)]
+    enum CoinPath {
+        Absolute,
+        Relative,
+        Symlink,
+    }
+
+    fn locator_with_coin_paths(
+        config_path: CoinPath,
+        der_path: CoinPath,
+    ) -> Result<(), Box<dyn std::error::Error>> {
         use std::os::unix::fs::PermissionsExt;
 
         let directory = tempfile::Builder::new()
@@ -5002,21 +5001,46 @@ mod tests {
                 0o600,
             )?,
         };
-        let cert = write("coin.der", coin.cert.der().as_ref(), 0o644)?;
-        let key = write("coin.key", &coin.signing_key.serialize_der(), 0o600)?;
-        let root = write("coin-root.der", ca.der().as_ref(), 0o644)?;
-        let coin_config = write(
-            "coin.json",
-            &serde_json::to_vec(&serde_json::json!({
-                "source_authority": "coin-fixture",
-                "endpoint": "127.0.0.1:8443",
-                "peer_name": "coin.test",
-                "trust_roots_der": [root],
-                "client_certificate_der": cert,
-                "client_key_der": key,
-            }))?,
-            0o644,
+        let coin_path = |path: std::path::PathBuf, kind: CoinPath| -> std::io::Result<_> {
+            match kind {
+                CoinPath::Absolute => Ok(path),
+                CoinPath::Relative => path
+                    .strip_prefix(std::env::current_dir()?)
+                    .map(Path::to_path_buf)
+                    .map_err(std::io::Error::other),
+                CoinPath::Symlink => {
+                    let mut link = path.clone();
+                    link.as_mut_os_string().push(".link");
+                    std::os::unix::fs::symlink(&path, &link)?;
+                    Ok(link)
+                }
+            }
+        };
+        let cert = coin_path(
+            write("coin.der", coin.cert.der().as_ref(), 0o644)?,
+            der_path,
         )?;
+        let key = coin_path(
+            write("coin.key", &coin.signing_key.serialize_der(), 0o600)?,
+            der_path,
+        )?;
+        let root = coin_path(write("coin-root.der", ca.der().as_ref(), 0o644)?, der_path)?;
+        let coin_config = coin_path(
+            write(
+                "coin.json",
+                &serde_json::to_vec(&serde_json::json!({
+                    "source_authority": "coin-fixture",
+                    "endpoint": "127.0.0.1:8443",
+                    "peer_name": "coin.test",
+                    "trust_roots_der": [root],
+                    "client_certificate_der": cert,
+                    "client_key_der": key,
+                }))?,
+                0o644,
+            )?,
+            config_path,
+        )?;
+        let coins = crate::native_admission_source::coins::CoinClient::from_config(&coin_config)?;
         let config = NodeConfig::parse(super::super::config::tests::NODE.as_bytes())?;
         let result = load_recovery_locator(
             &config,
@@ -5032,7 +5056,7 @@ mod tests {
             .clone()],
             &[ca.der().clone()],
             effective_uid(),
-            Some(&coin_config),
+            coins.client_leaf(),
         );
         assert!(
             result.is_ok(),
@@ -6782,10 +6806,20 @@ assignment_epoch = 1
                 && publication < stream_spawn
                 && stream_spawn < supervisor
         );
+        let load = source
+            .split_once("fn load(config_path:")
+            .expect("node material loader")
+            .1;
+        let load = load
+            .split_once("Ok(Material {")
+            .expect("material construction")
+            .0;
+        assert!(load.contains("CoinClient::configured()"));
+        assert!(source.contains("boot_report::complete(Step::Configuration, load(config_path))?"));
         for loader in [
             "prepare_platform_stream_clients(",
             "CastRuntimeConfig::from_env(",
-            "CoinClient::configured()",
+            "material.coins.lock()",
         ] {
             assert!(
                 boot.find(loader).expect("serving configuration loader") < publication,

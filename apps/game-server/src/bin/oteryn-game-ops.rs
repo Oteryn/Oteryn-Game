@@ -1059,8 +1059,7 @@ fn reporter(
         FileClass::Secret,
     )?)
     .map_err(|_| invalid("client_key_file"))?;
-    // Every producer identity of the node configuration is always compared,
-    // so omitting one fails closed (contract §3).
+    // Compare required producer identities and any available locator identity.
     let service = operator.config.operator.service_uid;
     let node = NodeConfig::parse(&read_file(
         "--node-config",
@@ -1177,11 +1176,16 @@ fn scope_report_producer_leaves(
             &status.client_certificate_file,
         )?,
     ];
-    if let Some(locator) = &platform.recovery_locator {
-        leaves.push(producer(
+    if let Some(locator) = &platform.recovery_locator
+        && let Ok(chain) = producer(
             "platform.recovery_locator.client_certificate_file",
             &locator.client_certificate_file,
-        )?);
+        )
+        && chain
+            .first()
+            .is_some_and(|leaf| rustls::server::ParsedCertificate::try_from(leaf).is_ok())
+    {
+        leaves.push(chain);
     }
     Ok(leaves)
 }
@@ -2004,6 +2008,22 @@ mod tests {
     #[test]
     fn scope_assignment_reporter_refuses_locator_key_reuse()
     -> Result<(), Box<dyn std::error::Error>> {
+        scope_report_with_locator(None)
+    }
+
+    #[test]
+    fn recovery_locator_missing_cert_keeps_assignment_reporting()
+    -> Result<(), Box<dyn std::error::Error>> {
+        scope_report_with_locator(Some(false))
+    }
+
+    #[test]
+    fn recovery_locator_malformed_cert_keeps_assignment_reporting()
+    -> Result<(), Box<dyn std::error::Error>> {
+        scope_report_with_locator(Some(true))
+    }
+
+    fn scope_report_with_locator(broken: Option<bool>) -> Result<(), Box<dyn std::error::Error>> {
         use std::os::unix::fs::PermissionsExt;
         let directory = tempfile::Builder::new()
             .prefix("scope-report-locator-")
@@ -2053,24 +2073,41 @@ client_certificate_file = "{path}/locator.pem"
 client_key_file = "{path}/locator.key"
 "#
         ))?;
+        if let Some(malformed) = broken {
+            let path = dir.join("locator.pem");
+            if malformed {
+                std::fs::write(path, pem("CERTIFICATE", b"invalid DER"))?;
+            } else {
+                std::fs::remove_file(path)?;
+            }
+        }
         let leaves = scope_report_producer_leaves(&platform, secure_file::effective_uid())
             .map_err(|err| format!("{err:?}"))?;
+        let report_key = if broken.is_some() {
+            rcgen::KeyPair::generate()?
+        } else {
+            locator_key
+        };
         let leaves = leaves.iter().map(Vec::as_slice).collect::<Vec<_>>();
         let mut report = rcgen::CertificateParams::new(vec!["assignment.test".into()])?;
         report.extended_key_usages = vec![rcgen::ExtendedKeyUsagePurpose::ClientAuth];
-        let report = report.self_signed(&locator_key)?;
+        let report = report.self_signed(&report_key)?;
         let result = ScopeAssignmentDescriptor::new(
             ("127.0.0.1".into(), 8443),
             "source.test".into(),
             vec![evidence.der().clone()],
             vec![report.der().clone()],
-            PrivateKeyDer::try_from(locator_key.serialize_der())?,
+            PrivateKeyDer::try_from(report_key.serialize_der())?,
             &leaves,
         );
-        assert!(
-            result.is_err(),
-            "alternate certificate with the locator key must be rejected"
-        );
+        if broken.is_some() {
+            assert!(result.is_ok(), "scope reporting uses its own certificate");
+        } else {
+            assert!(
+                result.is_err(),
+                "alternate certificate with the locator key must be rejected"
+            );
+        }
         Ok(())
     }
 

@@ -129,6 +129,7 @@ pub struct PlatformConfig {
     /// `oteryn-game-native-runtime-status-v1` §3. Absent: reporting is off
     /// (§15 rollback).
     pub runtime_status: Option<RuntimeStatusConfig>,
+    #[serde(default, deserialize_with = "optional_recovery_locator")]
     pub recovery_locator: Option<RecoveryLocatorConfig>,
     /// Optional purpose-separated credentials for the existing Character intent read.
     pub bootstrap_intents: Option<BootstrapIntentsConfig>,
@@ -213,6 +214,28 @@ pub struct RuntimeStatusConfig {
 pub struct RecoveryLocatorConfig {
     pub client_certificate_file: PathBuf,
     pub client_key_file: PathBuf,
+}
+
+fn optional_recovery_locator<'de, D>(
+    deserializer: D,
+) -> Result<Option<RecoveryLocatorConfig>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    match toml::Value::deserialize(deserializer)?.try_into() {
+        Ok(locator) => Ok(Some(locator)),
+        Err(_) => {
+            log_locator_config_error("platform.recovery_locator");
+            Ok(None)
+        }
+    }
+}
+
+fn log_locator_config_error(key: &'static str) {
+    use crate::native_admission_source::recovery_locator::OPERATION;
+    super::serve::event(&format!(
+        "event={OPERATION} result=invalid_config field={key}"
+    ));
 }
 
 /// The existing intent issuer channel, using its own deployment credential.
@@ -629,6 +652,12 @@ impl NodeConfig {
             return reject("platform.world_transfer_recovery_enabled");
         }
         config.validate()?;
+        if let Some(locator) = &config.platform.recovery_locator
+            && let Err(error) = config.check_recovery_locator(locator)
+        {
+            log_locator_config_error(error.key);
+            config.platform.recovery_locator = None;
+        }
         Ok(config)
     }
 
@@ -885,9 +914,6 @@ impl NodeConfig {
             if status.assignment_epoch == 0 {
                 return reject("platform.runtime_status.assignment_epoch");
             }
-        }
-        if let Some(locator) = &platform.recovery_locator {
-            self.check_recovery_locator(locator)?;
         }
         if let Some(projection) = &platform.account_characters {
             let status = platform.runtime_status.as_ref();
@@ -1195,7 +1221,7 @@ impl NodeConfig {
             taken.extend([&v.client_certificate_file, &v.client_key_file]);
         }
         if let Some(v) = &platform.runtime_status {
-            taken.push(&v.client_certificate_file);
+            taken.extend([&v.client_certificate_file, &v.client_key_file]);
         }
         if let Some(v) = &platform.store {
             taken.extend([&v.client_certificate_file, &v.client_key_file]);
@@ -1221,10 +1247,6 @@ impl NodeConfig {
         if let Some(v) = &self.journal {
             taken.extend([&v.client_certificate_file, &v.client_key_file]);
         }
-        let runtime_status_key = platform
-            .runtime_status
-            .as_ref()
-            .map(|status| &status.client_key_file);
         for (key, path) in [
             (
                 "platform.recovery_locator.client_certificate_file",
@@ -1237,7 +1259,6 @@ impl NodeConfig {
         ] {
             if !absolute(path)
                 || taken.contains(&path)
-                || (path == &locator.client_certificate_file && runtime_status_key == Some(path))
                 || locator.client_certificate_file == locator.client_key_file
             {
                 return reject(key);
@@ -1771,9 +1792,76 @@ assignment_epoch = 1
 
 [launch]"#;
 
+    macro_rules! optional_locator_case {
+        ($name:ident, $change:expr) => {
+            #[test]
+            fn $name() -> Result<(), ConfigError> {
+                let locator = r#"[platform.recovery_locator]
+client_certificate_file = "/etc/oteryn/node/recovery-locator.crt"
+client_key_file = "/etc/oteryn/node/recovery-locator.key"
+
+[launch]"#;
+                let document = NODE
+                    .replace("\n[launch]", STATUS)
+                    .replace("[launch]", locator);
+                let config = NodeConfig::parse(($change)(document, locator).as_bytes())?;
+                assert!(config.platform.recovery_locator.is_none());
+                Ok(())
+            }
+        };
+    }
+
+    optional_locator_case!(
+        recovery_locator_missing_status_keeps_serving,
+        |_, locator| NODE.replace("[launch]", locator)
+    );
+    optional_locator_case!(
+        recovery_locator_large_epoch_keeps_serving,
+        |doc: String, _| doc.replace(
+            "assignment_epoch = 1",
+            "assignment_epoch = 9007199254740992"
+        )
+    );
+    optional_locator_case!(
+        recovery_locator_relative_cert_keeps_serving,
+        |doc: String, _| doc.replace(
+            "/etc/oteryn/node/recovery-locator.crt",
+            "recovery-locator.crt"
+        )
+    );
+    optional_locator_case!(
+        recovery_locator_relative_key_keeps_serving,
+        |doc: String, _| doc.replace(
+            "/etc/oteryn/node/recovery-locator.key",
+            "recovery-locator.key"
+        )
+    );
+    optional_locator_case!(
+        recovery_locator_status_key_collision_keeps_serving,
+        |doc: String, _| doc.replace("recovery-locator.key", "runtime-status.key")
+    );
+    optional_locator_case!(
+        recovery_locator_cert_status_key_collision_keeps_serving,
+        |doc: String, _| doc.replace("recovery-locator.crt", "runtime-status.key")
+    );
+    optional_locator_case!(
+        recovery_locator_evidence_collision_keeps_serving,
+        |doc: String, _| doc.replace("recovery-locator.key", "platform-client.crt")
+    );
+    optional_locator_case!(
+        recovery_locator_identical_paths_keep_serving,
+        |doc: String, _| doc.replace("recovery-locator.key", "recovery-locator.crt")
+    );
+    optional_locator_case!(
+        recovery_locator_invalid_table_keeps_serving,
+        |doc: String, _| doc.replace(
+            "client_key_file = \"/etc/oteryn/node/recovery-locator.key\"",
+            "client_key_file = 7"
+        )
+    );
+
     #[test]
-    fn recovery_locator_requires_distinct_absolute_paths_and_a_bounded_epoch()
-    -> Result<(), ConfigError> {
+    fn recovery_locator_valid_config_is_opt_in() -> Result<(), ConfigError> {
         let locator = r#"
 [platform.recovery_locator]
 client_certificate_file = "/etc/oteryn/node/recovery-locator.crt"
@@ -1795,36 +1883,7 @@ client_key_file = "/etc/oteryn/node/recovery-locator.key"
                 .recovery_locator
                 .is_some()
         );
-        for invalid in [
-            NODE.replace("[launch]", locator),
-            configured.replace(
-                "assignment_epoch = 1",
-                "assignment_epoch = 9007199254740992",
-            ),
-            configured.replace(
-                "/etc/oteryn/node/recovery-locator.key",
-                "recovery-locator.key",
-            ),
-            configured.replace("recovery-locator.crt", "runtime-status.key"),
-            configured.replace("recovery-locator.key", "platform-client.crt"),
-            configured.replace("recovery-locator.key", "recovery-locator.crt"),
-        ] {
-            assert!(NodeConfig::parse(invalid.as_bytes()).is_err());
-        }
         Ok(())
-    }
-
-    #[test]
-    fn recovery_locator_runtime_status_key_path_does_not_abort_config_parse() {
-        let configured = NODE.replace("\n[launch]", STATUS).replace(
-            "[launch]",
-            r#"[platform.recovery_locator]
-client_certificate_file = "/etc/oteryn/node/recovery-locator.crt"
-client_key_file = "/etc/oteryn/node/runtime-status.key"
-
-[launch]"#,
-        );
-        assert!(NodeConfig::parse(configured.as_bytes()).is_ok());
     }
 
     #[test]
