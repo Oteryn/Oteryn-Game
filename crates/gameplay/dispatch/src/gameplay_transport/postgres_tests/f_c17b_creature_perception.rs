@@ -1,9 +1,11 @@
+use super::appearance_change_postgres_fixtures::observer_visibility_tests as observer;
 use super::death_ml_loss_composed_fixtures::production_generation_with_source;
 use super::fixture::{Harness, debug, id, run};
 use super::srx3_native_source_cast_fixtures::{NativeOwnerClock, settle_monster_melee_at};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::foundation::{
-    ChannelContentPin, CharacterId, CharacterLease, ExactActorRef, MovementLocalPosition, WorldId,
+    ChannelContentPin, CharacterId, CharacterLease, ExactActorRef, GameSessionId,
+    MovementLocalPosition, WorldId,
 };
 use crate::gameplay_transport::ComposedFreshAdmission;
 use oteryn_gameplay_domain::domain::condition::ConditionValues;
@@ -26,6 +28,8 @@ fn elf_scout_keeps_invisible_target_and_rat_reacquires_at_expiry() -> TestResult
 async fn scenario(admin: String) -> TestResult {
     let h = Harness::create_with_admission_seed(admin, "f_c17b_perception", true, false).await?;
     prepare_current_session(&h).await?;
+    h.seed_pvp_target().await?;
+    observer::admit(&h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
         .root
@@ -56,7 +60,7 @@ async fn scenario(admin: String) -> TestResult {
         content.clone(),
         room.clone(),
         native.spell_book().clone(),
-        3,
+        4,
     )?;
     deps.combat_room = Some(room.clone());
     let mut owner = deps.owner(&h, &authority);
@@ -164,6 +168,48 @@ async fn scenario(admin: String) -> TestResult {
     // at the original expiry see the player again.
     settle_monster_melee_at(&owner, start + 1_000_000).await?;
     assert_targets(&owner, rat, scout, None, caster).await?;
+    // Introduce a second eligible player before the expiry think. Rat's
+    // reference target strategy ranks the closer eligible player first.
+    let peer = observer::initialize(&deps, &owner).await?;
+    let peer_session = GameSessionId::decode(&id(110)).map_err(debug)?;
+    {
+        let mut runtime = owner.runtime.lock().await;
+        let before = runtime.read_actor_position(peer).map_err(debug)?;
+        let position = before.position();
+        runtime
+            .borrow_movement_position()
+            .commit_cardinal(
+                before,
+                MovementLocalPosition {
+                    x: position.x + 1,
+                    ..position
+                },
+            )
+            .map_err(debug)?;
+        let rat_position = runtime.read_actor_position(rat).map_err(debug)?.position();
+        let distance = |target: MovementLocalPosition| {
+            target
+                .x
+                .abs_diff(rat_position.x)
+                .max(target.y.abs_diff(rat_position.y))
+        };
+        let caster_position = runtime
+            .read_actor_position(caster)
+            .map_err(debug)?
+            .position();
+        let peer_position = runtime.read_actor_position(peer).map_err(debug)?.position();
+        assert_eq!(peer_position.floor, caster_position.floor);
+        assert!(distance(caster_position) < distance(peer_position));
+        assert_eq!(
+            owner.states.attack.lock().await.creature_target_protection(
+                &runtime,
+                peer,
+                peer_session,
+                owner.owner_now(),
+            ),
+            Some(false)
+        );
+    }
     settle_monster_melee_at(&owner, start + 200_000_000).await?;
     assert_targets(&owner, rat, scout, Some(caster), caster).await?;
 
