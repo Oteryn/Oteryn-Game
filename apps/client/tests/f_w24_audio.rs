@@ -507,8 +507,8 @@ mod rodio_playback {
         let mut buffer = [0_u8; 8_192];
         while Instant::now() < deadline && pcm.stream_position()? - start < 32 * 1024 * 1024 {
             let read = pcm.read(&mut buffer)?;
-            for sample in buffer[..read].chunks_exact(2) {
-                if i16::from_le_bytes([sample[0], sample[1]]).abs_diff(level) <= 1 {
+            for &sample in buffer[..read].as_chunks::<2>().0 {
+                if i16::from_le_bytes(sample).abs_diff(level) <= 1 {
                     run += 1;
                     if run >= 16_384 {
                         return Ok(());
