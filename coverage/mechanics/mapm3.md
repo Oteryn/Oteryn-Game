@@ -12,6 +12,11 @@
 | I06 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | M |
 | I07 | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
 | I08 | FULL | PARTIAL | PARTIAL | PARTIAL | NONE | M |
+| I09 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
+| I10 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | L |
+| I11 | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
+| I12 | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
+| I13 | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | L |
 
 Base `16fe2d513bddc44394352cf46b08283604893f45`. Source inspection only. FULL covers the named aspect, PARTIAL covers an asserted slice, and NONE means no qualifying test was verified. Constructed payloads are called out where server recordings are missing. Gap sizes estimate distinct scenarios, with related refusal inputs grouped where one parameterized test can cover them.
 
@@ -134,3 +139,63 @@ Gap size: M. Owner `crates/gameplay/dispatch/src/gameplay_transport/postgres_tes
 | client side (feature test, wire-recorded fixture) | NONE | — | Replay recorded Primal Bag use and inventory delta → bag disappears, quiver appears empty, result displays once. |
 
 Gap size: M. Owner `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`.
+
+### I09 Obracanie mebli
+
+| aspect | status | evidence (test and production path) | missing tests (scenario → expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent → server route → durable state/PG → reply) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/item_transform_dispatch_tests.rs:164 drives wire and real BundleFacts via a test authority, asserts definition and map projection. crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/item_rotate.rs:123 calls durable rotate owner and checks PG custody at :186. | Send native Rotate against carried and ground instances → reply plus same instance/custody with next appearance in PG and client delta. |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/item_rotate.rs:142 and :156 assert TooFar, StaleState and NotPossible through rotate_channel_item. | Wire requests with malformed target, inaccessible or revoked view, unselected capability, and denied house rotate → typed rejection, no revision bump. |
+| hard cases (reconnect, duplicate intent, lost ack, once-only effects, generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/item_rotate.rs:144 replays and :150 checks generation-aware read plus two receipts for two actual rotations. | Lose reply after commit and reconnect → matching receipt and one rotation. Interrupt before commit while another session takes over → no partial orientation. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/item_transform_dispatch_tests.rs:191 pins chair successor 2359 and map revision via BundleFacts. | Reference complete chair, mirror and headboard cycles → exact variant order and return to start. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | crates/session/src/tests/e2e_i09_tests.rs:38 can replay captured predecessor and delta. :187 checks production state application, appearance and atomic malformed rejection. | Native rotate action plus recorded reply and delta → pending clears and final sprite updates exactly once. |
+
+Gap size: M. Owner `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`.
+
+### I10 Pakowanie, zestawy, niszczenie i płyny
+
+| aspect | status | evidence (test and production path) | missing tests (scenario → expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent → server route → durable state/PG → reply) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/house_wrap.rs:46 drives house wrap roundtrip via serve_admitted at :1201 and asserts custody. crates/gameplay/dispatch/src/gameplay_transport/item_use/item_use_postgres_tests.rs:1152 asserts fluid spill and persisted transition through item use owner. | Wire kit use and general destroy/drop-fluid actions → exact placed/retired items, quantity and reply for each route. |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/house_wrap.rs:393 asserts NotInHouse. crates/gameplay/dispatch/src/gameplay_transport/item_use/item_use_postgres_tests.rs:1168 refuses full-vessel pours preserving both fluids. crates/gameplay/dispatch/src/gameplay_transport/connection/routing/use_item.rs:516 routes map destroy. | Wrong kit position, ACL loss, occupied target, unbreakable target, wrong tool, empty source and unreachable pour → exact refusal with no resource loss. |
+| hard cases (reconnect, duplicate intent, lost ack, once-only effects, generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/house_wrap.rs:1071 and :1115 verify lost ack and real resume with preserved custody. crates/gameplay/dispatch/src/gameplay_transport/item_use/item_use_postgres_tests.rs:1117 checks repeat fluid-use receipt. | Drop ack for kit placement and spill, then reconnect → one placement/spill each. Change generation during destroy → old intent cannot retire target. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/item_use/item_use_postgres_tests.rs:1157 pins accepted full-vessel divergence from Crystal through PG outcome. | Reference kit transforms, destruction residues and ground splash subtype/order → expected definition and timer sequence. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | apps/client/src/features/0207-house-furniture-wrap/tests/e2e_i10.rs:50 uses production reducer and :153 checks wrap/unwrap with optional captured refusals. | Replay recorded destroy and fluid-use result/deltas through native targeted use → correct feedback and updated target. |
+
+Gap size: L. Owner `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`.
+
+### I11 Gotowanie, pieczenie i przetwarzanie
+
+| aspect | status | evidence (test and production path) | missing tests (scenario → expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent → server route → durable state/PG → reply) | FULL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/item_craft.rs:303 asserts oven wire result and PG craft record, :345–:363 checks consumption/output. crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/item_craft_carried_fluid.rs:509 verifies milk/water dough and returned vessel via crates/gameplay/dispatch/src/gameplay_transport/item_craft.rs:86. | — |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/item_craft.rs:416 asserts NothingToUse, NoRoom and StaleState, crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/item_craft_carried_fluid.rs:531 checks empty vessel conservation. | Use station across floor, trade-locked ingredient, wrong order/foreign target and changed content → exact refusal and no recipe record. |
+| hard cases (reconnect, duplicate intent, lost ack, once-only effects, generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/item_craft.rs:383 checks restarted replay and single record, :325 checks no extra achievement. crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/item_craft_carried_fluid.rs:567 verifies output and vessels are minted once. | Lose bake reply then reconnect → same outcome and one achievement increment. Change generation while write is blocked → ingredients preserved. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/item_craft_crystal_parity_tests.rs:88 tests station planner, :156 tests carried recipes. crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/item_craft_carried_fluid.rs:518 pins actual donor output IDs for water and milk. | Run mill, cookie tray and chocolate/garlic recipes through use route → donor item IDs, quantities and output ordering. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | crates/session/src/tests/e2e_i11.rs:14 accepts captured inventory payloads and :72 checks session inventory projection and malformed rejection. | Recorded station-use reply with crafted output delta → actual targeted-use UI clears pending and renders output. |
+
+Gap size: M. Owner `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`.
+
+### I12 Rafinacja błyszczących kamieni
+
+| aspect | status | evidence (test and production path) | missing tests (scenario → expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent → server route → durable state/PG → reply) | FULL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/mining.rs:230 drives wire through crates/gameplay/dispatch/src/gameplay_transport/mining/mod.rs:76 and asserts success, PG count and Petrologist award at :306. | — |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/mining.rs:210 asserts Full with no refinement, :247 includes NothingToUse, :359 conflict rejection and :401 checks capability gate. | Missing backpack, forged operand, dead/control-lost actor or storage unavailable → StaleState, NothingToUse or Rejected as appropriate with intact stone/tool. |
+| hard cases (reconnect, duplicate intent, lost ack, once-only effects, generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/mining.rs:271 resumes lost acknowledgement via real route, checks one receipt/reward and single stone/tool debit, :367 tests stale generation at owner. | Supersede generation while write is blocked and retry with new session → only current generation can refine, with one credit. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/mining.rs:286 pins one Petrologist increment and matching stone/tool unit debit through production. Reference random thresholds remain unverified. | Run donor roll boundaries and second output case through USE → exact selected output and unit costs. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | crates/session/src/tests/e2e_i12.rs:8 drives session replay and :57 validates inventory render model and malformed rejection. | Replay recorded targeted action reply and inventory delta into native feature → refined item shown and pending clears. |
+
+Gap size: M. Owner `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`.
+
+### I13 Otwieranie losowych worków nagród
+
+| aspect | status | evidence (test and production path) | missing tests (scenario → expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent → server route → durable state/PG → reply) | FULL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/reward_bag.rs:14, :29 and :46 drive named bag/box cases, :299 asserts USE result, PG source retirement and minted outputs via crates/gameplay/dispatch/src/gameplay_transport/reward_bag_use.rs:119. | — |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/reward_bag.rs:283 and :351 assert stale generation and capacity failures with source bag conserved. | Targeted instead of plain use, ground versus carried restrictions by bag family, trade/death gate, stale handle and insufficient weight headroom → exact refusal and zero mint. |
+| hard cases (reconnect, duplicate intent, lost ack, once-only effects, generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/reward_bag.rs:362 replays after owner restart, preserving single craft record and reward count. | Lose reply and reconnect after rare reward mint → original result and one mint. Interrupt multi-output commit or replace generation → all-or-nothing inventory and receipts. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/reward_bag.rs:34 pins selected surprise quantities and :377 verifies forced output through route. Anniversary and present cases provide sampled outcomes. | Compare donor weighted endpoints and nested/ground reward placement per family → exact count and placement sequence. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | crates/session/src/features/0004-item-view-move/tests/e2e_i13.rs:46 loads captures when available, constructs fallback inventory payloads, then asserts real Session delta at :108. | Capture actual reward bag USE reply and admit/delta pair → native interaction settles once with exact reward and no consumed bag. |
+
+Gap size: L. Owner `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`.
