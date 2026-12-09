@@ -8,7 +8,7 @@ use crate::foundation::ChannelRuntimeV1;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
     AdmittedSession, ConnectionEnd, ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority,
-    IDLE_LIVENESS, LogoutReply, serve_admitted,
+    IDLE_LIVENESS, serve_admitted,
 };
 use crate::map::boot::{BootPins, boot};
 use crate::map::facts::ItemDefinition;
@@ -105,10 +105,15 @@ fn scenario(case: Case) -> TestResult {
             .and_then(|native| native.item_index())
             .ok_or("item index")?;
         let reference = |key: &str| index.definition_ref("Item", key, "definition-r1");
-        let (bytes, pins) = bundle(
+        let (mut bytes, mut pins) = bundle(
             reference(DOOR).ok_or("door ref")?.get() - 1,
             reference(COIN).ok_or("coin ref")?.get() - 1,
         )?;
+        if matches!(case, Case::Replay) {
+            bytes = snow_at_start(&bytes)?;
+            pins.digest = oteryn_world_bundle::read(&bytes)?.digest;
+            seed_snowbunny_progress(&h).await?;
+        }
         let base = crate::map::load(&bytes, &pins).map_err(debug)?;
         let world = boot(
             &bytes,
@@ -183,13 +188,23 @@ fn scenario(case: Case) -> TestResult {
         }
         owner.active_generation = Some(active);
         owner.movement_cells = (&cells).into();
-        deps.initialize(&owner).await;
-        track(&owner, &deps)?;
         let current =
             crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
                 .current_session_at(deps.admitted.game_session_id)
                 .await?
                 .0;
+        owner
+            .runtime
+            .lock()
+            .await
+            .bind_attacker_lease(
+                deps.actor,
+                deps.admitted.game_session_id,
+                current.current_character_lease(),
+            )
+            .map_err(debug)?;
+        deps.initialize(&owner).await;
+        track(&owner, &deps)?;
         let fence = crate::gameplay_transport::item_fence_of(current).ok_or("character fence")?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES (session_user, encode($1,'hex')::uuid, encode($2,'hex')::uuid, 4)")
             .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
@@ -247,24 +262,102 @@ fn scenario(case: Case) -> TestResult {
                 .position(),
             destination
         );
-        let terminal = if matches!(case, Case::Reconnect) {
-            resume_and_fence(&owner, ended).await?
-        } else {
-            ended
-        };
-        assert_eq!(
-            owner.logout_session(terminal).await,
-            LogoutReply::Result(oteryn_protocol_oteryn::logout::LogoutResult::Accepted),
-        );
+        if matches!(case, Case::Reconnect) {
+            resume_and_fence(&owner, ended).await?;
+        }
+        h.root.await_ready().await?;
+        assert_eq!(owner.write_due_last_positions(true).await, 0);
         let saved: (i32, i32, i16) = sqlx::query_as(
             "SELECT tile_x,tile_y,tile_floor FROM game_character_last_positions WHERE character_id=encode($1,'hex')::uuid",
         ).bind(id(41).as_slice()).fetch_one(&h.pool).await?;
         assert_eq!(saved, (destination.x, destination.y, destination.floor));
+        if matches!(case, Case::Replay) {
+            assert_one_snowbunny_grant(&h).await?;
+        }
         drop(owner);
         drop(authority);
         drop(seal);
         h.cleanup().await
     })
+}
+
+fn snow_at_start(bytes: &[u8]) -> TestResult<Vec<u8>> {
+    use oteryn_world_bundle::writer::{self, Family};
+    let mut bundle = writer::read(bytes)?;
+    let mut snow = bundle
+        .manifest
+        .palette
+        .first()
+        .ok_or("grass palette entry")?
+        .clone();
+    snow.key = "oteryn:terrain.tibia.i799".into();
+    snow.id = bundle
+        .manifest
+        .palette
+        .iter()
+        .filter(|entry| entry.family == Family::Terrain)
+        .map(|entry| entry.id)
+        .max()
+        .ok_or("terrain palette")?
+        + 1;
+    let palette = u32::try_from(bundle.manifest.palette.len())?;
+    bundle.manifest.palette.push(snow);
+    let start = bundle
+        .sectors
+        .iter_mut()
+        .flat_map(|sector| &mut sector.tiles)
+        .find(|tile| tile.x == 1 && tile.y == 1)
+        .ok_or("start tile")?;
+    start.items.first_mut().ok_or("start ground")?.palette = palette;
+    Ok(writer::write(
+        &bundle.manifest,
+        &bundle.sectors,
+        &bundle.spawns,
+    )?)
+}
+
+async fn seed_snowbunny_progress(h: &Harness) -> TestResult {
+    use crate::durability::account_achievement::{SNOWBUNNY_KEY, SNOWBUNNY_TOTAL};
+    // Crystal 201189f8 data/scripts/movements/snow.lua:18-20
+    // counts departing a snow tile toward the Snowbunny achievement.
+    sqlx::query(
+        "INSERT INTO game_character_achievement_progress(character_id, achievement_key, progress)
+         VALUES (encode($1,'hex')::uuid, $2, $3)",
+    )
+    .bind(id(41).as_slice())
+    .bind(SNOWBUNNY_KEY)
+    .bind(i64::from(SNOWBUNNY_TOTAL - 1))
+    .execute(&h.pool)
+    .await?;
+    Ok(())
+}
+
+async fn assert_one_snowbunny_grant(h: &Harness) -> TestResult {
+    use crate::durability::account_achievement::{SNOWBUNNY_KEY, SNOWBUNNY_TOTAL};
+    let progress: i64 = sqlx::query_scalar(
+        "SELECT progress FROM game_character_achievement_progress
+         WHERE character_id = encode($1,'hex')::uuid AND achievement_key = $2",
+    )
+    .bind(id(41).as_slice())
+    .bind(SNOWBUNNY_KEY)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(progress, i64::from(SNOWBUNNY_TOTAL));
+    let grants: (i64, i64) = sqlx::query_as(
+        "SELECT
+            (SELECT count(*) FROM game_account_achievement_grant_requests
+             WHERE character_id = encode($1,'hex')::uuid AND achievement_key = $2
+               AND source_kind = 'oteryn:snow-footprint'),
+            (SELECT count(*) FROM game_account_achievements
+             WHERE account_id = encode($3,'hex')::uuid AND achievement_key = $2)",
+    )
+    .bind(id(41).as_slice())
+    .bind(SNOWBUNNY_KEY)
+    .bind(id(40).as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(grants, (1, 1));
+    Ok(())
 }
 
 fn tile(x: i32, y: i32, floor: i16) -> ActorPosition {
