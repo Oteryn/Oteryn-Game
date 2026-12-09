@@ -161,11 +161,13 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     owner.active_generation = Some(active);
     owner.movement_cells = (&cells).into();
     owner.evidence = &evidence.evidence;
-    owner.required_capabilities = BoundRequiredCapabilities::for_channel_boot(
-        &[],
-        crate::foundation::RuntimeScopeRefV1::channel(deps.admitted.world_id, deps.admitted.channel_id),
-        1, "policy-1", owner.offered_capabilities(),
-    ).map_err(debug)?;
+    if matches!(case, Case::HouseDenied | Case::LostReply) {
+        owner.required_capabilities = BoundRequiredCapabilities::for_channel_boot(
+            &[11, 18, 30],
+            crate::foundation::RuntimeScopeRefV1::channel(deps.admitted.world_id, deps.admitted.channel_id),
+            1, "policy-1", owner.offered_capabilities(),
+        ).map_err(debug)?;
+    }
 
     let mut admitted = if case == Case::HouseDenied {
         let house_owner = create_other_house_owner(h, &authority, &evidence.evidence).await?;
@@ -180,10 +182,14 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     } else {
         initialize_transfer_source(h, &owner, &deps, cells.scope().generation_digest).await?
     };
-    let mut caps = vec![4, 6, 11, 12, 14, 15, 18, 499];
-    if case == Case::HouseDenied {
-        caps.splice(7..7, [49, 86]);
+    let mut caps = vec![4, 6, 11, 12, 14, 15, 18];
+    if matches!(case, Case::HouseDenied | Case::LostReply) {
+        caps.push(30);
     }
+    if case == Case::HouseDenied {
+        caps.extend([49, 86]);
+    }
+    caps.push(499);
     if case != Case::Unselected {
         caps.push(rotate::CAPABILITY_ITEM_ROTATE_V1);
     }
