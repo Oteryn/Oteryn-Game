@@ -7,6 +7,7 @@ use crate::domain::CharacterId;
 use crate::durability::character_death::CharacterDeathOutcome;
 use crate::durability::character_revision_sequencer::CharacterRevisionSequencer;
 use crate::durability::pvp_death_consequences::{PvpContributorKind, PvpDeathContributor};
+use crate::durability::pvp_state::{PvpDeadlineKinds, PvpWriteAhead};
 
 #[path = "../pvp_character_fixture.rs"]
 mod pvp_character_fixture;
@@ -64,7 +65,6 @@ fn run_thresholds(name: &'static str, hours: i32, red: u8, black: u8) -> TestRes
 }
 
 async fn settle_thresholds(h: &Harness, hours: i32, red: u8, black: u8) -> TestResult {
-    pvp_character_fixture::seed_root(&h.pool, CHARACTER, KILLER, WORLD).await?;
     let killer = CharacterId::from_bytes(id(KILLER)).map_err(debug)?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let owner = h
@@ -72,11 +72,27 @@ async fn settle_thresholds(h: &Harness, hours: i32, red: u8, black: u8) -> TestR
         .open_character_authority(&seal)
         .await
         .map_err(debug)?;
+    pvp_character_fixture::seed_root(&h.pool, CHARACTER, KILLER, WORLD).await?;
+    h.root
+        .write_ahead_pvp_deadlines(
+            &owner,
+            &h.node,
+            fence(1)?,
+            vec![PvpWriteAhead {
+                character_id: CharacterId::from_bytes(id(CHARACTER)).map_err(debug)?,
+                kinds: PvpDeadlineKinds {
+                    logout_block: true,
+                    ..PvpDeadlineKinds::default()
+                },
+            }],
+        )
+        .await
+        .map_err(|error| format!("write ahead victim combat state: {error:?}"))?;
     let sequencer = CharacterRevisionSequencer::new();
 
     for count in 1..=black {
         pvp_ledger_fixture::insert(&h.pool, CHARACTER, KILLER, true, Some(1), "0 seconds").await?;
-        let mut request = pvp_death_request(90 + count)?;
+        let mut request = pvp_death_request(89 + count)?;
         request.pvp_contributors = vec![PvpDeathContributor {
             character_id: killer,
             kind: PvpContributorKind::Damage,
@@ -87,7 +103,7 @@ async fn settle_thresholds(h: &Harness, hours: i32, red: u8, black: u8) -> TestR
             .root
             .settle_player_pvp_death(&sequencer, &owner, &h.node, fence(1)?, request.clone())
             .await
-            .map_err(debug)?;
+            .map_err(|error| format!("settle frag {count}: {error:?}"))?;
         let after = database_micros(h).await?;
         let replay = h
             .root
@@ -98,7 +114,7 @@ async fn settle_thresholds(h: &Harness, hours: i32, red: u8, black: u8) -> TestR
                 request,
             )
             .await
-            .map_err(debug)?;
+            .map_err(|error| format!("replay frag {count}: {error:?}"))?;
         assert_eq!(replay, CharacterDeathOutcome::AlreadyCommitted(settled));
         let state: (i16, Option<i64>, i64, i64) = sqlx::query_as(
             "SELECT s.skull,
