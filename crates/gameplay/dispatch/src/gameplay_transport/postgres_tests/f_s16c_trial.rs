@@ -602,7 +602,7 @@ async fn assert_refusal(
             marker,
             &[key],
             &[],
-            true,
+            false,
             None
         ));
         assert!(map.facts.base_hidden(key));
