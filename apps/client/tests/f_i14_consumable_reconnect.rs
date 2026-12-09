@@ -87,6 +87,19 @@ async fn snapshot(
     let inventory = item_view::encode_character_inventory_with_equip_drop(inventory, true)
         .map_err(|e| format!("{e:?}"))?;
     let vitals = actor_spell::encode_actor_vitals(vitals).map_err(|e| format!("{e:?}"))?;
+    let open_container = item_view::encode_open_container(&item_view::OpenContainer::default())
+        .map_err(|e| format!("{e:?}"))?;
+    let map = wire::world_map::encode_world_map_snapshot(&wire::world_map::WorldMapViewSnapshot {
+        header: wire::world_map::MapViewHeader {
+            content_generation: [0x11; 32],
+            bundle_digest: [0x22; 32],
+            reset_epoch: 0,
+            origin: position,
+            first_visible_floor: 0,
+        },
+        tiles: Vec::new(),
+    })
+    .map_err(|e| format!("{e:?}"))?;
     let domains = [
         (
             1,
@@ -96,6 +109,8 @@ async fn snapshot(
         (2, 1, overlay),
         (3, 1, vitals),
         (9, 1, inventory),
+        (11, 1, open_container),
+        (17, 1, map),
     ];
     let domains = domains
         .iter()
