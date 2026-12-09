@@ -1,21 +1,40 @@
+use super::death_ml_loss_composed_fixtures::current_fence;
 use super::fixture::{Harness, debug, id};
 use super::kill_reward_e2e_fixtures::scenario_thread::run_async;
+use super::qengine_outfit_stories_fixtures::earn_level;
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::content::{NativeEntryStart, native_gameplay::test_support::activated_with_loot_tables};
+use crate::durability::character_build::{
+    BuildCause, BuildChangeRequest, BuildOccurrence, DurableBuildState, convert_vocation,
+};
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::CharacterLease;
-use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand};
+use crate::gameplay_transport::connection::{
+    FirstEntryOutcome, FreshAdmissionAuthority, UseCommand,
+};
+use crate::gameplay_transport::spell_character_facts::{CastFactsLoad, load_character_cast_facts};
 use crate::map::boot::tests::{floor_items, floor_pins, teleport_bundle};
 use oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin;
+use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellCastIntent, SpellTarget};
 use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent, UseTarget};
 use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
+use std::num::NonZeroU32;
 use std::sync::atomic::Ordering::Relaxed;
 
 #[test]
 fn protection_zone_exit_holds_due_melee_swing_and_refuses_rune_without_spending() -> TestResult {
-    run_async(async |admin| {
+    exercise(false)
+}
+
+#[test]
+fn aggressive_spell_lands_and_spends_mana_at_movement_lock_expiry() -> TestResult {
+    exercise(true)
+}
+
+fn exercise(cast: bool) -> TestResult {
+    run_async(async move |admin| {
         let h = Harness::create_with_admission_seed(admin, "m03_combat", false, false).await?;
         prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
@@ -71,6 +90,45 @@ fn protection_zone_exit_holds_due_melee_swing_and_refuses_rune_without_spending(
         owner.states.test_owner_time.store(1, Relaxed);
         owner.active_generation = Some(active);
         let (actor, session) = (deps.actor, deps.admitted.game_session_id);
+        let mut cast_build = None;
+        let mut facts = crate::gameplay_transport::actor_spell::tests::FACTS;
+        if cast {
+            let fence = current_fence(&owner, session).await?;
+            let mut admitted = deps.admitted;
+            admitted.item_fence = Some(fence.item_fence());
+            admitted.first_entry = FirstEntryOutcome::Positioned;
+            owner.admit_progression_session(&mut admitted).await;
+            let formula = native.training_formula().ok_or("training formula")?;
+            let before = DurableBuildState::default();
+            let build = convert_vocation(formula, &before, crate::spell::Vocation::Sorcerer)
+                .map_err(debug)?;
+            h.root
+                .commit_character_build(
+                    &authority,
+                    &h.node,
+                    fence,
+                    BuildChangeRequest {
+                        occurrence: BuildOccurrence::from_bytes(id(90)).map_err(debug)?,
+                        cause: BuildCause::VocationChoice,
+                        before,
+                        after: build.clone(),
+                        pruned_stance: None,
+                    },
+                    formula,
+                )
+                .await
+                .map_err(debug)?;
+            earn_level(&owner, &admitted, &authority, 12).await?;
+            let CastFactsLoad::Ready {
+                facts: durable_facts,
+                ..
+            } = load_character_cast_facts(&h.root, &authority, fence.character_id).await
+            else {
+                return Err("durable caster facts unavailable".into());
+            };
+            facts = durable_facts;
+            cast_build = Some((build, formula));
+        }
         let (rat, target) = {
             let mut runtime = deps.runtime.lock().await;
             runtime
@@ -97,20 +155,18 @@ fn protection_zone_exit_holds_due_melee_swing_and_refuses_rune_without_spending(
                 .map_err(debug)?;
             let visible = runtime.visible_entities();
             let rat = visible.creatures.first().ok_or("rat")?;
-            owner
-                .states
-                .spell_states
-                .lock()
-                .await
-                .initialize(
-                    &runtime,
-                    actor,
-                    session,
-                    crate::gameplay_transport::actor_spell::tests::FACTS,
-                    (0, 0),
-                    owner.owner_now(),
-                )
+            let mut states = owner.states.spell_states.lock().await;
+            states
+                .initialize(&runtime, actor, session, facts, (0, 0), owner.owner_now())
                 .ok_or("spell state")?;
+            if let Some((build, formula)) = &cast_build {
+                assert!(states.load_owned_build(&runtime, actor, session, build));
+                states
+                    .get_mut(&runtime, actor, session)
+                    .ok_or("caster spell state")?
+                    .enable_owned_training(build, formula)
+                    .map_err(debug)?;
+            }
             (
                 rat.actor,
                 EntityRef {
@@ -171,6 +227,79 @@ fn protection_zone_exit_holds_due_melee_swing_and_refuses_rune_without_spending(
             owner.attack_target(actor, session, 2, Some(target)).await,
             AttackIntentDisposition::Ok
         );
+        if cast {
+            h.root
+                .initialize_familiar_group(
+                    &authority,
+                    &h.node,
+                    current_fence(&owner, session).await?,
+                )
+                .await
+                .map_err(debug)?;
+            let spell = (1..=u32::try_from(deps.spells.source_len())?)
+                .filter_map(NonZeroU32::new)
+                .find(|index| {
+                    deps.spells
+                        .indexed(*index)
+                        .is_some_and(|spell| spell.key == "candidate:spell/energy_strike")
+                })
+                .ok_or("Energy Strike index")?;
+            let intent = SpellCastIntent {
+                spell,
+                target: SpellTarget::AttackTarget,
+                aim_at_target: true,
+            };
+            let before = owner
+                .observe_vitals(actor, session)
+                .await
+                .ok_or("vitals before cast")?;
+            let health = owner
+                .runtime
+                .lock()
+                .await
+                .live_creature_health(rat)
+                .ok_or("target health")?;
+            let locked = owner
+                .cast_spell_completion(actor, session, 3, intent)
+                .await
+                .ok_or("locked cast reply")?;
+            assert_eq!(locked.disposition, SpellCastDisposition::CoolingDown);
+            assert_eq!(locked.vitals, None);
+            assert_eq!(owner.observe_vitals(actor, session).await, Some(before));
+            assert_eq!(
+                owner.runtime.lock().await.live_creature_health(rat),
+                Some(health)
+            );
+
+            owner.states.test_owner_time.store(deadline + 1, Relaxed);
+            let ready = owner
+                .cast_spell_completion(actor, session, 4, intent)
+                .await
+                .ok_or("ready cast reply")?;
+            assert_eq!(ready.disposition, SpellCastDisposition::Cast);
+            let after = owner
+                .observe_vitals(actor, session)
+                .await
+                .ok_or("vitals after cast")?;
+            assert_eq!(after.1.mana, before.1.mana - 20);
+            assert!(
+                owner
+                    .runtime
+                    .lock()
+                    .await
+                    .live_creature_health(rat)
+                    .unwrap_or(0)
+                    < health
+            );
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            h.cleanup().await?;
+            eprintln!(
+                "POSTGRES_CASE_COMPLETED aggressive_spell_lands_and_spends_mana_at_movement_lock_expiry"
+            );
+            return Ok(());
+        }
         let inventory = h
             .root
             .read_character_backpack(&authority, fence.character_id)
