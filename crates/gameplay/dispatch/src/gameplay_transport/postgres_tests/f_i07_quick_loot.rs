@@ -335,7 +335,7 @@ impl Scenario<'_, '_, '_, '_> {
         let bytes = self
             .accept(request(QuickLootAction::ReviewDestinations))
             .await?;
-        decode_quick_loot_destinations(&bytes).map_err(|error| debug(error).into())
+        decode_quick_loot_destinations(&bytes).map_err(debug)
     }
 
     async fn parent(&self, item: [u8; 16]) -> TestResult<(Vec<u8>, i64)> {
