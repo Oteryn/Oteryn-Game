@@ -20,17 +20,17 @@ const CONTENT: [u8; 32] = [17; 32];
 // Fixed protocol payloads for the draft replay. The dispatch fixture can record
 // these responses from its PostgreSQL owner with OTERYN_RECORD_F_S01.
 const INVITED: &[u8] = &[
-    8, 1, 16, False, 34, 19, 8, 9, 18, 7, 65, 117, 114, 101, 108, 105, 97, 24, False, 32, 128, 230,
-    254, 137, 7,
+    8, 1, 16, 0, 34, 19, 8, 9, 18, 7, 65, 117, 114, 101, 108, 105, 97, 24, 0, 32, 128, 230, 254,
+    137, 7,
 ];
-const ACCEPT: &[u8] = &[8, 1, 16, False];
+const ACCEPT: &[u8] = &[8, 1, 16, 0];
 const JOINED: &[u8] = &[
-    8, 1, 16, False, 26, 15, 8, 1, 18, 7, 65, 117, 114, 101, 108, 105, 97, 24, True, 32, 0, 26, 16,
-    8, 2, 18, 8, 66, 101, 114, 101, 110, 105, 107, 101, 24, False, 32, 0,
+    8, 1, 16, 0, 26, 15, 8, 1, 18, 7, 65, 117, 114, 101, 108, 105, 97, 24, 1, 32, 0, 26, 16, 8, 2,
+    18, 8, 66, 101, 114, 101, 110, 105, 107, 101, 24, 0, 32, 0,
 ];
 const PASSED: &[u8] = &[
-    8, 1, 16, True, 26, 15, 8, 10, 18, 7, 65, 117, 114, 101, 108, 105, 97, 24, False, 32, 0, 26,
-    16, 8, 20, 18, 8, 66, 101, 114, 101, 110, 105, 107, 101, 24, True, 32, 0,
+    8, 1, 16, 1, 26, 15, 8, 10, 18, 7, 65, 117, 114, 101, 108, 105, 97, 24, 0, 32, 0, 26, 16, 8,
+    20, 18, 8, 66, 101, 114, 101, 110, 105, 107, 101, 24, 1, 32, 0,
 ];
 const ICONS: &[u8] = &[
     10, 24, 10, 16, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 16, 1, 24, 7, 32, 0, 10, 24,
@@ -146,20 +146,16 @@ async fn play_recovered_party(
     session: Session<DuplexStream>,
     peer: &mut DuplexStream,
     icons: Vec<PartyIcon>,
+    own_name: &str,
 ) -> TestResult {
     let roster = party::decode_party_result(PASSED).map_err(debug)?;
-    let leader = roster
-        .members
-        .iter()
-        .find(|entry| entry.leader)
-        .ok_or("leader")?;
     let other = roster
         .members
         .iter()
         .position(|entry| !entry.leader)
         .ok_or("member")?;
     let (link, commands, outbox) = play_channel();
-    link.party_own_character(&leader.name);
+    link.party_own_character(own_name);
     let task = tokio::spawn(run_session(session, commands, outbox));
     wait_for(|| link.party_panel().selected).await?;
     link.party_request(Intent::Refresh);
@@ -184,7 +180,8 @@ async fn play_recovered_party(
     )
     .map_err(debug)?;
     write_frame(peer, &wire::encode_state_delta(2, 5, 1, 1, 2, 2, &delta)?).await?;
-    wait_for(|| link.party_skull_panel().icons == expected).await?;
+    wait_for(|| !link.party_skull_panel().icons.is_empty()).await?;
+    assert_eq!(link.party_skull_panel().icons, expected);
     assert_eq!(
         link.party_skull_panel()
             .icons
@@ -278,6 +275,17 @@ async fn scenario() -> TestResult {
     assert_eq!(roster.members.len(), 2);
     assert!(roster.invitations.is_empty());
 
+    assert!(
+        roster
+            .members
+            .iter()
+            .any(|member| member.leader && member.name == invitation.name)
+    );
+    let own = roster
+        .members
+        .iter()
+        .find(|member| !member.leader)
+        .ok_or("joined member")?;
     let previous = session.disconnect();
     drop(peer);
     let (client, mut peer) = tokio::io::duplex(65_536);
@@ -316,7 +324,7 @@ async fn scenario() -> TestResult {
         resume_peer
     );
     peer_result?;
-    play_recovered_party(resumed?, &mut peer, icons).await
+    play_recovered_party(resumed?, &mut peer, icons, &own.name).await
 }
 
 #[test]
