@@ -99,7 +99,10 @@ async fn respond(
             payload: &payload,
         },
     )?;
-    assert_eq!(read_frame(peer).await?, expected);
+    let received = tokio::time::timeout(DEADLINE, read_frame(peer))
+        .await
+        .map_err(|_| format!("client did not send chat command {command_id}"))??;
+    assert_eq!(received, expected, "chat command {command_id}");
     let payload = chat::encode_chat_intent_result(&chat::ChatIntentResult {
         disposition,
         wait_seconds,
@@ -141,13 +144,18 @@ async fn rooms(
     Ok(())
 }
 
-async fn wait_for(link: &PlayLink, ready: impl Fn(&PlayLink) -> bool) -> Result<(), Error> {
+async fn wait_for(
+    link: &PlayLink,
+    phase: &str,
+    ready: impl Fn(&PlayLink) -> bool,
+) -> Result<(), Error> {
     tokio::time::timeout(DEADLINE, async {
         while !ready(link) {
             tokio::task::yield_now().await;
         }
     })
-    .await?;
+    .await
+    .map_err(|_| format!("client did not publish {phase}"))?;
     Ok(())
 }
 
@@ -176,8 +184,11 @@ fn public_chat_wire_updates_mute_feedback_and_deselects_a_revoked_room() -> Resu
                 startup?;
                 let (link, commands, outbox) = play_channel();
                 let task = tokio::spawn(run_session(session?, commands, outbox));
-                tokio::time::timeout(DEADLINE, async {
-                    wait_for(&link, |link| link.chat_public_panel().selected).await?;
+                tokio::time::timeout(DEADLINE * 8, async {
+                    wait_for(&link, "public chat admission", |link| {
+                        link.chat_public_panel().selected
+                    })
+                    .await?;
                     link.chat_open_entry(&ChannelEntry::Room(ChatRoom::Help));
                     respond(
                         &mut peer,
@@ -192,7 +203,7 @@ fn public_chat_wire_updates_mute_feedback_and_deselects_a_revoked_room() -> Resu
                     open.insert(ChatRoom::Help);
                     rooms(&mut peer, 3, 1, open).await?;
                     let selected = ChannelTab::Room(ChatRoom::Help);
-                    wait_for(&link, |link| {
+                    wait_for(&link, "selected Help tab", |link| {
                         link.chat_panel().console.current.as_ref() == Some(&selected)
                     })
                     .await?;
@@ -221,7 +232,7 @@ fn public_chat_wire_updates_mute_feedback_and_deselects_a_revoked_room() -> Resu
                         )?,
                     )
                     .await?;
-                    wait_for(&link, |link| {
+                    wait_for(&link, "Help moderation line", |link| {
                         link.chat_public_panel().lines.as_slice()
                             == std::slice::from_ref(&announcement)
                     })
@@ -245,7 +256,7 @@ fn public_chat_wire_updates_mute_feedback_and_deselects_a_revoked_room() -> Resu
                             seconds,
                         )
                         .await?;
-                        wait_for(&link, |link| !link.chat_panel().pending).await?;
+                        wait_for(&link, "mute result", |link| !link.chat_panel().pending).await?;
                         assert_eq!(link.chat_panel().feedback.as_deref(), Some(feedback));
                         assert_eq!(link.chat_public_panel().feedback.as_deref(), Some(feedback));
                         assert_eq!(link.chat_panel().console.current.as_ref(), Some(&selected));
@@ -265,13 +276,13 @@ fn public_chat_wire_updates_mute_feedback_and_deselects_a_revoked_room() -> Resu
                     tutor_open.insert(ChatRoom::Tutor);
                     rooms(&mut peer, 8, 3, tutor_open).await?;
                     let tutor = ChannelTab::Room(ChatRoom::Tutor);
-                    wait_for(&link, |link| {
+                    wait_for(&link, "selected Tutor tab", |link| {
                         link.chat_panel().console.current.as_ref() == Some(&tutor)
                     })
                     .await?;
 
                     rooms(&mut peer, 9, 4, open).await?;
-                    wait_for(&link, |link| {
+                    wait_for(&link, "Tutor room revocation", |link| {
                         !link.chat_public_panel().rooms.contains(ChatRoom::Tutor)
                     })
                     .await?;
