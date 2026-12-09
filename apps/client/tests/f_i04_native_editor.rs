@@ -173,7 +173,13 @@ fn inventory(handle: u64, definition: u32) -> TestResult<Vec<u8>> {
 }
 
 async fn admit(client: DuplexStream, peer: &mut DuplexStream) -> TestResult<Session<DuplexStream>> {
-    let caps = &[4, 115, 511];
+    use wire::world_spatial::{ActorPosition, StepDirection};
+    use wire::world_spatial_entities::{
+        self as entities, EntityDetail, EntityKind, EntityRef, WorldSpatialEntitiesSnapshot,
+        WorldSpatialEntity,
+    };
+
+    let caps = &[4, 6, 115, 511];
     let drive = async {
         read_frame(peer).await?;
         let accepted = wire::encode_server_accepted(&wire::ServerAcceptedValue {
@@ -187,16 +193,35 @@ async fn admit(client: DuplexStream, peer: &mut DuplexStream) -> TestResult<Sess
             selected_capabilities: caps,
         })?;
         write_frame(peer, &accepted).await?;
-        let spatial = wire::world_spatial::encode_world_spatial(
-            &wire::world_spatial::WorldSpatialObservation {
+        let position = ActorPosition {
+            x: 100,
+            y: 200,
+            floor: 0,
+        };
+        let actor = EntityRef {
+            identity: id(5),
+            generation: 1,
+        };
+        let spatial = entities::encode_world_spatial_entities_snapshot_with_item_handles(
+            &WorldSpatialEntitiesSnapshot {
                 content_generation: [0x11; 32],
-                actor_position: wire::world_spatial::ActorPosition {
-                    x: 100,
-                    y: 200,
-                    floor: 0,
-                },
+                actor_position: position,
+                own_identity: actor.identity,
+                entities: vec![WorldSpatialEntity {
+                    motion: None,
+                    display_name: None,
+                    kind: EntityKind::Player,
+                    entity: actor,
+                    position,
+                    detail: EntityDetail::Actor {
+                        direction: StepDirection::North,
+                        appearance_ref: 1,
+                        health_percent: 100,
+                    },
+                }],
             },
-        );
+        )
+        .map_err(|error| format!("{error:?}"))?;
         let overlay = wire::world_object::encode_world_object_overlay_snapshot(&[])
             .map_err(|error| format!("{error:?}"))?;
         for frame in wire::encode_single_chunk_snapshot(
@@ -205,9 +230,9 @@ async fn admit(client: DuplexStream, peer: &mut DuplexStream) -> TestResult<Sess
             1,
             &[
                 wire::DomainSnapshot {
-                    domain_id: 1,
+                    domain_id: wire::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
                     revision: 1,
-                    snapshot_type: 1,
+                    snapshot_type: entities::SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2,
                     payload: &spatial,
                 },
                 wire::DomainSnapshot {
