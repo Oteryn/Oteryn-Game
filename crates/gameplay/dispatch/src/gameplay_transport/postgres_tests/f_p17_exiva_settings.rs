@@ -519,7 +519,9 @@ fn f_p17_reconnect_replays_the_unread_edit_acknowledgement_once() -> TestResult 
             serve_admitted,
         };
         use crate::gameplay_transport::tcp_tls::write_frame;
-        use oteryn_protocol_oteryn::recovery::{ClientResumeValue, encode_client_resume};
+        use oteryn_protocol_oteryn::recovery::{
+            ClientResumeValue, decode_server_resume_accepted, encode_client_resume,
+        };
         use oteryn_protocol_oteryn::{
             ClientCommandValue, MessageType, decode_command_result, decode_wire_envelope,
             encode_client_command,
@@ -620,15 +622,22 @@ fn f_p17_reconnect_replays_the_unread_edit_acknowledgement_once() -> TestResult 
             let first_frame = read_frame(&mut client).await?;
             let first = decode_wire_envelope(&first_frame).map_err(debug)?;
             assert_eq!(first.message_type(), MessageType::ServerResumeAccepted);
+            let accepted = decode_server_resume_accepted(first.payload()).map_err(debug)?;
+            assert_eq!(accepted.game_session_id, lost.game_session_id);
+            assert_eq!(
+                accepted.connection_generation,
+                lost.continuity.connection_generation + 1
+            );
+            assert_eq!(accepted.next_command_id, original + 1);
             snapshot_sequence(&mut client).await?;
-            write_frame(&mut client, &encode(first.connection_generation())?).await?;
+            write_frame(&mut client, &encode(accepted.connection_generation)?).await?;
             loop {
                 let frame = read_frame(&mut client).await?;
                 let envelope = decode_wire_envelope(&frame).map_err(debug)?;
                 if envelope.message_type() == MessageType::CommandResult {
                     assert_eq!(
                         envelope.connection_generation(),
-                        first.connection_generation()
+                        accepted.connection_generation
                     );
                     let result = decode_command_result(envelope.payload()).map_err(debug)?;
                     assert_eq!(result.command_id, original);
