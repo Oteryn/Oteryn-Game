@@ -38,6 +38,7 @@ use tokio::io::{AsyncWriteExt, DuplexStream};
 enum Field {
     MagicWall,
     SafeFire,
+    ChargedFire,
 }
 
 #[test]
@@ -53,6 +54,14 @@ fn m10_fields_safe_fire_allows_entry_without_a_condition_or_extra_charge() -> Te
     on_thread(
         Field::SafeFire,
         "m10_fields_safe_fire_allows_entry_without_a_condition_or_extra_charge",
+    )
+}
+
+#[test]
+fn m10_fields_entry_precedes_delayed_damage_and_repeated_tick_spends_no_charge() -> TestResult {
+    on_thread(
+        Field::ChargedFire,
+        "m10_fields_entry_precedes_delayed_damage_and_repeated_tick_spends_no_charge",
     )
 }
 
@@ -87,6 +96,13 @@ async fn scenario(admin: String, field: Field) -> TestResult {
             3188,
             "oteryn:item.tibia.i21465",
             1_i16,
+            StepDisposition::Moved,
+        ),
+        Field::ChargedFire => (
+            "m10_charged_fire",
+            3188,
+            "oteryn:item.tibia.i2118",
+            3_i16,
             StepDisposition::Moved,
         ),
     };
@@ -137,6 +153,7 @@ async fn scenario(admin: String, field: Field) -> TestResult {
     );
     let mut owner = deps.owner(&harness, &authority);
     owner.active_generation = Some(active);
+    let _clock = matches!(field, Field::ChargedFire).then(|| owner.freeze_owner_clock_for_test());
     owner.movement_cells = (&cells).into();
     owner.required_capabilities = BoundRequiredCapabilities::for_channel_boot(
         &[11, 30],
@@ -234,6 +251,40 @@ async fn scenario(admin: String, field: Field) -> TestResult {
     sqlx::query(
         "INSERT INTO game_spell_field_world_policies          (world_id, world_policy_revision, world_type, protection_level, in_fight_ms, source_pin, control_role, decision_identity)          VALUES(encode($1,'hex')::uuid, 'policy-1', $2, 20, 60000,          '99902524e052f37574194466c2949c576e4ab269', session_user, 'm10-field-step')",
     ).bind(id(42).as_slice()).bind(world_type).execute(&harness.pool).await?;
+    if matches!(field, Field::ChargedFire) {
+        let mut tx = harness.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "INSERT INTO game_item_instances(item_instance_id, world_id, definition_family, \
+             definition_production_key, definition_revision_ref, quantity, lifecycle, minted_transaction_id) \
+             VALUES(encode($1,'hex')::uuid, encode($2,'hex')::uuid, 'Item', \
+                    'oteryn:item.tibia.i3048', 'definition-r1', 1, 1, encode($3,'hex')::uuid)",
+        ).bind(id(180).as_slice()).bind(id(42).as_slice()).bind(id(181).as_slice())
+            .execute(&mut *tx).await?;
+        sqlx::query(
+            "INSERT INTO game_character_equipment_slots(character_id, slot, item_instance_id, world_id, placed_transaction_id) \
+             VALUES(encode($1,'hex')::uuid, 7, encode($2,'hex')::uuid, encode($3,'hex')::uuid, encode($4,'hex')::uuid)",
+        ).bind(id(41).as_slice()).bind(id(180).as_slice()).bind(id(42).as_slice())
+            .bind(id(182).as_slice()).execute(&mut *tx).await?;
+        tx.commit().await?;
+        tokio::time::timeout(Duration::from_secs(12), async {
+            loop {
+                let expired: bool = sqlx::query_scalar(
+                    "SELECT extract(epoch FROM clock_timestamp()) >= r.authorization_decided_at + 10 \
+                     FROM game_durability_reconnect_sessions s \
+                     JOIN game_durability_fresh_admission_receipts r \
+                       ON r.replay_key = COALESCE(s.fresh_replay_key, s.initial_fresh_replay_key) \
+                     WHERE s.game_session_id = encode($1,'hex')::uuid",
+                ).bind(session.as_bytes().as_slice()).fetch_one(&harness.pool).await?;
+                if expired {
+                    return Ok::<(), sqlx::Error>(());
+                }
+                tokio::task::yield_now().await;
+            }
+        }).await??;
+    }
     let wire_floor = {
         let runtime = owner.runtime.lock().await;
         owner
@@ -340,14 +391,55 @@ async fn scenario(admin: String, field: Field) -> TestResult {
                     .position(),
                 expected
             );
-            assert_eq!(state.vitals().health, before.health);
             assert_eq!(state.vitals().mana, before.mana);
-            assert!(
-                !state
-                    .owned_conditions()
-                    .instances()
-                    .iter()
-                    .any(|condition| condition.provenance().lineage.is_some())
+            let field_condition = state
+                .owned_conditions()
+                .instances()
+                .iter()
+                .find(|condition| condition.provenance().lineage.is_some());
+            if matches!(field, Field::ChargedFire) {
+                // Global Fire Field player damage is 10 on contact and 5 per
+                // residual pulse. TibiaWiki Fire Field and Elven Amulet
+                // document the delayed fire and the amulet's 20% resistance.
+                assert_eq!(state.vitals().health, before.health - 8);
+                Some(
+                    field_condition
+                        .ok_or("delayed fire condition")?
+                        .started_at(),
+                )
+            } else {
+                assert_eq!(state.vitals().health, before.health);
+                assert!(field_condition.is_none());
+                None
+            }
+        };
+        if let Some(started) = started {
+            let charges = async || -> TestResult<(i32, i64)> {
+                Ok(sqlx::query_as(
+                    "SELECT t.charges, (SELECT count(*) FROM game_item_timed_state_writes w \
+                                        WHERE w.item_instance_id = t.item_instance_id) \
+                     FROM game_item_timed_states t WHERE t.item_instance_id = encode($1,'hex')::uuid",
+                ).bind(id(180).as_slice()).fetch_one(&harness.pool).await?)
+            };
+            assert_eq!(charges().await?, (19, 1));
+            let tick = |now| {
+                owner.tick_spell_periodic_at(
+                    actor,
+                    session,
+                    oteryn_simulation_determinism::SemanticTimeMicros::from_micros(now),
+                )
+            };
+            let due = started.div_ceil(1_000) * 1_000 + 9_000_000;
+            tick(due - 1_000).await;
+            assert_eq!(charges().await?, (19, 1), "a premature tick spends nothing");
+            let (_, hit) = tick(due).await.ok_or("first residual fire hit")?;
+            assert_eq!(hit.health, before.health - 8 - 4);
+            assert_eq!(charges().await?, (18, 2));
+            assert_eq!(tick(due).await, None);
+            assert_eq!(
+                charges().await?,
+                (18, 2),
+                "repeated tick spends no second charge"
             );
         }
         assert_eq!(rune_quantity().await?, 2);
