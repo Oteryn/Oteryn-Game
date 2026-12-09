@@ -71,12 +71,31 @@ pub(super) fn run(name: &'static str, case: Case) -> TestResult {
             .movement_cells(activated.qualified_room().movement_cells())
             .map_err(debug)?;
         let origin = local(start);
+        let using_source_crop = !matches!(case, Case::Hoard(_));
+        let frame_binding = if using_source_crop {
+            world.frame_binding_digest(deps.admitted.world_id)
+        } else {
+            activated.frame_binding().digest()
+        };
+        let room = activated
+            .qualified_room()
+            .bundle_view(
+                cells.clone(),
+                frame_binding,
+                world.map_revision_digest(),
+                crate::content::NativeEntryStart {
+                    x: origin.x,
+                    y: origin.y,
+                    floor: origin.floor,
+                },
+            )
+            .ok_or("qualified quest room")?;
         let pin = ChannelContentPin::from_activation(
             deps.admitted.world_id,
             1,
             generation.identity().server_artifact_digest(),
             generation.identity().client_artifact_digest(),
-            activated.frame_binding().digest(),
+            frame_binding,
             world.map_revision_digest(),
             (origin.x, origin.y, origin.floor),
         );
@@ -107,6 +126,11 @@ pub(super) fn run(name: &'static str, case: Case) -> TestResult {
         }
         owner.active_generation = Some(generation);
         owner.movement_cells = (&cells).into();
+        super::quest_world_callbacks_fixtures::scenario::install_rooms(
+            &mut owner,
+            &room,
+            using_source_crop,
+        );
         owner.quest_catalogue = Some(std::sync::Arc::new(
             oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
                 .map_err(debug)?
@@ -142,7 +166,7 @@ pub(super) fn run(name: &'static str, case: Case) -> TestResult {
             .bind(id(42).as_slice()).bind(id(43).as_slice())
             .bind(generation.identity().server_artifact_digest().as_slice())
             .bind(generation.identity().client_artifact_digest().as_slice())
-            .bind(activated.frame_binding().digest().as_slice()).execute(&h.pool).await?;
+            .bind(frame_binding.as_slice()).execute(&h.pool).await?;
         h.root
             .initialize_admission_equipment(
                 &authority,
@@ -150,6 +174,24 @@ pub(super) fn run(name: &'static str, case: Case) -> TestResult {
                 &fence.item_fence(),
                 generation.identity().server_artifact_digest(),
                 fresh.operation(),
+            )
+            .await
+            .map_err(debug)?;
+        let starter = crate::durability::starter_grant::StarterTemplate {
+            definition: crate::durability::item_mint::TypedDefinitionRef {
+                family: "Item".into(),
+                production_key: "oteryn:item.tibia.i2854".into(),
+                revision_ref: "definition-r1".into(),
+            },
+            ..crate::durability::starter_grant::StarterTemplate::main()
+        };
+        h.root
+            .grant_starter_items(
+                &authority,
+                &h.node,
+                &fence.item_fence(),
+                &crate::gameplay_transport::item_ref_admission::NativeItemWeights(native),
+                &starter,
             )
             .await
             .map_err(debug)?;
