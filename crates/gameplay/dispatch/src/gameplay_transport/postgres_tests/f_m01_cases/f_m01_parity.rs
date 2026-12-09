@@ -137,6 +137,12 @@ fn run_case(name: &'static str, case: Parity) -> TestResult {
                     .execute(&h.pool)
                     .await?;
 
+                // A movement equipment read requires the owning equipment revision,
+                // even when this character enters the scene without equipped items.
+                sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1) ON CONFLICT DO NOTHING")
+                    .bind(super::super::id(41).as_slice())
+                    .execute(&h.pool)
+                    .await?;
                 let cp = ChannelContentPin::from_activation(
                     world,
                     1,
@@ -425,7 +431,12 @@ async fn reply(client: &mut DuplexStream, id: u64) -> TestResult<Vec<u8>> {
         if envelope.message_type() == MessageType::CommandResult {
             let result = decode_command_result(envelope.payload())?;
             assert_eq!(result.command_id, id);
-            assert_eq!(result.status, CommandStatus::Accepted);
+            assert_eq!(
+                result.status,
+                CommandStatus::Accepted,
+                "command {id}, payload {:?}",
+                result.payload
+            );
             return Ok(result.payload.to_vec());
         }
     }

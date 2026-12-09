@@ -90,12 +90,12 @@ fn run_case(name: &'static str, case: Case) -> TestResult {
                 admitted.first_entry = FirstEntryOutcome::Positioned;
                 admitted.continuity.selected_capabilities = SelectedCapabilities::select(
                     BUNDLE_WORLD_OFFERED_CAPABILITIES,
-                    &[6, 13, 31, 64, 605],
+                    &[6, 13, 64, 605],
                 )
                 .ok_or("target movement capabilities")?;
                 assert_eq!(
                     admitted.continuity.selected_capabilities.as_slice(),
-                    &[6, 13, 31, 64, 605]
+                    &[6, 13, 64, 605]
                 );
 
                 let (mut server, mut client) = tokio::io::duplex(1 << 20);

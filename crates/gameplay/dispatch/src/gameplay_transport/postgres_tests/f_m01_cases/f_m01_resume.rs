@@ -74,6 +74,16 @@ fn movement_case(name: &'static str, lose_ack: bool) -> TestResult {
                     .current_session(admitted.game_session_id)
                     .await?;
                 admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
+                deps.runtime
+                    .lock()
+                    .await
+                    .bind_attacker_lease(
+                        deps.actor,
+                        admitted.game_session_id,
+                        current.current_character_lease(),
+                    )
+                    .map_err(debug)?;
+
                 assert!(admitted.item_fence.is_some());
                 admitted.first_entry = FirstEntryOutcome::Positioned;
                 let supported = [6, 13, 31, 64];
