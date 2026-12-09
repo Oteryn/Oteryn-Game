@@ -589,9 +589,11 @@ fn ranged_scenario(
         }
         owner.refresh_attack_weapon(actor, session).await;
         if scenario == Scenario::ChangedWeapon {
-            // Stage a committed equipment switch after the swing owner cached its loadout.
-            // The replaced weapon stays in the actor's carried custody.
+            // Fixture-only custody switch after the swing owner cached the loadout.
             let mut tx = harness.pool.begin().await?;
+            sqlx::query("SET LOCAL session_replication_role=replica")
+                .execute(&mut *tx)
+                .await?;
             let character = id(41);
             let world = id(42);
             let old_wand = id(70);
