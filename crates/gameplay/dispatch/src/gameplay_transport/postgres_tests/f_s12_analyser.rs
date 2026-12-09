@@ -5,7 +5,7 @@ use super::{Dependencies, TestResult, prepare_current_session};
 use crate::foundation::{ChannelContentPin, CharacterId, CharacterLease, CommandStatus, WorldId};
 use crate::gameplay_transport::{
     capabilities::{BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities},
-    connection::{FirstEntryOutcome, FreshAdmissionAuthority},
+    connection::FirstEntryOutcome,
 };
 use oteryn_protocol_oteryn::{
     analyser::CAPABILITY_ANALYSER_V1,

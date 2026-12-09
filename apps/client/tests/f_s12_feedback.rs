@@ -9,8 +9,8 @@ use tokio::io::DuplexStream;
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
 const CAPS: &[u32] = &[
-    logout::CAPABILITY_LOGOUT_V1,
     analyser::CAPABILITY_ANALYSER_V1,
+    logout::CAPABILITY_LOGOUT_V1,
     staff::CAPABILITY_STAFF_V1,
     player_report::CAPABILITY_PLAYER_REPORT_V1,
     staff_tools::CAPABILITY_STAFF_TOOLS_V1,
