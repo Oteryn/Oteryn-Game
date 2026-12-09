@@ -352,7 +352,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
             item_fence: crate::gameplay_transport::item_fence_of(current),
             ..admitted
         };
-        race_starts(&owner, &h.pool, [admitted, peer], dummy).await?;
+        Box::pin(race_starts(&owner, &h.pool, [admitted, peer], dummy)).await?;
         drop(owner);
         drop(authority);
         drop(seal);
@@ -399,7 +399,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
             .await
             .ok_or("one-charge Start")?;
         assert_eq!((active.disposition, active.charges), (1, 1));
-        reconnect_after_burn(&owner, &h, admitted).await?;
+        Box::pin(reconnect_after_burn(&owner, &h, admitted)).await?;
         drop(owner);
         drop(authority);
         drop(seal);
@@ -545,7 +545,11 @@ async fn race_starts(
         .states
         .test_owner_time
         .store(owner.owner_now().get().saturating_add(1), Ordering::Relaxed);
-    let (first, second) = tokio::join!(send(0, 1, false), send(1, 1, false));
+    // Each dispatch can enter the spell-save owner. Keep the two futures off
+    // the stack while both trainers are waiting for the same dummy.
+    let first = Box::pin(send(0, 1, false));
+    let second = Box::pin(send(1, 1, false));
+    let (first, second) = tokio::join!(first, second);
     let replies = [first?, second?];
     let winner = usize::from(replies[0] == TrainingResult::REFUSED);
     let loser = 1 - winner;
@@ -616,7 +620,7 @@ async fn reconnect_after_burn(
     let barrier = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
     let serving = EXERCISE_READBACK_BARRIER.scope(
         Arc::clone(&barrier),
-        serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
+        Box::pin(serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS)),
     );
     let cut_transport = async {
         write_frame(&mut client, &frame).await?;
@@ -698,8 +702,10 @@ async fn reconnect_after_burn(
     .map_err(debug)?;
     let mut framed = u32::try_from(replay.len())?.to_be_bytes().to_vec();
     framed.extend(replay);
-    let (_, output) =
-        super::weather_wire_fixtures::fixture_access::serve_input(owner, resumed, &framed).await?;
+    let (_, output) = Box::pin(super::weather_wire_fixtures::fixture_access::serve_input(
+        owner, resumed, &framed,
+    ))
+    .await?;
     let mut reader = output.as_slice();
     let mut replay_count = 0;
     while !reader.is_empty() {
