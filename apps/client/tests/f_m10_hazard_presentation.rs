@@ -233,7 +233,7 @@ fn own_sprite_pixels(view: &PlayView) -> TestResult<Vec<Vec<u8>>> {
         .collect()
 }
 
-fn sprite_summary(cells: &[Vec<u8>]) -> (usize, usize, String) {
+fn sprite_summary(cells: &[Vec<u8>]) -> (usize, usize, [u8; 32]) {
     use sha2::{Digest, Sha256};
     let mut hash = Sha256::new();
     let mut visible = 0;
@@ -241,5 +241,5 @@ fn sprite_summary(cells: &[Vec<u8>]) -> (usize, usize, String) {
         visible += cell.chunks_exact(4).filter(|pixel| pixel[3] != 0).count();
         hash.update(cell);
     }
-    (cells.len(), visible, format!("{:x}", hash.finalize()))
+    (cells.len(), visible, hash.finalize().into())
 }
