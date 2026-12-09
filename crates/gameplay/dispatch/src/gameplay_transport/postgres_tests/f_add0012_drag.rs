@@ -24,6 +24,12 @@ use tokio::io::{AsyncWriteExt, DuplexStream};
 
 tokio::task_local! { static RECORD_DRAG: (); }
 
+const GROUND: WorldTilePosition = WorldTilePosition {
+    x: 6,
+    y: 0,
+    floor: 7,
+};
+
 const BAG: &str = "oteryn:item.tibia.i2854";
 const SWORD: &str = "oteryn:item.tibia.i3264";
 const TWO_HANDED: &str = "oteryn:item.tibia.i3321";
@@ -138,11 +144,7 @@ async fn exercise(admin: String, case: Case) -> TestResult {
         (BAG, definition(BAG).ok_or("bag definition")?.get() - 1),
         (SWORD, sword.get() - 1),
     );
-    let ground = WorldTilePosition {
-        x: 6,
-        y: 0,
-        floor: 7,
-    };
+    let ground = GROUND;
     let base = crate::map::load(&bytes, &pins).map_err(debug)?;
     let frame = pin.frame_binding().digest();
     let room = pin.qualified_room().clone();
@@ -559,15 +561,22 @@ async fn lost_ack(
 async fn durable(pool: &sqlx::PgPool) -> TestResult<(i64, i64, i64, i64, i64)> {
     Ok(sqlx::query_as(
         "SELECT
-            (SELECT count(*) FROM game_item_container_entries WHERE item_instance_id = sword),
-            (SELECT count(*) FROM game_character_equipment_slots WHERE item_instance_id = sword AND slot = 5),
-            (SELECT count(*) FROM game_item_ground_locations WHERE item_instance_id = sword),
-            (SELECT count(*) FROM game_character_equipment_receipts WHERE item_instance_id = sword),
-            (SELECT count(*) FROM game_item_loop_move_lines WHERE item_instance_id = sword AND to_kind = 3)
-         FROM game_item_instances WHERE item_instance_id = encode($1,'hex')::uuid
+            (SELECT count(*) FROM game_item_container_entries WHERE item_instance_id = sword.item_instance_id),
+            (SELECT count(*) FROM game_character_equipment_slots WHERE item_instance_id = sword.item_instance_id AND slot = 5),
+            (SELECT count(*) FROM game_item_ground_locations WHERE item_instance_id = sword.item_instance_id AND spatial_position = $2),
+            (SELECT count(*) FROM game_character_equipment_receipts WHERE item_instance_id = sword.item_instance_id),
+            (SELECT count(*) FROM game_item_loop_move_lines JOIN game_item_loop_move_receipts USING(transaction_id)
+              WHERE item_instance_id = sword.item_instance_id AND from_kind = 1 AND to_kind = 3 AND to_spatial_position = $2
+                AND operation = 4 AND line_count = 1 AND quantity_before = 1 AND quantity_after = 1)
+         FROM game_item_instances sword WHERE item_instance_id = encode($1,'hex')::uuid
            AND quantity = 1 AND lifecycle = 1",
     )
     .bind(id(71).as_slice())
+    .bind([
+        GROUND.x.to_be_bytes().as_slice(),
+        GROUND.y.to_be_bytes().as_slice(),
+        (-GROUND.floor).to_be_bytes().as_slice(),
+    ].concat())
     .fetch_one(pool)
     .await?)
 }
@@ -1048,8 +1057,13 @@ async fn stale_unequip(
 }
 
 fn record_drag(name: String, bytes: &[u8]) -> TestResult {
-    if RECORD_DRAG.try_with(|()| ()).is_ok() {
-        std::fs::write(format!("/tmp/f-add0012-capture/{name}.bin"), bytes)?;
+    if RECORD_DRAG.try_with(|()| ()).is_ok()
+        && let Some(directory) = std::env::var_os("F_ADD0012_CAPTURE_DIR")
+    {
+        std::fs::write(
+            std::path::PathBuf::from(directory).join(format!("{name}.bin")),
+            bytes,
+        )?;
     }
     Ok(())
 }
