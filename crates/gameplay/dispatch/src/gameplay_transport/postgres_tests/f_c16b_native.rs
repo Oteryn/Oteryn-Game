@@ -623,11 +623,11 @@ async fn paralysis(
     else {
         return Ok(None);
     };
-    let remaining_ms = i64::try_from(
+    let remaining_ms = i64::from(
         instance
             .remaining_duration_ms(now)
             .ok_or("timed paralysis")?,
-    )?;
+    );
     let status = crate::gameplay_transport::condition_status::snapshot(
         &runtime, &states, actor, session, now,
     )
