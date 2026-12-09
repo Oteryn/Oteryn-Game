@@ -108,13 +108,13 @@ async fn exercise(h: &Harness, case: Scenario) -> TestResult {
     let reconnect = matches!(case, Scenario::ReconnectReplay);
     let event = r#"{"events":[{"name":"w22b","startdate":"01/01/2000","enddate":"12/31/2099",
             "ingame":{"lootrate":200}}]}"#;
-    let event = if boss {
-        event.replace(":200", ":0")
-    } else {
-        event.to_owned()
+    let rate = match case {
+        Scenario::RewardBoss => 0,
+        Scenario::Reservation => 100,
+        _ => 200,
     };
-    let schedule = Schedule::parse(&event).map_err(debug)?;
-    let _clock = (!reservation).then(|| test_clock::set(schedule, 946_684_800));
+    let schedule = Schedule::parse(&event.replace(":200", &format!(":{rate}"))).map_err(debug)?;
+    let _clock = test_clock::set(schedule, 946_684_800);
 
     use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
     let recovery = if reconnect {
@@ -481,7 +481,7 @@ async fn exercise(h: &Harness, case: Scenario) -> TestResult {
         assert_eq!(
             items,
             vec![
-                ("oteryn:item.tibia.i2871".into(), 1),
+                ("oteryn:item.tibia.i2863".into(), 1),
                 ("oteryn:item.tibia.i3031".into(), 1)
             ]
         );
