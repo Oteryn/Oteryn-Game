@@ -73,9 +73,10 @@ fn rashid_recognises_the_scripted_quest_once_and_serves_after_reloading() -> Tes
     }
     // Crystal 201189f8 data-global/npc/rashid.lua:61-229.
     // The fixture drives the seven mission stages, the fenced recognition replay and sales.
-    std::thread::Builder::new()
-        .stack_size(64 << 20)
-        .spawn(|| {
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "s10-travelling-trader",
+        256 << 20,
+        || {
             super::quest_world_callbacks_fixtures::scenario(
                 "authored-trader",
                 Position {
@@ -85,10 +86,8 @@ fn rashid_recognises_the_scripted_quest_once_and_serves_after_reloading() -> Tes
                 },
                 false,
             )
-            .map_err(|error| error.to_string())
-        })?
-        .join()
-        .map_err(|_| "S10 Travelling Trader thread panicked")??;
+        },
+    )?;
     eprintln!(
         "POSTGRES_CASE_COMPLETED rashid_recognises_the_scripted_quest_once_and_serves_after_reloading"
     );

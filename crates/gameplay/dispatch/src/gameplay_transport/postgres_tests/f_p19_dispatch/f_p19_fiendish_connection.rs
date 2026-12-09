@@ -2,11 +2,12 @@ use super::super::fixture::{Harness, debug, id};
 use super::super::kill_reward_e2e_fixtures::scenario_thread::run_async;
 use super::super::{Dependencies, TestResult, prepare_current_session};
 use crate::domain::forge_creature::ForgeCreature;
+use crate::durability::DurabilityRoot;
 use crate::foundation::WorldId;
 use crate::gameplay_transport::{
-    ComposedFreshAdmission, SeamRooms,
+    AdmissionRetryBudget, ComposedFreshAdmission, SeamRooms,
     capabilities::{BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities},
-    connection::{IDLE_LIVENESS, serve_admitted},
+    connection::{AdmissionRefusal, IDLE_LIVENESS, serve_admitted},
     kill_reward::{DrainOutcome, TakeOutcome},
     tcp_tls::read_frame,
 };
@@ -246,10 +247,18 @@ async fn scenario(h: &Harness, reconnect: bool) -> TestResult {
         let experience = if reconnect {
             None
         } else {
-            assert_eq!(
-                owner.drain_kill_rewards(session).await,
-                DrainOutcome::Drained
-            );
+            // The served connection and this fixture's explicit settlement can
+            // both need the same holder. Retry contention within the normal budget.
+            let drained = AdmissionRetryBudget::for_command(owner.root)
+                .retry_unavailable(async || {
+                    owner
+                        .drain_kill_rewards_typed(session)
+                        .await
+                        .map_err(|_| AdmissionRefusal::Unavailable)
+                })
+                .await
+                .map_err(debug)?;
+            assert_eq!(drained, DrainOutcome::Drained);
             let experience = open_and_take(
                 &mut client,
                 generation,
@@ -274,7 +283,10 @@ async fn scenario(h: &Harness, reconnect: bool) -> TestResult {
     let (lost, (attack_reply, amount, dust, wire_experience)) = tokio::time::timeout(
         Duration::from_secs(30),
         ComposedFreshAdmission::with_fixture_attack_turns(async {
-            tokio::try_join!(Box::pin(serving), driving)
+            tokio::try_join!(
+                Box::pin(DurabilityRoot::with_holder_owner(serving)),
+                DurabilityRoot::with_holder_owner(driving)
+            )
         }),
     )
     .await??;

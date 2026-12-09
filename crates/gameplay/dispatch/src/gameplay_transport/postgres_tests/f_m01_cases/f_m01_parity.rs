@@ -112,8 +112,21 @@ fn run_case(name: &'static str, case: Parity) -> TestResult {
                     world,
                     channel,
                     |key| {
+                        let item_reference = if matches!(case, Parity::FollowFloor) {
+                            // The creature-push bundle includes four unused trap
+                            // palette entries with fixture-local references.
+                            std::num::NonZeroU32::new(match key {
+                                "oteryn:item.tibia.i3944" => 4,
+                                "oteryn:item.tibia.i3945" => 5,
+                                "oteryn:item.tibia.i12368" => 6,
+                                "oteryn:item.tibia.i12369" => 7,
+                                _ => return None,
+                            })?
+                        } else {
+                            reference(key).ok()?
+                        };
                         Some(ItemDefinition {
-                            reference: reference(key).ok()?,
+                            reference: item_reference,
                             solid: Some(key == DOOR),
                             blocks_projectile: key == DOOR,
                             pickupable: key == COIN,
@@ -386,29 +399,23 @@ async fn follow_floor(
             .map_err(debug)?;
     }
 
-    // Advance the scheduled 100-ms follow check, keeping DB socket idle time
-    // from advancing the clock. Queries do not replace or stop a queued follow.
-    let (unfreeze, wait) = std::sync::mpsc::channel::<()>();
-    let clock = tokio::task::spawn_blocking(move || {
-        let _ = wait.recv();
-    });
-    tokio::time::pause();
-    let mut stopped = false;
-    for id in 2..=5 {
-        tokio::time::advance(Duration::from_millis(100)).await;
-        send(client, id, COMMAND_TYPE_FOLLOW_STATE, &[]).await?;
-        if reply(client, id).await?.is_empty() {
-            stopped = true;
-            break;
+    // Poll the live follow projection while the connection and PostgreSQL
+    // holder keep running their own deadlines.
+    tokio::time::timeout(Duration::from_secs(5), async {
+        let mut id = 2;
+        let mut probe = tokio::time::interval(Duration::from_millis(100));
+        probe.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            probe.tick().await;
+            send(client, id, COMMAND_TYPE_FOLLOW_STATE, &[]).await?;
+            if reply(client, id).await?.is_empty() {
+                return Ok::<_, Box<dyn std::error::Error>>(());
+            }
+            id += 1;
         }
-    }
-    tokio::time::resume();
-    drop(unfreeze);
-    clock.await?;
-    assert!(
-        stopped,
-        "the follow owner kept the target after it left the floor"
-    );
+    })
+    .await
+    .map_err(|_| "the follow owner kept the target after it left the floor")??;
     let settled = owner
         .runtime
         .lock()

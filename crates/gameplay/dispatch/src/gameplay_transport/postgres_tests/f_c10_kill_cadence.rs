@@ -223,7 +223,7 @@ async fn exercise(h: &Harness, promoted: bool) -> TestResult {
         owner
             .states
             .test_owner_time
-            .store(start + offset, Ordering::Relaxed);
+            .store(start + offset + 1, Ordering::Relaxed);
         Box::pin(owner.tick_actor_vitals(actor, session, &deps.admitted.continuity)).await;
         assert_eq!(
             live_soul(&owner, actor, session).await?,

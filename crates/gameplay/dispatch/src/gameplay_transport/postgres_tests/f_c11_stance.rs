@@ -332,6 +332,26 @@ async fn exercise(
                 .is_some()
         );
         assert!(states.load_owned_build(&runtime, actor, session, &build));
+        states
+            .get_mut(&runtime, actor, session)
+            .ok_or("initialized caster")?
+            .enable_owned_training(&build, native.training_formula().ok_or("training formula")?)
+            .map_err(debug)?;
+    }
+    if follow_up == FollowUp::Ascetic {
+        let _lane = owner
+            .optional_spell_lane_permit()
+            .await
+            .ok_or("spell lane")?;
+        let effects = owner
+            .read_admission_effects(session)
+            .await
+            .map_err(|()| "admission equipment effects")?;
+        let runtime = deps.runtime.lock().await;
+        owner
+            .install_admission_suppressions(&runtime, actor, session, effects)
+            .await
+            .ok_or("installed equipment effects")?;
     }
     admitted.first_entry = FirstEntryOutcome::Positioned;
     admitted.continuity.selected_capabilities = SelectedCapabilities::select(
@@ -1011,7 +1031,7 @@ async fn check_tiger_roll(
             .0;
         (
             f64::from(u32::try_from(attack.0)?),
-            11.0,    // The full blue allocation grants 1 Fist over the trained 10.
+            15.0, // Full blue grants 1 Fist and Merudri battle mail grants 4 over the trained 10.
             "earth", // Crystal 201189f8 data/items/items.xml:84524.
             200_000 + (10_000 + 5 * i64::from(level)) * 64,
             i64::from(wheel_flat) + 17 * 3,
@@ -1045,6 +1065,13 @@ async fn check_tiger_roll(
         });
     let expected = (after_mitigation * (100.0 - resistance) / 100.0).round() as i64 + flat;
     assert!(expected > 0);
+    // The full blue allocation includes slot 19, which grants 0.25% mana
+    // leech for a Monk's single-target hit.
+    let mana_leech = if ascetic {
+        u32::try_from(expected)?.div_ceil(400)
+    } else {
+        0
+    };
 
     let outcome = owner
         .cast_spell_dispatch(
@@ -1064,7 +1091,7 @@ async fn check_tiger_roll(
     assert_eq!(
         after,
         ActorVitals {
-            mana: before.mana - 18,
+            mana: before.mana - 18 + mana_leech,
             harmony: 1,
             ..before
         }
@@ -1144,9 +1171,21 @@ async fn check_stale_equipment(
         );
     }
 
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
     let removed = sqlx::query("DELETE FROM game_character_equipment_slots WHERE character_id=encode($1,'hex')::uuid AND slot=5 AND item_instance_id=encode($2,'hex')::uuid")
-        .bind(character.as_bytes().as_slice()).bind(id(112).as_slice()).execute(&h.pool).await?;
+        .bind(character.as_bytes().as_slice()).bind(id(112).as_slice()).execute(&mut *tx).await?;
     assert_eq!(removed.rows_affected(), 1);
+    let retired = sqlx::query(
+        "DELETE FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
+    )
+    .bind(id(112).as_slice())
+    .execute(&mut *tx)
+    .await?;
+    assert_eq!(retired.rows_affected(), 1);
+    tx.commit().await?;
     // The exact same command now goes through normal framed dispatch in the caller.
     Ok(())
 }
@@ -1256,17 +1295,21 @@ async fn qualify_ascetic(
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
-    sqlx::raw_sql(sqlx::AssertSqlSafe(item(
-        112,
-        "oteryn:item.tibia.i50157",
-        "definition-r1",
-        1,
-    )))
-    .execute(&mut *tx)
-    .await?;
-    sqlx::query("INSERT INTO game_character_equipment_slots(character_id,world_id,slot,item_instance_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,5,encode($3,'hex')::uuid,encode($3,'hex')::uuid)")
-        .bind(fence.character_id.as_bytes().as_slice()).bind(id(42).as_slice()).bind(id(112).as_slice())
-        .execute(&mut *tx).await?;
+    for (seed, slot, key) in [
+        (112, 5_i16, "oteryn:item.tibia.i50157"),
+        // The body slot contributes 17 Mantra. The claws do not.
+        (113, 2_i16, "oteryn:item.tibia.i50264"),
+    ] {
+        sqlx::raw_sql(sqlx::AssertSqlSafe(item(seed, key, "definition-r1", 1)))
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("INSERT INTO game_character_equipment_slots(character_id,world_id,slot,item_instance_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,encode($4,'hex')::uuid,encode($4,'hex')::uuid)")
+            .bind(fence.character_id.as_bytes().as_slice()).bind(id(42).as_slice()).bind(slot)
+            .bind(id(seed).as_slice()).execute(&mut *tx).await?;
+    }
+    let mode = sqlx::query("UPDATE game_character_equipment_state SET combat_mode=1 WHERE character_id=encode($1,'hex')::uuid")
+        .bind(fence.character_id.as_bytes().as_slice()).execute(&mut *tx).await?;
+    assert_eq!(mode.rows_affected(), 1);
     tx.commit().await?;
     Ok(())
 }

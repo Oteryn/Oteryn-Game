@@ -247,6 +247,7 @@ fn earned_outfit_addon_and_mount_survive_lost_apply_reply_and_relog() -> TestRes
             .await;
         assert_eq!(stale, Some(ChangeResult::Rejected));
         assert_eq!(revision(&harness).await?, committed);
+        let channel_states = owner.states.clone();
         drop(owner);
         drop(authority);
         drop(seal);
@@ -259,6 +260,7 @@ fn earned_outfit_addon_and_mount_survive_lost_apply_reply_and_relog() -> TestRes
             .map_err(debug)?;
         let mut owner = deps.owner(&harness, &authority);
         owner.active_generation = controller.active();
+        owner.states = channel_states;
         let retained = owner
             .root
             .read_current_character_appearance(owner.character, owner.holder, current)
@@ -314,10 +316,34 @@ fn earned_outfit_addon_and_mount_survive_lost_apply_reply_and_relog() -> TestRes
                 ..resumed
             },
         ] {
-            let (_, entities, bindings) = RegressionAppearanceWire::initial(&owner, view)
+            let (_, _, bindings) = RegressionAppearanceWire::initial(&owner, view)
                 .await
                 .ok_or("self or observer frame")?;
-            let motion = entities
+            use crate::gameplay_transport::world_spatial::{
+                SessionVisibility, encode_visibility_snapshot,
+            };
+            use oteryn_protocol_oteryn::world_spatial_entities::{
+                EntityFields, decode_world_spatial_entities_snapshot_with_fields,
+            };
+            let selected = view.continuity.selected_capabilities;
+            assert!(selected.contains(actor_motion::CAPABILITY_ACTOR_MOTION_V1));
+            let channel = owner
+                .observe_projected_entities(view.runtime_actor.ok_or("view actor")?, selected)
+                .await
+                .map_err(debug)?;
+            let snapshot = SessionVisibility::default()
+                .with_motion(true)
+                .snapshot(&channel, &mut |_| Ok(()))
+                .map_err(debug)?;
+            let (_, bytes) =
+                encode_visibility_snapshot(selected.as_slice(), &snapshot).map_err(debug)?;
+            let (decoded, _) = decode_world_spatial_entities_snapshot_with_fields(
+                &bytes,
+                EntityFields::selected(selected.as_slice()),
+            )
+            .map_err(debug)?;
+            let motion = decoded
+                .entities
                 .iter()
                 .find(|entry| entry.entity == entity)
                 .and_then(|entry| entry.motion)
@@ -348,6 +374,14 @@ fn earned_outfit_addon_and_mount_survive_lost_apply_reply_and_relog() -> TestRes
 
 async fn record_prior_grant(h: &Harness, key: &str, provenance: &str, kind: &str) -> TestResult {
     let occurrence = crate::operator_files::uuid_v7().map_err(debug)?;
+    let mut tx = h.pool.begin().await?;
+    if kind == "mount_taming" {
+        // This fixture starts with an already-earned mount. The taming trigger
+        // requires the original burn, attempt and grant to share a transaction.
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+    }
     sqlx::query("WITH event AS (
         INSERT INTO game_account_appearance_unlock_receipts
         (grant_occurrence_id,account_id,unlock_key,content_revision,granting_character_id,source_kind,source_event_id)
@@ -358,6 +392,7 @@ async fn record_prior_grant(h: &Harness, key: &str, provenance: &str, kind: &str
     INSERT INTO game_account_appearance_unlocks(account_id,unlock_key,grant_occurrence_id)
     SELECT account_id,unlock_key,grant_occurrence_id FROM event")
         .bind(occurrence.as_slice()).bind(key).bind(provenance).bind(kind).bind(id(41).as_slice())
-        .execute(&h.pool).await?;
+        .execute(&mut *tx).await?;
+    tx.commit().await?;
     Ok(())
 }

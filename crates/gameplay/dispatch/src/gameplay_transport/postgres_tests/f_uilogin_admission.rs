@@ -10,6 +10,7 @@ use crate::foundation::{
     AuthenticatedTransportRefV1, CharacterId, FoundationProtocolError, GameSessionId,
     GameSessionState,
 };
+use crate::gameplay_transport::AdmissionRetryBudget;
 use crate::gameplay_transport::connection::{
     AdmissionRefusal, ConnectionEnd, ConnectionIdentifiers, ControlLossResult,
     FreshAdmissionAuthority, IDLE_LIVENESS, LogoutReply, admit_frame, serve_admitted,
@@ -240,7 +241,14 @@ fn admission_case(name: &'static str, entry: Entry) -> TestResult {
                         }
                     };
                     let store = FreshAdmissionStore::from_root(h.root.clone());
-                    let committed = store.current_session(admitted.game_session_id).await?;
+                    let current_session = async || {
+                        AdmissionRetryBudget::for_foreground_command(&h.root)?
+                            .retry_durability("login_fixture_session", || {
+                                store.current_session(admitted.game_session_id)
+                            })
+                            .await
+                    };
+                    let committed = current_session().await?;
                     assert_eq!(committed.session_state(), GameSessionState::Active);
                     assert_eq!(committed.current_connection_generation().get(), 1);
                     assert_eq!(committed.current_transport(), peer.transport_ref());
@@ -260,7 +268,7 @@ fn admission_case(name: &'static str, entry: Entry) -> TestResult {
                     )
                     .await?;
                     assert_eq!(resumed.runtime_actor, admitted.runtime_actor);
-                    let current = store.current_session(admitted.game_session_id).await?;
+                    let current = current_session().await?;
                     assert_eq!(current.session_state(), GameSessionState::Active);
                     assert_eq!(current.current_connection_generation().get(), 2);
                     assert_eq!(current.current_transport(), Identifiers(92).transport_ref());
@@ -270,10 +278,7 @@ fn admission_case(name: &'static str, entry: Entry) -> TestResult {
                             .await,
                         ControlLossResult::Recorded,
                     );
-                    assert_eq!(
-                        store.current_session(admitted.game_session_id).await?,
-                        current
-                    );
+                    assert_eq!(current_session().await?, current);
                     assert_eq!(session_rows(&h).await?, (1, 1));
                     // Release the incumbent so the retry reaches durable grant consumption
                     // before the active-character guard can stop it.

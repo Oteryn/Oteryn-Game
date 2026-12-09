@@ -43,11 +43,11 @@ async fn exercise(h: &Harness) -> TestResult {
         .map_err(debug)?;
     let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
     let channel = crate::foundation::ChannelId::decode(&id(43)).map_err(debug)?;
-    let (content, _) =
+    let (content, native_pin) =
         super::death_ml_loss_composed_fixtures::production_generation_with_pin(world, "content-1")?;
     let active = content.active().ok_or("native content")?;
     let native = active.native_gameplay().ok_or("native creature policies")?;
-    let room = crate::content::qualify_native_entry_room(world).map_err(debug)?;
+    let room = native_pin.qualified_room().clone();
     let (bytes, pins) = teleport_bundle();
     let map = crate::map::boot::boot(&bytes, &floor_pins(pins), world, channel, floor_items)
         .map_err(debug)?;
@@ -55,8 +55,8 @@ async fn exercise(h: &Harness) -> TestResult {
     let pin = ChannelContentPin::from_activation(
         world,
         1,
-        room.compiled().server_digest(),
-        room.compiled().client_digest(),
+        native_pin.identity().server_artifact_digest(),
+        native_pin.identity().client_artifact_digest(),
         map.frame_binding_digest(world),
         map.map_revision_digest(),
         (5, 0, 8),
@@ -119,6 +119,9 @@ async fn exercise(h: &Harness) -> TestResult {
         }
     );
 
+    // The framed step and query can already run a vitals cycle. Start this
+    // cadence from a known zero after verifying the wire projection.
+    owner.states.resting_areas.install(session, actor, 7);
     // https://www.tibiawiki.com.br/wiki/Soul_Points: one unpromoted soul every 120 s.
     for _ in 0..119 {
         assert_eq!(
@@ -180,7 +183,16 @@ async fn exercise(h: &Harness) -> TestResult {
         .await
         .map_err(debug)?
         .ok_or("durable kill XP")?;
-    assert_eq!((xp.level, xp.total_experience.get()), (1, 5));
+    // The rat's 5 base XP goes through the active hunting policy before the
+    // player's durable progression and soul window observe the reward.
+    let (base, awarded): (i64, i64) = sqlx::query_as(
+        "SELECT base_xp, xp_awarded FROM game_party_kill_xp_receipts
+         JOIN game_party_kill_xp_members USING (death_key)",
+    )
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!((base, awarded), (5, 15));
+    assert_eq!((xp.level, xp.total_experience.get()), (1, awarded));
     Box::pin(owner.tick_actor_vitals(actor, session, &admitted.continuity)).await;
     owner
         .states
@@ -236,10 +248,17 @@ async fn exercise(h: &Harness) -> TestResult {
         .await?;
     restored_session.item_fence = crate::gameplay_transport::item_fence_of(current);
     restored_session.first_entry = FirstEntryOutcome::Positioned;
-    restored_session.continuity = admitted.continuity;
+    restored_session.continuity.selected_capabilities = admitted.continuity.selected_capabilities;
+    let restored_status = reloaded
+        .rest_status_page(
+            restored_session,
+            restored_session.continuity.next_command_id,
+        )
+        .await
+        .ok_or("resting projection after admission reload")?;
     assert_eq!(
-        rest_query(&reloaded, &mut restored_session).await?,
-        RestStatus::default()
+        RestStatus::decode(&restored_status),
+        Some(RestStatus::default())
     );
     Ok(())
 }

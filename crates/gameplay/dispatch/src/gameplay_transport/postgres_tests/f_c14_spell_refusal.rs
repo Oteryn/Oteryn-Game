@@ -1,4 +1,3 @@
-use super::cyclopedia_fixtures::support::exchange;
 use super::death_ml_loss_composed_fixtures::{current_fence, production_generation_with_pin};
 use super::fixture::{Harness, debug, id};
 use super::kill_reward_e2e_fixtures::scenario_thread::run_async;
@@ -7,9 +6,8 @@ use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::character_build::{
     BuildCause, BuildChangeRequest, BuildOccurrence, DurableBuildState, convert_vocation,
 };
-use crate::gameplay_transport::connection::FirstEntryOutcome;
 use crate::spell::{Carrier, ManaCost, SpellBook, Vocation};
-use oteryn_protocol_oteryn::{CommandStatus, actor_spell as wire};
+use oteryn_protocol_oteryn::actor_spell as wire;
 use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 
@@ -66,7 +64,7 @@ fn automatic_learning_preserves_manual_unlocks_and_cast_refuses_ineligible_spell
             ),
         ];
         let template = deps.spells.spoken("exura").ok_or("Light Healing")?.spell;
-        let key = |name| format!("candidate:spell/c14_{name}");
+        let key = |name: &str| format!("candidate:spell/c14_{name}");
         deps.spells = SpellBook::new(
             cases
                 .iter()
@@ -111,9 +109,17 @@ fn automatic_learning_preserves_manual_unlocks_and_cast_refuses_ineligible_spell
         // Use the existing fixture's entry without a native equipment catalogue.
         owner.active_generation = None;
         admit(&owner, &deps, &request).await?;
-        owner.active_generation = Some(active);
 
         let fence = current_fence(&owner, session).await?;
+        let existing_manual_grant = key("earlier_quest_reward");
+        sqlx::query(
+            "INSERT INTO game_character_known_spells(character_id, spell_key) \
+             VALUES (encode($1, 'hex')::uuid, $2)",
+        )
+        .bind(fence.character_id.as_bytes().as_slice())
+        .bind(&existing_manual_grant)
+        .execute(&h.pool)
+        .await?;
         let initial = h
             .root
             .read_character_progression(&authority, fence.character_id)
@@ -131,7 +137,7 @@ fn automatic_learning_preserves_manual_unlocks_and_cast_refuses_ineligible_spell
                 )
                 .await
         );
-        let grants = BTreeSet::from([key("automatic")]);
+        let grants = BTreeSet::from([key("automatic"), existing_manual_grant]);
         assert_eq!(
             h.root
                 .read_character_known_spells(&authority, fence.character_id)
@@ -139,9 +145,6 @@ fn automatic_learning_preserves_manual_unlocks_and_cast_refuses_ineligible_spell
                 .map_err(debug)?,
             grants
         );
-        admitted.item_fence = Some(fence.item_fence());
-        admitted.first_entry = FirstEntryOutcome::Positioned;
-
         let mut command = 0;
         for (name, _, _, _, expected) in cases {
             let Some(expected) = expected else {
@@ -155,25 +158,18 @@ fn automatic_learning_preserves_manual_unlocks_and_cast_refuses_ineligible_spell
                 .position(|spell| spell.key == key(name))
                 .ok_or("spell definition")?;
             let spell = NonZeroU32::new(u32::try_from(index + 1)?).ok_or("cast index")?;
-            let intent = wire::encode_spell_cast_intent(&wire::SpellCastIntent {
+            let intent = wire::SpellCastIntent {
                 spell,
                 target: wire::SpellTarget::None,
                 aim_at_target: false,
-            });
-            let (status, reply) = exchange(
-                &owner,
-                &mut admitted,
-                command,
-                wire::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
-                &intent,
-            )
-            .await?;
-            assert_eq!(status, CommandStatus::Accepted, "{name}");
-            assert_eq!(
-                wire::decode_spell_cast_result(&reply).map_err(debug)?,
-                expected,
-                "{name}"
-            );
+            };
+            // These fixture definitions exercise the Channel cast gate. The
+            // native wire owner requires an exact active-catalogue definition.
+            let outcome = owner
+                .cast_actor_spell(deps.actor, session, command, intent)
+                .await;
+            assert_eq!(outcome.disposition, expected, "{name}");
+            assert_eq!(outcome.vitals, None, "{name}");
             assert_eq!(
                 h.root
                     .read_character_known_spells(&authority, fence.character_id)

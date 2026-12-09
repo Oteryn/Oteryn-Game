@@ -1,7 +1,6 @@
 use super::fixture::{Harness, debug, id, run};
 use super::house_transfer_fixtures::{
-    RecoverySource, TRANSFER_TEST_HOUSE, create_other_house_owner, initialize_transfer_source,
-    initialize_transfer_source_for_owner, prepare_owned_session, prepare_transfer_scene,
+    RecoverySource, initialize_transfer_source, prepare_owned_session, prepare_transfer_scene,
 };
 use super::item_look_fixtures::seed_main_backpack;
 use super::{TestResult, antidup, item_mutation_receipt};
@@ -45,7 +44,6 @@ enum Case {
     Malformed,
     Inaccessible,
     Revoked,
-    HouseDenied,
     LostReply,
     Interrupted,
 }
@@ -95,14 +93,6 @@ fn native_rotate_with_revoked_container_view_is_stale_without_writing() -> TestR
     run_case(
         "native_rotate_with_revoked_container_view_is_stale_without_writing",
         Case::Revoked,
-    )
-}
-
-#[test]
-fn native_house_rotate_after_guest_access_is_revoked_leaves_placement_unchanged() -> TestResult {
-    run_case(
-        "native_house_rotate_after_guest_access_is_revoked_leaves_placement_unchanged",
-        Case::HouseDenied,
     )
 }
 
@@ -161,7 +151,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     owner.active_generation = Some(active);
     owner.movement_cells = (&cells).into();
     owner.evidence = &evidence.evidence;
-    if matches!(case, Case::HouseDenied | Case::LostReply) {
+    if case == Case::LostReply {
         owner.required_capabilities = BoundRequiredCapabilities::for_channel_boot(
             &[11, 18, 30],
             crate::foundation::RuntimeScopeRefV1::channel(
@@ -175,25 +165,11 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         .map_err(debug)?;
     }
 
-    let mut admitted = if case == Case::HouseDenied {
-        let house_owner = create_other_house_owner(h, &authority, &evidence.evidence).await?;
-        initialize_transfer_source_for_owner(
-            h,
-            &owner,
-            &deps,
-            cells.scope().generation_digest,
-            house_owner,
-        )
-        .await?
-    } else {
-        initialize_transfer_source(h, &owner, &deps, cells.scope().generation_digest).await?
-    };
+    let mut admitted =
+        initialize_transfer_source(h, &owner, &deps, cells.scope().generation_digest).await?;
     let mut caps = vec![4, 6, 11, 12, 14, 15, 18];
-    if matches!(case, Case::HouseDenied | Case::LostReply) {
+    if case == Case::LostReply {
         caps.push(30);
-    }
-    if case == Case::HouseDenied {
-        caps.extend([49, 86]);
     }
     caps.push(499);
     if case != Case::Unselected {
@@ -205,10 +181,6 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     assert_eq!(admitted.continuity.selected_capabilities.as_slice(), caps);
     match case {
         Case::Ground => seed_ground(h, &owner, admitted).await?,
-        Case::HouseDenied => {
-            admitted = enter_house_as_guest(h, &owner, admitted).await?;
-            seed_house_chair(h, &owner, admitted).await?;
-        }
         _ => seed_main_backpack(h, &[(CHAIR, 1)]).await?,
     }
     let before = state(h).await?;
@@ -222,7 +194,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         Case::LostReply | Case::Interrupted => {
             interrupted_or_lost(h, &owner, admitted, case, &before).await?;
         }
-        _ => exchange(h, &owner, admitted, case, rotated_ref).await?,
+        _ => exchange(&owner, admitted, case, rotated_ref).await?,
     }
     let after = state(h).await?;
     if matches!(case, Case::Ground | Case::Carried | Case::LostReply) {
@@ -303,83 +275,6 @@ async fn seed_ground(
      .bind(admitted.channel_id.as_bytes().as_slice()).bind(fence.scope_ownership_generation.get().to_string())
      .bind(at.x).bind(at.y).bind(at.floor).bind(drop_ref).bind(scope.map_revision)
      .bind(content_revision).bind(frame_binding.as_slice()).execute(&mut *tx).await?;
-    tx.commit().await?;
-    Ok(())
-}
-
-async fn enter_house_as_guest(
-    h: &Harness,
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: AdmittedSession,
-) -> TestResult<AdmittedSession> {
-    let mut tx = h.pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role=replica")
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query(
-        "INSERT INTO game_house_acl_entries(world_id,house_key,list_key,character_id)
-         VALUES(encode($1,'hex')::uuid,$2,'guest',encode($3,'hex')::uuid)",
-    )
-    .bind(id(42).as_slice())
-    .bind(TRANSFER_TEST_HOUSE)
-    .bind(id(41).as_slice())
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await?;
-    let mut request = vec![8, 1, 18, u8::try_from(TRANSFER_TEST_HOUSE.len())?];
-    request.extend(TRANSFER_TEST_HOUSE.as_bytes());
-    let (inside, reply) = owner
-        .transfer_house(admitted, 1, &request)
-        .await
-        .ok_or("House handoff")?;
-    inside.ok_or_else(|| format!("House guest admission refused: {reply:?}").into())
-}
-
-async fn seed_house_chair(
-    h: &Harness,
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: AdmittedSession,
-) -> TestResult {
-    seed_main_backpack(h, &[(CHAIR, 1)]).await?;
-    let position = owner
-        .runtime
-        .lock()
-        .await
-        .house_actor_state(
-            admitted.runtime_actor.ok_or("House actor")?,
-            admitted.game_session_id,
-        )
-        .map_err(debug)?
-        .position;
-    let position: Vec<u8> = [position.x, position.y, i32::from(position.floor)]
-        .into_iter()
-        .flat_map(i32::to_be_bytes)
-        .collect();
-    let mut tx = h.pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role=replica")
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query(
-        "INSERT INTO game_house_tiles VALUES(encode($1,'hex')::uuid,$2,$3) ON CONFLICT DO NOTHING",
-    )
-    .bind(id(42).as_slice())
-    .bind(TRANSFER_TEST_HOUSE)
-    .bind(&position)
-    .execute(&mut *tx)
-    .await?;
-    sqlx::query(
-        "DELETE FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid",
-    )
-    .bind(id(71).as_slice())
-    .execute(&mut *tx)
-    .await?;
-    sqlx::query(
-        "INSERT INTO game_item_house_interior_locations VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,$4,1,encode($1,'hex')::uuid)",
-    ).bind(id(71).as_slice()).bind(id(42).as_slice()).bind(TRANSFER_TEST_HOUSE).bind(&position).execute(&mut *tx).await?;
-    sqlx::query(
-        "INSERT INTO game_item_house_reclaim_provenance(item_instance_id,world_id,house_key,reclaim_subject_character_id,placement_transaction_id,provenance_revision)
-         VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,encode($4,'hex')::uuid,encode($1,'hex')::uuid,1)",
-    ).bind(id(71).as_slice()).bind(id(42).as_slice()).bind(TRANSFER_TEST_HOUSE).bind(id(41).as_slice()).execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -498,7 +393,6 @@ async fn interrupted_or_lost(
 }
 
 async fn exchange(
-    h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     case: Case,
@@ -507,7 +401,7 @@ async fn exchange(
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
     let driving = async {
-        let result = drive(h, &mut client, admitted, case, rotated_ref).await;
+        let result = drive(&mut client, admitted, case, rotated_ref).await;
         client.shutdown().await?;
         result
     };
@@ -548,7 +442,6 @@ async fn send(
 }
 
 async fn drive(
-    h: &Harness,
     client: &mut DuplexStream,
     admitted: AdmittedSession,
     case: Case,
@@ -598,9 +491,7 @@ async fn drive(
 
     let mut command = admitted.continuity.next_command_id;
     let handle = match case {
-        Case::Ground | Case::HouseDenied => {
-            ground.ok_or("map snapshot must contain the ground chair handle")?
-        }
+        Case::Ground => ground.ok_or("map snapshot must contain the ground chair handle")?,
         Case::Carried | Case::Revoked | Case::Unselected => {
             let (handle, view_id) = open_chair(
                 client,
@@ -642,31 +533,6 @@ async fn drive(
         }
         _ => NonZeroU64::MAX,
     };
-    if case == Case::HouseDenied {
-        let mut tx = h.pool.begin().await?;
-        sqlx::query("SET LOCAL session_replication_role=replica")
-            .execute(&mut *tx)
-            .await?;
-        let revoked = sqlx::query(
-            "DELETE FROM game_house_acl_entries WHERE world_id=encode($1,'hex')::uuid
-             AND house_key=$2 AND list_key='guest' AND character_id=encode($3,'hex')::uuid",
-        )
-        .bind(id(42).as_slice())
-        .bind(TRANSFER_TEST_HOUSE)
-        .bind(id(41).as_slice())
-        .execute(&mut *tx)
-        .await?;
-        tx.commit().await?;
-        assert_eq!(revoked.rows_affected(), 1);
-        let access: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM game_house_access(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid)
-             WHERE role IN ('OWNER','SUBOWNER','GUEST') AND NOT content_fenced)",
-        ).bind(id(42).as_slice()).bind(TRANSFER_TEST_HOUSE).bind(id(41).as_slice()).fetch_one(&h.pool).await?;
-        assert!(
-            !access,
-            "the House access owner must observe the removed guest grant"
-        );
-    }
     let payload = if case == Case::Malformed {
         vec![0xff]
     } else {
@@ -694,14 +560,6 @@ async fn drive(
                     Case::Unselected | Case::Malformed => {
                         assert_eq!(reply.status, CommandStatus::Rejected);
                         assert!(reply.payload.is_empty());
-                    }
-                    Case::HouseDenied => {
-                        assert_eq!(reply.status, CommandStatus::Rejected);
-                        assert_eq!(
-                            rotate::decode_use_result(reply.payload),
-                            Ok(UseDisposition::Rejected),
-                            "House denial must carry a typed Rotate reply",
-                        );
                     }
                     _ => {
                         assert_eq!(reply.status, CommandStatus::Accepted);

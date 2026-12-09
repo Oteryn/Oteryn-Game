@@ -10,7 +10,7 @@ use crate::foundation::{
 };
 use crate::gameplay_transport::activity_runtime::{ActivityRuntimeAssets, ActivityTemplateKey};
 use crate::gameplay_transport::capabilities::{
-    BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
+    BUNDLE_WORLD_OFFERED_CAPABILITIES, OfferedCapability, SelectedCapabilities,
 };
 use crate::gameplay_transport::connection::{AdmittedSession, FirstEntryOutcome};
 use crate::gameplay_transport::{ComposedFreshAdmission, SeamRooms, item_fence_of};
@@ -91,28 +91,33 @@ fn scenario(lose_ack: bool) -> TestResult {
         admitted.item_fence =
             item_fence_of(store.current_session_at(admitted.game_session_id).await?.0);
         let fence = admitted.item_fence.ok_or("source fence")?;
+        // Both fixture rooms use the entry-room overlay. Only offer the
+        // capabilities this transport scenario exercises.
+        static FIXTURE_OFFERS: std::sync::OnceLock<Vec<OfferedCapability>> =
+            std::sync::OnceLock::new();
+        let supported = [
+            9,
+            boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1,
+            wire::CAPABILITY_BOSS_DIFFICULTY_V1,
+        ];
+        let offers = FIXTURE_OFFERS.get_or_init(|| {
+            BUNDLE_WORLD_OFFERED_CAPABILITIES
+                .iter()
+                .copied()
+                .filter(|offer| supported.contains(&offer.id))
+                .collect()
+        });
         owner.required_capabilities =
             crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(
                 &[],
                 fence.runtime_scope,
                 fence.scope_ownership_generation.get(),
                 "policy-1",
-                BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                offers,
             )
             .map_err(debug)?;
-        let supported: Vec<u32> = BUNDLE_WORLD_OFFERED_CAPABILITIES
-            .iter()
-            .map(|offer| offer.id)
-            .collect();
-        let requested = SelectedCapabilities::select(
-            BUNDLE_WORLD_OFFERED_CAPABILITIES,
-            &[
-                9,
-                boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1,
-                wire::CAPABILITY_BOSS_DIFFICULTY_V1,
-            ],
-        )
-        .ok_or("boss difficulty capability not offered")?;
+        let requested = SelectedCapabilities::select(offers, &supported)
+            .ok_or("boss difficulty capability not offered")?;
         // The fixture supplies the initial admitted carrier. Bind its selection
         // to the qualified bundle's policy so the real resume can revalidate it.
         admitted.continuity.selected_capabilities = owner
