@@ -454,7 +454,7 @@ fn scenario(reconnect: bool) -> TestResult {
         // TibiaWiki, Tibiadrome / Rewards: 10 points per completed rotation
         // level and three potions for the top five.
         seed_rotation_rivals(&harness, rotation).await?;
-        harness.root.set_test_quest_clock(i64::from(cut))?;
+        assert_eq!(harness.root.advance_test_quest_clock(1)?, i64::from(cut));
         let full =
             client_command(&owner, &mut admitted, &mut client, DromeAction::ClaimPotion).await?;
         assert_eq!((full.disposition, full.points, full.potions), (8, 110, 3));
