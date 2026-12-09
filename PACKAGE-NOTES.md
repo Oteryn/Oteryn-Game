@@ -25,3 +25,9 @@ Base `5d3d301f9c8036bb981e48b2cb075c38b4fa9f8d` from `origin/staging`. PostgreSQ
 - All production changes from this member are retained.
 - Open in `BUGS.md` are a distinct expired-auction reply (a wire contract change) and the seven-day rent warning schedule (a migration).
 - Validation passed with all touched crates checked for all targets and 17 tests passed (7 new, 10 existing).
+
+## S13a Party spell recipients
+
+- `crates/gameplay/dispatch/src/gameplay_transport/ordinary_combat.rs` lowers the exact actors from the qualified party roster, so an eligible member on an adjacent floor receives the spell. `party_presence_includes_other_floor_at_36_and_excludes_37` returned `Rejected` with the staging bindings and asserts the exact installed recipients.
+- All production changes from this member are retained. Its `BUGS.md` entry is fixed.
+- Validation passed with all touched crates checked for all targets and 33 tests passed (8 new, 25 existing).
