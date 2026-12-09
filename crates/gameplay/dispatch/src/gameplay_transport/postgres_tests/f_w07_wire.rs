@@ -182,6 +182,31 @@ fn run_cases(name: &'static str, cases: &'static [(Case, UseDisposition)]) -> Te
                     let before = entry_counts(&h).await?;
                     assert_eq!(before, (2, 0, 0, 0));
                     let command = admitted.continuity.next_command_id;
+                    if matches!(case, Case::WrongTile) {
+                        use crate::gameplay_transport::connection::UseCommand;
+                        let intent = UseIntent {
+                            target: UseTarget::ItemByDefinition(reference),
+                            use_with: None,
+                            use_with_map_item: Some(MapUseTarget::Object(WorldObjectTarget {
+                                placement,
+                                expected_revision: 0,
+                            })),
+                            use_with_position: None,
+                        };
+                        let outcome = owner.dispatch_soulpit_items(
+                            deps.actor,
+                            UseCommand {
+                                game_session_id: admitted.game_session_id,
+                                command_id: command,
+                                item_fence: admitted.item_fence,
+                            },
+                            &intent, None, None,
+                        ).await.map_err(|_| "dispatch wrong-tile Soulpit USE")?
+                            .ok_or("wrong-tile USE must return a refusal")?;
+                        assert_eq!(outcome.disposition, expected);
+                        assert_eq!(entry_counts(&h).await?, before);
+                        return Ok(());
+                    }
                     let (status, reply, barrier, use_payload) = exchange_capture(
                         &owner, &mut admitted, command, COMMAND_TYPE_USE_INTENT,
                         |frames| {
