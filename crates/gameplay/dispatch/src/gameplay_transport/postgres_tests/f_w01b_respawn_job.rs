@@ -243,6 +243,7 @@ fn f_w01b_combat_death_settles_once_and_observer_gets_the_replacement_at_deadlin
     };
     use oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin;
     use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
+    use oteryn_gameplay_monster_ai::ai_think::CREATUREAI0_THINK_WINDOW_MICROS;
     use oteryn_protocol_oteryn::{appearance, attack::AttackIntentDisposition};
     use oteryn_simulation_determinism::SemanticTimeMicros;
 
@@ -401,7 +402,13 @@ fn f_w01b_combat_death_settles_once_and_observer_gets_the_replacement_at_deadlin
             );
 
             let mut killed_at = None;
-            let start = owner.owner_now().get();
+            // The job admits on owner windows. Kill on a window boundary so the exact
+            // authored deadline is also a wake, with a separate observation just before it.
+            let start = owner
+                .owner_now()
+                .get()
+                .div_ceil(CREATUREAI0_THINK_WINDOW_MICROS)
+                * CREATUREAI0_THINK_WINDOW_MICROS;
             for swing in 0..64 {
                 let now = SemanticTimeMicros::from_micros(start + swing * 3_000_000);
                 owner.refresh_attack_weapon_at(actor, session, now).await;
