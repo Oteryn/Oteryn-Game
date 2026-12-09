@@ -31,11 +31,13 @@ fn activity_assignment_retry_enters_after_one_unavailable_read_postgres() -> Tes
 }
 
 #[test]
-fn activity_assignment_retry_does_not_restart_activation_read_postgres() -> TestResult {
+fn activity_assignment_retry_recovers_from_busy_activation_revalidation_postgres() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    boss_lever(Fault::Read(AssignmentReadFault::UnavailableOnceThenActivation))
+    boss_lever(Fault::Read(
+        AssignmentReadFault::UnavailableOnceThenActivation,
+    ))
 }
 
 #[test]
@@ -95,11 +97,38 @@ fn activity_assignment_retry_rejects_invalid_registration_reread_postgres() -> T
     boss_lever(Fault::CorruptAssignmentHistory)
 }
 
+#[test]
+fn activity_assignment_retry_refuses_superseded_activation_after_backoff_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    boss_lever(Fault::SupersedeActivation)
+}
+
+#[test]
+fn activity_assignment_retry_bounds_source_lock_after_backoff_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    boss_lever(Fault::SourceDeadline)
+}
+
+#[test]
+fn activity_assignment_retry_selects_replacement_allocation_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    boss_lever(Fault::ReplaceAllocation)
+}
+
 #[derive(Clone, Copy)]
 enum Fault {
     Read(AssignmentReadFault),
     Backoff,
     TransitionDeadline,
+    SourceDeadline,
+    SupersedeActivation,
+    ReplaceAllocation,
     RevokeAssignment,
     RevokeNode,
     CorruptAssignmentHistory,
@@ -108,7 +137,11 @@ enum Fault {
 fn boss_lever(scenario: Fault) -> TestResult {
     let fault = match scenario {
         Fault::Read(fault) => Some(fault),
-        Fault::Backoff | Fault::TransitionDeadline => Some(AssignmentReadFault::UnavailableOnce),
+        Fault::Backoff
+        | Fault::TransitionDeadline
+        | Fault::SourceDeadline
+        | Fault::SupersedeActivation
+        | Fault::ReplaceAllocation => Some(AssignmentReadFault::UnavailableOnce),
         _ => None,
     };
     super::kill_reward_e2e_fixtures::scenario_thread::run("activity-assignment-retry", move || {
@@ -193,6 +226,7 @@ fn boss_lever(scenario: Fault) -> TestResult {
                 .await
                 .map_err(|_| "publish Spite catalogue")?;
 
+            let mut expected_destination = destination;
             let payload = wire::encode_boss_key(creature).map_err(debug)?;
             let (reply, failures) = tokio::time::timeout(COMMAND_HOLDER_WINDOW * 5, async {
                 let command = owner.boss_activity_wire(
@@ -218,7 +252,11 @@ fn boss_lever(scenario: Fault) -> TestResult {
                 };
                 ASSIGNMENT_READ_FAILURES.scope((fault, Cell::new(0)), async {
                     tokio::pin!(command);
-                    if matches!(scenario, Fault::Backoff | Fault::TransitionDeadline) {
+                    if matches!(
+                        scenario,
+                        Fault::Backoff | Fault::TransitionDeadline | Fault::SourceDeadline
+                            | Fault::SupersedeActivation | Fault::ReplaceAllocation
+                    ) {
                         use std::{future::Future, task::Poll};
 
                         std::future::poll_fn(|cx| match command.as_mut().poll(cx) {
@@ -236,15 +274,42 @@ fn boss_lever(scenario: Fault) -> TestResult {
                             .transitions
                             .try_lock()
                             .map_err(|_| "another room must be able to take the transition lock during backoff")?;
-                        if matches!(scenario, Fault::TransitionDeadline) {
-                            let reply = tokio::time::timeout(COMMAND_HOLDER_WINDOW * 2, command.as_mut())
+                        match scenario {
+                            Fault::TransitionDeadline => {
+                                let reply = tokio::time::timeout(
+                                    COMMAND_HOLDER_WINDOW * 2,
+                                    command.as_mut(),
+                                )
                                 .await
                                 .map_err(|_| "boss lever outlived the retry budget while waiting for the transition lock")?;
-                            drop(transition);
-                            return Ok((reply, ASSIGNMENT_READ_FAILURES.with(|(_, failures)| failures.get())));
+                                drop(transition);
+                                return Ok((reply, ASSIGNMENT_READ_FAILURES.with(|(_, failures)| failures.get())));
+                            }
+                            Fault::SourceDeadline => {
+                                let runtime = owner.runtime.lock().await;
+                                drop(transition);
+                                let reply = tokio::time::timeout(
+                                    COMMAND_HOLDER_WINDOW * 2,
+                                    command.as_mut(),
+                                )
+                                .await
+                                .map_err(|_| "boss lever outlived the retry budget while waiting for the source runtime lock")?;
+                                drop(runtime);
+                                return Ok((reply, ASSIGNMENT_READ_FAILURES.with(|(_, failures)| failures.get())));
+                            }
+                            Fault::SupersedeActivation => {
+                                supersede_activation(&h, origin.runtime_scope).await?;
+                            }
+                            Fault::ReplaceAllocation => {
+                                revoke_assignment(&h, destination).await?;
+                                expected_destination = super::activity_runtime_fixtures::allocate_ready_instance(&h, 217)
+                                    .await?;
+                            }
+                            _ => {}
                         }
+                        drop(transition);
                     }
-                    Ok::<_, &str>((
+                    Ok::<_, Box<dyn std::error::Error>>((
                         command.await,
                         ASSIGNMENT_READ_FAILURES.with(|(_, failures)| failures.get()),
                     ))
@@ -260,12 +325,19 @@ fn boss_lever(scenario: Fault) -> TestResult {
             );
             let (status, bytes) = reply.ok_or("boss lever command result")?;
             let reply = wire::decode_boss_activity_reply(&bytes).map_err(debug)?;
-            if matches!(scenario, Fault::TransitionDeadline) || !matches!(
+            if matches!(
+                scenario,
+                Fault::TransitionDeadline | Fault::SourceDeadline | Fault::SupersedeActivation
+            ) || !matches!(
                 fault,
-                Some(AssignmentReadFault::UnavailableOnce | AssignmentReadFault::UnavailableOnceThenActivation)
+                Some(
+                    AssignmentReadFault::UnavailableOnce
+                        | AssignmentReadFault::UnavailableOnceThenActivation
+                )
             ) {
-                let expected = match fault {
-                    None | Some(AssignmentReadFault::InvalidStoredState) => {
+                let expected = match (scenario, fault) {
+                    (Fault::SupersedeActivation, _) => BossActivityRefusal::ContentChanged,
+                    (_, None | Some(AssignmentReadFault::InvalidStoredState)) => {
                         BossActivityRefusal::AuthorityRejected
                     }
                     _ => BossActivityRefusal::ContentUnavailable,
@@ -306,8 +378,14 @@ fn boss_lever(scenario: Fault) -> TestResult {
                     return Err(format!("expected accepted boss entry, got {reply:?}").into());
                 };
                 assert_eq!(status, CommandStatus::Accepted);
-                assert_eq!(failures, 1);
-                let RuntimeScopeRefV1::Instance { instance_id, .. } = destination else {
+                let expected_failures =
+                    if fault == Some(AssignmentReadFault::UnavailableOnceThenActivation) {
+                        2
+                    } else {
+                        1
+                    };
+                assert_eq!(failures, expected_failures);
+                let RuntimeScopeRefV1::Instance { instance_id, .. } = expected_destination else {
                     return Err("allocated boss destination must be an instance".into());
                 };
                 let committed: bool = sqlx::query_scalar(
@@ -368,7 +446,6 @@ async fn revoke_assignment(h: &Harness, scope: RuntimeScopeRefV1) -> TestResult 
     Ok(())
 }
 
-
 async fn change_registration_authority(
     h: &Harness,
     scope: RuntimeScopeRefV1,
@@ -377,7 +454,10 @@ async fn change_registration_authority(
     match fault {
         Fault::RevokeAssignment => revoke_assignment(h, scope).await,
         Fault::RevokeNode => {
-            h.root.revoke_node_registration(h.node.fact()).await.map_err(debug)?;
+            h.root
+                .revoke_node_registration(h.node.fact())
+                .await
+                .map_err(debug)?;
             assert!(matches!(
                 h.root.require_current_node_registration(&h.node).await,
                 Err(RegistrationError::NotCurrent)
@@ -395,10 +475,61 @@ async fn change_registration_authority(
             assert_eq!(changed.rows_affected(), 1);
             assert!(matches!(
                 h.root.read_runtime_scope_assignment(scope).await,
-                Err(AssignmentError::Unavailable(DurabilityError::InvalidStoredState))
+                Err(AssignmentError::Unavailable(
+                    DurabilityError::InvalidStoredState
+                ))
             ));
             Ok(())
         }
         _ => Err("expected a change to registration authority".into()),
     }
+}
+
+async fn supersede_activation(h: &Harness, scope: RuntimeScopeRefV1) -> TestResult {
+    let RuntimeScopeRefV1::Channel {
+        world_id,
+        channel_id,
+    } = scope
+    else {
+        return Err("expected a source Channel".into());
+    };
+    let previous = h
+        .root
+        .read_current_content_activation(world_id, channel_id)
+        .await?
+        .ok_or("initial activation")?;
+    let next = previous
+        .activation_sequence
+        .checked_add(1)
+        .ok_or("activation overflow")?;
+    sqlx::query(
+        "SELECT game_content_record_activation(
+            encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,$4::text::numeric,$5,$6,$7
+        )",
+    )
+    .bind(world_id.as_bytes().as_slice())
+    .bind(channel_id.as_bytes().as_slice())
+    .bind(next.to_string())
+    .bind(previous.activation_sequence.to_string())
+    .bind(previous.server_artifact_digest.as_slice())
+    .bind(previous.client_artifact_digest.as_slice())
+    .bind(previous.frame_binding_digest.as_slice())
+    .execute(&h.pool)
+    .await?;
+    let current = h
+        .root
+        .read_current_content_activation(world_id, channel_id)
+        .await?
+        .ok_or("successor activation")?;
+    assert_eq!(current.activation_sequence, next);
+    assert_eq!(
+        current.server_artifact_digest,
+        previous.server_artifact_digest
+    );
+    assert_eq!(
+        current.client_artifact_digest,
+        previous.client_artifact_digest
+    );
+    assert_eq!(current.frame_binding_digest, previous.frame_binding_digest);
+    Ok(())
 }

@@ -3,8 +3,10 @@ use super::activity_runtime::{ActivityRuntimeAssets, ActivityTemplateKey};
 use super::{AdmissionRefusal, AdmissionRetryBudget, ComposedFreshAdmission, SeamRooms};
 use crate::durability::activity_handoff::boss_room::BossRoomDefinition;
 use crate::durability::activity_handoff::{ActivityHandoffOwner, ActivityRefusal};
+use crate::durability::content_activation::ContentActivationRecord;
 use crate::durability::runtime_scope_assignment::{AssignmentError, RuntimeScopeAssignment};
-use crate::foundation::{ChannelRuntimeV1, RuntimeScopeRefV1};
+use crate::foundation::{ChannelId, ChannelRuntimeV1, RuntimeScopeRefV1, WorldId};
+use tokio::sync::MutexGuard;
 mod capacity;
 
 #[cfg(test)]
@@ -25,10 +27,10 @@ pub(super) enum AssignmentReadFault {
 impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
     async fn wait_activity_assignment_retry<'t>(
         &'t self,
-        transition: tokio::sync::MutexGuard<'t, ()>,
+        transition: MutexGuard<'t, ()>,
         retry: &mut Option<AdmissionRetryBudget<'a>>,
         source_scope: RuntimeScopeRefV1,
-    ) -> Result<tokio::sync::MutexGuard<'t, ()>, ActivityRefusal> {
+    ) -> Result<MutexGuard<'t, ()>, ActivityRefusal> {
         drop(transition);
         // The initial assignment read can take longer than the retry window.
         let budget = retry.get_or_insert_with(|| AdmissionRetryBudget::for_command(self.root));
@@ -50,37 +52,39 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 .map_err(|_| ActivityRefusal::Busy)?;
         // A mutex that became available at the deadline can win the timeout poll.
         budget.check_deadline().map_err(|_| ActivityRefusal::Busy)?;
-        let runtime = self.runtime.lock().await;
+        let runtime = tokio::time::timeout_at(budget.deadline, self.runtime.lock())
+            .await
+            .map_err(|_| ActivityRefusal::Busy)?;
+        budget.check_deadline().map_err(|_| ActivityRefusal::Busy)?;
         if runtime.binding().runtime_scope() != source_scope || runtime.owner_fence().is_err() {
             return Err(ActivityRefusal::AuthorityRejected);
         }
         Ok(transition)
     }
 
-    async fn load_activity_assignment<'t>(
-        &'t self,
-        scope: RuntimeScopeRefV1,
-        mut transition: tokio::sync::MutexGuard<'t, ()>,
-        retry: &mut Option<AdmissionRetryBudget<'a>>,
-        source_scope: RuntimeScopeRefV1,
-    ) -> Result<
-        (
-            Option<RuntimeScopeAssignment>,
-            tokio::sync::MutexGuard<'t, ()>,
-        ),
-        ActivityRefusal,
-    > {
-        loop {
-            match self.read_activity_assignment(scope).await {
-                Ok(assignment) => return Ok((assignment, transition)),
-                Err(AssignmentError::Unavailable(error)) if error.is_holder_unavailable() => {
-                    transition = self
-                        .wait_activity_assignment_retry(transition, retry, source_scope)
-                        .await?;
-                }
-                Err(_) => return Err(ActivityRefusal::AuthorityRejected),
-            }
+    fn check_activity_retry_deadline(
+        retry: Option<&AdmissionRetryBudget<'_>>,
+    ) -> Result<(), ActivityRefusal> {
+        if let Some(budget) = retry {
+            budget.check_deadline().map_err(|_| ActivityRefusal::Busy)?;
         }
+        Ok(())
+    }
+
+    async fn load_activity_assignment(
+        &self,
+        scope: RuntimeScopeRefV1,
+        retry: Option<&AdmissionRetryBudget<'_>>,
+    ) -> Result<Option<RuntimeScopeAssignment>, ActivityRefusal> {
+        Self::check_activity_retry_deadline(retry)?;
+        self.read_activity_assignment(scope)
+            .await
+            .map_err(|error| match error {
+                AssignmentError::Unavailable(error) if error.is_holder_unavailable() => {
+                    ActivityRefusal::Busy
+                }
+                _ => ActivityRefusal::AuthorityRejected,
+            })
     }
 
     pub(super) async fn read_activity_assignment(
@@ -121,16 +125,20 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
 
     async fn read_activity_activation(
         &self,
-        world_id: crate::foundation::WorldId,
-        channel_id: crate::foundation::ChannelId,
-    ) -> Result<
-        Option<crate::durability::content_activation::ContentActivationRecord>,
-        crate::durability::DurabilityError,
-    > {
+        world_id: WorldId,
+        channel_id: ChannelId,
+    ) -> Result<Option<ContentActivationRecord>, crate::durability::DurabilityError> {
         #[cfg(test)]
         if ASSIGNMENT_READ_FAILURES
             .try_with(|(fault, failures)| {
-                *fault == AssignmentReadFault::UnavailableOnceThenActivation && failures.get() > 0
+                if *fault == AssignmentReadFault::UnavailableOnceThenActivation
+                    && failures.get() == 1
+                {
+                    failures.set(2);
+                    true
+                } else {
+                    false
+                }
             })
             .unwrap_or(false)
         {
@@ -139,6 +147,45 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         self.root
             .read_current_content_activation(world_id, channel_id)
             .await
+    }
+
+    async fn validate_activity_activation<'t>(
+        &'t self,
+        mut transition: MutexGuard<'t, ()>,
+        retry: &mut Option<AdmissionRetryBudget<'a>>,
+        source_scope: RuntimeScopeRefV1,
+        expected_frame: Option<[u8; 32]>,
+    ) -> Result<MutexGuard<'t, ()>, ActivityRefusal> {
+        let RuntimeScopeRefV1::Channel {
+            world_id,
+            channel_id,
+        } = source_scope
+        else {
+            return Err(ActivityRefusal::AuthorityRejected);
+        };
+        let active = self
+            .active_generation
+            .ok_or(ActivityRefusal::ContentUnavailable)?;
+        let current = loop {
+            Self::check_activity_retry_deadline(retry.as_ref())?;
+            match self.read_activity_activation(world_id, channel_id).await {
+                Ok(current) => break current.ok_or(ActivityRefusal::ContentUnavailable)?,
+                Err(error) if retry.is_some() && error.is_holder_unavailable() => {
+                    transition = self
+                        .wait_activity_assignment_retry(transition, retry, source_scope)
+                        .await?;
+                }
+                Err(_) => return Err(ActivityRefusal::AuthorityRejected),
+            }
+        };
+        if current.activation_sequence != active.activation_sequence()
+            || current.server_artifact_digest != active.identity().server_artifact_digest()
+            || current.client_artifact_digest != active.identity().client_artifact_digest()
+            || expected_frame.is_some_and(|frame| current.frame_binding_digest != frame)
+        {
+            return Err(ActivityRefusal::ContentChanged);
+        }
+        Ok(transition)
     }
 
     /// A pinned source map uses its own frame. Allocation and readiness still
@@ -167,26 +214,9 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 .map_err(|_| ActivityRefusal::AuthorityRejected)?;
             runtime.binding().runtime_scope()
         };
-        let RuntimeScopeRefV1::Channel {
-            world_id,
-            channel_id,
-        } = source_scope
-        else {
+        let RuntimeScopeRefV1::Channel { world_id, .. } = source_scope else {
             return Err(ActivityRefusal::AuthorityRejected);
         };
-        let current = self
-            .read_activity_activation(world_id, channel_id)
-            .await
-            .map_err(|_| ActivityRefusal::AuthorityRejected)?
-            .ok_or(ActivityRefusal::ContentUnavailable)?;
-        if current.activation_sequence != active.activation_sequence()
-            || current.server_artifact_digest != active.identity().server_artifact_digest()
-            || current.client_artifact_digest != active.identity().client_artifact_digest()
-            || room.compiled().server_digest() != active.identity().server_artifact_digest()
-            || room.compiled().client_digest() != active.identity().client_artifact_digest()
-        {
-            return Err(ActivityRefusal::ContentChanged);
-        }
         let template = ActivityTemplateKey {
             key: format!("oteryn:room.{}-source", source.name()),
             revision: "crystal-201189f".into(),
@@ -195,39 +225,38 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         let helper = super::soul_war_callbacks::initial_helper_key(source);
         let mut retry = None;
         let mut after = None;
-        loop {
-            let allocations = owner
+        'pages: loop {
+            // A retry gets a fresh activation and starts paging again from the beginning.
+            if after.is_none() {
+                transition = self
+                    .validate_activity_activation(transition, &mut retry, source_scope, None)
+                    .await?;
+                if room.compiled().server_digest() != active.identity().server_artifact_digest()
+                    || room.compiled().client_digest() != active.identity().client_artifact_digest()
+                {
+                    return Err(ActivityRefusal::ContentChanged);
+                }
+            }
+            Self::check_activity_retry_deadline(retry.as_ref())?;
+            let allocations = match owner
                 .ready_allocations(self.character, self.holder, world_id, after)
                 .await
-                .map_err(|_| ActivityRefusal::AuthorityRejected)?;
+            {
+                Ok(page) => page,
+                Err(error) if retry.is_some() && error.is_holder_unavailable() => {
+                    transition = self
+                        .wait_activity_assignment_retry(transition, &mut retry, source_scope)
+                        .await?;
+                    after = None;
+                    continue;
+                }
+                Err(_) => return Err(ActivityRefusal::AuthorityRejected),
+            };
             for allocation in &allocations {
-                let registered_runtime = || {
-                    self.activity_runtimes
-                        .get(allocation.scope, allocation.generation.get())
-                };
-                let (assignment, existing) = match registered_runtime() {
-                    Some(existing) => (None, Some(existing)),
-                    None => {
-                        let (assignment, guard) = self
-                            .load_activity_assignment(
-                                allocation.scope,
-                                transition,
-                                &mut retry,
-                                source_scope,
-                            )
-                            .await?;
-                        transition = guard;
-                        let assignment = assignment.ok_or(ActivityRefusal::NoCapacity)?;
-                        if assignment.ownership_generation != allocation.generation.get()
-                            || assignment.source_revision != allocation.source_revision
-                        {
-                            continue;
-                        }
-                        // A loader could publish this allocation while we backed off.
-                        (Some(assignment), registered_runtime())
-                    }
-                };
-                if let Some(registered) = existing {
+                if let Some(registered) = self
+                    .activity_runtimes
+                    .get(allocation.scope, allocation.generation.get())
+                {
                     if registered.template.as_ref() == Some(&template)
                         && registered.assignment_source_revision == allocation.source_revision
                     {
@@ -289,9 +318,25 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                     }
                     continue;
                 }
-                let Some(assignment) = assignment else {
-                    continue;
+                let assignment = match self
+                    .load_activity_assignment(allocation.scope, retry.as_ref())
+                    .await
+                {
+                    Err(ActivityRefusal::Busy) => {
+                        transition = self
+                            .wait_activity_assignment_retry(transition, &mut retry, source_scope)
+                            .await?;
+                        after = None;
+                        continue 'pages;
+                    }
+                    result => result?,
                 };
+                let assignment = assignment.ok_or(ActivityRefusal::NoCapacity)?;
+                if assignment.ownership_generation != allocation.generation.get()
+                    || assignment.source_revision != allocation.source_revision
+                {
+                    continue;
+                }
                 let owned_room = self
                     .activity_runtimes
                     .fresh_source_room(source, active, allocation.scope)
@@ -532,63 +577,44 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             }
             runtime.binding().runtime_scope()
         };
-        let RuntimeScopeRefV1::Channel {
-            world_id,
-            channel_id,
-        } = source_scope
-        else {
+        let RuntimeScopeRefV1::Channel { world_id, .. } = source_scope else {
             return Err(ActivityRefusal::AuthorityRejected);
         };
-        let issued = self
-            .read_activity_activation(world_id, channel_id)
-            .await
-            .map_err(|_| ActivityRefusal::AuthorityRejected)?
-            .ok_or(ActivityRefusal::ContentUnavailable)?;
-        if issued.activation_sequence != active.activation_sequence()
-            || issued.server_artifact_digest != active.identity().server_artifact_digest()
-            || issued.client_artifact_digest != active.identity().client_artifact_digest()
-            || issued.frame_binding_digest != template.activation_frame_binding_digest()
-        {
-            return Err(ActivityRefusal::ContentChanged);
-        }
         let owner = ActivityHandoffOwner::new(self.root.clone());
         let mut retry = None;
         let mut after = None;
-        loop {
-            let candidates = owner
+        'pages: loop {
+            // A retry gets a fresh activation and starts paging again from the beginning.
+            if after.is_none() {
+                transition = self
+                    .validate_activity_activation(
+                        transition,
+                        &mut retry,
+                        source_scope,
+                        Some(template.activation_frame_binding_digest()),
+                    )
+                    .await?;
+            }
+            Self::check_activity_retry_deadline(retry.as_ref())?;
+            let candidates = match owner
                 .ready_allocations(self.character, self.holder, world_id, after)
                 .await
-                .map_err(|_| ActivityRefusal::AuthorityRejected)?;
+            {
+                Ok(page) => page,
+                Err(error) if retry.is_some() && error.is_holder_unavailable() => {
+                    transition = self
+                        .wait_activity_assignment_retry(transition, &mut retry, source_scope)
+                        .await?;
+                    after = None;
+                    continue;
+                }
+                Err(_) => return Err(ActivityRefusal::AuthorityRejected),
+            };
             for allocation in &candidates {
-                let registered_runtime = || {
-                    self.activity_runtimes
-                        .get(allocation.scope, allocation.generation.get())
-                };
-                let (assignment, existing) = match registered_runtime() {
-                    Some(existing) => (None, Some(existing)),
-                    None => {
-                        let (assignment, guard) = self
-                            .load_activity_assignment(
-                                allocation.scope,
-                                transition,
-                                &mut retry,
-                                source_scope,
-                            )
-                            .await?;
-                        transition = guard;
-                        let Some(assignment) = assignment else {
-                            continue;
-                        };
-                        if assignment.ownership_generation != allocation.generation.get()
-                            || assignment.source_revision != allocation.source_revision
-                        {
-                            continue;
-                        }
-                        // A loader could publish this allocation while we backed off.
-                        (Some(assignment), registered_runtime())
-                    }
-                };
-                if let Some(existing) = existing {
+                if let Some(existing) = self
+                    .activity_runtimes
+                    .get(allocation.scope, allocation.generation.get())
+                {
                     if existing.template.as_ref().is_some_and(|key| {
                         key.key == definition.room_template_key
                             && key.revision == definition.template_revision
@@ -600,9 +626,27 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                     }
                     continue;
                 }
+                let assignment = match self
+                    .load_activity_assignment(allocation.scope, retry.as_ref())
+                    .await
+                {
+                    Err(ActivityRefusal::Busy) => {
+                        transition = self
+                            .wait_activity_assignment_retry(transition, &mut retry, source_scope)
+                            .await?;
+                        after = None;
+                        continue 'pages;
+                    }
+                    result => result?,
+                };
                 let Some(assignment) = assignment else {
                     continue;
                 };
+                if assignment.ownership_generation != allocation.generation.get()
+                    || assignment.source_revision != allocation.source_revision
+                {
+                    continue;
+                }
                 let pin = template
                     .issue_runtime_pin(active)
                     .map_err(|_| ActivityRefusal::ContentUnavailable)?;
