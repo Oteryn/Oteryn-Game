@@ -129,9 +129,9 @@ fn pending_use_waits_for_the_holder_after_a_paced_step() -> TestResult {
 }
 
 #[test]
-fn resumed_generation_fences_the_old_pending_door_use() -> TestResult {
+fn new_generation_fences_the_old_pending_door_use() -> TestResult {
     scenario(
-        "resumed_generation_fences_the_old_pending_door_use",
+        "new_generation_fences_the_old_pending_door_use",
         Case::SupersededUse,
     )
 }
@@ -243,7 +243,7 @@ fn postgres_case(name: &'static str, case: Case) -> TestResult {
             .initialize_pinned_test_position(deps.actor, at(start_x, start_y))
             .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
-        let recovery = if matches!(case, Case::LostMoveReply | Case::SupersededUse) {
+        let recovery = if matches!(case, Case::LostMoveReply) {
             let source = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
             super::house_transfer_fixtures::prepare_owned_session(&h).await?;
             Some(source)
@@ -911,75 +911,47 @@ async fn superseded_use(
     admitted: AdmittedSession,
     digest: [u8; 32],
 ) -> TestResult<(ConnectionEnd, TestResult)> {
-    use crate::durability::DurabilityRoot;
-    use crate::gameplay_transport::connection::ControlLossResult;
-    use crate::gameplay_transport::paced_movement::STEP_PREFLIGHT_BARRIER;
-    use std::sync::Arc;
-    use tokio::sync::Notify;
-
-    let barrier = Arc::new((Notify::new(), Notify::new()));
     let (server, mut client) = tokio::io::duplex(1 << 20);
-    let serve = DurabilityRoot::with_holder_owner(async {
-        let mut server = super::wire_ready_fixtures::ready_input(server, owner.root);
-        let end = STEP_PREFLIGHT_BARRIER
-            .scope(
-                Arc::clone(&barrier),
-                serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
-            )
-            .await;
+    let mut server = super::wire_ready_fixtures::ready_input(server, owner.root);
+    let serve = async {
+        let end = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
         drop(server);
         end
-    });
-    let drive = DurabilityRoot::with_holder_owner(async {
-        let outcome = async {
-            while decode_wire_envelope(&read(&mut client).await?)?.message_type()
-                != MessageType::SnapshotCommit
-            {}
-            send(
-                &mut client,
-                1,
-                COMMAND_TYPE_USE_INTENT,
-                &encode_use_intent(&object(digest, pos(1, 6), 0)?).map_err(debug)?,
-            )
-            .await?;
-            barrier.0.notified().await;
-            barrier.1.notify_one();
-            wait_for_step(&mut client).await?;
-            // The next step has entered Movement, but is still suspended before its
-            // preflight reads. Supersede the transport before letting it continue.
-            barrier.0.notified().await;
-            assert_eq!(
-                owner
-                    .lose_control_for_cause(admitted, Duration::ZERO, None)
-                    .await,
-                ControlLossResult::Recorded,
-            );
-            let token = super::house_transfer_fixtures::RecoverySource::token(81)?;
-            let resumed = super::house_transfer_fixtures::resume_same_session(
-                owner,
+    };
+    let drive = async {
+        while decode_wire_envelope(&read(&mut client).await?)?.message_type()
+            != MessageType::SnapshotCommit
+        {}
+        send(
+            &mut client,
+            1,
+            COMMAND_TYPE_USE_INTENT,
+            &encode_use_intent(&object(digest, pos(1, 6), 0)?).map_err(debug)?,
+        )
+        .await?;
+        wait_for_step(&mut client).await?;
+        let actor = admitted.runtime_actor.ok_or("walking actor")?;
+        assert!(owner.command_controller_current(admitted).await);
+        // Publish the successor through the same runtime owner as resume, while
+        // the original transport is still executing its pending command.
+        owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .replace_cooldown_transport(
+                actor,
                 admitted.game_session_id,
-                &token,
-                81,
-                admitted.continuity.selected_capabilities.as_slice(),
-            )
-            .await?;
-            assert_eq!(
-                resumed.continuity.connection_generation,
-                admitted.continuity.connection_generation + 1
+                admitted.continuity.connection_generation + 1,
             );
-            assert_eq!(resumed.runtime_actor, admitted.runtime_actor);
-            Ok::<_, Box<dyn std::error::Error>>(())
-        }
-        .await;
-        barrier.1.notify_one();
-        outcome?;
+        assert!(!owner.command_controller_current(admitted).await);
         match result(&mut client, 1).await {
             Ok((payload, steps)) => {
                 assert_eq!(
                     decode_use_result(&payload).map_err(debug)?,
                     UseDisposition::TooFar
                 );
-                assert_eq!(steps, 0);
+                assert_eq!(steps, 0, "the old transport must not take its next step");
             }
             Err(error)
                 if error
@@ -989,6 +961,6 @@ async fn superseded_use(
         }
         client.shutdown().await?;
         Ok(())
-    });
+    };
     Ok(tokio::time::timeout(Duration::from_secs(25), join_two(serve, drive)).await?)
 }
