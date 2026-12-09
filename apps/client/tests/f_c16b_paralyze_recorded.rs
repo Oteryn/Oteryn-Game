@@ -122,7 +122,8 @@ async fn recorded_peer(mut peer: DuplexStream) -> Result<(), Error> {
         main_backpack: Some(inventory_entry(1, 1)?),
         entries: vec![inventory_entry(2, 3165)?],
         equipment: vec![],
-    })?;
+    })
+    .map_err(|error| format!("{error:?}"))?;
     let spatial = encode_world_spatial_entities_snapshot_with_fields(
         &WorldSpatialEntitiesSnapshot {
             content_generation: [7; 32],
