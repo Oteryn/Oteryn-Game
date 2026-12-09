@@ -295,7 +295,7 @@ mod replay {
                     .bind(other.as_slice())
                     .execute(&mut *wake)
                     .await?;
-                let mut sleep = std::pin::pin!(owner.commit());
+                let mut sleep = Box::pin(owner.commit());
                 let wait_for_sleep_lock = async {
                     loop {
                         let blocked: bool = sqlx::query_scalar(
