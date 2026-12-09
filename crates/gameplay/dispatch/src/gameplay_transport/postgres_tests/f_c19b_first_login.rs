@@ -241,6 +241,9 @@ fn first_login_vocation_inventory_reply_matches_durable_crystal_kit() -> TestRes
                 },
             ))
             .await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
             h.cleanup().await?;
         }
         Ok(())
@@ -461,6 +464,9 @@ fn check_admission(case: AdmissionCase, name: &'static str) -> TestResult {
         .fetch_one(&h.pool)
         .await?;
         assert_eq!(counts, (0, 0), "no starter receipt or item may survive");
+        drop(owner);
+        drop(authority);
+        drop(seal);
         h.cleanup().await
     })?;
     eprintln!("POSTGRES_CASE_COMPLETED {name}");
@@ -657,6 +663,9 @@ fn check_newhaven_recovery(interrupt: bool, name: &'static str) -> TestResult {
             committed,
             "the retry must preserve every original instance"
         );
+        drop(owner);
+        drop(authority);
+        drop(seal);
         h.cleanup().await
     })?;
     eprintln!("POSTGRES_CASE_COMPLETED {name}");
