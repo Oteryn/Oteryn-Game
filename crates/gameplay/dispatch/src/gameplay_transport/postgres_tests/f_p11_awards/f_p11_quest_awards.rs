@@ -1,18 +1,18 @@
 //! Sleeping Dragon refusals and atomic Wayfarer completion through the NPC owner.
 
-use super::super::classic_quests_fixtures::{install, progress, talk};
-use super::super::fixture::{Harness, debug, id};
+use super::super::classic_quests_fixtures::{progress, talk};
+use super::super::fixture::{Harness, debug, id, xp_request};
 use super::super::item_look_fixtures::read_frame;
 use super::super::kill_reward_e2e_fixtures::scenario_thread;
+use super::super::questpc8_wrath_source_dragon;
 use super::super::{
     AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session,
 };
-use crate::domain::progression::{FiniteProgressionPolicy, LevelThreshold};
-use crate::durability::character_progression::{
-    ExperienceAwardRequest, ExperienceCommitOutcome, ExperienceRewardOccurrence,
-};
+use crate::durability::character_progression::ExperienceCommitOutcome;
 use crate::durability::fresh_admission::FreshAdmissionStore;
-use crate::foundation::{MessageType, decode_wire_envelope};
+use crate::foundation::{
+    ChannelContentPin, ChannelRuntimeV1, MessageType, NodeId, decode_wire_envelope,
+};
 use crate::gameplay_transport::capabilities::{
     BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
 };
@@ -37,7 +37,6 @@ use oteryn_protocol_oteryn::{
     ClientCommandValue, CommandStatus, decode_command_result, decode_state_delta,
     encode_client_command,
 };
-use oteryn_simulation_determinism::{ExactI64, RoundingMode};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::AsyncWriteExt;
@@ -59,8 +58,8 @@ fn f_p11_sleeping_dragon_refuses_ineligible_dreams_and_rolls_back_failed_wayfare
             .open_character_authority(&seal)
             .await
             .map_err(debug)?;
-        let deps = Dependencies::new()?;
-        let (content, _) =
+        let mut deps = Dependencies::new()?;
+        let (content, activation_pin) =
             super::super::death_ml_loss_composed_fixtures::production_generation_with_pin(
                 deps.admitted.world_id,
                 "content-1",
@@ -80,18 +79,48 @@ fn f_p11_sleeping_dragon_refuses_ineligible_dreams_and_rolls_back_failed_wayfare
             Some(activation),
             Some(h.root.clone()),
         );
+        let generation = content.active().ok_or("active content")?;
+        let world = questpc8_wrath_source_dragon::world()?;
+        let cells = world
+            .movement_cells(activation_pin.qualified_room().movement_cells())
+            .map_err(debug)?;
+        let pin = ChannelContentPin::from_activation(
+            deps.admitted.world_id,
+            1,
+            generation.identity().server_artifact_digest(),
+            generation.identity().client_artifact_digest(),
+            activation_pin.frame_binding().digest(),
+            world.map_revision_digest(),
+            (33243, 31214, 10),
+        );
+        let mut runtime = ChannelRuntimeV1::from_committed_assignment(
+            deps.admitted.world_id,
+            deps.admitted.channel_id,
+            NodeId::decode(&id(1)).map_err(debug)?,
+            1,
+            1,
+            1,
+            "runtime-scope-assignment:1",
+            2,
+            pin,
+        )
+        .map_err(debug)?;
+        let reservation = runtime
+            .reserve_fresh_session(deps.admitted.game_session_id)
+            .map_err(debug)?;
+        deps.actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
+        runtime
+            .initialize_first_entry_position(deps.actor)
+            .map_err(debug)?;
+        deps.runtime = tokio::sync::Mutex::new(runtime);
         let mut owner = deps.owner(&h, &authority);
-        owner.active_generation = Some(content.active().ok_or("active progression content")?);
+        owner.active_generation = Some(generation);
+        owner.movement_cells = (&cells).into();
         owner.premium_coordinator = Some(&premium);
         owner.admit_premium(id(40), deps.admitted.game_session_id);
         deps.initialize(&owner).await;
-        owner
-            .runtime
-            .lock()
-            .await
-            .initialize_first_entry_position(deps.actor)
-            .map_err(debug)?;
         let mut admitted = deps.admitted;
+        admitted.runtime_actor = Some(deps.actor);
         admitted.first_entry = FirstEntryOutcome::Positioned;
         let (current, _) = FreshAdmissionStore::from_root(h.root.clone())
             .current_session_at(admitted.game_session_id)
@@ -101,7 +130,7 @@ fn f_p11_sleeping_dragon_refuses_ineligible_dreams_and_rolls_back_failed_wayfare
         owner.quest_catalogue = Some(Arc::new(lowered.catalogue().clone()));
         seed_revision(&owner, &admitted).await?;
         owner.admit_quest_session(&admitted).await;
-        let [dragon] = install(&owner, &admitted, [quest::NPC]).await?;
+        let dragon = questpc8_wrath_source_dragon::install(&owner, &admitted).await?;
         let dialogue: serde_json::Value = serde_json::from_str(include_str!(
             "../../../../../../../content/dialogues/quests-2/wrath-sleeping-dragon.json"
         ))?;
@@ -264,34 +293,6 @@ async fn seed_revision(
         .await
         .map_err(|()| "quest fence")?
         .ok_or("quest fence")?;
-    let stored = owner
-        .root
-        .read_character_progression(owner.character, fence.character_id)
-        .await
-        .map_err(debug)?
-        .ok_or("fixture progression")?;
-    let context = stored.context;
-    let policy = FiniteProgressionPolicy {
-        context: context.clone(),
-        policy_revision: stored.policy_revision.clone(),
-        reward_revision: stored.reward_revision.clone(),
-        death_policy_revision: "death-1".into(),
-        declared_difference_revision: context.declaration.clone(),
-        thresholds: [
-            LevelThreshold {
-                level: 50,
-                minimum_experience: ExactI64::new(1000),
-            },
-            LevelThreshold {
-                level: 51,
-                minimum_experience: ExactI64::new(1100),
-            },
-        ],
-        terminal_exclusive_experience: ExactI64::new(1200),
-        death_loss_numerator: 1,
-        death_loss_denominator: 10,
-        death_loss_rounding: RoundingMode::Floor,
-    };
     let outcome = owner
         .revision_sequencer
         .acquire(fence.character_id)
@@ -301,14 +302,7 @@ async fn seed_revision(
             owner.character,
             owner.holder,
             fence,
-            ExperienceAwardRequest {
-                occurrence: ExperienceRewardOccurrence::from_bytes(id(89)).map_err(debug)?,
-                amount: ExactI64::new(5),
-                context,
-                policy_revision: stored.policy_revision,
-                reward_revision: stored.reward_revision,
-                policy,
-            },
+            xp_request(89)?,
             None,
         )
         .await
