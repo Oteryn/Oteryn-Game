@@ -86,12 +86,12 @@ fn f_p11_last_hrodmir_discovery_awards_race_to_the_pole() -> TestResult {
         );
         support::seed(&h, world.base().digest()).await?;
         let mut subareas = serde_json::Map::new();
-        for entry in table
+        for region in table
             .areas
             .iter()
             .filter(|entry| entry.parent == Some(area))
         {
-            let progress = if entry.id == subarea {
+            let progress = if region.id == subarea {
                 let mut points =
                     vec![serde_json::json!({"x":entry.x,"y":entry.y,"floor":entry.floor})];
                 for run in table.runs.iter().filter(|run| run.subarea == subarea) {
@@ -108,7 +108,7 @@ fn f_p11_last_hrodmir_discovery_awards_race_to_the_pole() -> TestResult {
             } else {
                 serde_json::json!({"discovered":true,"exploration":null})
             };
-            subareas.insert(entry.id.to_string(), progress);
+            subareas.insert(region.id.to_string(), progress);
         }
         let mut tx = h.pool.begin().await?;
         sqlx::query("SET LOCAL session_replication_role=replica")
