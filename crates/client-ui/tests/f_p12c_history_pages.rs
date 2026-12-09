@@ -6,15 +6,14 @@ use oteryn_client_ui::cyclopedia_character::{
 };
 use oteryn_client_ui::cyclopedia_death_details::history_label;
 
-// Literal command-result bodies keep the fixture independent of the server encoder.
-// The extended death row uses the field order in cyclopedia-character-v1.md.
-const DEATH: &[u8] =
-    b"\x02\x01\x00\x05\0\0\0\0\0\0\0\x0fDied at Level 8\x08\0\0\0\x05Pvpci\x06Mirela\x01";
-// Command 388 result captured from a PostgreSQL-backed dispatch session.
-const UNJUSTIFIED_KILL: &[u8] =
-    b"\x03\x01\x00\xb2\x05\x4f\x5c\xa2\x01\x00\x00\x01\x0dKilled Pvpcj.";
-const WAR_KILL: &[u8] = b"\x03\x01\x00\x06\0\0\0\0\0\0\0\x02\x0bKilled Ben.";
-const EMPTY_KILL_PAGE: &[u8] = b"\x03\0\0";
+// Command 388 reply bodies captured by the P12c PostgreSQL dispatch tests.
+const DEATH: &[u8] = b"\x02\x01\x00\x95\x85i\x5c\xa2\x01\x00\x00\x19Died at Level 50 by Pvpci2\x00\x00\x00\x05Pvpci\x05Pvpcj\x01";
+const PVP_PAGES: [&[u8]; 4] = [
+    b"\x03\x01\x00\x17gi\x5c\xa2\x01\x00\x00\x01\x0dKilled Pvpck.",
+    b"\x03\x01\x00\x16gi\x5c\xa2\x01\x00\x00\x02\x0dKilled Pvpcj.",
+    b"\x03\x01\x00\x16gi\x5c\xa2\x01\x00\x00\x01\x0dKilled Pvpci.",
+    b"\x03\x00\x00",
+];
 
 #[test]
 fn extended_death_page_renders_both_attacker_names_and_unjustified_flag() -> Result<(), &'static str>
@@ -48,14 +47,14 @@ fn extended_death_page_renders_both_attacker_names_and_unjustified_flag() -> Res
             death.most_damage.as_str(),
             death.unjustified
         ),
-        (5, 8, "Pvpci", "Mirela", true)
+        (1_796_846_749_077, 50, "Pvpci", "Pvpcj", true)
     );
     assert_eq!(
         history_label(row),
-        "5\tDeath\t8\tPvpci\tMirela\tYes\tDied at Level 8"
+        "1796846749077\tDeath\t50\tPvpci\tPvpcj\tYes\tDied at Level 50 by Pvpci"
     );
     assert!(panel_text(&panel).contains(
-        "5: Died at Level 8 (level 8, killed by Pvpci, most damage Mirela, unjustified)"
+        "1796846749077: Died at Level 50 by Pvpci (level 50, killed by Pvpci, most damage Pvpcj, unjustified)"
     ));
     Ok(())
 }
@@ -67,35 +66,39 @@ fn pvp_history_renders_statuses_and_replaces_rows_at_page_boundaries() -> Result
         limit: 1,
         ..Default::default()
     };
-    for (index, (intent, offset, payload, rendered)) in [
-        (
-            Intent::SelectTab(CharacterTab::RecentPvpKills),
-            0,
-            UNJUSTIFIED_KILL,
-            Some((
-                1_796_845_012_402,
-                KillStatus::Unjustified,
-                "Killed Pvpcj.",
-                "Unjustified",
-            )),
-        ),
-        (
-            Intent::Next,
-            1,
-            WAR_KILL,
-            Some((6, KillStatus::GuildWar, "Killed Ben.", "Guild war")),
-        ),
-        (Intent::Next, 2, EMPTY_KILL_PAGE, None),
-        (
-            Intent::Previous,
-            1,
-            WAR_KILL,
-            Some((6, KillStatus::GuildWar, "Killed Ben.", "Guild war")),
-        ),
+    let expected = [
+        Some((
+            1_796_846_741_271,
+            KillStatus::Unjustified,
+            "Killed Pvpck.",
+            "Unjustified",
+        )),
+        Some((
+            1_796_846_741_270,
+            KillStatus::GuildWar,
+            "Killed Pvpcj.",
+            "Guild war",
+        )),
+        Some((
+            1_796_846_741_270,
+            KillStatus::Unjustified,
+            "Killed Pvpci.",
+            "Unjustified",
+        )),
+        None,
+    ];
+    for (index, (intent, offset)) in [
+        (Intent::SelectTab(CharacterTab::RecentPvpKills), 0),
+        (Intent::Next, 1),
+        (Intent::Next, 2),
+        (Intent::Next, 3),
+        (Intent::Previous, 2),
     ]
     .into_iter()
     .enumerate()
     {
+        let payload = PVP_PAGES[usize::from(offset)];
+        let rendered = expected[usize::from(offset)];
         let query = request(&mut panel, intent).ok_or("PvP page request")?;
         assert_eq!(query.payload, [3, offset, 0, 1]);
         assert!(apply_result(&mut panel, &reply(index as u64 + 1, payload)));
