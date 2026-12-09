@@ -368,6 +368,15 @@ impl FieldStepTurn<'_> {
     ) -> Result<FieldStepTurn<'owner>, crate::durability::DurabilityError> {
         use crate::durability::DurabilityError::Unavailable;
         let permit = owner.spell_lane.try_resume_read(lane).ok_or(Unavailable)?;
+        Self::bind(owner, permit, object_revision)
+    }
+
+    fn bind<'owner>(
+        owner: &'owner ComposedFreshAdmission<'_, '_, '_>,
+        permit: crate::durability::spell_owner_commit::SpellLanePermit,
+        object_revision: Option<u64>,
+    ) -> Result<FieldStepTurn<'owner>, crate::durability::DurabilityError> {
+        use crate::durability::DurabilityError::Unavailable;
         let runtime = owner.runtime.try_lock().map_err(|_| Unavailable)?;
         let states = owner
             .states
@@ -690,11 +699,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .map(|item| item.item_instance_id)
                 })
                 .flatten();
-            if let Some(item) = removal {
-                crate::durability::field_removal::remove_field_in_transaction(
-                    &mut tx, owner.root, &read, item, None, None, None,
-                ).await.map_err(|_| DurabilityError::Unavailable)?;
-            }
             #[cfg(test)]
             if let Ok(Some((read, resume))) = FIELD_STEP_READ.try_with(std::cell::Cell::take) {
                 read.notify_one();
@@ -733,20 +737,35 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             match validation {
                 Ok((contact, player)) => {
-                    let (current, mut player) = if let Some(contact) = player {
+                    let entry = if let Some(contact) = player {
                         let damage_room = owner.rooms().gate_periodic_damage()
                             .ok_or(DurabilityError::Unavailable)?;
                         let entry = super::player_field::PreparedPlayerFieldEntry::capture(
                             damage_room, runtime, states, current.objects.as_deref().ok_or(DurabilityError::Unavailable)?,
                             actor, session, destination, now_us, contact,
                         )?;
-                        let mint_death = states.mint_death;
-                        let lane = current.permit.read_fence();
-                        drop(current);
-                        let player = entry.record(owner, step_tx.transaction(), &read, &step, damage_room, mint_death).await?;
-                        let mut current = FieldStepTurn::try_resume(owner, &lane, object_revision)?;
+                        Some((entry, damage_room, states.mint_death))
+                    } else {
+                        None
+                    };
+                    let (current, mut player) = if removal.is_some() || entry.is_some() {
+                        let FieldStepTurn { permit, runtime, states, objects } = current;
+                        drop((runtime, states, objects));
+                        let write = read.authorize_write(step_tx.transaction(), &permit, owner.root)
+                            .await.map_err(|_| DurabilityError::Unavailable)?;
+                        if let Some(item) = removal {
+                            crate::durability::field_removal::remove_field_in_transaction(
+                                step_tx.transaction(), owner.root, &write, item, None, None, None,
+                            ).await.map_err(|_| DurabilityError::Unavailable)?;
+                        }
+                        let player = if let Some((entry, damage_room, mint_death)) = &entry {
+                            entry.record(owner, step_tx.transaction(), &write, &step, damage_room, *mint_death).await?
+                        } else {
+                            None
+                        };
+                        let mut current = FieldStepTurn::bind(owner, permit, object_revision)?;
                         if !step.matches_current(&current.runtime)
-                            || !entry.matches_current(&current.runtime, &current.states)
+                            || entry.as_ref().is_some_and(|(entry, _, _)| !entry.matches_current(&current.runtime, &current.states))
                             || current.runtime.read_actor_position(actor) != Ok(origin)
                             || !current.runtime.player_step_allowed(actor, session, direction.delta())
                             || current.states.has_pending_spell_commit(actor, session)
@@ -827,7 +846,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         return Ok(());
                     }
                     if let Some(item) = removal && outcome.as_ref().is_some_and(Result::is_ok) {
-                        let pending=super::super::field_removal::PendingFieldRemoval{fence,content:source.source_digest(),target:read.target().clone(),item,tool:None,command:None,binding:None};
+                        let pending=super::super::field_removal::PendingFieldRemoval{actor,fence,content:source.source_digest(),target:read.target().clone(),item,tool:None,command:None,binding:None};
                         let mut receipt = permit.detach_receipt(pending, super::super::field_removal::park);
                         drop((objects, states_guard, runtime_guard));
                         #[cfg(test)]

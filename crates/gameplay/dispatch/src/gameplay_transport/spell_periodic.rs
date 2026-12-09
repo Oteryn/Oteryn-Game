@@ -659,13 +659,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )?;
                     (cycle, captured)
                 };
-                let next_lane = permit.read_fence();
-                drop(permit);
+                let write = read
+                    .authorize_write(&mut tx, &permit, owner.root)
+                    .await
+                    .map_err(|_| DurabilityError::Unavailable)?;
                 let pending = owner
                     .stage_player_field_ticks(
                         &mut tx,
                         &captured,
-                        &read,
+                        &write,
                         actor,
                         session,
                         position,
@@ -677,10 +679,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                     .await?;
                 let mut receipt = {
-                    let permit = owner
-                        .spell_lane
-                        .try_resume_read(&next_lane)
-                        .ok_or(DurabilityError::Unavailable)?;
                     let runtime = owner
                         .runtime
                         .try_lock()

@@ -251,6 +251,13 @@ impl SpellLanePermit {
         }
     }
 
+    pub(super) fn continues_read(&self, fence: &SpellLaneReadFence) -> bool {
+        let current = self.read_fence();
+        current.lane.ptr_eq(&fence.lane)
+            && (current.acquisitions == fence.acquisitions
+                || current.acquisitions == fence.acquisitions.wrapping_add(1))
+    }
+
     /// Infallible fresh scoped permit for the MINT test-support facade. The typed
     /// scope has already been validated; acquiring its empty lane cannot fail.
     #[cfg(any(test, feature = "test-support"))]
@@ -395,9 +402,9 @@ impl<T: Send + 'static> DetachedSpellReceipt<T> {
         held(self.attempt.as_mut())
     }
 
-    /// Borrow the lane for a fenced read during reconciliation. The receipt
+    /// Borrow the exact lane marker during reconciliation. The receipt
     /// still owns the attempt and continues to exclude other lane owners.
-    pub(super) fn try_read_permit(&self) -> Option<SpellLanePermit> {
+    pub fn try_permit(&self) -> Option<SpellLanePermit> {
         let guard = Arc::clone(&self.lane.state).try_lock_owned().ok()?;
         if !guard
             .detached

@@ -131,7 +131,7 @@ impl<'runtime> QuestCreatureUseProof<'runtime> {
         }
         let authority = match assert_spell_item_authority_with_recovery(
             tx,
-            corpse.permit.into(),
+            corpse.permit,
             owner.0,
             owner.1,
             node,

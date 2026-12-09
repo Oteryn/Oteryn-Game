@@ -116,7 +116,7 @@ impl DurabilityRoot {
                 let busy:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_elemental_boss_latches WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid AND rule=$3 AND reset_epoch=$4)")
                     .bind(world.as_bytes().as_slice()).bind(channel.as_bytes().as_slice()).bind(&target.rule).bind(target.reset_epoch).fetch_one(&mut **tx).await?;
                 if busy {return Ok(AltarArrivalReceipt{moved,summon:None});}
-                let authority=assert_spell_item_authority_with_recovery(&mut tx,permit.into(),&root,&record,&node,&fence,command,content.loop_content_digest()).await.map_err(spell_error)?;
+                let authority=assert_spell_item_authority_with_recovery(&mut tx,permit,&root,&record,&node,&fence,command,content.loop_content_digest()).await.map_err(spell_error)?;
                 let Some(field_reads)=fields::read(&mut tx,&authority,ground,&target,content.loop_content_digest()).await? else {return Ok(AltarArrivalReceipt{moved,summon:None});};
                 let revision:String=sqlx::query_scalar("SELECT state_revision::text FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid")
                     .bind(request.item.as_slice()).fetch_one(&mut **tx).await?;

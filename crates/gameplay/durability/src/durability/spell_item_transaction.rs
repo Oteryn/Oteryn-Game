@@ -13,7 +13,7 @@ use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_f
 use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::spell_items_abi::*;
-use super::spell_owner_commit::{DetachedSpellReceipt, SpellLanePermit};
+use super::spell_owner_commit::{DetachedSpellReceipt, SpellLanePermit, SpellLaneReadFence};
 use super::{DurabilityError, DurabilityRoot};
 use crate::durability::item_mint::{GroundPlacement, TypedDefinitionRef};
 use crate::foundation::CommandRef;
@@ -245,7 +245,7 @@ impl DurabilityRoot {
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
                     let authority = match assert_spell_item_authority_with_recovery(
                         &mut tx,
-                        window.permit().into(),
+                        window.permit(),
                         &root,
                         &recovery,
                         &node,
@@ -889,6 +889,8 @@ pub async fn check_scope_transaction(
 /// compares all bindings and retains its owner borrow through consumption.
 pub struct StandingTileRead {
     authority: SpellItemScopeAuthority,
+    lane: SpellLaneReadFence,
+    allow_forced_grace: bool,
     fence: CurrentCharacterItemFence,
     content_digest: [u8; 32],
     items: DurableTileItems,
@@ -898,6 +900,22 @@ impl StandingTileRead {
     /// A detached/historical read cannot be replayed as a new owner pass.
     pub async fn check_transaction(&self, tx: &mut Transaction<'_, Postgres>) -> Result<()> {
         check_scope_transaction(tx, &self.authority).await
+    }
+    /// Bind the read to the live lane and recheck the Character fence before
+    /// handing the transaction's field writers a capability.
+    pub async fn authorize_write<'a>(
+        &'a self,
+        tx: &mut Transaction<'_, Postgres>,
+        permit: &'a SpellLanePermit,
+        root: &DurabilityRoot,
+    ) -> Result<StandingTileWrite<'a>> {
+        permit.check_scope(self.fence.runtime_scope)?;
+        if !permit.continues_read(&self.lane) {
+            return Err(SpellItemError::Rejected("standing write lane changed"));
+        }
+        self.check_transaction(tx).await?;
+        check_standing_player_fence(tx, root, &self.fence, self.allow_forced_grace).await?;
+        Ok(StandingTileWrite { read: self, permit })
     }
     pub fn observed_at_unix_ms(&self) -> i64 {
         self.observed_at_unix_ms
@@ -913,6 +931,18 @@ impl StandingTileRead {
     }
     pub fn items(&self) -> &[DurableTileItem] {
         &self.items.items
+    }
+}
+
+/// A transaction-bound standing read with a borrow of its current lane permit.
+pub struct StandingTileWrite<'a> {
+    read: &'a StandingTileRead,
+    permit: &'a SpellLanePermit,
+}
+
+impl StandingTileWrite<'_> {
+    pub fn read(&self) -> &StandingTileRead {
+        self.read
     }
 }
 
@@ -958,7 +988,7 @@ impl<T: Send + 'static> DetachedSpellReceipt<T> {
         content_digest: [u8; 32],
         target: &SpellGroundTarget,
     ) -> Result<StandingTileRead> {
-        let permit = self.try_read_permit().ok_or(DurabilityError::Unavailable)?;
+        let permit = self.try_permit().ok_or(DurabilityError::Unavailable)?;
         read_standing_player_tile_in_transaction(
             tx, &permit, root, recovery, node, fence, content_digest, target,
         ).await
@@ -991,6 +1021,30 @@ async fn read_standing_player_tile_with_recovery(
         fence.scope_ownership_generation.get(),
     )
     .await?;
+    check_standing_player_fence(tx, root, fence, allow_forced_grace).await?;
+    let rows = locked_tile_rows_for_scope(tx, &authority, target).await?;
+    let items = decode_tile_rows(rows, authority.ownership_generation, target)?;
+    let observed_at_unix_ms: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM statement_timestamp())*1000)::bigint")
+            .fetch_one(&mut **tx)
+            .await?;
+    Ok(StandingTileRead {
+        authority,
+        lane: permit.read_fence(),
+        allow_forced_grace,
+        fence: *fence,
+        content_digest,
+        items,
+        observed_at_unix_ms,
+    })
+}
+
+async fn check_standing_player_fence(
+    tx: &mut Transaction<'_, Postgres>,
+    root: &DurabilityRoot,
+    fence: &CurrentCharacterItemFence,
+    allow_forced_grace: bool,
+) -> Result<()> {
     let session = super::fresh_admission::FreshAdmissionStore::from_root(root.clone())
         .current_session_in_transaction(tx, fence.game_session_id)
         .await?;
@@ -1014,20 +1068,9 @@ async fn read_standing_player_tile_with_recovery(
             "standing player root/lease is not current",
         ));
     }
-    let rows = locked_tile_rows_for_scope(tx, &authority, target).await?;
-    let items = decode_tile_rows(rows, authority.ownership_generation, target)?;
-    let observed_at_unix_ms: i64 =
-        sqlx::query_scalar("SELECT floor(extract(epoch FROM statement_timestamp())*1000)::bigint")
-            .fetch_one(&mut **tx)
-            .await?;
-    Ok(StandingTileRead {
-        authority,
-        fence: *fence,
-        content_digest,
-        items,
-        observed_at_unix_ms,
-    })
+    Ok(())
 }
+
 
 pub async fn assert_spell_item_scope_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
@@ -1362,7 +1405,7 @@ pub async fn assert_spell_item_authority_in_transaction(
         .map_err(|_| SpellItemError::Rejected("recovery authority"))?;
     assert_spell_item_authority_with_recovery(
         tx,
-        permit.into(),
+        permit,
         root,
         &record,
         node,
@@ -1373,31 +1416,20 @@ pub async fn assert_spell_item_authority_in_transaction(
     .await
 }
 
-/// Current lane evidence accepted by the Character Item authority minter.
-pub(super) enum SpellItemAuthorityProof<'a> {
-    Permit(&'a SpellLanePermit),
-    Standing(&'a StandingTileRead),
-}
-
-impl<'a> From<&'a SpellLanePermit> for SpellItemAuthorityProof<'a> {
-    fn from(permit: &'a SpellLanePermit) -> Self {
-        Self::Permit(permit)
-    }
-}
-
 /// A field source may record harm in the transaction of a sealed standing
 /// read. The read already owns Ground serialization; the source still has to
 /// qualify independently against the canonical current Character and node.
 #[allow(clippy::too_many_arguments, reason = "scope and Character authority are proved independently")]
 pub async fn assert_standing_field_source(
     tx: &mut Transaction<'_, Postgres>,
-    standing: &StandingTileRead,
+    write: &StandingTileWrite<'_>,
     root: &DurabilityRoot,
     recovery: &ReconciledCharacterAuthority<'_, '_>,
     node: &NodeIncarnationProof,
     fence: &CurrentCharacterItemFence,
     command: CommandRef,
 ) -> Result<SpellItemAuthority> {
+    let standing = write.read();
     if !standing.items().iter().any(|item| {
         item.field_origin.as_ref().is_some_and(|origin| {
             origin.character_id == *fence.character_id.as_bytes()
@@ -1408,31 +1440,33 @@ pub async fn assert_standing_field_source(
     }) {
         return Err(SpellItemError::Rejected("current standing field source"));
     }
-    let record = recovery.record_for(root)
-        .map_err(|_| SpellItemError::Rejected("recovery authority"))?;
-    assert_spell_item_authority_with_recovery(
-        tx, SpellItemAuthorityProof::Standing(standing), root, &record, node, fence,
-        command, standing.content_digest(),
-    ).await
+    assert_delayed_condition_source(tx, write, root, recovery, node, fence, command).await
 }
 
 /// Delayed condition lineage already has a fenced victim standing read. The
 /// source still needs its independent current SQL authority in that scope.
 pub async fn assert_delayed_condition_source(
     tx: &mut Transaction<'_, Postgres>,
-    standing: &StandingTileRead,
+    write: &StandingTileWrite<'_>,
     root: &DurabilityRoot,
     recovery: &ReconciledCharacterAuthority<'_, '_>,
     node: &NodeIncarnationProof,
     fence: &CurrentCharacterItemFence,
     command: CommandRef,
 ) -> Result<SpellItemAuthority> {
+    let standing = write.read();
+    standing.check_transaction(tx).await?;
+    if fence.runtime_scope != standing.fence.runtime_scope
+        || fence.scope_ownership_generation != standing.fence.scope_ownership_generation
+    {
+        return Err(SpellItemError::Rejected("standing source scope mismatch"));
+    }
     let record = recovery
         .record_for(root)
         .map_err(|_| SpellItemError::Rejected("recovery authority"))?;
     assert_spell_item_authority_with_recovery(
         tx,
-        SpellItemAuthorityProof::Standing(standing),
+        write.permit,
         root,
         &record,
         node,
@@ -1449,7 +1483,7 @@ pub async fn assert_delayed_condition_source(
 )]
 pub(super) async fn assert_spell_item_authority_with_recovery(
     tx: &mut Transaction<'_, Postgres>,
-    proof: SpellItemAuthorityProof<'_>,
+    permit: &SpellLanePermit,
     root: &DurabilityRoot,
     record: &crate::character_recovery_fence::CharacterRecoveryFenceV1,
     node: &NodeIncarnationProof,
@@ -1457,18 +1491,7 @@ pub(super) async fn assert_spell_item_authority_with_recovery(
     command: CommandRef,
     compatible_content_digest: [u8; 32],
 ) -> Result<SpellItemAuthority> {
-    match proof {
-        SpellItemAuthorityProof::Permit(permit) => permit.check_scope(fence.runtime_scope)?,
-        SpellItemAuthorityProof::Standing(standing) => {
-            standing.check_transaction(tx).await?;
-            if fence.runtime_scope != standing.fence.runtime_scope
-                || fence.scope_ownership_generation != standing.fence.scope_ownership_generation
-                || compatible_content_digest != standing.content_digest()
-            {
-                return Err(SpellItemError::Rejected("standing source scope mismatch"));
-            }
-        }
-    }
+    permit.check_scope(fence.runtime_scope)?;
     assert_current_spell_item_fence(tx, record, node, fence, command, compatible_content_digest)
         .await?;
     let world = fence.runtime_scope.world_id();

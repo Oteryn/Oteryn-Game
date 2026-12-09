@@ -127,14 +127,14 @@ const NON_LANE_KEY33_READS: &[(&str, &str)] = &[
 /// Lane-derived proofs: a permit or window directly, or a scope/item authority that is only
 /// minted by the permit-taking `assert_spell_item_*_with_recovery` functions, or a
 /// `PhysicalItemOwner`, whose variants only borrow one of those authorities, or a
-/// `StandingTileRead`, which owns a private scope authority from its permit-taking reader.
+/// `StandingTileWrite`, which borrows a live permit for the transaction.
 const LANE_PROOFS: [&str; 6] = [
     "SpellLanePermit",
     "SpellCommitWindow",
     "SpellItemScopeAuthority",
     "SpellItemAuthority",
     "PhysicalItemOwner",
-    "StandingTileRead",
+    "StandingTileWrite",
 ];
 
 /// Private helpers without a proof parameter, pinned to the proof-holding caller in the same file.
@@ -387,6 +387,10 @@ fn lane_proof_authorities_are_minted_only_behind_a_permit() {
         signature_of(&text, "read_standing_player_tile_with_recovery")
             .contains("permit: &SpellLanePermit,"),
         "StandingTileRead must be minted behind a lane permit"
+    );
+    assert!(
+        text.contains("pub struct StandingTileWrite<'a> { read: &'a StandingTileRead, permit: &'a SpellLanePermit,"),
+        "standing-field writers must borrow a live lane permit"
     );
     assert!(
         text.contains("pub(super) async fn assert_creature_event_scope_in_transaction("),

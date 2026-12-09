@@ -14,6 +14,11 @@ use oteryn_gameplay_foundation::foundation::condition::{
 };
 use sha2::{Digest, Sha256};
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static FIELD_RESTAGE_BUSY_LANE: ();
+}
+
 #[derive(Debug)]
 pub(super) struct PlayerFieldContact {
     pub(super) origin: DurableFieldOrigin,
@@ -341,7 +346,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         &self,
         tx: &mut Type2Transaction<'_>,
         captured: &PlayerFieldTickFacts,
-        read: &storage::StandingTileRead,
+        write: &storage::StandingTileWrite<'_>,
         actor: ExactActorRef,
         session: GameSessionId,
         position: MovementLocalPosition,
@@ -351,9 +356,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         mut next: PlayerSpellState,
         ticks: Vec<ConditionTick<String>>,
     ) -> Result<PendingPlayerField, DurabilityError> {
-        read.check_transaction(tx)
-            .await
-            .map_err(|_| DurabilityError::Unavailable)?;
+        let read = write.read();
         if !crate::durability::fresh_admission::FreshAdmissionStore::from_root(self.root.clone())
             .check_current_runtime_capabilities(
                 tx,
@@ -432,7 +435,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 if ruse {
                     Ok(damage)
                 } else {
-                    self.equipped_field_damage(tx, read, element, damage, initial, cycle)
+                    self.equipped_field_damage(tx, write, element, damage, initial, cycle)
                         .await
                 }
             };
@@ -576,7 +579,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             );
             let authority = storage::assert_delayed_condition_source(
                 tx,
-                read,
+                write,
                 self.root,
                 self.character,
                 self.holder,
@@ -791,7 +794,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             None
         };
         let binding = cycle_binding(&before, &next, position, &ticks);
-        crate::durability::pvp_live::record_field_cycle_in_transaction(tx, read, cycle, binding)
+        crate::durability::pvp_live::record_field_cycle_in_transaction(tx, write, cycle, binding)
             .await
             .map_err(|_| DurabilityError::Unavailable)?;
         Ok(PendingPlayerField {
@@ -890,8 +893,27 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     tx.into_inner().rollback().await?;
                     return Ok(false);
                 };
+                #[cfg(test)]
+                let _busy_lane = if FIELD_RESTAGE_BUSY_LANE.try_with(|()| ()).is_ok() {
+                    Some(owner.spell_lane.try_acquire().ok_or(DurabilityError::Unavailable)?)
+                } else {
+                    None
+                };
+                let permit = receipt.try_permit().ok_or(DurabilityError::Unavailable)?;
+                let current = {
+                    let runtime = owner.runtime.try_lock().map_err(|_| DurabilityError::Unavailable)?;
+                    let states = owner.states.spell_states.try_lock().map_err(|_| DurabilityError::Unavailable)?;
+                    let objects = owner.door.try_lock().map_err(|_| DurabilityError::Unavailable)?;
+                    captured.matches_current(&runtime, &states, &objects, pending)
+                };
+                if !current {
+                    tx.into_inner().rollback().await?;
+                    return Ok(false);
+                }
+                let write = read.authorize_write(&mut tx, &permit, owner.root).await
+                    .map_err(|_| DurabilityError::Unavailable)?;
                 let replacement = owner.stage_player_field_ticks(
-                    &mut tx, captured, &read, pending.actor, pending.session, pending.position,
+                    &mut tx, captured, &write, pending.actor, pending.session, pending.position,
                     pending.now_us, pending.initial, pending.before.clone(),
                     pending.condition_next.clone(), pending.ticks.clone(),
                 ).await;
@@ -914,6 +936,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     }
                     replacement.reserve_install(&mut states)?;
                 }
+                drop(permit);
                 *receipt.attempt_mut() = replacement;
                 receipt.commit(tx.into_inner(), deadline).await?;
                 Ok(true)

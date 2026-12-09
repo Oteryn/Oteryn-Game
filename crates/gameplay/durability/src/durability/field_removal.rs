@@ -1,16 +1,16 @@
 //! Entry/tool retirement of a conjured barrier under its actual Ground owner.
-use super::spell_item_transaction::{SpellItemError, StandingTileRead};
+use super::spell_item_transaction::{SpellItemError, StandingTileWrite};
 use sqlx::{Postgres, Row, Transaction};
 
 /// RUNEUSE0-RL-06: the accepted total of live fields in a channel.
 pub(super) const CHANNEL_FIELDS_MAX: i64 = 20_000;
 
-/// The sealed tile read owns the Item and Channel locks. Removal is keyed by
+/// The write proof binds the locked tile to the live lane. Removal is keyed by
 /// the unique Item, so a lost acknowledgement cannot remove a replacement.
 pub async fn remove_field_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
     root: &super::DurabilityRoot,
-    read: &StandingTileRead,
+    write: &StandingTileWrite<'_>,
     item: [u8; 16],
     tool: Option<[u8; 16]>,
     command: Option<u64>,
@@ -22,6 +22,7 @@ pub async fn remove_field_in_transaction(
     {
         return Err(SpellItemError::Rejected("field tool command identity"));
     }
+    let read = write.read();
     read.check_transaction(tx).await?;
     let row = read
         .items()
