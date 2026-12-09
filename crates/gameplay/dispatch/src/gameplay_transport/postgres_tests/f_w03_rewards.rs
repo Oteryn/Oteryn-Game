@@ -191,7 +191,7 @@ fn scenario(case: Case) -> TestResult {
             1,
             1,
             "runtime-scope-assignment:1",
-            2,
+            3,
             content_pin,
         )
         .map_err(|error| format!("W03 fixture Channel runtime: {error:?}"))?;
@@ -639,7 +639,7 @@ async fn lost_ack(
         ended
     };
     let driving = async {
-        wait_for_snapshot(&mut client).await?;
+        let mut last_applied = wait_for_snapshot(&mut client).await?;
         let frame = encode_client_command(
             admitted.continuity.connection_generation,
             &ClientCommandValue {
@@ -652,28 +652,30 @@ async fn lost_ack(
         write_frame(&mut client, &frame).await?;
         loop {
             match read_frame(&mut client).await {
-                Ok(frame) => assert_ne!(
-                    decode_wire_envelope(&frame).map_err(debug)?.message_type(),
-                    MessageType::CommandResult
-                ),
+                Ok(frame) => {
+                    let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+                    assert_ne!(envelope.message_type(), MessageType::CommandResult);
+                    last_applied = last_applied.max(envelope.server_sequence());
+                }
                 Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => break,
                 Err(error) => return Err(error.into()),
             }
         }
-        Ok::<(), Box<dyn std::error::Error>>(())
+        Ok::<u64, Box<dyn std::error::Error>>(last_applied)
     };
     let (end, result) = tokio::time::timeout(
         Duration::from_secs(30),
         super::fixture::join_two(serving, driving),
     )
     .await?;
-    result?;
+    let last_applied = result?;
     let lost = match end {
         ConnectionEnd::AdmittedThenDisconnected(current)
         | ConnectionEnd::AdmittedThenClosed(current, _) => current,
         _ => return Err(format!("reward result write ended with {end:?}").into()),
     };
     assert_eq!(lost.continuity.next_command_id, 3);
+    assert!(last_applied < lost.continuity.server_sequence);
     let settled = custody(h).await?;
     assert_eq!(settled.2, before.2 + 1);
     assert_eq!(settled.3, before.3 + 1);
@@ -700,7 +702,7 @@ async fn lost_ack(
         &oteryn_protocol_oteryn::recovery::ClientResumeValue {
             game_session_id: lost.game_session_id,
             reconnect_material: token.as_bytes(),
-            last_applied_server_sequence: lost.continuity.server_sequence,
+            last_applied_server_sequence: last_applied,
             schema_revision: 1,
             client_build_id: "w03-lost-ack",
             supported_capabilities: lost.continuity.selected_capabilities.as_slice(),
@@ -785,13 +787,23 @@ async fn lost_ack(
     Ok(())
 }
 
-async fn wait_for_snapshot(client: &mut tokio::io::DuplexStream) -> TestResult {
+async fn wait_for_snapshot(client: &mut tokio::io::DuplexStream) -> TestResult<u64> {
+    let mut target_sequence = None;
     loop {
         let frame = read_frame(client).await?;
-        if decode_wire_envelope(&frame).map_err(debug)?.message_type()
-            == MessageType::SnapshotCommit
-        {
-            return Ok(());
+        let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+        match envelope.message_type() {
+            MessageType::SnapshotBegin => {
+                target_sequence = Some(
+                    oteryn_protocol_oteryn::decode_snapshot_begin(envelope.payload())
+                        .map_err(debug)?
+                        .target_server_sequence,
+                );
+            }
+            MessageType::SnapshotCommit => {
+                return target_sequence.ok_or_else(|| "snapshot commit without begin".into());
+            }
+            _ => {}
         }
     }
 }
