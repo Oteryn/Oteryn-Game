@@ -12,7 +12,7 @@ use wire::{chat, vip_presence as presence, world_object, world_spatial};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const ID: [u8; 16] = [1, 3, 4, 5, 6, 7, 0x70, 9, 0x80, 11, 12, 13, 14, 15, 16, 17];
-const CAPS: &[u32] = &[6, 7, 43, 258, 513];
+const CAPS: &[u32] = &[6, 7, 40, 42, 43, 258, 513];
 const DEADLINE: Duration = Duration::from_secs(3);
 
 #[test]
@@ -90,6 +90,13 @@ async fn exercise() -> TestResult {
         "Alice — Online — Lobby"
     );
     assert!(presence_notices(&names, &presence::PresenceBatch::default(), &initial).is_empty());
+    let before: serde_json::Value =
+        serde_json::from_str(panel.view.as_deref().ok_or("first VIP view")?)?;
+    assert_eq!(
+        before["groups"],
+        serde_json::json!([{"group": 4, "name": "Guild"}])
+    );
+    assert_eq!(before["entries"][0]["notify"], false);
     let continuity = session.disconnect();
 
     let (stream, mut server) = tokio::io::duplex(16 * 1024);
