@@ -1,11 +1,12 @@
 use oteryn_client::play::PlayView;
 use oteryn_client_assets::world::{MANIFEST_PATH, MANIFEST_SHA256};
 use oteryn_client_assets::{AppearanceIndex, AssetStore, Catalog, Placement, SpriteSheets};
+use oteryn_protocol_oteryn::GameSessionId;
 use oteryn_protocol_oteryn::world_map::{
     MapDefinition, MapItem, MapOrigin, MapTile, MapViewHeader, WorldMapViewSnapshot,
 };
 use oteryn_renderer::TileCoord;
-use oteryn_session::{ActorPosition, GameSessionId, JoinSnapshot, WorldSpatialObservation};
+use oteryn_session::{ActorPosition, JoinSnapshot, WorldSpatialObservation};
 use sha2::{Digest, Sha256};
 use std::num::NonZeroU32;
 use std::path::Path;
