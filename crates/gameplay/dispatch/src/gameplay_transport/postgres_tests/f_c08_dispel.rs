@@ -30,6 +30,7 @@ enum Case {
     HealAfterCleanse,
     LongerModifier,
     ExpiredSelfTarget,
+    ImmuneTarget,
     CleanTarget,
 }
 
@@ -46,6 +47,7 @@ impl Case {
                 "antidote_rejects_expired_self_target_without_burning_the_dose"
             }
             Self::LostAck => "antidote_lost_ack_recovery_does_not_revive_poison_or_charge_twice",
+            Self::ImmuneTarget => "immune_target_refuses_skill_potion_without_consuming_a_dose",
             Self::CleanTarget => "antidote_on_clean_target_charges_once_and_preserves_fire",
         }
     }
@@ -74,6 +76,11 @@ fn longer_skill_modifier_refuses_potion_without_consumption_until_expiry() -> Te
 #[test]
 fn antidote_rejects_expired_self_target_without_burning_the_dose() -> TestResult {
     run_case(Case::ExpiredSelfTarget)
+}
+
+#[test]
+fn immune_target_refuses_skill_potion_without_consuming_a_dose() -> TestResult {
+    run_case(Case::ImmuneTarget)
 }
 
 fn run_case(case: Case) -> TestResult {
@@ -200,7 +207,7 @@ fn scenario(case: Case) -> TestResult {
                 .initialize_first_entry_position(deps.actor)
                 .map_err(debug)?;
         }
-        let key = if case == Case::LongerModifier {
+        let key = if matches!(case, Case::LongerModifier | Case::ImmuneTarget) {
             ConditionPotion::Mastermind.key()
         } else {
             "oteryn:item.tibia.i7644"
@@ -280,7 +287,7 @@ fn scenario(case: Case) -> TestResult {
                         shielding: 0,
                     },
                 ));
-            } else if case != Case::CleanTarget {
+            } else if !matches!(case, Case::CleanTarget | Case::ImmuneTarget) {
                 definitions.push((
                     "oteryn:test.poison",
                     ConditionValues::DamageOverTime {
@@ -313,6 +320,18 @@ fn scenario(case: Case) -> TestResult {
                     .conditions
                     .apply(&definition, None, ConditionSourceKind::SelfUse, &[], &facts)
                     .map_err(debug)?;
+            }
+            if case == Case::ImmuneTarget {
+                // Crystal 201189f8 src/creatures/creature.cpp:1290-1308 checks
+                // condition suppression before adding a new instance.
+                let potion_kind = ConditionDefinition::new(
+                    ConditionPotion::Mastermind.key(),
+                    1,
+                    ConditionPotion::Mastermind.values(),
+                )
+                .ok_or("Mastermind Potion definition")?
+                .condition_type();
+                assert_eq!(state.conditions.set_suppressed([potion_kind].into()), 0);
             }
             if case == Case::HealAfterCleanse {
                 record_phase(
@@ -418,8 +437,8 @@ fn scenario(case: Case) -> TestResult {
             return Ok(());
         }
 
-        if case == Case::LongerModifier {
-            verify_longer_modifier(&h, &deps, &owner, &clock, command, source).await?;
+        if matches!(case, Case::LongerModifier | Case::ImmuneTarget) {
+            verify_skill_potion_refusal(&h, &deps, &owner, &clock, command, source, case).await?;
             drop(clock);
             drop(owner);
             drop(authority);
@@ -694,13 +713,14 @@ fn record_phase(
     Ok(())
 }
 
-async fn verify_longer_modifier(
+async fn verify_skill_potion_refusal(
     h: &Harness,
     deps: &Dependencies,
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     clock: &NativeOwnerClock<'_>,
     command: UseCommand,
     source: ItemKey,
+    case: Case,
 ) -> TestResult {
     let read_state = || async {
         let runtime = deps.runtime.lock().await;
@@ -721,7 +741,16 @@ async fn verify_longer_modifier(
     assert_eq!(read_state().await?, before);
     assert_eq!(condition_potion_costs(h).await?, (5, 0));
 
-    clock.set(owner.owner_now().get() + u64::from(2 * DURATION_MS) * 1_000);
+    if case == Case::ImmuneTarget {
+        let runtime = deps.runtime.lock().await;
+        let mut states = owner.states.spell_states.lock().await;
+        let state = states
+            .get_mut(&runtime, deps.actor, command.game_session_id)
+            .ok_or("suppressed potion target")?;
+        assert_eq!(state.conditions.set_suppressed(Default::default()), 0);
+    } else {
+        clock.set(owner.owner_now().get() + u64::from(2 * DURATION_MS) * 1_000);
+    }
     let next = UseCommand {
         command_id: 2,
         ..command
@@ -746,6 +775,10 @@ async fn verify_longer_modifier(
         Some(i32::try_from(DURATION_MS)?)
     );
     assert_eq!(vitals, before.1);
+    if case == Case::ImmuneTarget {
+        let fire = ConflictKey::Element(DotElement::Fire);
+        assert_eq!(conditions.get(fire), before.0.get(fire));
+    }
     assert_eq!(condition_potion_costs(h).await?, (4, 1));
     Ok(())
 }
