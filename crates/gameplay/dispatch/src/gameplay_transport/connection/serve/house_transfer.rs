@@ -388,7 +388,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 deadline,
                 holder_waiter,
                 park,
-                write,
+                mut write,
             } = match event {
                 house_hireling::step::Event::Services => {
                     authority.retry_house_login_awards(admitted).await;
@@ -549,6 +549,14 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             if park.is_none()
                 && !super::command::fresh_read_refusal(command.command_type)
                 && matches!(replayed, Some(Ok(ReceiptOutcome::ReceiptReadFailed(_))))
+                && !super::command::terminal_use_on_read_failure(
+                    authority,
+                    selected,
+                    command,
+                    services.items.as_ref(),
+                    services.containers.as_ref(),
+                    services.world_map.as_ref(),
+                ).await
             {
                 return Err(ServeEnd::Disconnected);
             }
@@ -573,7 +581,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 crate::gameplay_transport::session_ingress::CommandAction::Execute => {}
             }
             let replayed = match replayed {
-                Some(Ok(receipt)) => receipt.route_if_not_issued(),
+                Some(Ok(receipt)) => receipt.route_if_not_issued(&mut write),
                 Some(Err(busy)) => {
                     admission.receipt_pending |= !recovering;
                     if write.is_not_issued() {
@@ -664,7 +672,6 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     Err(_) => return Err(ServeEnd::Disconnected),
                 }
             };
-            let mut write = write;
             let replay = if permit.is_some()
                 && (!limited || issued_item)
                 && buffered_original
@@ -688,7 +695,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 .await;
                 write = replay_write;
                 match replayed {
-                    Ok(Ok(replay)) => replay.route_if_not_issued().or_else(|| {
+                    Ok(Ok(replay)) => replay.route_if_not_issued(&mut write).or_else(|| {
                         issued_item.then_some(Dispatch::Interrupted(write))
                     }),
                     Err(_) => Some(Dispatch::Interrupted(WriteState::ReceiptReadFailed(

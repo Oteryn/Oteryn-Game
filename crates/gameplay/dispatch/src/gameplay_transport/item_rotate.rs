@@ -80,7 +80,7 @@ pub(super) async fn execute(
             }
             Ok(Some(_)) => return Some(Reply::StaleState),
             Ok(None) => {}
-            Err(_) => return Some(Reply::Exhausted),
+            Err(_) => return Some(Reply::Rejected),
         }
     }
     if fence.game_session_id != admitted.game_session_id
@@ -332,7 +332,7 @@ pub(super) async fn legacy_map_use(
     drop(permit);
     let result = match result {
         Ok(result) => result,
-        Err(DurabilityError::CommitOutcomeUnknown | DurabilityError::CommitTransactionTimeout) => {
+        Err(DurabilityError::CommitOutcomeUnknown) => {
             owner.states.command_ingress.wait_for_use_receipt(command);
             return None;
         }
@@ -344,6 +344,13 @@ pub(super) async fn legacy_map_use(
                 ) =>
         {
             Reply::Exhausted
+        }
+        Err(DurabilityError::CommitTransactionTimeout | DurabilityError::CommitRejected) => {
+            owner.states.command_ingress.complete_item_use(
+                command,
+                oteryn_protocol_oteryn::world_object::UseDisposition::Rejected,
+            );
+            Reply::Rejected
         }
         Err(_) => return None,
     };
@@ -417,8 +424,15 @@ async fn rotate_house_instance(
         .await
     {
         Ok(result) => Some(result.disposition),
-        Err(DurabilityError::CommitOutcomeUnknown | DurabilityError::CommitTransactionTimeout) => {
+        Err(DurabilityError::CommitOutcomeUnknown) => {
             owner.states.command_ingress.wait_for_use_receipt(command);
+            Some(Reply::Rejected)
+        }
+        Err(DurabilityError::CommitTransactionTimeout | DurabilityError::CommitRejected) => {
+            owner.states.command_ingress.complete_item_use(
+                command,
+                oteryn_protocol_oteryn::world_object::UseDisposition::Rejected,
+            );
             Some(Reply::Rejected)
         }
         Err(_) => None,

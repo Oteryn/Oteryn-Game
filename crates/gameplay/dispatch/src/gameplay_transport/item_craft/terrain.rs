@@ -125,7 +125,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             barrier.0.notify_one();
             barrier.1.notified().await;
         }
-        let receipt = self
+        let receipt = match self
             .root
             .jam_secret_agent_tool(
                 permit,
@@ -137,10 +137,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &content,
             )
             .await
-            .map_err(|error| crate::gameplay_transport::checkout_outcome(&error))?;
+        {
+            Ok(receipt) => receipt,
+            Err(error) => {
+                if let Some(busy) = crate::gameplay_transport::checkout_outcome(&error) {
+                    self.mark_use_receipt(command, None);
+                    return Err(Some(busy));
+                }
+                if crate::gameplay_transport::command_write::record_use_error(&error) {
+                    return Err(None);
+                }
+                self.complete_consumable(command, UseDisposition::Rejected);
+                return Ok(outcome(UseDisposition::Rejected));
+            }
+        };
         let Some(receipt) = receipt else {
+            self.complete_consumable(command, UseDisposition::Rejected);
             return Ok(outcome(UseDisposition::Rejected));
         };
+        self.complete_consumable(command, receipt.disposition);
         if receipt.fresh && receipt.disposition == UseDisposition::Committed {
             self.states.chat.push_quest_feedback(
                 command.game_session_id,

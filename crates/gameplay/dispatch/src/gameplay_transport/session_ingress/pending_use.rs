@@ -64,6 +64,7 @@ pub(in crate::gameplay_transport) enum UseReceipt {
         command_type: u32,
     },
     RewardBag([u8; 16]),
+    RewardMint,
     Skinning(Vec<u8>),
     StoreClaim(
         CurrentCharacterItemFence,
@@ -187,6 +188,23 @@ impl SessionCommands {
                         && matches!(pending.receipt, Some(UseReceipt::Imbuement { .. }))
                 }),
         )
+    }
+
+    pub(in crate::gameplay_transport) fn condition_potion_use_pending(
+        &self,
+        session: GameSessionId,
+    ) -> bool {
+        self.0.lock().is_ok_and(|commands| {
+            commands.get(&session).is_some_and(|entry| {
+                entry.lock().is_ok_and(|state| {
+                    state.pending_delivery.is_some_and(|pending| pending.proven_native.is_none())
+                        && state.pending_use.as_ref().is_some_and(|pending| {
+                        matches!(&pending.receipt, Some(UseReceipt::Consumable(retained))
+                            if matches!(retained.receipt, super::super::item_use::ConsumableReceipt::ConditionPotion))
+                    })
+                })
+            })
+        })
     }
 
     pub(in crate::gameplay_transport) fn promotion_scroll_use_pending(
@@ -447,7 +465,12 @@ impl SessionCommands {
                                 return false;
                             }
                             match &pending.receipt {
-                                Some(UseReceipt::Consumable(_)) => state
+                                Some(
+                                    UseReceipt::Consumable(_)
+                                    | UseReceipt::ConsumeTransform(_)
+                                    | UseReceipt::RewardMint
+                                    | UseReceipt::ImbuementItem { .. },
+                                ) => state
                                     .pending_delivery
                                     .is_some_and(|delivery| delivery.proven_native.is_none()),
                                 _ => pending.awaiting_receipt,
@@ -689,6 +712,36 @@ mod tests {
             })) if retained == command && payload == wire
                 && retained_transaction == transaction && retained_binding == binding
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn canonical_use_owners_wait_only_until_a_definitive_result()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use oteryn_protocol_oteryn::world_object::UseDisposition as D;
+        for receipt in [
+            UseReceipt::ConsumeTransform(vec![1, 2, 3]),
+            UseReceipt::ImbuementItem { binding: [4; 32] },
+        ] {
+            for disposition in [
+                D::Committed,
+                D::StaleState,
+                D::Occupied,
+                D::Rejected,
+                D::NotPossible,
+            ] {
+                let (owner, admitted, _stream) = pending()?;
+                let command = CommandRef::new(admitted.game_session_id, CommandId::new(1)?);
+                assert_eq!(
+                    owner.bind_use_receipt(command, &[1, 2, 3], receipt.clone()),
+                    Some(())
+                );
+                assert!(owner.awaiting_use_receipt(command));
+                owner.wait_for_use_receipt(command);
+                assert_eq!(owner.complete_item_use(command, disposition), Some(()));
+                assert!(!owner.awaiting_use_receipt(command));
+            }
+        }
         Ok(())
     }
 

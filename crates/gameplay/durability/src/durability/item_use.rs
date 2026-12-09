@@ -444,6 +444,23 @@ enum ItemUseContext<'a> {
 }
 
 impl DurabilityRoot {
+    /// Read the original item-only burn after its writer has finished, without issuing another burn.
+    pub async fn read_item_use_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        fence: CurrentCharacterItemFence,
+        request: ItemUseRequest,
+    ) -> Result<bool> {
+        request.validate()?;
+        read_fenced_use(self, authority, None, fence, move |connection| {
+            Box::pin(async move {
+                Ok(tibiadrome::replay(connection, &fence, &request).await?.is_some()
+                    || replay(connection, &fence, &request).await?.is_some())
+            })
+        })
+        .await
+    }
+
     /// Commit one item use under its holder's current item fence (see the module
     /// documentation). An exact replay of a committed CommandRef returns its result without
     /// reacquiring authority; every refusal writes nothing.

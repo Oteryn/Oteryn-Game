@@ -89,6 +89,9 @@ const OTHER_HOUSE: &str = "oteryn:content.house.admiral_s_avenue_2";
 pub(super) enum Case {
     EssenceUse,
     EssenceCue,
+    EssenceReceipt,
+    EssenceInitialReadFailure,
+    EssenceTerminal { refused: bool },
     Lifecycle,
     InboxFull,
     LegacyConversion,
@@ -190,7 +193,7 @@ fn boxed_scenario(
 
 async fn scenario(h: &Harness, case: Case) -> TestResult {
     super::reset();
-    if matches!(case, Case::EssenceUse | Case::EssenceCue) {
+    if matches!(case, Case::EssenceUse | Case::EssenceCue | Case::EssenceReceipt | Case::EssenceInitialReadFailure | Case::EssenceTerminal { .. }) {
         super::item_look_fixtures::seed_main_backpack(h, &[("oteryn:item.tibia.i43501", 2)]).await?;
     }
     let previous_generation = if matches!(case, Case::StoreClaimAfterRecovery) {
@@ -284,7 +287,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     // The Essence native-presentation cases use the exact booted Bundle frame,
     // retaining the same map cells and compiled body. This is an ordinary World
     // view, not a private Source activity role or a synthetic content pin.
-    let room = if matches!(case, Case::EssenceUse | Case::EssenceCue) {
+    let room = if matches!(case, Case::EssenceUse | Case::EssenceCue | Case::EssenceReceipt | Case::EssenceInitialReadFailure | Case::EssenceTerminal { .. }) {
         room.bundle_view(
             cells.clone(),
             world.frame_binding_digest(base.admitted.world_id),
@@ -357,7 +360,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     let mut owner = deps.owner(h, &authority);
     owner.premium_coordinator = bed_premium.as_ref();
     owner.movement_cells = (&cells).into();
-    if matches!(case, Case::EssenceUse | Case::EssenceCue) {
+    if matches!(case, Case::EssenceUse | Case::EssenceCue | Case::EssenceReceipt | Case::EssenceInitialReadFailure | Case::EssenceTerminal { .. }) {
         owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&deps.room));
         assert!(
             crate::gameplay_transport::native_cue_offer::source_available(
@@ -478,7 +481,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     } else {
         &[]
     };
-    let boot_offers = if matches!(case, Case::EssenceUse | Case::EssenceCue) {
+    let boot_offers = if matches!(case, Case::EssenceUse | Case::EssenceCue | Case::EssenceReceipt | Case::EssenceInitialReadFailure | Case::EssenceTerminal { .. }) {
         let runtime = owner.runtime.lock().await;
         crate::gameplay_transport::world_required_capabilities::with_native_map_presentation_offer(
             boot_offers,
@@ -638,7 +641,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         }
     }
     admitted.continuity.selected_capabilities =
-        if matches!(case, Case::EssenceUse | Case::EssenceCue) {
+        if matches!(case, Case::EssenceUse | Case::EssenceCue | Case::EssenceReceipt | Case::EssenceInitialReadFailure | Case::EssenceTerminal { .. }) {
             let selected = crate::gameplay_transport::connection::fresh_capability_selection(
                 &owner,
                 &[3, 4, 6, 15, 21, 23, 37, 49, 51, 62, 86, 154, 165, 207, 250],
@@ -674,7 +677,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
             "the bed modal remains playable without Hireling capabilities"
         );
     }
-    if matches!(case, Case::EssenceUse | Case::EssenceCue) {
+    if matches!(case, Case::EssenceUse | Case::EssenceCue | Case::EssenceReceipt | Case::EssenceInitialReadFailure | Case::EssenceTerminal { .. }) {
         assert_eq!(
             owner
                 .required_capabilities
@@ -835,6 +838,21 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         ).map_err(debug)?;
         return legacy_wire::replay_on_second_owner(h, &final_owner, replay).await;
     }
+    if matches!(case, Case::EssenceInitialReadFailure) {
+        let lowered = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+            .map_err(debug)?;
+        owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
+        let definition = generation
+            .native_gameplay()
+            .and_then(|native| native.item_index())
+            .and_then(|index| index.definition_ref("Item", "oteryn:item.tibia.i43501", "definition-r1"))
+            .ok_or("essence definition")?;
+        return super::receipt_all_use_fixtures::initial_read_failure(
+            h, &owner, admitted, definition,
+        )
+        .await;
+    }
+
     let hireling = id(141);
     let lamp = id(142);
     assert_eq!(
@@ -1018,10 +1036,16 @@ async fn remaining_hireling_cases(
     if matches!(case, Case::Trader) {
         return trader::scenario(h, &owner, admitted, actor, hireling).await;
     }
-    if matches!(case, Case::EssenceUse | Case::EssenceCue) {
+    if matches!(case, Case::EssenceUse | Case::EssenceCue | Case::EssenceReceipt | Case::EssenceTerminal { .. }) {
         let lowered = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
             .map_err(debug)?;
         owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
+        if let Case::EssenceTerminal { refused } = case {
+            return super::receipt_all_use_fixtures::terminal(h, &owner, admitted, super::receipt_all_use_fixtures::TerminalOwner::HouseEssence, refused).await;
+        }
+        if matches!(case, Case::EssenceReceipt) {
+            return super::receipt_all_use_fixtures::house_receipt(h, &owner, admitted).await;
+        }
         if matches!(case, Case::EssenceCue) {
             return super::srx3_rotten_essence_fixtures::assert_native_house_use(
                 h, &owner, admitted, actor,
