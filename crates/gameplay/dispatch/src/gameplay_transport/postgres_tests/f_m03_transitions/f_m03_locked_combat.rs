@@ -37,7 +37,7 @@ fn aggressive_spell_lands_and_spends_mana_at_movement_lock_expiry() -> TestResul
 
 fn exercise(cast: bool) -> TestResult {
     run_async(async move |admin| {
-        let h = Harness::create_with_admission_seed(admin, "m03_combat", false, false).await?;
+        let h = Harness::create_with_admission_seed(admin, "m03_combat", cast, false).await?;
         prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
@@ -52,7 +52,7 @@ fn exercise(cast: bool) -> TestResult {
         let active = controller.active().ok_or("active generation")?;
         let native = active.native_gameplay().ok_or("native gameplay")?;
         let room = activation.qualified_room();
-        let (bytes, load) = crate::map::boot::tests::teleport_bundle();
+        let (bytes, load) = teleport_bundle();
         let bundle = crate::map::boot::boot(&bytes, &floor_pins(load), world, channel, floor_items)
             .map_err(debug)?;
         let cells = bundle
@@ -205,8 +205,16 @@ fn exercise(cast: bool) -> TestResult {
 
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES (encode($1,'hex')::uuid,1)")
             .bind(id(41).as_slice()).execute(&h.pool).await?;
-        sqlx::query("UPDATE game_character_equipment_state SET combat_mode=1 WHERE character_id=encode($1,'hex')::uuid")
-            .bind(id(41).as_slice()).execute(&h.pool).await?;
+        {
+            // Seed the initial known fight mode as the existing crosshair combat fixture does.
+            let mut tx = h.pool.begin().await?;
+            sqlx::query("SET LOCAL session_replication_role = replica")
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("UPDATE game_character_equipment_state SET combat_mode=1 WHERE character_id=encode($1,'hex')::uuid")
+                .bind(id(41).as_slice()).execute(&mut *tx).await?;
+            tx.commit().await?;
+        }
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
             .bind(world.as_bytes().as_slice()).bind(channel.as_bytes().as_slice()).execute(&h.pool).await?;
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")

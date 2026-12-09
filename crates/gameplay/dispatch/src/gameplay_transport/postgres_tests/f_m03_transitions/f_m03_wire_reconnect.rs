@@ -125,6 +125,7 @@ fn scenario(lose_ack: bool) -> TestResult {
             .bind(client_digest.as_slice())
             .bind(bundle.frame_binding_digest(world).as_slice())
             .execute(&h.pool).await?;
+        super::super::track(&owner, &deps)?;
         let store = FreshAdmissionStore::from_root(h.root.clone());
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence =
