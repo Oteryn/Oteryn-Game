@@ -7,7 +7,6 @@ use crate::gameplay_transport::connection::{
     AdmittedSession, ConnectionEnd, ControlLossResult, IDLE_LIVENESS, serve_admitted,
 };
 use crate::gameplay_transport::tcp_tls::{FAIL_FRAME_WRITE, read_frame};
-use oteryn_gameplay_combat::ability::creature_bite::CreatureBiteVitals;
 use oteryn_protocol_oteryn::actor_spell::{
     ActorVitals, STATE_DOMAIN_ACTOR_VITALS, decode_actor_vitals, decode_actor_vitals_delta,
 };
@@ -219,7 +218,7 @@ fn scenario() -> TestResult {
                 ),
                 (temple.x, temple.y, temple.floor),
             );
-            let receipt = async {
+            let receipts = || async {
                 sqlx::query_scalar::<_, Vec<u8>>(
                     "SELECT uuid_send(death_occurrence_id) FROM game_character_death_receipts                      WHERE character_id = encode($1, 'hex')::uuid",
                 )
@@ -227,7 +226,7 @@ fn scenario() -> TestResult {
                 .fetch_all(&h.pool)
                 .await
             };
-            let before = receipt.await?;
+            let before = receipts().await?;
             assert_eq!(before.len(), 1);
             assert!(
                 h.root
@@ -249,12 +248,8 @@ fn scenario() -> TestResult {
                 successor.continuity.connection_generation,
                 lost.continuity.connection_generation + 1,
             );
-            assert!(
-                owner
-                    .tick_actor_vitals(actor, session, &lost.continuity)
-                    .await
-                    .is_none()
-            );
+            assert!(!owner.reconnect_controller_current(lost).await);
+            assert!(owner.reconnect_controller_current(successor).await);
 
             let (mut server, mut peer) = tcp_pair().await?;
             let serving = JOIN_RECOVERY.scope(JoinRecovery::default(), async {
@@ -280,13 +275,7 @@ fn scenario() -> TestResult {
                 (value.health, value.mana),
                 (value.max_health, value.max_mana)
             );
-            let after: Vec<Vec<u8>> = sqlx::query_scalar(
-                "SELECT uuid_send(death_occurrence_id) FROM game_character_death_receipts                  WHERE character_id = encode($1, 'hex')::uuid",
-            )
-            .bind(fence.character_id.as_bytes().as_slice())
-            .fetch_all(&h.pool)
-            .await?;
-            assert_eq!(after, before);
+            assert_eq!(receipts().await?, before);
             eprintln!(
                 "C20D_SOCKET_CAPTURE lethal={lethal:02x?} spatial={spatial:02x?} vitals={refill:02x?}"
             );
