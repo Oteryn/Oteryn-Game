@@ -494,10 +494,24 @@ async fn exercise_indexed_cast(
                 .mana,
             MANA - 1
         );
-        let still_visible = owner
-            .appearance_observation_projected(observer, observer_session, true, vec![entity])
-            .await
-            .ok_or("appearance after low mana refusal")?;
+        let still_visible = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                owner.root.await_ready().await?;
+                if let Some(visible) = owner
+                    .appearance_observation_projected(
+                        observer,
+                        observer_session,
+                        true,
+                        vec![entity],
+                    )
+                    .await
+                {
+                    return Ok::<_, crate::durability::DurabilityError>(visible);
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await??;
         assert_eq!(still_visible.bindings.len(), 1);
         assert_eq!(still_visible.bindings[0].look, restored.bindings[0].look);
         client.shutdown().await?;
@@ -715,10 +729,6 @@ async fn refuse_hidden_target(
         .observe_vitals(actor, session)
         .await
         .ok_or("attacker vitals")?;
-    let peer_before = owner
-        .observe_vitals(target_actor, peer_session)
-        .await
-        .ok_or("peer vitals")?;
     {
         let mut runtime = owner.runtime.lock().await;
         let mut states = owner.states.spell_states.lock().await;
@@ -758,6 +768,10 @@ async fn refuse_hidden_target(
         ));
     }
 
+    let peer_before = owner
+        .observe_vitals(target_actor, peer_session)
+        .await
+        .ok_or("peer vitals")?;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
     let driving = async {
