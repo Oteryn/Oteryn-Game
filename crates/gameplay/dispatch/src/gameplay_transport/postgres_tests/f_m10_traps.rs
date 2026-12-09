@@ -20,6 +20,7 @@ enum Case {
     OptionalPvp,
     Occupied,
     Interrupted,
+    StaleGeneration,
 }
 
 // Crystal 201189f8 data/scripts/movements/trap.lua:1-8,23-44,59-69.
@@ -65,6 +66,14 @@ fn m10_traps_recover_interrupted_step_publication_without_a_second_hit() -> Test
     )
 }
 
+#[test]
+fn m10_traps_discard_a_previous_generation_pending_callback() -> TestResult {
+    on_thread(
+        Case::StaleGeneration,
+        "m10_traps_discard_a_previous_generation_pending_callback",
+    )
+}
+
 fn on_thread(case: Case, name: &str) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
@@ -87,6 +96,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         Case::OptionalPvp => "m10_traps_optional",
         Case::Occupied => "m10_traps_occupied",
         Case::Interrupted => "m10_traps_interrupted",
+        Case::StaleGeneration => "m10_traps_stale",
     };
     let harness = Harness::create_with_admission_seed(admin, tag, true, false).await?;
     prepare_current_session(&harness).await?;
@@ -268,7 +278,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         drop(runtime);
         assert_eq!(health().await?, before);
         assert_eq!(tile_items(trigger)?, original);
-    } else if matches!(case, Case::Interrupted) {
+    } else if matches!(case, Case::Interrupted | Case::StaleGeneration) {
         use crate::gameplay_transport::paced_movement::{STEP_CALLBACK_BARRIER, StepCallback};
         use std::sync::Arc;
         use std::time::Duration;
@@ -309,11 +319,24 @@ async fn scenario(admin: String, case: Case) -> TestResult {
             committed.position(),
             at(i32::from(trigger.x), i32::from(trigger.y))
         );
+        let expected = if matches!(case, Case::StaleGeneration) {
+            // This is the same owner publication used by a replacement transport.
+            let generation = deps.admitted.continuity.connection_generation + 1;
+            owner
+                .states
+                .spell_states
+                .lock()
+                .await
+                .replace_cooldown_transport(actor, session, generation);
+            None
+        } else {
+            Some(committed)
+        };
         let recovered = owner
             .drain_step_publication(actor, session)
             .await
             .map_err(debug)?;
-        assert_eq!(recovered, Some(committed));
+        assert_eq!(recovered, expected);
         assert_eq!(
             owner
                 .drain_step_publication(actor, session)
