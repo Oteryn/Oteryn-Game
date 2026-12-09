@@ -2,7 +2,7 @@ use super::appearance_change_postgres_fixtures::observer_visibility_tests as obs
 use super::autowalk_fixtures::{at, place};
 use super::creature_push_fixtures::{bundle, reference};
 use super::death_ml_loss_composed_fixtures::production_generation_with_pin;
-use super::f_m04_push_clock::{prepare_push_policy, with_frozen_push_clock};
+use super::f_m04_push_clock::prepare_push_policy;
 use super::fixture::{Harness, debug, fence, id, run};
 use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
 use super::{Dependencies, TestResult, prepare_current_session};
@@ -14,7 +14,7 @@ use crate::gameplay_transport::capabilities::{
 use crate::gameplay_transport::connection::{
     AdmittedSession, ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority, ResumeAttempt,
 };
-use crate::gameplay_transport::paced_movement::FIELD_STEP_DOOR_WAIT;
+use crate::gameplay_transport::paced_movement::special_movement::SPECIAL_MOVEMENT_POLICY_CHECKOUT;
 use crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities;
 use crate::gameplay_transport::{ComposedFreshAdmission, SeamRooms, item_fence_of};
 use crate::map::boot::{BootPins, boot};
@@ -163,7 +163,11 @@ fn player_push_case(name: &'static str, case: Case) -> TestResult {
                     destination: ActorPosition { x: destination.x, y: destination.y, floor: destination.floor },
                 };
                 let push = owner.push_creature_now(pusher_actor, pusher.game_session_id, intent);
-                with_frozen_push_clock(async {
+                // The direct owner call has no wire command to supply its
+                // deadline. Give the two PostgreSQL controller transitions a
+                // bounded foreground window like the reconnect fixture does.
+                let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+                crate::durability::with_holder_deadline(deadline, async {
                 match case {
                     Case::StepClock => {
                         assert_eq!(owner.actor_step_deadline_now(target_actor).await, None);
@@ -173,19 +177,22 @@ fn player_push_case(name: &'static str, case: Case) -> TestResult {
                             .ok_or("a successful push must restart the target step clock")?;
                         assert_eq!(owner.begin_actor_step_now(target_actor, &holder).await, Some(due));
 
+                        tokio::time::pause();
                         tokio::time::advance(due.saturating_duration_since(tokio::time::Instant::now())).await;
                         assert_eq!(owner.begin_actor_step_now(target_actor, &holder).await, None);
+                        tokio::time::resume();
                     }
                     Case::PusherReplaced | Case::TargetReplaced => {
                         let origin = owner.runtime.lock().await.read_actor_position(target_actor).map_err(debug)?;
-                        let waiting = Arc::new(Notify::new());
-                        // The real STEP route reports this point after dropping
-                        // its lane and runtime guards while the exact push proof is live.
-                        let doors = owner.door.lock().await;
-                        let mut in_flight = std::pin::pin!(FIELD_STEP_DOOR_WAIT.scope(Arc::clone(&waiting), push));
+                        let barrier = Arc::new((Notify::new(), Notify::new()));
+                        // This hook runs after STEP captured its transport
+                        // generation and released its runtime and lane guards.
+                        let mut in_flight = std::pin::pin!(
+                            SPECIAL_MOVEMENT_POLICY_CHECKOUT.scope(Arc::clone(&barrier), push)
+                        );
                         tokio::time::timeout(Duration::from_secs(20), async {
                             tokio::select! {
-                                () = waiting.notified() => {}
+                                () = barrier.0.notified() => {}
                                 outcome = &mut in_flight =>
                                     return Err(format!("push ended before the STEP wait: {outcome:?}").into()),
                             }
@@ -194,7 +201,7 @@ fn player_push_case(name: &'static str, case: Case) -> TestResult {
                             ));
                             replace_controller(&owner, primary).await
                         }).await??;
-                        drop(doors);
+                        barrier.1.notify_one();
                         assert_eq!(in_flight.await, CreaturePushDisposition::NotPossible);
                         assert_eq!(
                             owner.runtime.lock().await.read_actor_position(target_actor).map_err(debug)?,
