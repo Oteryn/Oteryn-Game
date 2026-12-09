@@ -390,6 +390,11 @@ async fn exchange_step(
     command_id: u64,
     direction: StepDirection,
 ) -> TestResult<(Option<StepDisposition>, Vec<TutorialNotice>)> {
+    let expected_status = if command_id < admitted.continuity.next_command_id {
+        CommandStatus::DuplicateReplay
+    } else {
+        CommandStatus::Accepted
+    };
     let frame = oteryn_protocol_oteryn::encode_client_command_for_session(
         admitted.continuity.connection_generation,
         &ClientCommandValue {
@@ -430,7 +435,7 @@ async fn exchange_step(
                     let reply = oteryn_protocol_oteryn::decode_command_result(envelope.payload())
                         .map_err(debug)?;
                     assert_eq!(reply.command_id, command_id);
-                    assert_eq!(reply.status, CommandStatus::Accepted);
+                    assert_eq!(reply.status, expected_status);
                     assert!(
                         result
                             .replace(
