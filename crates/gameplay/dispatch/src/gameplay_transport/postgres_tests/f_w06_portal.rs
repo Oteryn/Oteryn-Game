@@ -473,9 +473,15 @@ fn ineligible_dragon_kill_with_winning_roll_creates_no_portal_or_charm_receipt()
     }
     on_owner_stack(|| {
         run(async |admin| {
-            let harness = Harness::create(admin, "f_w06_ineligible_death", true).await?;
+            let harness =
+                Harness::create_with_admission_seed(admin, "f_w06_ineligible_death", true, false)
+                    .await?;
             let result: TestResult = async {
-                let expected = fence(1)?;
+                super::prepare_current_session(&harness).await?;
+                let mut expected = fence(1)?;
+                let (current, _) = crate::durability::fresh_admission::FreshAdmissionStore::from_root(harness.root.clone())
+                    .current_session_at(expected.game_session_id).await?;
+                expected.character_lease_generation = current.current_character_lease().generation();
                 let world = expected.runtime_scope.world_id();
                 let (controller, activated) =
                     crate::content::native_gameplay::test_support::activated_with_loot_tables(
@@ -656,11 +662,10 @@ fn warden_credit_captures_live_damagers_including_one_damage_and_excludes_fenced
             .map_err(debug)?;
         assert_eq!(
             actual,
-            [
+            std::collections::BTreeSet::from([
                 (killer_lease.character_id(), killer.1, 1),
                 (one_damage.2, one_damage.1, 1),
-            ]
-            .into()
+            ])
         );
         Ok(())
     })

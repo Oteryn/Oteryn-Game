@@ -46,7 +46,7 @@ fn client_kill_steps_through_echo_portal_and_opens_one_earned_warden_corpse() ->
         .stack_size(64 << 20)
         .spawn(|| {
             run(async |admin| {
-                let h = Harness::create(admin, "f_w06_wire", true).await?;
+                let h = Harness::create_with_admission_seed(admin, "f_w06_wire", true, false).await?;
                 let result = Box::pin(lifecycle(&h)).await;
                 h.cleanup().await?;
                 result?;
@@ -64,7 +64,13 @@ async fn lifecycle(h: &Harness) -> TestResult {
         facts::ItemDefinition,
         overlay::map_revision,
     };
-    let seeded = fence(1)?;
+    super::prepare_current_session(h).await?;
+    let mut seeded = fence(1)?;
+    let (current, _) =
+        crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
+            .current_session_at(seeded.game_session_id)
+            .await?;
+    seeded.character_lease_generation = current.current_character_lease().generation();
     let world = seeded.runtime_scope.world_id();
     let channel = seeded.runtime_scope.channel_id().ok_or("channel")?;
     let (controller, activation) =
