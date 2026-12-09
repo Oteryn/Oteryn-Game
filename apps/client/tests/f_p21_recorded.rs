@@ -17,10 +17,10 @@ const DEADLINE: Duration = Duration::from_secs(5);
 const CAPS: &[u32] = &[4, 6, 11, 15, 18, 68, 470];
 // ImbuementReply V1 recordings. The second window installs Intricate Strike in slot 0.
 const EMPTY_WINDOW: &[u8] = &[
-    8, 1, 16, 2, 34, 9, 8, 1, 16, 2, 24, 224, 212, 3, 32, 1, 40, 152, 117,
+    8, 1, 16, 2, 34, 10, 8, 1, 16, 2, 24, 224, 212, 3, 32, 1, 40, 152, 117,
 ];
 const STRIKE_WINDOW: &[u8] = &[
-    8, 1, 16, 2, 26, 11, 8, 0, 16, 1, 24, 2, 32, 128, 196, 170, 34, 34, 9, 8, 1, 16, 2, 24, 224,
+    8, 1, 16, 2, 26, 11, 8, 0, 16, 1, 24, 2, 32, 128, 196, 170, 34, 34, 10, 8, 1, 16, 2, 24, 224,
     212, 3, 32, 1, 40, 152, 117,
 ];
 const COMMITTED: &[u8] = &[8, 1];
