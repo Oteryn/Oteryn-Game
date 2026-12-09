@@ -135,7 +135,31 @@ fn scenario() -> TestResult {
                 Err(ConditionRefusal::Immune)
             );
             assert_eq!(state.owned_conditions(), &empty);
-            state
+            let weak = ConditionDefinition::new(
+                "oteryn:test.weaker-field",
+                1,
+                ConditionValues::DamageOverTime {
+                    element,
+                    total_min: 1,
+                    total_max: 1,
+                    per_tick: 1,
+                    interval_ms: u32::try_from(interval / 1_000)?,
+                    delayed: true,
+                },
+            )
+            .ok_or("weak field fixture")?;
+            let predecessor = state
+                .conditions
+                .apply(
+                    &weak,
+                    Some("creature:c08-weak".to_owned()),
+                    ConditionSourceKind::Creature,
+                    &[],
+                    &facts,
+                )
+                .map_err(debug)?;
+            assert!(!predecessor.replaced);
+            let replacement = state
                 .conditions
                 .apply(
                     &definition,
@@ -145,20 +169,8 @@ fn scenario() -> TestResult {
                     &facts,
                 )
                 .map_err(debug)?;
+            assert!(replacement.replaced);
             let existing = state.owned_conditions().clone();
-            let weak = ConditionDefinition::new(
-                "oteryn:test.weaker-field",
-                1,
-                ConditionValues::DamageOverTime {
-                    element,
-                    total_min: 1,
-                    total_max: 1,
-                    per_tick: 1,
-                    interval_ms: 1_000,
-                    delayed: true,
-                },
-            )
-            .ok_or("weak field fixture")?;
             assert_eq!(
                 state.conditions.apply(
                     &weak,
