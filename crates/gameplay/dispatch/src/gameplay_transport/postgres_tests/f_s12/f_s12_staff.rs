@@ -16,7 +16,7 @@ use oteryn_protocol_oteryn::{staff, staff_tools as wire};
 fn signed_staff_mute_returns_the_original_result_on_retry_and_applies_once() -> TestResult {
     run_case(
         "signed_staff_mute_returns_the_original_result_on_retry_and_applies_once",
-        true,
+        Case::Apply,
     )
 }
 
@@ -24,31 +24,48 @@ fn signed_staff_mute_returns_the_original_result_on_retry_and_applies_once() -> 
 fn unsigned_wrong_issuer_expired_wrong_scope_and_invalid_duration_are_refused() -> TestResult {
     run_case(
         "unsigned_wrong_issuer_expired_wrong_scope_and_invalid_duration_are_refused",
-        false,
+        Case::InvalidProof,
     )
 }
 
-fn run_case(name: &'static str, apply: bool) -> TestResult {
+#[test]
+fn signed_mute_of_an_offline_target_is_audited_without_a_sanction() -> TestResult {
+    run_case(
+        "signed_mute_of_an_offline_target_is_audited_without_a_sanction",
+        Case::OfflineTarget,
+    )
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Case {
+    Apply,
+    InvalidProof,
+    OfflineTarget,
+}
+
+fn run_case(name: &'static str, case: Case) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(move || scenario(apply).map_err(|error| error.to_string()))?
+        .spawn(move || scenario(case).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "staff scenario panicked")??;
     println!("POSTGRES_CASE_COMPLETED {name}");
     Ok(())
 }
 
-fn scenario(apply: bool) -> TestResult {
+fn scenario(case: Case) -> TestResult {
     run(async |admin| {
         let signing = Signing::new()?;
         let harness =
             Harness::create_with_admission_seed(admin, "f_s12_staff", true, false).await?;
         prepare_current_session(&harness).await?;
         harness.seed_pvp_target().await?;
-        observer::admit(&harness).await?;
+        if case != Case::OfflineTarget {
+            observer::admit(&harness).await?;
+        }
         signing.bootstrap(&harness).await?;
         let seal = harness.recovery.seal_current().map_err(debug)?;
         let authority = harness
@@ -106,7 +123,7 @@ fn scenario(apply: bool) -> TestResult {
         );
         let envelope = signing.sign(&canonical(&inspect)?, false)?;
         let command = wire::COMMAND_TYPE_STAFF_TOOLS_REQUEST;
-        if apply {
+        if case != Case::InvalidProof {
             let result = serve(
                 &owner,
                 &mut issuer,
@@ -127,8 +144,6 @@ fn scenario(apply: bool) -> TestResult {
                     .group,
                 6
             );
-            assert!(!owner.staff_muted(target).await);
-
             let mute = signing.request(
                 3,
                 &sha(&envelope.canonical),
@@ -140,31 +155,57 @@ fn scenario(apply: bool) -> TestResult {
                 },
             );
             let payload = staff::encode_envelope(&signing.sign(&canonical(&mute)?, false)?)?;
-            // Disconnect after the server processes the request. Discard the first
-            // result at the peer and send the identical signed intent on a new stream.
-            let _lost_result = serve(&owner, &mut issuer, &[(command, payload.clone())]).await?;
-            let stored: (Vec<u8>, i64, i64) = sqlx::query_as(
-                "SELECT o.outcome, s.starts_at_ms, s.ends_at_ms
-                 FROM game_staff_operations o JOIN game_character_sanctions s
-                 ON s.environment=o.environment AND s.sanction_id=o.operation_id
-                 WHERE o.operation_id=$1::uuid AND s.character_id=$2::uuid",
-            )
-            .bind(&mute.operation_id)
-            .bind(hex(&id(101)))
-            .fetch_one(&harness.pool)
-            .await?;
-            assert_eq!(stored.2 - stored.1, 60_000);
-            let replay = serve(&owner, &mut issuer, &[(command, payload)]).await?;
-            let [(status, bytes)] = replay.as_slice() else {
-                return Err("missing signed staff replay result".into());
-            };
-            assert_eq!(*status, CommandStatus::Accepted);
-            let reply = wire::decode_reply(bytes)?;
-            assert_eq!(reply.result.code, staff::StaffCode::Ok);
-            assert_eq!(reply.result.disposition, 1);
-            assert_eq!(staff::encode_result(&reply.result)?, stored.0);
-            assert!(owner.staff_muted(target).await);
-            assert!(!owner.staff_muted(issuer.game_session_id).await);
+            if case == Case::OfflineTarget {
+                let response = serve(&owner, &mut issuer, &[(command, payload)]).await?;
+                let [(status, bytes)] = response.as_slice() else {
+                    return Err("missing signed offline target refusal".into());
+                };
+                assert_eq!(*status, CommandStatus::Accepted);
+                let result = wire::decode_reply(bytes)?.result;
+                assert_eq!(
+                    (result.code, result.disposition, result.control_seq),
+                    (staff::StaffCode::TargetNotInChannel, 2, 3),
+                );
+                let audit: (String, Vec<u8>) = sqlx::query_as(
+                    "SELECT o.target_character_id::text, o.outcome
+                     FROM game_staff_operations o JOIN game_staff_action_outbox a
+                     USING (environment, operation_id)
+                     WHERE o.operation_id=$1::uuid",
+                )
+                .bind(&mute.operation_id)
+                .fetch_one(&harness.pool)
+                .await?;
+                assert_eq!(audit.0.replace('-', ""), hex(&id(101)));
+                assert_eq!(audit.1, staff::encode_result(&result)?);
+            } else {
+                assert!(!owner.staff_muted(target).await);
+                // Disconnect after the server processes the request. Discard the first
+                // result at the peer and send the identical signed intent on a new stream.
+                let _lost_result =
+                    serve(&owner, &mut issuer, &[(command, payload.clone())]).await?;
+                let stored: (Vec<u8>, i64, i64) = sqlx::query_as(
+                    "SELECT o.outcome, s.starts_at_ms, s.ends_at_ms
+                     FROM game_staff_operations o JOIN game_character_sanctions s
+                     ON s.environment=o.environment AND s.sanction_id=o.operation_id
+                     WHERE o.operation_id=$1::uuid AND s.character_id=$2::uuid",
+                )
+                .bind(&mute.operation_id)
+                .bind(hex(&id(101)))
+                .fetch_one(&harness.pool)
+                .await?;
+                assert_eq!(stored.2 - stored.1, 60_000);
+                let replay = serve(&owner, &mut issuer, &[(command, payload)]).await?;
+                let [(status, bytes)] = replay.as_slice() else {
+                    return Err("missing signed staff replay result".into());
+                };
+                assert_eq!(*status, CommandStatus::Accepted);
+                let reply = wire::decode_reply(bytes)?;
+                assert_eq!(reply.result.code, staff::StaffCode::Ok);
+                assert_eq!(reply.result.disposition, 1);
+                assert_eq!(staff::encode_result(&reply.result)?, stored.0);
+                assert!(owner.staff_muted(target).await);
+                assert!(!owner.staff_muted(issuer.game_session_id).await);
+            }
         } else {
             let mut ordinary = issuer;
             ordinary.game_session_id = target;
@@ -237,7 +278,12 @@ fn scenario(apply: bool) -> TestResult {
         )
         .fetch_one(&harness.pool)
         .await?;
-        assert_eq!(writes, if apply { (2, 2, 1) } else { (0, 0, 0) });
+        let expected = match case {
+            Case::Apply => (2, 2, 1),
+            Case::InvalidProof => (0, 0, 0),
+            Case::OfflineTarget => (2, 2, 0),
+        };
+        assert_eq!(writes, expected);
         test_clock::set(None);
         drop(owner);
         drop(authority);
