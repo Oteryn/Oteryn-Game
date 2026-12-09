@@ -19,6 +19,10 @@ use oteryn_dev_client::client_runtime::raw_feature::GatedCommandResult;
 use oteryn_dev_client::client_ui::arena::{self as panel, ArenaPanel, Intent};
 use oteryn_protocol_oteryn::arena::{self as wire, ArenaAction, DromeAction, DromeResult};
 
+#[allow(
+    clippy::duplicate_mod,
+    reason = "Reuse the private source hall fixture from a separate auto-mounted test"
+)]
 #[path = "support/reaudit_arena_lifecycle/source.rs"]
 mod source_hall;
 
