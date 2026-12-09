@@ -165,7 +165,9 @@ async fn scenario() -> TestResult {
     assert_eq!(starting.entries[0].count.get(), 5);
 
     assert!(link.npc_dialogue_submit(npc, "hi"));
-    wait_for(|| link.npc_dialogue_is_visible()).await;
+    let greeting = wire::npc_service::decode_npc_conversation(GREETING).map_err(debug)?;
+    wait_for(|| link.npc_dialogue_panel().lines == greeting.lines).await;
+    assert!(link.npc_dialogue_is_visible());
     assert!(link.npc_dialogue_submit(npc, "twist of fate"));
     wait_for(|| link.npc_dialogue_panel().lines == [QUOTE_LINE]).await;
     assert_eq!(link.inventory_panel().inventory, Some(starting));
