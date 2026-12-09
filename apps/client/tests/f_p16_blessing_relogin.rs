@@ -300,8 +300,18 @@ async fn peer(mut peer: DuplexStream, relogin: bool) -> TestResult {
     for frame in wire::encode_single_chunk_snapshot(1, 1, 1, &domains)? {
         write_frame(&mut peer, &frame).await?;
     }
-    let mut sequence = 1;
-    let mut command_id = 1;
+    let frame = read_frame(&mut peer).await?;
+    let envelope = wire::decode_wire_envelope(&frame)?;
+    let command = envelope.client_command(1)?;
+    assert_eq!((command.command_id, command.command_type), (1, 664));
+    assert!(command.payload.is_empty());
+    write_frame(
+        &mut peer,
+        &wire::encode_command_result(1, 2, 1, CommandStatus::Accepted, &[0])?,
+    )
+    .await?;
+    let mut sequence = 2;
+    let mut command_id = 2;
     if !relogin {
         let npc = npc_service::decode_npc_conversation(QUOTE)
             .map_err(debug)?
