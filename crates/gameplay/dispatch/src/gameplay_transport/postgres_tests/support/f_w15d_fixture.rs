@@ -8,7 +8,9 @@ use super::{
 };
 use crate::content::channel_content_pin::ChannelContentPin;
 use crate::foundation::{ChannelRuntimeV1, CharacterId, CharacterLease, NodeId};
-use crate::gameplay_transport::connection::{ControlLossResult, FirstEntryOutcome};
+use crate::gameplay_transport::connection::{
+    ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority,
+};
 use crate::map::view::{MapFacts, placement_key};
 use oteryn_gameplay_quests::quest::world_callbacks::Callback;
 use oteryn_protocol_oteryn::world_object::{
