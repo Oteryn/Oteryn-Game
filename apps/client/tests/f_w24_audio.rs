@@ -68,6 +68,9 @@ fn f_w24_reconnect_releases_lost_loop_and_rejects_old_generation_ambient() -> Te
 }
 
 async fn replay() -> TestResult {
+    let (old_cue, city, outside) = capture()?;
+    let new_cue = if old_cue == 28 { 25 } else { 28 };
+    let next_city = ambient_batch(new_cue)?;
     let session_id = GameSessionId::decode(&uuid(1))?;
     let (client, mut original) = tokio::io::duplex(4096);
     write_frame(
@@ -111,14 +114,14 @@ async fn replay() -> TestResult {
     let open = |_: &str| Ok(Output(Rc::clone(&log)));
     let (link, _commands, outbox) = play_channel();
     let mut view = PlayView::new(TileCoord::new(0, 0), 0, &[])?;
-    ambient(&mut original, 1, 41, 0, 25).await?;
+    ambient(&mut original, 1, 41, 0, &city).await?;
     outbox.push(session.wait_for_events(DEADLINE).await?);
     assert!(view.tick(&link).is_ok());
     player.poll(Some((1, &mut view)), true, open);
     player.poll(Some((1, &mut view)), true, open);
-    assert_eq!(*log.borrow(), [cue(25)]);
+    assert_eq!(*log.borrow(), [cue(old_cue)]);
 
-    ambient(&mut original, 1, 42, 1, 0).await?;
+    ambient(&mut original, 1, 42, 1, &outside).await?;
     // Drop the transport before applying the clear queued on it.
     let retained = session.disconnect();
     drop(original);
@@ -154,21 +157,24 @@ async fn replay() -> TestResult {
     let (link, _commands, outbox) = play_channel();
     let mut view = PlayView::new(TileCoord::new(0, 0), 0, &[])?;
     player.poll(Some((2, &mut view)), true, open);
-    assert_eq!(*log.borrow(), [cue(25), Playback::Release]);
-    ambient(&mut replacement, 2, 43, 0, 28).await?;
+    assert_eq!(*log.borrow(), [cue(old_cue), Playback::Release]);
+    ambient(&mut replacement, 2, 43, 0, &next_city).await?;
     outbox.push(resumed.wait_for_events(DEADLINE).await?);
     assert!(view.tick(&link).is_ok());
     player.poll(Some((2, &mut view)), true, open);
     player.poll(Some((2, &mut view)), true, open);
-    assert_eq!(*log.borrow(), [cue(25), Playback::Release, cue(28)]);
+    assert_eq!(
+        *log.borrow(),
+        [cue(old_cue), Playback::Release, cue(new_cue)]
+    );
 
-    ambient(&mut replacement, 2, 44, 1, 0).await?;
+    ambient(&mut replacement, 2, 44, 1, &outside).await?;
     outbox.push(resumed.wait_for_events(DEADLINE).await?);
     assert!(view.tick(&link).is_ok());
     player.poll(Some((2, &mut view)), true, open);
 
     // A delayed old-city cue would otherwise have the next valid sequence and revision.
-    ambient(&mut replacement, 1, 45, 2, 25).await?;
+    ambient(&mut replacement, 1, 45, 2, &city).await?;
     assert!(matches!(
         resumed.wait_for_events(DEADLINE).await,
         Err(SessionError::ConnectionGenerationMismatch {
@@ -178,7 +184,10 @@ async fn replay() -> TestResult {
     ));
     assert!(resumed.take_events().is_empty());
     player.poll(Some((2, &mut view)), true, open);
-    assert_eq!(*log.borrow(), [cue(25), Playback::Release, cue(28), cue(0)]);
+    assert_eq!(
+        *log.borrow(),
+        [cue(old_cue), Playback::Release, cue(new_cue), cue(0)]
+    );
     assert_eq!(player.status(), None);
     Ok(())
 }
@@ -255,19 +264,42 @@ async fn snapshot(peer: &mut DuplexStream, generation: u64, sequence: u64) -> Te
     Ok(())
 }
 
+// The W24 qualification client writes re-encoded live batches into this capture directory.
+fn capture() -> TestResult<(u32, Vec<u8>, Vec<u8>)> {
+    let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
+        return Ok((25, ambient_batch(25)?, ambient_batch(0)?));
+    };
+    let root = std::path::PathBuf::from(root);
+    let expected = std::fs::read_to_string(root.join("w24-expected.txt"))?;
+    let city_cue: u32 = expected
+        .lines()
+        .find_map(|line| line.strip_prefix("city="))
+        .ok_or("capture is missing expected city cue")?
+        .parse()?;
+    assert_ne!(city_cue, 0);
+    Ok((
+        city_cue,
+        std::fs::read(root.join("w24-city.bin"))?,
+        std::fs::read(root.join("w24-outside.bin"))?,
+    ))
+}
+
+fn ambient_batch(cue_id: u32) -> TestResult<Vec<u8>> {
+    encode_presentation_batch(&[PresentationEvent {
+        decision_ordinal: 1,
+        emission_ordinal: 1,
+        kind: PresentationEventKind::AmbientSound { cue_id },
+    }])
+    .map_err(|error| format!("{error:?}").into())
+}
+
 async fn ambient(
     peer: &mut DuplexStream,
     generation: u64,
     sequence: u64,
     base: u64,
-    cue_id: u32,
+    payload: &[u8],
 ) -> TestResult {
-    let payload = encode_presentation_batch(&[PresentationEvent {
-        decision_ordinal: 1,
-        emission_ordinal: 1,
-        kind: PresentationEventKind::AmbientSound { cue_id },
-    }])
-    .map_err(|error| format!("{error:?}"))?;
     write_frame(
         peer,
         &encode_state_delta(
@@ -277,7 +309,7 @@ async fn ambient(
             base,
             base + 1,
             1,
-            &payload,
+            payload,
         )?,
     )
     .await?;
