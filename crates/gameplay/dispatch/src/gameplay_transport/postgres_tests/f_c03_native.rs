@@ -448,6 +448,13 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             .bind(character.as_bytes().as_slice()).fetch_one(&h.pool).await
     };
     assert_eq!(saved_vitals().await?, (Some(1), Some(0)));
+    let (_, starting_vitals) =
+        crate::gameplay_transport::connection::FreshAdmissionAuthority::observe_vitals(
+            &owner, actor, session,
+        )
+        .await
+        .ok_or("vitals before swing")?;
+
     equipment_mods_fixtures::framed_target(&owner, actor, session, rat).await?;
     owner.refresh_attack_weapon(actor, session).await;
     owner.drain_auto_attacks().await;
@@ -485,6 +492,36 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         )),
         "throwing hit emits its own combat sound"
     );
+    if let Some(directory) = std::env::var_os("OTERYN_C03_CAPTURE_DIR") {
+        use crate::gameplay_transport::capabilities::SelectedCapabilities;
+        use crate::gameplay_transport::connection::{ControllerBinding, FreshAdmissionAuthority};
+        let mut continuity = SessionContinuity::FRESH;
+        continuity.selected_capabilities =
+            SelectedCapabilities::select(owner.offered_capabilities(), &[199])
+                .ok_or("Cyclopedia capability")?;
+        let admitted = AdmittedSession {
+            game_session_id: session,
+            world_id: world,
+            channel_id: channel,
+            runtime_actor: Some(actor),
+            first_entry: FirstEntryOutcome::Positioned,
+            controller: Some(ControllerBinding {
+                transport: first.current_transport().ok_or("controller transport")?,
+                account_id: id(62),
+            }),
+            item_fence: crate::gameplay_transport::item_fence_of(first),
+            continuity,
+        };
+        record_client_swing(
+            &owner,
+            admitted,
+            &starting_vitals,
+            &vitals,
+            &feedback,
+            std::path::Path::new(&directory),
+        )
+        .await?;
+    }
     let recovery = damage.div_ceil(2);
     let expected = (
         (1 + recovery).min(vitals.max_health),
@@ -1106,5 +1143,78 @@ async fn reflected_kill_with_unread_reply(
     .fetch_one(&h.pool)
     .await?;
     assert_eq!(quantity, 99, "replay never recharges the shot");
+    Ok(())
+}
+
+async fn record_client_swing(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    before: &oteryn_protocol_oteryn::actor_spell::ActorVitals,
+    after: &oteryn_protocol_oteryn::actor_spell::ActorVitals,
+    feedback: &[oteryn_protocol_oteryn::presentation::PresentationEvent],
+    directory: &std::path::Path,
+) -> TestResult {
+    use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+    use oteryn_protocol_oteryn as wire;
+    use wire::{actor_spell, cyclopedia_character as cyclopedia, presentation};
+
+    let offence = owner
+        .cyclopedia_character_command(
+            admitted,
+            1,
+            cyclopedia::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
+            &[cyclopedia::CharacterTab::Offence as u8, 0, 0, 20],
+        )
+        .await
+        .map_err(|_| "Cyclopedia offence reply")?;
+    let [swing] = feedback
+        .iter()
+        .filter(|event| {
+            matches!(
+                event.kind,
+                presentation::PresentationEventKind::Sound {
+                    source: presentation::PresentationSource::Own,
+                    cue_id: 15,
+                    secondary_cue_id: 8,
+                    ..
+                }
+            )
+        })
+        .copied()
+        .collect::<Vec<_>>()[..]
+    else {
+        return Err("expected one swing recording".into());
+    };
+    let start = actor_spell::encode_actor_vitals(before).map_err(debug)?;
+    let recovered = actor_spell::encode_actor_vitals(after).map_err(debug)?;
+    let presentation = presentation::encode_presentation_batch(&[swing])?;
+    let result = wire::encode_command_result(1, 1, 1, wire::CommandStatus::Accepted, &offence)?;
+    let vitals = wire::encode_state_delta(
+        1,
+        2,
+        actor_spell::STATE_DOMAIN_ACTOR_VITALS,
+        1,
+        2,
+        actor_spell::DELTA_TYPE_ACTOR_VITALS_V1,
+        &recovered,
+    )?;
+    let sound = wire::encode_state_delta(
+        1,
+        3,
+        wire::presentation::STATE_DOMAIN_WORLD_PRESENTATION,
+        1,
+        2,
+        wire::presentation::DELTA_TYPE_WORLD_PRESENTATION_BATCH_V1,
+        &presentation,
+    )?;
+    std::fs::create_dir_all(directory)?;
+    for (name, bytes) in [
+        ("c03-vitals-snapshot.bin", start),
+        ("c03-offence-result.bin", result),
+        ("c03-swing-vitals.bin", vitals),
+        ("c03-swing-feedback.bin", sound),
+    ] {
+        std::fs::write(directory.join(name), bytes)?;
+    }
     Ok(())
 }
