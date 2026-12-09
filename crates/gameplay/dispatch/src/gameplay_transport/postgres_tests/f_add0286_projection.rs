@@ -142,13 +142,23 @@ fn scenario(case: Case) -> TestResult {
         };
         // Current Tibia names: https://tibia.fandom.com/wiki/Sam and
         // https://tibia.fandom.com/wiki/Rashid.
-        owner.states.chat.install_npc_talk(Arc::new(
+        let names = if matches!(case, Case::Walk | Case::Replacement) {
+            use crate::content::{NpcDataCatalogue, npc_catalogue_preproduction_limits};
+            let content =
+                std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../content"));
+            let catalogue = NpcDataCatalogue::load(
+                content,
+                std::ffi::OsStr::new("world"),
+                npc_catalogue_preproduction_limits(),
+            )
+            .map_err(debug)?;
+            NpcTalkBook::from_model(&catalogue.service_model_for_project().map_err(debug)?)
+        } else {
             NpcTalkBook::default()
-                .with(SAM, NpcTalkEntry::new("Sam", None))
-                .with(RASHID, NpcTalkEntry::new("Rashid", None))
                 .with(BOUNDARY, NpcTalkEntry::new(&max_name, None))
-                .with(OVERLONG, NpcTalkEntry::new(&overlong, None)),
-        ));
+                .with(OVERLONG, NpcTalkEntry::new(&overlong, None))
+        };
+        owner.states.chat.install_npc_talk(Arc::new(names));
         match case {
             Case::Legacy => {
                 let channel = owner
