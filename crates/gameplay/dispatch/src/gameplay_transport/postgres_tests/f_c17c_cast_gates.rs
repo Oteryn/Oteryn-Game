@@ -6,8 +6,8 @@ use crate::durability::character_build::{
     BuildCause, BuildChangeRequest, BuildOccurrence, DurableBuildState, convert_vocation,
 };
 use crate::foundation::{CharacterId, CharacterLease, WorldId};
-use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use crate::gameplay_transport::actor_spell::NativeCastDispatch;
+use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellCastIntent, SpellTarget};
 use oteryn_protocol_oteryn::actor_spell_v2::{ParameterSpellCastIntent, PrivateSpellEffect};
 use oteryn_protocol_oteryn::appearance::EntityRef;
@@ -92,6 +92,15 @@ async fn with_caster(
         .find(|row| row["profile"]["target"]["key"] == "oteryn:creature.rat")
         .ok_or("live Rat profile")?;
     rat["profile"]["data"]["profile"]["details"]["flags"]["illusionable"] = false.into();
+    let rat_profile = rat["profile"].clone();
+    let attack_profile = rat["attack_definitions"]["profiles"]
+        .as_array_mut()
+        .ok_or("live Rat attack closure")?
+        .iter_mut()
+        .find(|profile| profile["target"] == rat_profile["target"])
+        .ok_or("live Rat attack profile")?;
+    *attack_profile = rat_profile;
+
     supplied.creature_profiles = pinned_json(&profiles)?;
     let (controller, pin) =
         crate::content::native_gameplay::test_support::try_activate_input(world, &supplied)
