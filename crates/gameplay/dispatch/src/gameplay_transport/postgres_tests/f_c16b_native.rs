@@ -751,7 +751,7 @@ async fn paralysis(
         instance.started_at(),
         remaining_ms,
         i64::from(
-            crate::gameplay_transport::actor_movement::spell_state_speed(
+            crate::gameplay_transport::actor_spell::actor_movement::spell_state_speed(
                 &runtime,
                 state,
                 actor,
