@@ -1,0 +1,12 @@
+# Fix package
+
+Base staging commit `5d3d301f9c8036bb981e48b2cb075c38b4fa9f8d`.
+
+## f-w01c
+
+- `crates/gameplay/dispatch/src/gameplay_transport/monster_profile_cycle/physical_spell.rs` publishes the Hunter arrow through the existing missile presentation path once the cast settles. `w01c_client_replays_hunter_arrow_and_health_in_original_wire_order_once` failed on PostgreSQL 18.6 with one health delta and no presentation batch when the fix was removed.
+- `crates/gameplay/dispatch/src/gameplay_transport/monster_profile_cycle/source_items.rs` refreshes the current ground projection after a successful or reconciled source-item receipt. `w01c_client_replays_one_fire_elemental_field_and_exact_health` failed on PostgreSQL 18.6 with no field map delta when the fix was removed.
+
+Both regression tests passed with their fixes restored. The Hunter case encountered a transient `HolderBusy(HolderBusy(()))` in the sequential batch and passed on an isolated PostgreSQL rerun. No W01c production changes or tests were reverted.
+
+Validation passed for 11 new PostgreSQL cases, 10 existing PostgreSQL monster attack cases and three existing physical-spell unit tests. The full all-target Cargo check passed. The three unit tests ran with a local test-only shard guard adjustment to fit the compiler memory budget. The package retains the original guard.
