@@ -355,7 +355,8 @@ fn scenario(name: &'static str, case: CompletionCase) -> TestResult {
                     // Arm the durable owner's completion only. The instance driver also
                     // commits prerequisite reads, which would consume the generic fault.
                     let (outcome, committed) = crate::durability::with_stalled_commit_response(
-                        h.root.advance_soulpit(&authority, &h.node, completion.clone()),
+                        h.root
+                            .advance_soulpit(&authority, &h.node, completion.clone()),
                     )
                     .await;
                     assert!(committed, "completion must reach PostgreSQL COMMIT");
@@ -370,7 +371,10 @@ fn scenario(name: &'static str, case: CompletionCase) -> TestResult {
                     );
                     let retained = completion_totals(&h).await?;
                     assert_eq!(retained, (1, 1, 1, 1));
-                    let replay = h.root.advance_soulpit(&authority, &h.node, completion).await?;
+                    let replay = h
+                        .root
+                        .advance_soulpit(&authority, &h.node, completion)
+                        .await?;
                     assert!(replay.replayed);
                     assert_eq!(replay.encounter.snapshot().phase, EncounterPhase::Completed);
                     assert_eq!(completion_totals(&h).await?, retained);

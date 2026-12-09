@@ -82,6 +82,7 @@ fn f_w08_mastered_species_applies_first_and_capped_xp_tiers_before_event_rate_on
             for (stage, (count, bonus, base, award)) in [
                 (1, 200, 188, 564),
                 (10, 210, 188, 564),
+                (200, 400, 192, 576),
                 (210, 400, 192, 576),
             ]
             .into_iter()
