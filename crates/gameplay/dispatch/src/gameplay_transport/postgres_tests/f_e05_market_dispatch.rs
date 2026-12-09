@@ -737,7 +737,24 @@ fn partial_fills() -> TestResult {
             select_market(&owner, &mut admitted)?;
             move_to_locker(&mut owner, admitted).await?;
             let first = recovery_buyer(&h, &owner).await?;
-            move_to_locker(&mut owner, first).await?;
+            {
+                // Position the freshly admitted buyer at the fixture locker through
+                // the runtime position owner. Market is the command under test.
+                let mut runtime = owner.runtime.lock().await;
+                let first_actor = first.runtime_actor.ok_or("recovering buyer actor")?;
+                let mut position = runtime.read_actor_position(first_actor).map_err(debug)?;
+                let mut movement = runtime.borrow_movement_position();
+                for x in (LOCKER_CELL.x..position.position().x).rev() {
+                    position = movement
+                        .commit_cardinal(
+                            position,
+                            crate::foundation::MovementLocalPosition { x, ..LOCKER_CELL },
+                        )
+                        .map_err(debug)?;
+                }
+                assert_eq!(position.position(), LOCKER_CELL);
+            }
+            super::maintain_ready(owner.root).await?;
             let second = buyer(&h, &deps, &owner, admitted, 91, "Second Market Buyer").await?;
             seed_stock(&h, 3).await?;
             seed_gold(&h, id(40), id(41), 210).await?;
