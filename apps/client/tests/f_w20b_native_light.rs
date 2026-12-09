@@ -1,7 +1,7 @@
 use oteryn_client::play::{PlayView, Pushed};
 use oteryn_renderer::TileCoord;
 use oteryn_session::test_support::wire;
-use oteryn_session::{Admission, Session, write_frame};
+use oteryn_session::{Admission, Session, SessionEvent, write_frame};
 use std::time::Duration;
 use wire::world_spatial::StepDirection;
 use wire::world_spatial_entities::{
@@ -131,6 +131,16 @@ async fn replay() -> TestResult {
     )
     .await?;
     let mut view = PlayView::new(TileCoord::new(0, 0), 7, &[])?;
+    let clock = session
+        .admission_snapshot(wire::world_clock::STATE_DOMAIN_WORLD_CLOCK)
+        .ok_or("world clock snapshot")?;
+    view.apply_pushed(&Pushed {
+        world_clock: Some(
+            wire::world_clock::decode_world_clock(&clock.payload)
+                .map_err(|error| format!("{error:?}"))?,
+        ),
+        ..Pushed::default()
+    })?;
 
     // The wire carries the winning source only. Switch tint on fallback so the
     // scene must update color as well as radius for the existing actor.
@@ -158,13 +168,17 @@ async fn replay() -> TestResult {
         .map_err(|error| format!("{error:?}"))?;
         let frame = wire::encode_state_delta(1, sequence, 1, sequence, sequence + 1, 2, &payload)?;
         write_frame(&mut peer, &frame).await?;
-        session.wait_for_events(deadline).await?;
+        let events = session.wait_for_events(deadline).await?;
+        assert!(events.iter().any(|event| matches!(
+            event, SessionEvent::WorldSpatialEntities(delta) if delta.server_sequence == sequence
+        )));
         view.apply_pushed(&Pushed {
             appearances: Some(session.visible_appearances()),
             ..Pushed::default()
         })?;
         let scene = view.scene();
-        let sources = &scene.sprites().lighting.sources;
+        let lighting = &scene.sprites().lighting;
+        let sources = &lighting.sources;
         assert_eq!(
             sources.len(),
             usize::from(expected.is_some()),
@@ -178,6 +192,18 @@ async fn replay() -> TestResult {
             );
             assert_eq!(sources[0].color, color, "update {sequence}");
         }
+        let [x, y] = scene
+            .view()
+            .tile_to_screen(TileCoord::new(position.x, position.y));
+        let half_tile = scene.view().tile_px() as f32 / 2.0;
+        let tint = expected.map_or([0.0; 3], |(_, color)| {
+            color.map(|value| f32::from(value) / 255.0)
+        });
+        assert_eq!(
+            lighting.sample([x + half_tile, y + half_tile]),
+            tint,
+            "update {sequence}"
+        );
     }
     Ok(())
 }
