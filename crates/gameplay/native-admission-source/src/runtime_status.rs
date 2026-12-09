@@ -201,6 +201,31 @@ pub(crate) fn leaf_spki(chain: &[CertificateDer<'_>]) -> Result<Vec<u8>, SourceE
     Ok(parsed.subject_public_key_info().as_ref().to_vec())
 }
 
+fn private_key_spki(key: PrivateKeyDer<'static>) -> Result<Vec<u8>, SourceError> {
+    let signer = rustls::crypto::aws_lc_rs::default_provider()
+        .key_provider
+        .load_private_key(key)
+        .map_err(|_| SourceError::InvalidDescriptor)?;
+    signer
+        .public_key()
+        .map(|key| key.as_ref().to_vec())
+        .ok_or(SourceError::InvalidDescriptor)
+}
+
+/// Compare an optional credential's private key with other credentials' leaves
+/// when its own certificate is unavailable.
+pub fn private_key_conflicts(
+    key: PrivateKeyDer<'static>,
+    other_purposes: &[&[CertificateDer<'_>]],
+) -> bool {
+    let Ok(own) = private_key_spki(key) else {
+        return false;
+    };
+    other_purposes
+        .iter()
+        .any(|chain| leaf_spki(chain).is_ok_and(|other| other == own))
+}
+
 impl RuntimeStatusDescriptor {
     pub(crate) fn producer(&self) -> &ProducerDescriptor {
         &self.0
@@ -242,16 +267,7 @@ pub(super) fn purpose_descriptor(
     other_purposes: &[&[CertificateDer<'static>]],
 ) -> Result<ProducerDescriptor, SourceError> {
     let own = leaf_spki(&client_chain)?;
-    let signer = rustls::crypto::aws_lc_rs::default_provider()
-        .key_provider
-        .load_private_key(client_key.clone_key())
-        .map_err(|_| SourceError::InvalidDescriptor)?;
-    let key_spki = signer
-        .public_key()
-        .ok_or(SourceError::InvalidDescriptor)?
-        .as_ref()
-        .to_vec();
-    if key_spki != own {
+    if private_key_spki(client_key.clone_key())? != own {
         return Err(SourceError::InvalidDescriptor);
     }
     for chain in other_purposes {

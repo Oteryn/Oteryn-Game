@@ -82,7 +82,9 @@ use crate::native_admission_source::public_projections::{
     self, MtlsPublicSink, PublicProjectionDescriptor,
 };
 use crate::native_admission_source::recovery_locator::{MAX_COUNTER, RecoveryLocatorDescriptor};
-use crate::native_admission_source::runtime_status::{RuntimeStatusDescriptor, SystemClock};
+use crate::native_admission_source::runtime_status::{
+    RuntimeStatusDescriptor, SystemClock, private_key_conflicts,
+};
 use crate::native_admission_source::{CHARACTER_BOOTSTRAP_INTENT_ISSUER, TransientCapacity};
 use crate::{GameplayListenerConfig, GameplaySeamOwners};
 use oteryn_foundation::CancellationToken;
@@ -4050,17 +4052,23 @@ fn load_recovery_locator(
         )?)
         .map_err(|_| invalid(key))
     };
-    let chain = read_chain(CERT, &locator.client_certificate_file)?;
-    let key = private_key(
+    let chain = read_chain(CERT, &locator.client_certificate_file).and_then(|chain| {
+        leaf_spki(&chain).ok_or_else(|| invalid(CERT))?;
+        Ok(chain)
+    });
+    let key = read_file(
         KEY,
-        &read_file(
-            KEY,
-            &locator.client_key_file,
-            FileClass::Secret,
-            owner,
-            MAX_GAMEPLAY_KEY_BYTES,
-        )?,
-    )?;
+        &locator.client_key_file,
+        FileClass::Secret,
+        owner,
+        MAX_GAMEPLAY_KEY_BYTES,
+    )
+    .map_err(BootError::from)
+    .and_then(|pem| private_key(KEY, &pem));
+    let key = match key {
+        Ok(key) => key,
+        Err(error) => return Err(chain.err().unwrap_or(error)),
+    };
     let mut other_chains = Vec::new();
     for identity in [
         crate::premium::client::IDENTITY_VAR,
@@ -4093,6 +4101,15 @@ fn load_recovery_locator(
         .chain(other_chains.iter().map(Vec::as_slice))
         .chain(coin_leaf.map(std::slice::from_ref))
         .collect::<Vec<_>>();
+    let chain = match chain {
+        Ok(chain) => chain,
+        Err(error) => {
+            if private_key_conflicts(key, &others) {
+                return Err(invalid(KEY));
+            }
+            return Err(error);
+        }
+    };
     let platform = &config.platform;
     RecoveryLocatorDescriptor::new(
         (platform.endpoint.ip().to_string(), platform.endpoint.port()),
@@ -4947,6 +4964,62 @@ mod tests {
     #[test]
     fn recovery_locator_accepts_symlinked_coin_der() -> Result<(), Box<dyn std::error::Error>> {
         locator_with_coin_paths(CoinPath::Absolute, CoinPath::Symlink)
+    }
+
+    #[test]
+    fn recovery_locator_with_broken_cert_refuses_runtime_status_key_reuse()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = tempfile::Builder::new()
+            .permissions(std::fs::Permissions::from_mode(0o700))
+            .tempdir_in(env!("CARGO_MANIFEST_DIR"))?;
+        let write = |name, bytes: &[u8]| -> std::io::Result<_> {
+            let path = directory.path().join(name);
+            std::fs::write(&path, bytes)?;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+            Ok(path)
+        };
+        let ca = fixture_tls_ca()?;
+        let status = fixture_tls_leaf(
+            &ca,
+            "status.test",
+            vec![rcgen::ExtendedKeyUsagePurpose::ClientAuth],
+        )?;
+        use base64::Engine as _;
+        let key =
+            base64::engine::general_purpose::STANDARD.encode(status.signing_key.serialize_der());
+        let key_pem = format!("-----BEGIN PRIVATE KEY-----\n{key}\n-----END PRIVATE KEY-----\n");
+        let status_key_file = write("status.key", key_pem.as_bytes())?;
+        let locator = super::super::config::RecoveryLocatorConfig {
+            client_certificate_file: write("locator.pem", b"invalid PEM")?,
+            client_key_file: write("locator.key", key_pem.as_bytes())?,
+        };
+        let status_chain = [status.cert.der().clone()];
+        let roots = [ca.der().clone()];
+        let config = NodeConfig::parse(super::super::config::tests::NODE.as_bytes())?;
+        let owner = effective_uid();
+        RuntimeStatusDescriptor::new(
+            ("127.0.0.1".into(), 443),
+            "localhost".into(),
+            roots.to_vec(),
+            status_chain.to_vec(),
+            PrivateKeyDer::from_pem_slice(&std::fs::read(status_key_file)?)?,
+            &[],
+        )?;
+        let result =
+            load_recovery_locator(&config, &locator, &status_chain, &[], &roots, owner, None);
+        assert!(
+            matches!(
+                result,
+                Err(BootError::Startup(StartupError::Invalid {
+                    key: "platform.recovery_locator.client_key_file"
+                }))
+            ),
+            "expected the reused locator key to be refused: {:?}",
+            result.err()
+        );
+        Ok(())
     }
 
     #[derive(Clone, Copy)]
