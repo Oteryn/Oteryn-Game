@@ -347,7 +347,8 @@ async fn run_case(admin: String, case: Case) -> TestResult {
         if case == Case::ExactMana {
             let first = runtime.visible_entities().creatures[0].actor;
             runtime
-                .realize_native_qualification_spawn(
+                .realize_native_qualification_spawn_for_source(
+                    1,
                     channel_pin,
                     &target_key,
                     MovementLocalPosition {
