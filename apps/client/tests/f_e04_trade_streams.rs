@@ -1,0 +1,297 @@
+use oteryn_client::play::{PlayLink, play_channel, run_session};
+use oteryn_client_ui::player_trade::{Intent, panel_text};
+use oteryn_protocol_oteryn::{
+    self as wire, CommandStatus, MessageType, item_view, player_trade,
+    world_spatial_entities::EntityRef,
+};
+use oteryn_session::{Admission, Session, read_frame, write_frame};
+use std::{num::NonZeroU32, time::Duration};
+use tokio::{io::DuplexStream, task::JoinHandle};
+
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
+const DEADLINE: Duration = Duration::from_secs(5);
+const CAPS: &[u32] = &[4, 6, 21, 60];
+
+#[test]
+fn native_trade_streams_reset_both_client_panels_and_preserve_inventory() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(async {
+                    for result in [
+                        player_trade::ResultCode::Completed,
+                        player_trade::ResultCode::Cancelled,
+                        player_trade::ResultCode::NoRoom,
+                    ] {
+                        tokio::time::timeout(DEADLINE, replay_transfer(result)).await??;
+                    }
+                    Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())
+                })
+        })?
+        .join()
+        .map_err(|_| "native trade replay thread panicked")?
+}
+
+async fn replay_transfer(result: player_trade::ResultCode) -> TestResult {
+    let sides = [(entity(11), item(1, 10, 3)), (entity(12), item(1, 20, 5))];
+    let mut players = Vec::new();
+    for (side, (me, own)) in sides.into_iter().enumerate() {
+        let (partner, counter) = sides[1 - side];
+        let state = player_trade::State {
+            trade_id: Some(id(9)),
+            partner: Some(partner),
+            phase: 2,
+            reason: 0,
+            own: Some(offer(own)),
+            counter: Some(offer(counter)),
+            ..Default::default()
+        };
+        let mut player = Player::admit(me, &state, own).await?;
+        while !player.link.player_trade_panel().selected {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(player.link.player_trade_panel().partner, Some(partner));
+        assert_eq!(
+            player.link.player_trade_panel().items.inventory.entries,
+            [own]
+        );
+        let completed = result == player_trade::ResultCode::Completed;
+        let cancelled = result == player_trade::ResultCode::Cancelled;
+        let disposition = match (side, result) {
+            (0, player_trade::ResultCode::Completed | player_trade::ResultCode::NoRoom) => {
+                player_trade::ResultCode::Accepted
+            }
+            (_, code) => code,
+        };
+        let intent = if cancelled {
+            Intent::Cancel
+        } else {
+            Intent::Accept
+        };
+        player.link.player_trade_request(intent);
+        let bytes = read_frame(&mut player.peer).await?;
+        let frame = wire::decode_wire_envelope(&bytes)?;
+        let command = frame.client_command(1)?;
+        assert_eq!(
+            command.command_type,
+            player_trade::COMMAND_TYPE_PLAYER_TRADE_INTENT
+        );
+        assert_eq!(
+            player_trade::decode_intent(command.payload).map_err(|error| format!("{error:?}"))?,
+            if cancelled {
+                player_trade::Intent::Cancel
+            } else {
+                player_trade::Intent::Accept { trade_id: id(9) }
+            }
+        );
+        assert!(player.link.player_trade_panel().pending);
+        write_frame(
+            &mut player.peer,
+            &wire::encode_command_result(
+                1,
+                2,
+                command.command_id,
+                CommandStatus::Accepted,
+                &disposition.payload(),
+            )?,
+        )
+        .await?;
+        let reason = match result {
+            player_trade::ResultCode::Completed => 1,
+            player_trade::ResultCode::Cancelled => 2,
+            player_trade::ResultCode::NoRoom => 3,
+            _ => return Err("unexpected terminal fixture result".into()),
+        };
+        let terminal = player_trade::State {
+            phase: 4,
+            reason,
+            message: result.message().into(),
+            ..state
+        };
+        player
+            .delta(
+                3,
+                player_trade::STATE_DOMAIN_PLAYER_TRADE,
+                &trade_bytes(&terminal)?,
+            )
+            .await?;
+        let received = if completed {
+            let received = item(2, counter.item_definition_ref.get(), counter.count.get());
+            player
+                .delta(
+                    4,
+                    item_view::STATE_DOMAIN_CHARACTER_INVENTORY,
+                    &inventory_bytes(received)?,
+                )
+                .await?;
+            received
+        } else {
+            own
+        };
+        loop {
+            let panel = player.link.player_trade_panel();
+            if panel.state.as_ref() == Some(&terminal)
+                && panel.items.inventory.entries == [received]
+            {
+                assert!(!panel.pending);
+                assert_eq!(panel.partner, None);
+                assert_eq!(panel.offer, None);
+                assert!(!panel.open);
+                assert!(panel_text(&panel).contains("Trade: closed"));
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+        players.push(player);
+    }
+    for player in players {
+        drop(player.peer);
+        player.task.await?;
+    }
+    Ok(())
+}
+
+struct Player {
+    link: PlayLink,
+    peer: DuplexStream,
+    task: JoinHandle<()>,
+}
+
+impl Player {
+    async fn admit(
+        me: EntityRef,
+        state: &player_trade::State,
+        own: item_view::ItemEntry,
+    ) -> TestResult<Self> {
+        let (client, mut peer) = tokio::io::duplex(64 << 10);
+        let bootstrap = async {
+            let frame = read_frame(&mut peer).await?;
+            assert_eq!(
+                wire::decode_wire_envelope(&frame)?.message_type(),
+                MessageType::ClientBootstrap
+            );
+            write_frame(
+                &mut peer,
+                &wire::encode_server_accepted(&wire::ServerAcceptedValue {
+                    game_session_id: wire::GameSessionId::decode(&me.identity)?,
+                    world_id: wire::WorldId::decode(&id(2))?,
+                    channel_id: wire::ChannelId::decode(&id(3))?,
+                    connection_generation: 1,
+                    current_server_sequence: 0,
+                    next_command_id: 1,
+                    schema_revision: 1,
+                    selected_capabilities: CAPS,
+                })?,
+            )
+            .await?;
+            let spatial = wire::world_spatial::encode_world_spatial(
+                &wire::world_spatial::WorldSpatialObservation {
+                    content_generation: [0x11; 32],
+                    actor_position: wire::world_spatial::ActorPosition {
+                        x: 100,
+                        y: 200,
+                        floor: 0,
+                    },
+                },
+            );
+            let overlay = wire::world_object::encode_world_object_overlay_snapshot(&[])
+                .map_err(|error| format!("{error:?}"))?;
+            let domains = [
+                (1, spatial),
+                (2, overlay),
+                (
+                    item_view::STATE_DOMAIN_CHARACTER_INVENTORY,
+                    inventory_bytes(own)?,
+                ),
+                (player_trade::STATE_DOMAIN_PLAYER_TRADE, trade_bytes(state)?),
+            ]
+            .each_ref()
+            .map(|(domain_id, payload)| wire::DomainSnapshot {
+                domain_id: *domain_id,
+                revision: 1,
+                snapshot_type: 1,
+                payload,
+            });
+            for frame in wire::encode_single_chunk_snapshot(1, 1, 1, &domains)? {
+                write_frame(&mut peer, &frame).await?;
+            }
+            Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())
+        };
+        let (accepted, session) = tokio::join!(
+            bootstrap,
+            Session::admit(
+                client,
+                Admission {
+                    appearance_items: None,
+                    schema_revision: 1,
+                    character_id: wire::CharacterId::decode(&me.identity)?,
+                    admission_material: b"trade-replay",
+                    client_build_id: "e04-trade-replay",
+                    supported_capabilities: CAPS,
+                    deadline: DEADLINE,
+                }
+            )
+        );
+        accepted?;
+        let (link, commands, outbox) = play_channel();
+        let task = tokio::spawn(run_session(session?, commands, outbox));
+        Ok(Self { link, peer, task })
+    }
+
+    async fn delta(&mut self, sequence: u64, domain: u32, payload: &[u8]) -> TestResult {
+        let frame = wire::encode_state_delta(1, sequence, domain, 1, 2, 1, payload)?;
+        write_frame(&mut self.peer, &frame).await?;
+        Ok(())
+    }
+}
+
+fn id(marker: u8) -> [u8; 16] {
+    let mut id = [marker; 16];
+    id[6] = 0x70;
+    id[8] = 0x80;
+    id
+}
+
+fn entity(marker: u8) -> EntityRef {
+    EntityRef {
+        identity: id(marker),
+        generation: 1,
+    }
+}
+
+fn item(handle: u64, definition: u32, count: u32) -> item_view::ItemEntry {
+    item_view::ItemEntry {
+        appearance_id: 0,
+        handle: item_view::ItemHandle::new(handle).unwrap_or(item_view::ItemHandle::MIN),
+        item_definition_ref: NonZeroU32::new(definition).unwrap_or(NonZeroU32::MIN),
+        count: NonZeroU32::new(count).unwrap_or(NonZeroU32::MIN),
+        sub_type: 0,
+    }
+}
+
+fn offer(item: item_view::ItemEntry) -> player_trade::Offer {
+    player_trade::Offer {
+        definition: item.item_definition_ref.get(),
+        count: item.count.get(),
+        sub_type: item.sub_type,
+        appearance_id: None,
+    }
+}
+
+fn inventory_bytes(item: item_view::ItemEntry) -> TestResult<Vec<u8>> {
+    Ok(
+        item_view::encode_character_inventory(&item_view::CharacterInventory {
+            entries: vec![item],
+            ..Default::default()
+        })
+        .map_err(|error| format!("{error:?}"))?,
+    )
+}
+
+fn trade_bytes(state: &player_trade::State) -> TestResult<Vec<u8>> {
+    Ok(player_trade::encode_state(state).map_err(|error| format!("{error:?}"))?)
+}
