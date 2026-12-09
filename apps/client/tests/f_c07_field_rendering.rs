@@ -42,9 +42,13 @@ fn recorded_field_placement_and_decay_render_authored_stack_and_remove_expired_s
     let mut view = PlayView::new(TileCoord::new(origin.x, origin.y), origin.floor, &[])?;
     let target = TileCoord::new(101, 100);
     view.set_live_map(&map)?;
-    let ground = rendered_tile(&view, target);
-    assert!(!ground.is_empty());
-    let mut previous = ground.clone();
+    let baseline = rendered_stack(&view, target);
+    let above_ground = baseline
+        .iter()
+        .rposition(|quad| quad.offset == [0.0, 0.0])
+        .ok_or("rendered ground at the field tile")?
+        + 1;
+    let mut previous = baseline.clone();
     for (appearance, payload) in [
         (Some(2118), PLACED),
         (Some(2119), MEDIUM),
@@ -53,8 +57,8 @@ fn recorded_field_placement_and_decay_render_authored_stack_and_remove_expired_s
     ] {
         apply_recorded_delta(&mut map, payload)?;
         view.set_live_map(&map)?;
-        let rendered = rendered_tile(&view, target);
-        let mut expected = ground.clone();
+        let rendered = rendered_stack(&view, target);
+        let mut expected = baseline.clone();
         if let Some(appearance) = appearance {
             let phase = appearances.resolve_phase(
                 &sheets,
@@ -62,19 +66,30 @@ fn recorded_field_placement_and_decay_render_authored_stack_and_remove_expired_s
                 Placement::at(101, 100, i32::from(origin.floor)),
                 0,
             )?;
-            assert_eq!(phase.cells.len(), 1, "field appearance {appearance}");
-            let cell = &phase.cells[0];
-            expected.push(sheets.cell_rgba(cell.sprite_id, cell.cell_x, cell.cell_y)?);
+            assert!(!phase.cells.is_empty());
+            assert!(!phase.on_top, "field belongs to the ground-side stack");
+            let scale = view.scene().view().tile_px() as f32 / 32.0;
+            let cells = phase
+                .cells
+                .iter()
+                .map(|cell| {
+                    Ok(RenderedCell {
+                        offset: [cell.offset_x as f32 * scale, cell.offset_y as f32 * scale],
+                        rgba: sheets.cell_rgba(cell.sprite_id, cell.cell_x, cell.cell_y)?,
+                    })
+                })
+                .collect::<TestResult<Vec<_>>>()?;
+            expected.splice(above_ground..above_ground, cells);
         }
         assert_eq!(
             rendered.len(),
             expected.len(),
-            "field appearance {appearance:?}, tile stack size"
+            "field appearance {appearance:?}, projected quad count"
         );
-        for (actual, expected) in rendered.iter().zip(expected) {
+        for (index, (actual, expected)) in rendered.iter().zip(expected).enumerate() {
             assert!(
                 actual == &expected,
-                "field appearance {appearance:?}, tile sprite or draw order"
+                "field appearance {appearance:?}, projected quad {index} pixels or draw order"
             );
         }
         assert!(
@@ -103,15 +118,26 @@ fn apply_recorded_delta(map: &mut WorldMapViewSnapshot, payload: &[u8]) -> TestR
     Ok(())
 }
 
-fn rendered_tile(view: &PlayView, tile: TileCoord) -> Vec<Vec<u8>> {
+#[derive(Clone, PartialEq)]
+struct RenderedCell {
+    offset: [f32; 2],
+    rgba: Vec<u8>,
+}
+
+fn rendered_stack(view: &PlayView, tile: TileCoord) -> Vec<RenderedCell> {
     let scene = view.scene();
     let position = scene.view().tile_to_screen(tile);
     scene
         .sprites()
         .instances()
         .iter()
-        .filter(|quad| quad.position == position)
-        .map(|quad| pixels(scene.atlas(), quad))
+        .map(|quad| RenderedCell {
+            offset: [
+                quad.position[0] - position[0],
+                quad.position[1] - position[1],
+            ],
+            rgba: pixels(scene.atlas(), quad),
+        })
         .collect()
 }
 
