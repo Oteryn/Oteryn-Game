@@ -16,6 +16,10 @@ pub struct Panel {
     pub pending_acl_read: bool,
     pub acl_snapshot: Option<house::HouseAclSnapshot>,
     pub pending_index: usize,
+    /// An accepted mutation to reconcile through the existing catalogue.
+    pub committed_intent: Option<FeatureCommand>,
+    pub bid_refresh: Option<(String, FeatureCommand)>,
+    pub bid_refresh_next: Option<(String, String)>,
     pub world: [u8; 16],
     pub town: String,
     pub page: Page,
@@ -32,6 +36,10 @@ impl Panel {
             return;
         }
         self.pending = None;
+        let bid_refresh = self
+            .bid_refresh
+            .take()
+            .filter(|(_, pending)| pending == command);
         let after = self.pending_after.take();
         let acl_write = std::mem::take(&mut self.pending_acl);
         let acl_read = std::mem::take(&mut self.pending_acl_read);
@@ -64,6 +72,21 @@ impl Panel {
                 house::page(&reply.payload)
             };
             decoded.and_then(|mut page| {
+                if let Some((target, _)) = &bid_refresh {
+                    if let Some(updated) = page.rows.into_iter().find(|row| row.house == *target) {
+                        if let Some(row) =
+                            self.page.rows.iter_mut().find(|row| row.house == *target)
+                        {
+                            *row = updated;
+                        }
+                    } else if let Some(cursor) = page.cursor
+                        && &cursor < target
+                        && after.as_ref().is_none_or(|after| after < &cursor)
+                    {
+                        self.bid_refresh_next = Some((target.clone(), cursor));
+                    }
+                    return Ok(());
+                }
                 if self.collecting
                     && let Some(cursor) = after.as_ref()
                 {
@@ -116,6 +139,9 @@ impl Panel {
                         _ => tr!("The server refused the action"),
                     });
                 }
+                if d == 1 && command.kind == 56 && !acl_write {
+                    self.committed_intent = Some(command.clone());
+                }
                 if let Some(row) = self.page.rows.get_mut(self.pending_index)
                     && acl_write
                     && revision != 0
@@ -127,6 +153,8 @@ impl Panel {
         };
         if result.is_err() {
             self.collecting = false;
+        } else if bid_refresh.is_some() {
+            return;
         }
         self.feedback = result.map_or_else(str::to_owned, |()| {
             if acl_read {

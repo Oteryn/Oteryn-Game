@@ -1,3 +1,5 @@
+#[path = "exchange.rs"]
+mod exchange;
 use crate::combat_input::PlayCommand;
 use crate::play::{
     PlayLink,
@@ -29,13 +31,7 @@ pub(in crate::play) fn submit(
         return;
     }
     match super::protocol::command(panel, intent) {
-        Ok(command) => {
-            if oteryn_client_ui::training::request(panel, command.kind)
-                && commands.send(PlayCommand::Feature(command)).is_err()
-            {
-                panel.failed(tr!("The session has ended"));
-            }
-        }
+        Ok(command) => exchange::submit(mailbox, commands, command, intent),
         Err(message) => panel.feedback = message,
     }
 }

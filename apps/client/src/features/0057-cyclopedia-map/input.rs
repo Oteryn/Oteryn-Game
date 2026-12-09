@@ -1,3 +1,5 @@
+#[path = "input/exchange.rs"]
+mod exchange;
 #[path = "input/atlas.rs"]
 pub(in crate::play) mod atlas;
 #[path = "input/raid_warnings.rs"]
@@ -27,30 +29,13 @@ pub(in crate::play) fn submit(
     }
     match super::protocol::command(panel, intent) {
         Ok(command) => {
-            if intent == Intent::Donate {
-                panel.speed_bonus = None;
-                panel.speed_unavailable = false;
-            }
-            if oteryn_client_ui::cyclopedia_map::request(panel, command.kind)
-                && commands.send(PlayCommand::Feature(command)).is_err()
-            {
-                panel.failed(tr!("The session has ended"));
-            } else if matches!(
-                intent,
-                Intent::Query | Intent::Start | Intent::Shuffle | Intent::Find | Intent::Atlas
-            ) {
-                panel.speed_pending = true;
-                panel.speed_bonus = None;
-                panel.speed_unavailable = false;
-                if commands.send(PlayCommand::Feature(oteryn_client_runtime::raw_feature::FeatureCommand {
-                    capability: 57,
-                    kind: oteryn_client_runtime::cyclopedia_map::COMMAND_TYPE_CYCLOPEDIA_SPEED_QUERY,
-                    payload: Vec::new(),
-                })).is_err() {
-                    panel.speed_pending = false;
-                    panel.failed(tr!("The session has ended"));
-                }
-            }
+            use crate::play::mailbox::logout::ExchangeKind;
+            let kind = match intent {
+                Intent::Query | Intent::Atlas | Intent::RegionAtlas | Intent::AtlasNext => ExchangeKind::Read,
+                Intent::Start | Intent::Shuffle | Intent::Find | Intent::Donate => ExchangeKind::Mutation,
+            };
+            let speed_after = matches!(intent, Intent::Query | Intent::Start | Intent::Shuffle | Intent::Find | Intent::Atlas);
+            exchange::register(mailbox, commands, command, kind, speed_after, None);
         }
         Err(message) => panel.feedback = message,
     }

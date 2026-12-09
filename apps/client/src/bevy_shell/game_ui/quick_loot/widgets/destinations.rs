@@ -242,13 +242,13 @@ fn carried_containers(
 fn choose(
     event: On<Activate>,
     guard: ModalGuard,
-    controls: Query<&Picker>,
+    controls: Query<(&Picker, &ChildOf)>,
     owner: NonSend<HostOwner>,
     state: Res<State>,
     mut commands: Commands,
     skins: Res<Skins>,
 ) {
-    let (Ok(picker), Some((key, panel)), Some(play)) =
+    let (Ok((picker, picker_parent)), Some((key, panel)), Some(play)) =
         (controls.get(event.entity), &state.snapshot, &owner.play)
     else {
         return;
@@ -291,6 +291,26 @@ fn choose(
             }
         }
         Choice::Pick(purpose, handle) => {
+            if matches!(
+                purpose,
+                Purpose::Destination(DestinationKind::Obtain, _)
+                    | Purpose::Destination(DestinationKind::Loot, Some(_))
+            ) {
+                let (selected, premium) = play.link.quick_loot_premium();
+                if selected && premium != Some(true) {
+                    let choices = picker_parent.parent();
+                    commands.entity(choices).despawn_children();
+                    text(
+                        &mut commands,
+                        &skins,
+                        choices,
+                        oteryn_client_ui::localization::tr(
+                            "Premium access has expired or could not be confirmed.",
+                        ),
+                    );
+                    return;
+                }
+            }
             if containers.contains_key(&handle) {
                 let edit = match purpose {
                     Purpose::Destination(kind, category) => {

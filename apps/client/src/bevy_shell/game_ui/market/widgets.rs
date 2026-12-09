@@ -320,7 +320,7 @@ pub(super) fn render(
         label(commands, skin, root, feedback);
     }
     if let Some(feedback) = panel.feedback
-        && (panel.view != MarketView::Browse || panel.details.feedback.is_none())
+        && panel.details.feedback != Some(feedback)
     {
         label(commands, skin, root, feedback);
     }

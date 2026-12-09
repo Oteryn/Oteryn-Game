@@ -89,7 +89,7 @@ impl SequencedOutcome for WheelCommitOutcome {
             Self::Committed(receipt) | Self::AlreadyCommitted(receipt) => {
                 Some(receipt.committed_character_revision)
             }
-            Self::Refused(_) => None,
+            Self::Refused(_) | Self::RecordedVesselRefusal { .. } => None,
         }
     }
 }

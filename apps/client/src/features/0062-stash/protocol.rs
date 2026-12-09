@@ -4,14 +4,14 @@ use crate::play::{
 };
 use oteryn_client_runtime::stash::StashResponse;
 
+#[path = "exchange.rs"]
+pub(super) mod exchange;
 #[cfg(any(test, bevy_shell))]
 #[path = "preflight.rs"]
 mod preflight;
 #[cfg(any(test, bevy_shell))]
 #[path = "prices.rs"]
 mod prices;
-#[path = "reverse.rs"]
-mod reverse;
 #[cfg(bevy_shell)]
 #[path = "row_actions.rs"]
 mod row_actions;
@@ -34,30 +34,37 @@ impl Outbox {
             .map(|item| item.handle);
         mailbox.stash.actions_selected =
             session.feature_selected(oteryn_session::stash::CAPABILITY_STASH_ACTIONS_V1);
-        mailbox.stash.container_selected = session.feature_selected(
-            oteryn_session::container_batch::CAPABILITY_STASH_CONTAINER_V1,
-        );
+        mailbox.stash.container_selected = session
+            .feature_selected(oteryn_session::container_batch::CAPABILITY_STASH_CONTAINER_V1);
     }
     pub(in crate::play) fn stash_initialize(&self, selected: bool) {
         lock(&self.0).stash.selected = selected;
     }
-    pub(in crate::play) fn stash_result(&self, response: &StashResponse) {
-        let mut mailbox = lock(&self.0);
+}
+
+impl Mailbox {
+    pub(super) fn apply_stash_response(&mut self, response: &StashResponse) {
+        self.stash_previous_order = None;
+        #[cfg(test)]
+        {
+            self.stash_fixture_response = Some(response.clone());
+        }
         #[cfg(any(test, bevy_shell))]
-        mailbox.invalidate_stash_prices();
-        oteryn_client_ui::stash::apply_result(&mut mailbox.stash, response);
-        if let Some(quantity) = mailbox.stash.container_stowed.take()
-            && response.reply.outcome == oteryn_session::stash::StashOutcome::Opened
+        self.invalidate_stash_prices();
+        oteryn_client_ui::stash::apply_result(&mut self.stash, response);
+        if response.reply.outcome == oteryn_session::stash::StashOutcome::Opened
+            && let Some(quantity) = self.stash.container_stowed.take()
         {
             let noun = if quantity == 1 { "object" } else { "objects" };
-            mailbox.stash.feedback = Some(format!("Stowed {quantity} {noun}."));
+            self.stash.feedback = Some(format!("Stowed {quantity} {noun}."));
         }
     }
 }
 
 impl Mailbox {
     pub(in crate::play) fn stash_end(&mut self) {
-        self.stash_stow_source = None;
+        self.stash_previous_order = None;
+        self.stash_receipt_feedback = None;
         #[cfg(any(test, bevy_shell))]
         self.invalidate_stash_prices();
         self.stash = oteryn_client_ui::stash::StashPanel {
@@ -79,6 +86,13 @@ impl Outbox {
     }
     pub(crate) fn bevy_stash_result(&self, response: &StashResponse) {
         self.stash_result(response);
+    }
+
+    pub(in crate::play) fn stash_result(&self, response: &StashResponse) {
+        let mut mailbox = lock(&self.0);
+        if !mailbox.logout_pending() {
+            mailbox.apply_stash_response(response);
+        }
     }
 }
 

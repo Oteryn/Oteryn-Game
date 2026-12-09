@@ -1,6 +1,6 @@
 use crate::play::{
-    Outbox, feature_0115_mail::protocol::handle,
-    mailbox::{Mailbox, lock},
+    feature_0115_mail::protocol::handle,
+    mailbox::Mailbox,
 };
 use oteryn_client_runtime::raw_feature::{FeatureCommand, GatedCommandResult};
 use oteryn_client_ui::training::{self, Intent, Panel};
@@ -57,16 +57,6 @@ pub(in crate::play) fn apply_to_mailbox(
         );
     }
     confirmed
-}
-
-impl Outbox {
-    pub(in crate::play) fn training_choice_result(
-        &self,
-        command: &FeatureCommand,
-        result: &GatedCommandResult,
-    ) -> bool {
-        apply_to_mailbox(&mut lock(&self.0), command, result)
-    }
 }
 
 #[cfg(test)]

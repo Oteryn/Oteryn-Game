@@ -27,7 +27,7 @@ tokio.workspace = true
 oteryn-client-runtime = { version = "=0.1.0", path = "../../crates/client-runtime" }
 oteryn-client-ui = { version = "=0.1.0", path = "../../crates/client-ui" }
 oteryn-client = { version = "=0.1.0", path = "../../apps/client" }
-oteryn-session = { version = "=0.1.0", path = "../../crates/session" }
+oteryn-session = { version = "=0.1.0", path = "../../crates/session", features = ["test-support"] }
 rcgen.workspace = true
 tokio-rustls.workspace = true
 

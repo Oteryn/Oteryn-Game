@@ -48,7 +48,7 @@ fn touch_joystick_uses_paced_keyboard_steps_and_release_stops()
         let mut touched = view()?;
         let mut keyboard = view()?;
         let (link, mut commands, outbox) = play_channel();
-        let (keys, mut key_commands, _) = play_channel();
+        let (keys, mut key_commands, key_outbox) = play_channel();
         let layout = Layout::new(touched.scene().view());
         let center = layout.center;
         touch(&mut touched, &link, 1, Phase::Started, center);
@@ -65,11 +65,16 @@ fn touch_joystick_uses_paced_keyboard_steps_and_release_stops()
             keyboard.arrow(direction);
             keyboard.tick(&keys).map_err(|_| "play ended")?;
             touched.tick(&link).map_err(|_| "play ended")?;
-            assert_eq!(commands.try_recv()?, key_commands.try_recv()?);
+            let keyboard_step = keys.fixture_step_command(key_commands.try_recv()?);
+            assert_eq!(keyboard_step, Some(direction));
+            assert_eq!(
+                link.fixture_step_command(commands.try_recv()?),
+                keyboard_step
+            );
             touched.tick(&link).map_err(|_| "play ended")?;
             assert!(commands.try_recv().is_err(), "wait for the paced outcome");
             outbox.stepped(moved_to(100, 200, 0));
-            keyboard.apply(&moved_to(100, 200, 0))?;
+            key_outbox.stepped(moved_to(100, 200, 0));
         }
         touch(&mut touched, &link, 1, Phase::Ended, center);
         touched.tick(&link).map_err(|_| "play ended")?;
@@ -277,8 +282,8 @@ fn negotiated_touch_diagonals_submit_one_diagonal_step_per_receipt()
         for _ in 0..2 {
             view.tick(&link).map_err(|_| "play ended")?;
             assert_eq!(
-                commands.try_recv()?,
-                crate::combat_input::PlayCommand::Step(expected)
+                link.fixture_step_command(commands.try_recv()?),
+                Some(expected)
             );
             view.tick(&link).map_err(|_| "play ended")?;
             assert!(commands.try_recv().is_err());
@@ -288,5 +293,35 @@ fn negotiated_touch_diagonals_submit_one_diagonal_step_per_receipt()
         view.tick(&link).map_err(|_| "play ended")?;
         assert!(commands.try_recv().is_err());
     }
+    Ok(())
+}
+
+#[test]
+fn logout_discards_a_touch_step_held_until_refusal() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::combat_input::PlayCommand;
+    use oteryn_session::LogoutResult;
+
+    let (link, mut commands, outbox) = play_channel();
+    let mut view = view()?;
+    view.logout(&link);
+    view.tick(&link).map_err(|_| "logout tick")?;
+    assert_eq!(commands.try_recv()?, PlayCommand::Logout);
+    let layout = Layout::new(view.scene().view());
+    let [x, y] = layout.center;
+    let east = [x + 40. * layout.scale, y];
+    touch(&mut view, &link, 1, Phase::Started, east);
+    outbox.logout_refused(Some(LogoutResult::Busy));
+    view.tick(&link).map_err(|_| "refusal tick")?;
+    assert!(
+        commands.try_recv().is_err(),
+        "held touch replayed after refusal"
+    );
+
+    touch(&mut view, &link, 2, Phase::Started, east);
+    view.tick(&link).map_err(|_| "fresh touch tick")?;
+    assert_eq!(
+        link.fixture_step_command(commands.try_recv()?),
+        Some(StepDir::East)
+    );
     Ok(())
 }

@@ -1,17 +1,28 @@
 //! Apply typed domain deltas to this connection after envelope validation.
 use super::*;
 
+/// Decode a stash reply with the stack metadata selected for its connection.
+pub fn decode_stash_reply_with_stack_maximum(
+    payload: &[u8],
+    stack_maximum: bool,
+) -> Result<stash::StashReply, SessionError> {
+    let mut reply = stash::decode_stash_reply(payload)
+        .map_err(|_| SessionError::Protocol(FoundationProtocolError::MalformedFrame))?;
+    if !stack_maximum {
+        for row in &mut reply.rows {
+            row.stack_maximum = None;
+        }
+    }
+    Ok(reply)
+}
+
 impl<S: SessionStream> Session<S> {
     /// Decode a stash reply using the stack metadata negotiated on this connection.
     pub fn decode_stash_reply(&self, payload: &[u8]) -> Result<stash::StashReply, SessionError> {
-        let mut reply = stash::decode_stash_reply(payload)
-            .map_err(|_| SessionError::Protocol(FoundationProtocolError::MalformedFrame))?;
-        if !self.is_selected(stash::CAPABILITY_STASH_STACK_MAXIMUM_V1) {
-            for row in &mut reply.rows {
-                row.stack_maximum = None;
-            }
-        }
-        Ok(reply)
+        decode_stash_reply_with_stack_maximum(
+            payload,
+            self.is_selected(stash::CAPABILITY_STASH_STACK_MAXIMUM_V1),
+        )
     }
 
     /// The domain store: applies one validated `StateDelta` by its own domain. It must be based

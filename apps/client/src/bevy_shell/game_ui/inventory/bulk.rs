@@ -12,6 +12,7 @@ struct Picker {
 }
 struct Transfer {
     generation: u64,
+    logout_generation: u64,
     source: ContainerView,
     destination: ContainerView,
     move_nested: bool,
@@ -21,6 +22,7 @@ struct Transfer {
 struct Selection {
     id: u64,
     generation: u64,
+    logout_generation: u64,
     source: ContainerView,
     destinations: Vec<ContainerView>,
     move_nested: bool,
@@ -160,6 +162,7 @@ fn open(
     picker.pending = Some(Selection {
         id,
         generation: owner.generation(),
+        logout_generation: play.link.logout_generation(),
         source: button.source.clone(),
         destinations,
         move_nested,
@@ -181,7 +184,12 @@ fn choose(
         return;
     };
     if picker.pending.as_ref().is_none_or(|selection| {
-        selection.id != choice.id || selection.generation != owner.generation()
+        selection.id != choice.id
+            || selection.generation != owner.generation()
+            || owner
+                .play
+                .as_ref()
+                .is_none_or(|play| selection.logout_generation != play.link.logout_generation())
     }) {
         return;
     }
@@ -223,6 +231,7 @@ fn choose(
         } else if play.link.container_load_contents_page(&selection.source, 0) {
             picker.loading = Some(Transfer {
                 generation: selection.generation,
+                logout_generation: selection.logout_generation,
                 source: selection.source,
                 destination: destination.clone(),
                 move_nested: selection.move_nested,
@@ -253,11 +262,11 @@ fn finish_loading(owner: NonSend<HostOwner>, mut picker: ResMut<Picker>) {
     let Some(transfer) = &picker.loading else {
         return;
     };
-    let Some(play) = owner
-        .play
-        .as_ref()
-        .filter(|_| transfer.generation == owner.generation() && allowed(&owner))
-    else {
+    let Some(play) = owner.play.as_ref().filter(|play| {
+        transfer.generation == owner.generation()
+            && transfer.logout_generation == play.link.logout_generation()
+            && allowed(&owner)
+    }) else {
         picker.loading = None;
         return;
     };
@@ -343,11 +352,14 @@ fn project(
     roots: Query<Entity, With<Root>>,
     mut previous: Local<Option<(u64, Option<Status>)>>,
 ) {
-    if picker
-        .pending
-        .as_ref()
-        .is_some_and(|selection| selection.generation != owner.generation() || !allowed(&owner))
-    {
+    if picker.pending.as_ref().is_some_and(|selection| {
+        selection.generation != owner.generation()
+            || !allowed(&owner)
+            || owner
+                .play
+                .as_ref()
+                .is_none_or(|play| selection.logout_generation != play.link.logout_generation())
+    }) {
         picker.pending = None;
     }
     let status = picker
@@ -552,6 +564,17 @@ mod tests {
             Some(self.views.clone())
         }
 
+        async fn feature_exchange(
+            &mut self,
+            command: &FeatureCommand,
+            _: Option<
+                crate::play::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp,
+            >,
+            progress: &oteryn_session::ExchangeProgress,
+        ) -> Result<GatedCommandResult, SessionError> {
+            let reply = self.feature(command).await?;
+            crate::play::fixture_feature_exchange(command, progress, reply)
+        }
         async fn feature(
             &mut self,
             command: &FeatureCommand,

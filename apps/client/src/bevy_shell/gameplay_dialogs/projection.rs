@@ -51,6 +51,13 @@ pub(super) fn project(
         return;
     }
     *previous = id.map(|id| (id, switch_view.cloned()));
+    // Logout confirmation must receive input above the proficiency panel that opened it.
+    let logout = pending.is_some_and(|request| {
+        matches!(request.content, Content::Logout | Content::StalledLogout(_))
+    });
+    commands
+        .entity(overlay)
+        .insert(GlobalZIndex(DIALOG_LAYER + i32::from(logout)));
     if let Some(entity) = panel.take() {
         commands.entity(entity).despawn();
     }

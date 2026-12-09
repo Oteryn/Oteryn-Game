@@ -160,9 +160,18 @@ async fn with_supervisor(
 ) -> Result<(), WireError> {
     let login = format!("host_test_{}", Uuid::now_v7().simple());
     let password = Uuid::now_v7().simple().to_string();
+    let options = pool.connect_options();
+    let database = options.get_database().ok_or("missing test database")?;
+    if !database
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+    {
+        return Err("invalid test database name".into());
+    }
     pool.execute(sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
         "CREATE ROLE {login} LOGIN PASSWORD '{password}';
-         GRANT oteryn_game_host_supervisor TO {login} WITH SET TRUE, INHERIT FALSE"
+         GRANT oteryn_game_host_supervisor TO {login} WITH SET TRUE, INHERIT FALSE;
+         GRANT CONNECT ON DATABASE {database} TO {login}"
     ))))
     .await?;
     let result = async {
@@ -184,14 +193,15 @@ async fn with_supervisor(
                     Ok(())
                 })
             })
-            .connect_with(pool.connect_options().as_ref().clone().username(&login).password(&password))
+            .connect_with(options.as_ref().clone().username(&login).password(&password))
             .await?;
         let result = check(read_pool.clone()).await;
         read_pool.close().await;
         result
     }.await;
-    pool.execute(sqlx::query(sqlx::AssertSqlSafe(format!(
-        "DROP ROLE {login}"
+    pool.execute(sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "REVOKE CONNECT ON DATABASE {database} FROM {login};
+         DROP ROLE {login}"
     ))))
     .await?;
     result

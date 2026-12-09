@@ -134,6 +134,11 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
             reset_epoch,
         }
     };
+    let value_changes = config
+        .admin
+        .as_ref()
+        .and_then(|admin| admin.value_changes.as_ref())
+        .and_then(|policy| admin_socket::adm_g10::Owner::capture(root, authority, native, policy));
     let mut admin = holder_family(Box::pin(admin_socket::serve(
         config.admin.as_ref(),
         root,
@@ -145,7 +150,7 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
             material.channel,
             generation,
         )
-        .into_scope(),
+        .into_scope(value_changes),
         rescue_map,
         &loops_stop,
     )));

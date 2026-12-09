@@ -221,8 +221,11 @@ fn an_unselected_walk_sends_nothing_and_leaves_arrows_usable() -> Result<(), Bat
     view.arrow(StepDir::North);
     assert_eq!(view.tick(&link), Ok(()));
     assert_eq!(
-        commands.try_recv(),
-        Ok(crate::combat_input::PlayCommand::Step(StepDir::North))
+        commands
+            .try_recv()
+            .ok()
+            .and_then(|marker| link.fixture_step_command(marker)),
+        Some(StepDir::North)
     );
     Ok(())
 }
@@ -232,6 +235,14 @@ impl crate::play::Outbox {
     pub(crate) fn bevy_target_walk_selected(&self) {
         self.target_move_initialize(true);
         self.target_walk_initialize(true);
+    }
+
+    pub(crate) fn bevy_accepted_target_walk_hits_no_way(&self) {
+        walk_reply(
+            self,
+            oteryn_client_runtime::target_move::WalkDisposition::Accepted,
+        );
+        no_way(self, 1);
     }
 }
 
@@ -285,22 +296,32 @@ fn escape_stops_combat_when_target_movement_is_unavailable()
 }
 
 fn enable_combat(link: &PlayLink) {
-    crate::play::mailbox::lock(&link.mailbox).battle.combat = Some(oteryn_session::ActorCombatState {
-        target: Some(EntityRef { identity: [3; 16], generation: 7 }),
-        modes: oteryn_session::FightModes::DEFAULT,
-        in_fight: true,
-    });
+    crate::play::mailbox::lock(&link.mailbox).battle.combat =
+        Some(oteryn_session::ActorCombatState {
+            target: Some(EntityRef {
+                identity: [3; 16],
+                generation: 7,
+            }),
+            modes: oteryn_session::FightModes::DEFAULT,
+            in_fight: true,
+        });
 }
 
 #[test]
-fn escape_without_combat_capability_only_stops_movement() -> Result<(), Box<dyn std::error::Error>> {
+fn escape_without_combat_capability_only_stops_movement() -> Result<(), Box<dyn std::error::Error>>
+{
     let (link, mut commands, outbox) = play_channel();
     outbox.target_move_initialize(true);
     let mut view = view()?;
-    assert!(view.target_move_input(&link, &[NormalizedInputEvent::Key {
-        code: KeyCode::ESCAPE, modifiers: Modifiers::NONE,
-        state: ButtonState::Pressed, repeat: false,
-    }]));
+    assert!(view.target_move_input(
+        &link,
+        &[NormalizedInputEvent::Key {
+            code: KeyCode::ESCAPE,
+            modifiers: Modifiers::NONE,
+            state: ButtonState::Pressed,
+            repeat: false,
+        }]
+    ));
     let crate::combat_input::PlayCommand::ServerMechanic(stop) = commands.try_recv()? else {
         return Err("Escape attempted unselected combat capability".into());
     };
@@ -600,7 +621,7 @@ async fn keypad_diagonal_walk_scenario() -> Result<(), Box<dyn std::error::Error
             "keypad press left the click goal active"
         );
         assert_eq!(view.tick(&link), Ok(()));
-        let PlayCommand::Step(direction) = commands.try_recv()? else {
+        let Some(direction) = link.fixture_step_command(commands.try_recv()?) else {
             return Err("keypad press did not request a step".into());
         };
         outbox.stepped(session.step(crate::play::step_direction(direction)).await?);
@@ -733,7 +754,16 @@ fn t14_a_slow_step_inside_the_server_step_time_is_not_a_stall()
         motion: Some(ActorMotion {
             translation_revision: 1,
             step_duration_ms: SLOW_STEP_MS,
-            prewalk_ms: [1_100, 1_100, 1_100, 1_100, SLOW_STEP_MS, SLOW_STEP_MS, SLOW_STEP_MS, SLOW_STEP_MS],
+            prewalk_ms: [
+                1_100,
+                1_100,
+                1_100,
+                1_100,
+                SLOW_STEP_MS,
+                SLOW_STEP_MS,
+                SLOW_STEP_MS,
+                SLOW_STEP_MS,
+            ],
             ..ActorMotion::default()
         }),
         display_name: None,
@@ -742,7 +772,11 @@ fn t14_a_slow_step_inside_the_server_step_time_is_not_a_stall()
             identity: [1; 16],
             generation: 1,
         },
-        position: ActorPosition { x, y: 200, floor: 0 },
+        position: ActorPosition {
+            x,
+            y: 200,
+            floor: 0,
+        },
         detail: wire::EntityDetail::Actor {
             direction: oteryn_session::StepDirection::East,
             appearance_ref: 1,
@@ -763,7 +797,10 @@ fn t14_a_slow_step_inside_the_server_step_time_is_not_a_stall()
         .target_walk
         .last_progress = Some(since(std::time::Duration::from_millis(4_000))?);
     assert_eq!(view.tick(&link), Ok(()));
-    assert!(commands.try_recv().is_err(), "a slow step is not re-requested");
+    assert!(
+        commands.try_recv().is_err(),
+        "a slow step is not re-requested"
+    );
     assert_eq!(link.target_walk_state().retries, 0);
     // No step for the stall window beyond that step time: the walk was dropped.
     super::super::mailbox::lock(&outbox.0)
@@ -814,7 +851,10 @@ fn t14_user_input_ends_the_click_walk_and_its_retries() -> Result<(), Box<dyn st
     walk_reply(&outbox, WalkDisposition::Accepted);
     view.arrow(StepDir::North);
     assert_eq!(view.tick(&link), Ok(()));
-    assert_eq!(commands.try_recv()?, PlayCommand::Step(StepDir::North));
+    assert_eq!(
+        link.fixture_step_command(commands.try_recv()?),
+        Some(StepDir::North)
+    );
     no_way(&outbox, 2);
     assert_eq!(view.tick(&link), Ok(()));
     assert!(commands.try_recv().is_err());
@@ -892,7 +932,10 @@ fn combat_and_logout_commands_end_retries_of_an_accepted_walk()
     use oteryn_client_runtime::target_move::WalkDisposition;
     use oteryn_client_ui::battle::Action;
 
-    let target = EntityRef { identity: [3; 16], generation: 7 };
+    let target = EntityRef {
+        identity: [3; 16],
+        generation: 7,
+    };
     for expected in [
         PlayCommand::Combat(CombatCommand::Attack(target)),
         PlayCommand::Combat(CombatCommand::Stop),
@@ -908,7 +951,11 @@ fn combat_and_logout_commands_end_retries_of_an_accepted_walk()
             oteryn_session::WorldSpatialEntity {
                 entity: target,
                 kind: oteryn_session::EntityKind::Creature,
-                position: ActorPosition { x: 101, y: 200, floor: 0 },
+                position: ActorPosition {
+                    x: 101,
+                    y: 200,
+                    floor: 0,
+                },
                 detail: oteryn_session::EntityDetail::Actor {
                     direction: oteryn_session::StepDirection::South,
                     appearance_ref: 1,
@@ -916,7 +963,7 @@ fn combat_and_logout_commands_end_retries_of_an_accepted_walk()
                 },
                 motion: None,
                 display_name: None,
-            }
+            },
         );
         view.click(TileCoord::new(104, 200))?;
         assert_eq!(view.tick(&link), Ok(()));
@@ -925,7 +972,9 @@ fn combat_and_logout_commands_end_retries_of_an_accepted_walk()
         assert_eq!(view.tick(&link), Ok(()));
         match &expected {
             PlayCommand::Combat(command) => link.request_combat(*command),
-            PlayCommand::Battle(CombatCommand::Attack(target)) => link.battle_request(Action::Attack(*target)),
+            PlayCommand::Battle(CombatCommand::Attack(target)) => {
+                link.battle_request(Action::Attack(*target))
+            }
             PlayCommand::Battle(CombatCommand::Stop) => link.battle_request(Action::Stop),
             PlayCommand::Logout => link.request_logout(),
             _ => return Err("unexpected command".into()),
@@ -934,9 +983,14 @@ fn combat_and_logout_commands_end_retries_of_an_accepted_walk()
         let stalled = std::time::Instant::now()
             .checked_sub(oteryn_client_ui::target_move::WALK_STALL)
             .ok_or("clock")?;
-        super::super::mailbox::lock(&outbox.0).target_walk.last_progress = Some(stalled);
+        super::super::mailbox::lock(&outbox.0)
+            .target_walk
+            .last_progress = Some(stalled);
         assert_eq!(view.tick(&link), Ok(()));
-        assert!(commands.try_recv().is_err(), "retried walk after {expected:?}");
+        assert!(
+            commands.try_recv().is_err(),
+            "retried walk after {expected:?}"
+        );
     }
     Ok(())
 }

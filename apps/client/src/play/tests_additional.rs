@@ -2,7 +2,14 @@ use super::*;
 
 #[test]
 fn a_step_error_ends_the_task_with_its_public_class() -> Result<(), String> {
-    let (link, _serves, runtime) = task(true, usize::MAX)?;
+    let (link, serves, runtime) = task(true, usize::MAX)?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    while serves.load(Ordering::SeqCst) == 0 {
+        if std::time::Instant::now() >= deadline {
+            return Err("session did not finish admission".into());
+        }
+        std::thread::yield_now();
+    }
     link.request(StepDir::North);
     assert!(matches!(
         wait_for(&link),
@@ -63,9 +70,9 @@ fn a_refused_logout_shows_its_line_and_an_accepted_one_ends_play() -> Result<(),
         }
         Ok(())
     };
-    view.logout();
+    view.logout(&link);
     // A second press before the tick is the same logout.
-    view.logout();
+    view.logout(&link);
     assert_eq!(
         tick_until(&mut view, &|view| view.combat_status().contains("fight")),
         Ok(())
@@ -75,12 +82,12 @@ fn a_refused_logout_shows_its_line_and_an_accepted_one_ends_play() -> Result<(),
         "spells 1-4 You may not logout during a fight (3 s)"
     );
     assert_eq!(lock_logouts(&logouts).len(), 2);
-    view.logout();
+    view.logout(&link);
     assert_eq!(
         tick_until(&mut view, &|view| view.combat_status().contains("again")),
         Ok(())
     );
-    view.logout();
+    view.logout(&link);
     assert_eq!(tick_until(&mut view, &|_| false), Err(PlayEnd::LoggedOut));
     runtime.shutdown(Duration::from_millis(250));
     Ok(())

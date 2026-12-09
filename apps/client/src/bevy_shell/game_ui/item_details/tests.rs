@@ -664,7 +664,7 @@ fn parity_a_inspection_proficiency_navigation_keeps_displayed_weapon() -> TestRe
     assert_eq!(link.weapon_proficiency_panel().weapon, 42);
     assert!(!link.inspection_panel().open);
     assert!(
-        matches!(commands.try_recv()?, PlayCommand::Feature(command) if command.capability == 195)
+        matches!(outbox.fixture_feature_command(commands.try_recv()?), Some(command) if command.capability == 195)
     );
     Ok(())
 }
@@ -690,7 +690,7 @@ fn two_handed_weapon_opens_proficiency_without_a_catalogue_row() -> TestResult {
     assert!(link.weapon_proficiency_panel().open);
     assert_eq!(link.weapon_proficiency_panel().weapon, 42);
     assert!(
-        matches!(commands.try_recv()?, PlayCommand::Feature(command) if command.capability == 195)
+        matches!(outbox.fixture_feature_command(commands.try_recv()?), Some(command) if command.capability == 195)
     );
     Ok(())
 }

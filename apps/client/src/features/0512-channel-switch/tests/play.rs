@@ -225,7 +225,7 @@ fn dismissing_channel_lock_errors_refreshes_all_statuses() -> Result<(), Error> 
             panel.error = Some(format!("{lock:?}"));
         }
         link.channel_switch_back();
-        let crate::combat_input::PlayCommand::Feature(command) = commands.try_recv()? else {
+        let Some(command) = outbox.fixture_feature_command(commands.try_recv()?) else {
             return Err("expected a channel status query".into());
         };
         assert_eq!(command.kind, channel_switch::COMMAND_TYPE_CHANNEL_SWITCH_STATUS);

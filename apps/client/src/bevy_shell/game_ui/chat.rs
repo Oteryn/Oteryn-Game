@@ -33,7 +33,7 @@ struct ChatState {
     value: String,
     pending: Option<submission::Pending>,
     history: SentHistory,
-    history_pending: Option<(u64, Option<String>)>,
+    awaiting: Option<submission::Awaiting>,
     rows: Vec<widgets::RenderedRow>,
     row_entities: Vec<Entity>,
     selection: Option<Entity>,
@@ -52,7 +52,7 @@ impl Default for ChatState {
             value: String::new(),
             pending: None,
             history: default(),
-            history_pending: None,
+            awaiting: None,
             rows: Vec::new(),
             row_entities: Vec::new(),
             selection: None,
@@ -106,26 +106,7 @@ impl SentHistory {
         }
     }
 }
-fn request(
-    owner: &HostOwner,
-    state: &mut ChatState,
-    entity: Entity,
-    field: Field,
-    text: &mut EditableText,
-    focus: bool,
-) -> bool {
-    let value = text.value().to_string();
-    let sent = submission::request(owner, state, entity, field, text, focus);
-    if field == Field::Message {
-        if sent {
-            state.history.sent(value);
-        } else if state.pending.is_some() {
-            state.history_pending = Some((owner.generation(), None));
-        }
-    }
-    sent
-}
-use submission::install_history;
+use submission::{install_history, request};
 #[derive(Component)]
 struct ChatRoot;
 #[derive(Component)]
@@ -257,7 +238,6 @@ fn keyboard(
         match key.key_code {
             KeyCode::Escape => {
                 state.pending = None;
-                state.history_pending = None;
                 if focused.is_some_and(|entity| fields.get(entity).is_ok()) {
                     focus.clear();
                 }
@@ -290,6 +270,7 @@ fn keyboard(
                 }) =>
             {
                 if state.pending.is_none()
+                    && state.awaiting.is_none()
                     && let Some(entity) = focused
                     && let Ok((_, Field::Message, mut text)) = fields.get_mut(entity)
                     && text.pending_paste.is_none()
@@ -383,7 +364,7 @@ fn project(
             }
             state.value.clear();
             state.history = default();
-            state.history_pending = None;
+            state.awaiting = None;
             state.focus = false;
         }
         return;
@@ -395,7 +376,7 @@ fn project(
         state.focus = false;
         state.value.clear();
         state.history = default();
-        state.history_pending = None;
+        state.awaiting = None;
         state.tabs.clear();
         state.rows.clear();
         if let Some(menu) = state.menu.take() {

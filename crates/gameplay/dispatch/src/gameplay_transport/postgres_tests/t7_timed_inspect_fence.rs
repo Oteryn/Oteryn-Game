@@ -2,7 +2,7 @@
 
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session};
-use crate::foundation::{ExactActorRef, GameSessionId, MessageType};
+use crate::foundation::{ChannelContentPin, ExactActorRef, GameSessionId};
 use crate::gameplay_transport::{
     ComposedFreshAdmission,
     connection::*,
@@ -17,13 +17,16 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::durability::fresh_admission::{ExpiredLossReleaseV1, FreshAdmissionStore};
 
-struct TimedWire<'a, 'b, 'f, 's>(&'a ComposedFreshAdmission<'b, 'f, 's>);
+struct TimedWire<'a, 'b, 'f, 's> {
+    owner: &'a ComposedFreshAdmission<'b, 'f, 's>,
+    inventory: InventoryItems,
+}
 
 impl FreshAdmissionAuthority for TimedWire<'_, '_, '_, '_> {
     fn session_commands(
         &self,
     ) -> Option<&crate::gameplay_transport::session_ingress::SessionCommands> {
-        self.0.session_commands()
+        self.owner.session_commands()
     }
 
     async fn admit(
@@ -37,7 +40,7 @@ impl FreshAdmissionAuthority for TimedWire<'_, '_, '_, '_> {
         &self,
         actor: ExactActorRef,
     ) -> Option<crate::gameplay_transport::world_spatial::WorldSpatialObservation> {
-        self.0.observe(actor).await
+        self.owner.observe(actor).await
     }
 
     async fn observe_character_inventory(
@@ -45,7 +48,8 @@ impl FreshAdmissionAuthority for TimedWire<'_, '_, '_, '_> {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> Option<InventoryItems> {
-        self.0.observe_character_inventory(actor, session).await
+        let _ = (actor, session);
+        Some(self.inventory.clone())
     }
 
     async fn observe_character_equipment(
@@ -58,7 +62,7 @@ impl FreshAdmissionAuthority for TimedWire<'_, '_, '_, '_> {
             crate::gameplay_transport::item_view::ViewItem,
         )>,
     > {
-        self.0.observe_character_equipment(actor, session).await
+        self.owner.observe_character_equipment(actor, session).await
     }
 
     async fn timed_item(
@@ -68,7 +72,7 @@ impl FreshAdmissionAuthority for TimedWire<'_, '_, '_, '_> {
         payload: &[u8],
         _: Option<ItemKey>,
     ) -> Option<Vec<u8>> {
-        self.0
+        self.owner
             .timed_item(actor, command, payload, Some(ItemKey::Instance(id(70))))
             .await
     }
@@ -98,8 +102,32 @@ async fn case(admin: String) -> TestResult {
             .open_character_authority(&seal)
             .await
             .map_err(debug)?;
-        let dependencies = Dependencies::new()?;
-        let owner = dependencies.owner(&harness, &authority);
+        let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
+        let (controller, pin) =
+            crate::content::native_gameplay::test_support::activated_with_loot_tables(world, None);
+        let active = controller.active().ok_or("active generation")?;
+        let channel_pin = ChannelContentPin::from_activation(
+            world,
+            pin.activation_sequence(),
+            pin.identity().server_artifact_digest(),
+            pin.identity().client_artifact_digest(),
+            pin.frame_binding().digest(),
+            pin.qualified_room().map_revision_digest(),
+            (2, 0, 7),
+        );
+        let dependencies = Dependencies::with_content(
+            channel_pin,
+            crate::content::qualify_native_entry_room(world).map_err(debug)?,
+            crate::spell::cast::v1_spell_book().map_err(debug)?,
+        )?;
+        dependencies
+            .runtime
+            .lock()
+            .await
+            .initialize_first_entry_position(dependencies.actor)
+            .map_err(debug)?;
+        let mut owner = dependencies.owner(&harness, &authority);
+        owner.active_generation = Some(active);
         dependencies.initialize(&owner).await;
         let session = dependencies.admitted.game_session_id;
         let fence = owner
@@ -114,7 +142,13 @@ async fn case(admin: String) -> TestResult {
         .ok_or("timed capability")?;
         let mut admitted = dependencies.admitted;
         admitted.item_fence = Some(fence.item_fence());
+        admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.continuity.selected_capabilities = selected;
+
+        let inventory = owner
+            .observe_character_inventory(dependencies.actor, session)
+            .await
+            .ok_or("published inventory before terminal fence removal")?;
 
         dependencies.loss(&harness, -1).await?;
         assert!(matches!(
@@ -156,22 +190,19 @@ async fn case(admin: String) -> TestResult {
             .await?;
         client.write_all(&command).await?;
         client.shutdown().await?;
-        let end = serve_admitted(&mut server, admitted, &TimedWire(&owner), IDLE_LIVENESS).await;
+        let wire = TimedWire {
+            owner: &owner,
+            inventory,
+        };
+        let end = serve_admitted(&mut server, admitted, &wire, IDLE_LIVENESS).await;
         assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)));
         drop(server);
         let mut bytes = Vec::new();
         client.read_to_end(&mut bytes).await?;
-        let length =
-            u32::from_be_bytes(bytes.get(..4).ok_or("wire result length")?.try_into()?) as usize;
-        let envelope = crate::foundation::decode_wire_envelope(
-            bytes.get(4..4 + length).ok_or("wire result frame")?,
-        )?;
-        assert_eq!(envelope.message_type(), MessageType::CommandResult);
-        let result = oteryn_protocol_oteryn::decode_command_result(envelope.payload())?;
-        assert_eq!(result.command_id, 1);
+        let result = super::a2_timed_inspect_wire::command_result_by_id(&bytes, 1)?;
         assert_eq!(result.status, crate::foundation::CommandStatus::Rejected);
         assert_eq!(
-            decode_timed_item_result(result.payload).map_err(debug)?,
+            decode_timed_item_result(&result.payload).map_err(debug)?,
             TimedItemResult::refused(TimedDisposition::Rejected)
         );
         eprintln!("POSTGRES_CASE_COMPLETED t7_timed_inspect_missing_fence");

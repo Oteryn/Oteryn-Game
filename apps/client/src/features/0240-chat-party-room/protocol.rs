@@ -15,6 +15,16 @@ impl Outbox {
             (message, detail) => message.or(detail),
         };
     }
+    pub(in crate::play) fn chat_composer_result(
+        &self,
+        intent: &oteryn_session::ChatIntent,
+        completion: &crate::combat_input::ChatCompletion,
+        outcome: &oteryn_session::ChatOutcome,
+    ) {
+        self.chat_result(intent, outcome);
+        completion.finish(chat_accepted(outcome));
+    }
+
     pub(in crate::play) fn chat_result(
         &self,
         intent: &oteryn_session::ChatIntent,
@@ -24,12 +34,7 @@ impl Outbox {
             return;
         }
         // Clear the accepted draft before releasing pending to the native composer.
-        if matches!(
-            outcome.status,
-            oteryn_session::CommandStatus::Accepted
-                | oteryn_session::CommandStatus::DuplicateReplay
-        ) && outcome.disposition == oteryn_session::ChatDisposition::Ok
-        {
+        if chat_accepted(outcome) {
             let mut mailbox = lock(&self.0);
             let submitted = match intent {
                 oteryn_session::ChatIntent::Party { text } => {
@@ -60,6 +65,13 @@ impl Outbox {
         }
     }
 }
+fn chat_accepted(outcome: &oteryn_session::ChatOutcome) -> bool {
+    matches!(
+        outcome.status,
+        oteryn_session::CommandStatus::Accepted | oteryn_session::CommandStatus::DuplicateReplay
+    ) && outcome.disposition == oteryn_session::ChatDisposition::Ok
+}
+
 pub(in crate::play) fn chat_line(pushed: &mut Pushed, delta: AppliedDelta<ChatLine>) {
     pushed.chat_lines.push(delta.value);
 }

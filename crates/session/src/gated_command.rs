@@ -22,6 +22,49 @@ impl<S: SessionStream> Session<S> {
         command_type: u32,
         payload: &[u8],
     ) -> Result<GatedCommandResult, SessionError> {
+        self.gated_command_if(
+            capability,
+            command_type,
+            payload,
+            None::<fn() -> Option<()>>,
+        )
+        .await
+    }
+
+    /// Checks a caller-owned fence when the transport starts writing. The acquired guard
+    /// orders the first byte with retirement and is released before waiting for any I/O.
+    pub async fn gated_command_if<G>(
+        &mut self,
+        capability: u32,
+        command_type: u32,
+        payload: &[u8],
+        acquire: Option<impl Fn() -> Option<G>>,
+    ) -> Result<GatedCommandResult, SessionError> {
+        self.gated_command_with_progress(capability, command_type, payload, acquire, None)
+            .await
+    }
+
+    /// Delivers the definitive result of a registered attempt even if Logout activates on wire.
+    pub async fn gated_exchange_if<G>(
+        &mut self,
+        capability: u32,
+        command_type: u32,
+        payload: &[u8],
+        acquire: Option<impl Fn() -> Option<G>>,
+        progress: &ExchangeProgress,
+    ) -> Result<GatedCommandResult, SessionError> {
+        self.gated_command_with_progress(capability, command_type, payload, acquire, Some(progress))
+            .await
+    }
+
+    async fn gated_command_with_progress<G>(
+        &mut self,
+        capability: u32,
+        command_type: u32,
+        payload: &[u8],
+        acquire: Option<impl Fn() -> Option<G>>,
+        progress: Option<&ExchangeProgress>,
+    ) -> Result<GatedCommandResult, SessionError> {
         self.ensure_usable()?;
         let parameter_cast = capability == actor_spell_v2::CAPABILITY_ACTOR_SPELL_PARAMETERS_V2
             && command_type == actor_spell_v2::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_PARAMETERS_V2;
@@ -45,8 +88,22 @@ impl<S: SessionStream> Session<S> {
                 capability: item_forge::CAPABILITY_ITEM_FORGE_V1,
             });
         }
-        let outcome = self.send_and_read_result(command_type, payload).await;
-        let result = self.poison_on_error(outcome)?;
+        let legacy = progress.is_none() && self.legacy_logout_results;
+        let house = command_type == property_services::house_transfer::COMMAND_TYPE_HOUSE_TRANSFER;
+        let outcome = self
+            .send_and_read_result_if(command_type, payload, acquire, progress)
+            .await;
+        let Some(result) = self.poison_on_error(outcome)? else {
+            return Ok(GatedCommandResult {
+                command_id: 0,
+                status: CommandStatus::Rejected,
+                server_sequence: 0,
+                payload: Vec::new(),
+            });
+        };
+        if legacy && !house {
+            self.legacy_result_gate(command_type)?;
+        }
         if result.status == CommandStatus::Rejected
             && result.error_code != 0
             && matches!(
@@ -65,9 +122,21 @@ impl<S: SessionStream> Session<S> {
             payload: result.payload,
         };
         self.poison_on_error(appearance_state::validate_result(command_type, &result))?;
-        if command_type == property_services::house_transfer::COMMAND_TYPE_HOUSE_TRANSFER {
+        if house {
             let handoff = self.house_handoff(payload, &result).await;
             self.poison_on_error(handoff)?;
+            if legacy && self.logout_gate.is_closed() {
+                return Err(
+                    if matches!(
+                        result.status,
+                        CommandStatus::Accepted | CommandStatus::DuplicateReplay
+                    ) {
+                        SessionError::ScopeChanged
+                    } else {
+                        SessionError::LogoutInterrupted { sent: true }
+                    },
+                );
+            }
         }
         if parameter_cast {
             let outcome = self.publish_parameter_spell_result(&result);

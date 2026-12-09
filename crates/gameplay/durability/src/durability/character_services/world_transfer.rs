@@ -26,8 +26,7 @@ pub(super) async fn refusal(
     if housing {
         return Ok(Some("CHAR_CMD_HOUSING_NOT_PREPARED"));
     }
-    // An unfinished Prey Store purchase (List Expansion or Permanent Slot) still
-    // needs its original World-bound Store delivery.
+    // Pending character services and expansion purchases need their original World-bound delivery.
     let blocked: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM game_guild_members WHERE character_id=$1::uuid)
          OR EXISTS (SELECT 1 FROM game_account_guild_leadership WHERE character_id=$1::uuid)
@@ -38,6 +37,10 @@ pub(super) async fn refusal(
          OR EXISTS (SELECT 1 FROM game_item_character_depot_locations WHERE character_id=$1::uuid)
          OR EXISTS (SELECT 1 FROM game_item_character_inbox_locations WHERE character_id=$1::uuid)
          OR EXISTS (SELECT 1 FROM game_character_stash_balances WHERE character_id=$1::uuid AND quantity>0)
+         OR EXISTS (
+             SELECT 1 FROM game_store_character_service_reservations
+             WHERE character_id=$1::uuid AND state=1
+         )
          OR EXISTS (
              SELECT 1 FROM game_prey_expansion_purchases p WHERE p.character_id=$1::uuid
              AND CASE WHEN p.slot_account_id IS NULL THEN NOT EXISTS (
@@ -56,6 +59,11 @@ pub(super) async fn refusal(
                    AND r.entitlement_key='charm-expansion'
              )
          )
+         OR EXISTS (
+             SELECT 1 FROM game_bazaar_escrows WHERE seller_character_id=$1::uuid
+               AND world_id=$2::uuid AND state IN ('ESCROWED','INVALID')
+         )
+         OR EXISTS (SELECT 1 FROM game_character_pending_channel_placements WHERE character_id=$1::uuid)
          OR EXISTS (SELECT 1 FROM game_character_pending_arrivals WHERE character_id=$1::uuid)
          OR EXISTS (SELECT 1 FROM game_character_pending_respawns WHERE character_id=$1::uuid)
          OR EXISTS (SELECT 1 FROM game_mail_operations m JOIN game_mail_outbox o USING(mail_id)
@@ -117,12 +125,13 @@ pub(super) async fn commit(
     tx: &mut Tx<'_>,
     change: &Change<'_>,
     (from, target): (&str, &str),
+    admin_placement: bool,
 ) -> Result<(), DurabilityError> {
     sqlx::query(
         "INSERT INTO game_character_world_transfers
          (character_id,operation_id,old_revision,new_revision,from_world_id,to_world_id,occurred_at,
-          purpose,old_name,new_name,old_lifecycle,new_lifecycle)
-         VALUES($1::uuid,$2::uuid,$3::numeric,$3::numeric+1,$4::uuid,$5::uuid,$6,'WORLD_TRANSFER',$7,$7,1,1)",
+          purpose,old_name,new_name,old_lifecycle,new_lifecycle,admin_placement)
+         VALUES($1::uuid,$2::uuid,$3::numeric,$3::numeric+1,$4::uuid,$5::uuid,$6,'WORLD_TRANSFER',$7,$7,1,1,$8)",
     )
     .bind(change.character)
     .bind(change.operation)
@@ -131,6 +140,7 @@ pub(super) async fn commit(
     .bind(target)
     .bind(change.now)
     .bind(change.old_name)
+    .bind(admin_placement)
     .execute(&mut **tx)
     .await?;
     let updated = sqlx::query(

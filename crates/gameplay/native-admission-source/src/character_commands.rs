@@ -36,9 +36,11 @@ pub const RESOLVE_ACCOUNT_CLOSURE_COMMAND: &str = "ResolveAccountClosure";
 /// The v2 service commands whose fresh execution is currently activated.
 #[must_use]
 pub fn character_service_command_enabled(command: &str) -> bool {
+    // Portal rename has no trusted ADM5 purchase binding in this profile.
+    // Retained receipts replay before this fresh-execution gate.
     matches!(
         command,
-        "CancelCharacterDeletion" | "RenameCharacter" | "ScheduleCharacterDeletion"
+        "CancelCharacterDeletion" | "ScheduleCharacterDeletion"
     )
 }
 
@@ -89,6 +91,9 @@ pub(super) const fn response_bytes(operation: Operation) -> Option<usize> {
         Operation::ListPendingCharacterCommandsV1 => Some(LIST_RESPONSE_BYTES),
         Operation::ReadCharacterCommandIntentV1 => Some(INTENT_RESPONSE_BYTES),
         Operation::ReadAccountClosureLifecycleV1 => Some(2048),
+        Operation::PublishWorldTransferRecoveryEvidenceV1 => {
+            Some(crate::transfer_placement::RECOVERY_ACK_BYTES)
+        }
         Operation::PublishCharacterCommandReceiptV1
         | Operation::PublishAccountClosureCommandReceiptV2
         | Operation::PublishAccountClosureV1
@@ -515,6 +520,16 @@ pub trait RetainedCreateScan: Send {
 
 /// The Character Authority side of the consumer.
 pub trait Decider: Send {
+    /// Reconcile the original World transfer without calling a mutation path.
+    fn reconcile_paid_world_transfer_receipt(
+        &mut self,
+        _key: &Key,
+        _input: Input<'_>,
+        _recover: bool,
+    ) -> impl Future<Output = crate::transfer_placement::WorldTransferReceiptEvidence> + Send {
+        async { crate::transfer_placement::WorldTransferReceiptEvidence::ReadFailed }
+    }
+
     fn sendable_create(
         &mut self,
         _operation_id: &str,
@@ -785,6 +800,8 @@ mod services;
 pub struct Consumer<C, S, D> {
     services_enabled: bool,
     services_wire: bool,
+    world_transfer_receipts_enabled: bool,
+    world_transfer_recovery_enabled: bool,
     other_cursor: Cursor,
     clock: C,
     source: S,
@@ -807,6 +824,8 @@ impl<C: ReportClock, S: CommandSource, D: Decider> Consumer<C, S, D> {
         Self {
             services_enabled: false,
             services_wire: false,
+            world_transfer_receipts_enabled: false,
+            world_transfer_recovery_enabled: false,
             other_cursor: cursor.clone(),
             clock,
             source,
@@ -931,6 +950,11 @@ impl<C: ReportClock, S: CommandSource, D: Decider> Consumer<C, S, D> {
         let command = entry.command.as_str();
         let operation_id = entry.key.operation_id.as_str();
         let started = self.clock.elapsed();
+        let world_transfer = command == crate::transfer_placement::WORLD_TRANSFER_COMMAND;
+        if world_transfer && (!self.services_wire || !self.world_transfer_receipts_enabled) {
+            self.log("decide", Some(command), "not_issued", started);
+            return Step::Settled(Settle::Done);
+        }
         let intent;
         let input = if self.services_wire
             || matches!(command, CREATE_COMMAND | "TransferCharacterOwnership")
@@ -989,7 +1013,47 @@ impl<C: ReportClock, S: CommandSource, D: Decider> Consumer<C, S, D> {
                     .await;
             }
         }
-        let decision = if self.services_wire {
+        let decision = if world_transfer {
+            use crate::transfer_placement::WorldTransferReceiptEvidence;
+            let decision = match self
+                .decider
+                .reconcile_paid_world_transfer_receipt(
+                    &entry.key,
+                    input,
+                    self.world_transfer_recovery_enabled,
+                )
+                .await
+            {
+                WorldTransferReceiptEvidence::Committed(receipt) => Ok(Decision::Publish {
+                    receipt,
+                    result_code: "CHAR_CMD_OK".into(),
+                }),
+                WorldTransferReceiptEvidence::Rejected {
+                    receipt,
+                    result_code,
+                } => Ok(Decision::Publish {
+                    receipt,
+                    result_code,
+                }),
+                WorldTransferReceiptEvidence::Conflict => Ok(Decision::Conflict),
+                WorldTransferReceiptEvidence::NotIssued => Err("not_issued"),
+                WorldTransferReceiptEvidence::ReadFailed => Err("read_failed"),
+                WorldTransferReceiptEvidence::IssuedUnknown => Err("issued_unknown"),
+                WorldTransferReceiptEvidence::Recovered(evidence)
+                    if self.world_transfer_recovery_enabled =>
+                {
+                    return self.publish_world_transfer_recovery(&evidence).await;
+                }
+                WorldTransferReceiptEvidence::Recovered(_) => Err("issued_unknown"),
+            };
+            match decision {
+                Ok(decision) => decision,
+                Err(label) => {
+                    self.log("decide", Some(command), label, started);
+                    return Step::Settled(Settle::Retry);
+                }
+            }
+        } else if self.services_wire {
             self.decider
                 .decide_services(command, operation_id, entry.key.source_revision, input)
                 .await

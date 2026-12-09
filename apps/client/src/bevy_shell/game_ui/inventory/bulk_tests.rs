@@ -88,7 +88,7 @@ fn click(app: &mut App, name: &str) -> Result {
 }
 #[test]
 fn container_header_and_destination_choice_dispatch_ordered_real_handles_once() -> Result {
-    let (mut app, mut commands, _) = app()?;
+    let (mut app, mut commands, outbox) = app()?;
     click(&mut app, "inventory.bulk.open")?;
     app.update();
     assert!(
@@ -101,7 +101,7 @@ fn container_header_and_destination_choice_dispatch_ordered_real_handles_once() 
             .container_activate(1)
     );
     click(&mut app, "inventory.bulk.destination")?;
-    let PlayCommand::MoveContainerContents(requests) = commands.try_recv()? else {
+    let Some(requests) = outbox.fixture_bulk_requests(commands.try_recv()?) else {
         return Err("bulk move".into());
     };
     assert_eq!(requests.len(), 2);
@@ -398,7 +398,7 @@ fn ground_up(app: &mut App, view: u8) -> Option<Entity> {
 #[test]
 fn ground_container_up_opens_its_browse_field_and_shows_the_server_view() -> Result {
     use oteryn_session::{
-        CommandStatus, GatedCommandResult,
+        AppliedDelta, CommandStatus, GatedCommandResult, SessionEvent,
         browse_field::BrowseFieldPage,
         container_tree::{
             ContainerViewIntent, ContainerViewOutcome, decode_container_view_intent,
@@ -433,6 +433,12 @@ fn ground_container_up_opens_its_browse_field_and_shows_the_server_view() -> Res
         status: CommandStatus::Accepted,
         payload: encode_container_view_result(ContainerViewOutcome::Opened),
     });
+    let owner = app.world().non_send::<HostOwner>();
+    let panel = owner.play.as_ref().ok_or("play")?.link.browse_field_panel();
+    assert!(
+        panel.feedback.is_none(),
+        "Opened waits for the Browse Field projection"
+    );
     // The server replaces the same window id by the tile's browse field.
     let mut field = views()?;
     field.views.truncate(1);
@@ -446,7 +452,12 @@ fn ground_container_up_opens_its_browse_field_and_shows_the_server_view() -> Res
         index: 0,
         total: 2,
     });
-    replace_views(&outbox, field);
+    outbox.push(vec![SessionEvent::ContainerViews(AppliedDelta {
+        server_sequence: 2,
+        base_revision: 1,
+        new_revision: 2,
+        value: field,
+    })]);
     app.update();
     assert!(has_text(&mut app, "Browse Field (2/2)"));
     assert!(ground_up(&mut app, 0).is_none(), "a browse field has no Up");
@@ -922,3 +933,6 @@ mod expiry;
 mod nested;
 
 mod inscription_attribution;
+
+#[path = "bulk_tests/browse_feedback.rs"]
+mod browse_feedback;

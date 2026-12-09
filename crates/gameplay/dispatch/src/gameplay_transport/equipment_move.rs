@@ -469,6 +469,9 @@ pub(super) async fn committed_equipment_move(
     match probe_equipment_move_receipt(admission, actor, command).await {
         Ok(replay) => replay,
         Err(busy) => {
+            #[cfg(test)]
+            let _ = super::use_receipt_recovery::MOVE_RECOVERY_TERMINAL_BUSY
+                .try_with(|terminal| terminal.set(Some(busy)));
             super::park_command(busy);
             super::ReceiptOutcome::ReceiptReadFailed(super::ReceiptReadFailure::Unavailable)
         }
@@ -588,6 +591,9 @@ pub(super) async fn probe_equipment_move_receipt(
     let _permit = match admission.try_spell_lane_permit().await.checkout_outcome() {
         CheckoutOutcome::Acquired(permit) => permit,
         CheckoutOutcome::Busy(busy) => {
+            #[cfg(test)]
+            let _ = super::use_receipt_recovery::MOVE_RECOVERY_TERMINAL_BUSY
+                .try_with(|terminal| terminal.set(Some(busy)));
             super::park_command(busy);
             return Ok(
                 crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
@@ -616,6 +622,9 @@ pub(super) async fn probe_equipment_move_receipt(
                 oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved,
             ),
             CheckoutOutcome::Busy(busy) => {
+                #[cfg(test)]
+                let _ = super::use_receipt_recovery::MOVE_RECOVERY_TERMINAL_BUSY
+                    .try_with(|terminal| terminal.set(Some(busy)));
                 super::park_command(busy);
                 crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
                     crate::gameplay_transport::ReceiptReadFailure::Unavailable,

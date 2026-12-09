@@ -2,6 +2,13 @@
 use super::*;
 #[path = "logout.rs"]
 mod logout;
+#[cfg(test)]
+#[allow(
+    dead_code,
+    reason = "the auto-mounted podium matrix runs on only one PostgreSQL shard"
+)]
+#[path = "../../../postgres_tests/house_podium_eof/queue.rs"]
+mod podium_eof_tests;
 
 // The original House podium input grace also applies to buffered STEP turns.
 const DUE_INPUT_GRACE: std::time::Duration = std::time::Duration::from_millis(50);
@@ -565,6 +572,7 @@ impl Queue {
                         std::task::Poll::Pending => None,
                     });
                     let turn_due = step.is_some() || walk.is_some();
+                    let podium_wins = step.is_none() && walk.is_some();
                     let mut scan = turn_due.then(|| {
                         self.due_input.get_or_insert_with(|| {
                             let mut until = tokio::time::Instant::now() + DUE_INPUT_GRACE;
@@ -594,10 +602,19 @@ impl Queue {
                             scan.allows(&self.held[index].frame, generation, buffered_id)
                         })
                     {
+                        #[cfg(test)]
+                        if podium_wins {
+                            podium_eof_tests::held_admitted();
+                        }
                         return std::task::Poll::Ready(Ready::Held(index));
                     }
+                    let declined_podium_candidate = podium_wins && held_ready.is_some();
+                    #[cfg(test)]
+                    if reading && declined_podium_candidate {
+                        podium_eof_tests::held_declined();
+                    }
                     let mut deferred_frame = None;
-                    if reading && held_ready.is_none() {
+                    if reading && (held_ready.is_none() || declined_podium_candidate) {
                         let frame = if turn_due {
                             // Check socket readiness even when Tokio's task budget is spent.
                             let mut read =
@@ -610,11 +627,13 @@ impl Queue {
                             read.as_mut().poll(cx)
                         };
                         if let std::task::Poll::Ready(frame) = frame {
-                            // A held successor gives the walk priority. Always propagate a
-                            // socket error before advancing a due turn.
+                            // A declined held candidate stays in place. Defer the wire
+                            // frame without another ingress decision in that case.
+                            // Always propagate a socket error before advancing a due turn.
                             match frame {
                                 Ok(frame)
-                                    if (walk.is_some() && self.podium_successor.is_some())
+                                    if declined_podium_candidate
+                                        || (walk.is_some() && self.podium_successor.is_some())
                                         || scan.is_some_and(|scan| {
                                             !scan.allows(&frame, generation, buffered_id)
                                         }) =>
@@ -645,6 +664,8 @@ impl Queue {
                 Ready::Probe => return Ok(Event::Probe),
                 Ready::Services => return Ok(Event::Services),
                 Ready::PodiumWalk(wake, frame) => {
+                    #[cfg(test)]
+                    podium_eof_tests::podium_granted(wake);
                     if let Some(frame) = frame {
                         self.frames.put_back(Ok(frame));
                     }

@@ -92,6 +92,10 @@ pub enum SessionError {
     /// (protocol violation, timeout or I/O): the peer's state is no longer trusted, so nothing
     /// further is sent on it.
     SessionUnusable,
+    /// Logout retired the exchange. A sent command may have committed on the server.
+    LogoutInterrupted {
+        sent: bool,
+    },
     /// A complete committed scope switch canceled this source-session request.
     /// The destination remains usable; do not retry the request automatically.
     ActivityScopeChanged,
@@ -270,6 +274,7 @@ impl fmt::Display for SessionError {
                 write!(formatter, "join snapshot did not carry domain {domain_id}")
             }
             Self::Timeout(stage) => write!(formatter, "timed out waiting for {stage}"),
+            Self::LogoutInterrupted { .. } => formatter.write_str("exchange interrupted by logout"),
             Self::ScopeChanged => write!(
                 formatter,
                 "the activity scope changed; the source request was cancelled"

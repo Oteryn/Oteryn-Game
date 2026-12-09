@@ -73,6 +73,22 @@ fn response(outbox: &Outbox, payload: Vec<u8>) {
         payload,
     });
 }
+fn achievement_response(
+    outbox: &Outbox,
+    attempt: crate::play::feature_0199_cyclopedia_character::protocol::TestCharacterRead,
+    payload: Vec<u8>,
+) -> TestResult {
+    outbox.finish_test_character_read(
+        attempt,
+        GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: CommandStatus::Accepted,
+            payload,
+        },
+    )?;
+    Ok(())
+}
 fn click(app: &mut App, kind: Kind) -> TestResult {
     let entity = app
         .world_mut()
@@ -110,11 +126,26 @@ fn cyclopedia_tab_requests_data() -> TestResult {
         (Tab::Character(CharacterTab::Inspection), &[132]),
         (Tab::Badges, &[0xf0, 0]),
     ];
+    let mut achievement = None;
     for (tab, expected) in expected_tabs {
-        response(&outbox, vec![]); // Refusal/invalid response releases the existing pending owner.
+        // Refusal or an invalid response releases the existing pending owner.
+        if let Some(attempt) = achievement.take() {
+            achievement_response(&outbox, attempt, vec![])?;
+        } else {
+            response(&outbox, vec![]);
+        }
         app.update();
         click(&mut app, Kind::Tab(tab))?;
-        let actual = command(&outbox, &mut commands)?;
+        let actual = if tab == Tab::Character(CharacterTab::Achievements) {
+            let attempt = outbox
+                .take_test_character_read(&mut commands)
+                .ok_or("achievement read")?;
+            let command = attempt.command().clone();
+            achievement = Some(attempt);
+            command
+        } else {
+            command(&outbox, &mut commands)?
+        };
         assert_eq!(actual.kind, if tab == Tab::Badges { 387 } else { 388 });
         assert_eq!(actual.payload, expected);
         assert!(commands.try_recv().is_err());
@@ -409,17 +440,22 @@ fn cyclopedia_collects_achievement_pages() -> TestResult {
         &mut app,
         Kind::Tab(Tab::Character(CharacterTab::Achievements)),
     )?;
+    let first = outbox
+        .take_test_character_read(&mut commands)
+        .ok_or("first achievement read")?;
     assert_eq!(
-        command(&outbox, &mut commands)?.payload,
+        first.command().payload,
         AchievementRequest {
             page: 0,
             target: None
         }
         .encode()
     );
+    let mut attempt = Some(first);
     for (page, name) in [(0, "First discovery"), (1, "Second discovery")] {
-        response(
+        achievement_response(
             &outbox,
+            attempt.take().ok_or("achievement read")?,
             AchievementPage {
                 character: [7; 16],
                 name: "Explorer".into(),
@@ -443,17 +479,21 @@ fn cyclopedia_collects_achievement_pages() -> TestResult {
             }
             .encode()
             .map_err(|_| "encode achievements")?,
-        );
+        )?;
         app.update();
         if page == 0 {
+            let next = outbox
+                .take_test_character_read(&mut commands)
+                .ok_or("achievement continuation")?;
             assert_eq!(
-                command(&outbox, &mut commands)?.payload,
+                next.command().payload,
                 AchievementRequest {
                     page: 1,
                     target: None
                 }
                 .encode()
             );
+            attempt = Some(next);
         }
     }
     let rows = texts(&mut app);
@@ -865,10 +905,13 @@ fn character_reentry_generation_fences_delayed_old_achievement_tab_reply() -> Te
         &mut app,
         Kind::Tab(Tab::Character(CharacterTab::Achievements)),
     )?;
-    let _old_request = command(&outbox, &mut commands)?;
+    let old_request = outbox
+        .take_test_character_read(&mut commands)
+        .ok_or("achievement read")?;
     outbox.bevy_cyclopedia_initialize(true, true, true);
-    response(
+    achievement_response(
         &outbox,
+        old_request,
         AchievementPage {
             character: [7; 16],
             name: "Old profile".into(),
@@ -890,7 +933,7 @@ fn character_reentry_generation_fences_delayed_old_achievement_tab_reply() -> Te
         }
         .encode()
         .map_err(|_| "achievement encoding")?,
-    );
+    )?;
     let panel = app
         .world()
         .non_send::<HostOwner>()
@@ -910,3 +953,9 @@ fn character_reentry_generation_fences_delayed_old_achievement_tab_reply() -> Te
 
 #[path = "displayed_page_cases.rs"]
 mod displayed_page_cases;
+
+#[path = "achievement_handoff_tests.rs"]
+mod achievement_handoff_tests;
+
+#[path = "achievement_paging_tests.rs"]
+mod achievement_paging_tests;

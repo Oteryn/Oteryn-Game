@@ -11,6 +11,16 @@ struct Destination {
     served: Arc<tokio::sync::Notify>,
 }
 impl Stepper for Destination {
+    async fn feature_exchange(
+        &mut self,
+        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+        _: Option<crate::play::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp>,
+        progress: &oteryn_session::ExchangeProgress,
+    ) -> Result<oteryn_session::GatedCommandResult, SessionError> {
+        let reply = self.feature(command).await?;
+        crate::play::tests::tests_audit::fixture_feature_exchange(command, progress, reply)
+    }
+
     fn feature_selected(&self, capability: u32) -> bool {
         matches!(capability, 199 | 449 | 450 | 451 | 487 | 506 | 611)
             && self.scope.selection.contains(&capability)
@@ -376,10 +386,10 @@ fn reply_bound_lookup_survives_handoff_before_wire_dispatch() -> Result<(), Erro
         status: CommandStatus::Rejected,
         payload: vec![],
     });
-    assert!(matches!(
-        outbox.scope_command(&receiver)?,
-        PlayCommand::Step(_)
-    ));
+    assert!(
+        link.fixture_step_command(outbox.scope_command(&receiver)?)
+            .is_some()
+    );
     let mut id = [1; 16];
     id[6] = 0x70;
     id[8] = 0x80;

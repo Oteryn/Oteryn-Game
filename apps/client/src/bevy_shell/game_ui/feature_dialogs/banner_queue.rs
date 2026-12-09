@@ -1,5 +1,7 @@
 //! Session-local FIFO for confirmed progression and unlock banners.
 use super::*;
+use oteryn_client_runtime::character_info_panel::CharacterTitle;
+use oteryn_client_ui::task_board::{creature_name, task_board::full};
 use std::{
     collections::{BTreeSet, VecDeque},
     time::Duration,
@@ -9,6 +11,7 @@ use std::{
 const FADE_IN: Duration = Duration::from_millis(400);
 const HOLD: Duration = Duration::from_millis(3000);
 const FADE_OUT: Duration = Duration::from_millis(300);
+const TITLE_REFRESH: Duration = Duration::from_secs(10);
 
 #[derive(Component)]
 struct Banner;
@@ -16,10 +19,62 @@ struct Banner;
 struct Queue {
     generation: Option<u64>,
     learned_spells: Option<BTreeSet<u32>>,
+    earned_titles: Option<Vec<CharacterTitle>>,
+    next_title_refresh: Option<Duration>,
+    task_board: Option<full::Reply>,
     pending: VecDeque<String>,
     current: Option<(String, Duration)>,
 }
 impl Queue {
+    fn observe_titles(&mut self, earned: Vec<CharacterTitle>, notices: &mut VecDeque<String>) {
+        if let Some(previous) = &self.earned_titles {
+            for title in earned.iter().filter(|title| !previous.contains(title)) {
+                notices.push_back(format!(
+                    "{} {}",
+                    oteryn_client_ui::localization::tr("Unlocked title:"),
+                    title.name()
+                ));
+            }
+        }
+        self.earned_titles = Some(earned);
+    }
+
+    fn observe_tasks(&mut self, board: full::Reply, notices: &mut VecDeque<String>) {
+        if let Some(previous) = self.task_board.replace(board)
+            && let Some(board) = &self.task_board
+            && previous.period == board.period
+        {
+            let (before, after) = (&previous.bounty, &board.bounty);
+            if before.state == 2
+                && after.state == 3
+                && before.active == after.active
+                && let Some(task) = &after.active
+            {
+                notices.push_back(format!(
+                    "{} {}",
+                    oteryn_client_ui::localization::tr("Bounty task completed:"),
+                    creature_name(&task.race),
+                ));
+            }
+            if previous.weekly.started && board.weekly.started {
+                for (before, after) in previous.weekly.kills.iter().zip(&board.weekly.kills) {
+                    if !after.race.is_empty()
+                        && before.race == after.race
+                        && before.required == after.required
+                        && before.current < before.required
+                        && after.current >= after.required
+                    {
+                        notices.push_back(format!(
+                            "{} {}",
+                            oteryn_client_ui::localization::tr("Weekly task completed:"),
+                            creature_name(&after.race),
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
     fn next(&mut self, now: Duration) {
         self.current = self.pending.pop_front().map(|text| (text, now));
     }
@@ -64,23 +119,48 @@ fn feed(mut owner: NonSendMut<HostOwner>, time: Res<Time>, mut queue: ResMut<Que
         let mut notices = play.link.take_achievement_banners();
         let banners_enabled =
             owner.settings.preferences.game_window.banner && play.view.screen_message_controls().0;
+        let existing_notices = notices.len();
+        let titles = play.link.character_info_panel();
+        if titles.selected {
+            let now = time.elapsed();
+            if let Some(titles) = titles.own_titles {
+                queue.observe_titles(titles.earned, &mut notices);
+                queue.next_title_refresh.get_or_insert(now + TITLE_REFRESH);
+            }
+            if !titles.pending
+                && queue.next_title_refresh.is_none_or(|next| now >= next)
+                && !play.view.gameplay_input_blocked(&play.link)
+            {
+                play.link.request_own_character_title();
+                queue.next_title_refresh = Some(now + TITLE_REFRESH);
+            }
+        }
+        if let Some(board) = play
+            .link
+            .task_board_panel()
+            .weekly
+            .filter(|board| board.refusal == 0)
+        {
+            queue.observe_tasks(board, &mut notices);
+        }
         let spells = play.link.spell_catalog_panel();
         if spells.selected {
             let initial_catalogue = queue.learned_spells.is_none();
             let learned = queue.learned_spells.get_or_insert_default();
-            let mut unlocked = false;
             for spell in spells.catalog.entries() {
                 if spell.learned && learned.insert(spell.cast_index) && !initial_catalogue {
                     notices.push_back(format!("Unlocked spell: {}", spell.name));
-                    unlocked = true;
                 }
-            }
-            let preferences = &owner.settings.preferences.screenshots;
-            if unlocked && preferences.on_achievement && !preferences.automatic_disabled {
-                owner.settings.request_screenshot();
             }
         } else {
             queue.learned_spells = None;
+        }
+        let preferences = &owner.settings.preferences.screenshots;
+        if notices.len() > existing_notices
+            && preferences.on_achievement
+            && !preferences.automatic_disabled
+        {
+            owner.settings.request_screenshot();
         }
         if !banners_enabled {
             queue.pending.clear();
@@ -153,8 +233,19 @@ mod tests {
     type Result = std::result::Result<(), Box<dyn std::error::Error>>;
 
     fn app() -> std::result::Result<(App, crate::play::Outbox), Box<dyn std::error::Error>> {
+        let (app, outbox, _) = app_with_commands()?;
+        Ok((app, outbox))
+    }
+
+    type Fixture = (
+        App,
+        crate::play::Outbox,
+        tokio::sync::mpsc::UnboundedReceiver<crate::combat_input::PlayCommand>,
+    );
+
+    fn app_with_commands() -> std::result::Result<Fixture, Box<dyn std::error::Error>> {
         let mut owner = HostOwner::new(None)?;
-        let (link, _, outbox) = play_channel();
+        let (link, commands, outbox) = play_channel();
         outbox.achievement_notices_select_for_test();
         owner.play = Some(crate::bevy_shell::owner::ActivePlay {
             view: PlayView::new(TileCoord::new(100, 100), 7, &[])?,
@@ -166,7 +257,7 @@ mod tests {
             .init_resource::<Queue>()
             .add_systems(Update, (feed, project).chain());
         spawn_banner(&mut app.world_mut().commands(), Handle::default());
-        Ok((app, outbox))
+        Ok((app, outbox, commands))
     }
     #[test]
     fn cosmetic_catalogue_unlock_reaches_banner() -> Result {
@@ -523,7 +614,6 @@ mod tests {
     fn weapon_proficiency_reordering_retains_highest_threshold_and_notices_once_observed_defect_l13_320()
     -> Result {
         // audit row L13-320
-        use crate::combat_input::PlayCommand;
         use oteryn_client_runtime::{
             raw_feature::{CommandStatus, GatedCommandResult},
             weapon_proficiency::{
@@ -577,7 +667,7 @@ mod tests {
                 oteryn_client_ui::weapon_proficiency::Intent::Catalogue,
             );
             assert!(
-                matches!(commands.try_recv()?, PlayCommand::Feature(command) if command.kind == COMMAND_TYPE_PROFICIENCY_CATALOGUE)
+                matches!(outbox.fixture_feature_command(commands.try_recv()?), Some(command) if command.kind == COMMAND_TYPE_PROFICIENCY_CATALOGUE)
             );
             outbox.bevy_proficiency_result(&frame(sequence, experience)?);
             let panel = link.weapon_proficiency_panel();
@@ -588,6 +678,264 @@ mod tests {
         }
         app.update();
         assert_eq!(text(&mut app), "Weapon proficiency improved: Sword");
+        advance(&mut app, 3700);
+        assert!(text(&mut app).is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn audit_lane02_new_earned_title_reaches_banner_and_capture() -> Result {
+        use crate::combat_input::PlayCommand;
+        use oteryn_client_runtime::{
+            character_info_panel::CharacterTitle,
+            raw_feature::{CommandStatus, GatedCommandResult},
+        };
+        let (mut app, outbox, mut commands) = app_with_commands()?;
+        app.world_mut()
+            .non_send_mut::<HostOwner>()
+            .settings
+            .preferences
+            .screenshots
+            .on_achievement = true;
+        outbox.bevy_character_info_selected();
+        let [initial, unlocked, ..] = CharacterTitle::ALL;
+        for (sequence, titles) in [
+            (1, vec![initial]),
+            (2, vec![initial, unlocked]),
+            (3, vec![initial, unlocked]),
+        ] {
+            let owner = app.world().non_send::<HostOwner>();
+            owner
+                .play
+                .as_ref()
+                .ok_or("play")?
+                .link
+                .request_own_character_title();
+            let PlayCommand::Feature(query) = commands.try_recv()? else {
+                return Err("self query missing".into());
+            };
+            let mut payload = vec![0; 69];
+            payload.push(u8::try_from(titles.len())?);
+            payload.extend(titles.iter().map(|title| title.id()));
+            payload.push(0);
+            outbox.bevy_properties_result(
+                &query,
+                &GatedCommandResult {
+                    command_id: sequence,
+                    server_sequence: sequence,
+                    status: CommandStatus::Accepted,
+                    payload,
+                },
+            );
+            app.update();
+            if sequence == 1 {
+                assert!(text(&mut app).is_empty());
+            }
+        }
+        assert_eq!(
+            text(&mut app),
+            format!("Unlocked title: {}", unlocked.name())
+        );
+        assert!(
+            app.world()
+                .non_send::<HostOwner>()
+                .settings
+                .manual_capture_requested()
+        );
+        advance(&mut app, 3700);
+        assert!(text(&mut app).is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn title_earned_before_opening_catalogue_reaches_banner_and_capture() -> Result {
+        use crate::combat_input::PlayCommand;
+        use oteryn_client_runtime::raw_feature::{CommandStatus, GatedCommandResult};
+
+        let (mut app, outbox, mut commands) = app_with_commands()?;
+        app.world_mut()
+            .non_send_mut::<HostOwner>()
+            .settings
+            .preferences
+            .screenshots
+            .on_achievement = true;
+        outbox.bevy_character_info_selected();
+        let [initial, unlocked, ..] = CharacterTitle::ALL;
+        for (sequence, titles) in [(1, vec![initial]), (2, vec![initial, unlocked])] {
+            advance(&mut app, 10_000);
+            let Ok(PlayCommand::Feature(query)) = commands.try_recv() else {
+                return Err("play must refresh own titles without opening the catalogue".into());
+            };
+            let mut payload = vec![0; 69];
+            payload.push(u8::try_from(titles.len())?);
+            payload.extend(titles.iter().map(|title| title.id()));
+            payload.push(0);
+            outbox.bevy_properties_result(
+                &query,
+                &GatedCommandResult {
+                    command_id: sequence,
+                    server_sequence: sequence,
+                    status: CommandStatus::Accepted,
+                    payload,
+                },
+            );
+            app.update();
+            if sequence == 1 {
+                assert!(text(&mut app).is_empty());
+            }
+        }
+        assert_eq!(
+            text(&mut app),
+            format!("Unlocked title: {}", unlocked.name())
+        );
+        assert!(
+            app.world()
+                .non_send::<HostOwner>()
+                .settings
+                .manual_capture_requested()
+        );
+        Ok(())
+    }
+
+    fn task_reply() -> oteryn_session::task_board::full::Reply {
+        use oteryn_session::task_board::full::*;
+        Reply {
+            refusal: 0,
+            period: 1,
+            points: 0,
+            bounty_points: 0,
+            soulseals: 0,
+            weekly: Weekly {
+                started: true,
+                difficulty: 1,
+                expanded: false,
+                multiplier: 1,
+                kill_experience: 0,
+                delivery_experience: 0,
+                pending_points: 0,
+                pending_soulseals: 0,
+                kills: vec![KillTask {
+                    race: "oteryn:creature.rat".into(),
+                    required: 10,
+                    current: 9,
+                }],
+                deliveries: vec![],
+            },
+            weekly_results: None,
+            bounty: Bounty {
+                elite: false,
+                state: 2,
+                difficulty: 1,
+                selected: 1,
+                current: 9,
+                rerolls: 0,
+                daily_reroll_at: 0,
+                daily_bounty_claimed_for_committed_reset: false,
+                offers: vec![],
+                active: Some(BountyOffer {
+                    elite: false,
+                    dust: 0,
+                    race: "oteryn:creature.rat".into(),
+                    required: 10,
+                    experience: 0,
+                    points: 0,
+                    grade: 0,
+                }),
+                lists: vec![],
+            },
+            talisman: [TalismanPath::default(); 4],
+            shop: vec![],
+        }
+    }
+
+    fn publish_task_reply(
+        app: &mut App,
+        outbox: &crate::play::Outbox,
+        commands: &mut tokio::sync::mpsc::UnboundedReceiver<crate::combat_input::PlayCommand>,
+        reply: &oteryn_session::task_board::full::Reply,
+        sequence: u64,
+    ) -> Result {
+        use crate::combat_input::PlayCommand;
+        use oteryn_client_runtime::raw_feature::{CommandStatus, GatedCommandResult};
+        let owner = app.world().non_send::<HostOwner>();
+        owner
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link
+            .task_board_full_request(oteryn_client_ui::task_board::FullIntent::Refresh);
+        assert!(matches!(commands.try_recv()?, PlayCommand::Feature(_)));
+        outbox.bevy_task_board_full_result(&GatedCommandResult {
+            command_id: sequence,
+            server_sequence: sequence,
+            status: CommandStatus::Accepted,
+            payload: oteryn_session::task_board::full::encode_reply(reply)
+                .map_err(|e| format!("{e:?}"))?,
+        });
+        app.update();
+        Ok(())
+    }
+
+    #[test]
+    fn audit_lane02_bounty_completion_reaches_banner_and_capture() -> Result {
+        let (mut app, outbox, mut commands) = app_with_commands()?;
+        outbox.bevy_task_board_fixture(oteryn_client_ui::task_board::TaskBoardPanel {
+            selected: true,
+            ..Default::default()
+        });
+        app.world_mut()
+            .non_send_mut::<HostOwner>()
+            .settings
+            .preferences
+            .screenshots
+            .on_achievement = true;
+        let mut reply = task_reply();
+        publish_task_reply(&mut app, &outbox, &mut commands, &reply, 1)?;
+        assert!(text(&mut app).is_empty());
+        reply.bounty.state = 3;
+        reply.bounty.current = 10;
+        for sequence in [2, 3] {
+            publish_task_reply(&mut app, &outbox, &mut commands, &reply, sequence)?;
+        }
+        assert_eq!(text(&mut app), "Bounty task completed: rat");
+        assert!(
+            app.world()
+                .non_send::<HostOwner>()
+                .settings
+                .manual_capture_requested()
+        );
+        advance(&mut app, 3700);
+        assert!(text(&mut app).is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn audit_lane02_specific_weekly_task_reaches_banner_and_capture() -> Result {
+        let (mut app, outbox, mut commands) = app_with_commands()?;
+        outbox.bevy_task_board_fixture(oteryn_client_ui::task_board::TaskBoardPanel {
+            selected: true,
+            ..Default::default()
+        });
+        app.world_mut()
+            .non_send_mut::<HostOwner>()
+            .settings
+            .preferences
+            .screenshots
+            .on_achievement = true;
+        let mut reply = task_reply();
+        publish_task_reply(&mut app, &outbox, &mut commands, &reply, 1)?;
+        assert!(text(&mut app).is_empty());
+        reply.weekly.kills[0].current = 10;
+        for sequence in [2, 3] {
+            publish_task_reply(&mut app, &outbox, &mut commands, &reply, sequence)?;
+        }
+        assert_eq!(text(&mut app), "Weekly task completed: rat");
+        assert!(
+            app.world()
+                .non_send::<HostOwner>()
+                .settings
+                .manual_capture_requested()
+        );
         advance(&mut app, 3700);
         assert!(text(&mut app).is_empty());
         Ok(())

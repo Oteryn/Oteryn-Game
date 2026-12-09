@@ -127,12 +127,14 @@ fn speed_after_move(manual: bool) -> Result<(), Error> {
         joined?;
         let (link, commands, outbox) = play_channel();
         let task = tokio::spawn(run_session(session?, commands, outbox));
-        while !link.cyclopedia_map_panel().selected {
+        while {
+            let initialized = !lock(&link.mailbox).scope_initialize;
+            !initialized || !link.cyclopedia_map_panel().selected
+        } {
             tokio::task::yield_now().await;
         }
         let step = if manual {
-            link.commands
-                .send(PlayCommand::Step(crate::input::StepDir::East))?;
+            link.request(crate::input::StepDir::East);
             Some(command(&mut peer, movement::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT).await?)
         } else {
             None

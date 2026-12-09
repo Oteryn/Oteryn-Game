@@ -2,6 +2,7 @@
 
 mod character;
 mod sanction;
+pub mod socket;
 
 pub use character::{LogoutRequest, RelocateRequest, TempleMap};
 pub use sanction::{SanctionProfile, SanctionRequest};
@@ -17,7 +18,8 @@ use sqlx::{Connection, PgConnection, PgTransaction};
 use std::time::Duration;
 
 const SOURCE: &str = "oteryn-game-ops";
-const BUDGET: Duration = Duration::from_secs(5);
+const TRANSACTION_BUDGET_MS: i32 = 1000;
+const BUDGET: Duration = Duration::from_millis(TRANSACTION_BUDGET_MS as u64);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
@@ -121,7 +123,7 @@ pub struct CharacterReceipt {
     pub effect: CharacterEffect,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Committed {
     Maintenance(Box<NodeReceipt>),
@@ -130,7 +132,7 @@ pub enum Committed {
     Sanction(EnforcementResult),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Refusal {
     InvalidRequest,
     Forbidden,
@@ -159,33 +161,153 @@ pub struct CharacterContext<'a, 's> {
     pub map: &'a TempleMap,
 }
 
-pub async fn submit(
-    root: &DurabilityRoot,
-    request: &WorldRequest,
-    context: Option<CharacterContext<'_, '_>>,
-) -> Result<Committed, Failure> {
-    let mut connection = match root.checkout_ready().checkout_outcome() {
-        CheckoutOutcome::Acquired(connection) => connection,
-        CheckoutOutcome::Busy(busy) => {
-            return Err(Failure::Checkout(DurabilityError::HolderBusy(busy)));
-        }
-        CheckoutOutcome::Failed(error) => return Err(Failure::Checkout(error)),
-    };
-    let result = submit_with_context(&mut connection, request, Some(root), context.as_ref()).await;
-    if matches!(result, Err(Failure::NotIssued(Refusal::MissingTemple))) {
-        // The CLI needs this same single holder again after loading the map
-        // and seal. Await the rollback and pool return before it can retry.
-        let returned = connection
-            .return_to_pool_observed_until(std::time::Instant::now() + BUDGET)
-            .await;
-        if !matches!(
-            returned,
-            sqlx::pool::PoolConnectionReturnDisposition::ReturnedToIdle
-        ) {
-            return Err(Failure::ReadFailed);
+/// The worker owns this root and retires every connection that has carried
+/// an offline transaction. Only the worker's login can acquire the SQL slot.
+pub struct OfflineWorldExecutor {
+    root: DurabilityRoot,
+}
+
+impl OfflineWorldExecutor {
+    pub fn new(root: DurabilityRoot) -> Self {
+        Self { root }
+    }
+
+    pub async fn execute(
+        &self,
+        request: &WorldRequest,
+        context: Option<CharacterContext<'_, '_>>,
+        peer_closed: impl std::future::Future<Output = ()>,
+    ) -> Result<Committed, Failure> {
+        self.execute_when_ready(request, context, peer_closed, async { Ok(()) })
+            .await
+    }
+
+    /// Acknowledge the request with a ready connection, before opening the
+    /// deciding transaction or taking its slot.
+    pub async fn execute_when_ready(
+        &self,
+        request: &WorldRequest,
+        context: Option<CharacterContext<'_, '_>>,
+        peer_closed: impl std::future::Future<Output = ()>,
+        accept: impl std::future::Future<Output = std::io::Result<()>>,
+    ) -> Result<Committed, Failure> {
+        self.root
+            .maintain_ready_once()
+            .await
+            .map_err(Failure::Checkout)?;
+        let mut connection = match self.root.checkout_ready().checkout_outcome() {
+            CheckoutOutcome::Acquired(connection) => connection,
+            CheckoutOutcome::Busy(busy) => {
+                return Err(Failure::Checkout(DurabilityError::HolderBusy(busy)));
+            }
+            CheckoutOutcome::Failed(error) => return Err(Failure::Checkout(error)),
+        };
+        connection.close_on_drop();
+        let result = match accept.await {
+            Ok(()) => {
+                Self::execute_on(
+                    &mut connection,
+                    request,
+                    Some(&self.root),
+                    context.as_ref(),
+                    peer_closed,
+                )
+                .await
+            }
+            Err(_) => Err(Failure::ReadFailed),
+        };
+        let _closed = tokio::time::timeout(BUDGET, connection.close()).await;
+        self.root.request_ready();
+        result
+    }
+
+    async fn execute_on(
+        connection: &mut PgConnection,
+        request: &WorldRequest,
+        root: Option<&DurabilityRoot>,
+        context: Option<&CharacterContext<'_, '_>>,
+        peer_closed: impl std::future::Future<Output = ()>,
+    ) -> Result<Committed, Failure> {
+        let world = request
+            .world()
+            .filter(|_| request.is_valid())
+            .ok_or(Failure::NotIssued(Refusal::InvalidRequest))?;
+        let deadline = tokio::time::Instant::now() + BUDGET;
+        tokio::pin!(peer_closed);
+        let setup = async {
+            sqlx::query(
+                "SELECT set_config('transaction_timeout', $1::integer::text || 'ms', false)
+                 WHERE (SELECT setting::integer FROM pg_catalog.pg_settings
+                        WHERE name='transaction_timeout') NOT BETWEEN 1 AND $1::integer",
+            )
+            .bind(TRANSACTION_BUDGET_MS)
+            .execute(&mut *connection)
+            .await
+            .map_err(read_failed)?;
+            connection
+                .begin_with("BEGIN ISOLATION LEVEL READ COMMITTED")
+                .await
+                .map_err(read_failed)
+        };
+        let mut tx = tokio::select! {
+            biased;
+            () = &mut peer_closed => return Err(Failure::ReadFailed),
+            result = tokio::time::timeout_at(deadline, setup) => {
+                result.map_err(|_| Failure::NotIssued(Refusal::PreparationTimedOut))??
+            }
+        };
+        let staged = prepare(&mut tx, request, world, root, context);
+        let prepared = tokio::select! {
+            biased;
+            () = &mut peer_closed => Err(Failure::ReadFailed),
+            result = tokio::time::timeout_at(deadline, staged) => {
+                result.unwrap_or(Err(Failure::NotIssued(Refusal::PreparationTimedOut)))
+            }
+        };
+        let result = match prepared {
+            Ok(Prepared::Commit(receipt)) => {
+                // Check for a closed peer once more before sending COMMIT.
+                tokio::select! {
+                    biased;
+                    () = &mut peer_closed => Err(Failure::ReadFailed),
+                    () = std::future::ready(()) => {
+                        return match tokio::time::timeout_at(deadline, tx.commit()).await {
+                            Ok(Ok(())) => Ok(receipt),
+                            Ok(Err(error)) => Err(commit_failure(error)),
+                            Err(_) => Err(Failure::IssuedUnknown),
+                        };
+                    },
+                }
+            }
+            Ok(Prepared::Recorded(receipt)) => Ok(receipt),
+            Err(error) => Err(error),
+        };
+        match tokio::time::timeout_at(deadline, tx.rollback()).await {
+            Ok(Ok(())) => result,
+            _ if matches!(
+                &result,
+                Err(Failure::NotIssued(Refusal::PreparationTimedOut))
+            ) =>
+            {
+                result
+            }
+            _ => Err(Failure::ReadFailed),
         }
     }
-    result
+}
+
+fn commit_failure(error: sqlx::Error) -> Failure {
+    match error
+        .as_database_error()
+        .and_then(|db| db.code())
+        .as_deref()
+    {
+        Some("40001" | "40P01") => Failure::NotIssued(Refusal::Busy),
+        Some("23502" | "23503" | "23505" | "23514" | "23P01") => {
+            Failure::NotIssued(Refusal::WriteFailed)
+        }
+        _ => Failure::IssuedUnknown,
+    }
 }
 
 #[cfg(test)]
@@ -196,45 +318,15 @@ pub(crate) async fn submit_on(
     submit_with_context(connection, request, None, None).await
 }
 
+#[cfg(test)]
 pub(crate) async fn submit_with_context(
     connection: &mut PgConnection,
     request: &WorldRequest,
     root: Option<&DurabilityRoot>,
     context: Option<&CharacterContext<'_, '_>>,
 ) -> Result<Committed, Failure> {
-    let world = request
-        .world()
-        .filter(|_| request.is_valid())
-        .ok_or(Failure::NotIssued(Refusal::InvalidRequest))?;
-    let deadline = tokio::time::Instant::now() + BUDGET;
-    let mut tx = tokio::time::timeout_at(
-        deadline,
-        connection.begin_with("BEGIN ISOLATION LEVEL READ COMMITTED"),
-    )
-    .await
-    .map_err(|_| Failure::NotIssued(Refusal::PreparationTimedOut))?
-    .map_err(read_failed)?;
-    let prepared =
-        tokio::time::timeout_at(deadline, prepare(&mut tx, request, world, root, context))
-            .await
-            .unwrap_or(Err(Failure::NotIssued(Refusal::PreparationTimedOut)));
-    let result = match prepared {
-        Ok(Prepared::Commit(receipt)) => {
-            return match tokio::time::timeout(BUDGET, tx.commit()).await {
-                Ok(Ok(())) => Ok(receipt),
-                _ => Err(Failure::IssuedUnknown),
-            };
-        }
-        Ok(Prepared::Recorded(receipt)) => Ok(receipt),
-        Err(error) => Err(error),
-    };
-    // Release the World custody and admission locks before returning a
-    // refusal or a retained receipt to a caller reusing this connection.
-    tokio::time::timeout(BUDGET, tx.rollback())
+    OfflineWorldExecutor::execute_on(connection, request, root, context, std::future::pending())
         .await
-        .map_err(|_| Failure::ReadFailed)?
-        .map_err(read_failed)?;
-    result
 }
 
 enum Prepared {
@@ -253,6 +345,11 @@ async fn prepare(
     let bytes = canonical(request).map_err(|_| Failure::NotIssued(Refusal::InvalidRequest))?;
     sqlx::query("SELECT public.game_admin_offline_request($1)")
         .bind(&bytes)
+        .execute(&mut **tx)
+        .await
+        .map_err(maintenance_failed)?;
+
+    sqlx::query("SELECT public.game_admin_offline_lock_executor_slot()")
         .execute(&mut **tx)
         .await
         .map_err(maintenance_failed)?;
@@ -438,6 +535,7 @@ fn read_failed(error: sqlx::Error) -> Failure {
         .as_deref()
     {
         Some("55P03" | "40P01") => Failure::NotIssued(Refusal::Busy),
+        Some("25P04") => Failure::NotIssued(Refusal::PreparationTimedOut),
         _ => Failure::ReadFailed,
     }
 }
@@ -449,6 +547,7 @@ fn write_failed(error: sqlx::Error) -> Failure {
         .as_deref()
     {
         Some("55P03" | "40P01") => Refusal::Busy,
+        Some("25P04") => Refusal::PreparationTimedOut,
         Some("23505") => Refusal::OperationConflict,
         _ => Refusal::WriteFailed,
     };

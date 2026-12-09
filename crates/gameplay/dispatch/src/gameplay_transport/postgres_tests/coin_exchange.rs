@@ -1087,45 +1087,207 @@ fn coin_converter_unknown_commit_does_not_decline_ownership() -> TestResult {
         return Ok(());
     }
     std::thread::Builder::new().stack_size(64 << 20)
-        .spawn(|| converter_unknown_scenario().map_err(|error| error.to_string()))?
+        .spawn(|| converter_unknown_scenario(false).and_then(|()| converter_unknown_scenario(true)).map_err(|error| error.to_string()))?
         .join().map_err(|_| "converter unknown scenario panicked")?
         .map_err(Into::into)
 }
 
-fn converter_unknown_scenario() -> TestResult {
-    use crate::gameplay_transport::item_view::ItemKey;
+fn converter_unknown_scenario(gold_conversion: bool) -> TestResult {
+    use crate::durability::fresh_admission::FreshAdmissionStore;
+    use crate::gameplay_transport::capabilities::SelectedCapabilities;
+    use crate::map::boot::{self, BootPins};
+    use crate::gameplay_transport::connection::FirstEntryOutcome;
+    use oteryn_protocol_oteryn::world_object::{
+        MapUseTarget, UseDisposition, UseIntent, UseTarget, encode_item_use_intent,
+    };
     run(async |admin| {
         reset();
         let h = Harness::create_with_admission_seed(admin, "coin_converter_unknown", true, false).await?;
         eprintln!("POSTGRES_STARTED goldconv2");
-        prepare_current_session(&h).await?;
+        let recovery_source = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
+        super::house_transfer_fixtures::prepare_owned_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
         let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
         let (controller, pin) = activated_with_loot_tables(world, None);
         let active = controller.active().ok_or("active")?;
-        let channel_pin = ChannelContentPin::from_activation(world, pin.activation_sequence(), pin.identity().server_artifact_digest(), pin.identity().client_artifact_digest(), pin.frame_binding().digest(), pin.qualified_room().map_revision_digest(), (2, 0, 7));
-        let deps = Dependencies::with_content(channel_pin, crate::content::qualify_native_entry_room(world).map_err(debug)?, crate::spell::cast::v1_spell_book().map_err(debug)?)?;
-        let mut owner = deps.owner(&h, &authority);
-        owner.active_generation = Some(active);
-        deps.initialize(&owner).await;
-        deps.runtime.lock().await.initialize_first_entry_position(deps.actor).map_err(debug)?;
-        let session = deps.admitted.game_session_id;
-        let fence = owner.current_quest_fence(session).await.map_err(|_| "fence")?.ok_or("fence")?.item_fence();
-        sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1) ON CONFLICT DO NOTHING").bind(id(41).as_slice()).execute(&h.pool).await?;
-        sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
-        sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&h.pool).await?;
-        let command = |command_id| UseCommand { game_session_id: session, command_id, item_fence: Some(fence) };
+        let native = active.native_gameplay().ok_or("native")?;
+        let index = native.item_index().ok_or("item index")?;
+        let tool_key = if gold_conversion { "oteryn:item.tibia.i23722" } else { "oteryn:item.tibia.i28525" };
+        let converter = index
+            .definition_ref("Item", tool_key, "definition-r1")
+            .ok_or("converter ref")?;
+        let magic_active = index
+            .definition_ref("Item", "oteryn:item.tibia.i28526", "definition-r1")
+            .ok_or("active magic converter ref")?;
+        let platinum_key = "oteryn:item.tibia.i3035";
+        let platinum = index
+            .definition_ref("Item", platinum_key, "definition-r1")
+            .ok_or("platinum ref")?;
+        let bag = "oteryn:item.tibia.i2854";
+        let bag_ref = index.definition_ref("Item", bag, "definition-r1").ok_or("bag ref")?;
+        // Targeted USE and coin conversion are offered by the bundle World.
+        // Keep the static map coin distinct from the carried target.
         let gold = "oteryn:item.tibia.i3031";
-
-        seed_converter_bag(&h, &[(162, "oteryn:item.tibia.i23722", 1, None), (164, gold, 100, None)]).await?;
-        // Fail the transaction at COMMIT, after the converter writer has exercised its
-        // receipt, inventory and charge writes.  A BEFORE INSERT fault only tests receipt
-        // acceptance and can never distinguish an unbound magic writer from a bound one.
-        sqlx::raw_sql("CREATE FUNCTION reject_converter() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected converter commit failure'; END $$; CREATE CONSTRAINT TRIGGER reject_converter AFTER UPDATE ON game_coin_exchange_receipts DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_converter()")
-            .execute(&h.pool).await?;
-        let outcome = FreshAdmissionAuthority::use_coin_converter(&owner, deps.actor, command(1), ItemKey::Instance(id(162)), ItemKey::Instance(id(164))).await;
-        assert_eq!(format!("{outcome:?}"), "Err(())", "unknown converter commit must disconnect");
+        let gold_ref = index.definition_ref("Item", gold, "definition-r1").ok_or("gold ref")?;
+        let (static_key, static_ref) = if gold_conversion { (platinum_key, platinum) } else { (gold, gold_ref) };
+        let (bytes, pins) = boot::tests::bundle_with_item_ids(
+            (bag, bag_ref.get() - 1),
+            (static_key, static_ref.get() - 1),
+        );
+        let base = crate::map::load(&bytes, &pins).map_err(debug)?;
+        let channel = crate::foundation::ChannelId::decode(&id(43)).map_err(debug)?;
+        let map = boot::boot(
+            &bytes,
+            &BootPins {
+                map_revision: crate::map::overlay::map_revision(&base),
+                bundle: pins,
+                start: crate::map::overlay::TilePos { x: 2, y: 0, floor: -7 },
+            },
+            world,
+            channel,
+            |key| Some(crate::map::facts::ItemDefinition {
+                reference: index.definition_ref("Item", key, "definition-r1")?,
+                solid: Some(false),
+                blocks_projectile: false,
+                pickupable: true,
+                door: false,
+            }),
+        )
+        .map_err(debug)?;
+        let room = pin.qualified_room().clone();
+        let cells = map.movement_cells(room.movement_cells()).map_err(debug)?;
+        let channel_pin = ChannelContentPin::from_activation(
+            world,
+            pin.activation_sequence(),
+            pin.identity().server_artifact_digest(),
+            pin.identity().client_artifact_digest(),
+            pin.frame_binding().digest(),
+            room.map_revision_digest(),
+            (2, 0, 7),
+        );
+        let deps = Dependencies::with_content(
+            channel_pin,
+            room,
+            crate::spell::cast::v1_spell_book().map_err(debug)?,
+        )?;
+        let mut owner = deps.owner(&h, &authority);
+        owner.evidence = &recovery_source.evidence;
+        owner.active_generation = Some(active);
+        owner.movement_cells = (&cells).into();
+        let (coin_key, coin_ref, coin_count) = if gold_conversion { (gold, gold_ref, 100) } else { (platinum_key, platinum, 1) };
+        seed_converter_bag(
+            &h,
+            &[(162, tool_key, 1, None), (164, coin_key, coin_count, None)],
+        )
+        .await?;
+        deps.initialize(&owner).await;
+        let session = deps.admitted.game_session_id;
+        let (current, _) = FreshAdmissionStore::from_root(h.root.clone())
+            .current_session_at(session)
+            .await?;
+        {
+            let mut runtime = deps.runtime.lock().await;
+            runtime.initialize_first_entry_position(deps.actor).map_err(debug)?;
+            runtime
+                .bind_attacker_lease(deps.actor, session, current.current_character_lease())
+                .map_err(debug)?;
+        }
+        let fence = crate::gameplay_transport::item_fence_of(current).ok_or("fence")?;
+        sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1) ON CONFLICT DO NOTHING").bind(id(41).as_slice()).execute(&h.pool).await?;
+        super::tutorial_vitals_fixture::publish_native_activation(&h, &pin).await?;
+        let dummy = std::num::NonZeroU64::MIN;
+        let payload = encode_item_use_intent(&UseIntent {
+            target: UseTarget::Item(dummy),
+            use_with: None,
+            use_with_map_item: Some(MapUseTarget::Item(dummy)),
+            use_with_position: None,
+        })
+        .map_err(debug)?;
+        let mut admitted = deps.admitted;
+        admitted.runtime_actor = Some(deps.actor);
+        admitted.first_entry = FirstEntryOutcome::Positioned;
+        admitted.item_fence = Some(fence);
+        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            &[4, 6, 11, 12, 14, 15, 18, 171],
+        )
+        .ok_or("converter capabilities")?;
+        let (lost, actual) = if gold_conversion {
+            crate::durability::coin_exchange::gold_conversion_fault::post_commit_unknown(
+                super::rust_lottery_fixtures::exchange_targeted_lost_ack(
+                    &owner, admitted, 1, &payload, Some(converter), Some(coin_ref),
+                ),
+            ).await?
+        } else {
+            super::rust_lottery_fixtures::exchange_magic_toggle_lost_ack(
+                &owner, admitted, 1, &payload, [converter, magic_active], Some(coin_ref),
+            ).await?
+        };
+        let expected: (String, i16, Option<i32>) = if gold_conversion {
+            (tool_key.into(), 1, Some(499))
+        } else {
+            ("oteryn:item.tibia.i28526".into(), 1, Some(500))
+        };
+        let reference = crate::foundation::CommandRef::new(
+            session,
+            crate::foundation::CommandId::new(1).map_err(debug)?,
+        );
+        let ingress = &owner.states.command_ingress;
+        assert!(ingress.pending_reconciliation(reference));
+        assert_eq!(
+            converter_row(&h, 162).await?,
+            expected,
+            "the converter must commit before its acknowledgement is lost"
+        );
+        eprintln!("COIN_CONVERTER_ACK_LOST");
+        owner.root.await_ready().await?;
+        assert_eq!(
+            owner
+                .lose_control_for_cause(lost, std::time::Duration::ZERO, None)
+                .await,
+            crate::gameplay_transport::connection::ControlLossResult::Recorded
+        );
+        let last_sequence = lost.continuity.server_sequence;
+        let (resumed, replay) = super::item_mutation_receipt::resume_replay_command(
+            &owner,
+            lost,
+            reference,
+            oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+            &actual,
+            last_sequence,
+        )
+        .await?;
+        assert_eq!(
+            oteryn_protocol_oteryn::world_object::decode_use_result(&replay).map_err(debug)?,
+            UseDisposition::Committed
+        );
+        assert_eq!(converter_row(&h, 162).await?, expected);
+        assert_eq!(resumed.continuity.next_command_id, reference.command_id().get() + 1);
+        assert!(!ingress.pending_reconciliation(reference));
+        assert_eq!(quantity(&h, "3031").await?, 0);
+        assert_eq!(quantity(&h, "3035").await?, 1);
+        if gold_conversion {
+            assert_eq!(sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM game_coin_exchange_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=1 AND result=1",
+            ).bind(session.as_bytes().as_slice()).fetch_one(&h.pool).await?, 1);
+            eprintln!("GOLD_CONVERTER_UNKNOWN_OK disposition=DuplicateReplay charges=499 gold=0 platinum=1");
+        } else {
+            let transaction = crate::gameplay_transport::npc_trade_command::derived(
+                b"oteryn:magic-converter-toggle:v1",
+                session,
+                reference.command_id().get(),
+            );
+            let journals: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM game_item_timed_state_writes \
+                 WHERE transaction_id=encode($1,'hex')::uuid AND cause=9",
+            )
+            .bind(transaction.as_slice())
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!(journals, 1);
+            eprintln!("COIN_CONVERTER_UNKNOWN_OK disposition=DuplicateReplay definition=i28526 journal=once");
+        }
         drop(owner);
         drop(authority);
         drop(seal);

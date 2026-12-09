@@ -16,7 +16,7 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 fn app_with_choices(
     choices: bool,
 ) -> Result<(App, Entity, BevyServerModalFixture), Box<dyn std::error::Error>> {
-    let (link, _commands, _outbox) = play_channel();
+    let (link, commands, _outbox) = play_channel();
     let mut fixture = link.bevy_server_modal_input_fixture()?;
     if choices {
         fixture.with_choices();
@@ -44,6 +44,7 @@ fn app_with_choices(
     .init_resource::<bevy::picking::events::PointerState>()
     .add_message::<bevy::picking::events::PointerRelease>()
     .insert_non_send(owner)
+    .insert_non_send(commands)
     .add_systems(
         Startup,
         (

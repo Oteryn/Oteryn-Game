@@ -30,6 +30,7 @@ pub struct FeatureForm {
     build: fn(&PlayLink) -> Form,
     tick: Option<Tick>,
     suspend: Option<fn(&Mailbox) -> bool>,
+    localized_captions: bool,
 }
 
 /// What a form window shows on this frame.
@@ -41,6 +42,7 @@ pub struct FormView {
     pub open: bool,
     /// Temporarily hidden while retaining the form's position in the window stack.
     pub suspended: bool,
+    pub localized_captions: bool,
     pub pending: bool,
     pub fields: Vec<String>,
     pub text: String,
@@ -58,6 +60,7 @@ const fn entry(build: fn(&PlayLink) -> Form, tick: Option<Tick>) -> FeatureForm 
         build,
         tick,
         suspend: None,
+        localized_captions: false,
     }
 }
 
@@ -173,10 +176,16 @@ const FORMS: &[FeatureForm] = &[
     entry(
         crate::play::feature_local_account_achievements::view::form,
         Some(crate::play::feature_local_account_achievements::view::tick),
-    ),
+    )
+    .with_localized_captions(),
 ];
 
 impl FeatureForm {
+    const fn with_localized_captions(mut self) -> Self {
+        self.localized_captions = true;
+        self
+    }
+
     const fn suspend_while(mut self, predicate: fn(&Mailbox) -> bool) -> Self {
         self.suspend = Some(predicate);
         self
@@ -186,8 +195,10 @@ impl FeatureForm {
         self.suspend.is_some_and(|predicate| predicate(mailbox))
     }
 
-    pub(crate) const CHARACTER_TITLES: Self =
-        entry(crate::play::feature_0097_character_info::view::titles_form, None);
+    pub(crate) const CHARACTER_TITLES: Self = entry(
+        crate::play::feature_0097_character_info::view::titles_form,
+        None,
+    );
     pub(crate) const COOLDOWN_TRACKER_TITLE: &str = "Boss cooldown tracker";
 
     /// Every form the generic window presents.
@@ -212,8 +223,10 @@ impl PlayLink {
         let suspended = open && form.is_suspended(&mailbox);
         #[cfg(bevy_shell)]
         let cooldown_cursor = if open && built.title == FeatureForm::COOLDOWN_TRACKER_TITLE {
-            crate::play::feature_0117_boss_encounter::input::cooldown_cursor(&mailbox.boss_encounter)
-                .map(str::to_owned)
+            crate::play::feature_0117_boss_encounter::input::cooldown_cursor(
+                &mailbox.boss_encounter,
+            )
+            .map(str::to_owned)
         } else {
             None
         };
@@ -223,6 +236,7 @@ impl PlayLink {
             buttons: built.buttons,
             open: open && !suspended,
             suspended,
+            localized_captions: form.localized_captions,
             pending,
             fields,
             text,
@@ -387,23 +401,23 @@ impl crate::play::Outbox {
     /// Delivers an account-achievements page through the session's result route.
     pub(crate) fn bevy_achievements_result(
         &self,
+        commands: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
         response: &oteryn_client_runtime::account_achievements::Response,
     ) {
-        self.achievements_result(response);
+        self.achievements_result(commands, response);
     }
 
     /// The owned hireling's identity the configuration tests seed: a UUIDv7 of ones.
-    pub(crate) const BEVY_HIRELING: [u8; 16] = [1, 1, 1, 1, 1, 1, 0x70, 1, 0x80, 1, 1, 1, 1, 1, 1, 1];
+    pub(crate) const BEVY_HIRELING: [u8; 16] =
+        [1, 1, 1, 1, 1, 1, 0x70, 1, 0x80, 1, 1, 1, 1, 1, 1, 1];
 
     /// One owned hireling named Alice and the six configuration offers priced.
     pub(crate) fn bevy_hireling_configuration_priced(&self) {
         use oteryn_client_runtime::cui3::store;
         let mut mailbox = lock(&self.0);
         mailbox.hireling_management.pending = None;
-        mailbox
-            .hireling_management
-            .entries
-            .push(oteryn_client_ui::hireling_management::wire::Entry {
+        mailbox.hireling_management.entries.push(
+            oteryn_client_ui::hireling_management::wire::Entry {
                 hireling: Self::BEVY_HIRELING,
                 name: "Alice".into(),
                 sex: 2,
@@ -412,7 +426,8 @@ impl crate::play::Outbox {
                 skills: 0,
                 outfits: 0,
                 position: None,
-            });
+            },
+        );
         mailbox.store.selected = true;
         mailbox.store.catalogue_category = "houses.hirelings".into();
         let offers = ["25438", "25437", "1001", "1002", "1003", "1004"]

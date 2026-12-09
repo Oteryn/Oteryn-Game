@@ -496,6 +496,17 @@ fn store_purchase_receipt_explains_stale_quote() -> ResultTest {
     ));
     Ok(())
 }
+fn answer_coin_refresh(app: &mut App, rx: &mut Receiver, outbox: &Outbox) -> ResultTest {
+    assert_eq!(command(rx)?.command_type, browse::COMMAND_TYPE);
+    reply(
+        outbox,
+        page(150).encode().map_err(|error| format!("{error:?}"))?,
+        CommandStatus::Accepted,
+    );
+    app.update();
+    Ok(())
+}
+
 #[test]
 fn store_unresolved_purchase_retries_with_original_bytes() -> ResultTest {
     for status in [CommandStatus::Rejected, CommandStatus::Accepted] {
@@ -545,6 +556,7 @@ fn store_unresolved_purchase_retries_with_original_bytes() -> ResultTest {
             CommandStatus::Accepted,
         );
         app.update();
+        answer_coin_refresh(&mut app, &mut rx, &outbox)?;
         assert!(store_panel(&app)?.confirmed_purchase.is_none());
         assert!(!text(&mut app).contains("Retry purchase"));
         app.world_mut().trigger(Activate { entity: retry });
@@ -607,6 +619,7 @@ fn store_character_switch_attributes_self_gift_and_cosmetic_purchase_once() -> R
             CommandStatus::Accepted,
         );
         app.update();
+        answer_coin_refresh(&mut app, &mut rx, &outbox)?;
         assert!(store_panel(&app)?.confirmed_purchase.is_none());
         assert!(!text(&mut app).contains("Retry purchase"));
         app.world_mut().trigger(Activate { entity: retry });
@@ -622,6 +635,7 @@ fn store_character_switch_attributes_self_gift_and_cosmetic_purchase_once() -> R
 #[test]
 fn store_gift_panel() -> ResultTest {
     let (mut app, mut rx, outbox) = fixture(250)?;
+    let mut gift = outbox.gift_test_driver()?;
     click(&mut app, Kind::Gift)?;
     assert!(text(&mut app).contains("Recipient"));
     assert!(text(&mut app).contains("Transfer coins"));
@@ -636,9 +650,9 @@ fn store_gift_panel() -> ResultTest {
         });
     }
     click(&mut app, Kind::GiftControl(0))?;
-    let c = command(&mut rx)?;
+    let c = gift.command(&mut rx)?;
     assert_eq!(
-        (c.capability, c.command_type),
+        (c.capability, c.kind),
         (
             oteryn_client_runtime::coin_transfer::CAPABILITY,
             oteryn_client_runtime::coin_transfer::COMMAND
@@ -650,46 +664,37 @@ fn store_gift_panel() -> ResultTest {
         (review.action, review.recipient.as_str(), review.amount),
         (1, "Recipient Name", 100)
     );
-    outbox.bevy_coin_gift_reply(&ServerMechanicResponse {
-        command_id: 2,
-        server_sequence: 2,
-        status: CommandStatus::Accepted,
-        payload: transfer::encode_reply(r#"{"result":"recipient_not_found"}"#)
+    gift.reply(
+        CommandStatus::Accepted,
+        transfer::encode_reply(r#"{"result":"recipient_not_found"}"#)
             .map_err(|e| format!("{e:?}"))?,
-    });
+    )?;
     app.update();
     assert!(text(&mut app).contains("The recipient was not found. Check the full character name."));
     click(&mut app, Kind::GiftControl(0))?;
-    assert_eq!(command(&mut rx)?, c);
+    assert_eq!(gift.command(&mut rx)?, c);
     let quote = serde_json::json!({"result":"ok","quote":"019a65f0-0000-7000-8000-000000000001","recipient":"Recipient NAME","amount":"100","transferable":"250","non_transferable":"0"});
-    outbox.bevy_coin_gift_reply(&ServerMechanicResponse {
-        command_id: 3,
-        server_sequence: 3,
-        status: CommandStatus::Accepted,
-        payload: transfer::encode_reply(&quote.to_string()).map_err(|e| format!("{e:?}"))?,
-    });
+    gift.reply(
+        CommandStatus::Accepted,
+        transfer::encode_reply(&quote.to_string()).map_err(|e| format!("{e:?}"))?,
+    )?;
     app.update();
     assert!(text(&mut app).contains("Reviewed recipient: Recipient NAME; coins: 100"));
     click(&mut app, Kind::GiftControl(1))?;
-    let confirmation = command(&mut rx)?;
+    let confirmation = gift.command(&mut rx)?;
     let request = transfer::decode(&confirmation.payload).map_err(|e| format!("{e:?}"))?;
     assert_eq!(
         (request.action, request.recipient.as_str(), request.amount),
         (2, "Recipient NAME", 100)
     );
-    outbox.bevy_coin_gift_reply(&ServerMechanicResponse {
-        command_id: 4,
-        server_sequence: 4,
-        status: CommandStatus::Rejected,
-        payload: vec![],
-    });
+    gift.reply(CommandStatus::Rejected, vec![])?;
     app.update();
     assert!(
         text(&mut app)
             .contains("The server refused the gift request. Retry uses the same confirmation.")
     );
     click(&mut app, Kind::GiftControl(3))?;
-    assert_eq!(command(&mut rx)?.payload, confirmation.payload);
+    assert_eq!(gift.command(&mut rx)?.payload, confirmation.payload);
     let hex = request.operation.map(|byte| format!("{byte:02x}")).concat();
     let operation = format!(
         "{}-{}-{}-{}-{}",
@@ -703,12 +708,10 @@ fn store_gift_panel() -> ResultTest {
         "result": "ok", "operation": operation, "pending": true,
         "error": "insufficient_transferable"
     });
-    outbox.bevy_coin_gift_reply(&ServerMechanicResponse {
-        command_id: 5,
-        server_sequence: 5,
-        status: CommandStatus::Accepted,
-        payload: transfer::encode_reply(&pending.to_string()).map_err(|e| format!("{e:?}"))?,
-    });
+    gift.reply(
+        CommandStatus::Accepted,
+        transfer::encode_reply(&pending.to_string()).map_err(|e| format!("{e:?}"))?,
+    )?;
     app.update();
     assert!(text(&mut app).contains("You do not have enough transferable coins for this gift."));
     Ok(())
@@ -735,3 +738,39 @@ fn disabling_store_confirmation_submits_the_displayed_quote() -> ResultTest {
 
 #[path = "extension_tests.rs"]
 mod extension_tests;
+
+#[test]
+fn lane03_coin_purchase_refreshes_authoritative_balance() -> ResultTest {
+    let (mut app, mut rx, outbox) = fixture(250)?;
+    click(&mut app, Kind::Buy)?;
+    click(&mut app, Kind::Confirm)?;
+    let purchase = command(&mut rx)?;
+    assert_eq!(purchase.command_type, wire::COMMAND_TYPE_STORE_PURCHASE);
+    let id = wire::decode_purchase_request(&purchase.payload)
+        .map_err(|error| format!("{error:?}"))?
+        .purchase_request_id;
+    reply(
+        &outbox,
+        wire::encode_purchase_result(&wire::StorePurchaseResult {
+            code: wire::StorePurchaseCode::Accepted,
+            order_id: Some(id),
+            operation_id: Some(id),
+        })
+        .map_err(|error| format!("{error:?}"))?,
+        CommandStatus::Accepted,
+    );
+    app.update();
+    let refresh = rx.try_recv();
+    assert!(
+        matches!(refresh, Ok(PlayCommand::ServerMechanic(cmd)) if cmd.command_type == browse::COMMAND_TYPE)
+    );
+    reply(
+        &outbox,
+        page(150).encode().map_err(|error| format!("{error:?}"))?,
+        CommandStatus::Accepted,
+    );
+    app.update();
+    assert!(text(&mut app).contains("Coin balance: 150"));
+    assert!(rx.try_recv().is_err());
+    Ok(())
+}

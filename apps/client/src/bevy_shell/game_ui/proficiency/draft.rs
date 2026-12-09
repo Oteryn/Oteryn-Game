@@ -7,8 +7,10 @@ pub(super) struct Draft {
     choices: BTreeMap<usize, Option<usize>>,
     base: Option<ProficiencyCatalogueEntry>,
     waiting: Option<(usize, Option<usize>)>,
+    generation: Option<(u64, u64)>,
     pub(super) applying: bool,
-    close: bool,
+    // A pending Close can have been requested with no notice visible.
+    close: Option<Option<RecoveryPresentation>>,
     ask_close: bool,
     feedback: String,
 }
@@ -37,15 +39,27 @@ pub(super) fn projection(panel: &WeaponProficiencyPanel, draft: &Draft) -> Weapo
     result
 }
 pub(super) fn perform(
-    link: &crate::play::PlayLink,
+    owner: &mut HostOwner,
     state: &mut State,
     panel: &WeaponProficiencyPanel,
     kind: Kind,
 ) {
+    let Some(play) = &mut owner.play else {
+        return;
+    };
+    let link = &play.link;
+    let recovery_control = matches!(kind, Kind::AcknowledgeNotice | Kind::LogoutToReconnect);
     let d = &mut state.draft;
-    if d.applying {
+    let generation = link.proficiency_draft_generation();
+    if d.generation != Some(generation) {
+        *d = Draft {
+            generation: Some(generation),
+            ..Draft::default()
+        };
+    }
+    if d.applying && !recovery_control {
         if matches!(kind, Kind::Close) {
-            d.close = true;
+            d.close.get_or_insert_with(|| state.recovery_notice.clone());
             d.feedback = tr!("Waiting for the server").into();
             state.dirty = true;
         }
@@ -54,17 +68,34 @@ pub(super) fn perform(
     // Save and close records the intent against the displayed draft; advance rechecks
     // the catalogue before sending, even if the refresh reply has already arrived.
     let save_after_refresh = panel.pending && matches!(kind, Kind::SaveClose);
-    if (!save_after_refresh && link.weapon_proficiency_panel() != *panel)
-        || (panel.pending
-            && !matches!(
-                kind,
-                Kind::Close | Kind::SaveClose | Kind::DiscardClose | Kind::CancelClose
-            ))
+    if !recovery_control
+        && ((!save_after_refresh && link.weapon_proficiency_panel() != *panel)
+            || (panel.pending
+                && !matches!(
+                    kind,
+                    Kind::Close | Kind::SaveClose | Kind::DiscardClose | Kind::CancelClose
+                )))
     {
         return;
     }
     state.dirty = true;
     match kind {
+        Kind::AcknowledgeNotice => {
+            if let Some(record) = &state.recovery_notice {
+                link.acknowledge_weapon_proficiency_recovery(record);
+            }
+        }
+        Kind::LogoutToReconnect => {
+            if state.recovery_guidance.is_some_and(|observed| {
+                link.weapon_proficiency_recovery_guidance_is_current(observed)
+            }) {
+                if owner.settings.preferences.miscellaneous.confirm_logout {
+                    owner.request_logout_confirmation();
+                } else {
+                    play.view.logout(&play.link);
+                }
+            }
+        }
         Kind::Filter(change) => state.filters.change(change),
         Kind::Perk(level, perk) => {
             let Some(entry) = panel.weapon_entry() else {
@@ -116,7 +147,7 @@ pub(super) fn perform(
                 return;
             }
             d.applying = true;
-            d.close = matches!(kind, Kind::SaveClose);
+            d.close = matches!(kind, Kind::SaveClose).then(|| state.recovery_notice.clone());
             d.ask_close = false;
             if panel.pending {
                 d.feedback = tr!("Waiting for the server").into();
@@ -134,7 +165,7 @@ pub(super) fn perform(
         Kind::Close if !d.choices.is_empty() => d.ask_close = true,
         Kind::DiscardClose | Kind::Close => {
             *d = Draft::default();
-            link.weapon_proficiency_action_bound(panel, ModelAction::Close);
+            link.close_weapon_proficiency(panel, state.recovery_notice.as_ref());
         }
         Kind::Slot(_) | Kind::Offer(_) | Kind::Modify(_) | Kind::Shape(_)
             if !d.choices.is_empty() =>
@@ -172,7 +203,7 @@ fn send_next(link: &crate::play::PlayLink, d: &mut Draft, panel: &WeaponProficie
             d.waiting = Some((level, perk));
         } else {
             d.applying = false;
-            d.close = false;
+            d.close = None;
             d.feedback =
                 "The server observation no longer permits this draft. Reset and review it again."
                     .into();
@@ -181,10 +212,9 @@ fn send_next(link: &crate::play::PlayLink, d: &mut Draft, panel: &WeaponProficie
         d.applying = false;
         d.base = None;
         d.feedback = "Draft confirmed by the server.".into();
-        if d.close {
-            link.weapon_proficiency_action_bound(panel, ModelAction::Close);
+        if let Some(observed) = d.close.take() {
+            link.close_weapon_proficiency(panel, observed.as_ref());
         }
-        d.close = false;
     }
 }
 fn same_catalogue(
@@ -214,7 +244,10 @@ pub(super) fn advance(
         return;
     };
     let d = &mut state.draft;
-    if play.view.gameplay_input_blocked(&play.link) {
+    if play.view.gameplay_input_blocked(&play.link)
+        || d.generation
+            .is_some_and(|generation| generation != play.link.proficiency_draft_generation())
+    {
         state.dirty |= !d.choices.is_empty() || d.applying || d.ask_close;
         *d = Draft::default();
         return;
@@ -225,13 +258,21 @@ pub(super) fn advance(
     if panel.pending {
         return;
     }
+    if panel.recovery_guidance.is_some() && d.waiting.is_some() {
+        d.applying = false;
+        d.close = None;
+        d.waiting = None;
+        d.feedback.clear();
+        state.dirty = true;
+        return;
+    }
     if d.base
         .as_ref()
         .zip(panel.weapon_entry())
         .is_none_or(|(base, current)| !same_catalogue(base, current, d.waiting.is_some()))
     {
         d.applying = false;
-        d.close = false;
+        d.close = None;
         d.waiting = None;
         d.feedback = "The weapon catalogue changed; remaining choices were not sent.".into();
         state.dirty = true;
@@ -247,7 +288,7 @@ pub(super) fn advance(
             != perk
         {
             d.applying = false;
-            d.close = false;
+            d.close = None;
             d.feedback =
                 "The server did not confirm the draft; remaining choices were not sent.".into();
             return;
@@ -271,12 +312,15 @@ pub(super) fn render(
     commands.entity(parent).add_child(label);
     let actions = if ask_close {
         vec![
-            (Kind::SaveClose, "Save draft and close"),
-            (Kind::DiscardClose, "Discard draft and close"),
-            (Kind::CancelClose, "Keep editing"),
+            (Kind::SaveClose, tr!("Save draft and close")),
+            (Kind::DiscardClose, tr!("Discard draft and close")),
+            (Kind::CancelClose, tr!("Keep editing")),
         ]
     } else if dirty {
-        vec![(Kind::Apply, "Apply draft"), (Kind::Reset, "Reset draft")]
+        vec![
+            (Kind::Apply, tr!("Apply draft")),
+            (Kind::Reset, tr!("Reset draft")),
+        ]
     } else {
         Vec::new()
     };

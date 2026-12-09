@@ -80,7 +80,11 @@ impl PlayLink {
             return false;
         };
         for command in commands {
-            if self.commands.send(PlayCommand::ServerMechanic(command)).is_err() {
+            if self
+                .commands
+                .send(PlayCommand::ServerMechanic(command))
+                .is_err()
+            {
                 store.abandon_browse();
                 store.feedback = Some(tr!("The session has ended").into());
                 return false;
@@ -92,8 +96,12 @@ impl PlayLink {
     #[cfg(bevy_shell)]
     pub(crate) fn store_browse_recent(&self, search: &str, sort: u8, step: i8) {
         let mut mailbox = lock(&self.mailbox);
-        if let Some(command) = oteryn_client_ui::store::browse_recent(&mut mailbox.store, search, sort, step)
-            && self.commands.send(PlayCommand::ServerMechanic(command)).is_err()
+        if let Some(command) =
+            oteryn_client_ui::store::browse_recent(&mut mailbox.store, search, sort, step)
+            && self
+                .commands
+                .send(PlayCommand::ServerMechanic(command))
+                .is_err()
         {
             mailbox.store.abandon_browse();
             mailbox.store.feedback = Some(tr!("The session has ended").into());
@@ -107,7 +115,11 @@ impl PlayLink {
         let Some(command) = store::name_input(&mut mailbox.store, name) else {
             return false;
         };
-        if self.commands.send(PlayCommand::ServerMechanic(command)).is_err() {
+        if self
+            .commands
+            .send(PlayCommand::ServerMechanic(command))
+            .is_err()
+        {
             mailbox.store.pending = false;
             mailbox.store.name_input = Some((name.into(), NameInputStatus::Unavailable));
             return false;
@@ -159,7 +171,10 @@ impl PlayLink {
         let mut mailbox = lock(&self.mailbox);
         let store = &mut mailbox.store;
         if let Some(command) = oteryn_client_ui::store::open_blessings(store)
-            && self.commands.send(PlayCommand::ServerMechanic(command)).is_err()
+            && self
+                .commands
+                .send(PlayCommand::ServerMechanic(command))
+                .is_err()
         {
             store.abandon_browse();
             store.feedback = Some(tr!("The session has ended").into());
@@ -195,8 +210,12 @@ impl PlayLink {
             store.browser.search.clone(),
             store.browser.sort,
         );
-        if let Some(command) = oteryn_client_ui::store::browse_products(store, &category, &search, sort)
-            && self.commands.send(PlayCommand::ServerMechanic(command)).is_err()
+        if let Some(command) =
+            oteryn_client_ui::store::browse_products(store, &category, &search, sort)
+            && self
+                .commands
+                .send(PlayCommand::ServerMechanic(command))
+                .is_err()
         {
             store.abandon_browse();
             store.feedback = Some(tr!("The session has ended").into());
@@ -207,8 +226,12 @@ impl PlayLink {
     pub(crate) fn store_open_cyclopedia_xp_boost(&self) {
         let mut mailbox = lock(&self.mailbox);
         let store = &mut mailbox.store;
-        if let Some(command) = oteryn_client_ui::store::browse_shortcut(store, "featured", "XP Boost")
-            && self.commands.send(PlayCommand::ServerMechanic(command)).is_err()
+        if let Some(command) =
+            oteryn_client_ui::store::browse_shortcut(store, "featured", "XP Boost")
+            && self
+                .commands
+                .send(PlayCommand::ServerMechanic(command))
+                .is_err()
         {
             store.abandon_browse();
             store.feedback = Some(tr!("The session has ended").into());
@@ -220,18 +243,30 @@ impl PlayLink {
     }
 
     #[cfg(bevy_shell)]
-    pub(crate) fn store_browse_page(&self, displayed: &oteryn_client_ui::store::StorePanel, step: i8) -> bool {
+    pub(crate) fn store_browse_page(
+        &self,
+        displayed: &oteryn_client_ui::store::StorePanel,
+        step: i8,
+    ) -> bool {
         let mut mailbox = lock(&self.mailbox);
-        if mailbox.world_input_blocked() || mailbox.scope_initialize || mailbox.activity_reset_commands {
+        if mailbox.world_input_blocked()
+            || mailbox.scope_initialize
+            || mailbox.activity_reset_commands
+        {
             return false;
         }
         let store = &mut mailbox.store;
         let shown = &displayed.browser;
         let live = &store.browser;
-        if !store.open || !store.selected || store.pending || store.gift.pending.is_some()
-            || live.page_filter() != shown.page_filter() || live.cursors.last() != shown.cursors.last()
+        if !store.open
+            || !store.selected
+            || store.pending
+            || store.gift.pending.is_some()
+            || live.page_filter() != shown.page_filter()
+            || live.cursors.last() != shown.cursors.last()
             || if step > 0 {
-                live.page.as_ref().map(|page| &page.next) != shown.page.as_ref().map(|page| &page.next)
+                live.page.as_ref().map(|page| &page.next)
+                    != shown.page.as_ref().map(|page| &page.next)
             } else {
                 live.cursors.iter().rev().nth(1) != shown.cursors.iter().rev().nth(1)
             }
@@ -244,8 +279,14 @@ impl PlayLink {
         } else {
             oteryn_client_ui::store::browse(store, category, search, sort, step)
         };
-        let Some(command) = command else { return false; };
-        if self.commands.send(PlayCommand::ServerMechanic(command)).is_err() {
+        let Some(command) = command else {
+            return false;
+        };
+        if self
+            .commands
+            .send(PlayCommand::ServerMechanic(command))
+            .is_err()
+        {
             store.abandon_browse();
             store.feedback = Some(tr!("The session has ended").into());
             return false;
@@ -353,7 +394,8 @@ impl PlayLink {
             && let Ok(payload) = wire::encode_inbox_claim_request(&wire::StoreInboxClaimRequest {
                 fulfilment_unit_id: entry.claim_key(),
             })
-            && let Some(command) = oteryn_client_ui::store::command(wire::COMMAND_TYPE_STORE_INBOX_CLAIM, payload)
+            && let Some(command) =
+                oteryn_client_ui::store::command(wire::COMMAND_TYPE_STORE_INBOX_CLAIM, payload)
         {
             self.send_inbox_request(&mut mailbox, command);
         }
@@ -372,7 +414,9 @@ impl PlayLink {
         mailbox: &mut crate::play::mailbox::Mailbox,
         after: Option<[u8; 16]>,
     ) {
-        use oteryn_client_runtime::cui3::store::{COMMAND_TYPE_STORE_INBOX_CLAIM, encode_inbox_query};
+        use oteryn_client_runtime::cui3::store::{
+            COMMAND_TYPE_STORE_INBOX_CLAIM, encode_inbox_query,
+        };
         let Some(command) = oteryn_client_ui::store::command(
             COMMAND_TYPE_STORE_INBOX_CLAIM,
             encode_inbox_query(after),
@@ -397,11 +441,14 @@ impl PlayLink {
         }) else {
             return;
         };
-        self.send_inbox_request(&mut mailbox, oteryn_client_runtime::server_mechanic::ServerMechanicCommand {
-            capability: wire::CAPABILITY_ITEM_USE_V1,
-            command_type: wire::COMMAND_TYPE_USE_INTENT,
-            payload,
-        });
+        self.send_inbox_request(
+            &mut mailbox,
+            oteryn_client_runtime::server_mechanic::ServerMechanicCommand {
+                capability: wire::CAPABILITY_ITEM_USE_V1,
+                command_type: wire::COMMAND_TYPE_USE_INTENT,
+                payload,
+            },
+        );
     }
 
     fn send_inbox_request(
@@ -562,12 +609,6 @@ impl crate::play::Outbox {
         response: &oteryn_client_runtime::server_mechanic::ServerMechanicResponse,
     ) {
         self.store_result(response);
-    }
-    pub(crate) fn bevy_coin_gift_reply(
-        &self,
-        response: &oteryn_client_runtime::server_mechanic::ServerMechanicResponse,
-    ) {
-        self.coin_gift_result(response);
     }
     pub(crate) fn bevy_purchase_history_reply(
         &self,

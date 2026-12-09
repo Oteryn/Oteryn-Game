@@ -508,6 +508,81 @@ fn decode_facts(text: &str) -> Result<Vec<u8>, Failure> {
 
 async fn character(operator: &Operator, mut arguments: Arguments) -> Outcome {
     match arguments.words.get(1).map(String::as_str) {
+        Some("admin") => {
+            use oteryn_admin_contracts::{NodeAdminReply, NodeAdminRequest};
+            use oteryn_game_server::node::OfflineCharacterAdminReply::{NoEffect, Node};
+
+            let name = arguments.take("request")?;
+            let receipt_name = arguments.take("receipt")?;
+            let channel = arguments.take("channel")?;
+            arguments.finish()?;
+            let bytes = operator
+                .read_state_optional(&name)?
+                .ok_or_else(|| Failure::Input("missing registered admin delivery".into()))?;
+            let value = oteryn_admin_contracts::parse_json(&bytes)
+                .map_err(|_| Failure::Input("admin delivery".into()))?;
+            let envelope: NodeAdminRequest = serde_json::from_value(value)
+                .map_err(|_| Failure::Input("admin delivery".into()))?;
+            let world = envelope
+                .request
+                .target
+                .world_id
+                .as_deref()
+                .and_then(uuid_bytes)
+                .and_then(|id| WorldId::decode(&id).ok())
+                .ok_or_else(|| Failure::Input("admin delivery World".into()))?;
+            let channel = uuid_bytes(&channel)
+                .and_then(|id| ChannelId::decode(&id).ok())
+                .ok_or_else(|| Failure::Input("--channel".into()))?;
+            let fence = &operator.config.character;
+            let store = CharacterRecoveryStore::open_owned_by(
+                &fence.fence_directory,
+                fence.authority_scope_id.clone(),
+                fence.issuer_identity.clone(),
+                operator.config.operator.service_uid,
+            )
+            .map_err(|_| Failure::Input("character.fence_directory".into()))?;
+            let seal = store
+                .seal_current()
+                .map_err(|_| Failure::Unavailable("character recovery seal".into()))?;
+            let reply = oteryn_game_server::node::execute_offline_character_admin(
+                &operator.root,
+                envelope,
+                RuntimeScopeRefV1::Channel {
+                    world_id: world,
+                    channel_id: channel,
+                },
+                &seal,
+            )
+            .await;
+            let (encoded, refusal) = match reply {
+                Node(NodeAdminReply::Completed { receipt }) => (serde_json::to_vec(&receipt), None),
+                NoEffect(receipt) => (serde_json::to_vec(&receipt), Some(receipt.reason)),
+                Node(NodeAdminReply::NotIssued { code }) => {
+                    return Err(Failure::Rejected(format!("{code:?}")));
+                }
+                _ => {
+                    return Err(Failure::Ambiguous(
+                        "re-run with the original registered delivery".into(),
+                    ));
+                }
+            };
+            let encoded =
+                encoded.map_err(|_| Failure::Ambiguous("admin receipt encoding".into()))?;
+            match operator.read_state_optional(&receipt_name)? {
+                Some(existing) if existing == encoded => {}
+                Some(_) => {
+                    return Err(Failure::Input(
+                        "receipt file contains a different response".into(),
+                    ));
+                }
+                None => operator.create_state(&receipt_name, None, &encoded)?,
+            }
+            if let Some(code) = refusal {
+                return Err(Failure::Rejected(format!("{code:?}")));
+            }
+            Ok(())
+        }
         Some("fresh-store") => {
             let name = arguments.take("request")?;
             arguments.finish()?;
@@ -1790,7 +1865,10 @@ async fn dispatch(
     connect: impl AsyncFn(&DatabaseConfig) -> Result<DurabilityRoot, Failure>,
 ) -> Outcome {
     if arguments.words.first().map(String::as_str) == Some("offline") {
-        return offline::dispatch(&config, invoking, arguments, connect).await;
+        return offline::dispatch(&config, invoking, arguments).await;
+    }
+    if arguments.words.first().map(String::as_str) == Some("offline-executor") {
+        return offline::worker::serve(&config, invoking, arguments).await;
     }
     if arguments.words.first().map(String::as_str) == Some("projection") {
         return projection(&config, arguments, connect).await;
@@ -1858,14 +1936,15 @@ fn main() -> ExitCode {
         }
     };
     drop(startup);
-    let command = raw
-        .iter()
-        .find_map(|word| match word.as_str() {
-            "assignment" | "authorization" | "character" | "content" | "offline" | "projection"
-            | "public-projection" | "registration" | "s2" => Some(word.as_str()),
-            _ => None,
-        })
-        .unwrap_or("unknown");
+    let command =
+        raw.iter()
+            .find_map(|word| match word.as_str() {
+                "assignment" | "authorization" | "character" | "content" | "offline"
+                | "offline-executor" | "projection" | "public-projection" | "registration"
+                | "s2" => Some(word.as_str()),
+                _ => None,
+            })
+            .unwrap_or("unknown");
     let mut span = oteryn_error_codes::Span::start(
         oteryn_error_codes::Level::Info,
         "ops",

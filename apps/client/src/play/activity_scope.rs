@@ -10,25 +10,25 @@ use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::mpsc::{UnboundedReceiver, error::TryRecvError};
 
 type Receiver = Arc<Mutex<UnboundedReceiver<PlayCommand>>>;
-fn discard_source_commands(
-    mailbox: &mut mailbox::Mailbox,
-    receiver: &mut UnboundedReceiver<PlayCommand>,
-) -> TryRecvError {
+pub(super) fn discard_commands(mailbox: &mut mailbox::Mailbox) {
+    if let Some(receiver) = mailbox.command_receiver.upgrade() {
+        let mut receiver = receiver.lock().unwrap_or_else(PoisonError::into_inner);
+        while receiver.try_recv().is_ok() {}
+    }
+}
+
+fn discard_source_commands(receiver: &mut UnboundedReceiver<PlayCommand>) -> TryRecvError {
     loop {
-        match receiver.try_recv() {
-            Ok(command @ PlayCommand::SupportDelivery(..)) => {
-                mailbox.deferred_support.push_back(command);
-            }
-            Ok(_) => {}
-            Err(error) => return error,
+        if let Err(error) = receiver.try_recv() {
+            return error;
         }
     }
 }
 
-fn discard_commands(mailbox: &mut mailbox::Mailbox) {
+pub(super) fn discard_scope_commands(mailbox: &mut mailbox::Mailbox) {
     if let Some(receiver) = mailbox.command_receiver.upgrade() {
         let mut receiver = receiver.lock().unwrap_or_else(PoisonError::into_inner);
-        discard_source_commands(mailbox, &mut receiver);
+        discard_source_commands(&mut receiver);
     }
 }
 impl Outbox {
@@ -40,14 +40,13 @@ impl Outbox {
         let mut mailbox = lock(&self.0);
         let mut receiver = receiver.lock().unwrap_or_else(PoisonError::into_inner);
         if mailbox.scope_pending {
-            return Err(discard_source_commands(&mut mailbox, &mut receiver));
+            return Err(discard_source_commands(&mut receiver));
         }
-        if mailbox.activity_reset_commands {
-            discard_source_commands(&mut mailbox, &mut receiver);
-        } else if !mailbox.scope_initialize
-            && let Some(delivery) = mailbox.deferred_support.pop_front()
-        {
-            return Ok(delivery);
+        if mailbox.activity_reset_commands && !mailbox.logout_pending() {
+            discard_source_commands(&mut receiver);
+        }
+        if mailbox.logout_pending() {
+            return mailbox.receive_logout(&mut receiver);
         }
         if !mailbox.activity_reset_commands
             && let Some(refresh) = mailbox.take_hireling_management_refresh()
@@ -86,7 +85,7 @@ impl Outbox {
 
     pub(super) fn reset_unbound_scope(&self) {
         let mut mailbox = lock(&self.0);
-        retire_source_requests(&mut mailbox);
+        retire_source_requests(&mut mailbox, None);
         mailbox.reset_server_message_namespace();
         mailbox.activity_reset_commands = true;
     }
@@ -105,7 +104,7 @@ impl Outbox {
             && (mailbox.scope_session.is_some() || scope.is_some());
         if reset {
             let reset_modal = mailbox.scope_session.is_some();
-            reset_scope(&mut mailbox, scope, session);
+            reset_scope(&mut mailbox, binding, scope, session);
             mailbox.scope_reset_modal = reset_modal;
         }
         mailbox.scope_session = binding.or(mailbox.scope_session);
@@ -133,16 +132,22 @@ impl Outbox {
         true
     }
 }
-fn retire_source_requests(mailbox: &mut mailbox::Mailbox) {
-    discard_commands(mailbox);
-    mailbox.cancel_activity_requests();
+pub(super) fn retire_source_requests(
+    mailbox: &mut mailbox::Mailbox,
+    destination: Option<[u8; 16]>,
+) -> bool {
+    if !mailbox.commit_exchange_handoff(destination) {
+        return false;
+    }
     if let Some(launcher) = &mailbox.connection.coin_shop {
         launcher.cancel_active();
     }
+    true
 }
 
 fn reset_scope<T: Stepper>(
     mailbox: &mut mailbox::Mailbox,
+    binding: Option<[u8; 16]>,
     scope: Option<ActivityScopeSnapshot>,
     session: &T,
 ) {
@@ -151,31 +156,6 @@ fn reset_scope<T: Stepper>(
     let shared_frontend = mailbox.shared_frontend;
     let traffic = mailbox.traffic.take();
     let character = std::mem::take(&mut mailbox.party.own_character_name);
-    let mut world_field = std::mem::take(&mut mailbox.properties.house.fields[0]);
-    let house_transfer = scope.is_none().then(|| {
-        (
-            std::mem::take(&mut mailbox.properties.house_transfer.summary),
-            std::mem::take(&mut mailbox.properties.house_transfer.feedback),
-            std::mem::take(&mut mailbox.properties.house_transfer.fields[0]),
-        )
-    });
-    if let Some(scope) = &scope {
-        let world = match scope.scope {
-            ActivityScope::Channel { world, channel } => {
-                mailbox.connection.channel_current = Some(channel);
-                world
-            }
-            ActivityScope::Instance { world, .. } => world,
-        };
-        world_field.clear();
-        for (index, byte) in world.iter().enumerate() {
-            if [4, 6, 8, 10].contains(&index) {
-                world_field.push('-');
-            }
-            use std::fmt::Write;
-            let _ = write!(world_field, "{byte:02x}");
-        }
-    }
     let chat_mode = match mailbox.chat.console.mode {
         oteryn_client_ui::chat::ComposerMode::Temporary => {
             oteryn_client_ui::chat::ComposerMode::Off
@@ -186,9 +166,45 @@ fn reset_scope<T: Stepper>(
     let look_receipt = mailbox.look_receipt;
     let hud_resource = mailbox.hud_resource.for_destination();
     let own_vocation_id = mailbox.cyclopedia_character.own_vocation_id;
-    retire_source_requests(mailbox);
+    use super::mailbox::logout::ExchangeSlot;
+    let carry_stash_receipt = binding.is_some() && mailbox.owns_exchange_slot(ExchangeSlot::Stash);
+    retire_source_requests(mailbox, binding);
+    let stash_receipt = carry_stash_receipt
+        .then(|| mailbox.stash_receipt_feedback.take())
+        .flatten();
+    let mut world_field = (!mailbox.owns_exchange_slot(ExchangeSlot::House))
+        .then(|| std::mem::take(&mut mailbox.properties.house.fields[0]));
+    if let Some(scope) = &scope {
+        let world = match scope.scope {
+            ActivityScope::Channel { world, channel } => {
+                mailbox.connection.channel_current = Some(channel);
+                world
+            }
+            ActivityScope::Instance { world, .. } => world,
+        };
+        if let Some(field) = &mut world_field {
+            field.clear();
+            for (index, byte) in world.iter().enumerate() {
+                if [4, 6, 8, 10].contains(&index) {
+                    field.push('-');
+                }
+                use std::fmt::Write;
+                let _ = write!(field, "{byte:02x}");
+            }
+        }
+    }
+    // The registered terminal reducer runs during retirement and can settle the receipt here.
+    let house_transfer =
+        (scope.is_none() && !mailbox.owns_exchange_slot(ExchangeSlot::HouseTransfer)).then(|| {
+            (
+                std::mem::take(&mut mailbox.properties.house_transfer.summary),
+                std::mem::take(&mut mailbox.properties.house_transfer.feedback),
+                std::mem::take(&mut mailbox.properties.house_transfer.fields[0]),
+            )
+        });
     let own_statistics = mailbox.cyclopedia_character.own_statistics;
     mailbox.reset_scope_state();
+    mailbox.stash.feedback = stash_receipt;
     mailbox.hud_resource = hud_resource;
     mailbox.cyclopedia_character.own_vocation_id = own_vocation_id;
     mailbox.cyclopedia_character.own_statistics = own_statistics;
@@ -200,7 +216,9 @@ fn reset_scope<T: Stepper>(
     mailbox.shared_frontend = shared_frontend;
     mailbox.traffic = traffic;
     mailbox.party.own_character_name = character;
-    mailbox.properties.house.fields[0] = world_field;
+    if let Some(field) = world_field {
+        mailbox.properties.house.fields[0] = field;
+    }
     if let Some((summary, feedback, key)) = house_transfer {
         mailbox.properties.house_transfer.summary = summary;
         mailbox.properties.house_transfer.feedback = feedback;
@@ -225,15 +243,20 @@ fn reset_scope<T: Stepper>(
 }
 
 impl PlayLink {
+    pub(super) fn unbound_scope_presented(&self) {
+        lock(&self.mailbox).present_exchange_destination(None);
+    }
+
     pub(super) fn scope_presented(&self, session: [u8; 16]) {
         let mut mailbox = lock(&self.mailbox);
+        mailbox.present_exchange_destination(Some(session));
         if mailbox.scope_pending
             && mailbox
                 .scope_session
                 .or_else(|| mailbox.activity_scope.as_ref().map(|scope| scope.session))
                 == Some(session)
         {
-            discard_commands(&mut mailbox);
+            discard_scope_commands(&mut mailbox);
             // This presentation already drained the retired namespace. A later
             // legacy drain would discard the first fresh destination command.
             mailbox.activity_reset_commands = false;
@@ -319,18 +342,17 @@ mod tests {
         let (link, commands, outbox) = crate::play::play_channel();
         let receiver = Arc::new(Mutex::new(commands));
         outbox.scope_receiver(&receiver);
+        assert!(link.try_ordered_step(StepDir::North));
         let session = pending(&link);
-        assert!(
-            link.commands
-                .send(PlayCommand::Step(StepDir::North))
-                .is_ok()
-        );
+        assert!(lock(&link.mailbox).commit_exchange_handoff(Some(session)));
         link.scope_presented(session);
+        outbox.scope_initialized();
         link.request(StepDir::South);
-        assert!(matches!(
-            outbox.scope_command(&receiver),
-            Ok(PlayCommand::Step(StepDir::South))
-        ));
+        let direction = outbox
+            .scope_command(&receiver)
+            .ok()
+            .and_then(|marker| link.fixture_step_command(marker));
+        assert_eq!(direction, Some(StepDir::South));
         assert!(matches!(
             outbox.scope_command(&receiver),
             Err(TryRecvError::Empty)

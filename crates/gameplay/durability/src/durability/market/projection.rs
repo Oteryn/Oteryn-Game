@@ -26,8 +26,9 @@ impl DurabilityRoot {
         town: Option<u16>,
         page: Option<u32>,
     ) -> Result<Projection> {
+        let definition = definition.ok_or_else(invalid)?;
         self.market_projection_by(
-            authority, node, fence, definition, (town, page),
+            authority, node, fence, Some(definition), (town, page, Vec::new()),
             tokio::time::Instant::now() + super::MARKET_REQUEST_BUDGET,
         ).await
     }
@@ -38,7 +39,7 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         fence: CurrentCharacterItemFence,
         definition: Option<String>,
-        (town, page): (Option<u16>, Option<u32>),
+        (town, page, catalogue): (Option<u16>, Option<u32>, Vec<(String, String)>),
         end: tokio::time::Instant,
     ) -> Result<Projection> {
         let recovery = authority
@@ -70,9 +71,17 @@ impl DurabilityRoot {
                 })};
                 result.statistics=Statistics{buy:summary("buy")?,sell:summary("sell")?,definition:0,as_of_us:row.try_get("now_us")?,since_us:row.try_get("since_us")?,trades:number("trades")?,units:number("units")?,minimum:optional("minimum")?,maximum:optional("maximum")?,average:optional("average")?};
             } else if let Some(town)=town {
-                // Catalogue possession filter only; placement requalifies instances atomically.
-                let rows=sqlx::query("SELECT i.definition_production_key, sum(i.quantity)::text AS units FROM game_item_instances i JOIN game_item_character_depot_locations d USING(item_instance_id,world_id) WHERE d.world_id=encode($1,'hex')::uuid AND d.character_id=encode($2,'hex')::uuid AND d.town_id=$3 AND i.lifecycle=1 GROUP BY i.definition_production_key ORDER BY i.definition_production_key LIMIT 65536")
-                    .bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(i32::from(town)).fetch_all(&mut *tx).await?;
+                let (keys, revisions): (Vec<_>, Vec<_>) = catalogue.into_iter().unzip();
+                let rows=sqlx::query(
+                    "SELECT (stock.instance).definition_production_key, sum(stock.depot_units)::text AS units
+                     FROM game_market_stock_candidates(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,$4,$5,NULL) stock
+                     WHERE stock.depot_units > 0
+                     GROUP BY (stock.instance).definition_production_key
+                     ORDER BY (stock.instance).definition_production_key
+                     LIMIT 65536")
+                    .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
+                    .bind(fence.character_id.as_bytes().as_slice()).bind(i32::from(town))
+                    .bind(keys).bind(revisions).fetch_all(&mut *tx).await?;
                 if rows.len()>65535 {return Err(invalid());}
                 for row in rows {result.depot.insert(row.try_get("definition_production_key")?,row.try_get::<String,_>("units")?.parse().map_err(|_|invalid())?);}
             }
