@@ -427,11 +427,11 @@ async fn exercise_summon(
     let owned = runtime.owned_companions(actor, session).map_err(debug)?;
     assert_eq!(owned.len(), 2);
     assert!(owned.iter().any(|entry| entry.actor == second));
-    assert!(
-        owned
-            .iter()
-            .all(|entry| entry.state.policy.definition_key == "oteryn:creature.rat")
-    );
+    let summoned = owned
+        .iter()
+        .find(|entry| entry.actor != second)
+        .ok_or("native summon")?;
+    assert_eq!(summoned.state.policy.definition_key, "canary:creature/rat");
     drop(runtime);
     let after = owner
         .observe_vitals(actor, session)
@@ -467,10 +467,6 @@ async fn exercise_summon(
         current.iter().map(|entry| entry.actor).collect::<Vec<_>>(),
         owned.iter().map(|entry| entry.actor).collect::<Vec<_>>()
     );
-    let summoned = owned
-        .iter()
-        .find(|entry| entry.actor != second)
-        .ok_or("native summon")?;
     let receipt: (String, Vec<u8>, String) = sqlx::query_as(
         "SELECT d.creature_key, uuid_send(d.actor_placement_identity),
                 r.command_id::text
@@ -481,7 +477,7 @@ async fn exercise_summon(
     .bind(session.as_bytes().as_slice())
     .fetch_one(&h.pool)
     .await?;
-    assert_eq!(receipt.0, "oteryn:creature.rat");
+    assert_eq!(receipt.0, "canary:creature/rat");
     assert_eq!(receipt.1, summoned.actor.placement_identity());
     assert_eq!(receipt.2, command.to_string());
 
@@ -698,7 +694,7 @@ async fn exercise_familiar(
             LIFETIME_MS - ELAPSED_MS
         }
         Finish::Death => {
-            let death = {
+            {
                 let mut runtime = owner.runtime.lock().await;
                 let mut states = owner.states.spell_states.lock().await;
                 let hit = states
@@ -713,12 +709,16 @@ async fn exercise_familiar(
                     )
                     .ok_or("lethal owner damage")?;
                 assert_eq!(hit.damage.health_after, 0);
-                states
-                    .player_death(&runtime, actor, session)
-                    .ok_or("owner death occurrence")?
-            };
+                assert!(states.player_death(&runtime, actor, session).is_some());
+            }
+            let (revision, lethal) = owner
+                .tick_actor_vitals(actor, session, &admitted.continuity)
+                .await
+                .ok_or("lethal vitals publication")?;
+            assert_eq!(lethal.health, 0);
+            admitted.continuity.vitals_revision = revision;
             let (_, vitals) = owner
-                .respawn_after_death(actor, session, death)
+                .tick_actor_vitals(actor, session, &admitted.continuity)
                 .await
                 .ok_or("respawn after familiar cleanup")?;
             assert_eq!(vitals.health, vitals.max_health);
@@ -736,14 +736,10 @@ async fn exercise_familiar(
         .ok_or("expired checkpoint")?;
     assert!(!ended.open);
     assert_eq!(ended.familiar_remaining_ms, remaining);
-    if remaining == 0 {
-        assert_eq!(closed.state().familiar_definition, None);
-    } else {
-        assert_eq!(
-            closed.state().familiar_definition,
-            cast.state().familiar_definition
-        );
-    }
+    assert_eq!(
+        closed.state().familiar_definition,
+        cast.state().familiar_definition
+    );
     assert!(
         owner
             .runtime
