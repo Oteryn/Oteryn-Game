@@ -259,6 +259,8 @@ async fn read_catalog_join(
 
 #[test]
 fn unavailable_catalog_refresh_keeps_revision_until_durable_grant_can_be_read() -> TestResult {
+    use crate::durability::character_progression::CharacterProgressionError;
+    use crate::gameplay_transport::{AdmissionRefusal, AdmissionRetryBudget};
     use oteryn_protocol_oteryn::actor_spell_catalog::STATE_DOMAIN_ACTOR_SPELL_CATALOG;
     use std::collections::BTreeSet;
 
@@ -330,13 +332,22 @@ fn unavailable_catalog_refresh_keeps_revision_until_durable_grant_can_be_read() 
                 blocker.rollback().await?;
 
                 for (offset, key) in keys.iter().enumerate().skip(1) {
-                    h.root
-                        .acquire_automatic_spells(
-                            authority,
-                            &h.node,
-                            fence,
-                            &BTreeSet::from([key.clone()]),
-                        )
+                    super::maintain_ready(&h.root).await?;
+                    let eligible = BTreeSet::from([key.clone()]);
+                    AdmissionRetryBudget::for_root(&admitted.game_session_id, &h.root)
+                        .retry_unavailable(async || {
+                            h.root
+                                .acquire_automatic_spells(authority, &h.node, fence, &eligible)
+                                .await
+                                .map_err(|error| match error {
+                                    CharacterProgressionError::Unavailable(error)
+                                        if error.is_holder_unavailable() =>
+                                    {
+                                        AdmissionRefusal::Unavailable
+                                    }
+                                    _ => AdmissionRefusal::Rejected,
+                                })
+                        })
                         .await
                         .map_err(debug)?;
                     loop {
@@ -634,9 +645,12 @@ fn level_up_catalog(lose_reply: bool) -> TestResult {
                         .await
                         .is_err()
                 );
+                // The receipt binds the original Character revision across transports.
+                let mut replay_fence = current;
+                replay_fence.expected_character_revision = fence.expected_character_revision;
                 let replay = h
                     .root
-                    .commit_character_experience(&authority, &h.node, current, award)
+                    .commit_character_experience(&authority, &h.node, replay_fence, award)
                     .await
                     .map_err(debug)?;
                 assert!(matches!(
