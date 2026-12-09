@@ -19,8 +19,8 @@ use wire::world_spatial::{
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const CAPS: &[u32] = &[CAPABILITY_PACED_MOVEMENT_V1, CAPABILITY_CONDITION_STATUS_V1];
 const DEADLINE: Duration = Duration::from_secs(10);
-// Expected wire payloads for the C17a lost-result scenario. Admission
-// and enclosing envelope sequence numbers are supplied by this replay peer.
+// Payloads from the C17a PostgreSQL lost-result case. The replay peer supplies
+// admission, vitals, position deltas and the enclosing envelope sequences.
 const HASTE: u32 = 105;
 const CAST: &[u8] = &[8, 1];
 const INTENT: &[u8] = &[8, 105, 16, 1];

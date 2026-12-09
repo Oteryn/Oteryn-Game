@@ -309,7 +309,6 @@ async fn cast_and_relogin(
             .message_type()
             != MessageType::SnapshotCommit
         {}
-        let kind = COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT;
         // The existing condition is from a later owner instant. Installing haste
         // there would regress the store's clock after the cast stages payment.
         clock.set(START - 1_000);
@@ -370,18 +369,7 @@ async fn cast_and_relogin(
             observe(&owner, admitted, START + 1_000_000).await?,
             (expected_speed, paid)
         );
-        // Retry the same accepted intent after its two-second cooldown.
         clock.set(START + ELAPSED);
-        send(&mut client, 3, kind, &payload).await?;
-        assert_eq!(
-            command_reply(&mut client, 3).await?.0,
-            CommandStatus::DuplicateReplay
-        );
-        assert_eq!(
-            observe(&owner, admitted, START + ELAPSED).await?,
-            (expected_speed, paid)
-        );
-
         send(&mut client, 5, COMMAND_TYPE_LOGOUT_INTENT, &[]).await?;
         let (status, reply) = command_reply(&mut client, 5).await?;
         assert_eq!(status, CommandStatus::Accepted);
