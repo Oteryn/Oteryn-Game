@@ -1,3 +1,5 @@
+mod f_w11_campaign;
+
 use super::fixture::{Harness, debug};
 use super::house_transfer_fixtures::RecoverySource;
 use super::soul_war_fixtures::current;
@@ -212,9 +214,9 @@ async fn fight_and_return(admin: &str, fight: &Fight) -> TestResult {
         use super::srx3_native_source_cast_fixtures::NativeOwnerClock;
         let clock = NativeOwnerClock::new(&view);
         check_cage_reflection(&view, &clock, fight.boss).await?;
-        settle_fight(&view, &admitted, fight).await?;
+        settle_fight(&view, &admitted, fight, 32101).await?;
     } else {
-        settle_fight(&view, &admitted, fight).await?;
+        settle_fight(&view, &admitted, fight, 32101).await?;
     }
 
     let awards: Vec<(i64, i64)> = sqlx::query_as(
@@ -371,6 +373,7 @@ async fn settle_fight(
     view: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
     fight: &Fight,
+    combat_id: u64,
 ) -> TestResult {
     let now = view.owner_now();
     let session = admitted.game_session_id;
@@ -399,7 +402,7 @@ async fn settle_fight(
             .commit_damage_for_bound_attacker(
                 boss,
                 player,
-                CommandRef::new(session, CommandId::new(32101).map_err(debug)?),
+                CommandRef::new(session, CommandId::new(combat_id).map_err(debug)?),
                 0,
                 OwnerDamageCommand {
                     target: fight.boss.as_bytes(),
