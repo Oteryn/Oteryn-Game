@@ -201,6 +201,51 @@ async fn scenario(admin: String, case: Case) -> TestResult {
     let active = controller.active().ok_or("active content")?;
     let native = active.native_gameplay().ok_or("native content")?;
     let index = native.item_index().ok_or("item index")?;
+    let reference = |key: &str| index.definition_ref("Item", key, "definition-r1");
+    let stove = "oteryn:item.tibia.i2535";
+    let (bytes, bundle) = crate::map::boot::tests::bundle_with_item_ids(
+        (
+            BACKPACK,
+            reference(BACKPACK).ok_or("backpack definition")?.get() - 1,
+        ),
+        (
+            stove,
+            reference(stove).ok_or("map fixture definition")?.get() - 1,
+        ),
+    );
+    let loaded = crate::map::load(&bytes, &bundle).map_err(debug)?;
+    let map = crate::map::boot::boot(
+        &bytes,
+        &crate::map::boot::BootPins {
+            map_revision: crate::map::overlay::map_revision(&loaded),
+            bundle,
+            start: crate::map::overlay::TilePos {
+                x: 6,
+                y: 0,
+                floor: -7,
+            },
+        },
+        world,
+        deps.admitted.channel_id,
+        |key| {
+            let policy = native.item_policy(key, "definition-r1")?.record();
+            let crate::content::ReferenceItemField::Known(physical) = &policy.semantics.physical
+            else {
+                return None;
+            };
+            Some(crate::map::facts::ItemDefinition {
+                reference: reference(key)?,
+                solid: policy.attributes.blocks_movement,
+                blocks_projectile: policy.attributes.blocks_projectile.unwrap_or(true),
+                pickupable: physical.pickupable == crate::content::ReferenceItemField::Known(true),
+                door: false,
+            })
+        },
+    )
+    .map_err(debug)?;
+    let cells = map
+        .movement_cells(deps.room.movement_cells())
+        .map_err(debug)?;
     let harness = Harness::create_with_admission_seed(admin, "f_w19a", true, false).await?;
     super::reset();
     prepare_current_session(&harness).await?;
@@ -220,6 +265,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         owner.evidence = &recovery.evidence;
     }
     owner.active_generation = Some(active);
+    owner.movement_cells = (&cells).into();
     deps.initialize(&owner).await;
     sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
         .bind(id(41).as_slice()).execute(&harness.pool).await?;
@@ -273,6 +319,10 @@ async fn scenario(admin: String, case: Case) -> TestResult {
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(owner.offered_capabilities(), capabilities)
             .ok_or("item USE capabilities")?;
+    assert_eq!(
+        admitted.continuity.selected_capabilities.as_slice(),
+        capabilities
+    );
 
     let target = if case == Case::Missing {
         UseTarget::ItemByDefinition(NonZeroU32::MAX)
