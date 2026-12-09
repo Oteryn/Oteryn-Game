@@ -188,7 +188,7 @@ fn f_w02_lost_boss_entry_reply_and_reconnect_keep_one_group_handoff() -> TestRes
         let seeded = sqlx::query(
             "INSERT INTO game_character_progression_state
              (character_id,character_revision,level,total_experience,profile_revision,ruleset_revision,
-              content_revision,simulation_revision,evidence_revision,declared_difference_revision,
+              content_revision,simulation_revision,evidence_revision,declaration_revision,
               policy_revision,reward_revision)
              SELECT character_id,character_revision,1,0,profile_revision,ruleset_revision,
                     content_revision,'simulation-1','evidence-1','declaration-1','policy-1','reward-1'
