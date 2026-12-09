@@ -440,7 +440,10 @@ pub(super) fn flag_protocol(_: &ProtocolError) {
     read_failure();
 }
 /// Without the negotiated Store extension, preserve the legacy empty refusal.
-fn purchase_refusal(selected: bool, code: wire::StorePurchaseCode) -> (CommandStatus, Vec<u8>) {
+pub(in crate::gameplay_transport) fn purchase_refusal(
+    selected: bool,
+    code: wire::StorePurchaseCode,
+) -> (CommandStatus, Vec<u8>) {
     if !selected {
         return REJECTED;
     }

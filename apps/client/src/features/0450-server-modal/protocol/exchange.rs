@@ -78,6 +78,9 @@ impl ExchangeProjection for ModalAttempt {
             return false;
         }
         state.queued = matches!(self, Self::Answer { .. });
+        if let Self::Answer { answer, .. } = self {
+            mailbox.store_modal_select_attempted(*answer);
+        }
         true
     }
 

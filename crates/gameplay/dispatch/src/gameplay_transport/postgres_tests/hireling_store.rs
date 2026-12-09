@@ -20,7 +20,7 @@ fn exercise_sword(seed:u8)->TestResult<(u32,Vec<u8>)> {
 }
 
 #[derive(Debug,Clone,Copy)]
-enum Case{Hire,Skill,Outfit,Rename,Sex,Uncertain,Refusals,FullInbox,DeliveryRetry,Limit,LocalEncode,Modal,ModalReadRefusal { input: bool },ModalRenameLost,ModalEmpty,ModalFresh,RetryLockOrder}
+enum Case{Hire,Skill,Outfit,Rename,Sex,Uncertain,Refusals,FullInbox,DeliveryRetry,Limit,LocalEncode,Modal,ModalReadRefusal { input: bool },ModalRenameLost,ModalEmpty { extended: bool },ModalFresh,ModalCancelProof,RetryLockOrder}
 #[path="hireling_store/modal.rs"]
 mod modal;
 fn enabled()->bool {std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_some()}
@@ -75,23 +75,27 @@ fn scenario(case:Case)->TestResult {
             OfferedCapability{id:3,requires:&[]},OfferedCapability{id:51,requires:&[]},
             OfferedCapability{id:154,requires:&[]},OfferedCapability{id:165,requires:&[3,51]},OfferedCapability{id:250,requires:&[165]},
         ],&[3,51,154,165,250]).ok_or("capability selection")?;
-        if matches!(case, Case::Modal | Case::ModalReadRefusal { .. } | Case::ModalRenameLost | Case::ModalEmpty | Case::ModalFresh) {
+        if matches!(case, Case::Modal | Case::ModalReadRefusal { .. } | Case::ModalRenameLost | Case::ModalEmpty { .. } | Case::ModalFresh | Case::ModalCancelProof) {
             let mut supported = vec![3, 51, 92, 154, 165, 250, 450];
             if matches!(case, Case::ModalReadRefusal { input: true }) {
                 supported.push(490);
+            }
+            if matches!(case, Case::ModalEmpty { extended: true } | Case::ModalCancelProof) {
+                supported.push(wire::CAPABILITY_STORE_PAID_AWAITING_DELIVERY_V1);
             }
             admitted.continuity.selected_capabilities=SelectedCapabilities::select(&[
                 OfferedCapability{id:3,requires:&[]},OfferedCapability{id:51,requires:&[]},OfferedCapability{id:92,requires:&[]},
                 OfferedCapability{id:154,requires:&[]},OfferedCapability{id:165,requires:&[3,51]},OfferedCapability{id:250,requires:&[165]},
                 OfferedCapability{id:450,requires:&[92]},
                 OfferedCapability{id:490,requires:&[450]},
+                OfferedCapability{id:wire::CAPABILITY_STORE_PAID_AWAITING_DELIVERY_V1,requires:&[154]},
             ],&supported).ok_or("modal selection")?;
         }
         let ledger=Arc::new(SyncMutex::new(Ledger{balance:10000,world:uuid(admitted.world_id.as_bytes()),..Ledger::default()}));
         owner.store=Some(Arc::new(tokio::sync::Mutex::new(StoreClient::new(Box::new(FakePlatform(ledger.clone())), "oteryn-game/store-consumer".into()))));
 
-        if matches!(case, Case::ModalEmpty) {
-            return modal::empty_refusal(&harness, &owner, &mut admitted, &ledger).await;
+        if let Case::ModalEmpty { extended } = case {
+            return modal::empty_refusal(&harness, &owner, &mut admitted, &ledger, extended).await;
         }
 
         // No Hireling means no purchasable skill; this must precede any Platform debit.
@@ -106,8 +110,10 @@ fn scenario(case:Case)->TestResult {
         assert_eq!(lamps,1);
         let customize=|name:Option<&str>|wire::StoreHirelingCustomization{hireling_id:Some(hireling),name:name.map(str::to_owned),sex:None};
         match case {
-            Case::ModalEmpty => return Err("empty selector must run before the fixture hires".into()),
-            Case::ModalFresh => modal::fresh_retry(&harness, &owner, &mut admitted, &ledger, hireling).await?,
+            Case::ModalEmpty { .. } => return Err("empty selector must run before the fixture hires".into()),
+            Case::ModalFresh | Case::ModalCancelProof => {
+                modal::fresh_retry(&harness, &owner, &mut admitted, &ledger, hireling, matches!(case, Case::ModalCancelProof)).await?;
+            }
             Case::Modal=>modal::scenario(&harness,&owner,&mut admitted,&ledger,false).await?,
             Case::ModalReadRefusal { input } => {
                 modal::read_refusal(&harness, &owner, &admitted, &ledger, input).await?;

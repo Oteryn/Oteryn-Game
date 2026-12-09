@@ -256,6 +256,7 @@ pub fn apply_result_with_modal_input(
     }
     if panel.pending_action
         == oteryn_client_runtime::server_modal::COMMAND_TYPE_HIRELING_STORE_SELECTION
+        && panel.paid_awaiting_delivery_supported
         && result.status == CommandStatus::Rejected
         && store::decode_purchase_result(&result.payload)
             .is_ok_and(|purchase| purchase.code == StorePurchaseCode::OfferUnavailable)
@@ -298,6 +299,12 @@ pub fn apply_result_with_modal_input(
             match crate::server_modal_input::decode_reply(modal_input, &result.payload) {
                 Ok((oteryn_client_runtime::server_modal::Reply::Dialog(dialog), None)) => {
                     panel.hireling_modal_id = Some(dialog.id);
+                    panel.hireling_modal_unsubmitted = panel.paid_awaiting_delivery_supported
+                        && dialog.cancel_button == Some(2)
+                        && matches!(
+                            dialog.buttons.as_slice(),
+                            [(oteryn_client_runtime::server_modal::HIRELING_STORE_UNSUBMITTED_SELECT, _), (2, _)]
+                        );
                     dialog.message
                 }
                 _ => tr!("The server returned invalid store data").into(),
