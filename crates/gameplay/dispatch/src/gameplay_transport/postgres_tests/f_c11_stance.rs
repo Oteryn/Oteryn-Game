@@ -118,6 +118,17 @@ fn tiger_clash_with_stale_equipment_policy_publishes_no_outcome_and_spends_nothi
     )
 }
 
+#[test]
+fn tiger_clash_applies_stage_three_ascetic_before_defense_and_mantra_after_defense() -> TestResult {
+    scenario(
+        "tiger_clash_applies_stage_three_ascetic_before_defense_and_mantra_after_defense",
+        "monk",
+        SpellTarget::None,
+        (CommandStatus::Accepted, SpellCastDisposition::Cast),
+        FollowUp::Ascetic,
+    )
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum FollowUp {
     None,
@@ -127,6 +138,7 @@ enum FollowUp {
     LostSpenderReply,
     EmptyHarmony,
     StaleEquipment,
+    Ascetic,
 }
 
 fn scenario(
@@ -181,6 +193,7 @@ async fn exercise(
             | FollowUp::LostSpenderReply
             | FollowUp::EmptyHarmony
             | FollowUp::StaleEquipment
+            | FollowUp::Ascetic
     ) {
         production_generation_with_source(
             world,
@@ -204,6 +217,7 @@ async fn exercise(
             | FollowUp::LostSpenderReply
             | FollowUp::EmptyHarmony
             | FollowUp::StaleEquipment
+            | FollowUp::Ascetic
     ) {
         let content_pin = ChannelContentPin::from_activation(
             world,
@@ -225,6 +239,7 @@ async fn exercise(
             | FollowUp::LostSpenderReply
             | FollowUp::EmptyHarmony
             | FollowUp::StaleEquipment
+            | FollowUp::Ascetic
     ) {
         deps.combat_room = Some(deps.room.clone());
     }
@@ -250,7 +265,7 @@ async fn exercise(
     let session = admitted.game_session_id;
     let actor = deps.actor;
     owner.admit_progression_session(&mut admitted).await;
-    let (facts, build) = initialize_build(&owner, session, vocation, 90).await?;
+    let (mut facts, build) = initialize_build(&owner, session, vocation, 90).await?;
     let fence = current_fence(&owner, session).await?;
     admitted.item_fence = Some(fence.item_fence());
     h.root
@@ -263,6 +278,20 @@ async fn exercise(
         )
         .await
         .map_err(debug)?;
+    if follow_up == FollowUp::Ascetic {
+        Box::pin(qualify_ascetic(&h, &mut owner, session, &premium)).await?;
+        let crate::gameplay_transport::CastFactsLoad::Ready { facts: current, .. } =
+            crate::gameplay_transport::load_character_cast_facts(
+                &h.root,
+                &authority,
+                fence.character_id,
+            )
+            .await
+        else {
+            return Err("Ascetic Monk build facts".into());
+        };
+        facts = current;
+    }
     {
         let mut runtime = deps.runtime.lock().await;
         runtime
@@ -395,6 +424,7 @@ async fn exercise(
             | FollowUp::LostSpenderReply
             | FollowUp::EmptyHarmony
             | FollowUp::StaleEquipment
+            | FollowUp::Ascetic
     ) {
         h.root
             .initialize_familiar_group(&authority, &h.node, current_fence(&owner, session).await?)
@@ -500,7 +530,7 @@ async fn spend_harmony(
         ))
     };
     if follow_up == FollowUp::EmptyHarmony {
-        return Box::pin(check_empty_harmony(owner, *admitted, foe)).await;
+        return Box::pin(check_tiger_roll(owner, *admitted, foe, false)).await;
     }
     let jab = cast("candidate:spell/swift_jab")?;
     for charge in 1..=5 {
@@ -530,6 +560,9 @@ async fn spend_harmony(
         true
     };
     clock.set(start + 12_000_000);
+    if follow_up == FollowUp::Ascetic {
+        return Box::pin(check_tiger_roll(owner, *admitted, foe, true)).await;
+    }
     let (_, before) = owner
         .observe_vitals(actor, session)
         .await
@@ -848,10 +881,11 @@ async fn drop_spender_reply(
     Ok(())
 }
 
-async fn check_empty_harmony(
+async fn check_tiger_roll(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     foe: crate::foundation::ExactActorRef,
+    ascetic: bool,
 ) -> TestResult {
     use crate::gameplay_transport::actor_spell::native_combat_cast::cast_occurrence_bytes;
     use oteryn_simulation_determinism::{
@@ -870,12 +904,15 @@ async fn check_empty_harmony(
             runtime.companion_snapshot(foe).map_err(debug)?,
         )
     };
-    assert_eq!((before.harmony, before.serene), (0, true));
-    let digest = owner
+    assert_eq!(
+        (before.harmony, before.serene),
+        (if ascetic { 5 } else { 0 }, true)
+    );
+    let native = owner
         .active_generation
         .and_then(|active| active.native_gameplay())
-        .ok_or("native content")?
-        .source_digest();
+        .ok_or("native content")?;
+    let digest = native.source_digest();
     let stream = GameplayDecisionRoot::from_bytes(digest);
     let occurrence =
         DecisionOccurrenceId::from_bytes(cast_occurrence_bytes(actor, session, command_id));
@@ -887,11 +924,50 @@ async fn check_empty_harmony(
     // Crystal 201189f8 data/scripts/spells/attack/tiger_clash.lua:15–19, 59–66.
     // Unarmed inputs are attack 7 and callback skill 0. Zero Harmony keeps the
     // base bounds, and player.cpp:12486–12489 clamps the paid spender to one.
+    // Crystal 201189f8 src/creatures/players/player_wheel.cpp:4194–4210 and
+    // src/game/game.cpp:7681–7685, 7708–7721: the level and stage terms scale
+    // the roll bounds. The separate flat Mantra grant lands after defenses.
+    let (attack, fist, element, multiplier, flat) = if ascetic {
+        use crate::content::ReferenceItemField::Known;
+        let claws = native
+            .item_policy("oteryn:item.tibia.i50157", "definition-r1")
+            .ok_or("Sanguine Claws")?;
+        let Known(weapon) = &claws.record().semantics.weapon else {
+            return Err("known Fist weapon".into());
+        };
+        let Known(attack) = weapon.attack else {
+            return Err("known attack value".into());
+        };
+        let stages = [
+            ("green".to_owned(), 0),
+            ("red".to_owned(), 0),
+            ("purple".to_owned(), 0),
+            ("blue".to_owned(), 3),
+        ]
+        .into_iter()
+        .collect();
+        let wheel_flat = native
+            .wheel_profile()
+            .ok_or("Wheel policy")?
+            .flat_stats(&stages)
+            .map_err(debug)?
+            .0;
+        (
+            f64::from(u32::try_from(attack.0)?),
+            11.0,    // The full blue allocation grants 1 Fist over the trained 10.
+            "earth", // Crystal 201189f8 data/items/items.xml:84524.
+            200_000 + (10_000 + 5 * i64::from(level)) * 64,
+            i64::from(wheel_flat) + 17 * 3,
+        )
+    } else {
+        (7.0, 0.0, "physical", 200_000, 0)
+    };
     let level = f64::from(level);
     let break_step = (((2.0 * level + 2025.0).sqrt() + 5.0) / 10.0).floor();
     let level_bonus = ((level + 1000.0) / break_step).floor() + 50.0 * break_step - 450.0;
-    let total = (level_bonus + 8.0 * (4.0 / 28.0)) * 0.85;
-    let raw = draw(0, (total * 0.9) as i64, (total * 1.1) as i64)?;
+    let total = (level_bonus + (attack * 1.2).floor() * ((fist + 4.0) / 28.0)) * 0.85;
+    let scale = |bound: i64| bound * multiplier / 200_000;
+    let raw = draw(0, scale((total * 0.9) as i64), scale((total * 1.1) as i64))?;
     let critical = draw(1, 1, 10_000)? <= 500;
     let outgoing = if critical {
         (raw as f64 * 1.1).trunc()
@@ -906,11 +982,11 @@ async fn check_empty_harmony(
     let resistance = policy
         .resistances
         .iter()
-        .find(|row| row.damage_type == "physical")
+        .find(|row| row.damage_type == element)
         .map_or(0.0, |row| {
             row.percent.numerator as f64 / row.percent.denominator as f64
         });
-    let expected = (after_mitigation * (100.0 - resistance) / 100.0).round() as i64;
+    let expected = (after_mitigation * (100.0 - resistance) / 100.0).round() as i64 + flat;
     assert!(expected > 0);
 
     let outcome = owner
@@ -925,9 +1001,9 @@ async fn check_empty_harmony(
             },
         )
         .await
-        .ok_or("zero-Harmony cast outcome")?;
+        .ok_or("exact-roll cast outcome")?;
     assert_eq!(outcome.disposition, SpellCastDisposition::Cast);
-    let (_, after) = outcome.vitals.ok_or("zero-Harmony cast vitals")?;
+    let (_, after) = outcome.vitals.ok_or("exact-roll cast vitals")?;
     assert_eq!(
         after,
         ActorVitals {
@@ -946,7 +1022,7 @@ async fn check_empty_harmony(
     assert_eq!(
         target.health - current_hp,
         expected,
-        "zero Harmony uses the base damage roll"
+        "Tiger Clash bounds, deterministic draw and defense/flat order"
     );
     Ok(())
 }
@@ -1015,5 +1091,125 @@ async fn check_stale_equipment(
         .bind(character.as_bytes().as_slice()).bind(id(112).as_slice()).execute(&h.pool).await?;
     assert_eq!(removed.rows_affected(), 1);
     // The exact same command now goes through normal framed dispatch in the caller.
+    Ok(())
+}
+
+async fn qualify_ascetic(
+    h: &Harness,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    session: crate::foundation::GameSessionId,
+    premium: &SpellPremiumCoordinator,
+) -> TestResult {
+    use super::atelier_fixtures::fixture as atelier;
+    use crate::durability::character_progression::{
+        ExperienceAwardRequest, ExperienceRewardOccurrence,
+    };
+    use crate::durability::character_wheel::{
+        WheelChangeFacts, WheelChangeRequest, WheelCommitOutcome, WheelDomain, WheelOccurrence,
+        WheelSlots,
+    };
+    use crate::durability::item_fee_burn::test_support::item;
+    use crate::durability::npc_purchase::PurchaseOutcome;
+    use oteryn_gameplay_progression::wheel_gem_data::WheelGemData;
+    use oteryn_simulation_determinism::ExactI64;
+
+    let binding = owner
+        .progression_binding(session)
+        .ok_or("progression binding")?;
+    let fence = current_fence(owner, session).await?;
+    owner
+        .revision_sequencer
+        .acquire(fence.character_id)
+        .await
+        .commit_experience(
+            owner.root,
+            owner.character,
+            owner.holder,
+            fence,
+            ExperienceAwardRequest {
+                occurrence: ExperienceRewardOccurrence::from_bytes(id(193)).map_err(debug)?,
+                amount: ExactI64::new(40_000_000_000),
+                context: binding.context.clone(),
+                policy_revision: binding.policy_revision.clone(),
+                reward_revision: binding.reward_revision.clone(),
+                policy: binding.policy.clone(),
+            },
+            None,
+        )
+        .await
+        .map_err(debug)?;
+    let fence = current_fence(owner, session).await?;
+    let purchase = atelier::prepare(h).await?;
+    assert!(matches!(
+        owner
+            .revision_sequencer
+            .acquire(fence.character_id)
+            .await
+            .commit_npc_purchase(
+                owner.root,
+                owner.character,
+                owner.holder,
+                fence,
+                purchase,
+                premium,
+            )
+            .await
+            .map_err(debug)?,
+        PurchaseOutcome::Committed(_)
+    ));
+
+    let data = WheelGemData::embedded().map_err(debug)?;
+    let rules = Arc::new(data.wheel_ruleset()?);
+    let mut points = [0; 36];
+    for (points, slot) in points.iter_mut().zip(rules.slots()) {
+        if slot.domain == WheelDomain::Blue {
+            *points = slot.capacity;
+        }
+    }
+    assert_eq!(points.iter().copied().sum::<u16>(), 1000);
+    let fence = current_fence(owner, session).await?;
+    assert!(matches!(
+        owner
+            .revision_sequencer
+            .acquire(fence.character_id)
+            .await
+            .commit_wheel(
+                owner.root,
+                owner.character,
+                owner.holder,
+                fence,
+                WheelChangeRequest {
+                    occurrence: WheelOccurrence::from_bytes(id(194)).map_err(debug)?,
+                    expected_wheel_revision: 0,
+                    slots: WheelSlots::new(points).map_err(debug)?,
+                    vessels: None,
+                },
+                Arc::clone(&rules),
+                WheelChangeFacts { at_temple: true },
+                premium,
+            )
+            .await
+            .map_err(debug)?,
+        WheelCommitOutcome::Committed(_)
+    ));
+    owner.wheel_ruleset = Some(rules);
+    owner.admit_wheel_session(session).await;
+
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::raw_sql(sqlx::AssertSqlSafe(item(
+        112,
+        "oteryn:item.tibia.i50157",
+        "definition-r1",
+        1,
+    )))
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("INSERT INTO game_character_equipment_slots(character_id,world_id,slot,item_instance_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,5,encode($3,'hex')::uuid,encode($3,'hex')::uuid)")
+        .bind(fence.character_id.as_bytes().as_slice()).bind(id(42).as_slice()).bind(id(112).as_slice())
+        .execute(&mut *tx).await?;
+    tx.commit().await?;
     Ok(())
 }
