@@ -368,10 +368,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await
         {
-            Ok(Some(ImbuementResult::Ok)) => return Some(outcome(UseDisposition::Committed)),
-            Ok(Some(_)) => return Some(outcome(UseDisposition::StaleState)),
+            Ok(Some(ImbuementResult::Ok)) => {
+                self.complete_consumable(command, UseDisposition::Committed);
+                return Some(outcome(UseDisposition::Committed));
+            }
+            Ok(Some(_)) => {
+                self.complete_consumable(command, UseDisposition::StaleState);
+                return Some(outcome(UseDisposition::StaleState));
+            }
             Ok(None) => {}
-            Err(_) => return Some(outcome(UseDisposition::Rejected)),
+            Err(_) => {
+                super::command_write::record_read_failed();
+                return Some(outcome(UseDisposition::Rejected));
+            }
         }
         let (Some(ItemKey::Instance(source)), Some(ItemKey::Instance(target))) = (source, target)
         else {
@@ -380,8 +389,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let source_facts = self
             .root
             .read_imbuement_target(self.character, fence.character_id, source)
-            .await
-            .ok()??;
+            .await;
+        let source_facts = match source_facts {
+            Ok(Some(value)) => value,
+            Ok(None) => return None,
+            Err(_) => {
+                super::command_write::record_read_failed();
+                return Some(outcome(UseDisposition::Rejected));
+            }
+        };
         let source_id = source_facts
             .definition
             .production_key
@@ -396,7 +412,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         {
             Ok(Some(value)) => value,
-            _ => return Some(outcome(UseDisposition::StaleState)),
+            Ok(None) => return Some(outcome(UseDisposition::StaleState)),
+            Err(_) => {
+                super::command_write::record_read_failed();
+                return Some(outcome(UseDisposition::Rejected));
+            }
         };
         let native = match self.active_generation.and_then(|g| g.native_gameplay()) {
             Some(native) => native,
@@ -414,12 +434,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .then(|| allowance(&record.semantics.imbuement))
                     .flatten()
             });
-        let write =
-            match imbuement_item_write(source_id, allowance.as_ref(), &target_facts.applied) {
-                Ok(None) => return None,
-                Ok(Some(write)) => write,
-                Err(disposition) => return Some(outcome(disposition)),
-            };
+        let write = match imbuement_item_write(source_id, allowance.as_ref(), &target_facts.applied)
+        {
+            Ok(None) => return None,
+            Ok(Some(write)) => write,
+            Err(disposition) => return Some(outcome(disposition)),
+        };
         {
             let runtime = self.runtime.lock().await;
             if !runtime
@@ -429,8 +449,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Some(outcome(UseDisposition::Rejected));
             }
         }
-        let Ok(Some(current)) = self.current_quest_fence(command.game_session_id).await else {
-            return Some(outcome(UseDisposition::Rejected));
+        let current = match self.current_quest_fence(command.game_session_id).await {
+            Ok(Some(current)) => current,
+            Ok(None) => return Some(outcome(UseDisposition::Rejected)),
+            Err(_) => {
+                super::command_write::record_read_failed();
+                return Some(outcome(UseDisposition::Rejected));
+            }
         };
         if current.item_fence() != fence {
             return Some(outcome(UseDisposition::Rejected));
@@ -464,12 +489,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(ImbuementResult::Ok) => UseDisposition::Committed,
             Ok(ImbuementResult::SlotOccupied) => UseDisposition::Occupied,
             Ok(_) => UseDisposition::StaleState,
-            Err(_) => return None,
+            Err(ImbuementWriteError::Unavailable(error)) => {
+                let unknown = super::command_write::record_use_error(&error);
+                if unknown {
+                    return Some(outcome(UseDisposition::Rejected));
+                }
+                UseDisposition::Rejected
+            }
+            Err(_) => UseDisposition::Rejected,
         };
         #[cfg(test)]
         if IMBUEMENT_ITEM_LOST_ACK.try_with(|()| ()).is_ok() {
-            return None;
+            super::command_write::record_unresolved();
+            return Some(outcome(UseDisposition::Rejected));
         }
+        self.complete_consumable(command, disposition);
         Some(outcome(disposition))
     }
 

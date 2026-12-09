@@ -1,8 +1,13 @@
 use super::TestResult;
 use super::fixture::{Harness, debug, id};
-use super::item_forge_fixtures::support::{balances, gain_dust, request, send_command, together};
+use super::item_forge_fixtures::pair_wire::inventory;
+use super::item_forge_fixtures::support::{
+    balances, gain_dust, request, seed_dust, send_command, together,
+};
+use super::item_forge_fusion_fixtures::fee;
 use super::kill_reward_e2e_fixtures::scenario_thread::run_async;
 use super::{Dependencies, prepare_current_session};
+use crate::durability::character_forge_dust::ForgeCommitPhase;
 use crate::durability::{DB_PASS_DEADLINE, DurabilityRoot};
 use crate::gameplay_transport::capabilities::{
     BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
@@ -14,16 +19,25 @@ use tokio::time::Instant;
 
 #[test]
 fn forge_postgres_holder_wake_recovers_effects_after_live_cutoff() -> TestResult {
-    run_async(async |admin| {
+    run(ForgeCommitPhase::Effects)
+}
+
+#[test]
+fn forge_postgres_holder_wake_completes_prepared_fusion_after_live_cutoff() -> TestResult {
+    run(ForgeCommitPhase::Reservation)
+}
+
+fn run(phase: ForgeCommitPhase) -> TestResult {
+    run_async(async move |admin| {
         let h = Harness::create_with_admission_seed(admin, "forge_receipt_deadline", true, false)
             .await?;
-        let result = exercise(&h).await;
+        let result = exercise(&h, phase).await;
         h.cleanup().await?;
         result
     })
 }
 
-async fn exercise(h: &Harness) -> TestResult {
+async fn exercise(h: &Harness, phase: ForgeCommitPhase) -> TestResult {
     prepare_current_session(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
@@ -92,16 +106,22 @@ async fn exercise(h: &Harness) -> TestResult {
         .bind(generation.identity().client_artifact_digest().as_slice()).bind(frame_digest.as_slice())
         .execute(&h.pool).await?;
     super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
-    gain_dust(h, admitted, 100).await?;
-    assert_eq!(balances(h).await?, (100, 100, 0, 0));
+    let (mut request, bank_before) = if phase == ForgeCommitPhase::Reservation {
+        seed_dust(h, 1000, 1000).await?;
+        let (request, bank_before) = fee::prepare(h).await?;
+        (request, Some(bank_before))
+    } else {
+        gain_dust(h, admitted, 100).await?;
+        assert_eq!(balances(h).await?, (100, 100, 0, 0));
+        (request(wire::Operation::DustToSlivers, 110), None)
+    };
 
-    let request = request(wire::Operation::DustToSlivers, 110);
-    let payload = request.encode().ok_or("forge request")?;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let (committed, ack) = tokio::sync::oneshot::channel();
     let serving = async {
-        let outcome = DurabilityRoot::with_late_forge_effect_ack(
+        let outcome = DurabilityRoot::with_late_forge_ack(
             serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS),
+            phase,
             committed,
         )
         .await;
@@ -109,16 +129,24 @@ async fn exercise(h: &Harness) -> TestResult {
         outcome
     };
     let driving = async {
-        loop {
-            let frame = super::item_look_fixtures::read_frame(&mut client).await?;
-            if crate::foundation::decode_wire_envelope(&frame)
-                .map_err(debug)?
-                .message_type()
-                == MessageType::SnapshotCommit
-            {
-                break;
+        if bank_before.is_some() {
+            let shown = inventory(&mut client).await?;
+            // Newest first: three coin stacks, donor, then receiver.
+            request.first_item = Some(shown.entries.get(4).ok_or("shown receiver")?.handle);
+            request.second_item = Some(shown.entries.get(3).ok_or("shown donor")?.handle);
+        } else {
+            loop {
+                let frame = super::item_look_fixtures::read_frame(&mut client).await?;
+                if crate::foundation::decode_wire_envelope(&frame)
+                    .map_err(debug)?
+                    .message_type()
+                    == MessageType::SnapshotCommit
+                {
+                    break;
+                }
             }
         }
+        let payload = request.encode().ok_or("forge request")?;
         h.root.maintain_ready_once().await.map_err(debug)?;
         let mut holder =
             crate::gameplay_transport::fixture_checkout(h.root.checkout_ready()).map_err(debug)?;
@@ -143,7 +171,7 @@ async fn exercise(h: &Harness) -> TestResult {
             let cutoff = ack.await?;
             assert!(
                 Instant::now() < cutoff,
-                "effects committed under the live issuance window"
+                "{phase:?} committed under the live issuance window"
             );
             let mut receipt_lock = h.pool.begin().await?;
             sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:forge:' || encode($1::bytea,'hex') || ':' || encode($2::bytea,'hex'),0))")
@@ -158,15 +186,26 @@ async fn exercise(h: &Harness) -> TestResult {
             Ok::<_, Box<dyn std::error::Error>>(())
         };
         let (reply, ()) = tokio::try_join!(async { Ok(command.await) }, contend)?;
-        Ok::<_, Box<dyn std::error::Error>>(reply)
+        Ok::<_, Box<dyn std::error::Error>>((request, reply))
     };
     let ((end, lost_ack), reply) =
         tokio::time::timeout(Duration::from_secs(15), together(serving, driving)).await?;
-    let reply = reply?;
-    assert!(
-        lost_ack,
-        "the effects acknowledgement was lost after cutoff"
-    );
+    let (request, reply) = reply?;
+    assert!(lost_ack, "the {phase:?} acknowledgement was lost after cutoff");
+    if let Some(bank_before) = bank_before {
+        let (status, bytes) = reply?;
+        assert_eq!(
+            status,
+            CommandStatus::Accepted,
+            "original Forge reply: {bytes:?}"
+        );
+        let reply = serde_json::from_slice(&bytes)?;
+        fee::assert_charge(h, request, bank_before, &reply).await?;
+        eprintln!(
+            "FORGE POSTGRES_CASE_COMPLETED holder_wake_prepared_fusion status={status:?} operations=1 fee_burns=1 bank_debits=1"
+        );
+        return Ok(());
+    }
     assert_eq!(
         balances(h).await?,
         (40, 100, 3, 0),

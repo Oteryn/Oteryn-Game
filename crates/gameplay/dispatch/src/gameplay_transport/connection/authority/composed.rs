@@ -1103,6 +1103,15 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         self.observe_actor_position(actor).await
     }
 
+    async fn use_receipt_read_failure_is_terminal(&self, definition: std::num::NonZeroU32) -> bool {
+        let runtime = self.runtime.lock().await;
+        item_ref_admission::pinned_index(&runtime, self.active_generation)
+            .and_then(|index| index.definition_at(definition))
+            .is_some_and(|(key, _)| {
+                key != crate::durability::item_use::temple_scroll::TEMPLE_SCROLL_KEY
+            })
+    }
+
     /// MAP-ITEM-REF-1: domain 9 from the durable backpack, each definition through the Channel
     /// content pin's Item definition index.
     async fn observe_character_inventory(
@@ -1868,14 +1877,20 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         {
             return true;
         }
-        if self.states.command_ingress.crystal_use_pending(session) {
+        if self
+            .states
+            .command_ingress
+            .condition_potion_use_pending(session)
+            || self.states.command_ingress.crystal_use_pending(session)
+        {
             return true;
         }
         let states = self.states.spell_states.lock().await;
-        states
-            .pending_gourmet
-            .iter()
-            .any(|pending| pending.actor == actor && pending.session == session)
+        states.item_uses.essence_pending(actor, session)
+            || states
+                .pending_gourmet
+                .iter()
+                .any(|pending| pending.actor == actor && pending.session == session)
             || states
                 .pending_hireling_lamps
                 .iter()

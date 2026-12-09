@@ -7,6 +7,7 @@ pub(in crate::play) use archive::{
 };
 #[path = "book.rs"]
 mod book;
+pub(super) use book::open as open_book;
 #[cfg(test)]
 #[path = "book_detail.rs"]
 mod book_detail;

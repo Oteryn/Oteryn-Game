@@ -149,7 +149,7 @@ pub(in super::super) enum Case {
     LegacyBudget,
     Integrity,
     CoreRefusal,
-    MixedFee,
+    MixedFee(crate::durability::character_forge_dust::ForgeCommitPhase),
     Items(Operation),
 }
 
@@ -227,7 +227,7 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
             | Case::Items(_)
             | Case::Integrity
             | Case::CoreRefusal
-            | Case::MixedFee => (1000, 1000),
+            | Case::MixedFee(_) => (1000, 1000),
             Case::Refusals => (59, 100),
             Case::DustCap => {
                 let max = crate::domain::forge_dust::DustLimit::from_upgrade_count(
@@ -329,8 +329,9 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
                 super::super::item_forge_fusion_fixtures::insufficient_cores(&h, &owner, &mut admitted)
                     .await?
             }
-            Case::MixedFee => {
-                super::super::item_forge_fusion_fixtures::fee::exercise(&h, &owner, &mut admitted).await?
+            Case::MixedFee(phase) => {
+                super::super::item_forge_fusion_fixtures::fee::exercise(&h, &owner, &mut admitted, phase)
+                    .await?
             }
         }
         eprintln!("FORGE POSTGRES_CASE_COMPLETED {case:?}");
@@ -363,7 +364,7 @@ pub(in super::super) fn request(operation: Operation, seed: u8) -> Request {
 
 /// Fixture data only, following the existing native dust-chain PostgreSQL fixtures.
 /// Production operations below retain all chain and cause guards.
-async fn seed_dust(h: &Harness, dust: i64, limit: u16) -> TestResult {
+pub(in super::super) async fn seed_dust(h: &Harness, dust: i64, limit: u16) -> TestResult {
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)

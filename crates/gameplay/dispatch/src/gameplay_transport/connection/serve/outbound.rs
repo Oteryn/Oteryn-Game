@@ -12,12 +12,7 @@ pub(super) async fn write_frame<W: AsyncWrite + Unpin>(
         crate::gameplay_transport::tcp_tls::write_frame(stream, frame),
     )
     .await
-    .map_err(|_| {
-        std::io::Error::new(
-            std::io::ErrorKind::TimedOut,
-            "gameplay frame write timed out",
-        )
-    })?
+    .map_err(|_| crate::gameplay_transport::tcp_tls::record_write_timeout())?
 }
 
 pub(super) async fn stash_delta<W: AsyncWrite + Unpin>(

@@ -687,6 +687,29 @@ mod tests {
         );
         Ok(())
     }
+
+    #[tokio::test]
+    async fn boss_lever_dispatch_root_not_ready_returns_exact_refusal()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(1);
+        let read = super::super::within_operation(deadline, async {
+            Err::<(), _>(DurabilityError::RootNotReady)
+        })
+        .await?
+        .err()
+        .ok_or("boss lever dispatch must preserve the durability error")?;
+        let (status, payload) = boss_room_read_error(wire::COMMAND_TYPE_BOSS_LEVER, read)
+            .ok_or("boss lever dispatch must return a reply")?;
+
+        assert_eq!(status, CommandStatus::Rejected);
+        assert_eq!(
+            wire::decode_boss_activity_reply(&payload),
+            Ok(wire::BossActivityReply::Refused(
+                wire::BossActivityRefusal::ContentUnavailable,
+            )),
+        );
+        Ok(())
+    }
 }
 
 #[cfg(test)]

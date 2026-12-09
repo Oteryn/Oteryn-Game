@@ -207,7 +207,10 @@ impl WaitingCommands<'_> {
                 )),
             )
             .await
-            .map_err(|_| ServeEnd::Disconnected)??;
+            .map_err(|_| {
+                crate::gameplay_transport::tcp_tls::record_transport_timeout("replay");
+                ServeEnd::Disconnected
+            })??;
         }
         Ok(true)
     }

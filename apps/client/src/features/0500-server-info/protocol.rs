@@ -140,22 +140,33 @@ impl PlayLink {
     }
 
     pub fn server_info_request(&self, query: Query) {
-        let mut mailbox = lock(&self.mailbox);
-        if let Some(request) = InfoExchange::request(query, None, ExchangeKind::Read) {
-            mailbox.register_fifo_exchange(&self.commands, request);
-        }
+        request(&mut lock(&self.mailbox), &self.commands, query);
     }
-    pub(in crate::play) fn server_info_catalog(&self) {
-        let ids: Vec<_> = lock(&self.mailbox)
-            .spell_catalog
-            .catalog
-            .entries()
-            .iter()
-            .map(|s| s.cast_index)
-            .collect();
-        for chunk in ids.chunks(16) {
-            self.server_info_request(Query::Spells(chunk.to_vec()));
-        }
+}
+
+fn request(
+    mailbox: &mut Mailbox,
+    commands: &tokio::sync::mpsc::UnboundedSender<crate::combat_input::PlayCommand>,
+    query: Query,
+) {
+    if let Some(request) = InfoExchange::request(query, None, ExchangeKind::Read) {
+        mailbox.register_fifo_exchange(commands, request);
+    }
+}
+
+pub(in crate::play) fn request_catalog(
+    mailbox: &mut Mailbox,
+    commands: &tokio::sync::mpsc::UnboundedSender<crate::combat_input::PlayCommand>,
+) {
+    let ids: Vec<_> = mailbox
+        .spell_catalog
+        .catalog
+        .entries()
+        .iter()
+        .map(|spell| spell.cast_index)
+        .collect();
+    for chunk in ids.chunks(16) {
+        request(mailbox, commands, Query::Spells(chunk.to_vec()));
     }
 }
 impl Outbox {

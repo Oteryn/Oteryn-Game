@@ -751,8 +751,7 @@ impl DurabilityRoot {
         scope: RuntimeScopeRefV1,
     ) -> Result<Option<RuntimeScopeAssignment>, AssignmentError> {
         let key = assignment_scope_key(scope);
-        Ok(self
-            .try_issue_semantic_pass()?
+        self.try_issue_semantic_pass()?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -769,7 +768,15 @@ impl DurabilityRoot {
                     Ok(current)
                 })
             })
-            .await?)
+            .await
+            .map_err(|error| match error {
+                // The pass has already handled the holder. This read has no
+                // durable outcome to reconcile, so callers can retry it.
+                DurabilityError::CommitOutcomeUnknown | DurabilityError::CommitTransactionTimeout => {
+                    AssignmentError::Unavailable(DurabilityError::RootNotReady)
+                }
+                error => error.into(),
+            })
     }
 
     /// Current exact CAS predecessor for a replace/revoke: the authoritative

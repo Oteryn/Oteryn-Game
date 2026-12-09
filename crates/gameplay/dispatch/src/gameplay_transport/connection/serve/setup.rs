@@ -364,7 +364,10 @@ pub(super) async fn recovered_npc_reply<S: AsyncWrite + Unpin, A: FreshAdmission
         )
         .await
         .flatten()
-        .ok_or(ServeEnd::Disconnected)?
+        .ok_or_else(|| {
+            crate::gameplay_transport::tcp_tls::record_write_timeout();
+            ServeEnd::Disconnected
+        })?
         .map_err(|_| ServeEnd::Disconnected)?;
         admitted.continuity.server_sequence = sequence;
         admitted.continuity.npc.conversation_revision = revision;

@@ -127,6 +127,33 @@ pub(crate) async fn with_command_write<F: Future>(
         .await
 }
 
+/// Record provenance and report whether the issued outcome remains unknown.
+pub(crate) fn record_use_error(error: &crate::durability::DurabilityError) -> bool {
+    use crate::durability::DurabilityError as E;
+    match error {
+        E::CommitOutcomeUnknown
+        | E::RootPassDeadlineExceeded
+        | E::RootTaskFailed
+        | E::InvalidStoredState => {
+            record_unresolved();
+            true
+        }
+        E::Unavailable | E::RootNotReady | E::HolderBusy(_) => {
+            record_read_failed();
+            false
+        }
+        _ => false,
+    }
+}
+
+pub(crate) fn record_read_failed() {
+    #[cfg(test)]
+    let _ = CURSOR_READ_REFUSED.try_with(|seen| seen.set(true));
+    advance_write(WriteState::ReceiptReadFailed(
+        ReceiptReadFailure::Unavailable,
+    ));
+}
+
 pub(crate) fn record_committed() {
     advance_write(WriteState::Committed(()));
 }
@@ -169,4 +196,85 @@ pub(crate) async fn with_wire_identity<F: Future>(
         Some(identity) => with_command_identity(identity, future).await,
         None => future.await,
     }
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    static LOSE_USE_ACK: Cell<bool>;
+}
+
+#[cfg(test)]
+pub(crate) async fn with_lost_use_ack<F: Future>(action: F) -> F::Output {
+    LOSE_USE_ACK.scope(Cell::new(true), action).await
+}
+
+/// Scope the existing transport fault to the writer, after all route reads.
+#[cfg(test)]
+pub(crate) async fn test_use_writer<F: Future>(writer: F) -> F::Output {
+    if let Ok(pause) = USE_WRITER_PAUSE.try_with(std::sync::Arc::clone)
+        && pause.armed.swap(false, std::sync::atomic::Ordering::AcqRel)
+    {
+        pause.ready.notify_one();
+        pause.resume.notified().await;
+    }
+    if LOSE_USE_ACK.try_with(|armed| armed.replace(false)) == Ok(true) {
+        crate::durability::with_stalled_commit_response(writer)
+            .await
+            .0
+    } else {
+        writer.await
+    }
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    static TIMEOUT_USE_CURSOR: Cell<bool>;
+    static CURSOR_READ_REFUSED: Cell<bool>;
+    static CURSOR_READ_STALLED: Cell<bool>;
+}
+
+#[cfg(test)]
+pub(crate) async fn with_cursor_read_timeout<F: Future>(action: F) -> (F::Output, bool) {
+    TIMEOUT_USE_CURSOR
+        .scope(
+            Cell::new(true),
+            CURSOR_READ_REFUSED.scope(
+                Cell::new(false),
+                CURSOR_READ_STALLED.scope(Cell::new(false), async {
+                    let output = action.await;
+                    (
+                        output,
+                        CURSOR_READ_REFUSED.with(Cell::get) && CURSOR_READ_STALLED.with(Cell::get),
+                    )
+                }),
+            ),
+        )
+        .await
+}
+
+#[cfg(test)]
+pub(crate) async fn test_use_cursor_read<F: Future>(read: F) -> F::Output {
+    if TIMEOUT_USE_CURSOR.try_with(|armed| armed.replace(false)) == Ok(true) {
+        let (output, stalled) = crate::durability::with_stalled_commit_response(read).await;
+        CURSOR_READ_STALLED.with(|seen| seen.set(stalled));
+        output
+    } else {
+        read.await
+    }
+}
+
+#[cfg(test)]
+pub(crate) struct UseWriterPause {
+    pub ready: tokio::sync::Notify,
+    pub resume: tokio::sync::Notify,
+    pub armed: std::sync::atomic::AtomicBool,
+}
+#[cfg(test)]
+tokio::task_local! { static USE_WRITER_PAUSE: std::sync::Arc<UseWriterPause>; }
+#[cfg(test)]
+pub(crate) async fn with_use_writer_pause<F: Future>(
+    pause: std::sync::Arc<UseWriterPause>,
+    action: F,
+) -> F::Output {
+    USE_WRITER_PAUSE.scope(pause, action).await
 }

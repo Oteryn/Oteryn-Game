@@ -69,6 +69,10 @@ impl FreshAdmissionStore {
 
     /// Match a signature-verified bearer against its durable current binding before
     /// disclosing state-specific diagnostics. Terminal rows retain their proof.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the exact proof binding and caller deadline"
+    )]
     pub async fn match_reconnect_proof(
         &self,
         session: GameSessionId,
@@ -77,10 +81,17 @@ impl FreshAdmissionStore {
         generation: ConnectionGeneration,
         proof: ReconnectProofDigestV1,
         signing_fingerprint: &str,
+        budget: tokio::time::Instant,
     ) -> Result<Option<(GameSessionState, Option<i64>, i64)>> {
         let signing_fingerprint = signing_fingerprint.to_owned();
         let backend = self.guards.backend.clone();
-        let issued = backend.try_issue_root()?;
+        let issued = match &backend {
+            super::super::admission_journal::JournalBackend::Root(root) => {
+                Some(root.try_issue_semantic_pass_by(budget)?)
+            }
+            #[cfg(any(test, feature = "test-support"))]
+            super::super::admission_journal::JournalBackend::Legacy(_) => None,
+        };
         backend.run_pass(issued, move |holder, deadline| Box::pin(async move {
             let mut tx = super::super::admission_journal::begin_pass_transaction(holder, deadline).await?;
             if !lock_active_signing_key(&mut tx, &signing_fingerprint).await? {

@@ -13,7 +13,7 @@ use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_f
 use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::spell_items_abi::*;
-use super::spell_owner_commit::SpellLanePermit;
+use super::spell_owner_commit::{DetachedSpellReceipt, SpellLanePermit, SpellLaneReadFence};
 use super::{DurabilityError, DurabilityRoot};
 use crate::durability::item_mint::{GroundPlacement, TypedDefinitionRef};
 use crate::foundation::CommandRef;
@@ -182,29 +182,19 @@ impl DurabilityRoot {
         target: SpellGroundTarget,
     ) -> Result<StandingTileRead> {
         permit.check_scope(fence.runtime_scope)?;
-        self.observe_standing_player_tile(recovery, node, fence, content_digest, target)
-            .await
-    }
-
-    pub async fn observe_standing_player_tile(
-        &self,
-        recovery: &ReconciledCharacterAuthority<'_, '_>,
-        node: &NodeIncarnationProof,
-        fence: CurrentCharacterItemFence,
-        content_digest: [u8; 32],
-        target: SpellGroundTarget,
-    ) -> Result<StandingTileRead> {
         let record = recovery
             .record_for(self)
             .map_err(|_| SpellItemError::Rejected("standing read recovery authority"))?;
         let root = self.clone();
         let node = node.clone();
+        let mut context = permit;
         self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
+            .run_with_context(&mut context, move |holder, deadline, permit| {
                 Box::pin(async move {
                     let mut tx = begin_spell_owner_transaction(holder, deadline).await?;
                     let result = match read_standing_player_tile_with_recovery(
                         &mut tx,
+                        permit,
                         &root,
                         &record,
                         &node,
@@ -899,6 +889,8 @@ pub async fn check_scope_transaction(
 /// compares all bindings and retains its owner borrow through consumption.
 pub struct StandingTileRead {
     authority: SpellItemScopeAuthority,
+    lane: SpellLaneReadFence,
+    allow_forced_grace: bool,
     fence: CurrentCharacterItemFence,
     content_digest: [u8; 32],
     items: DurableTileItems,
@@ -908,6 +900,22 @@ impl StandingTileRead {
     /// A detached/historical read cannot be replayed as a new owner pass.
     pub async fn check_transaction(&self, tx: &mut Transaction<'_, Postgres>) -> Result<()> {
         check_scope_transaction(tx, &self.authority).await
+    }
+    /// Bind the read to the live lane and recheck the Character fence before
+    /// handing the transaction's field writers a capability.
+    pub async fn authorize_write<'a>(
+        &'a self,
+        tx: &mut Transaction<'_, Postgres>,
+        permit: &'a SpellLanePermit,
+        root: &DurabilityRoot,
+    ) -> Result<StandingTileWrite<'a>> {
+        permit.check_scope(self.fence.runtime_scope)?;
+        if !permit.continues_read(&self.lane) {
+            return Err(SpellItemError::Rejected("standing write lane changed"));
+        }
+        self.check_transaction(tx).await?;
+        check_standing_player_fence(tx, root, &self.fence, self.allow_forced_grace).await?;
+        Ok(StandingTileWrite { read: self, permit })
     }
     pub fn observed_at_unix_ms(&self) -> i64 {
         self.observed_at_unix_ms
@@ -926,24 +934,22 @@ impl StandingTileRead {
     }
 }
 
+/// A transaction-bound standing read with a borrow of its current lane permit.
+pub struct StandingTileWrite<'a> {
+    read: &'a StandingTileRead,
+    permit: &'a SpellLanePermit,
+}
+
+impl StandingTileWrite<'_> {
+    pub fn read(&self) -> &StandingTileRead {
+        self.read
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn read_standing_player_tile_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
     permit: &SpellLanePermit,
-    root: &DurabilityRoot,
-    recovery: &ReconciledCharacterAuthority<'_, '_>,
-    node: &NodeIncarnationProof,
-    fence: &CurrentCharacterItemFence,
-    content_digest: [u8; 32],
-    target: &SpellGroundTarget,
-) -> Result<StandingTileRead> {
-    permit.check_scope(fence.runtime_scope)?;
-    read_detached_standing_player_tile(tx, root, recovery, node, fence, content_digest, target)
-        .await
-}
-
-pub async fn read_detached_standing_player_tile(
-    tx: &mut Transaction<'_, Postgres>,
     root: &DurabilityRoot,
     recovery: &ReconciledCharacterAuthority<'_, '_>,
     node: &NodeIncarnationProof,
@@ -956,6 +962,7 @@ pub async fn read_detached_standing_player_tile(
         .map_err(|_| SpellItemError::Rejected("standing read recovery authority"))?;
     read_standing_player_tile_with_recovery(
         tx,
+        permit,
         root,
         &record,
         node,
@@ -967,9 +974,31 @@ pub async fn read_detached_standing_player_tile(
     .await
 }
 
+impl<T: Send + 'static> DetachedSpellReceipt<T> {
+    /// Reconcile the standing tile under the exact lane marker that owns this
+    /// attempt. The lane guard is released after the read.
+    #[allow(clippy::too_many_arguments, reason = "the standing read keeps its full fence")]
+    pub async fn read_standing_player_tile(
+        &mut self,
+        tx: &mut Transaction<'_, Postgres>,
+        root: &DurabilityRoot,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: &CurrentCharacterItemFence,
+        content_digest: [u8; 32],
+        target: &SpellGroundTarget,
+    ) -> Result<StandingTileRead> {
+        let permit = self.try_permit().ok_or(DurabilityError::Unavailable)?;
+        read_standing_player_tile_in_transaction(
+            tx, &permit, root, recovery, node, fence, content_digest, target,
+        ).await
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn read_standing_player_tile_with_recovery(
     tx: &mut Transaction<'_, Postgres>,
+    permit: &SpellLanePermit,
     root: &DurabilityRoot,
     record: &crate::character_recovery_fence::CharacterRecoveryFenceV1,
     node: &NodeIncarnationProof,
@@ -983,14 +1012,39 @@ async fn read_standing_player_tile_with_recovery(
             "standing read missing Content pin",
         ));
     }
-    assert_recovery_fence(tx, record).await?;
-    let authority = locked_scope_in_transaction(
+    let authority = assert_spell_item_scope_with_recovery(
         tx,
+        permit,
+        record,
         node,
         fence.runtime_scope,
         fence.scope_ownership_generation.get(),
     )
     .await?;
+    check_standing_player_fence(tx, root, fence, allow_forced_grace).await?;
+    let rows = locked_tile_rows_for_scope(tx, &authority, target).await?;
+    let items = decode_tile_rows(rows, authority.ownership_generation, target)?;
+    let observed_at_unix_ms: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM statement_timestamp())*1000)::bigint")
+            .fetch_one(&mut **tx)
+            .await?;
+    Ok(StandingTileRead {
+        authority,
+        lane: permit.read_fence(),
+        allow_forced_grace,
+        fence: *fence,
+        content_digest,
+        items,
+        observed_at_unix_ms,
+    })
+}
+
+async fn check_standing_player_fence(
+    tx: &mut Transaction<'_, Postgres>,
+    root: &DurabilityRoot,
+    fence: &CurrentCharacterItemFence,
+    allow_forced_grace: bool,
+) -> Result<()> {
     let session = super::fresh_admission::FreshAdmissionStore::from_root(root.clone())
         .current_session_in_transaction(tx, fence.game_session_id)
         .await?;
@@ -1014,20 +1068,9 @@ async fn read_standing_player_tile_with_recovery(
             "standing player root/lease is not current",
         ));
     }
-    let rows = locked_tile_rows_for_scope(tx, &authority, target).await?;
-    let items = decode_tile_rows(rows, authority.ownership_generation, target)?;
-    let observed_at_unix_ms: i64 =
-        sqlx::query_scalar("SELECT floor(extract(epoch FROM statement_timestamp())*1000)::bigint")
-            .fetch_one(&mut **tx)
-            .await?;
-    Ok(StandingTileRead {
-        authority,
-        fence: *fence,
-        content_digest,
-        items,
-        observed_at_unix_ms,
-    })
+    Ok(())
 }
+
 
 pub async fn assert_spell_item_scope_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
@@ -1067,15 +1110,6 @@ pub(super) async fn assert_creature_event_scope_in_transaction(
     generation: u64,
 ) -> Result<SpellItemScopeAuthority> {
     permit.check_scope(scope)?;
-    locked_scope_in_transaction(tx, node, scope, generation).await
-}
-
-async fn locked_scope_in_transaction(
-    tx: &mut Transaction<'_, Postgres>,
-    node: &NodeIncarnationProof,
-    scope: crate::foundation::RuntimeScopeRefV1,
-    generation: u64,
-) -> Result<SpellItemScopeAuthority> {
     super::db::lock_admission_relations(tx).await?;
     let ownership = crate::foundation::ScopeOwnershipGeneration::new(generation)
         .map_err(|_| SpellItemError::Rejected("scope generation"))?;
@@ -1286,16 +1320,6 @@ async fn expire_due_spell_items_bounded(
 }
 
 impl SpellItemAuthority {
-    pub(super) fn scope_authority(&self) -> SpellItemScopeAuthority {
-        SpellItemScopeAuthority {
-            physical_transaction: self.physical_transaction.clone(),
-            runtime_scope: self.runtime_scope,
-            world: self.world,
-            channel: self.channel,
-            ownership_generation: self.ownership_generation,
-        }
-    }
-
     fn channel_bytes(&self) -> Result<[u8; 16]> {
         self.channel.ok_or(SpellItemError::Rejected(
             "Instance ground custody is unavailable",
@@ -1392,73 +1416,57 @@ pub async fn assert_spell_item_authority_in_transaction(
     .await
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(super) async fn assert_spell_item_authority_with_recovery(
-    tx: &mut Transaction<'_, Postgres>,
-    permit: &SpellLanePermit,
-    root: &DurabilityRoot,
-    record: &crate::character_recovery_fence::CharacterRecoveryFenceV1,
-    node: &NodeIncarnationProof,
-    fence: &CurrentCharacterItemFence,
-    command: CommandRef,
-    compatible_content_digest: [u8; 32],
-) -> Result<SpellItemAuthority> {
-    permit.check_scope(fence.runtime_scope)?;
-    assert_locked_spell_item_authority(tx, root, record, node, fence, command, compatible_content_digest).await
-}
-
 /// A field source may record harm in the transaction of a sealed standing
 /// read. The read already owns Ground serialization; the source still has to
 /// qualify independently against the canonical current Character and node.
 #[allow(clippy::too_many_arguments, reason = "scope and Character authority are proved independently")]
 pub async fn assert_standing_field_source(
     tx: &mut Transaction<'_, Postgres>,
-    standing: &StandingTileRead,
+    write: &StandingTileWrite<'_>,
     root: &DurabilityRoot,
     recovery: &ReconciledCharacterAuthority<'_, '_>,
     node: &NodeIncarnationProof,
     fence: &CurrentCharacterItemFence,
     command: CommandRef,
 ) -> Result<SpellItemAuthority> {
-    standing.check_transaction(tx).await?;
-    if fence.runtime_scope != standing.fence.runtime_scope
-        || fence.scope_ownership_generation != standing.fence.scope_ownership_generation
-        || !standing.items().iter().any(|item| item.field_origin.as_ref().is_some_and(|origin| {
+    let standing = write.read();
+    if !standing.items().iter().any(|item| {
+        item.field_origin.as_ref().is_some_and(|origin| {
             origin.character_id == *fence.character_id.as_bytes()
                 && origin.game_session_id == *fence.game_session_id.as_bytes()
                 && origin.character_lease_generation == fence.character_lease_generation
                 && origin.creation_command_id == command.command_id().get()
-        }))
-    {
+        })
+    }) {
         return Err(SpellItemError::Rejected("current standing field source"));
     }
-    let record = recovery.record_for(root)
-        .map_err(|_| SpellItemError::Rejected("recovery authority"))?;
-    assert_locked_spell_item_authority(tx, root, &record, node, fence, command, standing.content_digest()).await
+    assert_delayed_condition_source(tx, write, root, recovery, node, fence, command).await
 }
 
 /// Delayed condition lineage already has a fenced victim standing read. The
 /// source still needs its independent current SQL authority in that scope.
 pub async fn assert_delayed_condition_source(
     tx: &mut Transaction<'_, Postgres>,
-    standing: &StandingTileRead,
+    write: &StandingTileWrite<'_>,
     root: &DurabilityRoot,
     recovery: &ReconciledCharacterAuthority<'_, '_>,
     node: &NodeIncarnationProof,
     fence: &CurrentCharacterItemFence,
     command: CommandRef,
 ) -> Result<SpellItemAuthority> {
+    let standing = write.read();
     standing.check_transaction(tx).await?;
     if fence.runtime_scope != standing.fence.runtime_scope
         || fence.scope_ownership_generation != standing.fence.scope_ownership_generation
     {
-        return Err(SpellItemError::Rejected("delayed condition source scope"));
+        return Err(SpellItemError::Rejected("standing source scope mismatch"));
     }
     let record = recovery
         .record_for(root)
         .map_err(|_| SpellItemError::Rejected("recovery authority"))?;
-    assert_locked_spell_item_authority(
+    assert_spell_item_authority_with_recovery(
         tx,
+        write.permit,
         root,
         &record,
         node,
@@ -1473,8 +1481,9 @@ pub async fn assert_delayed_condition_source(
     clippy::too_many_arguments,
     reason = "the shared transaction ingress checks the complete item fence"
 )]
-pub(super) async fn assert_locked_spell_item_authority(
+pub(super) async fn assert_spell_item_authority_with_recovery(
     tx: &mut Transaction<'_, Postgres>,
+    permit: &SpellLanePermit,
     root: &DurabilityRoot,
     record: &crate::character_recovery_fence::CharacterRecoveryFenceV1,
     node: &NodeIncarnationProof,
@@ -1482,11 +1491,9 @@ pub(super) async fn assert_locked_spell_item_authority(
     command: CommandRef,
     compatible_content_digest: [u8; 32],
 ) -> Result<SpellItemAuthority> {
-    if compatible_content_digest == [0; 32] {
-        return Err(SpellItemError::Rejected(
-            "missing compatible Content binding",
-        ));
-    }
+    permit.check_scope(fence.runtime_scope)?;
+    assert_current_spell_item_fence(tx, record, node, fence, command, compatible_content_digest)
+        .await?;
     let world = fence.runtime_scope.world_id();
     let channel = match fence.runtime_scope {
         crate::foundation::RuntimeScopeRefV1::Channel { channel_id, .. } => {
@@ -1494,21 +1501,9 @@ pub(super) async fn assert_locked_spell_item_authority(
         }
         crate::foundation::RuntimeScopeRefV1::Instance { .. } => None,
     };
-    assert_recovery_fence(tx, record).await?;
-    super::db::lock_admission_relations(tx).await?;
-    if command.game_session_id() != fence.game_session_id
-        || super::character_progression::assert_item_only_fence(tx, fence, node)
-            .await?
-            .is_err()
-    {
-        return Err(SpellItemError::Rejected("current Character item fence"));
-    }
     let physical_transaction: String = sqlx::query_scalar("SELECT pg_current_xact_id()::text")
         .fetch_one(&mut **tx)
         .await?;
-    // Channel ground triggers keep their original lock. Instance locks retain the tagged
-    // assignment key and cannot collide with a Channel having the same UUID bytes.
-    lock_ground_scope(tx, fence.runtime_scope).await?;
     Ok(SpellItemAuthority {
         root: root.clone(),
         due_read_only: false,
@@ -1523,6 +1518,34 @@ pub(super) async fn assert_locked_spell_item_authority(
         character_lease_generation: fence.character_lease_generation,
         connection_generation: fence.connection_generation,
     })
+}
+
+pub(super) async fn assert_current_spell_item_fence(
+    tx: &mut Transaction<'_, Postgres>,
+    record: &crate::character_recovery_fence::CharacterRecoveryFenceV1,
+    node: &NodeIncarnationProof,
+    fence: &CurrentCharacterItemFence,
+    command: CommandRef,
+    compatible_content_digest: [u8; 32],
+) -> Result<()> {
+    if compatible_content_digest == [0; 32] {
+        return Err(SpellItemError::Rejected(
+            "missing compatible Content binding",
+        ));
+    }
+    assert_recovery_fence(tx, record).await?;
+    super::db::lock_admission_relations(tx).await?;
+    if command.game_session_id() != fence.game_session_id
+        || super::character_progression::assert_item_only_fence(tx, fence, node)
+            .await?
+            .is_err()
+    {
+        return Err(SpellItemError::Rejected("current Character item fence"));
+    }
+    // Channel ground triggers keep their original lock. Instance locks retain the tagged
+    // assignment key and cannot collide with a Channel having the same UUID bytes.
+    lock_ground_scope(tx, fence.runtime_scope).await?;
+    Ok(())
 }
 
 pub async fn check_transaction(
@@ -1723,14 +1746,9 @@ async fn locked_tile_rows(
     target: &SpellGroundTarget,
 ) -> Result<Vec<sqlx::postgres::PgRow>> {
     check_transaction(tx, authority).await?;
-    let scope = SpellItemScopeAuthority {
-        physical_transaction: authority.physical_transaction.clone(),
-        runtime_scope: authority.runtime_scope,
-        world: authority.world,
-        channel: authority.channel,
-        ownership_generation: authority.ownership_generation,
-    };
-    locked_tile_rows_for_scope(tx, &scope, target).await
+    scoped_tile_rows(
+        tx, authority.runtime_scope(), authority.scope_generation(), target, true,
+    ).await
 }
 
 fn opposite_ground_floor(position: &[u8]) -> Option<Vec<u8>> {
@@ -1776,7 +1794,7 @@ pub async fn locked_tile_rows_for_scope(
     .await
 }
 
-async fn scoped_tile_rows(
+pub(super) async fn scoped_tile_rows(
     tx: &mut Transaction<'_, Postgres>,
     scope: crate::foundation::RuntimeScopeRefV1,
     generation: u64,

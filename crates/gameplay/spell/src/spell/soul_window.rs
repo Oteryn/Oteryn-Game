@@ -219,6 +219,20 @@ mod tests {
     }
 
     #[test]
+    fn idempotent_soul_open_replay_returns_the_recorded_window() {
+        let mut state = actor(10);
+        assert!(state.resolve_soul_window_open(240, Some(false), 5 * S));
+        let recorded = state.soul_window();
+        assert!(state.resolve_soul_window_open(240, Some(false), 5 * S));
+        assert_eq!(state.soul_window(), recorded);
+        assert_eq!(
+            cycle(&mut state, 125),
+            11,
+            "replay must not restart the cadence"
+        );
+    }
+
+    #[test]
     fn soul_stops_at_the_maximum_and_a_dead_actor_opens_nothing() {
         let mut full = actor(100);
         full.change_soul_window(open(false), 0);

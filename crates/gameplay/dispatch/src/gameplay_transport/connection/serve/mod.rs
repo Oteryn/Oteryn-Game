@@ -266,6 +266,7 @@ struct ServeState {
 /// A wire command belongs to one GameSession, even when a successor restarts
 /// generation1/command1 on the same socket. Never acknowledge stale-session
 /// bytes against the successor's fresh counter or charge its ingress window.
+/// Lookahead also uses this validator, so terminal callers record any loss.
 fn command_session_matches(
     frame: &[u8],
     admitted: AdmittedSession,
@@ -337,6 +338,10 @@ impl ServeEnd {
         admitted: AdmittedSession,
         phase: Option<&'static str>,
     ) -> ConnectionEnd {
+        if let Self::Closed(error) = &self {
+            crate::gameplay_transport::listener::transport_owner(admitted);
+            crate::gameplay_transport::tcp_tls::record_protocol_failure(error);
+        }
         let reason = match &self {
             Self::Transferred(_) => "transferred",
             Self::Disconnected => "disconnected",
@@ -434,7 +439,11 @@ async fn write_join_snapshot<S: AsyncWrite + Unpin>(
     policy: LivenessPolicy,
 ) -> Option<std::io::Result<()>> {
     let stall_bound = policy.interval.saturating_mul(policy.missed_limit);
-    let timed_out = || Some(Err(std::io::Error::from(std::io::ErrorKind::TimedOut)));
+    let timed_out = || {
+        Some(Err(
+            crate::gameplay_transport::tcp_tls::record_write_timeout(),
+        ))
+    };
     // Decision A: each frame is one peer-write leaf with its own stall bound, taken
     // again per frame; the timer stays outside the generation fence. The last frame
     // records publication in the same fenced future, so no pause can land between.
@@ -495,6 +504,7 @@ where
     let mut require_session_binding = false;
     let mut handoff_effect_start = None;
     loop {
+        crate::gameplay_transport::listener::transport_owner(admitted);
         let authority = scoped_authority.as_ref().unwrap_or(root_authority);
         let generation = admitted.continuity.connection_generation;
         // Keep the deadline-scoped join work from enlarging the live connection future.
@@ -602,6 +612,7 @@ where
             join_deadline =
                 Some(tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW);
         }
+        crate::gameplay_transport::listener::transport_owner(admitted);
         let generation = admitted.continuity.connection_generation;
         let playable = matches!(
             admitted.first_entry,

@@ -585,11 +585,32 @@ pub async fn use_chest(
                 return (UseDisposition::Committed, None, notice);
             }
             Err(ChestUseError::Mint(RewardClaimMintError::Unavailable(error))) => {
+                if last.is_some() {
+                    // A later preflight or checkout cannot disprove the earlier mint.
+                    return (UseDisposition::Rejected, last, GrantNotice::Unknown);
+                }
+                if !matches!(
+                    error,
+                    crate::durability::DurabilityError::CommitOutcomeUnknown
+                        | crate::durability::DurabilityError::RootPassDeadlineExceeded
+                        | crate::durability::DurabilityError::RootTaskFailed
+                        | crate::durability::DurabilityError::InvalidStoredState
+                ) {
+                    let error = ChestUseError::Mint(RewardClaimMintError::Unavailable(error));
+                    return (
+                        chest_use_disposition(&error),
+                        Some(error),
+                        GrantNotice::None,
+                    );
+                }
                 last = Some(ChestUseError::Mint(RewardClaimMintError::Unavailable(
                     error,
                 )));
             }
             Err(error) => {
+                if last.is_some() {
+                    return (UseDisposition::Rejected, last, GrantNotice::Unknown);
+                }
                 return (
                     chest_use_disposition(&error),
                     Some(error),

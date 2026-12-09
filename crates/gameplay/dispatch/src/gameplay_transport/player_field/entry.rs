@@ -167,11 +167,12 @@ impl PreparedPlayerFieldEntry {
         &self,
         owner: &ComposedFreshAdmission<'_, '_, '_>,
         tx: &mut Type2Transaction<'_>,
-        read: &storage::StandingTileRead,
+        write: &storage::StandingTileWrite<'_>,
         step: &storage::PlayerStepRead,
         room: &crate::content::QualifiedNativeEntryRoom,
         mint_death: fn() -> Option<crate::durability::character_death::PlayerDeathOccurrence>,
     ) -> Result<Option<PendingPlayerField>, DurabilityError> {
+        let read = write.read();
         if self.ticks.is_empty() {
             return Ok(None);
         }
@@ -223,7 +224,7 @@ impl PreparedPlayerFieldEntry {
             Some(
                 storage::assert_standing_field_source(
                     tx,
-                    read,
+                    write,
                     owner.root,
                     owner.character,
                     owner.holder,
@@ -354,7 +355,7 @@ impl PreparedPlayerFieldEntry {
                 amount
             } else {
                 owner
-                    .equipped_field_damage(tx, read, element, amount, true, cycle)
+                    .equipped_field_damage(tx, write, element, amount, true, cycle)
                     .await?
             };
             if magnitude == 0 {
@@ -456,7 +457,7 @@ impl PreparedPlayerFieldEntry {
             None
         };
         let binding = super::cycle_binding(&self.before, &next, self.position, &self.ticks);
-        pvp_storage::record_field_cycle_in_transaction(tx, read, cycle, binding)
+        pvp_storage::record_field_cycle_in_transaction(tx, write, cycle, binding)
             .await
             .map_err(|_| DurabilityError::Unavailable)?;
         Ok(Some(PendingPlayerField {

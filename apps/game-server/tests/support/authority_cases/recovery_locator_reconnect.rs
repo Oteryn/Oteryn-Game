@@ -42,7 +42,7 @@ const CHANNEL: &str = "2b020304-0506-7008-800a-0b0c0d0e0f2b";
 fn recovery_locator_same_session_reconnect_advances_only_on_commit() -> TestResult {
     run("locator_reconnect", async |h| {
         bind_assignment(h).await?;
-        let (evidence, peer) = platform(h).await?;
+        let (evidence, peer) = platform(h, 1).await?;
         let result = exercise(h, &evidence).await;
         peer.abort();
         result
@@ -252,7 +252,7 @@ async fn exercise(h: &Harness, evidence: &FreshEvidenceSource) -> TestResult {
     result
 }
 
-fn tls(alpn: &[u8]) -> TestResult<(Arc<rustls::ServerConfig>, CertificateDer<'static>)> {
+pub(super) fn tls(alpn: &[u8]) -> TestResult<(Arc<rustls::ServerConfig>, CertificateDer<'static>)> {
     let material = rcgen::generate_simple_self_signed(vec!["source.test".into()])?;
     let cert = material.cert.der().clone();
     let mut config = rustls::ServerConfig::builder_with_provider(Arc::new(
@@ -268,7 +268,10 @@ fn tls(alpn: &[u8]) -> TestResult<(Arc<rustls::ServerConfig>, CertificateDer<'st
     Ok((Arc::new(config), cert))
 }
 
-async fn platform(h: &Harness) -> TestResult<(FreshEvidenceSource, tokio::task::JoinHandle<()>)> {
+pub(super) async fn platform(
+    h: &Harness,
+    first_revision: u64,
+) -> TestResult<(FreshEvidenceSource, tokio::task::JoinHandle<()>)> {
     let (config, cert) = tls(b"http/1.1")?;
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let descriptor = ProducerDescriptor::new(
@@ -308,7 +311,7 @@ async fn platform(h: &Harness) -> TestResult<(FreshEvidenceSource, tokio::task::
     let peer = tokio::spawn(async move {
         let result: TestResult = async {
         let acceptor = tokio_rustls::TlsAcceptor::from(config);
-        for revision in 1u64.. {
+        for revision in first_revision.. {
             let (tcp, _) = listener.accept().await?;
             let mut stream = acceptor.accept(tcp).await?;
             let mut head = Vec::new();
@@ -379,7 +382,7 @@ fn signing_key(recovery: bool) -> SigningKey {
     SigningKey::from_bytes(&[if recovery { 23 } else { 31 }; 32])
 }
 
-fn token(recovery: bool, wrong_world: bool) -> TestResult<String> {
+pub(super) fn token(recovery: bool, wrong_world: bool) -> TestResult<String> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
     let header = json!({"alg":"Ed25519","kid":"locator-pg","typ": if recovery { "oteryn-recovery+jwt" } else { "oteryn-admission+jwt" }});
     let mut payload = json!({

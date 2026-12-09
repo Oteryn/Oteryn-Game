@@ -159,6 +159,8 @@ crates/gameplay/world/src/movement/source_floor_change.rs | source_step_seal::Se
 crates/gameplay/dispatch/src/gameplay_transport/item_use/soul_war_source.rs | source_reservation_seal::Sealed | PendingSourceUse
 crates/gameplay/dispatch/src/gameplay_transport/loop_move/elemental_arrival/realization.rs | source_reservation_seal::Sealed | RealizationGuard
 crates/gameplay/dispatch/src/gameplay_transport/monster_profile_cycle/rotten_area.rs | source_reservation_seal::Sealed | CohortProof
+# AdoptMap is test-only and compiled only in dispatch's PostgreSQL test module.
+crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/monster_push.rs | map_initializer_seal::Sealed | AdoptMap<'_>
 crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qn1_environment_field.rs | map_initializer_seal::Sealed | MapFixture
 crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/qn1_elemental_world_pin/handoff.rs | map_initializer_seal::Sealed | EmptyMap
 crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/underwater_drowning.rs | map_initializer_seal::Sealed | FieldFixture

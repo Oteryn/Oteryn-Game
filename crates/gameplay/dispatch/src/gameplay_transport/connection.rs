@@ -1473,12 +1473,7 @@ where
         }
         Ok(_) => FoundationProtocolError::UnknownMessageType,
     };
-    let _ = join_leaf_wait(
-        ADMISSION_REFUSAL_WRITE_BOUND,
-        send_error(stream, error, admitted.continuity.connection_generation),
-    )
-    .await;
-    ConnectionEnd::AdmittedThenClosed(admitted, error)
+    close_admitted(stream, admitted, error).await
 }
 
 /// ARCH-PROGRESSION-SOURCE-0 §1.5: an admitted session that is not playable but holds a runtime
@@ -1678,6 +1673,7 @@ where
             ready.await;
         }
     }
+    super::listener::transport_owner(admitted);
     let end = serve::start_admitted_actor(stream, admitted, authority, policy, deadline).await;
     #[cfg(test)]
     if let Ok(probe) = super::store::STORE_LOOKUP_PROBE.try_with(std::sync::Arc::clone) {
@@ -1700,6 +1696,9 @@ where
         _ => admitted,
     };
     let ended = authority.current_activity_connection(ended);
+    super::listener::transport_owner(ended);
+    #[cfg(test)]
+    super::listener::reconnect_checkpoint(super::listener::ReconnectCheckpoint::ServeEnded).await;
     let (actor, session) = (ended.runtime_actor, ended.game_session_id);
     // CHASE-1 (`RANGED0-RL-03`): the ended connection drives no more chase, so its waiting
     // search leaves the Channel's ordering now rather than holding a place through the grace.
@@ -1723,7 +1722,7 @@ where
 /// gets `Rejected`, the one refusal it can decode, for any of them. So does a session without
 /// capability 11 for the dispositions 11 to 17 (WORLD-INTERACTION-0 §10.1), and a session without
 /// capability 22 for the dispositions 18 and 19 (RUNE-USE-0 §4).
-fn negotiated_use_disposition(
+pub(super) fn negotiated_use_disposition(
     capabilities: UseCapabilities,
     disposition: UseDisposition,
     gate_message_id: Option<u8>,
@@ -1764,10 +1763,10 @@ fn negotiated_use_disposition(
 /// The capabilities that widen the USE result: 15 `ITEM_USE_V1`, 11 `WORLD_INTERACTION_V1` and 22
 /// `RUNE_USE_V1`.
 #[derive(Debug, Clone, Copy)]
-struct UseCapabilities {
-    item_use: bool,
-    world_interaction: bool,
-    rune_use: bool,
+pub(super) struct UseCapabilities {
+    pub(super) item_use: bool,
+    pub(super) world_interaction: bool,
+    pub(super) rune_use: bool,
 }
 
 pub(super) fn vitals_delta_publishable(
@@ -2080,7 +2079,10 @@ async fn close_admitted<S: AsyncWrite + Unpin>(
     admitted: AdmittedSession,
     error: FoundationProtocolError,
 ) -> ConnectionEnd {
-    let _ = join_leaf_wait(
+    super::listener::transport_owner(admitted);
+    super::tcp_tls::record_protocol_failure(&error);
+    let _ = bounded_leaf_wait(
+        None,
         ADMISSION_REFUSAL_WRITE_BOUND,
         send_error(stream, error, admitted.continuity.connection_generation),
     )
@@ -2107,8 +2109,15 @@ async fn write_join_frame<S: AsyncWrite + Unpin>(
     .await
     {
         Some(Ok(())) => Ok(()),
-        None if !started => Err(join_unavailable(stream, admitted, generation).await),
-        Some(Err(_)) | None => Err(ConnectionEnd::AdmittedThenDisconnected(admitted)),
+        Some(Err(_)) => Err(ConnectionEnd::AdmittedThenDisconnected(admitted)),
+        None => {
+            super::tcp_tls::record_write_timeout();
+            if started {
+                Err(ConnectionEnd::AdmittedThenDisconnected(admitted))
+            } else {
+                Err(join_unavailable(stream, admitted, generation).await)
+            }
+        }
     }
 }
 
@@ -2227,7 +2236,7 @@ async fn send_join_unavailable<S: AsyncWrite + Unpin>(
     generation: u64,
     join: Option<tokio::time::Instant>,
 ) {
-    let _ = bounded_leaf_wait(
+    if bounded_leaf_wait(
         join,
         ADMISSION_REFUSAL_WRITE_BOUND,
         send_error(
@@ -2236,7 +2245,11 @@ async fn send_join_unavailable<S: AsyncWrite + Unpin>(
             generation,
         ),
     )
-    .await;
+    .await
+    .is_none()
+    {
+        super::tcp_tls::record_write_timeout();
+    }
 }
 
 /// `AdmittedThenDisconnected` after [`send_join_unavailable`].

@@ -1841,8 +1841,19 @@ fn wp3_commit_outcome_unknown_retires_holder_and_preserves_success_path()
                     Err(DurabilityError::CommitOutcomeUnknown)
                 ));
                 assert!(!root.is_ready(), "ambiguous holder must not return to idle");
-                assert!(root.has_ready_demand());
-                assert!(root.maintain_ready_once().await?);
+                // Retraction schedules recovery asynchronously. Observe the
+                // successor without requesting maintenance from this caller.
+                tokio::time::timeout(durability::ROOT_RECOVERY_WINDOW, async {
+                    loop {
+                        let returned = root.holder_return_notification();
+                        if root.is_ready() {
+                            break;
+                        }
+                        returned.await;
+                    }
+                })
+                .await
+                .map_err(|_| std::io::Error::other("retired holder did not recover"))?;
 
                 let marker: Option<String> =
                     (match root.checkout_semantic_pass().checkout_outcome() {
@@ -1881,7 +1892,9 @@ fn wp3_commit_outcome_unknown_retires_holder_and_preserves_success_path()
             .await;
 
             database.cleanup().await?;
-            result
+            result.inspect(|()| {
+                eprintln!("POSTGRES_CASE_COMPLETED wp3_commit_outcome_unknown_retires_holder_and_preserves_success_path");
+            })
         })
 }
 

@@ -1075,6 +1075,35 @@ impl DurabilityRoot {
             .await?
     }
 
+    /// Resolve a retained reward USE without running the mint again. The caller
+    /// retains the original command and wire identity in the session ledger.
+    pub async fn read_reward_use_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+    ) -> std::result::Result<bool, DurabilityError> {
+        if command.game_session_id() != fence.game_session_id {
+            return Err(DurabilityError::InvalidStoredState);
+        }
+        let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
+        // The unknown COMMIT can retire the only holder before recovery starts.
+        self.issue_ready_semantic_pass().await?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            assert_recovery_fence(&mut tx, &recovery).await?;
+            lock_cause(&mut tx, command).await?;
+            let character: Option<Vec<u8>> = sqlx::query_scalar(
+                "SELECT uuid_send(character_id) FROM game_reward_claim_mint_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric")
+                .bind(command.game_session_id().as_bytes().as_slice())
+                .bind(command.command_id().get().to_string()).fetch_optional(&mut *tx).await?;
+            if character.as_ref().is_some_and(|character| character != fence.character_id.as_bytes()) {
+                return Err(DurabilityError::InvalidStoredState);
+            }
+            commit_semantic_read(tx, deadline).await?;
+            Ok(character.is_some())
+        })).await
+    }
+
     /// Resolve an unknown outcome. The cause lock waits for any in-flight
     /// attempt, so `None` proves nothing committed for this CommandRef and the
     /// same candidate may be retried. Never reacquires session authority.

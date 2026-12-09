@@ -75,7 +75,9 @@ fn read_only_assignment_commit_deadline_is_busy_and_retryable() -> fixture::Test
                         fixture::Harness::create(admin, "semantic_commit_deadline", true).await?;
                     let result = exercise(&h).await;
                     h.cleanup().await?;
-                    result
+                    result.inspect(|()| {
+                        eprintln!("POSTGRES_CASE_COMPLETED read_only_assignment_commit_deadline_is_busy_and_retryable");
+                    })
                 })
                 .map_err(fixture::debug)
         })?

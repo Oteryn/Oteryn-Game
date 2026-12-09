@@ -236,6 +236,15 @@ fn body(case: Case, admin: String) -> TestResult {
                 .current_session_at(deps.admitted.game_session_id)
                 .await?
                 .0;
+        if matches!(
+            case,
+            Case::HotkeyEquip | Case::HotkeyEquipLeatherHelmet | Case::HotkeyEquipOpenPvp
+        ) {
+            // Equipment clock checkpoints fence the actor against the durable lease.
+            deps.runtime.lock().await.bind_attacker_lease(
+                deps.actor, deps.admitted.game_session_id, current.current_character_lease(),
+            ).map_err(debug)?;
+        }
         let mut admitted = deps.admitted;
         admitted.runtime_actor = Some(deps.actor);
         admitted.first_entry = FirstEntryOutcome::Positioned;

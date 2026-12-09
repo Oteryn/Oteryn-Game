@@ -164,6 +164,32 @@ fn achievements_shell_input_pages_refusal_retry_and_logout() -> Result<(), Error
 }
 
 #[test]
+fn account_achievements_open_during_admission_sends_refresh_when_ready() -> Result<(), Error> {
+    let (link, mut commands, outbox) = play_channel();
+    outbox.begin_exchange_admission();
+    outbox.achievements_initialize();
+    assert!(link.achievements_panel().selected);
+    let open = NormalizedInputEvent::Key {
+        code: KeyCode::new(4)?,
+        state: ButtonState::Pressed,
+        modifiers: Modifiers::one(Modifier::Control).with(Modifier::Shift),
+        repeat: false,
+    };
+    assert!(link.achievements_input(&[open]));
+    assert!(commands.try_recv().is_err());
+
+    outbox.scope_initialized();
+    let refreshed = outbox
+        .take_test_account_read(&mut commands, 0)
+        .and_then(|attempt| outbox.finish_test_account_read(attempt, &Response::Refused));
+    assert!(
+        refreshed.is_ok(),
+        "opening achievements during admission must send a refresh once reads are accepted: {refreshed:?}"
+    );
+    Ok(())
+}
+
+#[test]
 fn account_browser_follows_real_page_commands_before_global_secret_filtering() -> Result<(), Error>
 {
     use oteryn_client_ui::account_achievements::{AchievementFilter, catalog_rows};

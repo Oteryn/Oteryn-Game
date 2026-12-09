@@ -132,7 +132,7 @@ pub(super) async fn execute(
             Ok(Some(crate::durability::command_replay::CommandReceipt::Stale)) => return refuse(UseDisposition::StaleState),
                 Ok(Some(_)) => return refuse(UseDisposition::Committed),
             Ok(None) => {}
-            Err(_) => return refuse(UseDisposition::Exhausted),
+            Err(_) => return refuse(UseDisposition::Rejected),
         }
     }
     if fence.game_session_id != admitted.game_session_id
@@ -212,11 +212,12 @@ pub(super) async fn execute(
                 .await
             {
                 Ok(reply) => Some(wire::Reply::Applied(reply.disposition)),
-                Err(
-                    crate::durability::DurabilityError::CommitOutcomeUnknown
-                    | crate::durability::DurabilityError::CommitTransactionTimeout,
-                ) => {
+                Err(crate::durability::DurabilityError::CommitOutcomeUnknown) => {
                     owner.states.command_ingress.wait_for_use_receipt(reference);
+                    refuse(UseDisposition::Rejected)
+                }
+                Err(crate::durability::DurabilityError::CommitTransactionTimeout | crate::durability::DurabilityError::CommitRejected) => {
+                    owner.states.command_ingress.set_use_receipt(reference, None);
                     refuse(UseDisposition::Rejected)
                 }
                 // The routing layer encodes the typed refusal through the sequencer.

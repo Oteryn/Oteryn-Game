@@ -1117,6 +1117,15 @@ pub trait FreshAdmissionAuthority {
         async { Some(UseOutcome::rejected()) }
     }
 
+    /// Whether this projected source can terminalize when the initial USE receipt is unreadable.
+    /// An unknown definition leaves the ordinal retryable.
+    fn use_receipt_read_failure_is_terminal(
+        &self,
+        _definition: std::num::NonZeroU32,
+    ) -> impl Future<Output = bool> {
+        async { false }
+    }
+
     /// ITEM-VIEW-1b: the admitted Character's main backpack and its direct entries
     /// (`read_character_backpack`) for domain 9, read for the snapshot and after each committed
     /// `USE`. `None` when it cannot be read: a session that selected capability 4 then fails
