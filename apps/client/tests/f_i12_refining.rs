@@ -11,7 +11,7 @@ use wire::world_object::{MapUseTarget, UseDisposition, UseIntent, UseTarget};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
-const CAPABILITIES: &[u32] = &[4, 11, 15];
+const CAPABILITIES: &[u32] = &[4, 6, 11, 15, 18];
 const DEADLINE: Duration = Duration::from_secs(5);
 
 struct Capture {
@@ -245,16 +245,52 @@ async fn admit_peer(peer: &mut tokio::io::DuplexStream, capture: &Capture) -> Te
         })?,
     )
     .await?;
-    let spatial =
-        wire::world_spatial::encode_world_spatial(&wire::world_spatial::WorldSpatialObservation {
-            content_generation: [0x11; 32],
-            actor_position: wire::world_spatial::ActorPosition {
-                x: 100,
-                y: 200,
-                floor: 0,
+    let position = wire::world_spatial::ActorPosition {
+        x: 100,
+        y: 200,
+        floor: 0,
+    };
+    let generation = [0x11; 32];
+    use wire::world_spatial_entities::{
+        EntityDetail, EntityKind, EntityRef, WorldSpatialEntitiesSnapshot, WorldSpatialEntity,
+        encode_world_spatial_entities_snapshot,
+    };
+    let spatial = encode_world_spatial_entities_snapshot(&WorldSpatialEntitiesSnapshot {
+        content_generation: generation,
+        actor_position: position,
+        own_identity: id(5),
+        entities: vec![WorldSpatialEntity {
+            entity: EntityRef {
+                identity: id(5),
+                generation: 1,
             },
-        });
-    let overlay = wire::world_object::encode_world_object_overlay_snapshot(&[]).map_err(debug)?;
+            position,
+            kind: EntityKind::Player,
+            detail: EntityDetail::Actor {
+                direction: wire::world_spatial::StepDirection::South,
+                appearance_ref: 1,
+                health_percent: 100,
+            },
+            display_name: None,
+            motion: None,
+        }],
+    })
+    .map_err(debug)?;
+    use wire::world_map::{MapViewHeader, WorldMapViewSnapshot, encode_world_map_snapshot};
+    let map = encode_world_map_snapshot(&WorldMapViewSnapshot {
+        header: MapViewHeader {
+            content_generation: generation,
+            bundle_digest: [0x22; 32],
+            reset_epoch: 1,
+            origin: position,
+            first_visible_floor: 0,
+        },
+        tiles: vec![],
+    })
+    .map_err(debug)?;
+    let container =
+        wire::item_view::encode_open_container(&wire::item_view::OpenContainer::default())
+            .map_err(debug)?;
     for frame in wire::encode_single_chunk_snapshot(
         1,
         1,
@@ -263,20 +299,26 @@ async fn admit_peer(peer: &mut tokio::io::DuplexStream, capture: &Capture) -> Te
             wire::DomainSnapshot {
                 domain_id: 1,
                 revision: 1,
-                snapshot_type: 1,
+                snapshot_type: 2,
                 payload: &spatial,
-            },
-            wire::DomainSnapshot {
-                domain_id: 2,
-                revision: 1,
-                snapshot_type: 1,
-                payload: &overlay,
             },
             wire::DomainSnapshot {
                 domain_id: STATE_DOMAIN_CHARACTER_INVENTORY,
                 revision: capture.revision,
                 snapshot_type: SNAPSHOT_TYPE_CHARACTER_INVENTORY_V1,
                 payload: &capture.snapshot,
+            },
+            wire::DomainSnapshot {
+                domain_id: wire::item_view::STATE_DOMAIN_OPEN_CONTAINER,
+                revision: 1,
+                snapshot_type: wire::item_view::SNAPSHOT_TYPE_OPEN_CONTAINER_V1,
+                payload: &container,
+            },
+            wire::DomainSnapshot {
+                domain_id: wire::world_map::STATE_DOMAIN_WORLD_MAP_VIEW,
+                revision: 1,
+                snapshot_type: wire::world_map::SNAPSHOT_TYPE_WORLD_MAP_VIEW_SNAPSHOT_V1,
+                payload: &map,
             },
         ],
     )? {
