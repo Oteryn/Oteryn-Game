@@ -1,6 +1,6 @@
-use super::autowalk_fixtures::{read, send};
-use super::fixture::{Harness, debug, join_two, run};
-use super::{Dependencies, TestResult, prepare_current_session};
+use super::super::autowalk_fixtures::{read, send};
+use super::super::fixture::{Harness, debug, join_two, run};
+use super::super::{Dependencies, TestResult, prepare_current_session};
 use crate::gameplay_transport::capabilities::{
     BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
 };

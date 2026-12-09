@@ -1,6 +1,6 @@
-use super::autowalk_fixtures::{COIN, DOOR, at, bundle, pos, read, send};
-use super::fixture::{Harness, debug, join_two, run};
-use super::{Dependencies, TestResult, prepare_current_session};
+use super::super::autowalk_fixtures::{COIN, DOOR, at, bundle, pos, read, send};
+use super::super::fixture::{Harness, debug, join_two, run};
+use super::super::{Dependencies, TestResult, prepare_current_session};
 use crate::content::channel_content_pin::ChannelContentPin;
 use crate::durability::DurabilityRoot;
 use crate::durability::fresh_admission::FreshAdmissionStore;
@@ -82,11 +82,11 @@ fn run_case(name: &'static str, case: Parity) -> TestResult {
                     .open_character_authority(&seal)
                     .await
                     .map_err(debug)?;
-                let world = crate::foundation::WorldId::decode(&super::id(42)).map_err(debug)?;
+                let world = crate::foundation::WorldId::decode(&super::super::id(42)).map_err(debug)?;
                 let channel =
-                    crate::foundation::ChannelId::decode(&super::id(43)).map_err(debug)?;
+                    crate::foundation::ChannelId::decode(&super::super::id(43)).map_err(debug)?;
                 let (controller, pin) =
-                    super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+                    super::super::death_ml_loss_composed_fixtures::production_generation_with_pin(
                         world,
                         "content-1",
                     )?;
