@@ -107,7 +107,7 @@ async fn startup(peer: &mut DuplexStream) -> TestResult {
                 domain_id: 10,
                 revision: 1,
                 snapshot_type: 1,
-                payload: &[16, 1, 24, 1, 32, 1, 40, 0],
+                payload: &[16, 1, 24, 1, 32, 1],
             },
         ],
     )? {
@@ -169,7 +169,7 @@ async fn replay() -> TestResult {
     let refused = [
         10, 20, 10, 16, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 16, 2,
     ];
-    let chasing = [16, 1, 24, 2, 32, 1, 40, 0];
+    let chasing = [16, 1, 24, 2, 32, 1];
     let fighting = [target.as_slice(), &[16, 1, 24, 2, 32, 1, 40, 1]].concat();
     let stopped = [16, 1, 24, 2, 32, 1, 40, 1];
     let exchanges = [
