@@ -8,7 +8,7 @@ pub(super) fn build(
     skins: &Skins,
     generation: u64,
     serial: u64,
-    panel: &ImbuePanel,
+    (panel, notice): (&ImbuePanel, Option<&str>),
     items: &[ItemEntry],
     selection: &Selection,
 ) -> Entity {
@@ -339,6 +339,9 @@ pub(super) fn build(
     }
     if let Some(feedback) = panel.feedback {
         text(commands, skins, window, feedback);
+    }
+    if let Some(notice) = notice {
+        text(commands, skins, window, notice);
     }
     if let Some(feedback) = panel.details_feedback {
         text(commands, skins, window, feedback);

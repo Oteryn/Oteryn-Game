@@ -86,6 +86,14 @@ fn e2e_mkt_cancel_lost_ack_signed_replay() -> TestResult {
     )
 }
 
+#[test]
+fn e2e_mkt_reconcile_path_replays_pending_ordinal_without_double_settlement() -> TestResult {
+    timed(
+        "e2e_mkt_reconcile_path_replays_pending_ordinal_without_double_settlement",
+        Case::CancelLostAck,
+    )
+}
+
 /// A cancel of an already-closed offer commits refusal code 6. After a lost
 /// commit acknowledgement, signed resume preserves the refusal and the original loss.
 #[test]

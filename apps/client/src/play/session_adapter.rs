@@ -280,12 +280,6 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
     fn imbue_selected(&self) -> bool {
         self.is_selected(oteryn_session::imbuement::CAPABILITY_IMBUE_V1)
     }
-    async fn imbue(
-        &mut self,
-        command: &oteryn_client_runtime::imbue::ImbueCommand,
-    ) -> Result<oteryn_client_runtime::imbue::ImbueResponse, SessionError> {
-        oteryn_client_runtime::imbue::send(self, command).await
-    }
     fn player_trade_items(&self) -> oteryn_client_runtime::player_trade::TradeItems {
         super::super::feature_0060_player_trade::protocol::initial_items(self)
     }

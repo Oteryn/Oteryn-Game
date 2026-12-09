@@ -54,7 +54,13 @@ impl Panel {
         let mut success_feedback = tr!("House updated");
         let result = if acl_read {
             house::decode_house_acl_snapshot(&reply.payload)
-                .map_err(|_| "Invalid house ACL reply")
+                .map_err(|_| match house::result_with_refusal(&reply.payload) {
+                    Ok((_, _, Some(reason))) => crate::localization::tr(reason.reference_message()),
+                    Ok((disposition, _, None)) if disposition != 1 => {
+                        tr!("The server refused the action")
+                    }
+                    _ => "Invalid house ACL reply",
+                })
                 .map(|snapshot| {
                     if let Some(row) = self.page.rows.get_mut(self.pending_index) {
                         row.acl_revision = snapshot.revision;

@@ -1749,7 +1749,7 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
         Target::Ground(_) => (KIND_GROUND, None, None),
     };
     let mut teleport_landing = None;
-    let target = match target {
+    let (target, ground_authority) = match target {
         Target::Ground(mut ground) => {
             // ITEMMOVE1-RL-02: the channel's row lock serializes its drops, so the count read
             // after it is exact; a drop over the cap is BLOCKED.
@@ -1833,9 +1833,9 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
                     i16::try_from(cell.z).map_err(|_| DurabilityError::InvalidStoredState)?;
                 teleport_landing = Some((cell.x, cell.y, floor));
             }
-            Target::Ground(ground)
+            (Target::Ground(ground), Some(authority))
         }
-        target => target,
+        target => (target, None),
     };
 
     let to_position = if let Target::Ground(ground) = &target {
@@ -2090,8 +2090,7 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
             Target::Ground(ground) => {
                 write_loop_ground(
                     tx,
-                    scope,
-                    fence.scope_ownership_generation.get(),
+                    ground_authority.as_ref().ok_or(DurabilityError::InvalidStoredState)?,
                     placed_item,
                     ground,
                 )
@@ -2177,11 +2176,11 @@ async fn write_loop_item_successor(
 
 async fn write_loop_ground(
     tx: &mut Transaction<'_, Postgres>,
-    scope: RuntimeScopeRefV1,
-    generation: u64,
+    authority: &super::spell_item_transaction::SpellItemScopeAuthority,
     item: [u8; 16],
     ground: &GroundPlacement,
 ) -> Result<(), sqlx::Error> {
+    let scope = authority.runtime_scope();
     let (kind, channel, instance) = ground_scope_columns(scope);
     sqlx::query(
         "INSERT INTO game_item_ground_locations (item_instance_id, world_id,
@@ -2195,7 +2194,7 @@ async fn write_loop_ground(
     .bind(item.as_slice())
     .bind(scope.world_id().as_bytes().as_slice())
     .bind(channel.map(|id| id.to_vec()))
-    .bind(generation.to_string())
+    .bind(authority.generation().to_string())
     .bind(&ground.spatial_position)
     .bind(&ground.corpse_ref)
     .bind(&ground.map_revision)

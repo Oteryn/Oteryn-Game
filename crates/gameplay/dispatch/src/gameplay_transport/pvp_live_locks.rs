@@ -113,9 +113,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         generation: Option<u64>,
     ) -> Result<(), crate::durability::DurabilityError> {
         let deadline = operation_deadline(COMMAND_HOLDER_WINDOW);
+        self.refresh_pvp_locks_with_deadlines(actor, session, generation, deadline, deadline)
+            .await
+    }
+
+    pub(in crate::gameplay_transport) async fn refresh_pvp_locks_for_logout(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Result<(), crate::durability::DurabilityError> {
+        let deadline = operation_deadline(crate::durability::ROOT_RECOVERY_WINDOW);
+        // Let checkout exhaustion return its holder error before the logout
+        // watchdog can cancel the read and classify the outcome as unknown.
+        let retry_deadline = tokio::time::Instant::now() + COMMAND_HOLDER_WINDOW;
+        self.refresh_pvp_locks_with_deadlines(actor, session, None, deadline, retry_deadline)
+            .await
+    }
+
+    async fn refresh_pvp_locks_with_deadlines(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        generation: Option<u64>,
+        deadline: tokio::time::Instant,
+        retry_deadline: tokio::time::Instant,
+    ) -> Result<(), crate::durability::DurabilityError> {
         within_operation(
             deadline,
-            self.refresh_pvp_locks_until(actor, session, generation),
+            self.refresh_pvp_locks_until(actor, session, generation, retry_deadline),
         )
         .await
         .map_err(|_| crate::durability::DurabilityError::RootPassDeadlineExceeded)?
@@ -126,6 +151,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         session: crate::foundation::GameSessionId,
         generation: Option<u64>,
+        retry_deadline: tokio::time::Instant,
     ) -> Result<(), crate::durability::DurabilityError> {
         use crate::durability::{
             DurabilityError, character_progression::CharacterProgressionError,
@@ -141,8 +167,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 states.cooldown_transport_generation(actor, session),
             )
         };
-        let budget =
+        let mut budget =
             crate::gameplay_transport::AdmissionRetryBudget::for_foreground_command(self.root)?;
+        budget.deadline = budget.deadline.min(retry_deadline);
         let (fence, stored) = budget
             .retry_durability("pvp_refresh", async || {
                 self.root

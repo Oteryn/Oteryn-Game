@@ -241,7 +241,7 @@ pub async fn push_monster_ground_items_in_transaction(
                 content_revision: row.try_get("content_revision")?,
                 native_room_placement_context: row.try_get("placement_context")?,
             };
-            write_loop_ground(tx, scope, generation, item.item_instance_id, &ground).await?;
+            write_loop_ground(tx, authority, item.item_instance_id, &ground).await?;
         }
         // A subsequent push may top up this same stack. Prove this successor
         // while it is still the current version, then restore the usual mode.

@@ -62,9 +62,11 @@ impl PlayerStepRead {
 
     /// The DB independently verifies the current session, node and scope. The SQL
     /// Ground lock stays in the transaction until physical publication or rollback.
+    #[allow(clippy::too_many_arguments, reason = "reprove the captured STEP in its lane and SQL transaction")]
     pub async fn read_tile(
         &self,
         tx: &mut Transaction<'_, Postgres>,
+        permit: &SpellLanePermit,
         root: &DurabilityRoot,
         recovery: &ReconciledCharacterAuthority<'_, '_>,
         node: &NodeIncarnationProof,
@@ -82,7 +84,7 @@ impl PlayerStepRead {
         let record = recovery.record_for(root)
             .map_err(|_| SpellItemError::Rejected("standing read recovery authority"))?;
         read_standing_player_tile_with_recovery(
-            tx, root, &record, node, fence, self.content_digest(), target, self.forced,
+            tx, permit, root, &record, node, fence, self.content_digest(), target, self.forced,
         ).await
     }
 

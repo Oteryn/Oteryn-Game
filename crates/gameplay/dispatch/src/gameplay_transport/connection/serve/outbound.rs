@@ -12,12 +12,7 @@ pub(super) async fn write_frame<W: AsyncWrite + Unpin>(
         crate::gameplay_transport::tcp_tls::write_frame(stream, frame),
     )
     .await
-    .map_err(|_| {
-        std::io::Error::new(
-            std::io::ErrorKind::TimedOut,
-            "gameplay frame write timed out",
-        )
-    })?
+    .map_err(|_| crate::gameplay_transport::tcp_tls::record_write_timeout())?
 }
 
 pub(super) async fn stash_delta<W: AsyncWrite + Unpin>(
@@ -330,7 +325,7 @@ where
             return Err(ServeEnd::Disconnected);
         }
     }
-    emit(
+    start_emit(
         stream,
         authority,
         session,
@@ -341,6 +336,32 @@ where
     )
     .await?;
     super::analyser::emit(stream, authority, session).await
+}
+
+// The result publication frame stays live while post-command projections run.
+#[inline(never)]
+fn start_emit<'a, S, A>(
+    stream: &'a mut S,
+    authority: &'a A,
+    session: &'a mut ServeState,
+    command: oteryn_protocol_oteryn::ClientCommandView<'a>,
+    dispatch: Dispatch,
+    npc_relocation: Option<WorldSpatialObservation>,
+    training_logged_out: bool,
+) -> std::pin::Pin<Box<impl Future<Output = Result<(), ServeEnd>> + 'a>>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
+    Box::pin(emit(
+        stream,
+        authority,
+        session,
+        command,
+        dispatch,
+        npc_relocation,
+        training_logged_out,
+    ))
 }
 
 async fn emit<S, A>(

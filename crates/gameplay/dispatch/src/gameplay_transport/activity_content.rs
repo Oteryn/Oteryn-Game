@@ -1,15 +1,120 @@
 //! Instantiate only a qualified template in a fresh independently ready scope.
 use super::activity_runtime::{ActivityRuntimeAssets, ActivityTemplateKey};
-use super::{ComposedFreshAdmission, SeamRooms};
+use super::{AdmissionRefusal, AdmissionRetryBudget, ComposedFreshAdmission, SeamRooms};
 use crate::durability::activity_handoff::boss_room::BossRoomDefinition;
 use crate::durability::activity_handoff::{ActivityHandoffOwner, ActivityRefusal};
+use crate::durability::runtime_scope_assignment::{AssignmentError, RuntimeScopeAssignment};
 use crate::foundation::{ChannelRuntimeV1, RuntimeScopeRefV1};
 mod capacity;
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static ASSIGNMENT_READ_FAILURES: (AssignmentReadFault, std::cell::Cell<usize>);
+    pub(super) static ASSIGNMENT_READ_PAUSE: std::sync::Arc<tokio::sync::Barrier>;
+}
+
+#[cfg(test)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum AssignmentReadFault {
+    UnavailableOnce,
+    Unavailable,
+    InvalidStoredState,
+}
+
 impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
+    async fn retry_activity_load<T>(
+        &self,
+        mut load: impl AsyncFnMut() -> Result<T, ActivityRefusal>,
+    ) -> Result<T, ActivityRefusal> {
+        // Each attempt holds the transition lock and revalidates its inputs.
+        // Back off after the attempt has released the lock.
+        let mut retry = None;
+        loop {
+            match load().await {
+                Err(ActivityRefusal::Busy) => {
+                    // Start the retry window at the first failure. The initial
+                    // read's own pass deadline can exceed the retry window.
+                    let budget =
+                        retry.get_or_insert_with(|| AdmissionRetryBudget::for_command(self.root));
+                    // An idle holder can grant an immediate turn. Back off
+                    // when the read failed despite a ready holder.
+                    let retry_read = if self.root.is_ready() {
+                        budget.retries_changed_snapshot().await
+                    } else {
+                        budget
+                            .retries_unavailable(AdmissionRefusal::Unavailable)
+                            .await
+                    };
+                    if !retry_read {
+                        return Err(ActivityRefusal::Busy);
+                    }
+                }
+                result => return result,
+            }
+        }
+    }
+
+    async fn load_activity_assignment(
+        &self,
+        scope: RuntimeScopeRefV1,
+    ) -> Result<Option<RuntimeScopeAssignment>, ActivityRefusal> {
+        self.read_activity_assignment(scope)
+            .await
+            .map_err(|error| match error {
+                AssignmentError::Unavailable(error) if error.is_holder_unavailable() => {
+                    ActivityRefusal::Busy
+                }
+                _ => ActivityRefusal::AuthorityRejected,
+            })
+    }
+
+    pub(super) async fn read_activity_assignment(
+        &self,
+        scope: RuntimeScopeRefV1,
+    ) -> Result<Option<RuntimeScopeAssignment>, AssignmentError> {
+        #[cfg(test)]
+        if let Ok(Some(error)) = ASSIGNMENT_READ_FAILURES.try_with(|(fault, failures)| {
+            use crate::durability::DurabilityError;
+            if *fault == AssignmentReadFault::UnavailableOnce && failures.get() != 0 {
+                return None;
+            }
+            failures.set(failures.get() + 1);
+            Some(match fault {
+                AssignmentReadFault::UnavailableOnce | AssignmentReadFault::Unavailable => {
+                    DurabilityError::RootNotReady
+                }
+                AssignmentReadFault::InvalidStoredState => DurabilityError::InvalidStoredState,
+            })
+        }) {
+            return Err(AssignmentError::Unavailable(error));
+        }
+        let assignment = self.root.read_runtime_scope_assignment(scope).await?;
+        #[cfg(test)]
+        if assignment.is_some()
+            && let Ok(pause) = ASSIGNMENT_READ_PAUSE.try_with(std::sync::Arc::clone)
+        {
+            pause.wait().await;
+            pause.wait().await;
+        }
+        Ok(assignment)
+    }
+
     /// A pinned source map uses its own frame. Allocation and readiness still
     /// come only from the existing control owner; this method creates neither.
     pub(super) async fn ensure_pinned_source_runtime(
+        &self,
+        source: crate::content::bosses::activity_template::PinnedActivitySourceRoom,
+        initial_boss: Option<(&str, crate::foundation::MovementLocalPosition)>,
+        capacity: usize,
+    ) -> Result<super::activity_runtime::RegisteredRuntime<'a>, ActivityRefusal> {
+        self.retry_activity_load(async || {
+            self.load_pinned_source_runtime(source, initial_boss, capacity)
+                .await
+        })
+        .await
+    }
+
+    async fn load_pinned_source_runtime(
         &self,
         source: crate::content::bosses::activity_template::PinnedActivitySourceRoom,
         initial_boss: Option<(&str, crate::foundation::MovementLocalPosition)>,
@@ -133,10 +238,8 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                     continue;
                 }
                 let assignment = self
-                    .root
-                    .read_runtime_scope_assignment(allocation.scope)
-                    .await
-                    .map_err(|_| ActivityRefusal::AuthorityRejected)?
+                    .load_activity_assignment(allocation.scope)
+                    .await?
                     .ok_or(ActivityRefusal::NoCapacity)?;
                 if assignment.ownership_generation != allocation.generation.get()
                     || assignment.source_revision != allocation.source_revision
@@ -252,8 +355,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                     source_callbacks,
                     owned_room,
                 )
-                .await
-                .map_err(|_| ActivityRefusal::ContentUnavailable)?;
+                .await?;
                 return self
                     .activity_runtimes
                     .get(allocation.scope, allocation.generation.get())
@@ -281,6 +383,14 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         if super::primal_entry::is_primal(&definition.boss_key) {
             return self.ensure_primal_definition_runtime(definition).await;
         }
+        self.retry_activity_load(async || self.load_activity_template_runtime(definition).await)
+            .await
+    }
+
+    async fn load_activity_template_runtime(
+        &self,
+        definition: &BossRoomDefinition,
+    ) -> Result<(), ActivityRefusal> {
         let _transition = self.activity_runtimes.transitions.lock().await;
         let Some(template) = self
             .activity_runtimes
@@ -427,11 +537,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                     }
                     continue;
                 }
-                let Some(assignment) = self
-                    .root
-                    .read_runtime_scope_assignment(allocation.scope)
-                    .await
-                    .map_err(|_| ActivityRefusal::AuthorityRejected)?
+                let Some(assignment) = self.load_activity_assignment(allocation.scope).await?
                 else {
                     continue;
                 };
@@ -517,8 +623,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 } else {
                     self.register_activity_runtime(key, &assignment, runtime, door, assets)
                         .await
-                }
-                .map_err(|_| ActivityRefusal::ContentUnavailable)?;
+                }?;
                 return Ok(());
             }
             if candidates.len() < 15 {

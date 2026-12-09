@@ -1,5 +1,128 @@
 use crate::play::{Outbox, PlayLink, mailbox::lock};
 use oteryn_session::{CharacterInventory, SessionEvent};
+use crate::{combat_input::PlayCommand, play::mailbox::{
+    Mailbox, logout::{ExchangeCommand, ExchangeId, ExchangeKind, ExchangeOutcome, ExchangeProjection,
+        ExchangeReduction, ExchangeReply, ExchangeRequest, ExchangeSlot, Release},
+    outcome_notices::Family,
+}};
+use oteryn_client_runtime::inventory::{self, MoveRequest};
+use tokio::sync::mpsc::UnboundedSender;
+
+#[derive(Debug)]
+pub(in crate::play) enum Feedback {
+    Item,
+    Browse,
+}
+
+#[derive(Debug)]
+struct Move {
+    feedback: Feedback,
+    request: MoveRequest,
+}
+
+pub(in crate::play) fn register_move(
+    mailbox: &mut Mailbox,
+    commands: &UnboundedSender<PlayCommand>,
+    request: MoveRequest,
+    feedback: Feedback,
+) {
+    mailbox.register_fifo_exchange(commands, ExchangeRequest {
+        kind: ExchangeKind::Mutation,
+        command: ExchangeCommand::ItemMove(request),
+        stamp: None,
+        recovery: None,
+        projection: Box::new(Move { feedback, request }),
+    });
+}
+
+impl ExchangeProjection for Move {
+    fn slot(&self) -> Option<ExchangeSlot> { Some(ExchangeSlot::ItemMove) }
+
+    fn reserve(&mut self, mailbox: &mut Mailbox, id: ExchangeId) -> bool {
+        if mailbox.inventory_shutdown
+            || mailbox.item_movement.pending
+            || mailbox.owns_exchange_slot(ExchangeSlot::ItemMove)
+            || matches!(self.feedback, Feedback::Browse) && mailbox.world_input_blocked()
+        {
+            return false;
+        }
+        #[cfg(bevy_shell)]
+        if mailbox.managed_move.confirming() {
+            return false;
+        }
+        match self.feedback {
+            Feedback::Item => {
+                oteryn_client_ui::target_move::cancel(&mut mailbox.target_walk);
+            }
+            Feedback::Browse => {
+                if !crate::play::feature_0230_browse_field::protocol::begin_move(
+                    &mut mailbox.browse_field, self.request.source, self.request.destination,
+                ) {
+                    return false;
+                }
+            }
+        }
+        mailbox.connection.move_reservation = Some(id);
+        mailbox.item_movement.pending = true;
+        true
+    }
+
+    fn current(&self, mailbox: &Mailbox, id: ExchangeId) -> bool {
+        mailbox.connection.move_reservation == Some(id)
+            && mailbox.item_movement.pending
+            && (matches!(self.feedback, Feedback::Item) || mailbox.browse_field.pending)
+    }
+
+    fn revoke_action(&mut self, _: &mut Mailbox, _: ExchangeId) {}
+
+    fn reduce(&mut self, mailbox: &mut Mailbox, reply: ExchangeReply, current: bool) -> ExchangeReduction {
+        let ExchangeReply::ItemMove { response, .. } = reply else {
+            return ExchangeReduction::Applied;
+        };
+        let feedback = oteryn_client_ui::localization::tr(inventory::feedback(Some(response)));
+        if mailbox.terminal_claimed() {
+            mailbox.connection.notices.confirm(Family::ItemMove, feedback);
+        }
+        if current {
+            match self.feedback {
+                Feedback::Item => {
+                    mailbox.item_movement.feedback = Some(feedback);
+                }
+                Feedback::Browse => crate::play::feature_0230_browse_field::protocol::apply_move(&mut mailbox.browse_field, Some(response)),
+            }
+        }
+        ExchangeReduction::Applied
+    }
+
+    fn resolved(&mut self, mailbox: &mut Mailbox, id: ExchangeId, outcome: ExchangeOutcome, sent: bool) {
+        if sent && outcome == ExchangeOutcome::Released(Release::Uncertain) {
+            mailbox.connection.notices.record(Family::ItemMove, id, None);
+        }
+        if mailbox.connection.move_reservation != Some(id) {
+            return;
+        }
+        mailbox.connection.move_reservation = None;
+        mailbox.item_movement.pending = false;
+        match self.feedback {
+            Feedback::Item if outcome == ExchangeOutcome::Released(Release::QueueClosed) => {
+                mailbox.item_movement.feedback = Some(tr!("Session ended"));
+            }
+            Feedback::Item if outcome == ExchangeOutcome::Released(Release::Unavailable) => {
+                mailbox.item_movement.feedback = Some(oteryn_client_ui::localization::tr(inventory::feedback(None)));
+            }
+            Feedback::Browse => {
+                use crate::play::feature_0230_browse_field::protocol;
+                match outcome {
+                    ExchangeOutcome::Released(Release::QueueClosed) => protocol::send_failed(&mut mailbox.browse_field),
+                    ExchangeOutcome::Released(Release::Unavailable) => protocol::apply_move(&mut mailbox.browse_field, None),
+                    _ => protocol::cancel_pending(&mut mailbox.browse_field),
+                }
+            }
+            Feedback::Item => {}
+        }
+    }
+}
+
 
 impl Outbox {
     pub(in crate::play) fn inventory_initialize(
@@ -46,7 +169,13 @@ impl PlayLink {
 
     #[must_use]
     pub fn inventory_panel(&self) -> oteryn_client_ui::inventory::InventoryPanel {
-        lock(&self.mailbox).inventory.clone()
+        let mailbox = lock(&self.mailbox);
+        let mut panel = mailbox.inventory.clone();
+        if mailbox.scope_initialize {
+            // A presented inventory can submit a registered mutation immediately.
+            panel.inventory = None;
+        }
+        panel
     }
 }
 
@@ -75,17 +204,6 @@ macro_rules! dispatch {
     ($command:expr, $session:ident, $outbox:ident, $held:ident, $publish:ident; $($arms:tt)*) => {
         super::feature_0011_world_interaction::protocol::dispatch! {
             $command, $session, $outbox, $held, $publish;
-            Ok(crate::combat_input::PlayCommand::MoveItem(request)) => {
-                $outbox.target_walk_replaced();
-                match $session.move_item(request).await {
-                    Ok(response) => {
-                        $outbox.item_move_result(response);
-                        $publish(&mut $session, &$outbox, &mut $held);
-                        continue;
-                    }
-                    Err(error) => error,
-                }
-            }
             $($arms)*
         }
     };
@@ -93,10 +211,16 @@ macro_rules! dispatch {
 pub(in crate::play) use dispatch;
 
 impl Outbox {
+    #[cfg(test)]
     pub(in crate::play) fn item_move_result(
         &self,
         response: Option<oteryn_client_runtime::inventory::MoveResponse>,
     ) {
+        if let Some(response) = response
+            && self.fixture_settle_slot(ExchangeSlot::ItemMove, ExchangeReply::ItemMove { command_id: 1, response })
+        {
+            return;
+        }
         let mut mailbox = lock(&self.0);
         mailbox.item_movement.pending = false;
         mailbox.item_movement.feedback = Some(oteryn_client_ui::localization::tr(

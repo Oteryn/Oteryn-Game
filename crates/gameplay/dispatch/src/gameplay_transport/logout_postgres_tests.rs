@@ -7,7 +7,10 @@
 
 use super::fixture::{Harness, debug, id};
 use super::kill_reward_e2e_fixtures::scenario_thread::run_async as run;
-use super::{Dependencies, TestResult, prepare_current_session, reset, revision, track};
+use super::{
+    Dependencies, TestResult, initialize_positioned_actor_with_lease, prepare_current_session,
+    reset, revision, track,
+};
 use crate::durability::fresh_admission::{ExpiredLossReleaseV1, FreshAdmissionStore};
 use crate::foundation::{AuthenticatedTransportRefV1, GameSessionState};
 use crate::gameplay_transport::ComposedFreshAdmission;
@@ -80,7 +83,8 @@ fn nbeof_logout_busy_holder_postgres() -> TestResult {
             .map_err(debug)?;
         let dependencies = Dependencies::new()?;
         let owner = dependencies.owner(&harness, &authority);
-        enter(&owner, &dependencies).await?;
+        initialize_positioned_actor_with_lease(&owner, &dependencies).await?;
+        track(&owner, &dependencies)?;
 
         let held =
             crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;

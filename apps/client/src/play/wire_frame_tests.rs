@@ -419,15 +419,14 @@ fn a_ground_drop_on_an_ordinary_bundle_keeps_the_native_map_floor() -> Result<()
                 y: 200,
                 floor: -7,
             });
-            link.commands
-                .send(crate::combat_input::PlayCommand::MoveItem(
-                    oteryn_client_runtime::inventory::MoveRequest {
-                        source: std::num::NonZeroU64::MIN,
-                        destination,
-                        count: None,
-                    },
-                ))
-                .map_err(|e| e.to_string())?;
+            assert!(
+                link.item_drag_begin(oteryn_client_ui::inventory::movement::DragItem {
+                    handle: std::num::NonZeroU64::MIN,
+                    count: 1,
+                    equipped: false,
+                })
+            );
+            link.item_drag_drop(Some(destination));
             let request = received
                 .recv_timeout(std::time::Duration::from_secs(3))
                 .map_err(|e| e.to_string())?;

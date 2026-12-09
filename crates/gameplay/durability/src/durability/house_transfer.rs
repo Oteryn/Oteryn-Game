@@ -8,7 +8,8 @@ use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
 };
 use super::fresh_admission::{
-    CurrentCapabilityCheck, FreshAdmissionStore, commit_session_use, unused_session_revision,
+    CurrentCapabilityCheck, FreshAdmissionStore, commit_session_use, recovery_locator,
+    unused_session_revision,
 };
 use super::house_scope_handoff::{
     HouseCommitOutcome, HouseEntryCommit, HouseEntryRefusal, HouseEntryRequest,
@@ -363,5 +364,6 @@ async fn apply(
     }
     sqlx::query("UPDATE game_house_transfer_receipts SET state=2,acknowledgement=$2 WHERE transfer_id=encode($1,'hex')::uuid AND state=1")
         .bind(ack.transfer.as_slice()).bind(payload).execute(&mut **tx).await?;
+    recovery_locator::stage(tx, session, true).await?;
     Ok(())
 }

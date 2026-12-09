@@ -149,7 +149,8 @@ fn activate(
         }
         Subject::Houses => {
             if let Some(h) = houses.as_mut() {
-                h.navigate(false, button.generation)
+                h.navigate(false, button.generation);
+                play.link.cancel_house_ownership_open_read();
             }
         }
     }

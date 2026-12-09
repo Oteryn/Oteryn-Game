@@ -361,12 +361,7 @@ fn pc06_cyclopedia_map_scenario() -> Result<(), Error> {
                     assert!(ended.feedback.contains("ended"));
                     link.cyclopedia_map_request(intent);
                     assert!(!link.cyclopedia_map_panel().pending);
-                    let (commands, receiver) = tokio::sync::mpsc::unbounded_channel();
-                    let reconnected = PlayLink {
-                        owns_session: true,
-                        commands,
-                        mailbox: Arc::clone(&link.mailbox),
-                    };
+                    let (reconnected, receiver, outbox) = play_channel();
                     let reconnect = tokio::spawn(run_session(
                         Peer {
                             exchanges: Arc::clone(&exchanges),

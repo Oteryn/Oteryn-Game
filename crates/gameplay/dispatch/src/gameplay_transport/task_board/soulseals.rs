@@ -360,6 +360,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             reason: String::new(),
                         })
                     }
+                    Ok(Some(result))
+                        if result.disposition
+                            == oteryn_protocol_oteryn::world_object::UseDisposition::NotPossible =>
+                    {
+                        refused("The Soulpit is currently unavailable. Refresh the catalogue and try again.")
+                    }
                     Ok(_) => refused(
                         "Entry refused: check level, seals and room capacity, then refresh; no payment committed",
                     ),

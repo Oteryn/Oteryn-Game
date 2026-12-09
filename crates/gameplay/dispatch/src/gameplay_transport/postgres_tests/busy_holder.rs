@@ -1,7 +1,9 @@
 //! NODEBOOT-1: admission entry steps and command gating reads wait for a busy durability
 //! holder instead of refusing at once.
 use super::fixture::{Harness, debug, run};
-use super::{Dependencies, TestResult, prepare_current_session, track};
+use super::{
+    Dependencies, TestResult, initialize_positioned_actor_with_lease, prepare_current_session, track,
+};
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::AuthenticatedTransportRefV1;
 use crate::gameplay_transport::AdmissionRetryBudget;
@@ -69,9 +71,7 @@ fn logout_pvp_holder_exhaustion_keeps_the_session_retryable_postgres() -> TestRe
             let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
             let dependencies = Dependencies::new()?;
             let owner = dependencies.owner(&h, &authority);
-            dependencies.initialize(&owner).await;
-            owner.runtime.lock().await
-                .initialize_first_entry_position(dependencies.actor).map_err(debug)?;
+            initialize_positioned_actor_with_lease(&owner, &dependencies).await?;
             track(&owner, &dependencies)?;
             dependencies.bind_current_lease(&owner).await?;
 
@@ -322,13 +322,7 @@ fn a_step_lock_refresh_waits_for_a_busy_holder_postgres() -> TestResult {
                 .map_err(debug)?;
             let dependencies = Dependencies::new()?;
             let owner = dependencies.owner(&h, &authority);
-            dependencies.initialize(&owner).await;
-            owner
-                .runtime
-                .lock()
-                .await
-                .initialize_first_entry_position(dependencies.actor)
-                .map_err(debug)?;
+            initialize_positioned_actor_with_lease(&owner, &dependencies).await?;
             track(&owner, &dependencies)?;
             dependencies.bind_current_lease(&owner).await?;
             let session = dependencies.admitted.game_session_id;

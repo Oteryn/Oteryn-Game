@@ -1,6 +1,7 @@
 use crate::play::{
     Outbox,
     mailbox::{Mailbox, lock},
+    activity_scope::PanelRead,
 };
 use oteryn_client_runtime::party::{CommandStatus, PartyResponse, party};
 use party::COMMAND_TYPE_PARTY_QUERY;
@@ -19,10 +20,11 @@ impl Outbox {
         } else {
             mailbox.party_notice_refresh = Default::default();
         }
+        let keep_open = mailbox.panel_read_pending(PanelRead::Party);
         let panel = &mut mailbox.party;
         panel.selected = selected;
         panel.chat_selected = chat_selected;
-        panel.open = false;
+        panel.open &= keep_open;
         panel.pending = None;
         panel.state = None;
         panel.received_at = None;

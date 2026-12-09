@@ -23,7 +23,7 @@ use sqlx::{Postgres, Transaction};
 // Independent signed fixture owner derived from the existing FreshAdmission qualification.
 // Production receipts are created only by FreshAdmissionStore::commit below.
 mod fresh_source {
-    use super::{CHANNEL, TestResult, WORLD, debug, id};
+    use super::{CHANNEL, TestResult, WORLD, debug, harness::WORLD_POLICY_REVISION, id};
     fn checked<T, E: std::fmt::Debug>(r: Result<T, E>) -> TestResult<T> {
         r.map_err(|e| debug(e).into())
     }
@@ -219,7 +219,7 @@ mod fresh_source {
                     ruleset_revision: "ruleset-1".into(),
                     content_revision: "content-1".into(),
                     map_revision: "map-1".into(),
-                    world_policy_revision: "world-policy-1".into(),
+                    world_policy_revision: WORLD_POLICY_REVISION.into(),
                     offer_revision: "offer-1".into(),
                 },
             };
@@ -381,7 +381,7 @@ mod fresh_source {
     fn fresh_payload() -> String {
         let nonce = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode([7; 32]);
         format!(
-            r#"{{"iss":"urn:oteryn:platform:game-admission","aud":"urn:oteryn:game:admission","iat":100,"nbf":100,"exp":110,"jti":"{nonce}","profile":"oteryn-pre-admission-v1","purpose":"fresh_entry","attempt_ref":"00000000-0000-7000-8000-000000000001","account_id":"00000000-0000-4000-8000-000000000001","character_id":"00000000-0000-7000-8000-000000000002","world_id":"00000000-0000-7000-8000-000000000003","channel_id":"00000000-0000-7000-8000-000000000004","account_security_generation":"1","route_revision":"route-1","runtime_observation_revision":"runtime-1","scope_ownership_generation":"1","protocol_major":1,"transport_profile":1,"ruleset_revision":"rules-1","content_revision":"content-1","map_revision":"map-1","world_policy_revision":"policy-1","offer_revision":"offer-1"}}"#
+            r#"{{"iss":"urn:oteryn:platform:game-admission","aud":"urn:oteryn:game:admission","iat":100,"nbf":100,"exp":110,"jti":"{nonce}","profile":"oteryn-pre-admission-v1","purpose":"fresh_entry","attempt_ref":"00000000-0000-7000-8000-000000000001","account_id":"00000000-0000-4000-8000-000000000001","character_id":"00000000-0000-7000-8000-000000000002","world_id":"00000000-0000-7000-8000-000000000003","channel_id":"00000000-0000-7000-8000-000000000004","account_security_generation":"1","route_revision":"route-1","runtime_observation_revision":"runtime-1","scope_ownership_generation":"1","protocol_major":1,"transport_profile":1,"ruleset_revision":"rules-1","content_revision":"content-1","map_revision":"map-1","world_policy_revision":"{WORLD_POLICY_REVISION}","offer_revision":"offer-1"}}"#
         )
     }
 
@@ -568,7 +568,9 @@ where
         }
         .await;
         h.cleanup().await?;
-        result
+        result?;
+        eprintln!("POSTGRES_CASE_COMPLETED {tag}");
+        Ok(())
     })
 }
 

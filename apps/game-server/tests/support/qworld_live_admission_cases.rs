@@ -40,7 +40,7 @@ fn qm03_world_admission_live_blessings_promotion_premium_fences_and_replay() -> 
                     result?;
                     assert!(started.elapsed().as_secs_f64() > 0.01);
                     eprintln!(
-                        "M03_PG_EXECUTED world_admission duration={:?}",
+                        "M03_PG_EXECUTED world_admission POSTGRES_CASE_COMPLETED duration={:?}",
                         started.elapsed()
                     );
                     Ok::<(), Box<dyn std::error::Error>>(())
@@ -58,10 +58,10 @@ async fn snapshot(h: &f::Harness) -> f::TestResult<serde_json::Value> {
 }
 
 async fn exercise(h: &f::Harness) -> f::TestResult {
-    sqlx::query("INSERT INTO game_control_field_policy_grants VALUES(session_user,encode($1,'hex')::uuid,'world-policy-1') ON CONFLICT DO NOTHING")
-        .bind(f::id(f::WORLD).as_slice()).execute(&h.pool).await?;
-    sqlx::query("INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity) VALUES(encode($1,'hex')::uuid,'world-policy-1',2,8,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'qm03-owned-purchase-fixture')")
-        .bind(f::id(f::WORLD).as_slice()).execute(&h.pool).await?;
+    sqlx::query("INSERT INTO game_control_field_policy_grants VALUES(session_user,encode($1,'hex')::uuid,$2) ON CONFLICT DO NOTHING")
+        .bind(f::id(f::WORLD).as_slice()).bind(f::WORLD_POLICY_REVISION).execute(&h.pool).await?;
+    sqlx::query("INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity) VALUES(encode($1,'hex')::uuid,$2,2,8,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'qm03-owned-purchase-fixture')")
+        .bind(f::id(f::WORLD).as_slice()).bind(f::WORLD_POLICY_REVISION).execute(&h.pool).await?;
     // Use the retained production quest binding unchanged, including level and storage gates.
     let loaded = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
         .map_err(f::debug)?;

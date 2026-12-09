@@ -103,7 +103,21 @@ impl ActivityRuntimeAssets<'_> {
 /// The proposed runtime could not be registered under the current allocation,
 /// node, content and capability proofs. No runtime was published on this error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ActivityRuntimeRegistrationError;
+pub enum ActivityRuntimeRegistrationError {
+    ContentUnavailable,
+    AuthorityRejected,
+}
+
+impl From<ActivityRuntimeRegistrationError>
+    for crate::durability::activity_handoff::ActivityRefusal
+{
+    fn from(error: ActivityRuntimeRegistrationError) -> Self {
+        match error {
+            ActivityRuntimeRegistrationError::ContentUnavailable => Self::ContentUnavailable,
+            ActivityRuntimeRegistrationError::AuthorityRejected => Self::AuthorityRejected,
+        }
+    }
+}
 
 impl std::fmt::Display for ActivityRuntimeRegistrationError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -278,7 +292,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         let mut runtime = runtime;
         runtime
             .use_classic_creature_deaths()
-            .map_err(|_| ActivityRuntimeRegistrationError)?;
+            .map_err(|_| ActivityRuntimeRegistrationError::ContentUnavailable)?;
         self.register_activity_runtime_with_callbacks(
             template, assignment, runtime, door, assets, None,
         )
@@ -322,7 +336,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
     ) -> Result<(), ActivityRuntimeRegistrationError> {
         let role = room
             .pinned_activity_source_room()
-            .ok_or(ActivityRuntimeRegistrationError)?;
+            .ok_or(ActivityRuntimeRegistrationError::ContentUnavailable)?;
         let pin = runtime.content_pin();
         if template.key != format!("oteryn:room.{}-source", role.name())
             || !matches!(
@@ -334,7 +348,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             || room.compiled().server_digest() != pin.server_artifact_digest()
             || room.compiled().client_digest() != pin.client_artifact_digest()
         {
-            return Err(ActivityRuntimeRegistrationError);
+            return Err(ActivityRuntimeRegistrationError::ContentUnavailable);
         }
         self.register_activity_runtime_with_room(
             template,
@@ -371,37 +385,37 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             || assignment.state != AssignmentState::Assigned
             || assignment.holder != Some(self.holder.fact())
         {
-            return Err(ActivityRuntimeRegistrationError);
+            return Err(ActivityRuntimeRegistrationError::ContentUnavailable);
         }
         self.root
             .require_current_node_registration(self.holder)
             .await
-            .map_err(|_| ActivityRuntimeRegistrationError)?;
+            .map_err(|_| ActivityRuntimeRegistrationError::ContentUnavailable)?;
         if self
             .root
             .read_runtime_scope_assignment(assignment.scope)
             .await
-            .map_err(|_| ActivityRuntimeRegistrationError)?
+            .map_err(|_| ActivityRuntimeRegistrationError::ContentUnavailable)?
             .as_ref()
             != Some(assignment)
         {
-            return Err(ActivityRuntimeRegistrationError);
+            return Err(ActivityRuntimeRegistrationError::AuthorityRejected);
         }
         let binding = runtime.binding();
         let pin = runtime.content_pin();
         let active = self
             .active_generation
-            .ok_or(ActivityRuntimeRegistrationError)?;
+            .ok_or(ActivityRuntimeRegistrationError::ContentUnavailable)?;
         let room = assets
             .rooms()
             .gate_native_combat_cast()
-            .ok_or(ActivityRuntimeRegistrationError)?;
+            .ok_or(ActivityRuntimeRegistrationError::ContentUnavailable)?;
         if let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
             assets.movement_cells().index()
         {
             use crate::map::boot::BundleCollisionIndexExt;
             if index.map().overlay.runtime_scope() != assignment.scope {
-                return Err(ActivityRuntimeRegistrationError);
+                return Err(ActivityRuntimeRegistrationError::ContentUnavailable);
             }
         }
         if binding.runtime_scope() != assignment.scope
@@ -418,14 +432,14 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             || assets.movement_cells() != room.movement_cells()
             || runtime.owner_fence().is_err()
         {
-            return Err(ActivityRuntimeRegistrationError);
+            return Err(ActivityRuntimeRegistrationError::ContentUnavailable);
         }
         let guards = crate::durability::admission_authority_guards::AdmissionGuardStore::from_root(
             self.root.clone(),
         );
         let guard=guards.load(&[crate::foundation::admission_authority_publication::AdmissionAuthorityGuardKeyV1::Runtime(assignment.scope)])
-            .await.map_err(|_| ActivityRuntimeRegistrationError)?.into_iter().next().flatten().ok_or(ActivityRuntimeRegistrationError)?;
-        let crate::foundation::admission_authority_publication::AdmissionAuthorityGuardStateV1::Runtime {world_policy_revision,..}=guard.state else {return Err(ActivityRuntimeRegistrationError);};
+            .await.map_err(|_| ActivityRuntimeRegistrationError::ContentUnavailable)?.into_iter().next().flatten().ok_or(ActivityRuntimeRegistrationError::ContentUnavailable)?;
+        let crate::foundation::admission_authority_publication::AdmissionAuthorityGuardStateV1::Runtime {world_policy_revision,..}=guard.state else {return Err(ActivityRuntimeRegistrationError::ContentUnavailable);};
         let required_capabilities = self
             .required_capabilities
             .for_activity_runtime(
@@ -433,14 +447,14 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 assignment.ownership_generation,
                 &world_policy_revision,
             )
-            .map_err(|_| ActivityRuntimeRegistrationError)?;
+            .map_err(|_| ActivityRuntimeRegistrationError::ContentUnavailable)?;
         // The source registration must retain the same immutable room already
         // owned by its seam assets, not a second room authority beside them.
         if source_room
             .as_deref()
             .is_some_and(|source| !std::ptr::eq(source, room))
         {
-            return Err(ActivityRuntimeRegistrationError);
+            return Err(ActivityRuntimeRegistrationError::ContentUnavailable);
         }
         let mut states = self.states.for_activity();
         states.register_ghulosh(&template.key, &runtime, room, active)?;
@@ -452,25 +466,25 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             spells
                 .soul_war_callbacks
                 .prepare_ambient_entry(active, source)
-                .map_err(|_| ActivityRuntimeRegistrationError)?;
+                .map_err(|_| ActivityRuntimeRegistrationError::ContentUnavailable)?;
             spells
                 .spite_global
                 .register_source_instance(
                     &runtime,
                     active
                         .native_gameplay()
-                        .ok_or(ActivityRuntimeRegistrationError)?,
+                        .ok_or(ActivityRuntimeRegistrationError::ContentUnavailable)?,
                     source,
                     self.owner_now().get(),
                 )
-                .map_err(|_| ActivityRuntimeRegistrationError)?;
+                .map_err(|_| ActivityRuntimeRegistrationError::ContentUnavailable)?;
         }
         states
             .spell_states
             .lock()
             .await
             .initialize_owner_bookkeeping(&runtime)
-            .ok_or(ActivityRuntimeRegistrationError)?;
+            .ok_or(ActivityRuntimeRegistrationError::ContentUnavailable)?;
         self.activity_runtimes
             .insert(RegisteredRuntime {
                 scope: assignment.scope,
@@ -484,7 +498,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 assets,
                 required_capabilities,
             })
-            .map_err(|_| ActivityRuntimeRegistrationError)
+            .map_err(|_| ActivityRuntimeRegistrationError::ContentUnavailable)
     }
 }
 

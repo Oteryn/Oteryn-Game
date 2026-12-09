@@ -437,9 +437,9 @@ fn appearance_native_stale_fences_and_current_context_write_nothing() -> TestRes
         assert!(
             matches!(
                 read,
-                Err(AppearanceWriteError::Fence(
-                    CharacterProgressionError::CharacterRevisionMismatch
-                ))
+                Err(AppearanceWriteError::ProjectionChanged {
+                    current_revision: Some(1)
+                })
             ),
             "revision read: {read:?}"
         );
@@ -486,6 +486,7 @@ fn appearance_native_stale_fences_and_current_context_write_nothing() -> TestRes
             "active interpretation read: {read:?}"
         );
         assert_eq!(snapshot(h).await?, initial);
+        eprintln!("POSTGRES_CASE_COMPLETED appearance_native_fences");
         Ok(())
     })
 }

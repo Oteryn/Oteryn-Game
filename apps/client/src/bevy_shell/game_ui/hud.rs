@@ -409,7 +409,9 @@ fn project(
                 } else {
                     status_line(play, playback.as_ref().and_then(|audio| audio.status()))
                 };
-                format!("{line}\n{}", play.view.combat_status())
+                let mut text = format!("{line}\n{}", play.view.combat_status());
+                super::super::owner::append_play_advice(&mut text, &play.link.outcome_advice());
+                text
             }
             InfoText::Analyser => play.link.analyser_text().replace("\r\n", "\n"),
         };

@@ -125,10 +125,9 @@ pub async fn read_prepared_live_pvp(
     actors: &LivePvpActors,
 ) -> Result<LivePvpFacts> {
     check_transaction(tx, authority).await?;
-    let scope = authority.scope_authority();
-    let attacker = actors.attacker.current_character_in_transaction(tx, root, &scope)
+    let attacker = actors.attacker.read_current_character_in_scope(tx, root, authority.runtime_scope(), authority.scope_generation())
         .await?.ok_or_else(refused)?;
-    let target_id = actors.target.current_character_in_transaction(tx, root, &scope)
+    let target_id = actors.target.read_current_character_in_scope(tx, root, authority.runtime_scope(), authority.scope_generation())
         .await?.ok_or_else(refused)?;
     let current = super::fresh_admission::FreshAdmissionStore::from_root(root.clone())
         .current_session_in_transaction(tx, actors.target_session).await?;
@@ -360,14 +359,14 @@ pub async fn live_pvp_receipt_matches_in_transaction(
     }
 }
 
-/// The target's fresh sealed read fences reconciliation without turning the
-/// creator's old lease into current authority for a new hit.
+/// The cycle records the outcome under the victim's live lane and session.
 pub async fn record_field_cycle_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
-    read: &super::spell_item_transaction::StandingTileRead,
+    write: &super::spell_item_transaction::StandingTileWrite<'_>,
     occurrence: [u8; 32],
     binding: [u8; 32],
 ) -> Result<()> {
+    let read = write.read();
     read.check_transaction(tx).await?;
     sqlx::query("INSERT INTO game_player_field_cycles(occurrence,binding,victim,game_session_id) VALUES($1,$2,encode($3,'hex')::uuid,encode($4,'hex')::uuid)")
         .bind(occurrence.as_slice()).bind(binding.as_slice()).bind(read.fence().character_id.as_bytes().as_slice()).bind(read.fence().game_session_id.as_bytes().as_slice()).execute(&mut **tx).await?;

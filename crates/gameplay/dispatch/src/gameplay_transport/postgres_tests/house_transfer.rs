@@ -1610,7 +1610,8 @@ fn busy_holder_join_preserves_committed_handoff_postgres() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    super::kill_reward_e2e_fixtures::scenario_thread::run("busy-holder-saved-house", move || {
+    // The saved-House handoff future needs the stack of `run_saved_house_join_case`.
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack("busy-holder-saved-house", 256 << 20, move || {
         crate::bestiary_postgres_harness::runtime()?.block_on(async {
             for after_commit in [false, true] {
                 let tag = if after_commit {
@@ -1742,15 +1743,9 @@ fn run_saved_house_join_case(tag: &'static str, case: SavedHouseJoinCase) -> Tes
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    let stack_size = if matches!(
-        case,
-        SavedHouseJoinCase::TempleRelocation | SavedHouseJoinCase::WideSelectionRestore
-    ) {
-        256 << 20
-    } else {
-        64 << 20
-    };
-    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(tag, stack_size, move || {
+    // Every case polls the same handoff future; its debug-build poll frames exceed 64 MiB
+    // once a case serves the admitted connection, so all cases share the large stack.
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(tag, 256 << 20, move || {
         crate::bestiary_postgres_harness::runtime()?.block_on(async {
             let h = Harness::create_with_admission_seed(admin, tag, true, false).await?;
             let result = saved_house_join_handoff(&h, case).await;

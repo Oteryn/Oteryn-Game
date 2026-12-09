@@ -83,6 +83,9 @@ impl<S: SessionStream> Session<S> {
         let envelope = decode_wire_envelope(&frame)?;
         envelope.validate(Direction::ServerToClient, true)?;
         self.check_generation(&envelope)?;
+        if let Some(error) = session_exchange::terminal_protocol_error(&envelope, &ack.selection)? {
+            return Err(error);
+        }
         if envelope.message_type() != MessageType::SnapshotBegin {
             return Err(SessionError::UnexpectedMessage {
                 expected: MessageType::SnapshotBegin,

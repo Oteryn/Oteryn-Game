@@ -385,7 +385,7 @@ fn stalled_logout_offers_a_local_disconnect_after_confirmation() -> Result {
 }
 
 #[test]
-fn silent_connection_can_disconnect_before_a_logout_request() -> Result {
+fn force_logout_on_a_stalled_logout_closes_the_server_transport() -> Result {
     let mut host = HostOwner::new(None)?;
     let (link, mut commands, _) = play_channel();
     host.play = Some(super::super::owner::ActivePlay {
@@ -403,7 +403,11 @@ fn silent_connection_can_disconnect_before_a_logout_request() -> Result {
             &mut received,
         ))?;
     let runtime = tokio::runtime::Builder::new_current_thread().build()?;
-    let task = runtime.spawn(std::future::pending::<()>());
+    let (client, mut server) = tokio::io::duplex(64);
+    let task = runtime.spawn(async move {
+        let _client = client;
+        std::future::pending::<()>().await;
+    });
     let link = &host.play.as_ref().ok_or("play")?.link;
     link.set_session_task(task.abort_handle());
     link.set_traffic(traffic);
@@ -417,6 +421,12 @@ fn silent_connection_can_disconnect_before_a_logout_request() -> Result {
         runtime
             .block_on(task)
             .is_err_and(|error| error.is_cancelled())
+    );
+    let mut byte = [0; 1];
+    assert_eq!(
+        runtime.block_on(tokio::io::AsyncReadExt::read(&mut server, &mut byte))?,
+        0,
+        "the server peer must observe transport closure"
     );
     Ok(())
 }

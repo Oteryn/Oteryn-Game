@@ -103,7 +103,7 @@ caller boolean. The durable owner revalidates the World, reset epoch, target and
 RETIRING phase at the deciding transaction. Unexpected-loss behavior stays
 unchanged, and ordinary shutdown semantics are not reused.
 
-It does not begin from graceful logout, fresh login, healthy migration, socket close alone, PREPARE, failed reconnect/recovery, client crash report alone or process restart alone.
+It does not begin from graceful logout, fresh login, healthy migration, ordinary shutdown, PREPARE, failed reconnect/recovery, client crash report alone or process restart alone.
 
 One continuous loss episode has one logical epoch. Retries, multiple candidates, failed COMMITs, recovery-grant retries and runtime-owner relocation do not create additional epochs.
 
@@ -134,9 +134,12 @@ Stale-transport cleanup is a separate resource lifecycle and does not redefine g
 
 Provisional registered value: `FND04B-SAME-SESSION-GRACE-S` = 60 s. This is owner decision `DISCONNECT-PROTECTION-V1` §4 (Oteryn/Oteryn-Game #822), to be measured and tuned before release.
 
-The first composed owner records a fresh-origin loss in these cases:
-- when authenticated liveness proves it;
-- after a closed or failed admitted transport, once the detection window passes without restored control.
+When the server observes EOF or a frame or transport error that ends a published
+gameplay connection, it starts recording control loss immediately through the
+existing generation- and controller-fenced publication path. An open, silent
+transport still uses the 15-second idle detection window. The durable loss
+decision releases the transport binding, makes the session reconnectable, and
+starts the existing same-session grace.
 
 The loss decision revalidates claim ownership (presence and lease holder), not the byte identity of the claim rows. An independent owner re-observation that leaves ownership unchanged, such as a Platform security refresh, does not block loss. Loss removes control and grants nothing. Because account security and character eligibility are not loss conditions, every later resume or re-entry MUST revalidate them as current (§§12–13, item 10).
 

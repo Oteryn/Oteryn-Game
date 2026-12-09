@@ -1,5 +1,6 @@
-//! How a play session ends: the public class a session error returns to login with.
+//! The committed play disposition and the compatibility result returned from a view tick.
 
+use super::feature_0512_channel_switch::view::SwitchTarget;
 use oteryn_platform_client::native_login::PublicClass;
 use oteryn_session::SessionError;
 
@@ -17,4 +18,33 @@ pub enum PlayEnd {
     LoggedOut,
     /// The connection ended with a logout request still awaiting confirmation.
     LogoutUnconfirmed,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct TerminalReport {
+    pub(crate) end: PlayEnd,
+    pub(crate) switch: Option<SwitchTarget>,
+    pub(crate) training: bool,
+    pub(crate) diagnostic: Option<Diagnostic>,
+}
+
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(
+    not(bevy_shell),
+    allow(dead_code, reason = "diagnostics are presented by the Bevy shell")
+)]
+pub(crate) struct Diagnostic {
+    pub(crate) code: u32,
+    pub(crate) trace: Option<[u8; 16]>,
+}
+
+impl TerminalReport {
+    pub(in crate::play) fn new(end: PlayEnd) -> Self {
+        Self {
+            end,
+            switch: None,
+            training: false,
+            diagnostic: None,
+        }
+    }
 }

@@ -342,12 +342,7 @@ fn pc02_guild_war_scenario() -> Result<(), Error> {
                     assert!(ended.feedback.contains("ended"));
                     link.guild_war_request(intent);
                     assert!(!link.guild_war_panel().pending);
-                    let (commands, receiver) = tokio::sync::mpsc::unbounded_channel();
-                    let reconnected = PlayLink {
-                        owns_session: true,
-                        commands,
-                        mailbox: Arc::clone(&link.mailbox),
-                    };
+                    let (reconnected, receiver, outbox) = play_channel();
                     let reconnect = tokio::spawn(run_session(
                         Peer {
                             exchanges: Arc::clone(&exchanges),

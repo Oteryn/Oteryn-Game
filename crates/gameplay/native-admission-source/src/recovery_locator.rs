@@ -78,7 +78,7 @@ impl RecoveryLocatorDescriptor {
 pub struct Locator<'a> {
     pub source_authority: &'a str,
     pub assignment_epoch: i64,
-    pub scope_ownership_generation: i64,
+    pub scope_ownership_generation: u64,
     pub world_id: &'a str,
     pub channel_id: &'a str,
     pub account_id: &'a str,
@@ -98,18 +98,15 @@ struct Wire<'a> {
 }
 
 pub fn encode(locator: &Locator<'_>) -> Result<String, SourceError> {
-    let counters = [
-        locator.assignment_epoch,
-        locator.scope_ownership_generation,
-        locator.locator_revision,
-    ];
+    let counters = [locator.assignment_epoch, locator.locator_revision];
     let ids = [
         locator.world_id,
         locator.channel_id,
         locator.account_id,
         locator.character_id,
     ];
-    if !counters.into_iter().all(|n| (1..=MAX_COUNTER).contains(&n))
+    if !(1..=MAX_COUNTER as u64).contains(&locator.scope_ownership_generation)
+        || !counters.into_iter().all(|n| (1..=MAX_COUNTER).contains(&n))
         || !ids.into_iter().all(|id| canonical_uuid(id, Some(b'7')))
     {
         return Err(SourceError::InvalidInput);
@@ -126,8 +123,7 @@ pub fn encode(locator: &Locator<'_>) -> Result<String, SourceError> {
     Ok(body)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Acknowledgement {
     Accepted,
     Superseded,
@@ -149,7 +145,7 @@ pub enum Delivery {
 #[serde(deny_unknown_fields)]
 struct Ack {
     contract_version: u8,
-    result: Acknowledgement,
+    result: String,
 }
 
 pub fn classify_response(status: u16, body: &[u8]) -> Delivery {
@@ -161,7 +157,12 @@ pub fn classify_response(status: u16, body: &[u8]) -> Delivery {
                 Ok(Ack {
                     contract_version: 1,
                     result,
-                }) => Delivery::Acknowledged(result),
+                }) => match result.as_str() {
+                    "accepted" => Delivery::Acknowledged(Acknowledgement::Accepted),
+                    "superseded" => Delivery::Acknowledged(Acknowledgement::Superseded),
+                    "duplicate" => Delivery::Acknowledged(Acknowledgement::Duplicate),
+                    _ => Delivery::InvalidResponse,
+                },
                 _ => Delivery::InvalidResponse,
             }
         }
@@ -183,7 +184,7 @@ mod tests {
         let mut locator = Locator {
             source_authority: "ready",
             assignment_epoch: 1,
-            scope_ownership_generation: MAX_COUNTER,
+            scope_ownership_generation: MAX_COUNTER as u64,
             world_id: "00000000-0000-7000-8000-000000000001",
             channel_id: "00000000-0000-7000-8000-000000000002",
             account_id: "00000000-0000-7000-8000-000000000003",
@@ -210,6 +211,39 @@ mod tests {
         ));
         locator.assignment_epoch = MAX_COUNTER + 1;
         assert!(matches!(encode(&locator), Err(SourceError::InvalidInput)));
+        Ok(())
+    }
+
+    #[test]
+    fn recovery_locator_rejects_an_externally_tagged_acknowledgement() {
+        for result in ["accepted", "superseded", "duplicate"] {
+            let body = format!(r#"{{"contract_version":1,"result":{{"{result}":null}}}}"#);
+            assert_eq!(
+                classify_response(200, body.as_bytes()),
+                Delivery::InvalidResponse
+            );
+        }
+    }
+
+    #[test]
+    fn recovery_locator_enforces_the_wire_generation_range() -> Result<(), SourceError> {
+        let mut locator = Locator {
+            source_authority: "ready",
+            assignment_epoch: 1,
+            scope_ownership_generation: MAX_COUNTER as u64,
+            world_id: "00000000-0000-7000-8000-000000000001",
+            channel_id: "00000000-0000-7000-8000-000000000002",
+            account_id: "00000000-0000-7000-8000-000000000003",
+            character_id: "00000000-0000-7000-8000-000000000004",
+            present: true,
+            locator_revision: 1,
+            committed_at: "2026-12-09T00:00:00Z",
+        };
+        assert!(encode(&locator)?.contains("9007199254740991"));
+        for generation in [0, (MAX_COUNTER as u64) + 1, u64::MAX] {
+            locator.scope_ownership_generation = generation;
+            assert!(matches!(encode(&locator), Err(SourceError::InvalidInput)));
+        }
         Ok(())
     }
 

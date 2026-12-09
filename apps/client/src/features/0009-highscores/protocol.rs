@@ -179,3 +179,10 @@ pub(super) fn request(
         mailbox.highscores.feedback = panel.feedback;
     }
 }
+
+#[cfg(all(test, bevy_shell))]
+impl Outbox {
+    pub(crate) fn fixture_select_highscores(&self) {
+        self.highscores_initialize(true, false, false);
+    }
+}

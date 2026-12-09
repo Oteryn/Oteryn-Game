@@ -973,5 +973,12 @@
  "\n{} · placement {} · quantity {}": "\n{} · pozycja {} · liczba sztuk {}",
  "\r\n#{}: {} {} ({} → {}) — {}: {}": "\r\n#{}: {} {} ({} → {}) — {}: {}",
  "\r\nDeclaring guild stake: {} gold\r\nOpposing guild stake: {} gold": "\r\nStawka gildii wypowiadającej wojnę: {} szt. złota\r\nStawka przeciwnej gildii: {} szt. złota",
- "Opposing guild stake (gold, blank to match, 0 for no stake, plus a 1,000-gold fee)": "Stawka przeciwnej gildii (złoto, puste pole wyrównuje stawkę, 0 oznacza brak stawki, plus opłata 1000 złota)"
+ "Opposing guild stake (gold, blank to match, 0 for no stake, plus a 1,000-gold fee)": "Stawka przeciwnej gildii (złoto, puste pole wyrównuje stawkę, 0 oznacza brak stawki, plus opłata 1000 złota)",
+ "Imbuement confirmed.": "Nasycenie potwierdzone.",
+ "Check the item before trying the imbuement again. The operation may have completed.": "Sprawdź przedmiot przed ponowną próbą nasycenia. Operacja mogła już zostać zakończona.",
+ "Check the house before repeating the action. The change may have been applied.": "Sprawdź dom przed powtórzeniem działania. Zmiana mogła już zostać zastosowana.",
+ "Check both locations before moving the item again. It may already have moved.": "Sprawdź oba miejsca przed ponownym przeniesieniem przedmiotu. Mógł już zostać przeniesiony.",
+ "Server error {code}.": "Błąd serwera {code}.",
+ "Server error {code}. Connection trace {trace}.": "Błąd serwera {code}. Identyfikator połączenia {trace}.",
+ "The connection closed before logout was confirmed.": "Połączenie zamknięto przed potwierdzeniem wylogowania."
 }

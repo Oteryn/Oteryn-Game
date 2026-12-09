@@ -5,10 +5,11 @@ impl Outbox {
         shared.imbue.success_selected = session.feature_selected(
             oteryn_session::imbuement::CAPABILITY_IMBUEMENT_SUCCESS_CHANCE_V1,
         );
-        shared
-            .properties
-            .house
-            .initialize(session.feature_selected(49));
+        use crate::play::activity_scope::PanelRead;
+        let ownership_open = shared.panel_read_pending(PanelRead::HouseOwnership)
+            && shared.properties.house.ownership.open;
+        shared.properties.house.initialize(session.feature_selected(49));
+        shared.properties.house.ownership.open = ownership_open;
         shared.properties.staff = super::super::feature_0051_staff::state::Panel {
             selected: session.feature_selected(51),
             tools: session.feature_selected(330),
@@ -18,10 +19,13 @@ impl Outbox {
             selected: session.feature_selected(134),
             ..Default::default()
         };
+        let atlas_open = shared.panel_read_pending(PanelRead::Atlas)
+            && shared.properties.cyclopedia_map.geometry.open;
         shared.properties.cyclopedia_map = oteryn_client_ui::cyclopedia_map::Panel {
             selected: session.feature_selected(57),
             ..Default::default()
         };
+        shared.properties.cyclopedia_map.geometry.open = atlas_open;
         shared.properties.timed_item = oteryn_client_ui::timed_item::Panel {
             selected: session.feature_selected(39),
             ..Default::default()
