@@ -4,7 +4,7 @@ use oteryn_client_ui::task_board::{DailyBountyClaim, FullIntent, TaskBoardStatus
 use oteryn_protocol_oteryn::{self as wire, task_board as board};
 use oteryn_session::{Admission, Session, read_frame, write_frame};
 use std::time::Duration;
-use tokio::io::DuplexStream;
+use tokio::io::{AsyncReadExt, DuplexStream};
 use tokio::sync::mpsc;
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
@@ -114,8 +114,8 @@ async fn playback(
         )
         .await?;
     }
-    let close = read_frame(&mut peer).await;
-    assert!(matches!(close, Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof));
+    let mut extra = [0];
+    assert_eq!(peer.read(&mut extra).await?, 0);
     Ok(())
 }
 
