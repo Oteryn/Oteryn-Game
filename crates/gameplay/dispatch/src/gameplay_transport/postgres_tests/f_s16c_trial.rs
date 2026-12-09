@@ -1,5 +1,5 @@
 use super::fixture::{Harness, debug, id, run};
-use super::tutorial_vitals_fixture::admit;
+use super::tutorial_vitals_fixture::{admit, native_asset_revisions, publish_native_activation};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::character_progression::{
     ExperienceAwardRequest, ExperienceRewardOccurrence,
@@ -243,6 +243,8 @@ fn scenario(case: Case) -> TestResult {
                 "content-1",
             )?;
         let active = controller.active().ok_or("active generation")?;
+        publish_native_activation(&h, &pin).await?;
+        native_asset_revisions(&h, active).await?;
         let channel = Dependencies::new()?.admitted.channel_id;
         let (bytes, pins) = trial_row(case)?;
         let base = crate::map::load(&bytes, &pins).map_err(debug)?;
@@ -335,8 +337,8 @@ fn scenario(case: Case) -> TestResult {
         if matches!(case, Case::Boundary { level: 20, .. }) {
             super::party_xp_fixtures::initialize_build(&owner, session, "druid", 92).await?;
         }
-        // The fixture has no durably activated equipment catalogue (as in the first-vocation
-        // case); admit the Character and its vitals through the production first entry.
+        // Position the test Character through the same admission fixture as the first-vocation
+        // case. Movement below uses the durably activated equipment catalogue.
         owner.active_generation = None;
         admit(&owner, &deps, &request).await?;
         owner.active_generation = Some(active);
@@ -347,6 +349,15 @@ fn scenario(case: Case) -> TestResult {
             .ok_or("fence")?;
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(fence.item_fence());
+        h.root
+            .read_movement_equipment(
+                &authority,
+                &h.node,
+                &fence.item_fence(),
+                pin.identity().server_artifact_digest(),
+            )
+            .await
+            .map_err(debug)?;
         assert!(owner.track_restored(
             session,
             actor,
