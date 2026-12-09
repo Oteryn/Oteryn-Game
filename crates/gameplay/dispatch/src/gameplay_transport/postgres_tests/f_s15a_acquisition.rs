@@ -208,6 +208,7 @@ async fn wire_login(harness: &Harness) -> TestResult {
         let actor = admitted
             .runtime_actor
             .ok_or("wire admission omitted the player")?;
+        harness.root.await_ready().await?;
         let current = FreshAdmissionStore::from_root(harness.root.clone())
             .current_session(admitted.game_session_id)
             .await?;
