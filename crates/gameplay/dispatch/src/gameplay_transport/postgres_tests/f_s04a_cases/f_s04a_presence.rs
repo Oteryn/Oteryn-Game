@@ -144,6 +144,8 @@ async fn exercise(h: &Harness) -> TestResult {
         sqlx::query("INSERT INTO game_vip_consents(account_id,world_id,inviter_character_id,character_id,consent,invite_expires_at) VALUES($1::uuid,$2::uuid,$3::uuid,$4::uuid,2,clock_timestamp() + interval '1 day')")
             .bind(&observer_account).bind(&world_id).bind(&observer_character).bind(&target_character)
             .execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO game_vip_group_members(account_id,world_id,character_id,group_no) VALUES($1::uuid,$2::uuid,$3::uuid,1)")
+            .bind(&observer_account).bind(&world_id).bind(&target_character).execute(&mut *tx).await?;
         tx.commit().await?;
 
         let (mut observer_server, mut watcher) = tokio::io::duplex(1 << 20);
@@ -282,6 +284,8 @@ async fn exercise(h: &Harness) -> TestResult {
             let (ended, result) = fixture::join_two(serving_target, actions).await;
             result?;
             assert!(matches!(ended, ConnectionEnd::AdmittedThenLoggedOut(_)));
+            capture_group_changes(&mut watcher, observer_admitted.continuity.next_command_id)
+                .await?;
             watcher.shutdown().await?;
             Ok::<(), Box<dyn std::error::Error>>(())
         };
@@ -354,10 +358,43 @@ async fn next_presence(client: &mut DuplexStream, status: Status) -> TestResult<
                     .next()
                     .ok_or("VIP presence entry")?;
                 assert_eq!(entry.status, status);
+                if std::env::var_os("OTERYN_TEST_S04A_CAPTURE").is_some() {
+                    eprintln!(
+                        "S04A_WIRE presence_{status:?}_{} {:?}",
+                        entry.announce, delta.payload
+                    );
+                }
                 return Ok(entry);
             }
         }
     }
+}
+
+async fn capture_group_changes(client: &mut DuplexStream, mut command_id: u64) -> TestResult {
+    for (label, group, notify) in [
+        ("before_edit", 1, true),
+        ("after_edit", 3, false),
+        ("notify_enabled", 3, true),
+    ] {
+        if label != "before_edit" {
+            let edit = [8, 3, 16, 1, 26, 0, 32, 0, 40, u8::from(notify), 48, group];
+            let response = command(client, command_id, 48, &edit).await?;
+            assert_eq!(vip::decode_result(&response).map_err(debug)?.code, 1);
+            command_id += 1;
+        }
+        let response = command(client, command_id, 50, &[8, 12]).await?;
+        command_id += 1;
+        let response_view = vip::decode_result(&response).map_err(debug)?;
+        assert_eq!(response_view.code, 1);
+        let view: serde_json::Value = serde_json::from_str(&response_view.view)?;
+        assert_eq!(view["entries"][0]["name"], "Fixture Hero");
+        assert_eq!(view["entries"][0]["notify"], notify);
+        assert_eq!(view["entries"][0]["groups"], serde_json::json!([group]));
+        if std::env::var_os("OTERYN_TEST_S04A_CAPTURE").is_some() {
+            eprintln!("S04A_WIRE {label} {response:?}");
+        }
+    }
+    Ok(())
 }
 
 async fn command(
