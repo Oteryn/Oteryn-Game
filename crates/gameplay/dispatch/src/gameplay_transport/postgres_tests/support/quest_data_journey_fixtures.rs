@@ -338,18 +338,12 @@ fn validate_terminal(
         ),
         None => None,
     };
-    if let Some(transition) = transition {
-        if transition.quest != quest
+    if transition.is_some_and(|transition| {
+        transition.quest != quest
             || transition.experience.is_some()
             || transition.world_change.is_some()
-        {
-            return Err("Complete: terminal requires a specialized reward or occurrence driver");
-        }
-        if catalogue.evaluate(transition, &BTreeMap::new(), 0).is_err() {
-            return Err(
-                "Complete: terminal transition requires predecessor state or timed effects",
-            );
-        }
+    }) {
+        return Err("Complete: terminal requires a specialized reward or occurrence driver");
     }
     if catalogue
         .declared_tracks()
@@ -827,29 +821,35 @@ async fn reward(
     expected_fluids.sort();
     assert_eq!(fluids, expected_fluids);
     if let Some(key) = transition {
-        let catalogue = owner.quest_catalogue.as_ref().ok_or("quest catalogue")?;
-        let transition = catalogue.transition(key).ok_or("terminal transition")?;
-        let changes = catalogue
-            .evaluate(transition, &before.tracks, 0)
-            .map_err(debug)?;
+        // These once-only source claims each set their authored track from 0 to 1
+        // and complete the quest. Keep this oracle independent of the evaluator.
+        let (quest, track) = match key {
+            "oteryn:quest-transition/kv/adoreduh/chest" => (
+                "oteryn:quest.adorned_uh_rune_quest",
+                "oteryn:quest-progress/kv/adoreduh/claimed",
+            ),
+            "oteryn:quest-transition/kv/battleaxe/chest" => (
+                "oteryn:quest.battle_axe_quest",
+                "oteryn:quest-progress/kv/battleaxe/claimed",
+            ),
+            "oteryn:quest-transition/kv/bloodherb/chest" => (
+                "oteryn:quest.blood_herb_quest",
+                "oteryn:quest-progress/kv/bloodherb/claimed",
+            ),
+            _ => return Err(format!("missing authored expectation for {key}").into()),
+        };
+        assert_eq!(before.tracks.get(track).copied().unwrap_or_default(), 0);
         let mut expected = before.tracks.clone();
-        expected.extend(
-            changes
-                .into_iter()
-                .map(|change| (change.track, change.after)),
-        );
+        expected.insert(track.into(), 1);
         assert_eq!(after.tracks, expected);
         let state = after
             .quest_state
             .as_array()
             .ok_or("quest state rows")?
             .iter()
-            .find(|state| state["quest_key"] == transition.quest)
+            .find(|state| state["quest_key"] == quest)
             .ok_or("terminal quest state")?;
-        assert_eq!(
-            !state["completed_character_revision"].is_null(),
-            transition.completes
-        );
+        assert!(!state["completed_character_revision"].is_null());
     } else {
         assert_eq!(after.quest_state, before.quest_state);
         assert_eq!(after.tracks, before.tracks);
