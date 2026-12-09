@@ -12,7 +12,7 @@ use oteryn_protocol_oteryn::world_event::{
 };
 use oteryn_protocol_oteryn::world_spatial::{
     COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDirection, StepDisposition, decode_step_result,
-    encode_step_intent,
+    encode_step_intent, encode_step_result,
 };
 use oteryn_world_bundle::{bundle, layers::Layer, sector};
 use std::collections::BTreeMap;
@@ -32,6 +32,25 @@ const NIGHTMARE: [(&str, u16, u16); 3] = [
     ("nightmare_isle/darashia-north", 33215, 32273),
     ("nightmare_isle/darashia-west", 33032, 32400),
 ];
+
+// Crystal 201189f8 fury_gates.lua:5-15,40-65 and TibiaWiki Fury Gates Mini
+// World Change 76237@1099676. The city return has no entrance eligibility check.
+const FURY_RETURNS: [(u16, u16); 10] = [
+    (32680, 31720),
+    (33269, 32841),
+    (32263, 31848),
+    (33304, 32371),
+    (33221, 31923),
+    (32575, 31981),
+    (32348, 32693),
+    (32530, 32712),
+    (32265, 32164),
+    (32834, 32082),
+];
+
+const fn position(x: i32, y: i32, floor: i16) -> MovementLocalPosition {
+    MovementLocalPosition { x, y, floor }
+}
 
 fn gate_map(
     changes: DailyWorldChanges,
@@ -53,11 +72,11 @@ fn gate_map(
         }),
     });
     data.manifest.world = bundle::Extent {
-        min_x: 100,
-        min_y: 100,
-        max_x: 33256,
-        max_y: 32678,
-        floors: vec![-7],
+        min_x: 99,
+        min_y: 99,
+        max_x: 33498,
+        max_y: 32841,
+        floors: vec![-8, -7],
     };
     let ground = |x, y| sector::Tile {
         x,
@@ -71,56 +90,72 @@ fn gate_map(
             attrs: Default::default(),
         }],
     };
+    let gate = |x, y, action, unique| {
+        let mut tile = ground(x, y);
+        tile.items.push(sector::Item {
+            palette: 1,
+            depth: 0,
+            attrs: sector::Attrs {
+                action,
+                unique,
+                ..Default::default()
+            },
+        });
+        tile
+    };
     let mut groups = BTreeMap::<_, Vec<_>>::new();
-    for (x, y) in [(100, 100), (101, 100), (100, 101), (101, 101)]
+    for (x, y) in [(100, 100), (101, 100), (101, 101), (100, 99)]
         .into_iter()
-        .chain(
-            NIGHTMARE
-                .into_iter()
-                .flat_map(|(_, x, y)| [(x, y), (x + 1, y)]),
-        )
+        .chain(NIGHTMARE.map(|(_, x, y)| (x, y)))
+        .chain(FURY_RETURNS)
+        .flat_map(|(x, y)| [(x, y), (x + 1, y)])
     {
         groups
-            .entry((y / 32, x / 32))
+            .entry((-7, y / 32, x / 32))
             .or_default()
             .push(ground(x, y));
     }
+    groups.entry((-7, 3, 3)).or_default().extend([
+        gate(99, 100, Some(9710), None),
+        gate(100, 101, Some(9715), None),
+    ]);
+    groups
+        .entry((-8, 32616 / 32, 33497 / 32))
+        .or_default()
+        .extend([ground(33497, 32616), ground(33498, 32616)]);
     let sectors: Vec<_> = groups
         .into_iter()
-        .map(|((sy, sx), mut tiles)| {
+        .map(|((floor, sy, sx), mut tiles)| {
             tiles.sort_by_key(|tile| (tile.y, tile.x));
+            tiles.dedup_by_key(|tile| (tile.y, tile.x));
             bundle::Sector {
-                floor: -7,
+                floor,
                 sx,
                 sy,
                 tiles,
             }
         })
         .collect();
-    let mut gate = ground(101, 100);
-    gate.items.push(sector::Item {
-        palette: 1,
-        depth: 0,
-        attrs: sector::Attrs {
-            unique: Some(35020),
-            ..Default::default()
-        },
-    });
-    let mut layers: Vec<_> = NIGHTMARE
-        .map(|(key, _, _)| (key, gate.clone()))
-        .into_iter()
-        .chain([(changes.fury_exit, ground(101, 101))])
-        .map(|(key, tile)| Layer {
-            key: key.into(),
-            palette: data.manifest.palette.clone(),
-            sectors: vec![bundle::Sector {
-                floor: -7,
-                sx: 3,
-                sy: 3,
-                tiles: vec![tile],
-            }],
-        })
-        .collect();
+    let layer = |key: &str, tiles| Layer {
+        key: key.into(),
+        palette: data.manifest.palette.clone(),
+        sectors: vec![bundle::Sector {
+            floor: -7,
+            sx: 3,
+            sy: 3,
+            tiles,
+        }],
+    };
+    let mut layers = vec![layer(changes.fury_exit, vec![ground(101, 101)])];
+    for (key, _, _) in NIGHTMARE {
+        let mut tiles = Vec::new();
+        if key == NIGHTMARE[1].0 {
+            // Crystal 201189f8 nightmare_isles.lua:58-73 binds UID 64002.
+            tiles.push(gate(100, 99, None, Some(64002)));
+        }
+        tiles.push(gate(101, 100, None, Some(35020)));
+        layers.push(layer(key, tiles));
+    }
     layers.sort_by(|a, b| a.key.cmp(&b.key));
     let bytes = oteryn_world_bundle::writer::write_with_layers(
         &data.manifest,
@@ -162,7 +197,17 @@ fn f_w05b_committed_nightmare_rotations_publish_epoch_and_route_the_wire_return(
             (4, NIGHTMARE[2], true),
             (5, NIGHTMARE[0], false),
         ] {
-            run(async |admin| rotation(admin, epoch, variant, fury_active).await)?;
+            let (key, x, y) = variant;
+            run(async |admin| {
+                rotation(
+                    admin,
+                    epoch,
+                    key,
+                    fury_active,
+                    &[(StepDirection::East, position(i32::from(x), i32::from(y), 7))],
+                )
+                .await
+            })?;
         }
         eprintln!(
             "POSTGRES_CASE_COMPLETED f_w05b_committed_nightmare_rotations_publish_epoch_and_route_the_wire_return"
@@ -171,11 +216,86 @@ fn f_w05b_committed_nightmare_rotations_publish_epoch_and_route_the_wire_return(
     })
 }
 
+#[test]
+fn f_w05b_closed_fury_day_allows_return_and_open_day_enforces_requirements() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    scenario_thread::run("f-w05b-fury-admission", || {
+        run(async |admin| {
+            rotation(
+                admin,
+                2,
+                NIGHTMARE[1].0,
+                false,
+                &[
+                    (StepDirection::West, position(99, 100, 7)),
+                    (StepDirection::East, position(100, 100, 7)),
+                    (StepDirection::South, position(32265, 32164, 7)),
+                ],
+            )
+            .await
+        })?;
+        run(async |admin| {
+            rotation(
+                admin,
+                4,
+                NIGHTMARE[2].0,
+                true,
+                &[
+                    (StepDirection::West, position(100, 100, 7)),
+                    (StepDirection::South, position(33269, 32841, 7)),
+                ],
+            )
+            .await
+        })?;
+        eprintln!(
+            "POSTGRES_CASE_COMPLETED f_w05b_closed_fury_day_allows_return_and_open_day_enforces_requirements"
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn f_w05b_nightmare_placements_stop_teleporting_when_their_layer_is_no_longer_selected()
+-> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    scenario_thread::run("f-w05b-nightmare-selection", || {
+        run(async |admin| {
+            rotation(
+                admin,
+                1,
+                NIGHTMARE[1].0,
+                false,
+                &[(StepDirection::North, position(33497, 32616, 8))],
+            )
+            .await
+        })?;
+        run(async |admin| {
+            rotation(
+                admin,
+                5,
+                NIGHTMARE[0].0,
+                false,
+                &[(StepDirection::North, position(100, 99, 7))],
+            )
+            .await
+        })?;
+        eprintln!(
+            "POSTGRES_CASE_COMPLETED f_w05b_nightmare_placements_stop_teleporting_when_their_layer_is_no_longer_selected"
+        );
+        Ok(())
+    })
+}
+
 async fn rotation(
     admin: String,
     epoch: u64,
-    (variant, x, y): (&str, u16, u16),
+    variant: &str,
     fury_active: bool,
+    steps: &[(StepDirection, MovementLocalPosition)],
 ) -> TestResult {
     let h = Harness::create_with_admission_seed(admin, "w05b_reset_wire", true, false).await?;
     let world = WorldId::decode(&id(42)).map_err(debug)?;
@@ -347,49 +467,47 @@ async fn rotation(
             .await?;
     assert_eq!(saved, announcement);
 
-    let step = wire(
-        &owner,
-        &mut admitted,
-        2,
-        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
-        encode_step_intent(StepDirection::East),
-    )
-    .await?;
-    assert_eq!(
-        decode_step_result(&step).map_err(debug)?,
-        StepDisposition::Moved
-    );
-    let arrival = deps
-        .runtime
-        .lock()
-        .await
-        .read_actor_position(actor)
-        .map_err(debug)?;
-    assert_eq!(
-        arrival.position(),
-        MovementLocalPosition {
-            x: i32::from(x),
-            y: i32::from(y),
-            floor: 7
-        }
-    );
-    let replay = wire(
-        &owner,
-        &mut admitted,
-        2,
-        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
-        encode_step_intent(StepDirection::East),
-    )
-    .await?;
-    assert_eq!(replay, step);
-    assert_eq!(
-        deps.runtime
+    for (index, &(direction, expected)) in steps.iter().enumerate() {
+        let id = u64::try_from(index)? + 2;
+        let payload = encode_step_intent(direction);
+        let step = wire(
+            &owner,
+            &mut admitted,
+            id,
+            COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+            payload.clone(),
+        )
+        .await?;
+        assert_eq!(
+            decode_step_result(&step).map_err(debug)?,
+            StepDisposition::Moved
+        );
+        assert_eq!(step, encode_step_result(StepDisposition::Moved));
+        let arrival = deps
+            .runtime
             .lock()
             .await
             .read_actor_position(actor)
-            .map_err(debug)?,
-        arrival
-    );
+            .map_err(debug)?;
+        assert_eq!(arrival.position(), expected, "epoch {epoch}, {direction:?}");
+        let replay = wire(
+            &owner,
+            &mut admitted,
+            id,
+            COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+            payload,
+        )
+        .await?;
+        assert_eq!(replay, step);
+        assert_eq!(
+            deps.runtime
+                .lock()
+                .await
+                .read_actor_position(actor)
+                .map_err(debug)?,
+            arrival
+        );
+    }
 
     drop(owner);
     drop(authority);
