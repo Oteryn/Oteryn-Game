@@ -1,9 +1,9 @@
-use super::appearance_change_postgres_fixtures::observer_visibility_tests as observer;
-use super::death_ml_loss_composed_fixtures::production_generation_with_pin;
-use super::fixture::{Harness, debug, id, run};
-use super::party_membership_fixtures::{Step, roundtrip};
-use super::store_fixtures::serve;
-use super::{Dependencies, TestResult, prepare_current_session};
+use super::super::appearance_change_postgres_fixtures::observer_visibility_tests as observer;
+use super::super::death_ml_loss_composed_fixtures::production_generation_with_pin;
+use super::super::fixture::{Harness, debug, id, run};
+use super::super::party_membership_fixtures::{Step, roundtrip};
+use super::super::store_fixtures::serve;
+use super::super::{Dependencies, TestResult, prepare_current_session};
 use crate::foundation::{ChannelContentPin, CharacterId, CharacterLease, CommandStatus, WorldId};
 use crate::gameplay_transport::{
     capabilities::{BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities},
@@ -280,7 +280,7 @@ async fn check_reset(
     };
     let (ended, outcomes) = tokio::time::timeout(
         Duration::from_secs(30),
-        super::fixture::join_two(
+        super::super::fixture::join_two(
             serve_admitted(&mut server, leader, owner, IDLE_LIVENESS),
             driving,
         ),

@@ -1,6 +1,6 @@
-use super::fixture::{Harness, debug, id, run};
-use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
-use super::{Dependencies, TestResult};
+use super::super::fixture::{Harness, debug, id, run};
+use super::super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
+use super::super::{Dependencies, TestResult};
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::{AuthenticatedTransportRefV1, MessageType, decode_wire_envelope};
 use crate::gameplay_transport::{

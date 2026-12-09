@@ -1,8 +1,8 @@
-use super::appearance_change_postgres_fixtures::observer_visibility_tests as observer;
-use super::fixture::{Harness, debug, id, run};
-use super::staff_fixtures::{Signing, canonical, hex, sha};
-use super::store_fixtures::serve;
-use super::{Dependencies, TestResult, prepare_current_session};
+use super::super::appearance_change_postgres_fixtures::observer_visibility_tests as observer;
+use super::super::fixture::{Harness, debug, id, run};
+use super::super::staff_fixtures::{Signing, canonical, hex, sha};
+use super::super::store_fixtures::serve;
+use super::super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::staff::rules;
 use crate::foundation::{CharacterId, CharacterLease, CommandStatus, GameSessionId};
 use crate::gameplay_transport::{
