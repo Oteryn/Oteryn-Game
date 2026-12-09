@@ -17,6 +17,7 @@ use crate::gameplay_transport::connection::{
     ResumeAttempt, UseCommand,
 };
 use crate::gameplay_transport::world_spatial::CAPABILITY_WORLD_SPATIAL_ENTITIES;
+use oteryn_protocol_oteryn::world_spatial::CAPABILITY_PACED_MOVEMENT_V1;
 use oteryn_protocol_oteryn::{
     ClientCommandValue, actor_motion,
     appearance::{self, Change, ChangeResult, Selection},
@@ -110,6 +111,7 @@ fn earned_outfit_addon_and_mount_survive_lost_apply_reply_and_relog() -> TestRes
             &offers,
             &[
                 CAPABILITY_WORLD_SPATIAL_ENTITIES,
+                CAPABILITY_PACED_MOVEMENT_V1,
                 appearance::CAPABILITY_APPEARANCE_V1,
                 actor_motion::CAPABILITY_ACTOR_MOTION_V1,
             ],
