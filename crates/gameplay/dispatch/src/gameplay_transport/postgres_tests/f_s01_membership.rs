@@ -24,6 +24,23 @@ fn postgres(
     + Send
     + 'static,
 ) -> TestResult {
+    postgres_owner(name, false, async move |h, owner, sessions, targets| {
+        body(h, owner, sessions, targets).await
+    })
+}
+
+fn postgres_owner(
+    name: &'static str,
+    combat: bool,
+    body: impl AsyncFnOnce(
+        &Harness,
+        &mut ComposedFreshAdmission<'_, '_, '_>,
+        &mut [AdmittedSession],
+        &[EntityRef],
+    ) -> TestResult
+    + Send
+    + 'static,
+) -> TestResult {
     let Some(admin) = configured_admin() else {
         return Ok(());
     };
@@ -33,7 +50,7 @@ fn postgres(
             runtime()?
                 .block_on(async move {
                     let h = Harness::create(admin, name, false).await?;
-                    let result = with_party_owner(&h, body).await;
+                    let result = with_party_owner(&h, combat, body).await;
                     h.cleanup().await?;
                     result?;
                     println!("POSTGRES_CASE_COMPLETED {name}");
@@ -48,9 +65,10 @@ fn postgres(
 
 async fn with_party_owner(
     h: &Harness,
+    combat: bool,
     body: impl AsyncFnOnce(
         &Harness,
-        &ComposedFreshAdmission<'_, '_, '_>,
+        &mut ComposedFreshAdmission<'_, '_, '_>,
         &mut [AdmittedSession],
         &[EntityRef],
     ) -> TestResult,
@@ -76,8 +94,54 @@ async fn with_party_owner(
         .map_err(debug)?;
     let world = WorldId::decode(&id(WORLD)).map_err(debug)?;
     let channel = ChannelId::decode(&id(CHANNEL)).map_err(debug)?;
-    let room = crate::content::qualify_native_entry_room(world).map_err(debug)?;
-    let channel_pin = ChannelContentPin::test(world);
+    let activation = combat.then(|| {
+        crate::content::native_gameplay::test_support::activated_with_loot_tables(
+            world,
+            Some(include_bytes!("../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json").as_slice()),
+        )
+    });
+    let (room, channel_pin) = if let Some((_, pin)) = &activation {
+        let room = pin.qualified_room().clone();
+        let channel_pin = ChannelContentPin::from_activation(
+            world,
+            pin.activation_sequence(),
+            pin.identity().server_artifact_digest(),
+            pin.identity().client_artifact_digest(),
+            pin.frame_binding().digest(),
+            room.map_revision_digest(),
+            (2, 11, -7),
+        );
+        sqlx::query(
+            "INSERT INTO game_control_scope_grants(control_role,world_id,channel_id,operation)
+                     VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)",
+        )
+        .bind(world.as_bytes().as_slice())
+        .bind(channel.as_bytes().as_slice())
+        .execute(&h.pool)
+        .await?;
+        sqlx::query(
+            "SELECT game_content_record_activation(encode($1,'hex')::uuid,
+                     encode($2,'hex')::uuid,$3::text::numeric,NULL,$4,$5,$6)",
+        )
+        .bind(world.as_bytes().as_slice())
+        .bind(channel.as_bytes().as_slice())
+        .bind(channel_pin.activation_sequence().to_string())
+        .bind(channel_pin.server_artifact_digest().as_slice())
+        .bind(channel_pin.client_artifact_digest().as_slice())
+        .bind(channel_pin.frame_binding_digest().as_slice())
+        .execute(&h.pool)
+        .await?;
+        (room, channel_pin)
+    } else {
+        (
+            crate::content::qualify_native_entry_room(world).map_err(debug)?,
+            ChannelContentPin::test(world),
+        )
+    };
+    let active = activation
+        .as_ref()
+        .and_then(|(controller, _)| controller.active());
+    let native = active.and_then(|active| active.native_gameplay());
     let mut runtime = ChannelRuntimeV1::from_committed_assignment(
         world,
         channel,
@@ -90,6 +154,27 @@ async fn with_party_owner(
         channel_pin,
     )
     .map_err(debug)?;
+    if let Some(native) = native {
+        use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
+        native
+            .install_companion_policies(&mut runtime)
+            .map_err(debug)?;
+        let mut spawns = Vec::new();
+        for (key, y) in [
+            ("oteryn:creature.rat", 11),
+            ("oteryn:creature.cave_rat", 12),
+        ] {
+            let policy = runtime.companion_policy(key).map_err(debug)?;
+            spawns.push((
+                vec![(1, y, -7)],
+                60_000,
+                5_000,
+                key.to_owned(),
+                u64::try_from(policy.maximum_health)?,
+            ));
+        }
+        runtime.realize_activation_spawns(spawns).map_err(debug)?;
+    }
     let mut admitted = Vec::new();
     for current in &currents {
         let session = current.current_game_session_id();
@@ -141,7 +226,8 @@ async fn with_party_owner(
         vec![rustls::pki_types::CertificateDer::from(include_bytes!("../../../../../../apps/game-server/tests/support/spell-save-tls-fixture/client.der").to_vec())],
         rustls::pki_types::PrivateKeyDer::try_from(include_bytes!("../../../../../../apps/game-server/tests/support/spell-save-tls-fixture/client-key.der").to_vec())?).map_err(debug)?;
     let evidence = crate::gameplay_transport::fresh_evidence::FreshEvidenceSource::new(descriptor);
-    let spells = crate::spell::cast::v1_spell_book().map_err(debug)?;
+    let default_spells = crate::spell::cast::v1_spell_book().map_err(debug)?;
+    let spells = native.map_or(&default_spells, |native| native.spell_book());
     let achievements =
         crate::achievement_catalogue::AchievementCatalogue::embedded().map_err(debug)?;
     let charms =
@@ -152,7 +238,7 @@ async fn with_party_owner(
             &[], currents[0].current_runtime_scope(), 1, "policy-1",
             crate::gameplay_transport::world_required_capabilities::offered_for_scope(false, None),
         ).map_err(debug)?;
-    let owner = crate::gameplay_transport::composed_test_owner::ComposedTestOwner {
+    let mut owner = crate::gameplay_transport::composed_test_owner::ComposedTestOwner {
         root: &h.root,
         character: &recovery,
         holder: &h.node,
@@ -162,18 +248,22 @@ async fn with_party_owner(
         required_capabilities,
         runtime: &runtime,
         door: &door,
-        spells: &spells,
+        spells,
         achievements: &achievements,
         imported_charms: &charms,
         room: &room,
     }
     .build();
+    owner.active_generation = active;
+    if combat {
+        owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&room));
+    }
     for session in &mut admitted {
         session.continuity.selected_capabilities =
             SelectedCapabilities::select(owner.offered_capabilities(), &[6, CAPABILITY_PARTY_V1])
                 .ok_or("party offer")?;
     }
-    body(h, &owner, &mut admitted, &targets).await
+    body(h, &mut owner, &mut admitted, &targets).await
 }
 
 // Member, invitation, party receipt and audit counts are independent of the transport result.
@@ -437,6 +527,43 @@ enum LostPartyReply {
     Pass([u8; 16]),
 }
 
+async fn replace_transport_generation(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+) -> TestResult {
+    let previous = *admitted;
+    let updated = sqlx::query(
+        "UPDATE game_durability_reconnect_sessions SET current_generation=current_generation+1
+                 WHERE game_session_id=encode($1,'hex')::uuid",
+    )
+    .bind(previous.game_session_id.as_bytes().as_slice())
+    .execute(&h.pool)
+    .await?;
+    assert_eq!(updated.rows_affected(), 1);
+    let current =
+        crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
+            .current_session_at(previous.game_session_id)
+            .await?
+            .0;
+    let fence = crate::gameplay_transport::item_fence_of(current).ok_or("resumed item fence")?;
+    let generation = fence.connection_generation.get();
+    assert_eq!(generation, previous.continuity.connection_generation + 1);
+    owner
+        .states
+        .spell_states
+        .lock()
+        .await
+        .replace_cooldown_transport(
+            previous.runtime_actor.ok_or("party actor")?,
+            previous.game_session_id,
+            generation,
+        );
+    admitted.continuity.connection_generation = generation;
+    admitted.item_fence = Some(fence);
+    Ok(())
+}
+
 async fn lose_reply_and_replay(
     h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -487,36 +614,7 @@ async fn lose_reply_and_replay(
     let mut pending = None;
     for replay in [false, true] {
         if replay {
-            // Advance the durable transport generation through the same journal
-            // fixture used by the Forge replay case. Keep the logical session and
-            // its command stream while replacing its connection-local view.
-            let previous = *admitted;
-            let updated = sqlx::query(
-                "UPDATE game_durability_reconnect_sessions SET current_generation=current_generation+1
-                 WHERE game_session_id=encode($1,'hex')::uuid",
-            ).bind(previous.game_session_id.as_bytes().as_slice()).execute(&h.pool).await?;
-            assert_eq!(updated.rows_affected(), 1);
-            let current =
-                crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
-                    .current_session_at(previous.game_session_id)
-                    .await?
-                    .0;
-            let fence =
-                crate::gameplay_transport::item_fence_of(current).ok_or("resumed item fence")?;
-            let generation = fence.connection_generation.get();
-            assert_eq!(generation, previous.continuity.connection_generation + 1);
-            owner
-                .states
-                .spell_states
-                .lock()
-                .await
-                .replace_cooldown_transport(
-                    previous.runtime_actor.ok_or("party actor")?,
-                    previous.game_session_id,
-                    generation,
-                );
-            admitted.continuity.connection_generation = generation;
-            admitted.item_fence = Some(fence);
+            replace_transport_generation(h, owner, admitted).await?;
         }
         let session = *admitted;
         let (mut server, mut client) = tokio::io::duplex(16_384);
@@ -682,4 +780,232 @@ fn losing_accept_and_pass_replies_replays_success_without_rewriting_the_roster()
             Ok(())
         },
     )
+}
+
+#[test]
+fn a_captured_kill_across_a_transport_handoff_awards_each_party_member_once() -> TestResult {
+    postgres_owner(
+        "f_s01_kill_handoff",
+        true,
+        async |h, owner, sessions, targets| {
+            use crate::gameplay_transport::kill_reward::{DrainOutcome, TakeOutcome};
+            use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
+            let _events = test_clock::set(Schedule::default(), 0);
+            let death = capture_shared_rat_kill(h, owner, sessions, targets).await?;
+            let principal = death.facts.principal.session;
+            assert_eq!(h.count("game_party_kill_xp_receipts").await?, 0);
+
+            let player = sessions
+                .iter_mut()
+                .find(|player| player.game_session_id == principal)
+                .ok_or("killing session")?;
+            let predecessor = *player;
+            replace_transport_generation(h, owner, player).await?;
+            assert_eq!(
+                disposition(owner, predecessor, 500, PartyIntent::Invite(targets[2])).await?,
+                PartyDisposition::Unavailable,
+            );
+            assert_eq!(
+                owner.drain_kill_rewards(principal).await,
+                DrainOutcome::Drained
+            );
+            let read = || {
+                sqlx::query_as::<_, (Vec<u8>, bool, i64, i64, Vec<u8>)>(
+                    "SELECT uuid_send(character_id), shared, raw_share, xp_awarded,
+                        uuid_send(reward_occurrence_id)
+                 FROM game_party_kill_xp_members ORDER BY character_id",
+                )
+                .fetch_all(&h.pool)
+            };
+            let before = read().await?;
+            assert_eq!(before.len(), 2);
+            let expected = sessions[..2]
+                .iter()
+                .map(|member| member.item_fence.ok_or("party member item fence"))
+                .map(|fence| fence.map(|fence| fence.character_id.as_bytes().to_vec()))
+                .collect::<Result<std::collections::BTreeSet<_>, _>>()?;
+            assert_eq!(
+                before
+                    .iter()
+                    .map(|award| award.0.clone())
+                    .collect::<std::collections::BTreeSet<_>>(),
+                expected
+            );
+            // Crystal 201189f8 data/events/scripts/party.lua:73–91: ceil(5*1.35/2)=4.
+            // The live level-one fixture adds an equal low-level bonus after the split.
+            assert!(
+                before
+                    .iter()
+                    .all(|award| award.1 && award.2 == 4 && award.3 == 8),
+                "{before:?}"
+            );
+            assert_ne!(before[0].4, before[1].4);
+
+            let permit = owner.optional_spell_lane_permit().await.ok_or("XP lane")?;
+            let _replay = owner
+                .settle_party_experience(&permit, &death)
+                .await
+                .map_err(debug)?;
+            assert_eq!(read().await?, before);
+            assert_eq!(h.count("game_party_kill_xp_receipts").await?, 1);
+            assert_eq!(h.count("game_character_xp_receipts").await?, 2);
+            assert!(matches!(
+                owner
+                    .states
+                    .attack
+                    .lock()
+                    .await
+                    .kills()
+                    .take(principal, death.facts.principal.lease_generation),
+                TakeOutcome::Empty
+            ));
+            Ok(())
+        },
+    )
+}
+
+async fn capture_shared_rat_kill(
+    h: &Harness,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    sessions: &mut [AdmittedSession],
+    targets: &[EntityRef],
+) -> TestResult<crate::gameplay_transport::kill_reward::PendingKillSettlement> {
+    use crate::gameplay_transport::kill_reward::TakeOutcome;
+    use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
+    let invite = roundtrip(owner, &mut sessions[0], &[Step::Invite(targets[1])]).await?;
+    assert_eq!(invite[0].disposition, PartyDisposition::Ok);
+    let accept = roundtrip(owner, &mut sessions[1], &[Step::Query, Step::Accept]).await?;
+    assert_eq!(accept[1].disposition, PartyDisposition::Ok);
+    sqlx::query("UPDATE game_parties SET shared_xp_enabled=true, revision=revision+1")
+        .execute(&h.pool)
+        .await?;
+    let room = owner.rooms.gate_attack_target().ok_or("combat map")?;
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(std::time::Duration::from_secs(150))
+        .ok_or("combat clock")?;
+    for (index, player) in sessions.iter_mut().take(2).enumerate() {
+        let character = player.item_fence.ok_or("combat item fence")?.character_id;
+        sqlx::query(
+            "INSERT INTO game_character_equipment_state(character_id,revision)
+                     VALUES(encode($1,'hex')::uuid,1)",
+        )
+        .bind(character.as_bytes().as_slice())
+        .execute(&h.pool)
+        .await?;
+        owner.admit_progression_session(player).await;
+        let actor = player.runtime_actor.ok_or("combat actor")?;
+        let session = player.game_session_id;
+        let (facts, build) = super::party_xp_fixtures::initialize_build(
+            owner,
+            session,
+            ["monk", "knight"][index],
+            90 + u8::try_from(index)?,
+        )
+        .await?;
+        let runtime = owner.runtime.lock().await;
+        let mut states = owner.states.spell_states.lock().await;
+        assert!(
+            states
+                .initialize(&runtime, actor, session, facts, (0, 0), owner.owner_now())
+                .is_some()
+        );
+        assert!(states.load_owned_build(&runtime, actor, session, &build));
+    }
+    for player in &sessions[..2] {
+        assert!(
+            owner
+                .refresh_source_party_presence(
+                    player.runtime_actor.ok_or("XP member actor")?,
+                    player.game_session_id,
+                )
+                .await
+        );
+    }
+    for (index, target_key) in [(1, "oteryn:creature.cave_rat"), (0, "oteryn:creature.rat")] {
+        let player = sessions[index];
+        let actor = player.runtime_actor.ok_or("attacking actor")?;
+        let session = player.game_session_id;
+        let target = {
+            let runtime = owner.runtime.lock().await;
+            let entry = runtime
+                .visible_entities()
+                .creatures
+                .into_iter()
+                .find(|entry| {
+                    runtime
+                        .companion_snapshot(entry.actor)
+                        .is_ok_and(|snapshot| snapshot.state.policy.definition_key == target_key)
+                })
+                .ok_or("living combat target")?;
+            let entity = EntityRef {
+                identity: entry.actor.placement_identity(),
+                generation: entry.generation,
+            };
+            assert_eq!(
+                owner.states.attack.lock().await.set_target(
+                    &runtime,
+                    Some(room),
+                    actor,
+                    session,
+                    owner.owner_now(),
+                    Some(entity),
+                    31,
+                ),
+                AttackIntentDisposition::Ok,
+            );
+            entry.actor
+        };
+        for attempt in 1..=256 {
+            owner.refresh_attack_weapon(actor, session).await;
+            owner.drain_auto_attacks().await;
+            let runtime = owner.runtime.lock().await;
+            let snapshot = runtime
+                .companion_snapshot_including_dead(target)
+                .map_err(debug)?;
+            let mut attack = owner.states.attack.lock().await;
+            if index == 1 && snapshot.health < snapshot.maximum_health {
+                assert!(
+                    snapshot.health > 0,
+                    "activity swing must leave the cave rat alive"
+                );
+                assert_eq!(
+                    attack.set_target(
+                        &runtime,
+                        Some(room),
+                        actor,
+                        session,
+                        owner.owner_now(),
+                        None,
+                        32,
+                    ),
+                    AttackIntentDisposition::Ok
+                );
+                break;
+            }
+            if index == 0 && attack.kills().has_session(session) {
+                let lease = player
+                    .item_fence
+                    .ok_or("capture fence")?
+                    .character_lease_generation;
+                let TakeOutcome::Taken(taken) = attack.kills().take(session, lease) else {
+                    return Err("could not reserve captured death".into());
+                };
+                let death = taken.entry().ok_or("captured death")?.clone();
+                drop(taken);
+                return Ok(death);
+            }
+            assert!(
+                attempt < 256,
+                "real swing did not reach its condition on {target_key}"
+            );
+            drop(attack);
+            drop(runtime);
+            owner.clock_origin = owner
+                .clock_origin
+                .checked_sub(std::time::Duration::from_secs(3))
+                .ok_or("swing clock")?;
+        }
+    }
+    Err("missing lethal capture".into())
 }
