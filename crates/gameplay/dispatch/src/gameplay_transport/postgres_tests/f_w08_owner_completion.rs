@@ -134,7 +134,9 @@ fn scenario(name: &'static str, case: CompletionCase) -> TestResult {
             source.continuity.selected_capabilities =
                 crate::gameplay_transport::connection::fresh_capability_selection(
                     &owner,
-                    &[4, 6, 11, 15, 18, 117, 168, 613],
+                    &[
+                        4, 6, 7, 10, 11, 12, 15, 17, 18, 23, 30, 92, 117, 168, 370, 371, 385, 613,
+                    ],
                 )
                 .await
                 .ok_or("source selection")?;
@@ -483,10 +485,7 @@ fn scenario(name: &'static str, case: CompletionCase) -> TestResult {
                     .map_err(debug)?;
             }
 
-            assert_eq!(
-                read().await?.encounter.snapshot().phase,
-                EncounterPhase::Completed
-            );
+            assert_eq!(completion_totals(&h).await?, (1, 1, 1, 1));
             let back = owner
                 .activity_runtimes
                 .pending_switch(player)
