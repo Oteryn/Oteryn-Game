@@ -70,15 +70,15 @@ async fn present() -> TestResult {
     let tile = TileCoord::new(trap.position.x, trap.position.y);
     wait_for_look(&mut view, &link, player.entity, &dry).await?;
     let dry_pixels = own_sprite_pixels(&view)?;
-    assert_ne!(dry_pixels, marker, "dry appearance must render an outfit");
+    assert!(dry_pixels != marker, "dry appearance must render an outfit");
     assert_eq!(trap_on_scene(&view, tile)?, (2145, 1));
     expect_health(&mut view, &link, initial.health).await?;
 
     write_frame(&mut peer, &swim).await?;
     wait_for_look(&mut view, &link, player.entity, &wet).await?;
     let wet_pixels = own_sprite_pixels(&view)?;
-    assert_ne!(wet_pixels, marker, "wet appearance must render an outfit");
-    assert_ne!(wet_pixels, dry_pixels, "swimming replaces the dry outfit");
+    assert!(wet_pixels != marker, "wet appearance must render an outfit");
+    assert!(wet_pixels != dry_pixels, "swimming replaces the dry outfit");
 
     write_frame(&mut peer, &transform).await?;
     wait_for_push(&mut view, &link, |pushed| {
@@ -97,7 +97,10 @@ async fn present() -> TestResult {
 
     write_frame(&mut peer, &exit).await?;
     wait_for_look(&mut view, &link, player.entity, &dry).await?;
-    assert_eq!(own_sprite_pixels(&view)?, dry_pixels, "exit restores the dry sprite");
+    assert!(
+        own_sprite_pixels(&view)? == dry_pixels,
+        "exit restores the dry sprite"
+    );
     assert_eq!(trap_on_scene(&view, tile)?, (2146, 1));
 
     write_frame(&mut peer, &duplicate).await?;
@@ -185,12 +188,20 @@ fn own_sprite_pixels(view: &PlayView) -> TestResult<Vec<Vec<u8>>> {
     let width = usize::try_from(atlas.width())?;
     let cell_size = usize::try_from(atlas.cell_px())?;
     let columns = width / cell_size;
-    let actor = scene.player_quads().first().ok_or("missing player sprite")?;
+    let actor = scene
+        .player_quads()
+        .first()
+        .ok_or("missing player sprite")?;
     scene.sprites().instances()[actor.clone()]
         .iter()
         .map(|quad| {
             let cell = (0..atlas.cell_count())
-                .find(|&index| u16::try_from(index).ok().and_then(|cell| atlas.uv_rect(cell).ok()) == Some(quad.uv))
+                .find(|&index| {
+                    u16::try_from(index)
+                        .ok()
+                        .and_then(|cell| atlas.uv_rect(cell).ok())
+                        == Some(quad.uv)
+                })
                 .ok_or("player sprite UV did not reference an atlas cell")?;
             let cell = usize::try_from(cell)?;
             let left = (cell % columns) * cell_size;
