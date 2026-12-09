@@ -524,13 +524,17 @@ async fn scenario(
                 item_fence: None,
             })
             .await;
-        let (facts, build) = super::party_buffs_fixtures::initialize_build(
+        let (mut facts, build) = super::party_buffs_fixtures::initialize_build(
             &owner,
             session,
             if index == 0 { vocation } else { "monk" },
             90 + u8::try_from(index)?,
         )
         .await?;
+        if index == 0 && cost.is_none() {
+            // Pass the donor's registered-base gate before testing scaled overflow.
+            facts.max_mana = u32::MAX;
+        }
         let runtime = owner.runtime.lock().await;
         let mut states = owner.states.spell_states.lock().await;
         assert!(
@@ -818,10 +822,9 @@ async fn reconnect_after_lost_cast(
         true,
     )
     .await?;
-    assert!(
-        matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
-        "{end:?}"
-    );
+    let ConnectionEnd::AdmittedThenDisconnected(resumed) = end else {
+        return Err(format!("resumed connection ended: {end:?}").into());
+    };
     let mut snapshot = None;
     let mut results = Vec::new();
     for frame in &frames {
