@@ -142,10 +142,7 @@ fn unissued_refusal(
         | COMMAND_TYPE_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER => {
             ParkedCommandExit::Reply(CommandStatus::Rejected, Vec::new())
         }
-        command_type
-            if crate::durability::command_replay::ReceiptKey::covers(command_type)
-                || crate::gameplay_transport::item_forge::is_command(command_type) =>
-        {
+        command_type if integrity::has_typed_guard_refusal(command_type) => {
             match integrity::refusal(&selected, command_type) {
                 Dispatch::Reply(status, payload) => ParkedCommandExit::Reply(status, payload),
                 _ => ParkedCommandExit::Reply(CommandStatus::Rejected, Vec::new()),
@@ -155,14 +152,6 @@ fn unissued_refusal(
             CommandStatus::Rejected,
             encode_logout_result(LogoutResult::Busy).map_err(|_| "logout_refusal_encoding")?,
         ),
-        command_type
-            if command_type == u32::from(oteryn_protocol_oteryn::mail::COMMAND_TYPE_MAIL) =>
-        {
-            ParkedCommandExit::Reply(
-                CommandStatus::Accepted,
-                vec![oteryn_protocol_oteryn::mail::MailOutcome::Rejected as u8],
-            )
-        }
         COMMAND_TYPE_CHAT_INTENT => ParkedCommandExit::Reply(
             CommandStatus::Rejected,
             oteryn_protocol_oteryn::chat::encode_chat_intent_result(&ChatIntentResult {

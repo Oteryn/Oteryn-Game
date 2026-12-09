@@ -305,11 +305,14 @@ fn unknown_scenario(combined: bool, check_live_track: bool) -> TestResult {
         } else {
             (pin.into_channel_pin(), room, frame_digest, None)
         };
-        let deps = Dependencies::with_content(
+        let mut deps = Dependencies::with_content(
             content_pin,
             room,
             crate::spell::cast::v1_spell_book().map_err(debug)?,
         )?;
+        if combined {
+            deps.combat_room = Some(deps.room.clone());
+        }
         deps.runtime
             .lock()
             .await
@@ -328,7 +331,6 @@ fn unknown_scenario(combined: bool, check_live_track: bool) -> TestResult {
         owner.proficiency_catalogue = Some(Arc::clone(&catalogue));
         if let Some(recovery) = &recovery {
             owner.evidence = &recovery.evidence;
-            owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&deps.room));
             owner.movement_cells = cells.as_ref().ok_or("bundled catalyst cells")?.into();
             super::initialize_positioned_actor_with_lease(&owner, &deps).await?;
         } else {

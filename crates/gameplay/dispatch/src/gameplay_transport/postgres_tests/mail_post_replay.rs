@@ -162,7 +162,10 @@ async fn scenario(admin: String, recover: Option<MailRecovery>) -> TestResult {
         map.map_revision_digest(),
         (start.x, start.y, start.floor),
     );
-    let deps = Dependencies::with_content(pin, room, initial.spells)?;
+    let mut deps = Dependencies::with_content(pin, room, initial.spells)?;
+    if recovery.is_some() {
+        deps.combat_room = Some(deps.room.clone());
+    }
     let actor = deps.actor;
     deps.runtime
         .lock()
@@ -174,7 +177,6 @@ async fn scenario(admin: String, recover: Option<MailRecovery>) -> TestResult {
     owner.movement_cells = (&cells).into();
     if let Some(recovery) = &recovery {
         owner.evidence = &recovery.evidence;
-        owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&deps.room));
         super::initialize_positioned_actor_with_lease(&owner, &deps).await?;
     } else {
         deps.initialize(&owner).await;
