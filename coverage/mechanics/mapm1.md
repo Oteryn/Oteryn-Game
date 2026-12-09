@@ -15,6 +15,11 @@
 | C13 | PARTIAL | PARTIAL | PARTIAL | NONE | NONE | L |
 | C14 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | L |
 | C15 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
+| C16a | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
+| C16b | PARTIAL | NONE | NONE | PARTIAL | PARTIAL | M |
+| C16c | PARTIAL | PARTIAL | NONE | PARTIAL | PARTIAL | M |
+| C16d | PARTIAL | PARTIAL | NONE | PARTIAL | PARTIAL | M |
+| C17a | NONE | NONE | PARTIAL | PARTIAL | PARTIAL | L |
 
 Base `16fe2d513bddc44394352cf46b08283604893f45`. Coverage is mapped from static inspection of tests and callers. A framed server harness and a native client feature test cover different parts of the path. Parity credit applies only to the values or ordering asserted through the mechanic's caller. NONE means no qualifying assertion identified. Gap size estimates count parameterized scenarios together where the same harness can cover them.
 
@@ -197,3 +202,63 @@ Gap size: L · Owning test directory: `crates/gameplay/dispatch/src/gameplay_tra
 | client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0199-cyclopedia-character/tests/navigation.rs:99` requests native GeneralStats and receives fake encoded stamina. | Replay recorded before/after stamina thresholds and rest gain → correct minutes, XP rate and tier UI across reconnect. |
 
 Gap size: M · Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### C16a Runy Magic Wall i Wild Growth
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/field_runes.rs:239` covers all four variants through admitted USE, checks reply at `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/field_runes.rs:1314`, map at `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/field_runes.rs:1364` and PG output/debit at `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/field_runes.rs:1837`. Route `crates/gameplay/dispatch/src/gameplay_transport/connection/routing/use_item.rs:647`. | Native aimed wall and growth casts → verify matching placement, stored charge/deadline and client result, then exact block/remove behavior. |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/field_runes.rs:286` reaches PZ refusal at `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/field_runes.rs:1314` and checks zero PG debit. | Occupied stack, blocked LOS, off-floor and stale rune handle, parameterized for both barriers → correct refusal and no new ground item or debit. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/field_runes.rs:195` injects both commit faults for safe-wall removal through field and step owners. | Drop placement/step ack, reconnect and replay Wild Growth and Magic Wall → one charge and one barrier transition, old generation cannot remove or place. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/field_runes.rs:1885` checks variant IDs and `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/field_runes.rs:1900` checks wall 16–24 s and Global growth 30–60 s through PG. | Exact authored deadline boundaries, collision of safe and blocking variants and removal precedence on occupied tiles → exact passability and transform order. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0015-item-use/tests/play.rs:128` checks native position targeting from a carried rune. | Replay recorded wall/growth placement/removal and refusal → correct distinct assets, stack layer and live walking prediction. |
+
+Gap size: M · Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### C16b Runa paraliżu
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/paralyze_rune.rs:7` and `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/paralyze_rune.rs:14` reach admitted rune dispatch via `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/rune_use_bridge_fixtures.rs:1233`, asserting charge and condition-only PG aggression. Route `crates/gameplay/dispatch/src/gameplay_transport/connection/routing/use_item.rs:647`. | Native entity-target Paralyze → reply, one charge, exact target speed/icon, state recovered after new admission. |
+| refusals (every refusal code/branch of the route) | NONE | — | Immune target, PZ/login protection, stale target generation, too far and blocked LOS → correct refusal and no charge, condition or aggression. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | NONE | — | Drop committed result and rejoin caster and target → one charge/receipt and same remaining paralysis, replay cannot restart timer or erase a later haste. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/paralyze_rune_fixtures.rs:201` checks live haste replacement, final speed 40 and exact 6000 ms expiry after admitted rune cast. | Reference immunity and reverse replacement by haste/dispel within active window → precise speed and effect order for players and creatures. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0015-item-use/tests/play.rs:128` drives shared rune targeting. `apps/client/src/features/local-status-flows/tests/play.rs:185` drives condition status. | Recorded Paralyze entity-target request and condition delta → correct entity, speed/icon and visual reset at expiry. |
+
+Gap size: M · Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### C16c Convince Creature i Animate Dead
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/utility_runes.rs:69` and `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/utility_runes.rs:81` reach admitted USE at `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/utility_runes.rs:542`, check reply at `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/utility_runes.rs:609` and assert ownership, one charge and corpse removal at `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/utility_runes.rs:658`. | Native entity and corpse-target gestures → exact selected target, ownership/PG consumption and native result/appearance. |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/utility_runes.rs:73` and `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/utility_runes.rs:105` feed non-convinceable, summon cap, non-corpse and Black Skull into framed checks at `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/utility_runes.rs:609`, with free failure at `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/utility_runes.rs:638`. | Occupied summon tile, another controller's summon, missing corpse revision, low mana and PZ/LOS restrictions → branch-specific reply with no debit, ownership change or corpse consumption. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | NONE | — | Lose reply after live summon transfer or corpse retirement, then rejoin/replay → one creature and one charge, corpse stays retired and old session cannot take ownership. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/utility_runes.rs:638` asserts exact species mana and `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/utility_runes.rs:677` checks skeleton and dragged corpse position through real use. | Reference candidate order for stacked/decaying corpses and summon mana/order/cap boundary → exact corpse and controlled creature, with no partial mutation. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0015-item-use/tests/play.rs:128` checks native rune target selection with synthetic map. | Recorded Convince and Animate Dead effects → target and controlled creature projection change once, animated corpse disappears and charge updates. |
+
+Gap size: M · Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### C16d Runy Chameleon i Disintegrate
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/utility_runes.rs:819` and `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/utility_runes.rs:838` drive admitted USE at `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/utility_runes.rs:1136`, check reply/debit and durable retirement at `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/utility_runes.rs:1192` and `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/utility_runes.rs:1244`. Owner item branches `crates/gameplay/dispatch/src/gameplay_transport/native_world_item_cast.rs:333` and `crates/gameplay/dispatch/src/gameplay_transport/native_world_item_cast.rs:383`. | Native aimed casts → correct item appearance/stack removal, PG charge and result after rejoin. |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/utility_runes.rs:823` through `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/utility_runes.rs:849` exercises creature, empty, immovable and house branches with free TargetIllegal at `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/utility_runes.rs:1192`. | Stale map handle, protected map object, claimed corpse and obstructed target → exact refusal with unchanged inventory/ground/appearance. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | NONE | — | Lose ack between item commit and appearance update or object retirement, then reconnect/replay → one consumption, original appearance deadline and no second object deletion. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/utility_runes.rs:1224` asserts exact 200 s outfit and `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/utility_runes.rs:1248` asserts whole target stack retired. | Reference top eligible item ordering and maximum removals with mixed protected/movable stack → exact deletions and appearance selection. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0006-world-spatial-entities/tests/scene.rs:166` drives native appearance rendering with fabricated look data. `apps/client/src/features/0015-item-use/tests/play.rs:128` drives rune targeting. | Recorded Chameleon item-look/expiry and Disintegrate ground deltas → visually distinct mimic, restored outfit and correct removed stack. |
+
+Gap size: M · Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### C17a Czary przyspieszenia
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | NONE | — | Native Haste and Strong Haste intent → successful dispatched reply, exact speed/clock change, durable saved condition and reload, then preserved normal movement at expiry. |
+| refusals (every refusal code/branch of the route) | NONE | — | Cooldown, insufficient mana, unlearned, wrong vocation, stale session and rejected condition application → exact cast disposition, no speed or payment mutation. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/house_transfer.rs:1350` drives real fresh admission and confirms saved haste restores at `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/house_transfer.rs:1378`; its starting condition is seeded. | Drop actual Haste cast result and rejoin while fast → exact remaining duration and single spend, replay/old generation cannot refresh it. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | `crates/gameplay/foundation/src/foundation/condition_spell.rs:114` drives production `ConditionStore::apply_spell_haste` and asserts f32 truncation, replacement and exact expiry. Cast owner calls companion haste at `crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast.rs:1193`. | Route authored haste spells at reference fractional speeds and during paralysis → exact speed, payment, precedence and expiry. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/local-status-flows/tests/play.rs:185` runs native timed-condition panel with synthetic data. | Replay recorded haste cast and movement timing through refresh/expiry → icon, sash movement cadence and normal speed agree. |
+
+Gap size: L · Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
