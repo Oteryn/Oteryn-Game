@@ -166,7 +166,7 @@ async fn disconnect_and_resume(
     };
     let death = if replay_victory {
         assert_eq!(outfit_rows(&h).await?, (0, 0));
-        let death = settle_bakragore_victory(&h, &owner, &admitted, character).await?;
+        let death = settle_bakragore_victory(&h, &mut owner, &admitted, character).await?;
         assert_eq!(outfit_rows(&h).await?, (1, 1));
         Some(death)
     } else {
@@ -288,10 +288,40 @@ async fn disconnect_and_resume(
 
 async fn settle_bakragore_victory(
     h: &Harness,
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
     character: &[u8],
 ) -> TestResult<CapturedEndgameDeath<Vec<u8>>> {
+    use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
+
+    let player = admitted.runtime_actor.ok_or("Bakragore Instance player")?;
+    // Crystal's first Think starts inside the 11-tile wake range. The pinned
+    // arrival is 13 tiles from Bakragore, so approach using ordinary movement.
+    for _ in 0..2 {
+        owner.clock_origin = owner
+            .clock_origin
+            .checked_sub(Duration::from_secs(1))
+            .ok_or("Bakragore approach clock")?;
+        let view = owner
+            .resolve_runtime_view(*admitted)
+            .await
+            .map_err(|_| "resolve Bakragore Instance runtime")?
+            .ok_or("Bakragore Instance owner")?;
+        let (step, _) = view
+            .ordinary_paced_step(
+                player,
+                admitted.game_session_id,
+                StepDirection::North,
+                None,
+                None,
+            )
+            .await;
+        assert_eq!(step.disposition, StepDisposition::Moved);
+    }
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(Duration::from_secs(2))
+        .ok_or("Bakragore first Think clock")?;
     let view = owner
         .resolve_runtime_view(*admitted)
         .await
