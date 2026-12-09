@@ -491,6 +491,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(ImbuementResult::Ok) => UseDisposition::Committed,
             Ok(ImbuementResult::SlotOccupied) => UseDisposition::Occupied,
             Ok(_) => UseDisposition::StaleState,
+            Err(ImbuementWriteError::Unavailable(crate::durability::DurabilityError::HolderBusy(busy))) => {
+                super::park_command(busy);
+                UseDisposition::Rejected
+            }
             Err(ImbuementWriteError::Unavailable(error)) => {
                 let unknown = super::command_write::record_use_error(&error);
                 if unknown {
@@ -839,6 +843,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 crate::durability::DurabilityError::CommitRejected
                 | crate::durability::DurabilityError::CommitTransactionTimeout,
             )) => ImbuementReply::Rejected,
+            Err(ImbuementWriteError::Unavailable(crate::durability::DurabilityError::HolderBusy(busy))) => {
+                super::park_command(busy);
+                ImbuementReply::Rejected
+            }
             Err(ImbuementWriteError::Unavailable(_)) => ImbuementReply::Unavailable,
             Err(_) => ImbuementReply::Rejected,
         }

@@ -265,6 +265,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 crate::durability::DurabilityError::CommitRejected
                 | crate::durability::DurabilityError::CommitTransactionTimeout,
             ) => outcome(UseDisposition::Rejected),
+            Err(crate::durability::DurabilityError::HolderBusy(busy)) => {
+                super::park_command(busy);
+                outcome(UseDisposition::Rejected)
+            }
             Ok(None) | Err(_) => Some(None),
         }
     }

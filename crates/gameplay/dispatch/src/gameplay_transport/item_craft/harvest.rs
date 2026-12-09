@@ -319,6 +319,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(DurabilityError::CommitRejected | DurabilityError::CommitTransactionTimeout) => {
                 return Ok(Some(outcome(UseDisposition::Rejected)));
             }
+            Err(DurabilityError::HolderBusy(busy)) => {
+                super::super::park_command(busy);
+                return Ok(Some(outcome(UseDisposition::Rejected)));
+            }
             Ok(None) | Err(_) => return Err(()),
         };
         drop(permit);

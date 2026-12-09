@@ -307,6 +307,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ) => {
                 return Ok(Some(outcome(UseDisposition::Rejected)));
             }
+            Err(crate::durability::DurabilityError::HolderBusy(busy)) => {
+                super::park_command(busy);
+                return Ok(Some(outcome(UseDisposition::Rejected)));
+            }
             Ok(None) | Err(_) => return Err(()),
         };
         if result == UseDisposition::Committed {

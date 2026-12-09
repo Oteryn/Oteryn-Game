@@ -313,7 +313,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 window.install();
                 outcome(result)
             }
-            Err(DurabilityError::CommitRejected | DurabilityError::CommitTransactionTimeout) => {
+            Err(
+                error @ (DurabilityError::CommitRejected
+                | DurabilityError::CommitTransactionTimeout
+                | DurabilityError::HolderBusy(_)),
+            ) => {
+                if let DurabilityError::HolderBusy(busy) = error {
+                    super::super::park_command(busy);
+                }
                 let runtime = self.runtime.lock().await;
                 let mut states = self.states.spell_states.lock().await;
                 finish(window.attempt(), &runtime, &mut states, false);

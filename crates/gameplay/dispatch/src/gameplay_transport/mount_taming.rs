@@ -907,7 +907,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let result = write.await;
         if matches!(&result, Err(ItemUseError::Unavailable(error))
-            if !matches!(error, crate::durability::DurabilityError::CommitRejected | crate::durability::DurabilityError::CommitTransactionTimeout))
+            if !matches!(error, crate::durability::DurabilityError::CommitRejected | crate::durability::DurabilityError::CommitTransactionTimeout | crate::durability::DurabilityError::HolderBusy(_)))
         {
             return Err(None);
         }
@@ -927,6 +927,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(Some(UseDisposition::Committed))
             }
             Ok(None) => Err(Some(UseDisposition::RequirementNotMet)),
+            Err(ItemUseError::Unavailable(crate::durability::DurabilityError::HolderBusy(
+                busy,
+            ))) => {
+                super::park_command(busy);
+                Err(reject)
+            }
             Err(ItemUseError::StaleState) => Err(Some(UseDisposition::StaleState)),
             Err(_) => Err(reject),
         }
