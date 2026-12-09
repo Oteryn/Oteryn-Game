@@ -4,6 +4,7 @@ use super::house_transfer_fixtures::RecoverySource;
 use super::party_membership_fixtures::read_live_frame;
 use super::{Dependencies, TestResult, reset};
 use crate::chat::relay::{RelayDestination, RelayKey, RelayKeyRing};
+use crate::durability::admission_authority_guards::AdmissionGuardStore;
 use crate::durability::guild_chat_fixture::uuid;
 use crate::foundation::admission_authority_publication::{
     AdmissionAuthorityGuardKeyV1, AdmissionAuthorityPublicationV1,
@@ -78,6 +79,18 @@ async fn exercise(h: &Harness) -> TestResult {
         .publish_runtime_readiness(&h.node, &publication)
         .await
         .map_err(debug)?;
+
+    // The shared second-node fixture advances an existing test signing publication.
+    // Bootstrap that trust through its owner while the login target remains offline.
+    let now = world::clock(h).await?;
+    let mut trust = super::fresh_fixture::fresh::Source::new(now)?;
+    trust
+        .rows
+        .retain(|row| matches!(row.key, AdmissionAuthorityGuardKeyV1::SigningTrust { .. }));
+    let signing = AdmissionAuthorityPublicationV1::prepare(&trust, now).map_err(debug)?;
+    AdmissionGuardStore::from_root(h.root.clone())
+        .publish(&signing)
+        .await?;
 
     let (node, observer_deps) = world::admit_second_node(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
