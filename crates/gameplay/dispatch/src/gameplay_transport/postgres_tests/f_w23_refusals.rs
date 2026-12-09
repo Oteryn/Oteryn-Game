@@ -583,47 +583,50 @@ async fn wire_step_and_replay(
     let drive = async {
         write_frame(&mut client, &frame).await?;
         let mut confirmation = None;
-        for expected in [CommandStatus::Accepted, CommandStatus::DuplicateReplay] {
-            if expected == CommandStatus::DuplicateReplay {
-                // The client retransmits the same command without acknowledging the first result.
-                write_frame(&mut client, &frame).await?;
-            }
-            loop {
-                let bytes = read_frame(&mut client).await?;
-                let envelope = decode_wire_envelope(&bytes).map_err(debug)?;
-                match envelope.message_type() {
-                    MessageType::CommandResult => {
-                        let result = decode_command_result(envelope.payload()).map_err(debug)?;
-                        assert_eq!(result.command_id, command_id);
-                        assert_eq!(result.status, expected);
-                        assert_eq!(
-                            decode_step_result(result.payload).map_err(debug)?,
-                            StepDisposition::Moved
-                        );
-                        break;
-                    }
-                    MessageType::StateDelta => {
-                        let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
-                        if delta.domain_id == 12 && delta.delta_type == DELTA_TYPE_CHAT_LINE_V1 {
-                            assert!(
-                                confirmation
-                                    .replace(decode_chat_line(delta.payload).map_err(debug)?)
-                                    .is_none()
-                            );
-                        }
-                    }
-                    _ => {}
-                }
-            }
-        }
-        while confirmation.is_none() {
+        let mut position = None;
+        let mut next_status = Some(CommandStatus::Accepted);
+        while next_status.is_some() || confirmation.is_none() || position.is_none() {
             let bytes = read_frame(&mut client).await?;
             let envelope = decode_wire_envelope(&bytes).map_err(debug)?;
-            if envelope.message_type() == MessageType::StateDelta {
-                let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
-                if delta.domain_id == 12 && delta.delta_type == DELTA_TYPE_CHAT_LINE_V1 {
-                    confirmation = Some(decode_chat_line(delta.payload).map_err(debug)?);
+            match envelope.message_type() {
+                MessageType::CommandResult => {
+                    let result = decode_command_result(envelope.payload()).map_err(debug)?;
+                    assert_eq!(result.command_id, command_id);
+                    assert_eq!(Some(result.status), next_status);
+                    assert_eq!(
+                        decode_step_result(result.payload).map_err(debug)?,
+                        StepDisposition::Moved
+                    );
+                    if result.status == CommandStatus::Accepted {
+                        // Retransmit without acknowledging the first result.
+                        write_frame(&mut client, &frame).await?;
+                        next_status = Some(CommandStatus::DuplicateReplay);
+                    } else {
+                        next_status = None;
+                    }
                 }
+                MessageType::StateDelta => {
+                    use oteryn_protocol_oteryn::world_spatial::{
+                        STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY, decode_world_spatial,
+                    };
+                    let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
+                    if delta.domain_id == 12 && delta.delta_type == DELTA_TYPE_CHAT_LINE_V1 {
+                        assert!(
+                            confirmation
+                                .replace(decode_chat_line(delta.payload).map_err(debug)?)
+                                .is_none()
+                        );
+                        eprintln!("W23_WIRE_PRIVATE {:?}", delta.payload);
+                    } else if delta.domain_id == STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY {
+                        let at = decode_world_spatial(delta.payload)
+                            .map_err(debug)?
+                            .actor_position;
+                        assert_eq!((at.x, at.y, at.floor), (8, 11, 7));
+                        position = Some(at);
+                        eprintln!("W23_WIRE_POSITION {:?}", delta.payload);
+                    }
+                }
+                _ => {}
             }
         }
         // Crystal 201189f8 data-global/scripts/movements/teleport/citizen.lua:46-49.
@@ -897,8 +900,8 @@ fn world(
                 sectors
                     .entry((
                         temple.floor,
-                        temple.x / oteryn_world_bundle::sector::SECTOR_SIZE,
                         temple.y / oteryn_world_bundle::sector::SECTOR_SIZE,
+                        temple.x / oteryn_world_bundle::sector::SECTOR_SIZE,
                     ))
                     .or_default()
                     .push(matrix_tile(temple.x, temple.y, None));
@@ -909,7 +912,7 @@ fn world(
         manifest.world.floors = floors.into_iter().collect();
         sectors
             .into_iter()
-            .map(|((floor, sx, sy), tiles)| Sector {
+            .map(|((floor, sy, sx), tiles)| Sector {
                 floor,
                 sx,
                 sy,
