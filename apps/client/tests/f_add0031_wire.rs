@@ -35,8 +35,6 @@ fn fixture_id(seed: u8) -> [u8; 16] {
 }
 
 async fn replay() -> Result<(), Error> {
-    let recording: Vec<Vec<u8>> =
-        serde_json::from_slice(&std::fs::read(std::env::var("OTERYN_ADD0031_RECORDING")?)?)?;
     let (client, mut server) = tokio::io::duplex(64 * 1024);
     let (release_notice, notice_received) = oneshot::channel();
     let (close_peer, peer_closed) = oneshot::channel();
@@ -60,7 +58,7 @@ async fn replay() -> Result<(), Error> {
             selected_capabilities: CAPABILITIES,
         })?;
         write_frame(&mut server, &accepted).await?;
-        let [join @ .., step_result, tutorial_delta] = recording.as_slice() else {
+        let [join @ .., step_result, tutorial_delta] = RECORDING else {
             return Err("the recording lacks a STEP or tutorial delta".into());
         };
         for frame in join {
@@ -138,3 +136,28 @@ async fn replay() -> Result<(), Error> {
     );
     Ok(())
 }
+
+// Captured by newhaven_hole_step_is_blocked_before_the_status_hint_without_progress.
+const RECORDING: &[&[u8]] = &[
+    &[8, 11, 16, 1, 34, 7, 8, 1, 16, 1, 24, 189, 1],
+    &[
+        8, 12, 16, 1, 34, 194, 1, 8, 1, 26, 189, 1, 10, 54, 8, 1, 16, 1, 24, 1, 34, 46, 10, 32, 81,
+        34, 235, 183, 159, 116, 69, 205, 252, 240, 171, 195, 212, 58, 162, 155, 239, 8, 251, 192,
+        11, 69, 70, 145, 107, 211, 163, 147, 141, 207, 50, 191, 18, 10, 8, 172, 252, 3, 16, 130,
+        252, 3, 24, 14, 10, 99, 8, 2, 24, 1, 34, 93, 10, 91, 10, 32, 81, 34, 235, 183, 159, 116,
+        69, 205, 252, 240, 171, 195, 212, 58, 162, 155, 239, 8, 251, 192, 11, 69, 70, 145, 107,
+        211, 163, 147, 141, 207, 50, 191, 18, 22, 111, 116, 101, 114, 121, 110, 58, 99, 101, 108,
+        108, 47, 101, 110, 116, 114, 121, 45, 100, 111, 111, 114, 26, 29, 111, 116, 101, 114, 121,
+        110, 58, 114, 101, 102, 101, 114, 101, 110, 99, 101, 46, 115, 116, 97, 116, 101, 46, 99,
+        108, 111, 115, 101, 100, 32, 0, 10, 20, 8, 3, 16, 1, 24, 1, 34, 12, 8, 150, 1, 16, 150, 1,
+        24, 55, 32, 55, 40, 100, 10, 8, 8, 23, 24, 1, 34, 2, 8, 1,
+    ],
+    &[8, 13, 16, 1, 34, 2, 8, 1],
+    &[8, 8, 16, 1, 24, 1, 34, 8, 8, 1, 16, 1, 42, 2, 8, 2],
+    &[
+        8, 9, 16, 1, 24, 2, 34, 65, 8, 23, 24, 1, 32, 1, 42, 57, 18, 55, 73, 32, 115, 104, 111,
+        117, 108, 100, 32, 110, 111, 116, 32, 99, 108, 105, 109, 98, 32, 100, 111, 119, 110, 32,
+        97, 103, 97, 105, 110, 32, 98, 117, 116, 32, 114, 97, 116, 104, 101, 114, 32, 118, 101,
+        110, 116, 117, 114, 101, 32, 102, 111, 114, 116, 104, 46,
+    ],
+];
