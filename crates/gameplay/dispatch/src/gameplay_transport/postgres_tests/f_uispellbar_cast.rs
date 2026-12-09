@@ -248,16 +248,42 @@ async fn scenario(admin: String, lose_ack: bool) -> TestResult {
         let spear = index("exori infir con")?;
         casts_with_client(&owner, admitted, [arrow, light, unknown, spear], &clock).await?
     };
-    let costs: Vec<String> =
-        sqlx::query_scalar("SELECT convert_from(cost, 'UTF8') FROM game_spell_item_receipts")
-            .fetch_all(&h.pool)
-            .await?;
-    assert_eq!(costs.len(), 1);
-    let cost: serde_json::Value = serde_json::from_str(&costs[0])?;
-    assert_eq!(cost["mana_before"], mana_before);
-    assert_eq!(cost["mana_after"], mana_before - 30);
-    assert_eq!(cost["soul_before"], soul_before);
-    assert_eq!(cost["soul_after"], soul_before - 1);
+    let costs: Vec<(String, String)> = sqlx::query_as(
+        "SELECT spell_production_key, convert_from(cost, 'UTF8') FROM game_spell_item_receipts ORDER BY command_id",
+    ).fetch_all(&h.pool).await?;
+    let observed = costs
+        .into_iter()
+        .map(|(key, cost)| {
+            serde_json::from_str::<serde_json::Value>(&cost).map(|cost| {
+                (
+                    key,
+                    [
+                        cost["mana_before"].clone(),
+                        cost["mana_after"].clone(),
+                        cost["soul_before"].clone(),
+                        cost["soul_after"].clone(),
+                    ],
+                )
+            })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut expected = vec![(
+        "candidate:spell/arrow_call".to_owned(),
+        [mana_before, mana_before - 30, soul_before, soul_before - 1].map(serde_json::Value::from),
+    )];
+    if !lose_ack {
+        expected.push((
+            "candidate:spell/light_healing".to_owned(),
+            [
+                mana_before - 30,
+                mana_before - 50,
+                soul_before - 1,
+                soul_before - 1,
+            ]
+            .map(serde_json::Value::from),
+        ));
+    }
+    assert_eq!(observed, expected);
     let arrows: i64 = sqlx::query_scalar("SELECT COALESCE(sum(quantity), 0)::bigint FROM game_item_instances WHERE definition_production_key = 'oteryn:item.tibia.i21470' AND lifecycle = 1")
         .fetch_one(&h.pool).await?;
     assert_eq!(arrows, 30);
@@ -315,6 +341,7 @@ async fn casts_with_client(
             )));
         }
         let mut before = initial;
+        let mut bar = oteryn_client_ui::spell_action_bar::ActionBarPanel::default();
         // Independent references for resource costs and simultaneous spell/group cooldowns.
         // https://tibia.fandom.com/wiki/Arrow_Call
         // https://tibia.fandom.com/wiki/Light_Healing
@@ -358,6 +385,12 @@ async fn casts_with_client(
                         expires_at_ms: duration
                     },
                 ]
+            );
+            let update = &timers[0].value;
+            bar.apply_cooldowns(update);
+            assert_eq!(
+                bar.remaining_ms_at(spell, &[group_id], update.received_at),
+                duration
             );
             before = vitals.value;
         }
