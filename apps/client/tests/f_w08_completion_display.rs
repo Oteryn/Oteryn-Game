@@ -18,17 +18,18 @@ const CAPS: &[u32] = &[
 ];
 const DEADLINE: Duration = Duration::from_secs(5);
 
+// CommandResult captured by the PostgreSQL four-wave survivor case.
+const COMPLETION_REPLY: &[u8] = &[
+    0x08, 0x08, 0x10, 0x01, 0x18, 0x01, 0x22, 0x1f, 0x08, 0x01, 0x10, 0x01, 0x2a, 0x19, 0xc8, 0x00,
+    0x01, 0x00, 0x01, 0x13, 0x6f, 0x74, 0x65, 0x72, 0x79, 0x6e, 0x3a, 0x63, 0x72, 0x65, 0x61, 0x74,
+    0x75, 0x72, 0x65, 0x2e, 0x72, 0x61, 0x74,
+];
+
 #[test]
 fn f_w08_recorded_completion_displays_the_new_mastery_and_exact_xp_bonus() -> Result<(), Error> {
-    // Exported by f_w08_four_instance_owned_waves_publish_mastery_to_the_survivor.
-    let Some(path) = std::env::var_os("W08_COMPLETION_RESPONSE_CAPTURE") else {
-        eprintln!("W08_CAPTURE_NOT_RUN W08_COMPLETION_RESPONSE_CAPTURE is unset");
-        return Ok(());
-    };
-    let frame = std::fs::read(path)?;
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(move || {
+        .spawn(|| {
             tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()?
@@ -47,7 +48,7 @@ fn f_w08_recorded_completion_displays_the_new_mastery_and_exact_xp_bonus() -> Re
                                 deadline: DEADLINE,
                             }
                         ),
-                        admit_peer(&mut peer, &frame)
+                        admit_peer(&mut peer)
                     );
                     startup?;
                     let (link, commands, outbox) = play_channel();
@@ -60,7 +61,7 @@ fn f_w08_recorded_completion_displays_the_new_mastery_and_exact_xp_bonus() -> Re
                         repeat: false,
                     }]));
                     let command = tokio::time::timeout(DEADLINE, read_frame(&mut peer)).await??;
-                    let result = wire::decode_wire_envelope(&frame)?;
+                    let result = wire::decode_wire_envelope(COMPLETION_REPLY)?;
                     let request = wire::decode_wire_envelope(&command)?
                         .client_command(result.connection_generation())?;
                     assert_eq!(request.command_type, COMMAND_TYPE_ANIMUS_MASTERY_XP_QUERY);
@@ -69,7 +70,7 @@ fn f_w08_recorded_completion_displays_the_new_mastery_and_exact_xp_bonus() -> Re
                         request.command_id,
                         wire::decode_command_result(result.payload())?.command_id
                     );
-                    write_frame(&mut peer, &frame).await?;
+                    write_frame(&mut peer, COMPLETION_REPLY).await?;
                     let panel = wait_for_panel(&link, |panel| panel.loaded).await?;
                     assert_eq!(panel.keys, ["oteryn:creature.rat"]);
                     assert_eq!(panel.xp_bonus_basis_points, Some(200));
@@ -93,8 +94,8 @@ fn id(marker: u8) -> [u8; 16] {
     id
 }
 
-async fn admit_peer(peer: &mut DuplexStream, frame: &[u8]) -> Result<(), Error> {
-    let envelope = wire::decode_wire_envelope(frame)?;
+async fn admit_peer(peer: &mut DuplexStream) -> Result<(), Error> {
+    let envelope = wire::decode_wire_envelope(COMPLETION_REPLY)?;
     assert_eq!(envelope.message_type(), wire::MessageType::CommandResult);
     let result = wire::decode_command_result(envelope.payload())?;
     assert_eq!(result.status, wire::CommandStatus::Accepted);
