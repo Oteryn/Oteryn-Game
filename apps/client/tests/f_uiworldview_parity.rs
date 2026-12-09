@@ -66,7 +66,7 @@ fn visible_floors_project_in_perspective_and_items_draw_bottom_first() -> Result
         {
             let rgba = sheets.cell_rgba(cell.sprite_id, cell.cell_x, cell.cell_y)?;
             let digest: [u8; 32] = Sha256::digest(&rgba).into();
-            if rgba.chunks_exact(4).any(|pixel| pixel[3] != 0)
+            if rgba.as_chunks::<4>().0.iter().any(|pixel| pixel[3] != 0)
                 && normal_items.iter().all(|(_, prior)| *prior != digest)
             {
                 normal_items.push((appearance.id, digest));
