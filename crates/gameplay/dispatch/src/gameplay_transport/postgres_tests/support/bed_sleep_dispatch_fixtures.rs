@@ -90,7 +90,7 @@ pub(super) async fn production_rest(
     eprintln!("PG_MARKER C10 S07 reciprocal-pair acl reservation wake real-owner assertions-preserved");
     eprintln!("PG_MARKER C10 native-terminal-release rollback-verified");
     eprintln!("PG_MARKER C10 entering composed production bed sleep");
-    super::server_modal_bed::sleep(h, owner, admitted).await?;
+    let sleep_command = super::server_modal_bed::sleep(h, owner, admitted).await?;
     let terminal: i16 = sqlx::query_scalar("SELECT session_state FROM game_durability_reconnect_sessions WHERE game_session_id=encode($1,'hex')::uuid")
         .bind(admitted.game_session_id.as_bytes().as_slice()).fetch_one(&h.pool).await?;
     assert_eq!(terminal, 3);
@@ -114,7 +114,13 @@ pub(super) async fn production_rest(
     sqlx::query("CREATE FUNCTION c10_advance_bed_admission_clock() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.admitted_at := NEW.admitted_at + 900000; RETURN NEW; END $$").execute(&h.pool).await?;
     sqlx::query("CREATE TRIGGER c10_advance_bed_admission_clock BEFORE INSERT ON game_bed_admission_times FOR EACH ROW EXECUTE FUNCTION c10_advance_bed_admission_clock()").execute(&h.pool).await?;
     assert_eq!(owner.reconcile_terminal_session(admitted).await, crate::gameplay_transport::connection::GraceExpiryResult::Released);
-    let fresh = super::hireling_lifecycle_fixtures::bed_rest_fresh(owner, admitted).await?;
+    let mut fresh_support = admitted;
+    let mut supported = admitted.continuity.selected_capabilities.as_slice().to_vec();
+    supported.push(oteryn_protocol_oteryn::server_modal::CAPABILITY_BED_RECEIPT_V1);
+    fresh_support.continuity.selected_capabilities =
+        crate::gameplay_transport::connection::fresh_capability_selection(owner, &supported)
+            .await.ok_or("fresh bed receipt capability selection")?;
+    let fresh = super::hireling_lifecycle_fixtures::bed_rest_fresh(owner, fresh_support).await?;
     let fresh_actor = fresh.runtime_actor.ok_or("fresh actor")?;
     let runtime = owner.runtime.lock().await;
     runtime.house_actor_state(fresh_actor, fresh.game_session_id).map_err(debug)?;
@@ -125,6 +131,7 @@ pub(super) async fn production_rest(
     assert_eq!(state.bed_rest_snapshot(owner.owner_now().get())[2..], [1234,567]);
     drop(states);
     drop(runtime);
+    super::server_modal_bed::check_receipt(h, owner, fresh, admitted.game_session_id, sleep_command).await?;
     let restored: (i32,i32,Vec<i32>) = sqlx::query_as("SELECT health,mana,rest FROM game_character_last_positions WHERE character_id=encode($1,'hex')::uuid")
         .bind(id(41).as_slice()).fetch_one(&h.pool).await?;
     assert_eq!((restored.0,restored.1,restored.2[0]),(12,7,6));

@@ -4,6 +4,7 @@
 //! Bounds/UUIDs/CAS: accepted HOUSE-WIRE-1 D1261/D1350/D1354/D1384 (task parity table).
 use oteryn_session::property_services::house as wire;
 pub use oteryn_session::property_services::house_sale;
+use oteryn_session::refusal_detail::{RefusalDetail, split_command_refusal_detail};
 pub use wire::{
     CAPABILITY_HOUSE_AUCTION_ORDER_V1, CAPABILITY_HOUSE_GUILD_ACL_V1,
     COMMAND_TYPE_HOUSE_AUCTION_LIST, COMMAND_TYPE_HOUSE_QUERY, HouseAclRead, HouseAclSelector,
@@ -366,6 +367,18 @@ pub fn result(body: &[u8]) -> Result<(u64, u64)> {
     let revision = r.var()?;
     require(r.0.is_empty(), "Trailing result")?;
     Ok((d, revision))
+}
+
+/// Decode the optional detail only on the legacy rejected House disposition.
+pub fn result_with_refusal(body: &[u8]) -> Result<(u64, u64, Option<RefusalDetail>)> {
+    let (legacy, reason) = split_command_refusal_detail(body).map_err(|_| "Invalid house reply")?;
+    let (disposition, revision) = result(legacy)?;
+    require(
+        reason.is_none()
+            || (disposition == wire::HouseDisposition::Rejected as u64 && revision == 0),
+        "Invalid house refusal detail",
+    )?;
+    Ok((disposition, revision, reason))
 }
 
 pub fn acl_query(world: [u8; 16], town: &str, read: &HouseAclRead) -> Result<FeatureCommand> {

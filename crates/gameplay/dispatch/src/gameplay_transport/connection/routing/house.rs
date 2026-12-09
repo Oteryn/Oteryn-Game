@@ -3,7 +3,7 @@
 use super::super::super as transport;
 use super::super::{AdmittedSession, ExactActorRef, FreshAdmissionAuthority, UseCommand};
 use super::Dispatch;
-use oteryn_protocol_oteryn::ClientCommandView;
+use oteryn_protocol_oteryn::{ClientCommandView, refusal_detail::RefusalDetail};
 
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     authority: &A,
@@ -12,10 +12,8 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     command: ClientCommandView<'_>,
 ) -> Dispatch {
     use oteryn_protocol_oteryn::house as wire;
-    let include_guild_acl = admitted
-        .continuity
-        .selected_capabilities
-        .contains(wire::CAPABILITY_HOUSE_GUILD_ACL_V1);
+    let selected = admitted.continuity.selected_capabilities.as_slice();
+    let include_guild_acl = selected.contains(&wire::CAPABILITY_HOUSE_GUILD_ACL_V1);
     if command.command_type == wire::COMMAND_TYPE_HOUSE_INTENT
         && wire::decode_house_intent_selected(command.payload, include_guild_acl).is_ok_and(
             |intent| {
@@ -28,10 +26,15 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             .selected_capabilities
             .contains(wire::CAPABILITY_GUILDHALL_V1)
     {
-        return Dispatch::House(Some(wire::encode_house_result(
-            wire::HouseDisposition::Rejected,
-            0,
+        return Dispatch::House(Some(transport::house_intent::rejected(
+            selected,
+            RefusalDetail::AccessDenied,
         )));
+    }
+    if command.command_type == wire::COMMAND_TYPE_HOUSE_INTENT
+        && super::receipt::remember_house_guild_command(authority, admitted, command).is_none()
+    {
+        return Dispatch::House(None);
     }
     Dispatch::House(
         transport::house_intent::dispatch(
@@ -44,11 +47,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             },
             command.payload,
             command.command_type == oteryn_protocol_oteryn::house::COMMAND_TYPE_HOUSE_QUERY,
-            admitted
-                .continuity
-                .selected_capabilities
-                .contains(wire::CAPABILITY_GUILDHALL_V1),
-            include_guild_acl,
+            selected,
         )
         .await,
     )
@@ -88,14 +87,11 @@ pub(in super::super) async fn guild_acl<A: FreshAdmissionAuthority>(
     command: ClientCommandView<'_>,
 ) -> Dispatch {
     use oteryn_protocol_oteryn::house as wire;
-    let rejected = || {
-        Dispatch::House(Some(wire::encode_house_result(
-            wire::HouseDisposition::Rejected,
-            0,
-        )))
-    };
+    let selected = admitted.continuity.selected_capabilities.as_slice();
+    let rejected =
+        |reason| Dispatch::House(Some(transport::house_intent::rejected(selected, reason)));
     let Ok(intent) = wire::decode_house_guild_acl(command.payload) else {
-        return rejected();
+        return rejected(RefusalDetail::InvalidRequest);
     };
     if !admitted
         .continuity
@@ -104,7 +100,10 @@ pub(in super::super) async fn guild_acl<A: FreshAdmissionAuthority>(
         && transport::house_query::source_house_kind(&intent.house)
             == Some(transport::house_query::CatalogueKind::Guildhall)
     {
-        return rejected();
+        return rejected(RefusalDetail::AccessDenied);
+    }
+    if super::receipt::remember_house_guild_command(authority, admitted, command).is_none() {
+        return Dispatch::House(None);
     }
     Dispatch::House(
         authority
@@ -116,6 +115,7 @@ pub(in super::super) async fn guild_acl<A: FreshAdmissionAuthority>(
                     item_fence: admitted.item_fence,
                 },
                 intent,
+                selected,
             )
             .await,
     )

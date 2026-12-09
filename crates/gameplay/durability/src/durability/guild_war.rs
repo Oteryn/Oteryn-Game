@@ -1,7 +1,7 @@
 use crate::durability::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use crate::durability::character_progression::{assert_session_fence, uuid_text};
 use crate::durability::db::{
-    begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
+    begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction, lock_admission_relations,
 };
 use crate::durability::guild::GuildError;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
@@ -9,7 +9,7 @@ use crate::durability::runtime_scope_assignment::NodeIncarnationProof;
 use crate::durability::{DurabilityError, DurabilityRoot};
 use crate::foundation::CommandRef;
 use oteryn_gameplay_social_rules::guild::{GuildWarEnd, guild_war_end, validate_guild_war_terms};
-use oteryn_protocol_oteryn::guild_war::{GuildWarIntent, GuildWarResult};
+use oteryn_protocol_oteryn::guild_war::{GuildWarIntent, GuildWarResult, GuildWarStakes};
 use sqlx::{Postgres, Row, Transaction};
 
 const GUILD_WAR_PASS_MAX: i64 = 100;
@@ -42,7 +42,11 @@ impl DurabilityRoot {
         intent: GuildWarIntent,
         war_id: [u8; 16],
         now: i64,
+        two_stakes: bool,
     ) -> Result<GuildWarResult, GuildError> {
+        if matches!(intent, GuildWarIntent::DeclareWithStakes { .. }) && !two_stakes {
+            return Err(GuildError::InvalidInput);
+        }
         if command.game_session_id() != fence.game_session_id {
             return Err(GuildError::NotCurrent);
         }
@@ -60,31 +64,32 @@ impl DurabilityRoot {
                 let session_id = command.game_session_id();
                 let session = session_id.as_bytes().as_slice();
                 let cid = i64::try_from(command.command_id().get()).map_err(|_| GuildError::InvalidInput)?;
-                if let Some(row) = sqlx::query("SELECT war_id::text AS war,result,wire_sha256 FROM game_guild_war_commands WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2").bind(session).bind(cid).fetch_optional(&mut *tx).await? {
-                    if row.try_get::<Vec<u8>, _>("wire_sha256")?.as_slice() != digest { return Err(GuildError::ConflictingOccurrence); }
-                    let text: String = row.try_get("war")?;
-                    return Ok(GuildWarResult { code: u8::try_from(row.try_get::<i16, _>("result")?).map_err(|_| GuildError::InvalidInput)?, war: uuid_text(&text).map_err(|_| GuildError::InvalidInput)? });
+                if let Some(result) = war_receipt(&mut tx, command, digest, two_stakes).await? {
+                    return Ok(result);
                 }
                 let actor = fence.character_id.as_bytes();
                 let world = world.as_bytes();
                 let actor_guild = leader_guild(&mut tx, actor, world).await?;
                 match intent {
                     GuildWarIntent::Declare { opponent, frag_limit, duration_days }
-                    | GuildWarIntent::DeclareStaked { opponent, frag_limit, duration_days, .. } => {
+                    | GuildWarIntent::DeclareStaked { opponent, frag_limit, duration_days, .. }
+                    | GuildWarIntent::DeclareWithStakes { opponent, frag_limit, duration_days, .. } => {
                         validate_guild_war_terms(frag_limit, duration_days).map_err(|_| GuildError::InvalidInput)?;
                         if actor_guild == opponent { return Err(GuildError::InvalidInput); }
-                        let stake = match intent {
-                            GuildWarIntent::DeclareStaked { stake_gold, .. } => i64::from(stake_gold),
-                            _ => 0,
+                        let (stake, opposing_stake) = match intent {
+                            GuildWarIntent::DeclareStaked { stake_gold, .. } => (i64::from(stake_gold), None),
+                            GuildWarIntent::DeclareWithStakes { stakes, .. } =>
+                                (i64::from(stakes.declaring), Some(i64::from(stakes.opposing))),
+                            _ => (0, None),
                         };
                         let inserted = sqlx::query(
-                            "INSERT INTO game_guild_wars(war_id,world_id,declaring_guild,opposing_guild,state,frag_limit,duration_days,declared_at,stake_gold)
-                             SELECT encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,guild_id,1,$5,$6,$7,$8
+                            "INSERT INTO game_guild_wars(war_id,world_id,declaring_guild,opposing_guild,state,frag_limit,duration_days,declared_at,stake_gold,opposing_stake_gold)
+                             SELECT encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,guild_id,1,$5,$6,$7,$8,$9
                              FROM game_guilds WHERE guild_id=encode($4,'hex')::uuid AND world_id=encode($2,'hex')::uuid AND state=2
                              ON CONFLICT DO NOTHING")
                             .bind(war_id.as_slice()).bind(world.as_slice()).bind(actor_guild.as_slice())
                             .bind(opponent.as_slice()).bind(i32::from(frag_limit)).bind(i32::from(duration_days))
-                            .bind(now).bind(stake).execute(&mut *tx).await.map_err(war_write_error)?.rows_affected();
+                            .bind(now).bind(stake).bind(opposing_stake).execute(&mut *tx).await.map_err(war_write_error)?.rows_affected();
                         if inserted != 1 { return Err(GuildError::InvalidInput); }
                     }
                     GuildWarIntent::Accept { war } if war == war_id => {
@@ -96,8 +101,9 @@ impl DurabilityRoot {
                                  accepted_reset_epoch=CASE WHEN stake_gold IS NOT NULL THEN coalesce(
                                     (SELECT reset_epoch FROM game_world_reset_read_locked(world_id)), 0) END
                              WHERE war_id=encode($2,'hex')::uuid AND world_id=encode($3,'hex')::uuid
-                               AND opposing_guild=encode($4,'hex')::uuid AND state=1 AND accepted_reset_epoch IS NULL")
-                            .bind(now).bind(war.as_slice()).bind(world.as_slice()).bind(actor_guild.as_slice())
+                               AND opposing_guild=encode($4,'hex')::uuid AND state=1 AND accepted_reset_epoch IS NULL
+                               AND (opposing_stake_gold IS NULL OR $5)")
+                            .bind(now).bind(war.as_slice()).bind(world.as_slice()).bind(actor_guild.as_slice()).bind(two_stakes)
                             .execute(&mut *tx).await.map_err(war_write_error)?.rows_affected();
                         if changed != 1 { return Err(GuildError::InvalidInput); }
                     }
@@ -117,9 +123,37 @@ impl DurabilityRoot {
                     _ => return Err(GuildError::InvalidInput),
                 }
                 sqlx::query("INSERT INTO game_guild_war_commands VALUES(encode($1,'hex')::uuid,$2,$3,encode($4,'hex')::uuid,1)").bind(session).bind(cid).bind(digest.as_slice()).bind(war_id.as_slice()).execute(&mut *tx).await?;
-                Ok(GuildWarResult { code: 1, war: war_id })
+                war_result(&mut tx, 1, war_id, two_stakes).await
             }.await;
             match result { Ok(value) => { commit_semantic_transaction(tx, deadline).await?; Ok(Ok(value)) }, Err(GuildError::Unavailable(error)) => Err(error), Err(error) => Ok(Err(error)) }
+        })).await?
+    }
+
+    /// Read the original outcome without reissuing a Guild command.
+    pub async fn read_guild_war_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        digest: [u8; 32],
+        two_stakes: bool,
+    ) -> Result<Option<GuildWarResult>, GuildError> {
+        if command.game_session_id() != fence.game_session_id {
+            return Err(GuildError::NotCurrent);
+        }
+        let recovery = authority.record_for(self).map_err(|_| GuildError::NotCurrent)?;
+        let node = node.clone();
+        self.issue_ready_semantic_pass().await?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            assert_recovery_fence(&mut tx, &recovery).await?;
+            lock_admission_relations(&mut tx).await?;
+            if assert_session_fence(&mut tx, &fence, &node).await?.is_err() {
+                return Ok(Err(GuildError::NotCurrent));
+            }
+            let result = war_receipt(&mut tx, command, digest, two_stakes).await;
+            commit_semantic_read(tx, deadline).await?;
+            Ok(result)
         })).await?
     }
 
@@ -209,6 +243,60 @@ pub(crate) async fn attribute_guild_war_frag_in_transaction(
     Ok(())
 }
 
+async fn war_receipt(
+    tx: &mut Transaction<'_, Postgres>,
+    command: CommandRef,
+    digest: [u8; 32],
+    two_stakes: bool,
+) -> Result<Option<GuildWarResult>, GuildError> {
+    let command_id = i64::try_from(command.command_id().get()).map_err(|_| GuildError::InvalidInput)?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:guild-war-command:' || encode($1,'hex') || ':' || $2,0))")
+        .bind(command.game_session_id().as_bytes().as_slice())
+        .bind(command_id.to_string())
+        .execute(&mut **tx).await?;
+    let Some(row) = sqlx::query(
+        "SELECT war_id::text AS war,result,wire_sha256 FROM game_guild_war_commands
+         WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2",
+    )
+    .bind(command.game_session_id().as_bytes().as_slice())
+    .bind(command_id)
+    .fetch_optional(&mut **tx)
+    .await?
+    else {
+        return Ok(None);
+    };
+    if row.try_get::<Vec<u8>, _>("wire_sha256")?.as_slice() != digest {
+        return Err(GuildError::ConflictingOccurrence);
+    }
+    let war = uuid_text(row.try_get::<&str, _>("war")?).map_err(|_| GuildError::InvalidInput)?;
+    let code = u8::try_from(row.try_get::<i16, _>("result")?).map_err(|_| GuildError::InvalidInput)?;
+    war_result(tx, code, war, two_stakes).await.map(Some)
+}
+
+async fn war_result(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    code: u8,
+    war: [u8; 16],
+    two_stakes: bool,
+) -> Result<GuildWarResult, GuildError> {
+    let stakes = if two_stakes {
+        let row: Option<(i64, i64)> = sqlx::query_as(
+            "SELECT stake_gold, opposing_stake_gold FROM game_guild_wars
+             WHERE war_id=encode($1,'hex')::uuid AND opposing_stake_gold IS NOT NULL",
+        )
+        .bind(war.as_slice())
+        .fetch_optional(&mut **tx)
+        .await?;
+        row.map(|(declaring, opposing)| Ok::<_, GuildError>(GuildWarStakes {
+            declaring: u32::try_from(declaring).map_err(|_| GuildError::InvalidInput)?,
+            opposing: u32::try_from(opposing).map_err(|_| GuildError::InvalidInput)?,
+        })).transpose()?
+    } else {
+        None
+    };
+    Ok(GuildWarResult { code, war, stakes })
+}
+
 async fn leader_guild(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     actor: &[u8; 16],
@@ -234,6 +322,8 @@ async fn advance_pending_wars(
            JOIN game_guilds o ON o.guild_id=w.opposing_guild
            WHERE w.world_id=encode($1,'hex')::uuid AND w.state=1 AND w.stake_gold IS NOT NULL
              AND (d.state>=3 OR o.state>=3 OR w.accepted_reset_epoch<(SELECT reset_epoch FROM reset))
+             AND NOT ((d.state>=3 OR o.state>=3) AND w.accepted_reset_epoch IS NOT NULL
+                      AND greatest(w.declaring_frags,w.opposing_frags)>=w.frag_limit)
            ORDER BY w.war_id LIMIT $2 FOR UPDATE OF w
          )
          UPDATE game_guild_wars w
@@ -255,6 +345,7 @@ fn war_write_error(error: sqlx::Error) -> GuildError {
                 "game_war_funds"
                     | "game_war_guilds"
                     | "game_war_slots"
+                    | "game_guild_wars_opposing_stake_gold_check"
                     | "game_guild_wars_stake_gold_check"
             )
         )

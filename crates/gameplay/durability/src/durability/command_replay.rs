@@ -32,6 +32,47 @@ pub enum CommandReceipt {
     Forge(Result<ForgeReply, item_forge::RefusalReason>),
 }
 
+/// Issuing identity retained by the Channel for an unresolved command.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct CommittedCommandKey {
+    pub command: CommandRef,
+    pub fence: CurrentCharacterItemFence,
+    pub family: CommittedCommandFamily,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum CommittedCommandFamily {
+    Market(super::market::MarketReceiptKey),
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub enum CommittedCommandReply {
+    Market(oteryn_protocol_oteryn::market::MarketReply),
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct CommittedCommandProof {
+    pub key: CommittedCommandKey,
+    pub reply: CommittedCommandReply,
+}
+
+impl CommittedCommandKey {
+    pub(super) async fn read_locked(
+        self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    ) -> Result<Option<CommittedCommandReply>, DurabilityError> {
+        if self.command.game_session_id() != self.fence.game_session_id {
+            return Ok(None);
+        }
+        match self.family {
+            CommittedCommandFamily::Market(key) => key
+                .read_resume_success_locked(tx, self.command, self.fence)
+                .await
+                .map(|reply| reply.map(CommittedCommandReply::Market)),
+        }
+    }
+}
+
 impl ReceiptKey<'_> {
     pub fn covers(command_type: u32) -> bool {
         matches!(

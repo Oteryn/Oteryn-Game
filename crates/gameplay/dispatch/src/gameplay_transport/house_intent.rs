@@ -9,6 +9,7 @@ use crate::durability::house_scope_handoff::HouseId;
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
 use oteryn_gameplay_housing::house_management::{HouseManagementAction, HouseManagementList};
 use oteryn_protocol_oteryn::house::{self as wire, HouseDisposition as D};
+use oteryn_protocol_oteryn::refusal_detail::{RefusalDetail, append_command_refusal_detail};
 
 pub(super) async fn dispatch(
     authority: &impl FreshAdmissionAuthority,
@@ -16,17 +17,28 @@ pub(super) async fn dispatch(
     command: UseCommand,
     body: &[u8],
     query: bool,
-    include_kind: bool,
-    include_guild_acl: bool,
+    selected: &[u32],
 ) -> Option<Vec<u8>> {
     if query {
-        return super::house_query::dispatch(authority, actor, command, body, include_kind, false)
-            .await;
+        return super::house_query::dispatch(
+            authority,
+            actor,
+            command,
+            body,
+            selected.contains(&wire::CAPABILITY_GUILDHALL_V1),
+            false,
+        )
+        .await;
     }
-    let Ok(intent) = wire::decode_house_intent_selected(body, include_guild_acl) else {
-        return Some(wire::encode_house_result(D::Rejected, 0));
+    let Ok(intent) = wire::decode_house_intent_selected(
+        body,
+        selected.contains(&wire::CAPABILITY_HOUSE_GUILD_ACL_V1),
+    ) else {
+        return Some(rejected(selected, RefusalDetail::InvalidRequest));
     };
-    authority.house_intent(actor, command, intent).await
+    authority
+        .house_intent(actor, command, intent, selected)
+        .await
 }
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn manage_house(
@@ -34,42 +46,49 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         command: UseCommand,
         intent: wire::HouseIntent,
+        selected: &[u32],
     ) -> Option<Vec<u8>> {
-        let refuse = || Some(wire::encode_house_result(D::Rejected, 0));
+        use RefusalDetail as Reason;
+        let refuse = |reason| Some(rejected(selected, reason));
         let Some(fence) = command.item_fence else {
-            return refuse();
+            return refuse(Reason::AuthorityChanged);
         };
-        if *self.world_id.as_bytes() != intent.world
-            || command.game_session_id != fence.game_session_id
+        if command.game_session_id != fence.game_session_id
             || fence.runtime_scope.world_id() != self.world_id
         {
-            return refuse();
+            return refuse(Reason::AuthorityChanged);
+        }
+        if *self.world_id.as_bytes() != intent.world {
+            return refuse(Reason::InvalidRequest);
         }
         let Some(house) = HouseId::new(self.world_id, &intent.house) else {
-            return refuse();
+            return refuse(Reason::InvalidRequest);
         };
         let content_digest = {
             let runtime = self.runtime.lock().await;
             let Ok(lease) = runtime.bound_attacker_lease(actor, command.game_session_id) else {
-                return refuse();
+                return refuse(Reason::AuthorityChanged);
             };
             if runtime.owner_fence().is_err()
                 || lease.character_id().as_bytes() != fence.character_id.as_bytes()
                 || lease.generation() != fence.character_lease_generation
-                || !runtime
-                    .player_control_facts(actor, command.game_session_id)
-                    .is_ok_and(|facts| facts.control_loss.is_none())
             {
-                return refuse();
+                return refuse(Reason::AuthorityChanged);
+            }
+            let Ok(control) = runtime.player_control_facts(actor, command.game_session_id) else {
+                return refuse(Reason::AuthorityChanged);
+            };
+            if control.control_loss.is_some() {
+                return refuse(Reason::NoPlayerControl);
             }
             runtime.content_pin().server_artifact_digest()
         };
         if let wire::HouseAction::Bid(maximum) = intent.action {
             let Some(kind) = super::house_query::source_house_kind(&intent.house) else {
-                return refuse();
+                return refuse(Reason::InvalidRequest);
             };
             let Some(gate) = self.premium_coordinator else {
-                return refuse();
+                return refuse(Reason::Unavailable);
             };
             let command_ref = CommandRef::new(
                 command.game_session_id,
@@ -95,6 +114,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 kind: kind.database(),
                 catalogue_rent,
             };
+            self.retain_house_guild_command(command_ref, fence, super::use_receipt_recovery::HouseGuildCommandReceipt::Bid(request.clone()));
             return match retry_house_holder(
                 self.root,
                 async || {
@@ -106,7 +126,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             {
                 Ok(_) => Some(wire::encode_house_result(D::Ok, 0)),
-                Err(HouseOwnershipError::Unavailable(error)) if error.is_holder_unavailable() => refuse(),
+                Err(HouseOwnershipError::Unavailable(error)) if error.is_holder_unavailable() => refuse(Reason::Busy),
                 Err(HouseOwnershipError::Unavailable(error)) => {
                     #[cfg(test)]
                     eprintln!("House bid unavailable: {error:?}");
@@ -132,7 +152,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     };
                     Some(wire::encode_house_result(disposition, 0))
                 }
-                Err(_) => refuse(),
+                Err(HouseOwnershipError::AuthorityRejected) => refuse(Reason::AuthorityChanged),
+                Err(HouseOwnershipError::InvalidInput) => refuse(Reason::InvalidRequest),
+                Err(_) => Some(wire::encode_house_result(D::Rejected, 0)),
             };
         }
         let action = match intent.action {
@@ -179,13 +201,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 if let Some(map) = self.bundle_map() {
                     let Some(source) = super::house_query::source_house_id(&intent.house) else {
-                        return refuse();
+                        return refuse(Reason::InvalidRequest);
                     };
                     let Some(_id) = map
                         .facts
                         .house_door(crate::map::overlay::TilePos { x, y, floor }, source)
                     else {
-                        return refuse();
+                        return refuse(Reason::InvalidRequest);
                     };
                 } else {
                     let Some(placement) = self
@@ -195,13 +217,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .ok()
                         .flatten()
                     else {
-                        return refuse();
+                        return refuse(Reason::InvalidRequest);
                     };
                     if placement.house().key != intent.house {
-                        return refuse();
+                        return refuse(Reason::InvalidRequest);
                     }
                     let Some(_id) = placement.door_at(cell) else {
-                        return refuse();
+                        return refuse(Reason::InvalidRequest);
                     };
                 };
                 HouseManagementAction::ReplaceAcl {
@@ -217,7 +239,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             wire::HouseAction::CancelMoveOut => HouseManagementAction::CancelMoveOut,
             // Exit requires its actual owning runtime. A bid was handled above.
             wire::HouseAction::Bid(_) | wire::HouseAction::Kick(_) | wire::HouseAction::Leave => {
-                return refuse();
+                return refuse(Reason::InvalidRequest);
             }
         };
         let command_id = CommandId::new(command.command_id).ok()?;
@@ -227,13 +249,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             action,
             content_digest,
         };
-        reply(
+        self.retain_house_guild_command(request.command, fence, super::use_receipt_recovery::HouseGuildCommandReceipt::Management(request.clone()));
+        reply_selected(
             retry_management(self.root, async || {
                 self.root
                     .commit_house_management(self.character, self.holder, fence, request.clone())
                     .await
             })
             .await,
+            selected,
         )
     }
 }
@@ -264,16 +288,32 @@ async fn retry_house_holder<T, E>(
     }
 }
 
+pub(super) fn rejected(selected: &[u32], reason: RefusalDetail) -> Vec<u8> {
+    let mut payload = wire::encode_house_result(D::Rejected, 0);
+    append_command_refusal_detail(&mut payload, selected, reason);
+    payload
+}
+
 pub(super) fn reply(result: Result<u64, HouseManagementError>) -> Option<Vec<u8>> {
-    match result {
-        Ok(revision) => Some(wire::encode_house_result(D::Ok, revision)),
-        Err(HouseManagementError::Rejected) => Some(wire::encode_house_result(D::Rejected, 0)),
-        Err(HouseManagementError::Unavailable(error)) if error.is_holder_unavailable() => {
-            Some(wire::encode_house_result(D::Rejected, 0))
-        }
-        Err(HouseManagementError::Conflict) => Some(wire::encode_house_result(D::Conflict, 0)),
-        Err(HouseManagementError::Unavailable(_)) => None,
-    }
+    reply_selected(result, &[])
+}
+
+fn reply_selected(result: Result<u64, HouseManagementError>, selected: &[u32]) -> Option<Vec<u8>> {
+    use HouseManagementError as Error;
+    use RefusalDetail as Reason;
+    let reason = match result {
+        Ok(revision) => return Some(wire::encode_house_result(D::Ok, revision)),
+        Err(Error::Conflict) => return Some(wire::encode_house_result(D::Conflict, 0)),
+        Err(Error::Rejected) => Reason::InvalidRequest,
+        Err(Error::AuthorityChanged) => Reason::AuthorityChanged,
+        Err(Error::AccessDenied) => Reason::AccessDenied,
+        Err(Error::ContentChanged) => Reason::ContentChanged,
+        Err(Error::InvalidNoticeWindow) => Reason::InvalidNoticeWindow,
+        Err(Error::NoCancellableNotice) => Reason::NoCancellableNotice,
+        Err(Error::Unavailable(error)) if error.is_holder_unavailable() => Reason::Busy,
+        Err(Error::Unavailable(_)) => return None,
+    };
+    Some(rejected(selected, reason))
 }
 pub(super) fn offer_guild_acl(
     base: &[super::capabilities::OfferedCapability],
@@ -311,6 +351,7 @@ macro_rules! authority_methods {
             _actor: crate::foundation::ExactActorRef,
             _command: UseCommand,
             _intent: oteryn_protocol_oteryn::house::HouseIntent,
+            _selected: &[u32],
         ) -> impl std::future::Future<Output = Option<Vec<u8>>> {
             async {
                 Some(oteryn_protocol_oteryn::house::encode_house_result(
@@ -347,8 +388,9 @@ macro_rules! composed_methods {
             actor: ExactActorRef,
             command: connection::UseCommand,
             intent: oteryn_protocol_oteryn::house::HouseIntent,
+            selected: &[u32],
         ) -> Option<Vec<u8>> {
-            self.manage_house(actor, command, intent).await
+            self.manage_house(actor, command, intent, selected).await
         }
         async fn house_query(
             &self,

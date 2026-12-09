@@ -946,5 +946,18 @@
  "Compendium": "Kompendium",
  "Tier effects": "Stufeneffekte",
  "Outfit preview unavailable": "Outfit-Vorschau nicht verfügbar",
- "{name}: {}s": "{name}: {}s"
+ "{name}: {}s": "{name}: {}s",
+ "Enter connection settings, then choose Save and sign in. Sign-in opens your browser.": "Geben Sie die Verbindungsinstellungen ein, wählen Sie dann Save und sign in. Sign-in öffnet Ihren Browser.",
+ "Sign-in is already running. Complete browser sign-in or wait for it to time out.": "Sign-in ist bereits in Betrieb. Complete browser sign-in oder warten, bis es abgeschlossen ist.",
+ "Signing in: complete sign-in in your browser (up to five minutes). Please wait for gateway admission.": "Anmeldung: vollständige Anmeldung in Ihrem Browser (bis zu fünf Minuten).",
+ "Actor": "Akteur",
+ "War": "Krieg",
+ "War reserve": "Kriegsrücklage",
+ "War settlement": "Kriegsabrechnung",
+ "Inbox": "Posteingang",
+ "\nMore matching locations": "\nWeitere passende Lagerorte",
+ "Depot town {}, box {}": "Depot in Stadt {}, Fach {}",
+ "\n{} · placement {} · {} items": "\n{} · Ablageplatz {} · {} Gegenstände",
+ "\r\n#{}: {} {} ({} → {}) — {}: {}": "\r\n#{}: {} {} ({} → {}) — {}: {}",
+ "\r\nDeclaring guild stake: {} gold\r\nOpposing guild stake: {} gold": "\r\nEinsatz der erklärenden Gilde: {} Gold\r\nEinsatz der gegnerischen Gilde: {} Gold"
 }

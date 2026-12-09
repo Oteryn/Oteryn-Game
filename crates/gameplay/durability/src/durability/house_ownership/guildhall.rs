@@ -81,6 +81,35 @@ pub(super) async fn bid(
     Ok(HouseOwnershipOutcome::Applied)
 }
 
+/// The Guildhall bidder journals in the Guild bank ledger, not the private House ledger.
+pub(super) async fn read_bid_receipt(
+    tx: &mut Tx<'_>,
+    request: &HouseBidRequest,
+    binding: [u8; 32],
+) -> Result<bool> {
+    let row = sqlx::query(
+        "SELECT request_binding,hall_house,kind,result FROM game_guild_bank_operations
+         WHERE operation_id=encode($1,'hex')::uuid OR
+           (game_session_id=encode($2,'hex')::uuid AND command_id=$3::text::numeric)",
+    )
+    .bind(request.operation_id.as_slice())
+    .bind(request.command.game_session_id().as_bytes().as_slice())
+    .bind(request.command.command_id().get().to_string())
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(row) = row else {
+        return Ok(false);
+    };
+    if row.try_get::<Vec<u8>, _>("request_binding")? != binding
+        || row.try_get::<Option<&str>, _>("hall_house")? != Some(request.house_key.as_str())
+        || !matches!(row.try_get::<&str, _>("kind")?, "GUILDHALL_BID_RESERVE" | "GUILDHALL_BID_REFUND")
+        || row.try_get::<i16, _>("result")? != 1
+    {
+        return Err(HouseOwnershipError::RequestConflict);
+    }
+    Ok(true)
+}
+
 async fn port(
     tx: &mut Tx<'_>,
     node: &NodeIncarnationProof,

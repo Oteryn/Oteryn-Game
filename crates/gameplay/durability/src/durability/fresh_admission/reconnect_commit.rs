@@ -223,6 +223,18 @@ impl FreshAdmissionStore {
             key: AdmissionAuthorityGuardKeyV1::Runtime(policy_scope),
             state: AdmissionAuthorityGuardStateV1::Runtime { ownership_generation: policy_generation, .. }, ..
         }) = runtime.as_ref() else { return Ok(StagedCompleteReconnect::Rejected); };
+        if let Some(proof) = &store.recovered_command {
+            let Some(node) = custody.as_ref() else {
+                return Ok(StagedCompleteReconnect::Rejected);
+            };
+            if Self::read_reconnect_command_locked(&mut tx, node, current, proof.key)
+                .await?
+                .as_ref()
+                != Some(proof.as_ref())
+            {
+                return Ok(StagedCompleteReconnect::Rejected);
+            }
+        }
         let budget = store.recovery_budget_locked(&mut tx, session_id, epoch).await?;
         let expected_budget = if commit {
             // The prepared attempt is part of the durable budget by now.

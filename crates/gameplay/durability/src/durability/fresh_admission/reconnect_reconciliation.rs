@@ -1,3 +1,77 @@
+use super::command_replay::{CommittedCommandKey, CommittedCommandProof};
+use super::runtime_scope_assignment::NodeIncarnationProof;
+
+impl FreshAdmissionStore {
+    pub fn with_recovered_command(mut self, proof: std::sync::Arc<CommittedCommandProof>) -> Self {
+        self.recovered_command = Some(proof);
+        self
+    }
+
+    /// Read the family receipt under the same durable loss, session, actor and
+    /// node ownership proof used to qualify the pending command for continuity.
+    pub async fn read_reconnect_command_receipt(
+        &self,
+        node: &NodeIncarnationProof,
+        expected: GameSessionAuthoritySnapshot<AuthenticatedTransportRefV1>,
+        key: CommittedCommandKey,
+    ) -> Result<Option<CommittedCommandProof>> {
+        let store = self.clone();
+        let node = node.clone();
+        let backend = self.guards.backend.clone();
+        let issued = backend.try_issue_root()?;
+        backend
+            .run_pass(issued, move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx =
+                        super::admission_journal::begin_pass_transaction(holder, deadline).await?;
+                    super::db::lock_admission_relations(&mut tx).await?;
+                    let session = expected.current_game_session_id();
+                    let current = store.current_session_locked(&mut tx, session).await?;
+                    let proof = if current == expected
+                        && current.session_state() == GameSessionState::Reconnectable
+                        && let Some(epoch) = current.current_control_loss_epoch()
+                        && store
+                            .owning_loss_locked(&mut tx, session, epoch)
+                            .await?
+                            .is_some()
+                    {
+                        Self::read_reconnect_command_locked(&mut tx, &node, current, key).await?
+                    } else {
+                        None
+                    };
+                    super::admission_journal::commit_pass_read(tx, deadline).await?;
+                    Ok(proof)
+                })
+            })
+            .await
+    }
+
+    async fn read_reconnect_command_locked(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        node: &NodeIncarnationProof,
+        current: GameSessionAuthoritySnapshot<AuthenticatedTransportRefV1>,
+        key: CommittedCommandKey,
+    ) -> Result<Option<CommittedCommandProof>> {
+        let fence = key.fence;
+        if fence.game_session_id != current.current_game_session_id()
+            || fence.connection_generation != current.current_connection_generation()
+            || fence.character_id.as_bytes() != current.commit().character_id().as_bytes()
+            || fence.runtime_scope != current.current_runtime_scope()
+            || fence.scope_ownership_generation != current.current_scope_generation()
+            || fence.character_lease_generation != current.current_character_lease().generation()
+            || super::character_progression::assert_item_only_fence(tx, &fence, node)
+                .await?
+                .is_err()
+        {
+            return Ok(None);
+        }
+        Ok(key
+            .read_locked(tx)
+            .await?
+            .map(|reply| CommittedCommandProof { key, reply }))
+    }
+}
+
 impl FreshAdmissionStore {
     async fn complete_prepare_exists(
         &self,

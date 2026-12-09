@@ -128,6 +128,19 @@ fn server_modal_real_route_checks_capability_connection_ids_and_duplicate_answer
                         dialog.image.as_ref().map(|image| image.rgba.as_slice()),
                         Some([255, 0, 0, 255].as_slice())
                     );
+                    assert_eq!(payload, Reply::Dialog(dialog.clone()).encode()?);
+                    let mut receipt = vec![2];
+                    receipt.extend(admitted.game_session_id.as_bytes());
+                    receipt.extend(1_u64.to_be_bytes());
+                    assert!(matches!(
+                        route(
+                            &authority,
+                            &admitted,
+                            oteryn_protocol_oteryn::ClientCommandView { payload: &receipt, ..query },
+                        ).await,
+                        Dispatch::Reply(crate::foundation::CommandStatus::Rejected, bytes)
+                            if bytes.is_empty()
+                    ), "without 746, the old invalid-query payload is byte-for-byte unchanged");
                     let calls = authority.calls.get();
                     assert!(matches!(
                         route(

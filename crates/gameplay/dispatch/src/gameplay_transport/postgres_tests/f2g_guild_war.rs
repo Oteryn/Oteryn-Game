@@ -21,10 +21,93 @@ enum Case {
     AcceptedWar,
     V1,
     BankHistory,
+    CancelBeforeSave(Cancellation),
+    LostAck,
+}
+
+#[derive(Clone, Copy)]
+struct Cancellation {
+    opening: u64,
+    frags: (i32, i32),
+    by_worker: bool,
+    outcome: Settlement,
+}
+
+#[derive(Clone, Copy)]
+enum Settlement {
+    Refund,
+    EarnedPayout,
+    ZeroStake,
 }
 
 #[test]
-fn f2g_accepted_war_scores_and_settles_before_server_save() -> TestResult {
+fn p0_disband_preserves_earned_pre_save_war_payout() -> TestResult {
+    item_look_fixtures::large_stack(|| disband_after_acceptance(Settlement::EarnedPayout, (10, 0)))
+}
+
+#[test]
+fn p0_zero_stake_disband_waits_for_fee_refund() -> TestResult {
+    item_look_fixtures::large_stack(|| disband_after_acceptance(Settlement::ZeroStake, (0, 0)))
+}
+
+fn disband_after_acceptance(outcome: Settlement, frags: (i32, i32)) -> TestResult {
+    scenario(Case::CancelBeforeSave(Cancellation {
+        opening: DEPOSIT,
+        frags,
+        by_worker: true,
+        outcome,
+    }))
+}
+
+#[test]
+fn guild_war_recovers_lost_ack_postgres() -> TestResult {
+    item_look_fixtures::large_stack(|| scenario(Case::LostAck))
+}
+
+#[test]
+fn f2g_leader_cancel_before_save_refunds_both_reserves() -> TestResult {
+    check_cancellation_refunds(false)
+}
+
+#[test]
+fn f2g_worker_cancel_before_save_refunds_both_reserves() -> TestResult {
+    check_cancellation_refunds(true)
+}
+
+fn check_cancellation_refunds(by_worker: bool) -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    let failures: Vec<_> = std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            [
+                (50_000, (3, 2)),
+                (50_000, (2, 3)),
+                (50_000, (2, 2)),
+                (10_000, (0, 0)),
+            ]
+            .into_iter()
+            .filter_map(|(opening, frags)| {
+                scenario(Case::CancelBeforeSave(Cancellation {
+                    opening,
+                    frags,
+                    by_worker,
+                    outcome: Settlement::Refund,
+                }))
+                .err()
+                .map(|error| format!("opening {opening}, score {frags:?}: {error}"))
+            })
+            .collect()
+        })?
+        .join()
+        .map_err(|_| "pre-save cancellation test panicked")?;
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    Ok(())
+}
+
+#[test]
+fn f2g_accepted_war_scores_and_refunds_on_pre_save_disband() -> TestResult {
     item_look_fixtures::large_stack(|| scenario(Case::AcceptedWar))
 }
 
@@ -44,7 +127,9 @@ fn scenario(case: Case) -> TestResult {
         let tag = match case {
             Case::AcceptedWar => "f2g_accepted_war",
             Case::V1 => "f2g_war_v1",
+            Case::LostAck => "f2g_war_lost_ack",
             Case::BankHistory => "f2g_war_history",
+            Case::CancelBeforeSave(_) => "f2g_war_cancel_before_save",
         };
         let h = Harness::create_with_admission_seed(admin, tag, true, false).await?;
         prepare_current_session(&h).await?;
@@ -130,9 +215,13 @@ fn scenario(case: Case) -> TestResult {
         {
             caps.push(ESCROW_CAPABILITY);
         }
-        leader.continuity.selected_capabilities =
+        leader.continuity.selected_capabilities = if matches!(case, Case::CancelBeforeSave(_)) {
+            caps.push(war::CAPABILITY_GUILD_WAR_STAKES_V1);
+            crate::gameplay_transport::connection::fresh_capability_selection(&owner, &caps).await
+        } else {
             SelectedCapabilities::select(owner.offered_capabilities(), &caps)
-                .ok_or("guild war capabilities were not offered")?;
+        }
+        .ok_or("guild war capabilities were not offered")?;
         let mut opponent = AdmittedSession {
             game_session_id: guest.game_session_id,
             runtime_actor: Some(actor),
@@ -142,22 +231,49 @@ fn scenario(case: Case) -> TestResult {
         };
         let declaring = *declaring.as_bytes();
         let opposing = *opposing.as_bytes();
+        let deposit = match case {
+            Case::CancelBeforeSave(cancellation) => cancellation.opening,
+            _ => DEPOSIT,
+        };
         for (session, guild, account, character, tag) in [
             (&mut leader, declaring, id(40), id(41), 160),
             (&mut opponent, opposing, opponent_account, opponent_id, 180),
         ] {
-            guild_bank_fixtures::bank_seed::balance(&h, account, character, 20_000, tag).await?;
+            guild_bank_fixtures::bank_seed::balance(
+                &h,
+                account,
+                character,
+                i64::try_from(deposit)? + 10_000,
+                tag,
+            )
+            .await?;
             assert_eq!(
                 bank_action(
                     &owner,
                     session,
                     guild,
-                    bank::GuildBankAction::Deposit(DEPOSIT)
+                    bank::GuildBankAction::Deposit(deposit)
                 )
                 .await?
                 .code,
                 1,
             );
+        }
+        if let Case::CancelBeforeSave(cancellation) = case {
+            let result = cancel_before_save(
+                &h,
+                &owner,
+                &mut leader,
+                &mut opponent,
+                [declaring, opposing],
+                cancellation,
+            )
+            .await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            h.cleanup().await?;
+            return result;
         }
         let fee: u64 = u64::try_from(
             sqlx::query_scalar::<_, i64>("SELECT game_war_fee()")
@@ -171,6 +287,20 @@ fn scenario(case: Case) -> TestResult {
             duration_days: 7,
             stake_gold: stake,
         };
+        if matches!(case, Case::LostAck) {
+            let wire = war::encode_guild_war_intent(&staked).map_err(debug)?;
+            let reply = guild_wire_fixtures::lost_ack(&owner, leader, war::COMMAND_TYPE_GUILD_WAR_INTENT, &wire, &h.pool, "game_guild_war_commands").await?;
+            assert_eq!(war::decode_guild_war_result(&reply).map_err(debug)?.code, 1);
+            let effects: (i64, i64) = sqlx::query_as(
+                "SELECT (SELECT count(*) FROM game_guild_war_commands),
+                        (SELECT balance FROM game_guild_bank_balances WHERE guild_id=encode($1,'hex')::uuid)"
+            ).bind(declaring.as_slice()).fetch_one(&h.pool).await?;
+            assert_eq!(effects, (1, i64::try_from(DEPOSIT - fee - u64::from(stake))?));
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         if matches!(case, Case::V1) {
             assert_eq!(
                 war_command(&owner, &mut leader, staked).await?.0,
@@ -232,8 +362,8 @@ fn scenario(case: Case) -> TestResult {
                 h.root
                     .finish_due_guild_wars(&authority, &h.node, leader.world_id)
                     .await?;
-                let (state, frags, balance): (i16, i32, i64) = sqlx::query_as(
-                    "SELECT w.state,w.opposing_frags,b.balance FROM game_guild_wars w
+                let (state, reason, frags, balance): (i16, i16, i32, i64) = sqlx::query_as(
+                    "SELECT w.state,w.ended_reason,w.opposing_frags,b.balance FROM game_guild_wars w
                      JOIN game_guild_bank_balances b ON b.guild_id=w.declaring_guild
                      WHERE w.war_id=encode($1,'hex')::uuid",
                 )
@@ -241,8 +371,8 @@ fn scenario(case: Case) -> TestResult {
                 .fetch_one(&h.pool)
                 .await?;
                 assert_eq!(
-                    (state, frags, u64::try_from(balance)?),
-                    (3, 1, DEPOSIT - fee - u64::from(stake) / 10)
+                    (state, reason, frags, u64::try_from(balance)?),
+                    (3, 4, 1, DEPOSIT)
                 );
             } else {
                 assert_eq!(
@@ -332,5 +462,139 @@ async fn score_death(
         .settle_source_player_death(current, request, None, None)
         .await
         .map_err(debug)?;
+    Ok(())
+}
+
+async fn cancel_before_save(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    leader: &mut AdmittedSession,
+    opponent: &mut AdmittedSession,
+    [declaring, opposing]: [[u8; 16]; 2],
+    cancellation: Cancellation,
+) -> TestResult {
+    let opening = i64::try_from(cancellation.opening)?;
+    let stakes = if matches!(cancellation.outcome, Settlement::ZeroStake) {
+        war::GuildWarStakes { declaring: 0, opposing: 0 }
+    } else {
+        war::GuildWarStakes { declaring: 2_000, opposing: 3_000 }
+    };
+    let (status, reply) = war_command(
+        owner,
+        leader,
+        war::GuildWarIntent::DeclareWithStakes {
+            opponent: opposing,
+            frag_limit: 10,
+            duration_days: 7,
+            stakes,
+        },
+    )
+    .await?;
+    assert_eq!(status, CommandStatus::Accepted);
+    let war = war::decode_guild_war_result(&reply).map_err(debug)?.war;
+    let (status, _) = war_command(owner, opponent, war::GuildWarIntent::Accept { war }).await?;
+    assert_eq!(status, CommandStatus::Accepted);
+
+    let balances =
+        || {
+            sqlx::query_as::<_, (i64, i64)>(
+        "SELECT d.balance,o.balance FROM game_guild_bank_balances d,game_guild_bank_balances o
+         WHERE d.guild_id=encode($1,'hex')::uuid AND o.guild_id=encode($2,'hex')::uuid",
+    ).bind(declaring.as_slice()).bind(opposing.as_slice()).fetch_one(&h.pool)
+        };
+    let fee: i64 = sqlx::query_scalar("SELECT game_war_fee()")
+        .fetch_one(&h.pool)
+        .await?;
+    assert_eq!(
+        balances().await?,
+        (
+            opening - i64::from(stakes.declaring) - fee,
+            opening - i64::from(stakes.opposing) - fee,
+        )
+    );
+    let (declaring_frags, opposing_frags) = cancellation.frags;
+    let scored = sqlx::query(
+        "UPDATE game_guild_wars w SET declaring_frags=$2,opposing_frags=$3
+         WHERE war_id=encode($1,'hex')::uuid AND state=1 AND accepted_reset_epoch>=coalesce(
+            (SELECT reset_epoch FROM game_world_reset_active WHERE world_id=w.world_id),0)",
+    )
+    .bind(war.as_slice())
+    .bind(declaring_frags)
+    .bind(opposing_frags)
+    .execute(&h.pool)
+    .await?;
+    assert_eq!(scored.rows_affected(), 1);
+    assert_eq!(
+        bank_action(
+            owner,
+            opponent,
+            opposing,
+            bank::GuildBankAction::Disband("Opposing Guild".into())
+        )
+        .await?
+        .code,
+        1
+    );
+    let guild_state: i16 =
+        sqlx::query_scalar("SELECT state FROM game_guilds WHERE guild_id=encode($1,'hex')::uuid")
+            .bind(opposing.as_slice())
+            .fetch_one(&h.pool)
+            .await?;
+    assert_eq!(guild_state, 3);
+
+    if matches!(cancellation.outcome, Settlement::ZeroStake) {
+        let claim: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_guild_disband_claims WHERE guild_id=encode($1,'hex')::uuid)")
+            .bind(opposing.as_slice()).fetch_one(&h.pool).await?;
+        assert!(!claim, "a disband cannot pay out before the accepted war returns its held fee");
+    }
+    let earned = matches!(cancellation.outcome, Settlement::EarnedPayout);
+    if cancellation.by_worker {
+        assert_eq!(
+            h.root
+                .finish_due_guild_wars(owner.character, &h.node, leader.world_id)
+                .await?,
+            usize::from(earned)
+        );
+    } else {
+        let (status, _) = war_command(owner, leader, war::GuildWarIntent::Cancel { war }).await?;
+        assert_eq!(status, CommandStatus::Accepted);
+    }
+    let outcome: (i16, i16, i32, i32) = sqlx::query_as(
+        "SELECT state,ended_reason,declaring_frags,opposing_frags FROM game_guild_wars
+         WHERE war_id=encode($1,'hex')::uuid",
+    )
+    .bind(war.as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(outcome, (3, if earned { 1 } else { 4 }, declaring_frags, opposing_frags));
+    let actual = balances().await?;
+    if earned {
+        assert_eq!(actual, (opening - fee + i64::from(stakes.opposing), opening - fee - i64::from(stakes.opposing)));
+        return Ok(());
+    }
+    if actual != (opening, opening) {
+        return Err(format!("expected ({opening}, {opening}), got {actual:?}").into());
+    }
+    if matches!(cancellation.outcome, Settlement::ZeroStake) {
+        use crate::durability::guild::{GuildDisbandJobRequest, GuildDisbandOutcome};
+        let job = GuildDisbandJobRequest {
+            world_id: leader.world_id,
+            guild_id: GuildId::from_bytes(opposing).map_err(debug)?,
+        };
+        assert_eq!(
+            h.root.advance_guild_disband(owner.character, &h.node, job.clone()).await?,
+            GuildDisbandOutcome::Advanced { step: 1, removed: 0 },
+        );
+        let _ = h.root.advance_guild_disband(owner.character, &h.node, job).await?;
+        let payout: (i64, i64) = sqlx::query_as(
+            "SELECT count(*),coalesce(sum(amount),0)::bigint FROM game_guild_bank_operations
+             WHERE guild_id=encode($1,'hex')::uuid AND kind='GUILD_DISBAND_PAYOUT'"
+        ).bind(opposing.as_slice()).fetch_one(&h.pool).await?;
+        assert_eq!(payout, (1, opening));
+        assert_eq!(balances().await?, (opening, 0));
+    }
+    eprintln!(
+        "POSTGRES_CASE_COMPLETED opening {opening}, score {declaring_frags}-{opposing_frags}, restored {actual:?}"
+    );
     Ok(())
 }

@@ -19,6 +19,7 @@ use crate::foundation::{
 use oteryn_protocol_oteryn::highscores::{
     HighscoreRow, HighscoresQuery, HighscoresResult, HighscoresWireError, encode_highscores_result,
 };
+use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
 
 /// The terminal outcome of one `HIGHSCORES_QUERY_V1`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,6 +30,8 @@ pub enum HighscoresReply {
     Terminal(FoundationProtocolError),
     /// `REJECTED` with no payload and no code.
     Rejected,
+    /// `REJECTED` with a detail for peers that selected the command refusal extension.
+    Refused(RefusalDetail),
 }
 
 /// HIGHSCORES0 §6: the asking Character is the one the current, non-terminal session of

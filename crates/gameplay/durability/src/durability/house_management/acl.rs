@@ -49,7 +49,7 @@ pub(super) async fn next_revision(
 ) -> Result<u64> {
     if !owner {
         if list != HouseManagementList::Guest {
-            return Err(HouseManagementError::Rejected);
+            return Err(HouseManagementError::AccessDenied);
         }
         let subowner: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM game_house_access(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid) WHERE role='SUBOWNER' AND NOT content_fenced)",
@@ -59,7 +59,7 @@ pub(super) async fn next_revision(
         .bind(fence.character_id.as_bytes().as_slice())
         .fetch_one(&mut **tx).await?;
         if !subowner {
-            return Err(HouseManagementError::Rejected);
+            return Err(HouseManagementError::AccessDenied);
         }
     }
     if expected != revision {

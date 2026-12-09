@@ -123,7 +123,10 @@ impl Panel {
                 Ok(())
             })
         } else {
-            house::result(&reply.payload).and_then(|(d, revision)| {
+            house::result_with_refusal(&reply.payload).and_then(|(d, revision, reason)| {
+                if let Some(reason) = reason {
+                    return Err(crate::localization::tr(reason.reference_message()));
+                }
                 if d == 11 {
                     success_feedback = "No changes were made to your guildhall bid";
                 } else if d != 1 {
