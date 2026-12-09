@@ -692,7 +692,7 @@ async fn lost_reply(
                 request
             )
             .await,
-        LoopMoveResult::Refused(LoopMoveRefusal::Stale),
+        LoopMoveResult::Refused(LoopMoveRefusal::Rejected),
     );
     assert_eq!(custody(harness).await?, before_replay);
     assert_eq!(receipt_count(harness).await?, 1);
