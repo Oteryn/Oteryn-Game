@@ -11,7 +11,9 @@ use crate::durability::house_ownership::{
 use crate::durability::{fresh_admission::FreshAdmissionStore, guild_chat_fixture as seed};
 use crate::foundation::{CharacterId, CharacterLease, CommandId, CommandRef, WorldId};
 use crate::gameplay_transport::ComposedFreshAdmission;
-use crate::gameplay_transport::capabilities::SelectedCapabilities;
+use crate::gameplay_transport::capabilities::{
+    BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
+};
 use crate::gameplay_transport::connection::{
     AdmittedSession, ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority,
 };
@@ -217,8 +219,13 @@ fn scenario(case: Case) -> TestResult {
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = item_fence_of(current);
+        let offered = if matches!(case, Case::Refusals) {
+            BUNDLE_WORLD_OFFERED_CAPABILITIES
+        } else {
+            owner.offered_capabilities()
+        };
         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-            owner.offered_capabilities(),
+            offered,
             &[
                 6,
                 49,
