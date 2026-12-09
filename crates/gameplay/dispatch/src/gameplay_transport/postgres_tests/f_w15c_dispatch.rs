@@ -753,10 +753,9 @@ async fn lose_value_ack(
                 break admitted.continuity.server_sequence;
             }
         };
-        let mut last = Vec::new();
         for (offset, &text) in words.iter().enumerate() {
             let command = admitted.continuity.next_command_id + u64::try_from(offset)?;
-            last = encode_npc_talk_intent(&NpcTalkIntent {
+            let payload = encode_npc_talk_intent(&NpcTalkIntent {
                 npc_actor: npc,
                 text: text.into(),
             })
@@ -765,7 +764,7 @@ async fn lose_value_ack(
                 &mut peer,
                 admitted.continuity.connection_generation,
                 command,
-                &last,
+                &payload,
             )
             .await?;
             loop {
@@ -774,7 +773,7 @@ async fn lose_value_ack(
                         if offset + 1 == words.len()
                             && error.kind() == std::io::ErrorKind::UnexpectedEof =>
                     {
-                        return Ok::<_, Box<dyn std::error::Error>>((last, applied));
+                        return Ok::<_, Box<dyn std::error::Error>>((payload, applied));
                     }
                     result => result?,
                 };
