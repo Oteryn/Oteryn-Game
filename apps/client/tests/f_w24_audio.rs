@@ -188,6 +188,19 @@ async fn replay() -> TestResult {
         *log.borrow(),
         [cue(old_cue), Playback::Release, cue(new_cue), cue(0)]
     );
+    // Refocusing restores a retained loop, so silence must survive the restart.
+    player.poll(Some((2, &mut view)), false, open);
+    player.poll(Some((2, &mut view)), true, open);
+    assert_eq!(
+        *log.borrow(),
+        [
+            cue(old_cue),
+            Playback::Release,
+            cue(new_cue),
+            cue(0),
+            Playback::Release
+        ]
+    );
     assert_eq!(player.status(), None);
     Ok(())
 }
