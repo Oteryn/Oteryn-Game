@@ -10,6 +10,11 @@
 | C08 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | L |
 | C09 | PARTIAL | NONE | NONE | PARTIAL | PARTIAL | M |
 | C10 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
+| C11 | PARTIAL | PARTIAL | NONE | PARTIAL | PARTIAL | L |
+| C12 | PARTIAL | NONE | PARTIAL | PARTIAL | PARTIAL | M |
+| C13 | PARTIAL | PARTIAL | PARTIAL | NONE | NONE | L |
+| C14 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | L |
+| C15 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
 
 Base `16fe2d513bddc44394352cf46b08283604893f45`. Coverage is mapped from static inspection of tests and callers. A framed server harness and a native client feature test cover different parts of the path. Parity credit applies only to the values or ordering asserted through the mechanic's caller. NONE means no qualifying assertion identified. Gap size estimates count parameterized scenarios together where the same harness can cover them.
 
@@ -130,5 +135,65 @@ Gap size: M · Owning test directory: `crates/gameplay/dispatch/src/gameplay_tra
 | hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/bed_regen.rs:88` retries admission and asserts one receipt. `crates/gameplay/dispatch/src/gameplay_transport/resting_area.rs:274` tests retained cadence handoff through its session owner. | Disconnect at rest/kill grant boundary and transfer → no stale generation credit or duplicate grant, valid partial cadence retained. |
 | parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/bed_regen.rs:26` verifies the 899/900 second boundary and premium/promotion interaction through admission. `crates/gameplay/dispatch/src/gameplay_transport/resting_area.rs:221` exercises the Winter 2026 cadence in the session owner. | Golden live kill minimum-XP boundary and unpromoted/promoted interval and cap → exact soul schedule applied through transport cadence. |
 | client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/local-status-flows/tests/play.rs:203` asserts production rest panel flow using synthetic rest data. | Replay recorded soul rise, max and spend with rest status → HUD and rest-panel eligibility stay in sync. |
+
+Gap size: M · Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### C11 Mnich: Harmonia, Serene, Battle Instinct
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/monk_virtues.rs:5` → `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/monk_virtues_fixtures.rs:35` real cast owner, `:324`/`:341` stance reload and `:759` live damage/refund. `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/battle_instinct_status.rs:79` composed status reply. | Native Monk slot through framed cast → durable stance/build plus exact Harmony/Serene/refund and Battle Instinct replies during and after combat. |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/battle_instinct_status.rs:87` checks stale item lease cannot query composed status. | Insufficient Harmony, invalid stance, wrong vocation, stale equipment and Serene break before cast → exact rejection/base behavior per gate and unchanged payment/refund state. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | NONE | — | Lose spender/stance reply during commit or replace session during Serene transition → one spend, one refund and persisted stance, old generation ignored. Rejoin during Battle Instinct → correct active bonus/expiry. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/monk_virtues_fixtures.rs:759` checks reference Tiger Clash damage band and `:779` refund/heal range through real cast. `:478` asserts integer-half Mantra projection. | Exact roll, Ascetic/Mantra and armor/defense order, Serene mob count/boundary and Battle Instinct expiry → deterministic live damage and skill values. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/local-status-flows/tests/play.rs:223` drives Battle Instinct status decode/queue and checks projected snapshot and panel. | Replay recorded Harmony fill/spend, Serene break and Battle Instinct enter/expire → HUD and skill display transition once per revision. |
+
+Gap size: L · Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### C12 Modyfikatory czarów z ekwipunku
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/item_spell_augments.rs:5` and `:10` reach admitted cast. `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/parameter_spell_fixtures.rs:580` observes heal and adjusted cooldown, `:519` checks leech and `:548` PG training. Production cooldown caller `crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast.rs:1453`. | Native equip then cast before/after unequip → exact updated outcomes, cooldown and durable resource/training through reload. |
+| refusals (every refusal code/branch of the route) | NONE | — | Equip restriction or stale equip revision during augmented cast, cooldown and unsafe ally target → correct refusal/pending or clean base cast with no leaked augment. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/parameter_spell_fixtures.rs:499` checks duplicate replay and `:536` saves single mana training through PG owner. | Lose result between cast commit and equipment swap/reconnect → original result/heal/leech recovered exactly once, old generation cannot commit modifier. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/parameter_spell_fixtures.rs:519` asserts exact damage-linked leech and cap, `:597` checks shortened cooldown. | Reference multiple eligible items and matching/non-matching spell groups → exact stacking, crit/leech/target ordering and cooldown floor. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `crates/client-runtime/src/features/local-spell-action-bar/tests/bar.rs:3` checks the action-bar cooldown model used to display resulting timers. | Recorded equip, enhanced cast and removed augment → cooldown/vitals distinguish enhanced and base casts, with correct pending release. |
+
+Gap size: M · Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### C13 Przywołańce, familiars i koniec właściciela
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/creation_vocation_entry.rs:812` drives familiar login and `:898` actual waiting-return owner with durable reread. `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/familiar_logout_reconciliation.rs:351` uses production logout and checks one clean end at `:484`. | Native player summon/familiar cast → live companion ownership and reply, PG familiar state and removal on logout/death/expiry in the same route test. |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/creation_vocation_entry.rs:808` checks revoked premium from live input owner and `:859` checks blocked return leaves durable state unchanged. | No room, summon limit, illegal summon species, inadequate level/premium and invalid controller scope → correct refusal and no power or mana debit. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/familiar_logout_reconciliation.rs:344` and `:459` exercise logout and grace resolution after an uncertain write and verify one clean end at `:484`. | Lose summon creation reply, reconnect/transfer then replay → no duplicate familiar, original receipt remains bound, retired owner cannot remove replacement. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | NONE | — | Reference vocation summon limits, familiar duration and inherited owner modifiers across spawn and return → exact timer/stats and cleanup order. |
+| client side (feature test, wire-recorded fixture) | NONE | — | Native familiar cast and recorded appearances/departures → own companion is correlated to the correct entity generation, rendered, removed and restored from authoritative frames. |
+
+Gap size: L · Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### C14 Doświadczenie, umiejętności, nauka czarów
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/automatic_spell.rs:57` applies PG XP and invokes level/vitals refresh which grants catalog rows. `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/skill_progress.rs:300` asserts wire progress reply. Training owner also reached through `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/ranged_attack.rs:996`. | Native hit/cast/kill → trained skill and XP threshold, one learned spell, durable reread and refreshed skills/catalog reply. |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/skill_progress.rs:104` checks capability and malformed input through wire. `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/automatic_spell.rs:76` denies stale grant writes. | Wrong-vocation, paid/quest-only learning, insufficient prerequisites and invalid reward bindings → exact route denial and no grant or XP mutation. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/automatic_spell.rs:71` retries durable award/refresh and checks identical learned rows and stale-generation rejection. | Disconnect at reward commit before level progress publication → one XP/training award and learn, catalog restored on rejoin. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/automatic_spell.rs:63` checks content eligibility through the grant owner. `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/skill_progress.rs:300` asserts scaled progress in the read model. | Independent Crystal/current vectors at consecutive XP and skill thresholds, including loyalty/base ordering and overflow carry → exact award and levels. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/local-status-flows/tests/play.rs:298` drives skills session panel and `apps/client/src/features/0287-actor-spell-catalog/tests/play.rs:24` delivers encoded catalog replacement and checks UI/logout. | Replay recorded before/after earned XP and automatic learning → updated trained/current levels and castable spell without duplicate entry. |
+
+Gap size: L · Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### C15 Stamina łowiecka i premie doświadczenia
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/hunting_stamina.rs:9` → `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/hunting_stamina_fixtures.rs:301` drains real swings and reward owner then reads PG receipt/save at `:330` and `:367`. Reward path `crates/gameplay/dispatch/src/gameplay_transport/party_kill_settlement.rs:527`. | Native attack that crosses a stamina tier → assert XP and stamina in live reply, checkpoint and re-admission. |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/hunting_stamina_fixtures.rs:235` proves no stamina debit on nonlethal damage and `:363` checks restricted loot despite corpse creation. | Zero-XP, nonqualifying PvP and invalid/stale stamina write → no tick/debit and proper denial with unchanged XP and stamina. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/hunting_stamina_fixtures.rs:335` settles the same kill again and asserts no extra stamina spend. `:450` replays durable resting gain. | Lose kill payout/consumption ack and resume with new lease across checkpoint → exact one XP event and stamina debit, fenced old generation. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/hunting_stamina_fixtures.rs:333` and `:342` assert two minutes debited before 50% XP and `:363` asserts exhausted loot behavior. | Routed kill vectors around 840, 2340 and 2520 with Premium/free, starter bonus and party sharing → exact tier/multiplier and rounding after spend. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0199-cyclopedia-character/tests/navigation.rs:99` requests native GeneralStats and receives fake encoded stamina. | Replay recorded before/after stamina thresholds and rest gain → correct minutes, XP rate and tier UI across reconnect. |
 
 Gap size: M · Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
