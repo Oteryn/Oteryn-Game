@@ -656,7 +656,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             {
                 Ok(candidates) => candidates,
-                Err(ActivityRefusal::Busy) => return Ok(Some(outcome(UseDisposition::NotPossible))),
+                Err(ActivityRefusal::Busy) => {
+                    return Ok(Some(outcome(UseDisposition::NotPossible)));
+                }
                 Err(_) => return Err(()),
             };
             let mut found = None;
