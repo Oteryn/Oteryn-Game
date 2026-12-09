@@ -35,19 +35,6 @@ async fn exercise(
     evidence: &FreshEvidenceSource,
     executable: &std::ffi::OsStr,
 ) -> TestResult {
-    let now = i64::try_from(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs())?;
-    let mut readiness = Source::new(now)?;
-    readiness
-        .rows
-        .retain(|row| matches!(row.key, AdmissionAuthorityGuardKeyV1::Runtime(_)));
-    h.root
-        .publish_runtime_readiness(
-            &h.node,
-            &AdmissionAuthorityPublicationV1::prepare(&readiness, now).map_err(debug)?,
-        )
-        .await
-        .map_err(debug)?;
-
     let scope = fixture::scope()?;
     let world = scope.world_id();
     let channel = scope.channel_id().ok_or("Channel")?;
@@ -155,6 +142,38 @@ async fn exercise(
     .execute(&h.pool)
     .await?;
     owner.active_generation = Some(active);
+
+    // Warm the static title catalogues before the production join deadline starts,
+    // as the busy-holder join fixture does. No session exists to refresh yet.
+    h.root.await_ready().await?;
+    let titles = h
+        .root
+        .refresh_character_titles(
+            &authority,
+            &h.node,
+            fixture::item_fence()?,
+            i64::try_from(SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis())?,
+            None,
+            None,
+        )
+        .await;
+    assert!(matches!(
+        titles,
+        Err(crate::durability::character_authority::CharacterAuthorityError::Rejected)
+    ));
+
+    let now = i64::try_from(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs())?;
+    let mut readiness = Source::new(now)?;
+    readiness
+        .rows
+        .retain(|row| matches!(row.key, AdmissionAuthorityGuardKeyV1::Runtime(_)));
+    h.root
+        .publish_runtime_readiness(
+            &h.node,
+            &AdmissionAuthorityPublicationV1::prepare(&readiness, now).map_err(debug)?,
+        )
+        .await
+        .map_err(debug)?;
 
     let (server, certificate) = tls(b"oteryn-game/1")?;
     let listener = TcpListener::bind("127.0.0.1:0").await?;
