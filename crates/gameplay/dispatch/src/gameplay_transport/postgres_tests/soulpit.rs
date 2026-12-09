@@ -6,7 +6,7 @@ use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
     AdmittedSession, ConnectionEnd, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS,
-    serve_admitted,
+    UseCommand, serve_admitted,
 };
 use oteryn_protocol_oteryn::world_object::{
     MapUseTarget, UseDisposition, UseIntent, UseTarget, encode_item_use_intent,
@@ -174,13 +174,43 @@ fn scenario() -> TestResult {
             ))
         };
         let initial = admitted;
-        let placeholder = encode_item_use_intent(&UseIntent {
+        let intent = UseIntent {
             target: UseTarget::Item(std::num::NonZeroU64::MIN),
             use_with: None,
             use_with_map_item: Some(MapUseTarget::Item(std::num::NonZeroU64::MIN)),
             use_with_position: None,
-        })
-        .map_err(debug)?;
+        };
+        let placeholder = encode_item_use_intent(&intent).map_err(debug)?;
+
+        let before_stale = custody_snapshot(&harness).await?;
+        let house = crate::durability::house_scope_handoff::HouseId::new(
+            admitted.world_id,
+            super::house_transfer_fixtures::TRANSFER_TEST_HOUSE,
+        )
+        .ok_or("House scope fixture")?;
+        let mut wrong_scope = fence;
+        wrong_scope.runtime_scope = house.runtime_scope().map_err(debug)?;
+        let result = owner
+            .dispatch_soulpit_items(
+                deps.actor,
+                UseCommand {
+                    game_session_id: admitted.game_session_id,
+                    command_id: 1,
+                    item_fence: Some(wrong_scope),
+                },
+                &intent,
+                Some(crate::gameplay_transport::item_view::ItemKey::Instance(id(
+                    71,
+                ))),
+                Some(crate::gameplay_transport::item_view::ItemKey::Instance(id(
+                    72,
+                ))),
+            )
+            .await
+            .map_err(|()| "Soul Pit scope probe failed")?
+            .ok_or("Soul Pit craft must answer for its own inputs")?;
+        assert_eq!(result.disposition, UseDisposition::Rejected);
+        assert_eq!(custody_snapshot(&harness).await?, before_stale);
 
         // A stale first USE reaches the real Soulpit refusal path with otherwise valid
         // inputs. On a resumed connection, setup::live first reconciles NPC purchases;
@@ -188,7 +218,6 @@ fn scenario() -> TestResult {
         // receipt lookup, so command::execute closes before USE routing. Do not weaken that
         // unrelated owner or mistake its EOF for a Soulpit result. Rebuild the composed
         // owner afterward, as the durable replay cases below simulate process restart.
-        let before_stale = custody_snapshot(&harness).await?;
         let mut stale = initial;
         let mut stale_fence = fence;
         stale_fence.scope_ownership_generation =

@@ -5,12 +5,9 @@ use super::ComposedFreshAdmission;
 use super::connection::{UseCommand, UseOutcome};
 use super::item_ref_admission::{NativeItemWeights, pinned_index};
 use super::item_view::ItemKey;
-use crate::durability::item_craft::soulpit::SoulCoreCraftRequest;
+use crate::durability::item_craft::soulpit::{SoulCoreCraftRequest, is_soul_core_craft_source};
 use crate::durability::item_mint::GroundPlacement;
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
-use oteryn_gameplay_domain::domain::soulpit::{
-    EXALTED_CORE_SOURCE_ID, SOUL_PRISM_SOURCE_ID, is_soul_core,
-};
 use oteryn_protocol_oteryn::world_object::{
     MapUseTarget, UseDisposition, UseIntent, UseTarget, encode_item_use_intent,
 };
@@ -98,6 +95,44 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(None);
         };
         let id = CommandId::new(command.command_id).map_err(|_| ())?;
+        let reference = CommandRef::new(command.game_session_id, id);
+        let definition = match intent.target {
+            UseTarget::ItemByDefinition(wanted) => native
+                .item_index()
+                .and_then(|index| super::item_look::typed_definition(index, wanted)),
+            _ => None,
+        };
+        let instance = match (&intent.target, source) {
+            (UseTarget::Item(_), Some(ItemKey::Instance(id))) => Some(id),
+            _ => None,
+        };
+        // A prior Soul Core command may have retired its original handles.
+        // The applicability check grants no authority to replay or mutate.
+        if !definition
+            .as_ref()
+            .is_some_and(|definition| is_soul_core_craft_source(native, definition))
+        {
+            match self
+                .root
+                .has_soul_core_craft_candidate(
+                    self.character,
+                    self.world_id,
+                    reference,
+                    instance,
+                    native,
+                )
+                .await
+            {
+                Ok(true) => {}
+                Ok(false) => return Ok(None),
+                Err(crate::durability::DurabilityError::HolderBusy(busy)) => {
+                    crate::gameplay_transport::park_command(busy);
+                    return Ok(None);
+                }
+                Err(_) => return Err(()),
+            }
+        }
+
         let permit = match self.spell_lane_permit().await {
             Ok(permit) => permit,
             Err(crate::durability::DurabilityError::HolderBusy(busy)) => {
@@ -107,7 +142,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(_) => return Ok(Some(outcome(UseDisposition::Rejected))),
         };
         let mut request = SoulCoreCraftRequest {
-            command: CommandRef::new(command.game_session_id, id),
+            command: reference,
             source: [0; 16],
             target: [0; 16],
             intent: encode_item_use_intent(intent).map_err(|_| ())?,
@@ -153,28 +188,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(inventory) => inventory,
             Err(_) => return Ok(Some(outcome(UseDisposition::Rejected))),
         };
-        let source = match intent.target {
-            UseTarget::Item(_) => match source {
-                Some(ItemKey::Instance(id)) => Some(id),
-                _ => None,
-            },
-            UseTarget::ItemByDefinition(wanted) => native
-                .item_index()
-                .and_then(|index| index.definition_at(wanted))
-                .and_then(|(key, revision)| {
-                    inventory
-                        .first_unreserved(
-                            &crate::durability::item_mint::TypedDefinitionRef {
-                                family: "Item".into(),
-                                production_key: key.into(),
-                                revision_ref: revision.into(),
-                            },
-                            &[],
-                        )
-                        .ok()
-                }),
-            _ => None,
-        };
+        let source = instance.or_else(|| {
+            definition
+                .as_ref()
+                .and_then(|definition| inventory.first_unreserved(definition, &[]).ok())
+        });
         let Some(source) = source else {
             return Ok(None);
         };
@@ -189,22 +207,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Ok(None);
         };
-        let source_id = native
-            .item_policy(
-                &source_item.item.definition.production_key,
-                &source_item.item.definition.revision_ref,
-            )
-            .and_then(|policy| {
-                policy
-                    .record()
-                    .production_binding
-                    .external_id
-                    .parse::<u32>()
-                    .ok()
-            });
-        if !source_id.is_some_and(|id| {
-            is_soul_core(id) || matches!(id, SOUL_PRISM_SOURCE_ID | EXALTED_CORE_SOURCE_ID)
-        }) {
+        if !is_soul_core_craft_source(native, &source_item.item.definition) {
             return Ok(None);
         }
         let Some(ItemKey::Instance(target)) = target else {

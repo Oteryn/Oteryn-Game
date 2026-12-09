@@ -1,6 +1,6 @@
 //! Focused fixtures for resident House furniture destruction.
 use super::fixture::{Harness, debug, id, run};
-use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
+use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session_request};
 use super::{Dependencies, TestResult};
 use crate::content::ReferenceItemField;
 use crate::durability::fresh_admission::FreshAdmissionStore;
@@ -60,7 +60,7 @@ pub(super) fn run_case(case: Case) -> TestResult {
 async fn scenario(h: &Harness, case: Case) -> TestResult {
     super::reset();
     let evidence = RecoverySource::start(h).await?;
-    prepare_owned_session(h).await?;
+    let admission = prepare_owned_session_request(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
     let base = Dependencies::new()?;
@@ -70,6 +70,38 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     let room = native_pin.qualified_room().clone();
     let cells = world.movement_cells(room.movement_cells()).map_err(debug)?;
     let pin = ChannelContentPin::from_activation(base.admitted.world_id, 1, active.identity().server_artifact_digest(), native_pin.identity().client_artifact_digest(), native_pin.frame_binding().digest(), native_pin.qualified_room().map_revision_digest(), (32309, 32805, 7));
+    if matches!(case, Case::ResidentLostAck(_)) {
+        // House resume validates the runtime's content pin against the origin Channel's activation.
+        let world = base.admitted.world_id;
+        let channel = base.admitted.channel_id;
+        sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
+            .bind(world.as_bytes().as_slice())
+            .bind(channel.as_bytes().as_slice())
+            .execute(&h.pool)
+            .await?;
+        sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
+            .bind(world.as_bytes().as_slice())
+            .bind(channel.as_bytes().as_slice())
+            .bind(pin.server_artifact_digest().as_slice())
+            .bind(pin.client_artifact_digest().as_slice())
+            .bind(pin.frame_binding_digest().as_slice())
+            .execute(&h.pool)
+            .await?;
+        let (current, _) = FreshAdmissionStore::from_root(h.root.clone())
+            .current_session_at(base.admitted.game_session_id)
+            .await?;
+        let fence = crate::gameplay_transport::item_fence_of(current).ok_or("source equipment fence")?;
+        h.root
+            .initialize_admission_equipment(
+                &authority,
+                &h.node,
+                &fence,
+                pin.server_artifact_digest(),
+                admission.operation(),
+            )
+            .await
+            .map_err(debug)?;
+    }
     let deps = Dependencies::with_content(pin, room, base.spells)?;
     let mut owner = deps.owner(h, &authority);
     owner.movement_cells = (&cells).into(); owner.evidence = &evidence.evidence; owner.active_generation = Some(active);
