@@ -335,6 +335,78 @@ fn recovered_session_cannot_replay_its_portal_entry_or_duplicate_the_formation()
 }
 
 #[test]
+fn ordinary_portal_roll_builds_the_donor_raid_families_at_their_exact_boundaries() -> TestResult {
+    on_owner_stack(|| {
+        // TibiaWiki Echo Raid (oldid 1211164), Warden at 10% or 20% for completed
+        // Bestiary, otherwise eight regular or four influenced creatures.
+        // Crystal 201189f8, data-global/lib/core/echo_warden.lua:192-200, 400 ms spacing.
+        for (roll, completed, influenced, total, wardens, influenced_total) in [
+            (10, false, false, 5, 1, 0),
+            (11, false, false, 8, 0, 0),
+            (20, true, true, 5, 1, 0),
+            (21, true, true, 4, 0, 4),
+        ] {
+            let mut encounter = Encounter::killed_rat(1, Some(1))?;
+            let runtime = &mut encounter.runtime;
+            assert_eq!(
+                runtime.record_echo_death(encounter.death).map_err(debug)?,
+                EchoDeathEffect::SchedulePortal
+            );
+            assert!(
+                runtime
+                    .drive_echo_wardens(APPEARS, |_| true)
+                    .map_err(debug)?
+            );
+            let plan = EchoRaidPlan::select(roll, completed, influenced, 4).map_err(debug)?;
+            assert!(
+                runtime
+                    .activate_echo_portal_with_plan(
+                        encounter.actor,
+                        encounter.session,
+                        encounter.death.occurrence,
+                        APPEARS,
+                        plan,
+                    )
+                    .map_err(debug)?
+            );
+            assert_eq!(runtime.echo_portals(APPEARS).count(), 0);
+
+            for turn in 0..=8 {
+                let due = APPEARS + turn * 400;
+                runtime.drive_echo_wardens(due, |_| true).map_err(debug)?;
+                let wave = runtime.visible_entities().creatures;
+                let expected = usize::try_from(turn)? + 1 + wardens;
+                assert_eq!(wave.len(), total.min(expected), "roll {roll}, turn {turn}");
+            }
+            let children = runtime.visible_entities().creatures;
+            let mut actual_influenced = 0;
+            let mut actual_wardens = 0;
+            for child in children {
+                assert_eq!(
+                    runtime
+                        .read_actor_position(child.actor)
+                        .map_err(debug)?
+                        .position(),
+                    AT
+                );
+                actual_wardens +=
+                    usize::from(runtime.echo_variant(child.actor) == Some(EchoVariant::Warden));
+                actual_influenced += usize::from(
+                    runtime
+                        .companion_snapshot(child.actor)
+                        .map_err(debug)?
+                        .forge
+                        .is_some(),
+                );
+            }
+            assert_eq!(actual_wardens, wardens, "roll {roll}");
+            assert_eq!(actual_influenced, influenced_total, "roll {roll}");
+        }
+        Ok(())
+    })
+}
+
+#[test]
 fn warden_corpse_draws_cover_every_basic_scroll_and_catalyst() -> TestResult {
     use crate::gameplay_transport::echo_warden::drops::{warden_catalyst, warden_scroll};
     use oteryn_simulation_determinism::{
