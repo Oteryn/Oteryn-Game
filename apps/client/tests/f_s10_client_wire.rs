@@ -23,10 +23,6 @@ const ARRIVAL: ActorPosition = ActorPosition {
     y: 32022,
     floor: 6,
 };
-const PETROS: EntityRef = EntityRef {
-    identity: [2; 16],
-    generation: 1,
-};
 const RASHID: EntityRef = EntityRef {
     identity: [3; 16],
     generation: 2,
@@ -149,27 +145,40 @@ async fn until(mut condition: impl FnMut() -> Result<bool, Error>) -> Result<(),
     .await?
 }
 
-fn petros_fixture() -> Result<(Vec<u8>, Vec<u8>, ActorPosition), Error> {
-    let quote = npc_service::encode_npc_conversation(&NpcConversation {
-        open: Some((PETROS, NpcConversationState::Confirming)),
-        lines: vec!["Do you seek a passage to Venore for 60 gold?".into()],
-    })
-    .map_err(|e| format!("{e:?}"))?;
-    let arrived = npc_service::encode_npc_conversation(&NpcConversation {
-        open: None,
-        lines: vec!["Set the sails!".into()],
-    })
-    .map_err(|e| format!("{e:?}"))?;
-    Ok((quote, arrived, ARRIVAL))
-}
+// Raw payloads from the PostgreSQL Petros dispatch case's native connection.
+const PETROS_QUOTE: &[u8] = &[
+    0x0a, 0x14, 0x0a, 0x10, 0x97, 0xad, 0xcb, 0xa8, 0xac, 0x5d, 0x83, 0x4b, 0x24, 0x18, 0x61, 0x67,
+    0xeb, 0x19, 0xa8, 0xd1, 0x10, 0x01, 0x10, 0x02, 0x1a, 0x2c, 0x44, 0x6f, 0x20, 0x79, 0x6f, 0x75,
+    0x20, 0x73, 0x65, 0x65, 0x6b, 0x20, 0x61, 0x20, 0x70, 0x61, 0x73, 0x73, 0x61, 0x67, 0x65, 0x20,
+    0x74, 0x6f, 0x20, 0x56, 0x65, 0x6e, 0x6f, 0x72, 0x65, 0x20, 0x66, 0x6f, 0x72, 0x20, 0x36, 0x30,
+    0x20, 0x67, 0x6f, 0x6c, 0x64, 0x3f,
+];
+const PETROS_DEPARTURE: &[u8] = &[
+    0x1a, 0x0e, 0x53, 0x65, 0x74, 0x20, 0x74, 0x68, 0x65, 0x20, 0x73, 0x61, 0x69, 0x6c, 0x73, 0x21,
+];
+const PETROS_DESTINATION: &[u8] = &[
+    0x0a, 0x20, 0x51, 0x22, 0xeb, 0xb7, 0x9f, 0x74, 0x45, 0xcd, 0xfc, 0xf0, 0xab, 0xc3, 0xd4, 0x3a,
+    0xa2, 0x9b, 0xef, 0x08, 0xfb, 0xc0, 0x0b, 0x45, 0x46, 0x91, 0x6b, 0xd3, 0xa3, 0x93, 0x8d, 0xcf,
+    0x32, 0xbf, 0x12, 0x0a, 0x08, 0xf4, 0x82, 0x04, 0x10, 0xac, 0xf4, 0x03, 0x18, 0x0c, 0x22, 0x26,
+    0x08, 0x01, 0x12, 0x10, 0x34, 0x3a, 0xde, 0x02, 0x83, 0x5b, 0x9c, 0x63, 0x1d, 0x3f, 0xff, 0xc2,
+    0xf3, 0xe1, 0x25, 0xd6, 0x18, 0x01, 0x22, 0x0a, 0x08, 0xf4, 0x82, 0x04, 0x10, 0xac, 0xf4, 0x03,
+    0x18, 0x0c, 0x28, 0x03, 0x38, 0x64, 0x2a, 0x14, 0x0a, 0x10, 0x97, 0xad, 0xcb, 0xa8, 0xac, 0x5d,
+    0x83, 0x4b, 0x24, 0x18, 0x61, 0x67, 0xeb, 0x19, 0xa8, 0xd1, 0x10, 0x01,
+];
 
-/// The dispatch Petros case records native payloads in E2E_ALL_CAPTURE_DIR. Its
-/// spatial delta uses entity visibility, while this replay negotiates basic spatial
-/// visibility. Preserve the recorded destination when re-framing that observation.
-fn petros_recording(directory: &Path) -> Result<(Vec<u8>, Vec<u8>, ActorPosition), Error> {
-    let quote = std::fs::read(directory.join("s10-petros-1-dialogue.bin"))?;
-    let reply = std::fs::read(directory.join("s10-petros-2-dialogue.bin"))?;
-    let delta = std::fs::read(directory.join("s10-petros-arrival.bin"))?;
+fn petros_recording(directory: Option<&Path>) -> Result<(Vec<u8>, Vec<u8>, ActorPosition), Error> {
+    let read = |name: &str, recorded: &[u8]| -> Result<Vec<u8>, Error> {
+        if let Some(directory) = directory {
+            Ok(std::fs::read(directory.join(name))?)
+        } else {
+            Ok(recorded.to_vec())
+        }
+    };
+    let quote = read("s10-petros-1-dialogue.bin", PETROS_QUOTE)?;
+    let reply = read("s10-petros-2-dialogue.bin", PETROS_DEPARTURE)?;
+    let delta = read("s10-petros-arrival.bin", PETROS_DESTINATION)?;
+    // This replay uses basic spatial visibility. Preserve the destination of the
+    // recorded entity-visibility delta when constructing the legacy envelope.
     let arrival =
         wire::world_spatial_entities::decode_world_spatial_entities_delta_with_item_handles(&delta)
             .map_err(|error| format!("{error:?}"))?
@@ -221,21 +230,32 @@ async fn replay() -> Result<(), Error> {
     .await?;
 
     let capture = std::env::var_os("E2E_ALL_CAPTURE_DIR");
-    let (quote, arrived, destination) = if let Some(directory) = &capture {
-        let directory = Path::new(directory);
-        if directory.join("s10-petros-arrival.bin").try_exists()? {
-            petros_recording(directory)?
-        } else {
-            petros_fixture()?
+    let capture = capture.as_deref().map(Path::new);
+    let capture = match capture {
+        Some(directory) if directory.join("s10-petros-arrival.bin").try_exists()? => {
+            Some(directory)
         }
-    } else {
-        petros_fixture()?
+        _ => None,
     };
-    for (sequence, domain, revision, payload) in [
-        (3, 7, 1, quote),
-        (4, 7, 2, arrived),
-        (5, 1, 1, spatial(destination)),
-    ] {
+    let (quote, arrived, destination) = petros_recording(capture)?;
+    write_frame(
+        &mut peer,
+        &wire::encode_state_delta(1, 3, 7, 1, 2, 1, &quote)?,
+    )
+    .await?;
+    until(|| Ok(link.npc_dialogue_panel().open)).await?;
+    link.chat_channel_dialog_open();
+    link.chat_channel_dialog_select(link.chat_dialog_entries().len() - 1);
+    assert!(link.chat_channel_dialog_confirm());
+    assert_eq!(link.chat_panel().console.current, Some(ChannelTab::Npc));
+    assert_eq!(
+        panel_text(&link.chat_panel()),
+        "Do you seek a passage to Venore for 60 gold?\n"
+    );
+
+    for (sequence, domain, revision, payload) in
+        [(4, 7, 2, arrived), (5, 1, 1, spatial(destination))]
+    {
         write_frame(
             &mut peer,
             &wire::encode_state_delta(1, sequence, domain, revision, revision + 1, 1, &payload)?,
@@ -248,14 +268,8 @@ async fn replay() -> Result<(), Error> {
         Ok(at.x - origin.x == ARRIVAL.x - PORT.x && at.y - origin.y == ARRIVAL.y - PORT.y)
     })
     .await?;
-    link.chat_channel_dialog_open();
-    link.chat_channel_dialog_select(link.chat_dialog_entries().len() - 1);
-    assert!(link.chat_channel_dialog_confirm());
     assert_eq!(link.chat_panel().console.current, Some(ChannelTab::Npc));
-    assert_eq!(
-        panel_text(&link.chat_panel()),
-        "Do you seek a passage to Venore for 60 gold?\nSet the sails!\n"
-    );
+    assert_eq!(panel_text(&link.chat_panel()), "Set the sails!\n");
     assert_eq!(link.npc_dialogue_panel().target, None);
     drop(link);
     drop(peer);
