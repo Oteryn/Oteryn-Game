@@ -1,3 +1,6 @@
+mod f_i16_grant_reconnect;
+mod f_i16_trade_expiry;
+
 use std::{cell::Cell, sync::Arc, time::Duration};
 
 use oteryn_protocol_oteryn::{
@@ -74,6 +77,16 @@ fn f_i16_player_inspection_orders_equipped_imbuements_and_loaded_backpack() -> T
     on_connection_thread(Case::Equipped)
 }
 
+#[test]
+fn f_i16_expired_trade_offer_refuses_exact_instance_details() -> TestResult {
+    on_connection_thread(Case::ExpiredTrade)
+}
+
+#[test]
+fn f_i16_lost_grant_ack_reconnect_and_replay_do_not_regrant_after_revoke() -> TestResult {
+    on_connection_thread(Case::GrantReplay)
+}
+
 #[derive(Clone, Copy)]
 enum Case {
     Malformed,
@@ -84,6 +97,8 @@ enum Case {
     PermissionDenied,
     RevokeInFlight,
     Equipped,
+    ExpiredTrade,
+    GrantReplay,
 }
 
 fn on_connection_thread(case: Case) -> TestResult {
@@ -100,21 +115,50 @@ fn scenario(case: Case) -> TestResult {
         reset();
         let harness =
             Harness::create_with_admission_seed(admin, "i16_refusals", true, false).await?;
-        prepare_current_session(&harness).await?;
+        let recovery = if matches!(case, Case::GrantReplay) {
+            use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
+            let source = RecoverySource::start(&harness).await?;
+            prepare_owned_session(&harness).await?;
+            Some(source)
+        } else {
+            prepare_current_session(&harness).await?;
+            None
+        };
         let item_case = matches!(case, Case::Stale | Case::Weights | Case::ItemFence);
         let peer_case = matches!(
             case,
-            Case::PermissionDenied | Case::RevokeInFlight | Case::Equipped
+            Case::PermissionDenied
+                | Case::RevokeInFlight
+                | Case::Equipped
+                | Case::ExpiredTrade
+                | Case::GrantReplay
         );
         let peer_current = if peer_case {
             let now =
                 sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
                     .fetch_one(&harness.pool)
                     .await?;
-            let peer = crate::world_party_runtime_postgres_cases::committed_fresh_player(
-                &harness, 61, 64, 71, now,
-            )
-            .await?;
+            use crate::world_party_runtime_postgres_cases::{
+                FreshPlayerOwners, committed_fresh_player, committed_fresh_player_from_source_owned,
+            };
+            let peer = if recovery.is_some() {
+                committed_fresh_player_from_source_owned(
+                    &FreshPlayerOwners {
+                        root: harness.root.clone(),
+                        node: harness.node.clone(),
+                        recovery: &harness.recovery,
+                    },
+                    61,
+                    64,
+                    71,
+                    now,
+                    Some("platform-test"),
+                )
+                .await?
+                .0
+            } else {
+                committed_fresh_player(&harness, 61, 64, 71, now).await?
+            };
             let character = *peer.commit().character_id().as_bytes();
             seed_character_backpack_id(
                 &harness,
@@ -131,7 +175,7 @@ fn scenario(case: Case) -> TestResult {
         } else {
             None
         };
-        if item_case {
+        if item_case || matches!(case, Case::ExpiredTrade | Case::GrantReplay) {
             seed_main_backpack(&harness, &[("oteryn:item.tibia.i3578", 3)]).await?;
         }
         {
@@ -197,10 +241,31 @@ fn scenario(case: Case) -> TestResult {
                 None
             };
             let mut owner = dependencies.owner(&harness, &authority);
+            if let Some(source) = &recovery {
+                owner.evidence = &source.evidence;
+                sqlx::query(
+                    "INSERT INTO game_character_equipment_state(character_id,revision)
+                    VALUES(encode($1,'hex')::uuid,1) ON CONFLICT(character_id) DO NOTHING",
+                )
+                .bind(id(41).as_slice())
+                .execute(&harness.pool)
+                .await?;
+            }
+            if matches!(case, Case::ExpiredTrade) {
+                owner.rooms = crate::gameplay_transport::SeamRooms::new(
+                    Some(&dependencies.room),
+                    Some(&dependencies.room),
+                );
+            }
             owner.active_generation = Some(controller.active().ok_or("active fixture generation")?);
             dependencies.initialize(&owner).await;
+            let capabilities: &[u32] = if matches!(case, Case::ExpiredTrade) {
+                &[4, 6, 21, 60, 132]
+            } else {
+                &[4, 6, 132]
+            };
             admitted.continuity.selected_capabilities =
-                SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 132])
+                SelectedCapabilities::select(owner.offered_capabilities(), capabilities)
                     .ok_or("inspection capability")?;
             assert!(
                 admitted
@@ -210,7 +275,8 @@ fn scenario(case: Case) -> TestResult {
                 "inspection must be routed for this fixture"
             );
 
-            if let Some(peer) = peer {
+            if let Some(mut peer) = peer {
+                peer.continuity.selected_capabilities = admitted.continuity.selected_capabilities;
                 dependencies
                     .initialize_player(
                         &owner,
@@ -252,6 +318,10 @@ fn scenario(case: Case) -> TestResult {
             }
             Case::Equipped => {
                 "f_i16_player_inspection_orders_equipped_imbuements_and_loaded_backpack"
+            }
+            Case::ExpiredTrade => "f_i16_expired_trade_offer_refuses_exact_instance_details",
+            Case::GrantReplay => {
+                "f_i16_lost_grant_ack_reconnect_and_replay_do_not_regrant_after_revoke"
             }
         };
         eprintln!("POSTGRES_CASE_COMPLETED {name}");
@@ -476,6 +546,15 @@ async fn inspect_player(
             entity(peer).ok_or("subject entity")?,
         )
     };
+    if matches!(case, Case::ExpiredTrade) {
+        return f_i16_trade_expiry::inspect_expired_offer(owner, admitted, peer, subject).await;
+    }
+    if matches!(case, Case::GrantReplay) {
+        return f_i16_grant_reconnect::grant_survives_reconnect_once(
+            owner, admitted, peer, reader, subject,
+        )
+        .await;
+    }
     let target = Request::Player(subject);
     if matches!(case, Case::PermissionDenied) {
         assert_eq!(
@@ -563,10 +642,27 @@ async fn command(
     command_id: u64,
     payload: &[u8],
 ) -> TestResult<(CommandStatus, Vec<u8>)> {
+    send_command(
+        client,
+        admitted,
+        command_id,
+        wire::COMMAND_TYPE_INSPECTION,
+        payload,
+    )
+    .await
+}
+
+async fn send_command(
+    client: &mut DuplexStream,
+    admitted: AdmittedSession,
+    command_id: u64,
+    command_type: u32,
+    payload: &[u8],
+) -> TestResult<(CommandStatus, Vec<u8>)> {
     let frame = protocol::encode_client_command(
         admitted.continuity.connection_generation,
         &ClientCommandValue {
-            command_type: wire::COMMAND_TYPE_INSPECTION,
+            command_type,
             command_id,
             payload,
         },
