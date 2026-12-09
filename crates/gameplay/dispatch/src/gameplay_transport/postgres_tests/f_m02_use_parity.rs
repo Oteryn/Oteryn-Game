@@ -32,7 +32,7 @@ enum Case {
     LostMoveReply,
     BusyBeforeStep,
     BusyAfterStep,
-    SupersededUse,
+    SupersededUse { steps: u8 },
 }
 
 #[test]
@@ -132,7 +132,15 @@ fn pending_use_waits_for_the_holder_after_a_paced_step() -> TestResult {
 fn new_generation_fences_the_old_pending_door_use() -> TestResult {
     scenario(
         "new_generation_fences_the_old_pending_door_use",
-        Case::SupersededUse,
+        Case::SupersededUse { steps: 1 },
+    )
+}
+
+#[test]
+fn new_generation_fences_pending_door_use_during_the_retry_cooldown() -> TestResult {
+    scenario(
+        "new_generation_fences_pending_door_use_during_the_retry_cooldown",
+        Case::SupersededUse { steps: 2 },
     )
 }
 
@@ -154,7 +162,7 @@ fn postgres_case(name: &'static str, case: Case) -> TestResult {
         | Case::UnavailableUse
         | Case::BusyBeforeStep
         | Case::BusyAfterStep
-        | Case::SupersededUse => (1, 3),
+        | Case::SupersededUse { .. } => (1, 3),
         Case::MoveSource | Case::DeniedMove | Case::UnavailableMove | Case::LostMoveReply => (1, 1),
     };
     run(async move |admin| {
@@ -323,8 +331,8 @@ fn postgres_case(name: &'static str, case: Case) -> TestResult {
             eprintln!("POSTGRES_CASE_COMPLETED {name}");
             return Ok(());
         }
-        let (end, outcome) = if matches!(case, Case::SupersededUse) {
-            superseded_use(&owner, admitted, world.base().digest()).await?
+        let (end, outcome) = if let Case::SupersededUse { steps } = case {
+            superseded_use(&owner, admitted, world.base().digest(), steps).await?
         } else if matches!(case, Case::BusyBeforeStep | Case::BusyAfterStep) {
             busy_walk(
                 &owner,
@@ -386,7 +394,7 @@ fn postgres_case(name: &'static str, case: Case) -> TestResult {
         cleanup?;
         assert!(
             matches!(end, ConnectionEnd::AdmittedThenDisconnected(_))
-                || matches!(case, Case::SupersededUse)
+                || matches!(case, Case::SupersededUse { .. })
                     && matches!(end, ConnectionEnd::AdmittedThenControlLost(_)),
             "{end:?}"
         );
@@ -396,8 +404,8 @@ fn postgres_case(name: &'static str, case: Case) -> TestResult {
                 Case::Diagonal => at(0, 5),
                 Case::Cooldown | Case::BusyBeforeStep | Case::BusyAfterStep => at(1, 5),
                 Case::ManualStep => at(0, 4),
-                Case::MoveSource | Case::DeniedUse | Case::UnavailableUse | Case::SupersededUse =>
-                    at(1, 4),
+                Case::MoveSource | Case::DeniedUse | Case::UnavailableUse => at(1, 4),
+                Case::SupersededUse { steps } => at(1, 3 + i32::from(steps)),
                 Case::DeniedMove | Case::UnavailableMove => at(1, 2),
                 Case::LostMoveReply => return Err("expected a live reply case".into()),
             }
@@ -501,7 +509,7 @@ async fn exercise(
         | Case::LostMoveReply
         | Case::BusyBeforeStep
         | Case::BusyAfterStep
-        | Case::SupersededUse => {
+        | Case::SupersededUse { .. } => {
             return Err("expected a USE case".into());
         }
     }
@@ -910,6 +918,7 @@ async fn superseded_use(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     digest: [u8; 32],
+    steps_before_replacement: u8,
 ) -> TestResult<(ConnectionEnd, TestResult)> {
     let (server, mut client) = tokio::io::duplex(1 << 20);
     let mut server = super::wire_ready_fixtures::ready_input(server, owner.root);
@@ -929,7 +938,9 @@ async fn superseded_use(
             &encode_use_intent(&object(digest, pos(1, 6), 0)?).map_err(debug)?,
         )
         .await?;
-        wait_for_step(&mut client).await?;
+        for _ in 0..steps_before_replacement {
+            wait_for_step(&mut client).await?;
+        }
         let actor = admitted.runtime_actor.ok_or("walking actor")?;
         assert!(owner.command_controller_current(admitted).await);
         // Publish the successor through the same runtime owner as resume, while
