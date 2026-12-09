@@ -177,6 +177,8 @@ async fn wire_login(harness: &Harness) -> TestResult {
         crate::content::native_gameplay::test_support::activated_loop_monster(world, false);
     let active = controller.active().ok_or("active native generation")?;
     let (deps, rat) = dependencies(active, &pin)?;
+    let channel_pin = deps.runtime.lock().await.content_pin().clone();
+    super::e2e_mkt_rows::record_activation(harness, &channel_pin).await?;
     deps.runtime
         .lock()
         .await
@@ -330,8 +332,8 @@ async fn wire_login(harness: &Harness) -> TestResult {
         tokio::join!(Box::pin(driving), Box::pin(serving))
     })
     .await?;
-    result?;
-    end
+    end?;
+    result
 }
 
 async fn publish_runtime(harness: &Harness) -> TestResult {
