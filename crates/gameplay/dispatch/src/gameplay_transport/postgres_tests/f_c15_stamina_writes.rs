@@ -46,7 +46,8 @@ fn rejected_write(stale: bool, name: &'static str) -> TestResult {
             let before = h
                 .root
                 .read_current_character(&authority, item.character_id)
-                .await?;
+                .await
+                .map_err(debug)?;
             let minutes = h
                 .root
                 .read_hunting_stamina(&authority, item.character_id)
@@ -90,7 +91,8 @@ fn rejected_write(stale: bool, name: &'static str) -> TestResult {
             let after = h
                 .root
                 .read_current_character(&authority, item.character_id)
-                .await?;
+                .await
+                .map_err(debug)?;
             assert_eq!(after.revision, before.revision);
             assert_eq!(
                 h.root

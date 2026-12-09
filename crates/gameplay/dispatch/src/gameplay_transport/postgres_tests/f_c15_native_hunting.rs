@@ -396,7 +396,8 @@ fn hunt(before: u16, premium: bool, after: u16, xp: u64, case: Case) -> TestResu
                     let revision = h
                         .root
                         .read_current_character(&authority, fence.character_id)
-                        .await?
+                        .await
+                        .map_err(debug)?
                         .revision;
                     let denied = h
                         .root
