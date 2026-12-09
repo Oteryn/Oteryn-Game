@@ -28,7 +28,6 @@ pub(super) fn run(filter: Option<&str>) -> TestResult {
     let chest_cases = chests::cases()?;
     let mut plans = Vec::new();
     let mut adapters = Vec::new();
-    let mut found = false;
     let definitions = [
         include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -59,7 +58,6 @@ pub(super) fn run(filter: Option<&str>) -> TestResult {
             }) {
                 continue;
             }
-            found = true;
             if let Some(adapter) = scenario_adapter(&catalogue, quest) {
                 adapters.push((quest.to_owned(), adapter));
                 continue;
@@ -74,14 +72,38 @@ pub(super) fn run(filter: Option<&str>) -> TestResult {
             }
         }
     }
-    assert!(
-        found,
-        "no definition matches OTERYN_QUEST_JOURNEY_FILTER={filter:?}"
-    );
-    if plans.is_empty() {
-        return run_adapters(adapters);
+    let mut completed = if plans.is_empty() {
+        0
+    } else {
+        run_chests(&catalogue, &plans)?
+    };
+    for (quest, adapter) in adapters {
+        let started = std::time::Instant::now();
+        adapter().map_err(|error| format!("{quest}: {error}"))?;
+        completed += 1;
+        println!(
+            "POSTGRES_CASE_COMPLETED {quest} duration={:?}",
+            started.elapsed()
+        );
     }
+    if let Some(filter) = filter {
+        if completed == 0 {
+            return Err(format!(
+                "no runnable journey matches OTERYN_QUEST_JOURNEY_FILTER={filter}"
+            )
+            .into());
+        }
+        assert_eq!(completed, 1, "journeys matching {filter}");
+    } else {
+        assert_eq!(completed, 19, "completed PostgreSQL quest journeys");
+    }
+    Ok(())
+}
 
+fn run_chests(
+    catalogue: &Arc<QuestStateCatalogue>,
+    plans: &[(String, &CatalogueChest, bool)],
+) -> TestResult<usize> {
     let world_id = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
     let activation = super::death_ml_loss_composed_fixtures::production_generation_with_pin(
         world_id,
@@ -103,6 +125,7 @@ pub(super) fn run(filter: Option<&str>) -> TestResult {
         &|item| crate::gameplay_transport::bundle_chest::reward_item_admitted(native, item),
     )?;
 
+    let mut completed = 0;
     fixture::run(async |admin| {
         let template = MigratedDatabaseTemplate::create(admin.clone()).await?;
         let result = async {
@@ -119,7 +142,7 @@ pub(super) fn run(filter: Option<&str>) -> TestResult {
                     });
                 let Some(placement) = placement else {
                     skipped(
-                        &quest,
+                        quest,
                         "Complete: claim selector does not bind in the pinned map",
                     );
                     continue;
@@ -127,14 +150,14 @@ pub(super) fn run(filter: Option<&str>) -> TestResult {
                 if placement.reward_callback.is_some() || placement.placement.achievement.is_some()
                 {
                     skipped(
-                        &quest,
+                        quest,
                         "Complete: specialized reward callback or achievement",
                     );
                     continue;
                 }
                 let transition = placement.placement.quest_transition.as_deref();
-                if let Err(reason) = validate_terminal(&catalogue, &quest, transition) {
-                    skipped(&quest, reason);
+                if let Err(reason) = validate_terminal(catalogue, quest, transition) {
+                    skipped(quest, reason);
                     continue;
                 }
                 let target = TilePos {
@@ -143,7 +166,7 @@ pub(super) fn run(filter: Option<&str>) -> TestResult {
                     floor: chest.position.2,
                 };
                 let Some((start, path)) = approach(&world, target) else {
-                    skipped(&quest, "Explore: pinned map has no local walking approach");
+                    skipped(quest, "Explore: pinned map has no local walking approach");
                     continue;
                 };
                 let started = std::time::Instant::now();
@@ -157,7 +180,7 @@ pub(super) fn run(filter: Option<&str>) -> TestResult {
                 let result = Box::pin(play(
                     &harness,
                     &activation,
-                    &catalogue,
+                    catalogue,
                     channel,
                     ChestJourney {
                         start,
@@ -165,13 +188,14 @@ pub(super) fn run(filter: Option<&str>) -> TestResult {
                         chest,
                         key: placement.bundle_placement_key,
                         transition,
-                        requires_premium: premium,
+                        requires_premium: *premium,
                     },
                 ))
                 .await;
                 let cleanup = harness.cleanup().await;
                 result.map_err(|error| format!("{quest}: {error}"))?;
                 cleanup?;
+                completed += 1;
                 println!(
                     "POSTGRES_CASE_COMPLETED {quest} duration={:?}",
                     started.elapsed()
@@ -183,7 +207,7 @@ pub(super) fn run(filter: Option<&str>) -> TestResult {
         let cleanup = template.cleanup().await;
         result.and(cleanup)
     })?;
-    run_adapters(adapters)
+    Ok(completed)
 }
 
 type ScenarioAdapter = fn() -> TestResult;
@@ -203,18 +227,6 @@ fn scenario_adapter(catalogue: &QuestStateCatalogue, quest: &str) -> Option<Scen
         ) => Some(super::serpentine_tower_journey_fixtures::journey),
         _ => None,
     }
-}
-
-fn run_adapters(adapters: Vec<(String, ScenarioAdapter)>) -> TestResult {
-    for (quest, adapter) in adapters {
-        let started = std::time::Instant::now();
-        adapter().map_err(|error| format!("{quest}: {error}"))?;
-        println!(
-            "POSTGRES_CASE_COMPLETED {quest} duration={:?}",
-            started.elapsed()
-        );
-    }
-    Ok(())
 }
 
 fn skipped(quest: &str, reason: &str) {
