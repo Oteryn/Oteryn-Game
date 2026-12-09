@@ -980,5 +980,7 @@
  "Check both locations before moving the item again. It may already have moved.": "Check both locations before moving the item again. It may already have moved.",
  "Server error {code}.": "Server error {code}.",
  "Server error {code}. Connection trace {trace}.": "Server error {code}. Connection trace {trace}.",
- "The connection closed before logout was confirmed.": "The connection closed before logout was confirmed."
+ "The connection closed before logout was confirmed.": "The connection closed before logout was confirmed.",
+ "Disable raid announcements": "Disable raid announcements",
+ "Enable raid announcements": "Enable raid announcements"
 }

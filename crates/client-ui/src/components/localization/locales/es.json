@@ -980,5 +980,7 @@
  "Check both locations before moving the item again. It may already have moved.": "Revisa ambos lugares antes de volver a mover el objeto. Es posible que ya se haya movido.",
  "Server error {code}.": "Error del servidor {code}.",
  "Server error {code}. Connection trace {trace}.": "Error del servidor {code}. Identificador de conexión {trace}.",
- "The connection closed before logout was confirmed.": "La conexión se cerró antes de que se confirmara el cierre de sesión."
+ "The connection closed before logout was confirmed.": "La conexión se cerró antes de que se confirmara el cierre de sesión.",
+ "Disable raid announcements": "Desactivar anuncios de incursiones",
+ "Enable raid announcements": "Activar anuncios de incursiones"
 }

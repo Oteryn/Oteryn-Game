@@ -34,10 +34,8 @@ impl Outbox {
             selected: session.feature_selected(97),
             ..Default::default()
         };
-        shared.properties.raid_schedule = oteryn_client_ui::raid_schedule::Panel {
-            selected: session.feature_selected(149),
-            ..Default::default()
-        };
+        shared.properties.raid_schedule =
+            crate::play::feature_0149_raid_schedule::protocol::initialize(session, shared.properties.raid_schedule.announcements);
         shared.properties.container_sort = oteryn_client_ui::container_sort::Panel {
             selected: session.feature_selected(146),
             ..Default::default()

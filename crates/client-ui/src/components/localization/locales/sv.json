@@ -980,5 +980,7 @@
  "Check both locations before moving the item again. It may already have moved.": "Kontrollera båda platserna innan du flyttar föremålet igen. Det kan redan ha flyttats.",
  "Server error {code}.": "Serverfel {code}.",
  "Server error {code}. Connection trace {trace}.": "Serverfel {code}. Anslutnings-ID {trace}.",
- "The connection closed before logout was confirmed.": "Anslutningen stängdes innan utloggningen bekräftades."
+ "The connection closed before logout was confirmed.": "Anslutningen stängdes innan utloggningen bekräftades.",
+ "Disable raid announcements": "Inaktivera rädmeddelanden",
+ "Enable raid announcements": "Aktivera rädmeddelanden"
 }
