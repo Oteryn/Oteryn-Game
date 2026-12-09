@@ -75,6 +75,11 @@ where
             };
             let Ok(frame) = frame else {
                 // Preserve execution before EOF for the pending equip.
+                #[cfg(test)]
+                crate::gameplay_transport::listener::reconnect_checkpoint(
+                    crate::gameplay_transport::listener::ReconnectCheckpoint::HotkeyEof,
+                )
+                .await;
                 tokio::time::sleep_until(due).await;
                 return Ok(false);
             };

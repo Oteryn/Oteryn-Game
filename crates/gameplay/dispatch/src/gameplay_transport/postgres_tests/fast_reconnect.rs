@@ -1,3 +1,6 @@
+#[path = "fast_reconnect/transport_loss.rs"]
+mod transport_loss;
+
 use super::fixture::{Harness, debug, id};
 use super::house_transfer_fixtures::RecoverySource;
 use super::kill_reward_e2e_fixtures::scenario_thread::run_async as run;
@@ -69,6 +72,8 @@ enum Case {
     Kick,
     Death,
     Shutdown,
+    TransportLoss(transport_loss::Failure),
+    PrepareOverlap(transport_loss::Overlap),
 }
 
 #[test]
@@ -292,7 +297,39 @@ fn scenario(case: Case) -> TestResult {
             harness.root.publish_runtime_readiness(&harness.node, &publication).await.map_err(debug)?;
             let seal = harness.recovery.seal_current().map_err(debug)?;
             let authority = harness.root.open_character_authority(&seal).await.map_err(debug)?;
-            let dependencies = Dependencies::new()?;
+            let hotkey = case == Case::PrepareOverlap(transport_loss::Overlap::Hotkey);
+            let bundle = hotkey || matches!(case, Case::PrepareOverlap(
+                transport_loss::Overlap::Preframed | transport_loss::Overlap::PreframedTimeout
+            ));
+            let (content, dependencies) = if bundle {
+                use crate::map::boot::tests::{floor_bundle, floor_items, floor_pins};
+                let world = WorldId::decode(&id(42)).map_err(debug)?;
+                let channel = crate::foundation::ChannelId::decode(&id(43)).map_err(debug)?;
+                let (controller, pin) = super::death_ml_loss_composed_fixtures::production_generation_with_pin(world, "content-1")?;
+                let (bytes, pins) = floor_bundle();
+                let map = crate::map::boot::boot(&bytes, &floor_pins(pins), world, channel, floor_items).map_err(debug)?;
+                let cells = map.movement_cells(pin.qualified_room().movement_cells()).map_err(debug)?;
+                let room = super::rust_lottery_fixtures::bundle_action_room(pin.qualified_room(), &map, world, &cells)?;
+                let start = room.entry_start();
+                let channel_pin = crate::foundation::ChannelContentPin::from_activation(
+                    world, pin.activation_sequence(), pin.identity().server_artifact_digest(),
+                    pin.identity().client_artifact_digest(), map.frame_binding_digest(world),
+                    map.map_revision_digest(), (start.x, start.y, start.floor),
+                );
+                super::boss_activity_fixtures::issue_content_and_reset(&harness, &channel_pin).await?;
+                let mut dependencies = Dependencies::with_content(
+                    channel_pin, room, crate::spell::cast::v1_spell_book().map_err(debug)?,
+                )?;
+                dependencies.combat_room = Some(dependencies.room.clone());
+                if hotkey {
+                    sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
+                        .bind(id(41).as_slice()).execute(&harness.pool).await?;
+                    super::item_look_fixtures::seed_main_backpack(&harness, &[("oteryn:item.tibia.i3264", 1)]).await?;
+                }
+                (Some(controller), dependencies)
+            } else {
+                (None, Dependencies::new()?)
+            };
             // Use the real death policy for this case. The shared synthetic progression
             // seed has a different policy revision.
             let death_content = (case == Case::Death).then(|| {
@@ -302,6 +339,7 @@ fn scenario(case: Case) -> TestResult {
             }).transpose()?;
             let mut owner = dependencies.owner(&harness, &authority);
             owner.evidence = &evidence.evidence;
+            owner.active_generation = content.as_ref().and_then(|controller| controller.active());
             let signing_file = SigningFixture::new()?;
             let key = crate::gameplay_transport::game_reconnect_key::GameReconnectKey::from_file(signing_file.0.clone())?;
             publish_signing_fingerprint(&harness.pool, key.key_id()).await?;
@@ -311,7 +349,12 @@ fn scenario(case: Case) -> TestResult {
                 std::fs::remove_file(&signing_file.0)?;
             }
             let logout = oteryn_protocol_oteryn::logout::CAPABILITY_LOGOUT_V1;
-            let supported = if matches!(case, Case::Death | Case::CommitRetry) { &[logout][..] } else { &[] };
+            let supported = match case {
+                Case::Death | Case::CommitRetry => &[logout][..],
+                Case::PrepareOverlap(transport_loss::Overlap::Hotkey) => &[4, 6, 12, 14, oteryn_protocol_oteryn::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_V1],
+                Case::PrepareOverlap(transport_loss::Overlap::Preframed | transport_loss::Overlap::PreframedTimeout) => &[6, oteryn_protocol_oteryn::presentation::CAPABILITY_PRESENTATION_V1],
+                _ => &[],
+            };
             let grant = RecoverySource::fresh_token(FRESH_TRANSPORT)?;
             let bootstrap = encode_client_bootstrap(&ClientBootstrapValue {
                 schema_revision: 1,
@@ -320,6 +363,12 @@ fn scenario(case: Case) -> TestResult {
                 client_build_id: "fast-reconnect-pg",
                 supported_capabilities: supported,
             }).map_err(debug)?;
+            if let Case::TransportLoss(failure) = case {
+                return transport_loss::reconnect_after_drop(&owner, &bootstrap, failure).await;
+            }
+            if let Case::PrepareOverlap(overlap) = case {
+                return transport_loss::reconnect_overlap(&harness, &owner, &bootstrap, overlap).await;
+            }
             let (mut server, mut client) = tokio::io::duplex(1 << 20);
             let mut admitted = admit_frame(&mut server, &bootstrap, &owner, &Identifiers(FRESH_TRANSPORT))
                 .await
@@ -551,7 +600,7 @@ fn scenario(case: Case) -> TestResult {
                         assert_stored_hash(&harness, again, &newest).await?;
                     }
                 }
-                Case::Issue | Case::OptionalIssuance => {}
+                Case::Issue | Case::OptionalIssuance | Case::TransportLoss(_) | Case::PrepareOverlap(_) => {}
             }
             if let Some(tx) = operator.take() {
                 tx.rollback().await?;
