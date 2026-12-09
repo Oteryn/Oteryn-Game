@@ -60,7 +60,7 @@ impl Case {
             } else {
                 2000
             },
-            max_soul: 100,
+            max_soul: if matches!(self, Self::Soul) { 1 } else { 100 },
             ..crate::gameplay_transport::actor_spell::tests::FACTS
         }
     }
@@ -419,9 +419,6 @@ async fn scenario(
         caster
             .enable_owned_training(&build, formula)
             .map_err(debug)?;
-        if matches!(case, Case::Soul) {
-            caster.soul = 1;
-        }
     }
     sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
             .bind(id(41).as_slice()).execute(&h.pool).await?;
@@ -487,7 +484,13 @@ async fn scenario(
             .await
             .ok_or("terminal conjure refusal")?;
         assert_eq!(refusal.disposition, expected, "{case:?}");
-        assert_eq!(owner.observe_vitals(actor, session).await, Some(before));
+        // Owner authorization normalizes the fixture's soul maximum to 100.
+        // It advances the revision without changing current soul or other resources.
+        let revision = before.0 + u64::from(matches!(case, Case::Soul));
+        assert_eq!(
+            owner.observe_vitals(actor, session).await,
+            Some((revision, before.1))
+        );
         assert_eq!(quantity(&h, BLANK).await?, 2);
         assert_eq!(quantity(&h, HEALING_RUNE).await?, 0);
         assert_eq!(quantity(&h, SUDDEN_DEATH).await?, 0);
