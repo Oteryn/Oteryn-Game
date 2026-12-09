@@ -13,8 +13,9 @@ use std::time::Duration;
 type TestResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
 
 // TrainingResult fields in wire order: disposition, character revision, pool, charges.
-const BEFORE_DISCONNECT: &[u8] = &[8, 1, 16, 6, 24, 0, 32, 1];
-const AFTER_BURN: &[u8] = &[8, 2, 16, 7, 24, 0, 32, 0];
+const BEFORE_DISCONNECT: &[u8] = &[8, 1, 16, 3, 24, 0, 32, 1];
+// P15_BURN_REPLAY_BYTES from the PostgreSQL lost-final-charge socket case.
+const AFTER_BURN: &[u8] = &[8, 2, 16, 4, 24, 0, 32, 0];
 
 struct StatusPeer {
     reply: &'static [u8],
