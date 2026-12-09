@@ -361,7 +361,8 @@ fn earned_outfit_addon_and_mount_survive_lost_apply_reply_and_reload() -> TestRe
             assert_eq!(motion.mount_look_type, MOUNT_LOOK);
             assert_eq!(shown.look.as_ref(), Some(&expected_look));
         }
-        owner.admit_progression_session(&resumed).await;
+        owner.admit_progression_session(&mut resumed).await;
+        assert_ne!(resumed.first_entry, FirstEntryOutcome::RefusedUnavailable);
         let logout_fence = owner
             .current_quest_fence(resumed.game_session_id)
             .await
