@@ -144,6 +144,7 @@ fn run(name: &'static str, scenario: Scenario) -> TestResult {
                 prepare_current_session(&h).await?;
                 None
             };
+            seed_world_policy(&h, 2).await?;
             seed(&h).await?;
             if let Scenario::Price { level, .. } = scenario {
                 sqlx::query("UPDATE game_character_progression_state SET level=$1")
@@ -266,6 +267,7 @@ fn run(name: &'static str, scenario: Scenario) -> TestResult {
                     .bind(id(41).as_slice()).bind(id(42).as_slice()).execute(&h.pool).await?;
                 pvp_source_death_fixture::seed_ledger(&h.pool, 41, 60, true, Some(1), "0 seconds").await?;
                 let mut request = death_request(90)?;
+                request.held_blessings = held;
                 request.public_cause = Some(PublicDeathCause::Player { character_id: id(60) });
                 request.pvp_contributors = vec![PvpDeathContributor {
                     character_id: CharacterId::from_bytes(id(60)).map_err(debug)?,
@@ -355,6 +357,14 @@ async fn seed(h: &Harness) -> TestResult {
     Ok(())
 }
 
+async fn seed_world_policy(h: &Harness, world_type: i16) -> TestResult {
+    sqlx::query("INSERT INTO game_control_field_policy_grants VALUES(session_user,encode($1,'hex')::uuid,'policy-1')")
+        .bind(id(42).as_slice()).execute(&h.pool).await?;
+    sqlx::query("INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity) VALUES(encode($1,'hex')::uuid,'policy-1',$2,20,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'f-p16')")
+        .bind(id(42).as_slice()).bind(world_type).execute(&h.pool).await?;
+    Ok(())
+}
+
 #[test]
 fn f_p16_death_forecast_matches_world_skull_level_and_blessing_loss_matrix() -> TestResult {
     use oteryn_protocol_oteryn::cyclopedia_character::protection::Consumption::{Regular, Twist};
@@ -367,10 +377,7 @@ fn f_p16_death_forecast_matches_world_skull_level_and_blessing_loss_matrix() -> 
         let result: TestResult = async {
             prepare_current_session(&h).await?;
             super::atelier_fixtures::fixture::eligible(&h.pool).await?;
-            sqlx::query("INSERT INTO game_control_field_policy_grants VALUES(session_user,encode($1,'hex')::uuid,'policy-1')")
-                .bind(id(42).as_slice()).execute(&h.pool).await?;
-            sqlx::query("INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity) VALUES(encode($1,'hex')::uuid,'policy-1',1,20,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'f-p16-forecast')")
-                .bind(id(42).as_slice()).execute(&h.pool).await?;
+            seed_world_policy(&h, 1).await?;
             let seal = h.recovery.seal_current().map_err(debug)?;
             let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
             let deps = Dependencies::new()?;
