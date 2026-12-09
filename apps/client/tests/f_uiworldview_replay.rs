@@ -8,8 +8,7 @@ use oteryn_protocol_oteryn::world_spatial::{
 };
 use oteryn_protocol_oteryn::{
     ChannelId, DomainSnapshot, FoundationProtocolError, GameSessionId, ServerAcceptedValue,
-    WorldId, encode_server_accepted,
-    encode_snapshot, encode_state_delta,
+    WorldId, encode_server_accepted, encode_snapshot, encode_state_delta,
 };
 use oteryn_renderer::{QuadInstance, TileCoord};
 use oteryn_session::{Admission, CharacterId, Session, SessionError, read_frame, write_frame};
@@ -294,7 +293,9 @@ fn malformed_replacement_preserves_the_published_scene() -> Result<(), Error> {
         }
         assert!(matches!(
             session.wait_for_events(DEADLINE).await,
-            Err(SessionError::Protocol(FoundationProtocolError::MalformedEnvelope))
+            Err(SessionError::Protocol(
+                FoundationProtocolError::MalformedEnvelope
+            ))
         ));
         assert_eq!(session.world_map_snapshot(), Some(map));
         outbox.push(session.take_events());
@@ -435,7 +436,9 @@ fn invalid_item_handle_delta_cannot_replace_the_published_tile() -> Result<(), E
         write_frame(&mut peer, &encode_state_delta(1, 1, 17, 1, 2, 1, &invalid)?).await?;
         assert!(matches!(
             session.wait_for_events(DEADLINE).await,
-            Err(SessionError::Protocol(FoundationProtocolError::StateRevisionMismatch))
+            Err(SessionError::Protocol(
+                FoundationProtocolError::StateRevisionMismatch
+            ))
         ));
         assert_eq!(session.world_map_snapshot(), Some(map));
         outbox.push(session.take_events());
