@@ -174,7 +174,7 @@ async fn scenario() -> Result<(), Error> {
             .summary
             .starts_with("Control sequence 3; mute until 0 ms")
     );
-    assert_eq!(staff.feedback, "Audited action confirmed");
+    assert_eq!(staff.feedback, "Audited action applied");
     assert!(staff.fields.iter().all(String::is_empty));
 
     until(|| {
