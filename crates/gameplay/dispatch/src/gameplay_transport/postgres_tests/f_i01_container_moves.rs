@@ -1,9 +1,9 @@
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, item_look_fixtures, prepare_current_session};
-use crate::durability::item_loop_move::{
-    LoopDestination, LoopGround, LoopMoveRefusal, LoopMoveRequest,
+use crate::durability::item_loop_move::LoopMoveRefusal;
+use crate::foundation::{
+    ChannelContentPin, ChannelRuntimeV1, CommandId, CommandRef, MovementLocalPosition,
 };
-use crate::foundation::{CommandId, CommandRef, MovementLocalPosition};
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
     self, AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority, UseCommand,
@@ -111,34 +111,97 @@ fn scenario(case: Case) -> TestResult {
             .open_character_authority(&seal)
             .await
             .map_err(debug)?;
-        let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
+        let mut deps = Dependencies::new()?;
         let (controller, pin) =
-            super::death_ml_loss_composed::production_generation_with_pin(world, "content-1")?;
-        let generation = controller.active().ok_or("active")?;
-        let room = pin.qualified_room().clone();
-        let frame_digest = pin.frame_binding().digest();
-        let deps = Dependencies::with_content(
-            pin.into_channel_pin(),
-            room,
-            crate::spell::cast::v1_spell_book().map_err(debug)?,
-        )?;
-        deps.runtime
-            .lock()
-            .await
+            crate::content::native_gameplay::test_support::activated_with_loot_tables(
+                deps.admitted.world_id,
+                None,
+            );
+        let active = controller.active().ok_or("active")?;
+        let native = active.native_gameplay().ok_or("native")?;
+        let index = native.item_index().ok_or("index")?;
+        let reference = |key: &str| index.definition_ref("Item", key, "definition-r1");
+        let (bytes, pins) = crate::map::boot::tests::bundle_with_item_ids(
+            (BAG, reference(BAG).ok_or("bag")?.get() - 1),
+            (GOLD, reference(GOLD).ok_or("gold")?.get() - 1),
+        );
+        let base = crate::map::load(&bytes, &pins).map_err(debug)?;
+        let map = crate::map::boot::boot(
+            &bytes,
+            &crate::map::boot::BootPins {
+                map_revision: crate::map::overlay::map_revision(&base),
+                bundle: pins,
+                start: crate::map::overlay::TilePos {
+                    x: 6,
+                    y: 0,
+                    floor: -7,
+                },
+            },
+            deps.admitted.world_id,
+            deps.admitted.channel_id,
+            |key| {
+                let policy = native.item_policy(key, "definition-r1")?.record();
+                let crate::content::ReferenceItemField::Known(physical) =
+                    &policy.semantics.physical
+                else {
+                    return None;
+                };
+                Some(crate::map::facts::ItemDefinition {
+                    reference: reference(key)?,
+                    solid: policy.attributes.blocks_movement,
+                    blocks_projectile: policy.attributes.blocks_projectile.unwrap_or(true),
+                    pickupable: physical.pickupable
+                        == crate::content::ReferenceItemField::Known(true),
+                    door: false,
+                })
+            },
+        )
+        .map_err(debug)?;
+        let cells = map
+            .movement_cells(deps.room.movement_cells())
+            .map_err(debug)?;
+        let content_pin = ChannelContentPin::from_activation(
+            deps.admitted.world_id,
+            pin.activation_sequence(),
+            pin.identity().server_artifact_digest(),
+            pin.identity().client_artifact_digest(),
+            pin.frame_binding().digest(),
+            pin.qualified_room().map_revision_digest(),
+            (6, 0, 7),
+        );
+        let mut runtime = ChannelRuntimeV1::from_committed_assignment(
+            deps.admitted.world_id,
+            deps.admitted.channel_id,
+            crate::foundation::NodeId::decode(&id(1)).map_err(debug)?,
+            1,
+            1,
+            1,
+            "runtime-scope-assignment:1",
+            2,
+            content_pin,
+        )
+        .map_err(debug)?;
+        let reservation = runtime
+            .reserve_fresh_session(deps.admitted.game_session_id)
+            .map_err(debug)?;
+        deps.actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
+        runtime
             .initialize_pinned_test_position(
                 deps.actor,
                 MovementLocalPosition {
-                    x: 7,
+                    x: 6,
                     y: 0,
                     floor: 7,
                 },
             )
             .map_err(debug)?;
+        deps.runtime = tokio::sync::Mutex::new(runtime);
         let mut owner = deps.owner(&harness, &authority);
         if let Some(source) = &recovery {
             owner.evidence = &source.evidence;
         }
-        owner.active_generation = Some(generation);
+        owner.active_generation = Some(active);
+        owner.movement_cells = (&cells).into();
         deps.initialize(&owner).await;
         let current = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
             harness.root.clone(),
@@ -149,7 +212,7 @@ fn scenario(case: Case) -> TestResult {
         let fence = crate::gameplay_transport::item_fence_of(current).ok_or("item fence")?;
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&harness.pool).await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
-        sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(generation.identity().server_artifact_digest().as_slice()).bind(generation.identity().client_artifact_digest().as_slice()).bind(frame_digest.as_slice()).execute(&harness.pool).await?;
+        sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
 
         let stack = if matches!(case, Case::Overweight) {
             ("oteryn:item.tibia.i3277", 100)
@@ -185,7 +248,7 @@ fn scenario(case: Case) -> TestResult {
         admitted.item_fence = Some(fence);
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-            crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
+            owner.offered_capabilities(),
             &[4, 6, 12, 14, 18, item_view::CAPABILITY_ITEM_STACK_COUNT_V1],
         )
         .ok_or("I01 capabilities")?;
@@ -632,26 +695,21 @@ async fn overweight_pickup(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
 ) -> TestResult {
-    let native = owner
-        .active_generation
-        .and_then(|generation| generation.native_gameplay())
-        .ok_or("native weights")?;
-    let weights = NativeItemWeights(native);
-    let fence = admitted.item_fence.ok_or("weight fence")?;
-    let cell = crate::durability::map_item_mint_audit::map_item_spatial_position(7, 0, -7);
-    let permit = owner
-        .optional_spell_lane_permit()
-        .await
-        .ok_or("item move lane")?;
-    let commit = |command, request| {
-        owner.root.commit_item_loop_move(
-            &permit,
-            owner.character,
-            owner.holder,
-            &fence,
-            CommandRef::new(admitted.game_session_id, command),
-            &weights,
-            request,
+    let actor = admitted.runtime_actor.ok_or("pickup actor")?;
+    let move_stack = |command_id, target| {
+        owner.move_loop_item(
+            actor,
+            UseCommand {
+                game_session_id: admitted.game_session_id,
+                command_id,
+                item_fence: admitted.item_fence,
+            },
+            LoopMove {
+                item: ItemKey::Instance(id(71)),
+                count: None,
+                target,
+                slot: None,
+            },
         )
     };
     let (limit, carried) = capacity(owner, admitted).await?;
@@ -659,48 +717,40 @@ async fn overweight_pickup(
         carried > limit,
         "fixture stack must exceed available capacity on return"
     );
-    commit(
-        CommandId::new(1).map_err(debug)?,
-        LoopMoveRequest {
-            item: id(71),
-            count: None,
-            pickup_cell: None,
-            destination: LoopDestination::Ground(LoopGround {
-                spatial_position: cell.clone(),
-                map_revision: "map-1".into(),
-                content_revision: "content-1".into(),
-                placement_context: vec![1],
-            }),
-        },
-    )
-    .await?
-    .map_err(debug)?;
+    assert_eq!(
+        move_stack(
+            1,
+            LoopTarget::Ground(item_view::WorldTilePosition {
+                x: 6,
+                y: 0,
+                floor: 7
+            })
+        )
+        .await,
+        LoopMoveResult::Committed
+    );
     let before = capacity(owner, admitted).await?;
     assert!(
         before.1 < before.0,
         "the pickup starts within the weight limit"
     );
     let carried_tree = custody(harness).await?;
+    let ground = ground_stack(harness).await?;
+    assert_eq!(ground.1, 100);
     assert_eq!(
-        commit(
-            CommandId::new(2).map_err(debug)?,
-            LoopMoveRequest {
-                item: id(71),
-                count: None,
-                pickup_cell: Some(cell.clone()),
-                destination: LoopDestination::Container(id(72)),
-            }
-        )
-        .await?,
-        Err(LoopMoveRefusal::Overweight)
+        move_stack(2, LoopTarget::Container(ItemKey::Instance(id(72)))).await,
+        LoopMoveResult::Refused(LoopMoveRefusal::Overweight),
     );
     assert_eq!(capacity(owner, admitted).await?, before);
     assert_eq!(custody(harness).await?, carried_tree);
-    let ground: (Vec<u8>, i64) = sqlx::query_as(
-        "SELECT spatial_position, quantity FROM game_item_ground_locations JOIN game_item_instances USING (item_instance_id)
-         WHERE item_instance_id=encode($1,'hex')::uuid",
-    ).bind(id(71).as_slice()).fetch_one(&harness.pool).await?;
-    assert_eq!(ground, (cell, 100));
+    assert_eq!(ground_stack(harness).await?, ground);
     assert_eq!(receipt_count(harness).await?, 1);
     Ok(())
+}
+
+async fn ground_stack(harness: &Harness) -> TestResult<(Vec<u8>, i64)> {
+    Ok(sqlx::query_as(
+        "SELECT spatial_position, quantity FROM game_item_ground_locations JOIN game_item_instances USING (item_instance_id)
+         WHERE item_instance_id=encode($1,'hex')::uuid",
+    ).bind(id(71).as_slice()).fetch_one(&harness.pool).await?)
 }
