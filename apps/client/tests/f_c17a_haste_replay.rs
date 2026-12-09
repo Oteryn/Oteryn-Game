@@ -152,7 +152,7 @@ fn position(x: i32) -> ActorPosition {
     ActorPosition {
         x,
         y: 11,
-        floor: -7,
+        floor: 7,
     }
 }
 
