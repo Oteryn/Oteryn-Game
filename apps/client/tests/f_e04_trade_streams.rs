@@ -286,6 +286,7 @@ fn offer(item: item_view::ItemEntry) -> player_trade::Offer {
 fn inventory_bytes(entry: item_view::ItemEntry) -> TestResult<Vec<u8>> {
     Ok(
         item_view::encode_character_inventory(&item_view::CharacterInventory {
+            main_backpack: Some(item(1, 30, 1)?),
             entries: vec![entry],
             ..Default::default()
         })
