@@ -229,7 +229,7 @@ fn boot_forge_world(
     const FORGE: &str = "oteryn:item.tibia.i37122";
     const BOX: &str = "oteryn:item.tibia.i2854";
     let index = native.item_index().ok_or("Forge item index")?;
-    let reference = |key| index.definition_ref("Item", key, "definition-r1");
+    let reference = |key: &str| index.definition_ref("Item", key, "definition-r1");
     // The existing bundle fixture places the Forge on the client's tile.
     let (bytes, bundle) = boot::tests::bundle_with_item_ids(
         (BOX, reference(BOX).ok_or("backpack definition")?.get() - 1),
