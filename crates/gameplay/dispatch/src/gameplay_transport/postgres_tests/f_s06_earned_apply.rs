@@ -13,8 +13,9 @@ use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::character_gameplay_fence;
 use crate::gameplay_transport::connection::{
-    AdmittedSession, ConnectionEnd, ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority,
-    ResumeAttempt, SessionContinuity, UseCommand,
+    AdmittedSession, ConnectionEnd, ConnectionIdentifiers, ControlLossResult, FirstEntryOutcome,
+    FreshAdmissionAuthority, LogoutReply, ResumeAttempt, SessionContinuity, UseCommand,
+    admit_frame,
 };
 use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
 use crate::gameplay_transport::world_spatial::CAPABILITY_WORLD_SPATIAL_ENTITIES;
@@ -246,6 +247,7 @@ fn earned_outfit_addon_and_mount_survive_lost_apply_reply_and_reload() -> TestRe
             .map_err(debug)?;
         let mut owner = deps.owner(&harness, &authority);
         owner.active_generation = controller.active();
+        owner.evidence = &evidence.evidence;
         // Rebuild the live projection inputs from the already admitted successor.
         // The PostgreSQL reload below still has to supply the saved selection.
         deps.initialize(&owner).await;
@@ -359,6 +361,71 @@ fn earned_outfit_addon_and_mount_survive_lost_apply_reply_and_reload() -> TestRe
             assert_eq!(motion.mount_look_type, MOUNT_LOOK);
             assert_eq!(shown.look.as_ref(), Some(&expected_look));
         }
+        owner.admit_progression_session(&resumed).await;
+        let logout_fence = owner
+            .current_quest_fence(resumed.game_session_id)
+            .await
+            .map_err(debug)?
+            .ok_or("logout fence")?;
+        assert!(owner.track_restored(
+            resumed.game_session_id,
+            deps.actor,
+            &crate::gameplay_transport::last_position::AdmissionPosition::FirstLogin,
+            logout_fence,
+        ));
+        assert_eq!(
+            owner.logout(resumed).await,
+            LogoutReply::Result(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
+        );
+        let (fresh, fresh_snapshot) = fresh_appearance(&owner, selected_capabilities).await?;
+        assert_ne!(fresh.game_session_id, resumed.game_session_id);
+        assert_eq!(fresh_snapshot.catalogue.selected, Some(selected));
+        let fresh_actor = fresh.runtime_actor.ok_or("freshly admitted player")?;
+        let fresh_entity = appearance::EntityRef {
+            identity: fresh_actor.placement_identity(),
+            generation: fresh_actor.actor_local_generation(),
+        };
+        let fresh_binding = fresh_snapshot
+            .bindings
+            .iter()
+            .find(|binding| binding.entity == fresh_entity)
+            .ok_or("fresh admission appearance binding")?;
+        assert_eq!(fresh_binding.selection_revision, Some(committed));
+        assert_eq!(fresh_binding.look, expected_look);
+        assert_eq!(
+            owner
+                .mount(
+                    fresh_actor,
+                    UseCommand {
+                        game_session_id: fresh.game_session_id,
+                        command_id: fresh.continuity.next_command_id,
+                        item_fence: fresh.item_fence,
+                    },
+                    true,
+                )
+                .await,
+            Some(true)
+        );
+        let (entries, appearance) = joined_appearances(&owner, observer_view, 101).await?;
+        let fresh_binding = appearance
+            .bindings
+            .iter()
+            .find(|binding| binding.entity == fresh_entity)
+            .ok_or("observer sees the freshly admitted actor")?;
+        assert_eq!(fresh_binding.selection_revision, Some(committed));
+        let shown = entries
+            .iter()
+            .find(|entry| entry.entity.entity == fresh_entity)
+            .ok_or("fresh actor from observer visibility")?;
+        assert_eq!(shown.look.as_ref(), Some(&expected_look));
+        assert_eq!(
+            shown
+                .entity
+                .motion
+                .ok_or("fresh actor motion")?
+                .mount_look_type,
+            MOUNT_LOOK
+        );
         drop(owner);
         drop(authority);
         drop(seal);
@@ -366,6 +433,61 @@ fn earned_outfit_addon_and_mount_survive_lost_apply_reply_and_reload() -> TestRe
         eprintln!("POSTGRES_CASE_COMPLETED {NAME}");
         Ok(())
     })
+}
+
+struct RelogIdentifiers;
+
+impl ConnectionIdentifiers for RelogIdentifiers {
+    fn game_session_id(&self) -> Option<GameSessionId> {
+        GameSessionId::decode(&id(72)).ok()
+    }
+
+    fn transport_ref(&self) -> Option<AuthenticatedTransportRefV1> {
+        AuthenticatedTransportRefV1::decode(&[72; 16]).ok()
+    }
+}
+
+async fn fresh_appearance(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    selected: SelectedCapabilities,
+) -> TestResult<(AdmittedSession, appearance::Snapshot)> {
+    use oteryn_session::{Admission, Session};
+
+    let (mut server, client) = tokio::io::duplex(1 << 20);
+    let serving = async move {
+        let bootstrap = read_frame(&mut server).await.map_err(debug)?;
+        let admitted = admit_frame(&mut server, &bootstrap, owner, &RelogIdentifiers)
+            .await
+            .map_err(debug)?;
+        let end = boxed_quest_connection(&mut server, admitted, owner).await;
+        assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)));
+        Ok::<_, Box<dyn std::error::Error>>(admitted)
+    };
+    let receiving = async {
+        let token = RecoverySource::fresh_token(72)?;
+        let client = Session::admit(
+            client,
+            Admission {
+                appearance_items: None,
+                schema_revision: 1,
+                character_id: oteryn_protocol_oteryn::CharacterId::decode(&id(41))
+                    .map_err(debug)?,
+                admission_material: token.as_bytes(),
+                client_build_id: "s06-earned-appearance",
+                supported_capabilities: selected.as_slice(),
+                deadline: std::time::Duration::from_secs(10),
+            },
+        )
+        .await
+        .map_err(debug)?;
+        let snapshot = client
+            .gated_snapshot(appearance::STATE_DOMAIN_APPEARANCE)
+            .ok_or("appearance snapshot after fresh admission")?;
+        Ok::<_, Box<dyn std::error::Error>>(
+            appearance::Snapshot::decode(&snapshot.payload).map_err(debug)?,
+        )
+    };
+    Ok(tokio::try_join!(serving, receiving)?)
 }
 
 async fn joined_appearances(
