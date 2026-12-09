@@ -246,8 +246,9 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     .await?;
 
     let caps: &[u32] = match case {
-        Case::Refusals | Case::Delivery => &[6, 7, 80],
-        Case::Advertising | Case::LostAcknowledgement => &[6, 7, 80, 259],
+        Case::Refusals => &[6, 7, 80],
+        Case::Delivery | Case::LostAcknowledgement => &[6, 7],
+        Case::Advertising => &[6, 7, 80, 259],
     };
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, caps)
@@ -771,7 +772,7 @@ async fn lost_ack(
     .fetch_one(&h.pool)
     .await?;
     let payload = help(format!("!mute {target}"))?;
-    let command_id = admitted.continuity.next_command_id + 2;
+    let command_id = admitted.continuity.next_command_id + 1;
     let (mut server, mut client) = tokio::io::duplex(64 * 1024);
     let serving = async {
         let end = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
@@ -786,14 +787,6 @@ async fn lost_ack(
             admitted,
             &mut next,
             &encode(&ChatIntent::OpenRoom(ChatRoom::Help))?,
-            Some((ChatDisposition::Ok, 0)),
-        )
-        .await?;
-        command(
-            &mut client,
-            admitted,
-            &mut next,
-            &encode(&ChatIntent::OpenRoom(ChatRoom::Tutor))?,
             Some((ChatDisposition::Ok, 0)),
         )
         .await?;
@@ -869,13 +862,6 @@ async fn lost_ack(
     };
     let replaying = async {
         await_snapshot(&mut client).await?;
-        assert!(
-            !owner
-                .states
-                .chat
-                .show_rooms(resumed.game_session_id)
-                .contains(ChatRoom::Tutor)
-        );
         send(&mut client, resumed, command_id, &payload).await?;
         loop {
             let frame = read_frame(&mut client).await?;
@@ -908,16 +894,14 @@ async fn lost_ack(
             1
         );
 
-        let open = encode(&ChatIntent::OpenRoom(ChatRoom::Help))?;
-        let mut next = resumed.continuity.next_command_id;
-        command(
-            &mut client,
-            resumed,
-            &mut next,
-            &open,
-            Some((ChatDisposition::Ok, 0)),
-        )
-        .await?;
+        assert!(
+            owner
+                .states
+                .chat
+                .show_rooms(resumed.game_session_id)
+                .contains(ChatRoom::Help)
+        );
+        let next = resumed.continuity.next_command_id;
         let stale_close = encode(&ChatIntent::CloseRoom(ChatRoom::Help))?;
         let closed = crate::gameplay_transport::guild_chat::wire::dispatch(
             owner,
