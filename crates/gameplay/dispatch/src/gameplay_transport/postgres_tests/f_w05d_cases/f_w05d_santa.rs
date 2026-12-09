@@ -90,7 +90,7 @@ async fn exercise(h: &Harness) -> TestResult {
                 .into(),
             production_key,
         };
-        generation_item_facts(native, &definition).map_err(|error| debug(error).into())
+        generation_item_facts(native, &definition).map_err(debug)
     };
     let command = CommandRef::new(session, CommandId::new(1).map_err(debug)?);
     // Crystal 201189f8 data-global/npc/santa_claus.lua:45-56,83-122.
