@@ -3,6 +3,7 @@ use super::srx3_activity_source_fixture::{SourceScene, install_scene, prepare_pl
 use super::{Dependencies, TestResult};
 use crate::content::bosses::activity_template::PinnedActivitySourceRoom;
 use crate::domain::soulpit::{EncounterPhase, SPAWN_DELAY_MICROS, WAVE_CHECK_DELAY_MICROS};
+use crate::durability::soulpit::{SoulpitAction, SoulpitStepRequest};
 use crate::foundation::{CommandId, CommandRef, MovementLocalPosition};
 use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand};
 use crate::map::boot::BundleCollisionIndexExt;
@@ -331,12 +332,30 @@ fn scenario(name: &'static str, case: CompletionCase) -> TestResult {
                         .drive_one_soulpit(&instance, spawn_at, true)
                         .await
                         .map_err(debug)?;
-                    let before = read().await?.encounter.snapshot();
-                    assert_eq!(before.phase, EncounterPhase::Fighting);
-                    assert_eq!(before.monsters_alive, 0);
+                    let before = read().await?;
+                    assert_eq!(before.encounter.snapshot().phase, EncounterPhase::Fighting);
+                    assert_eq!(before.encounter.snapshot().monsters_alive, 0);
                     clock.set(clear_at);
+                    let view = owner.runtime_view(&instance);
+                    let survivor = view
+                        .current_quest_fence(player.game_session_id)
+                        .await
+                        .map_err(|()| "survivor fence")?
+                        .ok_or("current survivor")?;
+                    let completion = SoulpitStepRequest {
+                        handoff_id: handoff,
+                        occurrence: id(197),
+                        runtime_scope: fence.runtime_scope,
+                        scope_ownership_generation: fence.scope_ownership_generation,
+                        expected_revision: before.revision,
+                        now_micros: clear_at,
+                        action: SoulpitAction::Advance,
+                        survivors: vec![survivor],
+                    };
+                    // Arm the durable owner's completion only. The instance driver also
+                    // commits prerequisite reads, which would consume the generic fault.
                     let (outcome, committed) = crate::durability::with_stalled_commit_response(
-                        owner.drive_one_soulpit(&instance, clear_at, true),
+                        h.root.advance_soulpit(&authority, &h.node, completion.clone()),
                     )
                     .await;
                     assert!(committed, "completion must reach PostgreSQL COMMIT");
@@ -351,6 +370,10 @@ fn scenario(name: &'static str, case: CompletionCase) -> TestResult {
                     );
                     let retained = completion_totals(&h).await?;
                     assert_eq!(retained, (1, 1, 1, 1));
+                    let replay = h.root.advance_soulpit(&authority, &h.node, completion).await?;
+                    assert!(replay.replayed);
+                    assert_eq!(replay.encounter.snapshot().phase, EncounterPhase::Completed);
+                    assert_eq!(completion_totals(&h).await?, retained);
                     let leaver = departed
                         .and_then(|connection| connection.item_fence)
                         .ok_or("non-survivor's current fence")?;
