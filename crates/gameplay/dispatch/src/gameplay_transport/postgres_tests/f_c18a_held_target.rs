@@ -555,6 +555,16 @@ async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
             runtime.remove_encounter_actor(held).map_err(debug)?;
         }
     }
+    let reward_before = if case == Case::Replay {
+        deps.runtime
+            .lock()
+            .await
+            .set_test_creature_health(east, 1)
+            .map_err(debug)?;
+        Some(reward_state(&h).await?)
+    } else {
+        None
+    };
     let before = owner
         .observe_vitals(actor, session)
         .await
@@ -584,10 +594,12 @@ async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
         return Err(format!("unexpected cast connection end: {end:?}").into());
     };
     assert_eq!(ended.continuity.next_command_id, command_id + 1);
-    let replies = if case == Case::Replay {
+    let replies = if let Some((initial_xp, initial_count)) = reward_before {
         assert!(replies.is_empty(), "client did not consume the first reply");
-        let original_health = deps.runtime.lock().await.live_creature_health(east);
-        assert!(original_health.is_some_and(|health| health < HEALTH));
+        assert_eq!(deps.runtime.lock().await.live_creature_health(east), None);
+        let awarded = settle_and_read_reward(&owner, &h, session).await?;
+        assert!(awarded.0 > initial_xp);
+        assert_eq!(awarded.1, initial_count + 1);
         assert_eq!(
             owner
                 .observe_vitals(actor, session)
@@ -642,10 +654,8 @@ async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
         );
         ended = current;
         assert_eq!(ended.continuity.next_command_id, command_id + 1);
-        assert_eq!(
-            deps.runtime.lock().await.live_creature_health(east),
-            original_health
-        );
+        assert_eq!(deps.runtime.lock().await.live_creature_health(east), None);
+        assert_eq!(settle_and_read_reward(&owner, &h, session).await?, awarded);
         let [(first_status, first_reply), (second_status, second_reply)] = replayed.as_slice()
         else {
             return Err("expected two replay replies".into());
@@ -697,8 +707,12 @@ async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
         // Crystal 201189f8 src/creatures/combat/spells.cpp:1238-1261 resolves a held target
         // before the direction fallback. Scorch's 8 mana and formula are from
         // https://www.tibiawiki.com.br/wiki/Scorch (level 1 and magic level 0 yield 2–4 fire).
-        let damage = HEALTH - runtime.live_creature_health(hit).ok_or("wave victim")?;
-        assert!((2..=4).contains(&damage), "Scorch dealt {damage}");
+        if case == Case::Replay {
+            assert_eq!(runtime.live_creature_health(hit), None);
+        } else {
+            let damage = HEALTH - runtime.live_creature_health(hit).ok_or("wave victim")?;
+            assert!((2..=4).contains(&damage), "Scorch dealt {damage}");
+        }
         assert_eq!(runtime.live_creature_health(untouched), Some(HEALTH));
         assert_eq!(
             runtime.live_creature_health(held),
@@ -742,6 +756,30 @@ async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
     h.cleanup().await?;
     eprintln!("POSTGRES_CASE_COMPLETED {tag}");
     Ok(())
+}
+
+async fn reward_state(h: &Harness) -> TestResult<(i64, i64)> {
+    Ok(sqlx::query_as(
+        "SELECT total_experience,
+             (SELECT count(*) FROM game_character_xp_receipts r WHERE r.character_id = s.character_id)
+         FROM game_character_progression_state s WHERE character_id=encode($1,'hex')::uuid",
+    ).bind(id(41).as_slice()).fetch_one(&h.pool).await?)
+}
+
+async fn settle_and_read_reward(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    session: GameSessionId,
+) -> TestResult<(i64, i64)> {
+    use crate::gameplay_transport::kill_reward::DrainOutcome;
+
+    for _ in 0..8 {
+        if owner.drain_kill_rewards(session).await == DrainOutcome::Drained {
+            return reward_state(h).await;
+        }
+        h.root.maintain_ready_once().await.map_err(debug)?;
+    }
+    Err("cast kill reward failed to drain".into())
 }
 
 async fn assert_player_strikes(
