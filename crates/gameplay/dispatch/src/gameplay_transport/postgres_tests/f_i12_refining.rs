@@ -117,17 +117,29 @@ async fn run(
     harness: &Harness,
     actor: ExactActorRef,
     session: GameSessionId,
-    _: &ItemDefinitionIndex,
+    index: &ItemDefinitionIndex,
     _: bool,
 ) -> TestResult {
-    let fence = item_fence()?;
+    let current =
+        crate::durability::fresh_admission::FreshAdmissionStore::from_root(harness.root.clone())
+            .current_session(session)
+            .await?;
+    let fence = crate::gameplay_transport::item_fence_of(current).ok_or("I12 item fence")?;
     let use_command = |command_id, fence: CurrentCharacterItemFence| UseCommand {
         game_session_id: session,
         command_id,
         item_fence: Some(fence),
     };
+    let pick_key = oteryn_gameplay_items::mining::PICK;
+    let pick = index
+        .definition_ref(
+            "Item",
+            pick_key,
+            index.revision(pick_key).ok_or("pick revision")?,
+        )
+        .ok_or("pick definition reference")?;
     let intent = UseIntent {
-        target: UseTarget::Item(5_u64.try_into()?),
+        target: UseTarget::ItemByDefinition(pick),
         use_with: None,
         use_with_map_item: Some(MapUseTarget::Item(4_u64.try_into()?)),
         use_with_position: None,
@@ -137,7 +149,7 @@ async fn run(
             actor,
             use_command(command_id, fence),
             intent.clone(),
-            Some(ItemKey::Instance(id(100))),
+            None,
             target.map(ItemKey::Instance),
         )
     };
