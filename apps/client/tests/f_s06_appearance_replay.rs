@@ -155,7 +155,12 @@ async fn scenario() -> TestResult {
         &encode_command_result(1, 44, FIRST_COMMAND, CommandStatus::Accepted, &result)?,
     )
     .await?;
-    wait_for(|| !link.appearance_panel().pending).await;
+    tokio::time::timeout(
+        Duration::from_secs(3),
+        wait_for(|| !link.appearance_panel().pending),
+    )
+    .await
+    .map_err(|_| "appearance stayed pending after committed reply")?;
 
     let look = wire::Look::Outfit {
         look_type: catalogue.outfits.first().ok_or("applied outfit")?.look_type,
