@@ -1,3 +1,4 @@
+use oteryn_client::combat_input::PlayCommand;
 use oteryn_client::play::{BarAction, ItemUseMode, PlayView, SpellAim, play_channel, run_session};
 use oteryn_protocol_oteryn::{
     self as wire, actor_spell as spell, actor_spell_catalog as catalog, item_view,
@@ -15,6 +16,7 @@ type Error = Box<dyn std::error::Error + Send + Sync>;
 const CAPS: &[u32] = &[4, 6, 15, 23, 287, 618];
 const WAIT: Duration = Duration::from_secs(5);
 const HEAL: NonZeroU32 = NonZeroU32::MIN;
+const PRIOR_CAST: NonZeroU32 = NonZeroU32::MIN.saturating_add(2);
 const RUNE: NonZeroU32 = NonZeroU32::MIN.saturating_add(255);
 const UNKNOWN: NonZeroU32 = NonZeroU32::MIN.saturating_add(98);
 
@@ -68,7 +70,8 @@ async fn snapshot(peer: &mut DuplexStream, generation: u64, sequence: u64) -> Re
     .map_err(|e| format!("{e:?}"))?;
     let overlay = wire::world_object::encode_world_object_overlay_snapshot(&[])
         .map_err(|e| format!("{e:?}"))?;
-    let actor = spell::encode_actor_vitals(&vitals(50)).map_err(|e| format!("{e:?}"))?;
+    let actor = spell::encode_actor_vitals(&vitals(if generation == 1 { 70 } else { 50 }))
+        .map_err(|e| format!("{e:?}"))?;
     let inventory = item_view::encode_character_inventory(&item_view::CharacterInventory {
         entries: vec![item_view::ItemEntry {
             appearance_id: 0,
@@ -113,11 +116,14 @@ async fn snapshot(peer: &mut DuplexStream, generation: u64, sequence: u64) -> Re
     let timers = cooldown::encode_actor_cooldowns(&cooldown::ActorCooldowns {
         server_now_ms: 1000,
         rtt_ms: None,
-        entries: vec![cooldown::ActorCooldown {
-            kind: cooldown::ActorCooldownKind::Spell,
-            id: 3,
-            expires_at_ms: 61_000,
-        }],
+        entries: (generation == 2)
+            .then_some(cooldown::ActorCooldown {
+                kind: cooldown::ActorCooldownKind::Spell,
+                id: PRIOR_CAST.get(),
+                expires_at_ms: 61_000,
+            })
+            .into_iter()
+            .collect(),
     })
     .map_err(|e| format!("{e:?}"))?;
     let presentation = cooldown::encode_presentation_snapshot();
@@ -149,6 +155,7 @@ async fn snapshot(peer: &mut DuplexStream, generation: u64, sequence: u64) -> Re
 
 async fn cast_command(
     peer: &mut DuplexStream,
+    generation: u64,
     command_id: u64,
     spell_id: NonZeroU32,
 ) -> Result<(), Error> {
@@ -160,7 +167,7 @@ async fn cast_command(
     assert_eq!(
         read_frame(peer).await?,
         wire::encode_client_command(
-            2,
+            generation,
             &wire::ClientCommandValue {
                 command_id,
                 command_type: spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
@@ -230,7 +237,7 @@ async fn scenario() -> Result<(), Error> {
         .await?;
         snapshot(&mut peer, 1, 1).await
     };
-    let (_, original) = tokio::try_join!(old_join, async {
+    let (_, mut original) = tokio::try_join!(old_join, async {
         Ok::<_, Error>(
             Session::admit(
                 transport,
@@ -247,7 +254,29 @@ async fn scenario() -> Result<(), Error> {
             .await?,
         )
     })?;
+    {
+        let (link, mut commands, _) = play_channel();
+        assert!(link.spell_bar_bind(&[
+            PRIOR_CAST.to_string(),
+            String::new(),
+            String::new(),
+            String::new()
+        ]));
+        link.cast_spell_slot(HEAL);
+        let PlayCommand::Combat(command) = commands.try_recv()? else {
+            return Err("native slot did not enqueue the original cast".into());
+        };
+        let mut feedback = oteryn_client_runtime::spell::SpellFeedback::default();
+        tokio::select! {
+            reply = oteryn_client_runtime::combat::run_combat(&mut original, &mut feedback, command) => {
+                return Err(format!("cast returned before its acknowledgement: {reply:?}").into())
+            }
+            observed = cast_command(&mut peer, 1, 1, PRIOR_CAST) => observed?,
+        }
+    }
+    // The preceding cast was sent, but its result never reached this client.
     let previous = original.disconnect();
+    assert_eq!(peer.read(&mut [0]).await?, 0);
     let (transport, mut peer) = tokio::io::duplex(64 * 1024);
     let new_join = async {
         assert_eq!(
@@ -291,7 +320,7 @@ async fn scenario() -> Result<(), Error> {
         while !link
             .cooldown_bar_icons()
             .iter()
-            .any(|icon| !icon.group && icon.id == 3)
+            .any(|icon| !icon.group && icon.id == PRIOR_CAST.get())
         {
             view.tick(&link).map_err(|end| format!("{end:?}"))?;
             tokio::task::yield_now().await;
@@ -318,7 +347,7 @@ async fn scenario() -> Result<(), Error> {
         }
     ));
     link.cast_spell_slot(HEAL);
-    cast_command(&mut peer, 2, HEAL).await?;
+    cast_command(&mut peer, 2, 2, HEAL).await?;
     let timers = cooldown::encode_actor_cooldowns(&cooldown::ActorCooldowns {
         server_now_ms: 0,
         rtt_ms: None,
@@ -374,7 +403,7 @@ async fn scenario() -> Result<(), Error> {
         .filter(|icon| !icon.group)
         .map(|icon| icon.id)
         .collect();
-    assert_eq!(keys, [HEAL.get(), 3]);
+    assert_eq!(keys, [HEAL.get(), PRIOR_CAST.get()]);
 
     assert!(link.spell_bar_bind(&[
         String::new(),
@@ -407,7 +436,7 @@ async fn scenario() -> Result<(), Error> {
     {
         let index = u64::try_from(index)?;
         link.cast_spell_slot(slot);
-        cast_command(&mut peer, 3 + index, UNKNOWN).await?;
+        cast_command(&mut peer, 2, 3 + index, UNKNOWN).await?;
         write_frame(
             &mut peer,
             &wire::encode_command_result(
@@ -424,7 +453,7 @@ async fn scenario() -> Result<(), Error> {
     }
 
     link.cast_spell_slot(HEAL);
-    cast_command(&mut peer, 8, HEAL).await?;
+    cast_command(&mut peer, 2, 8, HEAL).await?;
     let stale = spell::encode_actor_vitals(&vitals(0)).map_err(|e| format!("{e:?}"))?;
     write_frame(
         &mut peer,
