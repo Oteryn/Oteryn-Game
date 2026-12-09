@@ -232,7 +232,7 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
             recursive: true,
         };
         let pool = &harness.pool;
-        let exercise = async {
+        let exercise = async move {
             if matches!(case, Case::MissingActor) {
                 write_command(&mut client, 1, 168, &request.encode()).await?;
                 let frame = item_look_fixtures::read_frame(&mut client).await?;
@@ -270,9 +270,11 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
                             replace_view: None,
                         })
                         .map_err(debug)?;
+                    let opened = send(&mut client, command, 21, &open).await?;
+                    assert_eq!(opened.0, CommandStatus::Accepted);
                     assert_eq!(
-                        send(&mut client, command, 21, &open).await?.0,
-                        CommandStatus::Accepted
+                        tree::decode_container_view_result(&opened.1).map_err(debug)?,
+                        tree::ContainerViewOutcome::Opened
                     );
                     command += 1;
                 }
@@ -286,9 +288,8 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
                 }
                 Case::LostReply => {
                     write_command(&mut client, command, 168, &request.encode()).await?;
-                    // Close the request stream with the response still unread.
-                    // Keep the socket alive until the serve loop observes EOF.
-                    client.shutdown().await?;
+                    // Drop both directions as soon as the full sort frame is sent.
+                    drop(client);
                     return Ok(());
                 }
                 Case::Expiry => {
@@ -347,7 +348,6 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
         }
         let expected_receipts = match case {
             Case::LostReply => {
-                drop(client);
                 assert_eq!(
                     orders(&harness.pool).await?[0],
                     [72, 71, 74, 73].map(seed_hex)
