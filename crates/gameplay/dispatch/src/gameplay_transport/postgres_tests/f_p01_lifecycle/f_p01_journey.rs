@@ -71,12 +71,15 @@ fn scenario() -> TestResult {
         prepare_current_session(&harness).await?;
         let races = crate::gameplay_transport::charm_progression::canonical_races()
             .ok_or("canonical Bestiary")?;
+        let completing = races
+            .iter()
+            .find(|race| race.key() == "oteryn:creature.brachiodemon")
+            .ok_or("Brachiodemon Bestiary entry")?;
         let mut challenging = races
             .iter()
-            .filter(|race| race.final_kill_threshold() == 5_000);
+            .filter(|race| race.final_kill_threshold() == 5_000 && race.key() != completing.key());
         let first = challenging.next().ok_or("first completed race")?;
         let second = challenging.next().ok_or("second completed race")?;
-        let completing = challenging.next().ok_or("race to complete")?;
         // Use the fixture to create the historical receipts. The live writer
         // receives the unmodified source definition for the next kill.
         let almost = BestiaryRace::new(
@@ -273,15 +276,51 @@ fn scenario() -> TestResult {
         assert_eq!(durable, (5_000, 1, completing.key().to_owned()));
 
         let mut runtime = owner.runtime.lock().await;
-        let states = owner.states.spell_states.lock().await;
+        use crate::foundation::MovementLocalPosition;
+        use crate::gameplay_transport::attack::{
+            ChannelAttackStates, charm_combat::source_vitals::CharmSourceVitals,
+        };
+        use crate::player_lethal::PlayerLethalVitals;
+        use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
+        use sha2::{Digest, Sha256};
+        let mut states = owner.states.spell_states.lock().await;
+        generation
+            .active()
+            .and_then(|active| active.native_gameplay())
+            .ok_or("native Creature content")?
+            .install_companion_policies(&mut runtime)
+            .map_err(debug)?;
+        let at = runtime
+            .read_actor_position(dependencies.actor)
+            .map_err(debug)?
+            .position();
+        let source = runtime
+            .admit_source_pinned_lab_creature(
+                MovementLocalPosition {
+                    x: at.x + 1,
+                    y: at.y,
+                    floor: at.floor,
+                },
+                completing.key(),
+                25_000,
+            )
+            .map_err(debug)?;
+        runtime
+            .install_creature_policy(source, completing.key())
+            .map_err(debug)?;
         let decision_root =
             GameplayDecisionRoot::from_bytes(runtime.content_pin().server_artifact_digest());
         let draw_index = CharmHook::IncomingCreatureAttack.draw_ordinal() * 2
             + CharmCategory::Major.draw_ordinal();
         // TibiaWiki Dodge: grade 1 evades on 5% of eligible hits.
         let mut proc_occurrences = Vec::with_capacity(2);
-        for sample in 0_u128..1_000 {
-            let occurrence = DecisionOccurrenceId::from_bytes(sample.to_be_bytes());
+        for sample in 0..1_000 {
+            let stamp = format!("p01-native-dodge:{sample}");
+            let digest = Sha256::new()
+                .chain_update(b"oteryn.charm.source.v1")
+                .chain_update(stamp.as_bytes())
+                .finalize();
+            let occurrence = DecisionOccurrenceId::from_bytes(digest[..16].try_into()?);
             let draw = deterministic_decision_u64(
                 &decision_root,
                 occurrence,
@@ -290,13 +329,17 @@ fn scenario() -> TestResult {
             )
             .map_err(debug)?;
             if (u128::from(draw) * 10_000) >> 64 < 500 {
-                proc_occurrences.push(occurrence);
+                proc_occurrences.push((occurrence, stamp));
                 if proc_occurrences.len() == 2 {
                     break;
                 }
             }
         }
-        let &[occurrence, next_occurrence] = proc_occurrences.as_slice() else {
+        let [
+            (occurrence, attack_stamp),
+            (next_occurrence, next_attack_stamp),
+        ] = proc_occurrences.as_slice()
+        else {
             return Err("two distinct deterministic Dodge trigger occurrences required".into());
         };
         let outcomes = crate::gameplay_transport::attack::charm_combat::evaluate_event_category(
@@ -307,7 +350,7 @@ fn scenario() -> TestResult {
             dependencies.actor,
             admitted.game_session_id,
             completing.key(),
-            occurrence,
+            *occurrence,
             CharmHookEvent::IncomingCreatureAttack,
             CharmCategory::Major,
             true,
@@ -321,6 +364,23 @@ fn scenario() -> TestResult {
                 dodge_key,
                 1,
                 CharmResult::Applied(CharmEffectOutcome::DodgeAttack)
+            )
+        );
+
+        let mut attack = ChannelAttackStates::default();
+        assert!(
+            CharmSourceVitals {
+                states: &mut states,
+                attack: &mut attack,
+                catalogue: owner.imported_charms,
+                root: decision_root,
+            }
+            .dodge_source_attack(
+                &runtime,
+                source,
+                dependencies.actor,
+                admitted.game_session_id,
+                attack_stamp,
             )
         );
 
@@ -348,6 +408,42 @@ fn scenario() -> TestResult {
                 .map_err(debug)?,
             )
             .map_err(debug)?;
+        runtime
+            .initialize_source_pinned_lab_player_position(
+                next_actor,
+                successor,
+                MovementLocalPosition {
+                    x: at.x,
+                    y: at.y,
+                    floor: at.floor,
+                },
+            )
+            .map_err(debug)?;
+        states
+            .initialize(
+                &runtime,
+                next_actor,
+                successor,
+                crate::gameplay_transport::actor_spell::tests::FACTS,
+                (0, 0),
+                oteryn_simulation_determinism::SemanticTimeMicros::from_micros(0),
+            )
+            .map_err(debug)?;
+        assert!(
+            !CharmSourceVitals {
+                states: &mut states,
+                attack: &mut attack,
+                catalogue: owner.imported_charms,
+                root: decision_root,
+            }
+            .dodge_source_attack(
+                &runtime,
+                source,
+                next_actor,
+                successor,
+                next_attack_stamp,
+            )
+        );
         let subsequent = crate::gameplay_transport::attack::charm_combat::evaluate_event_category(
             &states,
             &runtime,
@@ -356,7 +452,7 @@ fn scenario() -> TestResult {
             next_actor,
             successor,
             completing.key(),
-            next_occurrence,
+            *next_occurrence,
             CharmHookEvent::IncomingCreatureAttack,
             CharmCategory::Major,
             true,
