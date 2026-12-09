@@ -219,15 +219,32 @@ pub fn apply_result(panel: &mut StorePanel, result: &ServerMechanicResponse) {
     if matches!(
         panel.pending_action,
         COMMAND_TYPE_STORE_PURCHASE | store::cosmetic_tokens::PURCHASE
-    ) && store::decode_purchase_result_selected(
-        panel.paid_awaiting_delivery_supported,
-        &result.payload,
-    )
-    .is_ok_and(|result| result.code == StorePurchaseCode::PaidAwaitingDelivery)
-    {
-        panel.feedback =
-            Some(super::view::purchase_notice(StorePurchaseCode::PaidAwaitingDelivery).into());
-        return;
+    ) {
+        let code = store::decode_purchase_result_selected(
+            panel.paid_awaiting_delivery_supported,
+            &result.payload,
+        )
+        .map(|purchase| purchase.code);
+        match code {
+            Ok(StorePurchaseCode::PaidAwaitingDelivery) => {
+                panel.feedback = Some(
+                    super::view::purchase_notice(StorePurchaseCode::PaidAwaitingDelivery).into(),
+                );
+                return;
+            }
+            Ok(StorePurchaseCode::OfferUnavailable)
+                if panel.paid_awaiting_delivery_supported
+                    && result.status == CommandStatus::Rejected =>
+            {
+                panel.confirmed_purchase = None;
+                panel.feedback = Some(
+                    "This purchase can no longer be completed. Check your Store purchase history."
+                        .into(),
+                );
+                return;
+            }
+            _ => {}
+        }
     }
     if !matches!(
         result.status,

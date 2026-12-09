@@ -202,6 +202,146 @@ impl Outbox {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn store_restore_conflict_releases_confirmation_on_fresh_entry()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use oteryn_client_runtime::server_mechanic::{CommandStatus, ServerMechanicResponse};
+
+        let directory = tempfile::tempdir()?;
+        let mut config = crate::NativeLoginConfig::from_env(|name| match name {
+            "OTERYN_PLATFORM_URL" | "OTERYN_GATEWAY_URL" | "OTERYN_OAUTH_CLIENT_ID" => {
+                Some("invalid".into())
+            }
+            _ => None,
+        })?
+        .ok_or("native config")?;
+        config.preference_path = Some(directory.path().join("preferences.json"));
+
+        let (link, _commands, outbox) = crate::play::play_channel();
+        link.configure_store_receipt(Some(&config), "character");
+        let mut id = [1; 16];
+        id[6] = 0x70;
+        id[8] = 0x80;
+        let payload = wire::encode_purchase_request(&wire::StorePurchaseRequest {
+            purchase_request_id: id,
+            offer_key: "store:exercise-sword".into(),
+            catalog_revision: "revision".into(),
+            price: 25,
+            currency: "TIBIA_COIN".into(),
+            requested_name: None,
+        })
+        .map_err(|error| format!("{error:?}"))?;
+        let command = ServerMechanicCommand {
+            capability: wire::CAPABILITY_STORE_V1,
+            command_type: wire::COMMAND_TYPE_STORE_PURCHASE,
+            payload,
+        };
+        assert!(outbox.retain_store_confirmation(&command));
+        drop((link, outbox));
+
+        let refusal = |code| {
+            wire::encode_purchase_result_selected(
+                true,
+                &wire::StorePurchaseResult {
+                    code,
+                    order_id: None,
+                    operation_id: None,
+                },
+            )
+            .map_err(|error| format!("{error:?}"))
+        };
+        for (status, payload, terminal) in [
+            (CommandStatus::Rejected, Vec::new(), false),
+            (
+                CommandStatus::Rejected,
+                oteryn_session::COMMAND_BUSY_REFUSAL.to_vec(),
+                false,
+            ),
+            (CommandStatus::DuplicateOutcomeExpired, Vec::new(), false),
+            (
+                CommandStatus::Rejected,
+                refusal(wire::StorePurchaseCode::PaidAwaitingDelivery)?,
+                false,
+            ),
+            (
+                CommandStatus::Rejected,
+                refusal(wire::StorePurchaseCode::OfferUnavailable)?,
+                true,
+            ),
+        ] {
+            let (reentered, _commands, events) = crate::play::play_channel();
+            reentered.configure_store_receipt(Some(&config), "character");
+            events.store_initialize(true, false);
+            let retry = {
+                let mut mailbox = lock(&reentered.mailbox);
+                mailbox.store.paid_awaiting_delivery_supported = true;
+                mailbox.store.purchase_confirmed = true;
+                oteryn_client_ui::store::purchase(&mut mailbox.store).ok_or("restored retry")?
+            };
+            assert_eq!(retry, command);
+            assert!(events.retain_store_confirmation(&retry));
+            events.store_result(&ServerMechanicResponse {
+                command_id: 1,
+                server_sequence: 1,
+                status,
+                payload,
+            });
+            assert!(!reentered.store_panel().pending);
+
+            let (fresh, mut commands, events) = crate::play::play_channel();
+            fresh.configure_store_receipt(Some(&config), "character");
+            events.store_initialize(true, false);
+            assert_eq!(
+                fresh.store_panel().confirmed_purchase.as_deref(),
+                (!terminal).then_some(command.payload.as_slice()),
+                "restored confirmation after {status:?}"
+            );
+            assert_eq!(
+                reentered.store_panel().confirmed_purchase.is_none(),
+                terminal,
+                "live confirmation after {status:?}"
+            );
+            if terminal {
+                lock(&fresh.mailbox).store.browser.page = Some(wire::browse::Page {
+                    categories: Vec::new(),
+                    products: vec![wire::browse::Product {
+                        category: "items".into(),
+                        revision: "revision".into(),
+                        offer: wire::StoreOffer {
+                            offer_key: "store:exercise-axe".into(),
+                            title: "Exercise Axe".into(),
+                            price: 25,
+                            currency: "TIBIA_COIN".into(),
+                        },
+                        artwork: wire::browse::Artwork {
+                            kind: 0,
+                            looks: [0; 2],
+                        },
+                    }],
+                    next: String::new(),
+                    total: 100,
+                    transferable: 0,
+                    transferable_known: false,
+                });
+                assert!(fresh.store_select_product(0));
+                let page = oteryn_client_ui::store::confirmation_quote(&fresh.store_panel())
+                    .ok_or("new purchase quote")?;
+                assert!(fresh.store_confirm_purchase(&page, "", "", ""));
+                let crate::combat_input::PlayCommand::ServerMechanic(next) = commands.try_recv()?
+                else {
+                    return Err("new purchase command".into());
+                };
+                let quote = wire::decode_purchase_request(&next.payload)
+                    .map_err(|error| format!("{error:?}"))?;
+                assert_eq!(quote.offer_key, "store:exercise-axe");
+                assert_ne!(quote.purchase_request_id, id);
+                assert!(events.retain_store_confirmation(&next));
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     fn fresh_entry_restores_exact_confirmation_and_corrupt_record_is_discarded()
     -> Result<(), Box<dyn std::error::Error>> {

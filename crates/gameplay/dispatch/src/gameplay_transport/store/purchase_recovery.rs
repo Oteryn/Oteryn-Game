@@ -286,16 +286,18 @@ async fn classify_attempt(
             return unresolved();
         };
         super::super::record_committed();
-        return ReceiptOutcome::Committed(if restore_conflict {
-            REJECTED
+        let code = if restore_conflict {
+            wire::StorePurchaseCode::OfferUnavailable
         } else {
-            paid_delivery_refusal(
-                admitted
-                    .continuity
-                    .selected_capabilities
-                    .contains(wire::CAPABILITY_STORE_PAID_AWAITING_DELIVERY_V1),
-            )
-        });
+            wire::StorePurchaseCode::PaidAwaitingDelivery
+        };
+        return ReceiptOutcome::Committed(purchase_refusal(
+            admitted
+                .continuity
+                .selected_capabilities
+                .contains(wire::CAPABILITY_STORE_PAID_AWAITING_DELIVERY_V1),
+            code,
+        ));
     }
     if reply.0 == CommandStatus::Accepted {
         super::super::record_committed();
@@ -427,15 +429,12 @@ pub(super) fn read_failure() {
 pub(super) fn flag_protocol(_: &ProtocolError) {
     read_failure();
 }
-/// The sole encoding point for a paid purchase whose delivery attempt was refused.
-fn paid_delivery_refusal(selected: bool) -> (CommandStatus, Vec<u8>) {
+/// Without the negotiated Store extension, preserve the legacy empty refusal.
+fn purchase_refusal(selected: bool, code: wire::StorePurchaseCode) -> (CommandStatus, Vec<u8>) {
     if !selected {
         return REJECTED;
     }
-    match wire::encode_purchase_result_selected(
-        true,
-        &super::refusal(wire::StorePurchaseCode::PaidAwaitingDelivery),
-    ) {
+    match wire::encode_purchase_result_selected(true, &super::refusal(code)) {
         Ok(bytes) => (CommandStatus::Rejected, bytes),
         Err(_) => REJECTED,
     }
@@ -469,11 +468,11 @@ mod tests {
     #[test]
     fn paid_pending_refusal_keeps_legacy_command_bytes_without_capability_753() {
         assert_eq!(
-            paid_delivery_refusal(false),
+            purchase_refusal(false, wire::StorePurchaseCode::PaidAwaitingDelivery),
             (CommandStatus::Rejected, Vec::new())
         );
         assert_eq!(
-            paid_delivery_refusal(true),
+            purchase_refusal(true, wire::StorePurchaseCode::PaidAwaitingDelivery),
             (CommandStatus::Rejected, vec![8, 7])
         );
         let offered = super::super::with_store_offer(&[], true);
@@ -486,6 +485,14 @@ mod tests {
             !super::super::with_store_offer(&[], false)
                 .iter()
                 .any(|cap| cap.id == 753)
+        );
+    }
+
+    #[test]
+    fn restore_conflict_refusal_preserves_legacy_bytes() {
+        assert_eq!(
+            purchase_refusal(false, wire::StorePurchaseCode::OfferUnavailable),
+            (CommandStatus::Rejected, Vec::new())
         );
     }
 }

@@ -175,12 +175,16 @@ attempt is definitively refused. The paid purchase and its reservation remain.
 Clients without 753 receive the existing rejected command with an empty payload;
 all six legacy purchase result encodings are unchanged.
 
-The native client retains the exact confirmed purchase bytes across rejection,
-disconnect and fresh entry. It displays “Paid, awaiting delivery” for code 7.
+The native client retains the exact confirmed purchase bytes across retryable
+refusals, disconnect and fresh entry. It displays “Paid, awaiting delivery” for code 7.
 After freeing Store Inbox space, **Retry purchase** submits those same bytes and
 purchase request ID under a new real command. Platform is never debited again.
 The stable operation receives a native attempt derived from the complete new
 CommandRef; neither the rejected command nor its exhausted attempt is reissued.
 A committed local delivery receipt is replayed before live intent reads. A restore
-conflict is terminal for the command and its marker is retained for reconciliation.
+conflict is terminal for the purchase and its server-side marker is retained for
+reconciliation. With capability 753, the server sends a rejected command with
+the existing `OfferUnavailable` Store result (code 3). This tells the native
+client to clear its saved confirmation and allow another purchase. Without
+capability 753, the restore conflict reply is an empty rejection.
 Store history has no pending-delivery field; this extension does not add one.
