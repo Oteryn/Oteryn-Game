@@ -617,6 +617,11 @@ async fn drive(
         .await?;
         tx.commit().await?;
         assert_eq!(revoked.rows_affected(), 1);
+        let access: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM game_house_access(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid)
+             WHERE role IN ('OWNER','SUBOWNER','GUEST') AND NOT content_fenced)",
+        ).bind(id(42).as_slice()).bind(TRANSFER_TEST_HOUSE).bind(id(41).as_slice()).fetch_one(&h.pool).await?;
+        assert!(!access, "the House access owner must observe the removed guest grant");
     }
     let payload = if case == Case::Malformed {
         vec![0xff]
@@ -646,13 +651,20 @@ async fn drive(
                         assert_eq!(reply.status, CommandStatus::Rejected);
                         assert!(reply.payload.is_empty());
                     }
+                    Case::HouseDenied => {
+                        assert_eq!(reply.status, CommandStatus::Rejected);
+                        assert_eq!(
+                            rotate::decode_use_result(reply.payload),
+                            Ok(UseDisposition::Rejected),
+                            "House denial must carry a typed Rotate reply",
+                        );
+                    }
                     _ => {
                         assert_eq!(reply.status, CommandStatus::Accepted);
                         assert_eq!(
                             rotate::decode_use_result(reply.payload).map_err(debug)?,
                             match case {
                                 Case::Ground | Case::Carried => UseDisposition::Committed,
-                                Case::HouseDenied => UseDisposition::Locked,
                                 _ => UseDisposition::StaleState,
                             }
                         );
