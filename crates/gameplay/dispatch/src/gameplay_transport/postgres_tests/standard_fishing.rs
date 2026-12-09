@@ -64,8 +64,17 @@ async fn recover_catch(
     {
         let runtime = owner.runtime.lock().await;
         let mut states = owner.states.spell_states.lock().await;
-        states.get_mut(&runtime, actor, session).ok_or("fishing spell state")?
-            .enable_owned_training(&build, formula).map_err(debug)?;
+        let facts = states.get(&runtime, actor, session).ok_or("fishing spell state")?.character_facts();
+        let facts = crate::spell::cast::CharacterCastFacts {
+            vocation: crate::spell::Vocation::from_key(build.vocation()).ok_or("fishing vocation")?,
+            magic_level: u32::from(build.magic().0),
+            ..facts
+        };
+        let mut state = crate::spell::cast::PlayerSpellState::new(facts, 0, 0).ok_or("fishing caster")?;
+        state.make_playable(owner.owner_now()).map_err(debug)?;
+        state.load_owned_build(&build).map_err(debug)?;
+        state.enable_owned_training(&build, formula).map_err(debug)?;
+        assert!(states.replace_owned_player_state_test_fixture(&runtime, actor, session, state));
     }
     let fishing = SkillFamily::Fishing.index();
     let progress = async || {
