@@ -141,6 +141,36 @@ pub(super) async fn prepared_command_matches(
     .await?)
 }
 
+/// The occurrence and admission relations are locked by the writer.
+pub(super) async fn preparation_blocks_session(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    fence: CurrentCharacterItemFence,
+    occurrence: [u8; 16],
+) -> NativeResult<bool> {
+    // Bytes 42–49 of the receipt fence hold the little-endian character lease
+    // generation. The transport generation can advance within the same login.
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (
+            SELECT 1 FROM game_forge_prepared_commands p
+            LEFT JOIN game_durability_reconnect_sessions s
+              ON s.game_session_id=p.game_session_id AND s.character_id=p.character_id
+            WHERE p.character_id=encode($1,'hex')::uuid AND p.occurrence_id=encode($2,'hex')::uuid
+              AND CASE WHEN p.game_session_id=encode($3,'hex')::uuid
+                       THEN substring(p.replay_fence FROM 42 FOR 8) <> $4
+                       ELSE s.session_state IS DISTINCT FROM 3
+                         OR s.character_lease_generation >= $5::text::numeric
+                  END
+        )",
+    )
+    .bind(fence.character_id.as_bytes().as_slice())
+    .bind(occurrence.as_slice())
+    .bind(fence.game_session_id.as_bytes().as_slice())
+    .bind(fence.character_lease_generation.to_le_bytes().as_slice())
+    .bind(fence.character_lease_generation.to_string())
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
 pub(super) async fn record_prepared_command(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     fence: CurrentCharacterItemFence,

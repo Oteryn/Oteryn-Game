@@ -428,6 +428,11 @@ impl DurabilityRoot {
                         if reserved.intent != reserve_intent {
                             return Ok(Err(ForgeDustLimitError::ConflictingOccurrence));
                         }
+                        if storage::preparation_blocks_session(&mut tx, fence, request.occurrence)
+                            .await?
+                        {
+                            return Ok(Err(ForgeDustLimitError::AuthorityRejected));
+                        }
                         reserved
                     } else {
                         let Some(content) = current_dust_limit_content(
