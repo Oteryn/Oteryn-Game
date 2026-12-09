@@ -73,6 +73,13 @@ async fn snapshot(peer: &mut DuplexStream, generation: u64, sequence: u64) -> Re
     let actor = spell::encode_actor_vitals(&vitals(if generation == 1 { 70 } else { 50 }))
         .map_err(|e| format!("{e:?}"))?;
     let inventory = item_view::encode_character_inventory(&item_view::CharacterInventory {
+        main_backpack: Some(item_view::ItemEntry {
+            appearance_id: 0,
+            handle: NonZeroU64::MIN.saturating_add(1),
+            item_definition_ref: NonZeroU32::MIN.saturating_add(1),
+            count: NonZeroU32::MIN,
+            sub_type: 0,
+        }),
         entries: vec![item_view::ItemEntry {
             appearance_id: 0,
             handle: NonZeroU64::MIN,
