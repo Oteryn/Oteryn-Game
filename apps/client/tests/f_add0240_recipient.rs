@@ -1,10 +1,8 @@
 //! Replay recipient domain-12 frames through Session and the production play tab.
 use oteryn_client::play::{PlayLink, play_channel, run_session};
 use oteryn_protocol_oteryn::{
-    ChannelId, CommandStatus, DomainSnapshot, GameSessionId, ServerAcceptedValue, WorldId, chat,
-    decode_wire_envelope, encode_command_result, encode_server_accepted,
-    encode_single_chunk_snapshot,
-    party::{COMMAND_TYPE_PARTY_QUERY, PartyDisposition, PartyResult, encode_party_result},
+    ChannelId, DomainSnapshot, GameSessionId, ServerAcceptedValue, WorldId, chat,
+    encode_server_accepted, encode_single_chunk_snapshot,
     world_spatial::{ActorPosition, StepDirection},
     world_spatial_entities::{
         EntityDetail, EntityKind, EntityRef, SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2,
@@ -165,14 +163,14 @@ async fn scenario(nonmember: bool) -> TestResult {
         }
         Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())
     };
-    let (session, _) = tokio::try_join!(
+    let (mut session, _) = tokio::try_join!(
         async { Ok(Session::admit(stream, admission).await?) },
         admit,
     )?;
     let (link, commands, outbox) = play_channel();
-    let task = tokio::spawn(run_session(session, commands, outbox));
     if nonmember {
-        check_nonmember(&link, &mut peer).await?;
+        let task = tokio::spawn(run_session(session, commands, outbox));
+        check_nonmember(&link).await?;
         drop(link);
         tokio::time::timeout(DEADLINE, task).await??;
         return Ok(());
@@ -180,6 +178,16 @@ async fn scenario(nonmember: bool) -> TestResult {
 
     write_frame(&mut peer, BEFORE_RECONNECT).await?;
     let before = party_line("previous group");
+    session.service_liveness(Duration::from_millis(20)).await?;
+    assert_eq!(
+        session
+            .chat_log()
+            .ok_or("negotiated chat log")?
+            .lines()
+            .last(),
+        Some(&before)
+    );
+    let task = tokio::spawn(run_session(session, commands, outbox));
     wait_for_line(&link, &before).await?;
     assert_eq!(link.chat_party_room_panel().lines, vec![before]);
 
@@ -214,43 +222,25 @@ async fn scenario(nonmember: bool) -> TestResult {
     Ok(())
 }
 
-async fn check_nonmember(link: &PlayLink, peer: &mut tokio::io::DuplexStream) -> TestResult {
+async fn check_nonmember(link: &PlayLink) -> TestResult {
     tokio::time::timeout(DEADLINE, async {
-        while !link.party_panel().selected {
+        while !link.chat_party_room_panel().selected {
             tokio::task::yield_now().await;
         }
     })
     .await
-    .map_err(|_| format!("waiting for Party selection: {:?}", link.poll()))?;
-    link.party_request(oteryn_client_ui::party::Intent::Refresh);
-    let command = tokio::time::timeout(DEADLINE, read_frame(peer))
-        .await
-        .map_err(|_| format!("waiting for Party query: {:?}", link.poll()))??;
-    let command = decode_wire_envelope(&command)?.client_command(1)?;
-    assert_eq!(command.command_type, COMMAND_TYPE_PARTY_QUERY);
-    let no_party = PartyResult::refused(PartyDisposition::Ok);
-    let payload = encode_party_result(&no_party).map_err(|error| format!("{error:?}"))?;
-    write_frame(
-        peer,
-        &encode_command_result(1, 41, command.command_id, CommandStatus::Accepted, &payload)?,
-    )
-    .await?;
-    tokio::time::timeout(DEADLINE, async {
-        while link.party_panel().state.as_ref() != Some(&no_party) {
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .map_err(|_| format!("waiting for empty Party roster: {:?}", link.poll()))?;
+    .map_err(|_| "waiting for Party Chat capability selection")?;
+    assert!(
+        link.party_panel().state.is_none(),
+        "fresh recipient has no party"
+    );
     // Crystal 201189f8 src/creatures/interactions/chat.cpp:626-635,686-695
     // advertises and resolves the Party channel only for a character in a party.
     link.chat_channel_dialog_open();
+    let entries = link.chat_channel_dialog().1;
     assert!(
-        !link
-            .chat_channel_dialog()
-            .1
-            .iter()
-            .any(|caption| caption == "Party Chat")
+        !entries.iter().any(|caption| caption == "Party Chat"),
+        "{entries:?}"
     );
     Ok(())
 }
