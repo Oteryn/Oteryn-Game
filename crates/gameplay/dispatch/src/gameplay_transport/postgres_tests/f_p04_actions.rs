@@ -121,12 +121,12 @@ fn postgres_case(
 }
 
 fn request(action: u8, selection: u16, race: &str) -> TestResult<Vec<u8>> {
-    Ok(wire::full::encode_request(&wire::full::Request {
+    wire::full::encode_request(&wire::full::Request {
         action,
         selection,
         race: race.into(),
     })
-    .map_err(debug)?)
+    .map_err(debug)
 }
 
 async fn command(
