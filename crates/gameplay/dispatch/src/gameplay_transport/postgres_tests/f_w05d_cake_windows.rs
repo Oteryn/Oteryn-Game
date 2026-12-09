@@ -2,8 +2,12 @@ use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::raid_schedule::RaidSchedulerCheck;
 use crate::foundation::{ChannelContentPin, ChannelRuntimeV1, NodeId, ScopeOwnershipGeneration};
+use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+use crate::gameplay_transport::item_view::SessionItemView;
+use crate::gameplay_transport::world_map::{MapUpdate, SessionMapView};
 use crate::map::overlay::TilePos;
 use crate::map::view;
+use oteryn_protocol_oteryn::world_map::decode_world_map_snapshot;
 
 #[test]
 fn f_w05d_cake_opens_bridge_then_final_layer_expires_at_1115_and_completes_at_1116() -> TestResult {
@@ -84,20 +88,26 @@ async fn exercise(h: &Harness) -> TestResult {
         room.map_revision_digest(),
         (i32::from(start.x), i32::from(start.y), 7),
     );
-    deps.runtime = tokio::sync::Mutex::new(
-        ChannelRuntimeV1::from_committed_assignment(
-            world,
-            channel,
-            NodeId::decode(&id(1)).map_err(debug)?,
-            1,
-            1,
-            1,
-            "runtime-scope-assignment:1",
-            2,
-            content,
-        )
-        .map_err(debug)?,
-    );
+    let mut runtime = ChannelRuntimeV1::from_committed_assignment(
+        world,
+        channel,
+        NodeId::decode(&id(1)).map_err(debug)?,
+        1,
+        1,
+        1,
+        "runtime-scope-assignment:1",
+        2,
+        content,
+    )
+    .map_err(debug)?;
+    let reservation = runtime
+        .reserve_fresh_session(deps.admitted.game_session_id)
+        .map_err(debug)?;
+    deps.actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
+    runtime
+        .initialize_first_entry_position(deps.actor)
+        .map_err(debug)?;
+    deps.runtime = tokio::sync::Mutex::new(runtime);
     let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(active);
     owner.movement_cells = (&cells).into();
@@ -158,6 +168,28 @@ async fn exercise(h: &Harness) -> TestResult {
     };
     assert_eq!(deck.facts.appearance_id, 48227);
     assert!(terrain.enterable(bridge));
+    let mut map_view = SessionMapView::default();
+    let mut item_view = SessionItemView::resume(Default::default()).with_map_view();
+    let observed = owner
+        .observe_world_map(deps.actor, &mut map_view, &mut item_view)
+        .await
+        .ok_or("world map observer")?
+        .map_err(debug)?
+        .ok_or("Cake map snapshot")?;
+    let MapUpdate::Snapshot(snapshot) = observed else {
+        return Err("initial world map snapshot".into());
+    };
+    let wire = decode_world_map_snapshot(&snapshot.payload).map_err(debug)?;
+    let crossing = wire
+        .tiles
+        .iter()
+        .find(|tile| tile.position.x == bridge.x && tile.position.y == bridge.y)
+        .ok_or("visible bridge crossing")?;
+    // tools/content-schema/native-gameplay/cake-bridge-identity.json:3 records the pinned Item.
+    let [deck] = crossing.items.as_slice() else {
+        return Err("one wire deck item".into());
+    };
+    assert_eq!(deck.appearance_id, 48227);
 
     let generation = ScopeOwnershipGeneration::new(1).map_err(debug)?;
     let now = sqlx::query_scalar::<_, i64>(

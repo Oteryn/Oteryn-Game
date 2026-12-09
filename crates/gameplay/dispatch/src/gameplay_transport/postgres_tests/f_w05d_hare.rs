@@ -52,7 +52,10 @@ async fn exercise(h: &Harness) -> TestResult {
     let catalogue = RaidCatalogue::embedded().map_err(debug)?;
     let key =
         ProductionKey::new("oteryn:raid.kazordoon_raids.the_halloween_hare").map_err(debug)?;
-    let hare = catalogue.get(&key).ok_or("Halloween Hare catalogue")?;
+    let hare = catalogue
+        .active()
+        .find(|raid| raid.key == key.as_str())
+        .ok_or("active Halloween Hare catalogue")?;
     let CatalogueSchedule::PostSave { window } = hare.schedule else {
         return Err("Hare must use the post-save calendar".into());
     };
