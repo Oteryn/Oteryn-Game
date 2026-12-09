@@ -2,7 +2,7 @@ use super::{TestResult, quest_data_journey_fixtures};
 
 #[test]
 fn quest_data_journeys() -> TestResult {
-    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+    if super::fixture::configured_admin()?.is_none() {
         return Ok(());
     }
 
