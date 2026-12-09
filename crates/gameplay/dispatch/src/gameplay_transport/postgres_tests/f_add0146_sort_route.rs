@@ -1,7 +1,7 @@
 //! Command 168 refusals, reconciliation and atomicity through live dispatch.
 use super::fixture::{Harness, debug, id};
 use super::{Dependencies, TestResult, item_look_fixtures, prepare_current_session};
-use crate::foundation::MovementLocalPosition;
+use crate::foundation::{ChannelContentPin, ChannelId, MovementLocalPosition, WorldId};
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
     AdmittedSession, ConnectionEnd, FirstEntryOutcome, IDLE_LIVENESS, serve_admitted,
@@ -117,9 +117,37 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
             )?;
         let generation = controller.active().ok_or("active")?;
         let room = pin.qualified_room().clone();
-        let frame_digest = pin.frame_binding().digest();
+        let map = if matches!(case, Case::Synthetic) {
+            let index = generation
+                .native_gameplay()
+                .and_then(|native| native.item_index())
+                .ok_or("item index")?;
+            let channel = ChannelId::decode(&id(43)).map_err(debug)?;
+            Some(inbox_locker_map(world, channel, |key| {
+                index.definition_ref("Item", key, "definition-r1")
+            })?)
+        } else {
+            None
+        };
+        let frame_digest = map.as_ref().map_or_else(
+            || pin.frame_binding().digest(),
+            |map| map.frame_binding_digest(world),
+        );
+        let channel_pin = if let Some(map) = &map {
+            ChannelContentPin::from_activation(
+                world,
+                1,
+                generation.identity().server_artifact_digest(),
+                generation.identity().client_artifact_digest(),
+                frame_digest,
+                map.map_revision_digest(),
+                (7, 0, 7),
+            )
+        } else {
+            pin.into_channel_pin()
+        };
         let deps = Dependencies::with_content(
-            pin.into_channel_pin(),
+            channel_pin,
             room,
             crate::spell::cast::v1_spell_book().map_err(debug)?,
         )?;
@@ -135,8 +163,16 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
                 },
             )
             .map_err(debug)?;
+        let cells = map
+            .as_ref()
+            .map(|map| map.movement_cells(deps.room.movement_cells()))
+            .transpose()
+            .map_err(debug)?;
         let mut owner = deps.owner(&harness, &authority);
         owner.active_generation = Some(generation);
+        if let Some(cells) = &cells {
+            owner.movement_cells = cells.into();
+        }
         deps.initialize(&owner).await;
         let current = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
             harness.root.clone(),
@@ -399,6 +435,66 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
         println!("POSTGRES_CASE_COMPLETED {name}");
         Ok(())
     })
+}
+
+// Use the authored bundle fixture with a locker one tile from the actor.
+fn inbox_locker_map(
+    world: WorldId,
+    channel: ChannelId,
+    definition: impl Fn(&str) -> Option<std::num::NonZeroU32>,
+) -> TestResult<crate::map::boot::BundleMap> {
+    use crate::map::boot::{BootPins, boot, tests::bundle_with_item_ids};
+    use crate::map::facts::ItemDefinition;
+    use crate::map::overlay::TilePos;
+
+    let locker = "oteryn:item.tibia.i2854";
+    let coin = "oteryn:item.tibia.i3031";
+    let (bytes, mut pins) = bundle_with_item_ids(
+        (
+            locker,
+            definition(locker).ok_or("locker definition")?.get() - 1,
+        ),
+        (coin, definition(coin).ok_or("coin definition")?.get() - 1),
+    );
+    let mut bundle = oteryn_world_bundle::bundle::read(&bytes).map_err(debug)?;
+    let tile = bundle
+        .sectors
+        .iter_mut()
+        .flat_map(|sector| &mut sector.tiles)
+        .find(|tile| tile.x == 6)
+        .ok_or("locker tile")?;
+    tile.items.get_mut(1).ok_or("locker item")?.attrs.depot = Some(0);
+    let bytes =
+        oteryn_world_bundle::writer::write(&bundle.manifest, &bundle.sectors, &bundle.spawns)
+            .map_err(debug)?;
+    pins.digest = oteryn_world_bundle::bundle::read(&bytes)
+        .map_err(debug)?
+        .digest;
+    let base = crate::map::load(&bytes, &pins).map_err(debug)?;
+    boot(
+        &bytes,
+        &BootPins {
+            map_revision: crate::map::overlay::map_revision(&base),
+            bundle: pins,
+            start: TilePos {
+                x: 7,
+                y: 0,
+                floor: -7,
+            },
+        },
+        world,
+        channel,
+        |key| {
+            Some(ItemDefinition {
+                reference: definition(key)?,
+                solid: Some(key == locker),
+                blocks_projectile: false,
+                pickupable: key == coin,
+                door: false,
+            })
+        },
+    )
+    .map_err(debug)
 }
 
 async fn run_connection(
