@@ -612,7 +612,7 @@ async fn exercise_familiar(
     );
     assert_eq!(
         cast.state().familiar_definition.as_deref(),
-        Some("oteryn:creature.druid_familiar")
+        Some("canary:creature/druid_familiar")
     );
     let creature = {
         let runtime = owner.runtime.lock().await;
