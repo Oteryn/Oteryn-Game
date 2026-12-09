@@ -97,7 +97,8 @@ async fn reconnect_and_read_hud() -> Result<(), Error> {
     let (client, mut server) = tokio::io::duplex(64 * 1024);
     let admit = async {
         let request = read_frame(&mut server).await?;
-        let bootstrap = decode_wire_envelope(&request)?.client_bootstrap()?;
+        let envelope = decode_wire_envelope(&request)?;
+        let bootstrap = envelope.client_bootstrap()?;
         assert_eq!(bootstrap.admission_material, b"p13-admission");
         write_frame(
             &mut server,
@@ -138,7 +139,8 @@ async fn reconnect_and_read_hud() -> Result<(), Error> {
     let (published, done) = tokio::sync::oneshot::channel();
     let serving = tokio::spawn(async move {
         let request = read_frame(&mut peer).await?;
-        let resume = decode_wire_envelope(&request)?.client_resume()?;
+        let envelope = decode_wire_envelope(&request)?;
+        let resume = envelope.client_resume()?;
         assert_eq!(resume.game_session_id, game_session_id);
         assert_eq!(resume.last_applied_server_sequence, 40);
         assert_eq!(resume.reconnect_material, b"p13-reconnect");
