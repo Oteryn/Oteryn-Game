@@ -19,7 +19,7 @@ use crate::{
         },
         character_progression::{ExperienceAwardRequest, ExperienceRewardOccurrence},
     },
-    foundation::{ChannelContentPin, WorldId},
+    foundation::{ChannelContentPin, FoundationProtocolError, WorldId},
     gameplay_transport::{
         ComposedFreshAdmission,
         actor_spell::tests::{FACTS, wound},
@@ -405,7 +405,14 @@ async fn exercise(admin: String, combat: bool) -> TestResult {
         .test_owner_time
         .store(stacked_time + 1, Ordering::Relaxed);
     admitted = move_item(&owner, admitted, helmet, Move::Equip).await?;
-    reject_predecessor_cast(&owner, admitted, predecessor_generation, &command[0]).await?;
+    assert_cast_refused(
+        &owner,
+        admitted,
+        (predecessor_generation, admitted.continuity.next_command_id),
+        &command[0],
+        FoundationProtocolError::StaleConnectionGeneration,
+    )
+    .await?;
     let (stacked, _) = exchange(&owner, &mut admitted, &command, false, false).await?;
     assert_eq!(stacked, result);
     assert_cooldown(
@@ -428,12 +435,15 @@ async fn exercise(admin: String, combat: bool) -> TestResult {
 
     admitted = move_item(&owner, admitted, sword, Move::Unequip).await?;
     admitted = move_item(&owner, admitted, helmet, Move::Unequip).await?;
-    let (replayed, _) =
-        exchange_from(&owner, &mut admitted, &command, false, false, ordinal).await?;
-    assert_eq!(
-        replayed,
-        [(CommandStatus::DuplicateReplay, result[0].1.clone())]
-    );
+    // A newer terminal result replaces the recovered cast in Foundation's replay window.
+    assert_cast_refused(
+        &owner,
+        admitted,
+        (admitted.continuity.connection_generation, ordinal),
+        &command[0],
+        FoundationProtocolError::CommandOutcomeExpired,
+    )
+    .await?;
     assert_eq!(
         owner
             .observe_vitals(deps.actor, session)
@@ -575,11 +585,12 @@ async fn cast_without_reading_result(
     Ok(admitted)
 }
 
-async fn reject_predecessor_cast(
+async fn assert_cast_refused(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
-    predecessor: u64,
+    (generation, ordinal): (u64, u64),
     (kind, payload): &(u32, Vec<u8>),
+    expected: FoundationProtocolError,
 ) -> TestResult {
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = async {
@@ -589,14 +600,7 @@ async fn reject_predecessor_cast(
     };
     let driving = async {
         read_inventory_snapshot(&mut client, admitted.continuity.connection_generation).await?;
-        send_command(
-            &mut client,
-            predecessor,
-            admitted.continuity.next_command_id,
-            *kind,
-            payload,
-        )
-        .await?;
+        send_command(&mut client, generation, ordinal, *kind, payload).await?;
         client.shutdown().await?;
         Ok::<_, Box<dyn std::error::Error>>(())
     };
@@ -606,8 +610,8 @@ async fn reject_predecessor_cast(
         matches!(
             end,
             crate::gameplay_transport::connection::ConnectionEnd::AdmittedThenClosed(
-                closed, crate::foundation::FoundationProtocolError::StaleConnectionGeneration
-            ) if closed.continuity.next_command_id == admitted.continuity.next_command_id
+                closed, error,
+            ) if error == expected && closed.continuity.next_command_id == admitted.continuity.next_command_id
         ),
         "{end:?}"
     );
@@ -894,13 +898,21 @@ async fn exercise_combat(
         )
     );
 
-    admitted = move_item(owner, admitted, sword, Move::Unequip).await?;
-    admitted = move_item(owner, admitted, helmet, Move::Unequip).await?;
     let (replayed, _) = exchange_from(owner, &mut admitted, &strike, false, false, ordinal).await?;
     assert_eq!(
         replayed,
         [(CommandStatus::DuplicateReplay, reply[0].1.clone())]
     );
+    admitted = move_item(owner, admitted, sword, Move::Unequip).await?;
+    admitted = move_item(owner, admitted, helmet, Move::Unequip).await?;
+    assert_cast_refused(
+        owner,
+        admitted,
+        (admitted.continuity.connection_generation, ordinal),
+        &strike[0],
+        FoundationProtocolError::CommandOutcomeExpired,
+    )
+    .await?;
     assert_eq!(target_hp().await?, before_hp - damage);
     assert_eq!(
         owner
