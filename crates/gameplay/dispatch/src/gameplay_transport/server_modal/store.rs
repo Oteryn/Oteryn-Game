@@ -6,7 +6,7 @@ use crate::gameplay_transport::{ReceiptOutcome, ReceiptReadFailure, connection::
 use oteryn_protocol_oteryn::{
     CommandStatus,
     server_modal::{
-        Answer, Dialog, Reply,
+        Answer, Dialog, HIRELING_STORE_UNSUBMITTED_SELECT, Reply,
         input::{CAPABILITY_SERVER_MODAL_INPUT_V1, DialogInput, InputKind, InputValue},
     },
     store::{self as wire, StoreHirelingCustomization, StorePurchaseRequest},
@@ -17,6 +17,8 @@ pub(super) struct Selection {
     request: StorePurchaseRequest,
     customization: Option<StoreHirelingCustomization>,
     identities: Vec<[u8; 16]>,
+    // The hub compares selections before replaying an existing descriptor.
+    select_button: u8,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -27,7 +29,9 @@ pub(super) struct RenamePrompt {
 
 impl Selection {
     pub(super) fn same_request(&self, other: &Self) -> bool {
-        self.request == other.request && self.customization == other.customization
+        self.request == other.request
+            && self.customization == other.customization
+            && self.select_button == other.select_button
     }
 }
 
@@ -73,7 +77,7 @@ pub(super) async fn start(
         ("store:hireling:25437", None) => false,
         _ => return None,
     };
-    let hirelings = owner
+    let targets = owner
         .root
         .read_hireling_store_targets(
             owner.character,
@@ -95,17 +99,24 @@ pub(super) async fn start(
     {
         return None;
     }
+    let extended = admitted
+        .continuity
+        .selected_capabilities
+        .contains(wire::CAPABILITY_STORE_PAID_AWAITING_DELIVERY_V1);
+    let hirelings = targets.hirelings;
     if hirelings.is_empty() {
-        let payload = wire::encode_purchase_result(&wire::StorePurchaseResult {
-            code: wire::StorePurchaseCode::OfferUnavailable,
-            order_id: None,
-            operation_id: None,
-        })
-        .ok()?;
         return Some(super::ServerModalOutcome::Receipt(
-            ReceiptOutcome::Committed((CommandStatus::Rejected, payload)),
+            ReceiptOutcome::Committed(super::super::store::purchase_recovery::purchase_refusal(
+                extended && targets.unsubmitted,
+                wire::StorePurchaseCode::OfferUnavailable,
+            )),
         ));
     }
+    let select_button = if extended && targets.unsubmitted {
+        HIRELING_STORE_UNSUBMITTED_SELECT
+    } else {
+        1
+    };
     let dialog = Dialog {
         id: 1,
         title: "Choose a Hireling".into(),
@@ -115,8 +126,8 @@ pub(super) async fn start(
             .enumerate()
             .map(|(i, (_, name))| ((i + 1) as u8, format!("#{} - {name}", i + 1)))
             .collect(),
-        buttons: vec![(1, "Select".into()), (2, "Cancel".into())],
-        default_button: Some(1),
+        buttons: vec![(select_button, "Select".into()), (2, "Cancel".into())],
+        default_button: Some(select_button),
         cancel_button: Some(2),
         image: None,
     };
@@ -124,6 +135,7 @@ pub(super) async fn start(
         request,
         customization,
         identities: hirelings.into_iter().map(|(id, _)| id).collect(),
+        select_button,
     };
     if ask_name {
         return owner.states.server_modals.offer_rule_with_input(
@@ -245,6 +257,9 @@ async fn complete(
             .server_modals
             .finish_rule(root, answer)
             .map(super::ServerModalOutcome::Reply);
+    }
+    if answer.button_id != selection.select_button {
+        return None;
     }
     let hireling = *selection
         .identities

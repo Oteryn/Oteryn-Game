@@ -291,7 +291,7 @@ mod tests {
             )
             .map_err(|error| format!("{error:?}"))
         };
-        for (status, payload, terminal) in [
+        let mut cases = vec![
             (CommandStatus::Rejected, Vec::new(), false),
             (
                 CommandStatus::Rejected,
@@ -309,13 +309,25 @@ mod tests {
                 refusal(wire::StorePurchaseCode::OfferUnavailable)?,
                 true,
             ),
-        ] {
+        ];
+        // A peer without 753 must ignore a typed refusal even if a server sends it.
+        if modal {
+            cases.insert(
+                4,
+                (
+                    CommandStatus::Rejected,
+                    refusal(wire::StorePurchaseCode::OfferUnavailable)?,
+                    false,
+                ),
+            );
+        }
+        for (status, payload, terminal) in cases {
             let (reentered, _commands, events) = crate::play::play_channel();
             reentered.configure_store_receipt(Some(&config), "character");
             events.store_initialize(true, modal);
             let retry = {
                 let mut mailbox = lock(&reentered.mailbox);
-                mailbox.store.paid_awaiting_delivery_supported = !modal;
+                mailbox.store.paid_awaiting_delivery_supported = !modal || terminal;
                 mailbox.store.purchase_confirmed = true;
                 oteryn_client_ui::store::purchase(&mut mailbox.store).ok_or("restored retry")?
             };
@@ -343,27 +355,7 @@ mod tests {
                 "live confirmation after {status:?}"
             );
             if terminal {
-                lock(&fresh.mailbox).store.browser.page = Some(wire::browse::Page {
-                    categories: Vec::new(),
-                    products: vec![wire::browse::Product {
-                        category: "items".into(),
-                        revision: "revision".into(),
-                        offer: wire::StoreOffer {
-                            offer_key: "store:exercise-axe".into(),
-                            title: "Exercise Axe".into(),
-                            price: 25,
-                            currency: "TIBIA_COIN".into(),
-                        },
-                        artwork: wire::browse::Artwork {
-                            kind: 0,
-                            looks: [0; 2],
-                        },
-                    }],
-                    next: String::new(),
-                    total: 100,
-                    transferable: 0,
-                    transferable_known: false,
-                });
+                lock(&fresh.mailbox).store.browser.page = Some(exercise_offer_page());
                 assert!(fresh.store_select_product(0));
                 let page = oteryn_client_ui::store::confirmation_quote(&fresh.store_panel())
                     .ok_or("new purchase quote")?;
@@ -379,6 +371,146 @@ mod tests {
                 assert!(events.retain_store_confirmation(&next));
             }
         }
+        Ok(())
+    }
+
+    fn exercise_offer_page() -> wire::browse::Page {
+        wire::browse::Page {
+            categories: Vec::new(),
+            products: vec![wire::browse::Product {
+                category: "items".into(),
+                revision: "revision".into(),
+                offer: wire::StoreOffer {
+                    offer_key: "store:exercise-axe".into(),
+                    title: "Exercise Axe".into(),
+                    price: 25,
+                    currency: "TIBIA_COIN".into(),
+                },
+                artwork: wire::browse::Artwork {
+                    kind: 0,
+                    looks: [0; 2],
+                },
+            }],
+            next: String::new(),
+            total: 100,
+            transferable: 0,
+            transferable_known: false,
+        }
+    }
+
+    #[test]
+    fn restored_hireling_cancel_requires_negotiated_no_purchase_proof()
+    -> Result<(), Box<dyn std::error::Error>> {
+        for (offer, name) in [
+            ("store:hireling:25437", ""),
+            ("store:hireling:25438", "Morgan"),
+        ] {
+            for (selected, select_button, attempted, release) in [
+                (true, 3, false, true),
+                (true, 1, false, false),
+                (false, 1, false, false),
+                (false, 3, false, false),
+                (true, 3, true, false),
+            ] {
+                assert_restored_cancel(offer, name, selected, select_button, attempted, release)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn assert_restored_cancel(
+        offer: &str,
+        name: &str,
+        selected: bool,
+        select_button: u8,
+        attempted: bool,
+        release: bool,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::combat_input::PlayCommand;
+        use oteryn_client_runtime::server_mechanic::{CommandStatus, ServerMechanicResponse};
+        use oteryn_client_runtime::server_modal::{Answer, Dialog, Reply};
+
+        let directory = tempfile::tempdir()?;
+        let record = Record::at(directory.path(), "server", "character");
+        let quote = wire::StoreCataloguePage {
+            catalog_revision: "revision".into(),
+            offers: vec![wire::StoreOffer {
+                offer_key: offer.into(),
+                title: "Hireling service".into(),
+                price: if name.is_empty() { 120 } else { 250 },
+                currency: "TIBIA_COIN".into(),
+            }],
+            next_page_cursor: String::new(),
+            total_coins: 1000,
+            transferable_coins: 0,
+        };
+        let open = || {
+            let (link, commands, events) = crate::play::play_channel();
+            lock(&link.mailbox).connection.store_receipt = Some(record.clone());
+            events.store_initialize(true, true);
+            {
+                let mut mailbox = lock(&link.mailbox);
+                mailbox.store.catalogue = Some(quote.clone());
+                mailbox.store.paid_awaiting_delivery_supported = selected;
+            }
+            (link, commands, events)
+        };
+        let selector = |select_button| -> Result<_, &'static str> {
+            Ok(ServerMechanicResponse {
+                command_id: 1,
+                server_sequence: 1,
+                status: CommandStatus::Accepted,
+                payload: Reply::Dialog(Dialog {
+                    id: 42,
+                    title: "Choose a Hireling".into(),
+                    message: "Select a hireling below".into(),
+                    choices: vec![(1, "Alex".into())],
+                    buttons: vec![(select_button, "Select".into()), (2, "Cancel".into())],
+                    default_button: None,
+                    cancel_button: Some(2),
+                    image: None,
+                })
+                .encode()?,
+            })
+        };
+
+        let (link, mut commands, events) = open();
+        assert!(link.store_confirm_purchase(&quote, name, "", ""));
+        let PlayCommand::ServerMechanic(original) = commands.try_recv()? else {
+            return Err("expected the Hireling selector command".into());
+        };
+        assert_eq!(original.command_type, COMMAND_TYPE_HIRELING_STORE_SELECTION);
+        assert!(events.retain_store_confirmation(&original));
+        events.store_result(&selector(if selected { 3 } else { 1 })?);
+        assert_eq!(link.store_panel().hireling_modal_id, Some(42));
+        drop((link, events, commands));
+
+        let (link, mut commands, events) = open();
+        assert!(link.store_confirm_purchase(&quote, name, "", ""));
+        let PlayCommand::ServerMechanic(retry) = commands.try_recv()? else {
+            return Err("expected Retry purchase".into());
+        };
+        assert_eq!(retry, original);
+        assert!(events.retain_store_confirmation(&retry));
+        events.store_result(&selector(select_button)?);
+        if attempted {
+            lock(&link.mailbox).store_modal_select_attempted(Answer {
+                dialog_id: 42,
+                button_id: select_button,
+                choice_id: Some(1),
+            });
+        }
+        events.store_modal_answered(Answer {
+            dialog_id: 42,
+            button_id: 2,
+            choice_id: None,
+        });
+        assert_eq!(link.store_panel().hireling_modal_id, None);
+        let remaining = (!release).then_some(original.payload);
+        assert_eq!(link.store_panel().confirmed_purchase, remaining);
+        assert_eq!(record.load().map(|record| record.bytes), remaining);
+        lock(&link.mailbox).store.browser.page = Some(exercise_offer_page());
+        assert_eq!(link.store_select_product(0), release);
         Ok(())
     }
 

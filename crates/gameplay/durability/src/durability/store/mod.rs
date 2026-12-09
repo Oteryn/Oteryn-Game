@@ -28,6 +28,7 @@ pub use hireling_model::{
     HirelingServiceDeliveryPlan, HirelingStoreAction, HirelingStorePurchase,
     canonical_hireling_name,
 };
+pub use hireling_reservation::HirelingStoreTargets;
 pub(crate) use prey_expansion::write_prey_store_receipt;
 pub use prey_purchase::PreyStoreProduct;
 pub use purchase_history::{StorePurchaseHistoryEntry, StorePurchaseHistoryRow};

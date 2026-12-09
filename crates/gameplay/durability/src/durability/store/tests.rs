@@ -136,6 +136,54 @@ async fn apply(
 }
 
 #[test]
+fn store_postgres_hireling_selector_distinguishes_unsubmitted_and_unanswered() -> TestResult {
+    std::thread::Builder::new()
+        .name("hireling-selector-journal".into())
+        .stack_size(64 << 20)
+        .spawn(|| {
+            run("hireling_selector_journal", async |h| {
+                let seal = h.recovery.seal_current().map_err(debug)?;
+                let authority = h
+                    .root
+                    .open_character_authority(&seal)
+                    .await
+                    .map_err(debug)?;
+                let fence = harness::fence(1)?.item_fence();
+                let request = PurchaseRequest {
+                    purchase_request_id: id(90),
+                    account_id: id(40),
+                    character_id: id(harness::CHARACTER),
+                    binding: b"hireling selector checkout".to_vec(),
+                };
+                let read = || {
+                    h.root.read_hireling_store_targets(
+                        &authority,
+                        &h.node,
+                        fence,
+                        id(harness::CHANNEL),
+                        request.purchase_request_id,
+                    )
+                };
+                assert!(read().await.map_err(debug)?.unsubmitted);
+                assert_eq!(
+                    h.root
+                        .record_purchase_request(request.clone())
+                        .await
+                        .map_err(debug)?,
+                    PurchaseRequestState::Sent,
+                );
+                assert!(!read().await.map_err(debug)?.unsubmitted);
+                eprintln!("HIRELING_SELECTOR_JOURNAL_POSTGRES_EXECUTED");
+                Ok(())
+            })
+            .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "Hireling selector journal thread panicked")??;
+    Ok(())
+}
+
+#[test]
 fn store_postgres_interrupted_preparation_can_retry_with_a_new_command() -> TestResult {
     std::thread::Builder::new()
         .name("store-prepared-retry".into())
