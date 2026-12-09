@@ -108,12 +108,12 @@ async fn scenario(h: &Harness, vocation: &str) -> TestResult {
         room.clone(),
         native.spell_book().clone(),
         // Activation reserves half of this small carrier for player admission.
-        8,
+        10,
     )?;
     deps.combat_room = Some(room.clone());
     let (actor, session) = (deps.actor, deps.admitted.game_session_id);
     let other_session = GameSessionId::decode(&id(51)).map_err(debug)?;
-    let (other, near, far) = {
+    let (other, near, diagonal, far) = {
         let mut runtime = deps.runtime.lock().await;
         runtime
             .initialize_first_entry_position(actor)
@@ -147,16 +147,24 @@ async fn scenario(h: &Harness, vocation: &str) -> TestResult {
         let rat = "oteryn:creature.rat";
         let health = u64::try_from(runtime.companion_policy(rat).map_err(debug)?.maximum_health)?;
         let near = at(-1);
+        let diagonal = MovementLocalPosition {
+            y: near.y + 1,
+            ..near
+        };
         let far = at(-3);
         runtime
             .realize_activation_spawns(vec![(
-                vec![(near.x, near.y, near.floor), (far.x, far.y, far.floor)],
+                vec![
+                    (near.x, near.y, near.floor),
+                    (diagonal.x, diagonal.y, diagonal.floor),
+                    (far.x, far.y, far.floor),
+                ],
                 60_000,
                 5_000,
                 rat.into(),
                 health,
             )])
-            .map_err(|error| format!("activate the two reference rats: {error:?}"))?;
+            .map_err(|error| format!("activate the reference rats: {error:?}"))?;
         let visible = runtime.visible_entities();
         let monster_at = |position| {
             visible
@@ -168,6 +176,7 @@ async fn scenario(h: &Harness, vocation: &str) -> TestResult {
         (
             other,
             monster_at(near).ok_or("adjacent rat")?,
+            monster_at(diagonal).ok_or("diagonal rat")?,
             monster_at(far).ok_or("distant rat")?,
         )
     };
@@ -351,7 +360,7 @@ async fn scenario(h: &Harness, vocation: &str) -> TestResult {
                 far,
                 &spec,
                 MovementLocalPosition {
-                    x: caster.x - 1,
+                    x: caster.x + 1,
                     y: caster.y + 1,
                     ..caster
                 },
@@ -452,6 +461,8 @@ async fn scenario(h: &Harness, vocation: &str) -> TestResult {
         };
         assert_eq!(focus(near, deadline - 1)?, Some((actor, deadline)));
         assert_eq!(focus(near, deadline)?, None);
+        assert_eq!(focus(diagonal, deadline - 1)?, Some((actor, deadline)));
+        assert_eq!(focus(diagonal, deadline)?, None);
         assert_eq!(focus(far, start)?, None);
         assert_eq!(focus(summon, start)?, None, "adjacent summon is immune");
     }
