@@ -224,7 +224,15 @@ fn f_s14b_unselected_members_capability_refuses_browse_and_request() -> TestResu
 fn f_s14b_cancel_releases_pending_and_reapply_restores_status() -> TestResult {
     run(
         "f_s14b_cancel_releases_pending_and_reapply_restores_status",
-        async |h, owner, [leader, applicant]| {
+        async |h, owner, [mut leader, mut applicant]| {
+            owner.admit_progression_session(&mut leader).await;
+            owner.admit_progression_session(&mut applicant).await;
+            assert!(owner.progression_binding(leader.game_session_id).is_some());
+            assert!(
+                owner
+                    .progression_binding(applicant.game_session_id)
+                    .is_some()
+            );
             assert_eq!(
                 owner.team_finder_leader(leader, 1, Some(LISTING)).await,
                 Some(true)
@@ -624,6 +632,17 @@ fn f_s14b_browse_cursor_pages_in_character_order_and_expires_previous_handles() 
                 owner.team_finder_leader(leader, 1, Some(LISTING)).await,
                 Some(true)
             );
+            // The channel defaults to 100 players. Allow the extra advertisement,
+            // its viewer, and the harness session to coexist across the page boundary.
+            let capacity = i32::try_from(wire::MAX_PAGE_ENTRIES + 3)?;
+            let configured = sqlx::query("UPDATE game_channel_pvp_types
+                SET player_capacity=$3 WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid")
+                .bind(leader.world_id.as_bytes().as_slice())
+                .bind(leader.channel_id.as_bytes().as_slice())
+                .bind(capacity)
+                .execute(&h.pool)
+                .await?;
+            assert_eq!(configured.rows_affected(), 1);
             let mut expected = vec![(
                 *leader
                     .item_fence
@@ -719,6 +738,20 @@ fn f_s14b_browse_cursor_pages_in_character_order_and_expires_previous_handles() 
             assert_eq!(last_pending, expected_pending);
             assert_eq!(next, None);
             assert_eq!(h.count("game_team_finder_members").await?, 1);
+            let cancel = wire::MemberAction::Cancel {
+                leader: expected_pending[0].leader_handle,
+            };
+            assert_eq!(
+                action(owner, applicant, &mut view, 7, cancel).await?,
+                Some((true, Vec::new()))
+            );
+            let (_, refreshed) = browse_page(owner, applicant, &mut view, 8, None).await?;
+            let (last_cancelled, next) =
+                browse_page(owner, applicant, &mut view, 9, refreshed).await?;
+            expected_pending[0].status = wire::MemberStatus::None;
+            assert_eq!(last_cancelled, expected_pending);
+            assert_eq!(next, None);
+            assert_eq!(h.count("game_team_finder_members").await?, 0);
             Ok(())
         },
     )
