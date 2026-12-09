@@ -143,7 +143,7 @@ async fn scenario(admin: String) -> TestResult {
             .owned_base_speed();
         assert!(states.install_owned_player_self_use_test_condition(
             &runtime,
-            &runtime.owner_fence().map_err(debug)?,
+            runtime.owner_fence().map_err(debug)?,
             stamp,
             caster,
             session,
