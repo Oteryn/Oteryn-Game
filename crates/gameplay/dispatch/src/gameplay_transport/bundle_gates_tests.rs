@@ -1255,6 +1255,12 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         "gameplay_transport/postgres_tests/support/e2e_eqp_restart.rs",
         2,
     ),
+    // The trade confirm e2e fixture binds the PostgreSQL test room as both rooms of its
+    // owner and of its restarted owner; it never builds a bundle World.
+    (
+        "gameplay_transport/postgres_tests/support/e2e_trade_confirm_fixtures.rs",
+        4,
+    ),
     (
         "gameplay_transport/postgres_tests/support/hireling_lifecycle_fixtures.rs",
         1,
