@@ -45,7 +45,7 @@ fn framed_battle_instinct_survives_resume_and_expires_at_premium_loss() -> TestR
 
 async fn exercise(admin: String) -> TestResult {
     let h =
-        Harness::create_with_admission_seed(admin, "f_c11_battle_instinct", true, false).await?;
+        Harness::create_with_admission_seed(admin, "f_c11_battle_instinct", false, false).await?;
     let recovery = RecoverySource::start(&h).await?;
     let admission = prepare_owned_session_request(&h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
