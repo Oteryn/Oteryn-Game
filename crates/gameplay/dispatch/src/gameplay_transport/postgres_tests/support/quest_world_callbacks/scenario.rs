@@ -79,6 +79,7 @@ fn scenario_case(
 ) -> TestResult {
     let explorer = name == super::super::explorer_society_journey_fixtures::NAME;
     let classic_native = name.strip_prefix("classic-native-");
+    let barbarian = classic_native == Some("barbarian-test");
     let (name, variant) = name.split_once('#').unwrap_or((name, ""));
     let (name, grave_report_case) = match name.strip_prefix("questpc7-grave/") {
         Some(case) => ("questpc7-grave", Some(case)),
@@ -2361,6 +2362,8 @@ fn scenario_case(
                 3
             } else if name.starts_with("qengine-rewards-l2-djinn-") {
                 18
+            } else if barbarian {
+                3 // One player, Sven and Dankwart.
             } else if tower_defence {
                 4
             } else if too_hot_research {
@@ -2401,7 +2404,7 @@ fn scenario_case(
             .initialize_pinned_test_position(deps.actor, origin)
             .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
-        let premium = if koshei || cook_journey || recifar || shards_research || light || phosphorus_fight || name.starts_with("authored-")
+        let premium = if barbarian || koshei || cook_journey || recifar || shards_research || light || phosphorus_fight || name.starts_with("authored-")
             || paradox_source_probe
             || name == "nx6-wayfarer"
             || name == "m07-carrot-premium"
@@ -2561,7 +2564,8 @@ fn scenario_case(
         }
         .map_err(debug)?;
         owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
-        if courtyard_sightline
+        if barbarian
+            || courtyard_sightline
             || koshei
             || alawars_vault
             || (frontier && !recover_bait)
@@ -2785,7 +2789,8 @@ fn scenario_case(
                 "source eligibility uses the actual durable starting level"
             );
         }
-        if explorer
+        if barbarian
+            || explorer
             || classic_ice
             || name.contains("l8-hunter-")
             || koshei

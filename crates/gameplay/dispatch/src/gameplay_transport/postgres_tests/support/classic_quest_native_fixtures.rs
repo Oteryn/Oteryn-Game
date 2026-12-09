@@ -63,6 +63,9 @@ const ORC_FORTRESS_GATE: Position = p(32981, 31760, 9);
 
 fn start(route: &str) -> TestResult<Position> {
     Ok(match route {
+        "barbarian-test" => {
+            super::qm48_mammoth_fixtures::horn_start(super::qm48_mammoth_fixtures::BARREL)
+        }
         "black-knight-journey" => p(32800, 31960, 7),
         "crusader-helmet-journey" => p(32475, 31947, 13),
         "crystal-wand-journey" => p(32482, 31722, 15),
@@ -199,6 +202,9 @@ pub(super) fn world(
     route: &str,
     start: Position,
 ) -> TestResult<crate::map::boot::BundleWorld> {
+    if route == "barbarian-test" {
+        return super::qm48_mammoth_fixtures::journey_world(native, start);
+    }
     let sites: &[(u16, u16)] = match route {
         "black-knight-journey" => &[
             (BLACK_KNIGHT_KEY.x, BLACK_KNIGHT_KEY.y),
@@ -396,7 +402,7 @@ fn target(
     })
 }
 
-async fn use_object(
+pub(super) async fn use_object(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     position: Position,
@@ -417,7 +423,7 @@ async fn use_object(
     decode_use_result(&reply).map_err(debug)
 }
 
-async fn use_tool(
+pub(super) async fn use_tool(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     tool: u16,
@@ -828,6 +834,7 @@ pub(super) async fn exercise(
             .contains(CAPABILITY_DIAGONAL_MOVEMENT_V1)
     );
     match route {
+        "barbarian-test" => super::qm48_mammoth_fixtures::journey(owner, admitted, h).await?,
         "black-knight-journey" => black_knight(owner, admitted, h).await?,
         "crusader-helmet-journey" => crusader_helmet(owner, admitted, h).await?,
         "crystal-wand-journey" => crystal_wand(owner, admitted, h).await?,

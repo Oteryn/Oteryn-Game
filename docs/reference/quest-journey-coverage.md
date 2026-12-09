@@ -6,7 +6,7 @@ The 305 JSON documents under `content/quests` include 352
 indexed Quest definitions. The other documents include mission, reward,
 placement and callback inputs. Rows follow the canonical Quest keys.
 
-Server evidence covers 67 selected journeys, 162
+Server evidence covers 68 selected journeys, 161
 slices and 2 quests assigned to other lanes.
 The remaining 121 definitions have no linked server evidence in this census.
 A source hold describes definition data and may coexist with an admitted
@@ -105,7 +105,7 @@ the indexed Quest definitions.
 | `oteryn:quest.awash_world_change` | Awash World Change | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.barbarian_arena_quest` | Barbarian Arena Quest | Slice | [`quest_catalogue_chests::quest_catalogue_chests_botany_arena_beggar_children_cults_use_replay_and_refusal`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quest_catalogue_chests.rs#L782) | Staging exercises 9 mapped reward claims through dispatch. The entry route has no continuous case. |
 | `oteryn:quest.barbarian_axe_quest` | Barbarian Axe Quest | Slice | [`qready1_reward_claims::qready1_barbarian_axe_quest_exact_reward_once`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qready1_reward_claims.rs#L458) | Staging exercises native reward use and repeat handling from the claim area. The entry route has no continuous case. |
-| `oteryn:quest.barbarian_test` | Barbarian Test Quest | Slice | [`qm48_mammoth::barbarian_test_fills_horn_and_hugs_only_the_stunned_source_bear`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qm48_mammoth.rs#L34) | Staging covers the mead horn and the stunned bear. The rest of the initiation has no linked continuous case. |
+| `oteryn:quest.barbarian_test` | Barbarian Test Quest | Journey | [`qm48_mammoth::svens_three_native_trials_earn_honorary_barbarian_once`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qm48_mammoth.rs#L48) | Sven’s briefing, the saved mead streak, the bear, Dankwart’s three paid mugs, the mammoth and the final report with one award and the completed native journal. |
 | `oteryn:quest.battle_axe_quest` | Battle Axe Quest | Slice | [`qready1_reward_claims::qready1_battle_axe_quest_exact_reward_once`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qready1_reward_claims.rs#L498) | Staging exercises native reward use and repeat handling from the claim area. The entry route has no continuous case. |
 | `oteryn:quest.battle_mage_outfits_quest` | Battle Mage Outfits Quest | Slice | [`qengine_outfit_stories::qengine_l2_battle_mage_whole_outfit_story`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qengine_outfit_stories.rs#L6) | Staging covers the outfit programme with prepared predecessors. |
 | `oteryn:quest.bear_room_quest` | Bear Room Quest | Slice | [`quest_catalogue_chests::quest_catalogue_chests_phase_a_01_use_replay_and_refusal`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quest_catalogue_chests.rs#L655) | Staging exercises 3 mapped reward claims through dispatch. The entry route has no continuous case. |
