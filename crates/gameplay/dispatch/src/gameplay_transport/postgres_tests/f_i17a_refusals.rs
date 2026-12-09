@@ -317,6 +317,7 @@ fn run_case(case: Case, name: &'static str) -> TestResult {
         }
         drop(owner);
         drop(authority);
+        drop(seal);
         h.cleanup().await?;
         eprintln!("POSTGRES_CASE_COMPLETED {name}");
         Ok(())
