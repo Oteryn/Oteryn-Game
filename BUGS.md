@@ -1,0 +1,3 @@
+# I06
+
+- NOT FIXED. [world_map.rs:81](crates/gameplay/dispatch/src/gameplay_transport/world_map.rs#L81) publishes a corpse on the world map with an instance handle. [item_ref_admission.rs:183](crates/gameplay/dispatch/src/gameplay_transport/item_ref_admission.rs#L183) accepts only an entity handle for corpse observation, and the generic ground-container reader also excludes corpse custody. Expected the connected client's USE on the published corpse handle to return Committed and open the corpse. The PostgreSQL observer case received StaleState, so it could not reach the retirement and replay assertions. A fix requires changes to corpse opening and custody routing outside I06.
