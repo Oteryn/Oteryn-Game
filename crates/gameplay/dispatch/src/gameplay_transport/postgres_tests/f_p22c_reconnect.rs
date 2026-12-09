@@ -27,7 +27,7 @@ const CAPS: &[u32] = &[4, 6, 12, 14, 39, 179, 197];
 fn f_p22c_reconnect_replays_unread_add_reply_and_fences_the_old_writer() -> TestResult {
     run_case(
         "f_p22c_reconnect_replays_unread_add_reply_and_fences_the_old_writer",
-        replay_unread_add,
+        Case::UnreadReply,
     )
 }
 
@@ -35,27 +35,23 @@ fn f_p22c_reconnect_replays_unread_add_reply_and_fences_the_old_writer() -> Test
 fn f_p22c_relogin_loads_sorted_membership_with_independent_tracker_caps() -> TestResult {
     run_case(
         "f_p22c_relogin_loads_sorted_membership_with_independent_tracker_caps",
-        relogin_with_full_bestiary,
+        Case::Relogin,
     )
 }
 
-fn run_case(
-    name: &'static str,
-    check: impl for<'a> AsyncFnOnce(
-        &'a Harness,
-        &'a ComposedFreshAdmission<'a, 'a, 'a>,
-        AdmittedSession,
-    ) -> TestResult
-    + Send
-    + 'static,
-) -> TestResult {
+enum Case {
+    UnreadReply,
+    Relogin,
+}
+
+fn run_case(name: &'static str, case: Case) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
-            run(async |admin| scenario(admin, check).await).map_err(|error| error.to_string())
+            run(async |admin| scenario(admin, case).await).map_err(|error| error.to_string())
         })?
         .join()
         .map_err(|_| "tracker reconnect scenario panicked")??;
@@ -63,14 +59,7 @@ fn run_case(
     Ok(())
 }
 
-async fn scenario(
-    admin: String,
-    check: impl for<'a> AsyncFnOnce(
-        &'a Harness,
-        &'a ComposedFreshAdmission<'a, 'a, 'a>,
-        AdmittedSession,
-    ) -> TestResult,
-) -> TestResult {
+async fn scenario(admin: String, case: Case) -> TestResult {
     let h = Harness::create_with_admission_seed(admin, "p22c_reconnect", true, false).await?;
     prepare_current_session(&h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
@@ -130,7 +119,10 @@ async fn scenario(
         .bind(active.identity().client_artifact_digest().as_slice())
         .bind(frame.as_slice()).execute(&h.pool).await?;
 
-    check(&h, &owner, admitted).await?;
+    match case {
+        Case::UnreadReply => replay_unread_add(&h, &owner, admitted).await?,
+        Case::Relogin => relogin_with_full_bestiary(&h, &owner, admitted).await?,
+    }
     drop(owner);
     drop(recovery);
     drop(authority);
@@ -192,13 +184,13 @@ async fn replay_unread_add(
     assert_eq!(reply.entries.len(), 1);
     assert_eq!(reply.entries[0].creature_key, RAT);
     assert_eq!(reply.entries[0].kill_count, 0);
-    assert!(
-        owner
-            .cyclopedia_tracker(lost, COMMAND, change(TrackerAction::Remove))
-            .await
-            .is_none()
-    );
-    assert_eq!(membership(h).await?, [RAT]);
+    for (action, key) in [
+        (TrackerAction::Add, "oteryn:creature.dragon"),
+        (TrackerAction::Remove, RAT),
+    ] {
+        assert!(update(owner, lost, COMMAND, action, key).await.is_none());
+        assert_eq!(membership(h).await?, [RAT]);
+    }
 
     Ok(())
 }
