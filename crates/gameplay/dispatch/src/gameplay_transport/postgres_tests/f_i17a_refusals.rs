@@ -16,7 +16,7 @@ use std::{sync::Arc, time::Duration};
 use tokio::{io::AsyncWriteExt, sync::Notify};
 
 const SWORD: &str = "oteryn:item.tibia.i3264";
-const RING: &str = "oteryn:item.tibia.i6529";
+const TIMED_BOOTS: &str = "oteryn:item.tibia.i6529";
 const BAG: &str = "oteryn:item.tibia.i2854";
 const GOLD: &str = "oteryn:item.tibia.i3031";
 
@@ -179,7 +179,7 @@ fn run_case(case: Case, name: &'static str) -> TestResult {
         let (requested, carried) = match case {
             Case::MissingCopy => (SWORD, GOLD),
             Case::IncompatibleSlot => (GOLD, GOLD),
-            Case::CarriedOrder => (RING, RING),
+            Case::CarriedOrder => (TIMED_BOOTS, TIMED_BOOTS),
             _ => (SWORD, SWORD),
         };
         item_look_fixtures::seed_main_backpack(&h, &[(carried, 1)]).await?;
@@ -277,28 +277,8 @@ fn run_case(case: Case, name: &'static str) -> TestResult {
         let mut replies = Vec::new();
         while let Ok(frame) = item_look_fixtures::read_frame(&mut client).await {
             let envelope = wire::decode_wire_envelope(&frame).map_err(debug)?;
-            if matches!(case, Case::CarriedOrder)
-                && envelope.message_type() == MessageType::StateDelta
-            {
-                let d = wire::decode_state_delta(envelope.payload()).map_err(debug)?;
-                if d.domain_id == item_view::STATE_DOMAIN_CHARACTER_INVENTORY {
-                    eprintln!("I17A_RECORD {:?} {}", d.payload, definition.get());
-                }
-            }
-            if matches!(case, Case::CarriedOrder)
-                && envelope.message_type() == MessageType::SnapshotChunk
-            {
-                let (_, domains) =
-                    wire::decode_snapshot_chunk(envelope.payload()).map_err(debug)?;
-                for domain in domains.iter().filter(|d| matches!(d.domain_id, 9 | 14)) {
-                    eprintln!("I17A_SNAPSHOT {} {:?}", domain.domain_id, domain.payload);
-                }
-            }
             if envelope.message_type() == MessageType::CommandResult {
                 let reply = wire::decode_command_result(envelope.payload()).map_err(debug)?;
-                if matches!(case, Case::CarriedOrder) {
-                    eprintln!("I17A_REPLY {:?}", reply.payload);
-                }
                 assert_eq!(reply.command_id, command_id);
                 assert_eq!(reply.status, CommandStatus::Accepted);
                 replies.push(hotkey_equip::decode_reply(reply.payload).map_err(debug)?);
@@ -314,8 +294,11 @@ fn run_case(case: Case, name: &'static str) -> TestResult {
             ).bind(id(71).as_slice()).fetch_one(&h.pool).await?;
         if matches!(case, Case::CarriedOrder) {
             assert_eq!(state, (1, 0, 1, 1));
-            let equipped: Vec<u8> = sqlx::query_scalar("SELECT uuid_send(item_instance_id) FROM game_character_equipment_slots WHERE slot=8")
-                    .fetch_one(&h.pool).await?;
+            let slot =
+                item_view::durable_slot(item_view::EquipmentSlot::Feet).ok_or("feet slot")?;
+            let equipped: Vec<u8> = sqlx::query_scalar(
+                "SELECT uuid_send(item_instance_id) FROM game_character_equipment_slots WHERE slot=$1"
+            ).bind(i16::from(slot)).fetch_one(&h.pool).await?;
             assert_eq!(
                 equipped,
                 id(100),
@@ -349,10 +332,10 @@ async fn seed_deep_copies(h: &Harness) -> TestResult {
     for (seed, key) in [
         (72, BAG),
         (73, BAG),
-        (100, RING),
-        (101, RING),
+        (100, TIMED_BOOTS),
+        (101, TIMED_BOOTS),
         (102, "oteryn:item.tibia.i23721"),
-        (103, RING),
+        (103, TIMED_BOOTS),
     ] {
         sqlx::raw_sql(sqlx::AssertSqlSafe(
             crate::durability::item_fee_burn::test_support::item(seed, key, "definition-r1", 1),
