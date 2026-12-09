@@ -183,6 +183,18 @@ fn f_w02_lost_boss_entry_reply_and_reconnect_keep_one_group_handoff() -> TestRes
             &evidence.evidence,
         )
         .await?;
+        // This fixture admits an existing session without the normal first-play
+        // progression initializer. Seed the second character at its starting level.
+        let seeded = sqlx::query(
+            "INSERT INTO game_character_progression_state
+             (character_id,character_revision,level,total_experience,profile_revision,ruleset_revision,
+              content_revision,simulation_revision,evidence_revision,declared_difference_revision,
+              policy_revision,reward_revision)
+             SELECT character_id,character_revision,1,0,profile_revision,ruleset_revision,
+                    content_revision,'simulation-1','evidence-1','declaration-1','policy-1','reward-1'
+             FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
+        ).bind(friend.as_slice()).execute(&h.pool).await?;
+        assert_eq!(seeded.rows_affected(), 1);
         let friend_session = super::super::activity_deadline_paging_fixtures::admit_created_member(
             &h,
             &evidence.evidence,
@@ -214,12 +226,13 @@ fn f_w02_lost_boss_entry_reply_and_reconnect_keep_one_group_handoff() -> TestRes
 
         // Lose the first reply at the caller boundary and replay the original
         // intent with the original source generation and immutable request.
-        assert!(matches!(
-            owner
-                .enter_boss_room(&authority, &h.node, request.clone())
-                .await?,
-            ActivityEnterOutcome::Entered(_)
-        ));
+        let initial = owner
+            .enter_boss_room(&authority, &h.node, request.clone())
+            .await?;
+        assert!(
+            matches!(initial, ActivityEnterOutcome::Entered(_)),
+            "initial group entry: {initial:?}"
+        );
         let before_retry = room_rows(&h).await?;
         let ActivityEnterOutcome::Replayed(receipt) = owner
             .enter_boss_room(&authority, &h.node, request.clone())
@@ -447,8 +460,8 @@ fn f_w02_timeout_and_defeat_share_one_terminal_return_after_reconnect() -> TestR
         };
         let death = id(98);
         let minted = clock * 1000;
-        h.root
-            .set_test_quest_clock((entry.deadline_unix_ms + 999) / 1000)?;
+        let deadline = (entry.deadline_unix_ms + 999) / 1000;
+        assert_eq!(h.root.advance_test_quest_clock(deadline - clock)?, deadline);
         // Independent holders let PostgreSQL arbitrate both intents at the deadline.
         let defeat_root = h.independent_root()?;
         assert!(defeat_root.maintain_ready_once().await?);
