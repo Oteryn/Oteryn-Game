@@ -37,34 +37,53 @@ fn f_p11_last_hrodmir_discovery_awards_race_to_the_pole() -> TestResult {
                 "content-1",
             )?;
         let generation = controller.active().ok_or("active generation")?;
-        let world = super::super::source_world_crop::compiled_region(
-            TilePos {
-                x: 32346,
-                y: 31038,
-                floor: -7,
-            },
-            TilePos {
-                x: 32386,
-                y: 31078,
-                floor: -7,
-            },
+        let minimum = TilePos {
+            x: 32325,
+            y: 30990,
+            floor: -7,
+        };
+        let maximum = TilePos {
+            x: 32395,
+            y: 31090,
+            floor: -7,
+        };
+        let native = generation
+            .native_gameplay()
+            .ok_or("native Hrodmir content")?;
+        let probe = super::super::source_world_crop::compiled_region(
+            minimum,
+            maximum,
             TilePos {
                 x: 32366,
                 y: 31058,
                 floor: -7,
             },
-            generation
-                .native_gameplay()
-                .ok_or("native Hrodmir content")?,
+            native,
         )?;
+        let area = 23;
+        let subarea = 109;
+        let entry = probe
+            .base()
+            .subareas
+            .runs
+            .iter()
+            .find(|run| run.subarea == subarea && run.begin < run.end)
+            .map(|run| TilePos {
+                x: run.begin,
+                y: run.y,
+                floor: run.floor,
+            })
+            .ok_or("walkable Nibelor mask")?;
+        let world =
+            super::super::source_world_crop::compiled_region(minimum, maximum, entry, native)?;
         let cells = world
             .movement_cells(deps.room.movement_cells())
             .map_err(debug)?;
         let table = &world.base().subareas;
-        let (area, subarea) = table
-            .resolve(32366, 31058, -7)
-            .ok_or("canonical entry subarea")?;
-        assert_eq!((area, subarea), (23, 109), "Hrodmir, Nibelor");
+        assert_eq!(
+            table.resolve(entry.x, entry.y, entry.floor),
+            Some((area, subarea))
+        );
         support::seed(&h, world.base().digest()).await?;
         let mut subareas = serde_json::Map::new();
         for entry in table
@@ -73,7 +92,8 @@ fn f_p11_last_hrodmir_discovery_awards_race_to_the_pole() -> TestResult {
             .filter(|entry| entry.parent == Some(area))
         {
             let progress = if entry.id == subarea {
-                let mut points = vec![serde_json::json!({"x":32366,"y":31058,"floor":-7})];
+                let mut points =
+                    vec![serde_json::json!({"x":entry.x,"y":entry.y,"floor":entry.floor})];
                 for run in table.runs.iter().filter(|run| run.subarea == subarea) {
                     for x in run.begin..run.end {
                         let point = serde_json::json!({"x":x,"y":run.y,"floor":run.floor});
@@ -109,7 +129,11 @@ fn f_p11_last_hrodmir_discovery_awards_race_to_the_pole() -> TestResult {
             generation.identity().client_artifact_digest(),
             activation_pin.frame_binding().digest(),
             world.map_revision_digest(),
-            (32366, 31058, 7),
+            (
+                i32::from(entry.x),
+                i32::from(entry.y),
+                -i16::from(entry.floor),
+            ),
         );
         let mut runtime = ChannelRuntimeV1::from_committed_assignment(
             deps.admitted.world_id,

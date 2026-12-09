@@ -4,9 +4,12 @@ use super::super::classic_quests_fixtures::{install, progress, talk};
 use super::super::fixture::{Harness, debug, id};
 use super::super::item_look_fixtures::read_frame;
 use super::super::kill_reward_e2e_fixtures::scenario_thread;
-use super::super::qengine_outfit_stories_fixtures::seed_quest_prerequisites;
 use super::super::{
     AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session,
+};
+use crate::domain::progression::{FiniteProgressionPolicy, LevelThreshold};
+use crate::durability::character_progression::{
+    ExperienceAwardRequest, ExperienceCommitOutcome, ExperienceRewardOccurrence,
 };
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::{MessageType, decode_wire_envelope};
@@ -34,6 +37,7 @@ use oteryn_protocol_oteryn::{
     ClientCommandValue, CommandStatus, decode_command_result, decode_state_delta,
     encode_client_command,
 };
+use oteryn_simulation_determinism::{ExactI64, RoundingMode};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::AsyncWriteExt;
@@ -95,7 +99,7 @@ fn f_p11_sleeping_dragon_refuses_ineligible_dreams_and_rolls_back_failed_wayfare
         admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
         let lowered = loader::load_embedded_quest_state("content-1").map_err(debug)?;
         owner.quest_catalogue = Some(Arc::new(lowered.catalogue().clone()));
-        owner.admit_progression_session(&mut admitted).await;
+        seed_revision(&owner, &admitted).await?;
         owner.admit_quest_session(&admitted).await;
         let [dragon] = install(&owner, &admitted, [quest::NPC]).await?;
         let dialogue: serde_json::Value = serde_json::from_str(include_str!(
@@ -106,15 +110,7 @@ fn f_p11_sleeping_dragon_refuses_ineligible_dreams_and_rolls_back_failed_wayfare
         // Crystal 201189f8 data-global/npc/a_sleeping_dragon.lua:67-85
         // requires both Questline 27 and the interdimensional potion.
         for (command, questline, potion) in [(100, 26, 1), (110, 27, 0)] {
-            set_prerequisites(
-                &h,
-                &owner,
-                &admitted,
-                questline,
-                potion,
-                u8::try_from(command)?,
-            )
-            .await?;
+            set_prerequisites(&h, &owner, &admitted, questline, potion).await?;
             assert_eq!(
                 talk(&mut owner, &admitted, dragon, command + 1, "hi")
                     .await?
@@ -146,7 +142,7 @@ fn f_p11_sleeping_dragon_refuses_ineligible_dreams_and_rolls_back_failed_wayfare
             );
         }
 
-        set_prerequisites(&h, &owner, &admitted, 27, 1, 120).await?;
+        set_prerequisites(&h, &owner, &admitted, 27, 1).await?;
         assert_eq!(
             talk(&mut owner, &admitted, dragon, 121, "hi").await?.len(),
             1
@@ -259,26 +255,103 @@ fn f_p11_sleeping_dragon_refuses_ineligible_dreams_and_rolls_back_failed_wayfare
     })
 }
 
+async fn seed_revision(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+) -> TestResult {
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|()| "quest fence")?
+        .ok_or("quest fence")?;
+    let stored = owner
+        .root
+        .read_character_progression(owner.character, fence.character_id)
+        .await
+        .map_err(debug)?
+        .ok_or("fixture progression")?;
+    let context = stored.context;
+    let policy = FiniteProgressionPolicy {
+        context: context.clone(),
+        policy_revision: stored.policy_revision.clone(),
+        reward_revision: stored.reward_revision.clone(),
+        death_policy_revision: "death-1".into(),
+        declared_difference_revision: context.declaration.clone(),
+        thresholds: [
+            LevelThreshold {
+                level: 50,
+                minimum_experience: ExactI64::new(1000),
+            },
+            LevelThreshold {
+                level: 51,
+                minimum_experience: ExactI64::new(1100),
+            },
+        ],
+        terminal_exclusive_experience: ExactI64::new(1200),
+        death_loss_numerator: 1,
+        death_loss_denominator: 10,
+        death_loss_rounding: RoundingMode::Floor,
+    };
+    let outcome = owner
+        .revision_sequencer
+        .acquire(fence.character_id)
+        .await
+        .commit_experience(
+            owner.root,
+            owner.character,
+            owner.holder,
+            fence,
+            ExperienceAwardRequest {
+                occurrence: ExperienceRewardOccurrence::from_bytes(id(89)).map_err(debug)?,
+                amount: ExactI64::new(5),
+                context,
+                policy_revision: stored.policy_revision,
+                reward_revision: stored.reward_revision,
+                policy,
+            },
+            None,
+        )
+        .await
+        .map_err(debug)?;
+    assert!(
+        matches!(outcome, ExperienceCommitOutcome::Committed(_)),
+        "{outcome:?}"
+    );
+    Ok(())
+}
+
 async fn set_prerequisites(
     h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
     questline: i64,
     potion: i64,
-    occurrence: u8,
 ) -> TestResult {
-    seed_quest_prerequisites(
-        h,
-        owner,
-        admitted,
-        &[
-            (quest::QUESTLINE.into(), questline),
-            (quest::MISSION.into(), 1),
-            (quest::POTION.into(), potion),
-        ],
-        occurrence,
-    )
-    .await
+    // Seed only predecessor tracks. The actual finale and award must use the live writer.
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    for (track, value) in [
+        (quest::QUESTLINE, questline),
+        (quest::MISSION, 1),
+        (quest::POTION, potion),
+    ] {
+        let changed = sqlx::query(
+            "INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision)
+             SELECT character_id,$2,$3,$4,character_revision FROM game_character_roots
+             WHERE character_id=encode($1,'hex')::uuid
+             ON CONFLICT(character_id,track_key) DO UPDATE
+             SET value=EXCLUDED.value, committed_character_revision=EXCLUDED.committed_character_revision",
+        ).bind(id(41).as_slice()).bind(track).bind(quest::QUEST).bind(value)
+            .execute(&mut *tx).await?;
+        assert_eq!(changed.rows_affected(), 1);
+    }
+    tx.commit().await?;
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
+    Ok(())
 }
 
 async fn counts(h: &Harness) -> TestResult<(i64, i64, i64)> {
