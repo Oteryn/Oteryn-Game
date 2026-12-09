@@ -169,12 +169,14 @@ async fn lifecycle(h: &Harness) -> TestResult {
                 .map_err(debug)?,
             )
             .map_err(debug)?;
+        let maximum = runtime.companion_policy(RAT).map_err(debug)?.maximum_health;
         let target = runtime
-            .admit_encounter_actor(RAT, 1, PORTAL)
+            .admit_encounter_actor(RAT, maximum, PORTAL)
             .map_err(debug)?;
         runtime
             .install_creature_policy(target, RAT)
             .map_err(debug)?;
+        runtime.set_test_creature_health(target, 1).map_err(debug)?;
         target
     };
     let seal = h.recovery.seal_current().map_err(debug)?;
