@@ -359,7 +359,7 @@ async fn lifecycle(h: &Harness) -> TestResult {
             .commit_damage_for_bound_attacker(
                 warden,
                 peer_actor,
-                CommandRef::new(peer.game_session_id, CommandId::new(3).map_err(debug)?),
+                CommandRef::new(peer.game_session_id, CommandId::new(4).map_err(debug)?),
                 0,
                 OwnerDamageCommand {
                     target: RAT.as_bytes(),
@@ -471,7 +471,13 @@ async fn admit_party_peer(
         .ok_or("party join reply")?;
     let joined = decode_party_result(&joined).map_err(debug)?;
     assert_eq!(joined.disposition, PartyDisposition::Ok);
-    assert_eq!(joined.members.len(), 2);
+    let membership = owner
+        .party_wire_command(peer, 3, COMMAND_TYPE_PARTY_QUERY, &[], &mut peer_view)
+        .await
+        .ok_or("joined party membership reply")?;
+    let membership = decode_party_result(&membership).map_err(debug)?;
+    assert_eq!(membership.disposition, PartyDisposition::Ok);
+    assert_eq!(membership.members.len(), 2);
     Ok(peer)
 }
 
