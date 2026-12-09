@@ -72,7 +72,7 @@ fn stacked_critical_and_leech_augment_only_a_legal_spell_target() -> TestResult 
 async fn exercise(admin: String, combat: bool) -> TestResult {
     use sha2::{Digest, Sha256};
 
-    let h = Harness::create_with_admission_seed(admin, "c12_equipped_cast", true, false).await?;
+    let h = Harness::create_with_admission_seed(admin, "c12_equipped_cast", false, false).await?;
     prepare_current_session(&h).await?;
     let recovery = RecoverySource::start(&h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
@@ -284,6 +284,10 @@ async fn exercise(admin: String, combat: bool) -> TestResult {
     if combat {
         let peer = super::m25_ahau_push_fixtures::prepare_peer_and_party(&h, &owner, &mut admitted)
             .await?;
+        sqlx::query("INSERT INTO game_control_field_policy_grants VALUES(session_user,encode($1,'hex')::uuid,'policy-1')")
+            .bind(id(42).as_slice()).execute(&h.pool).await?;
+        sqlx::query("INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity) VALUES(encode($1,'hex')::uuid,'policy-1',2,8,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'c12-ally-protection')")
+            .bind(id(42).as_slice()).execute(&h.pool).await?;
         admitted = move_item(&owner, admitted, sword, Move::Equip).await?;
         owner
             .states
@@ -714,8 +718,25 @@ async fn exercise_combat(
             .into_iter()
             .find(|player| player.actor == ally)
             .ok_or("visible ally")?;
+        let mut attack = owner.states.attack.lock().await;
+        use oteryn_protocol_oteryn::{
+            attack::FightModes,
+            pvp_expert::{ExpertFightModes, ExpertMode},
+        };
+        assert!(attack.set_expert_modes(
+            &runtime,
+            actor,
+            session,
+            ExpertFightModes {
+                modes: FightModes {
+                    secure: false,
+                    ..FightModes::DEFAULT
+                },
+                expert: ExpertMode::RedFist,
+            }
+        ));
         assert_eq!(
-            owner.states.attack.lock().await.set_target(
+            attack.set_target(
                 &runtime,
                 owner.rooms().gate_native_combat_cast(),
                 actor,
@@ -729,6 +750,7 @@ async fn exercise_combat(
             ),
             AttackIntentDisposition::Ok
         );
+        drop(attack);
         let mut states = owner.states.spell_states.lock().await;
         states
             .get_mut(&runtime, actor, session)
