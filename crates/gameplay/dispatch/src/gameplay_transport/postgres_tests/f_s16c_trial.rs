@@ -754,11 +754,31 @@ async fn assert_reconnect(
     mut admitted: AdmittedSession,
     lose_reply: bool,
 ) -> TestResult {
+    use super::cyclopedia_fixtures::support::exchange;
+    use crate::gameplay_transport::capabilities::{OfferedCapability, SelectedCapabilities};
     use oteryn_protocol_oteryn::cyclopedia_character::{
         CAPABILITY_CYCLOPEDIA_CHARACTER_V1, CAPABILITY_CYCLOPEDIA_CHARACTER_VOCATION_V1,
         COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
     };
-    use oteryn_protocol_oteryn::{MessageType, decode_wire_envelope};
+    use oteryn_protocol_oteryn::{CommandStatus, MessageType, decode_wire_envelope};
+    let capabilities = [
+        CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
+        CAPABILITY_CYCLOPEDIA_CHARACTER_VOCATION_V1,
+    ];
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        &[
+            OfferedCapability {
+                id: capabilities[0],
+                requires: &[],
+            },
+            OfferedCapability {
+                id: capabilities[1],
+                requires: &[CAPABILITY_CYCLOPEDIA_CHARACTER_V1],
+            },
+        ],
+        &capabilities,
+    )
+    .ok_or("initial Cyclopedia capability selection")?;
     let actor = admitted.runtime_actor.ok_or("actor")?;
     let session = admitted.game_session_id;
     {
@@ -855,10 +875,6 @@ async fn assert_reconnect(
         ControlLossResult::Recorded
     );
     let token = RecoverySource::token(92)?;
-    let capabilities = [
-        CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
-        CAPABILITY_CYCLOPEDIA_CHARACTER_VOCATION_V1,
-    ];
     let mut resumed = resume_same_session(owner, session, &token, 92, &capabilities).await?;
     assert_eq!(resumed.runtime_actor, Some(actor));
     assert_eq!(
@@ -867,14 +883,20 @@ async fn assert_reconnect(
     );
     if !lose_reply {
         let command = resumed.continuity.next_command_id;
-        let stats = wire(
+        assert_eq!(
+            resumed.continuity.selected_capabilities.as_slice(),
+            &capabilities
+        );
+        let (status, stats) = Box::pin(exchange(
             owner,
             &mut resumed,
             command,
             COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
-            vec![1, 0, 0, 1],
-        )
+            &[1, 0, 0, 1],
+        ))
         .await?;
+        assert_eq!(status, CommandStatus::Accepted);
+        assert_eq!(stats.len(), 43);
         assert_eq!(stats.last(), Some(&6), "General Stats reports knight");
         assert_eq!(stats.get(9..13), Some(9_u32.to_le_bytes().as_slice()));
         assert_eq!(
