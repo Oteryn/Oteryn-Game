@@ -118,6 +118,19 @@ fn run_case(case: Case, name: &'static str) -> TestResult {
         owner.active_generation = Some(generation);
         deps.initialize(&owner).await;
         let mut admitted = deps.admitted;
+        let (current, _) =
+            crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
+                .current_session_at(admitted.game_session_id)
+                .await?;
+        deps.runtime
+            .lock()
+            .await
+            .bind_attacker_lease(
+                deps.actor,
+                admitted.game_session_id,
+                current.current_character_lease(),
+            )
+            .map_err(debug)?;
         admitted.runtime_actor = Some(deps.actor);
         admitted.item_fence = Some(
             current_fence(&owner, admitted.game_session_id)
