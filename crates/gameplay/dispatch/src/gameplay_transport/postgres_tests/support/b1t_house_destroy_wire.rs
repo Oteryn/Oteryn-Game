@@ -147,8 +147,38 @@ pub(super) async fn exchange(
         );
         h.root.await_ready().await?;
         assert_eq!(owner.lose_control(lost, std::time::Duration::ZERO, None).await, ControlLossResult::Recorded);
-        let (_successor, replay) = super::item_mutation_receipt::resume_replay_command(owner, lost, reference, COMMAND_TYPE_USE_INTENT, &payload, last_sequence).await?;
+        let (successor, replay) = super::item_mutation_receipt::resume_replay_command(owner, lost, reference, COMMAND_TYPE_USE_INTENT, &payload, last_sequence).await?;
         assert_eq!(decode_use_result(&replay).map_err(debug)?, UseDisposition::Committed);
+        let actor = successor.runtime_actor.ok_or("replayed House destroy actor")?;
+        let original = UseCommand {
+            game_session_id: successor.game_session_id,
+            command_id,
+            item_fence: successor.item_fence,
+        };
+        let candidate = owner
+            .observe_house_destroy_impl(actor, original, id(71), target_instance)
+            .await
+            .ok_or("recorded House destroy candidate")?;
+        let fence = successor.item_fence.ok_or("replayed House destroy fence")?;
+        let recorded = owner
+            .root
+            .destroy_house_furniture(owner.holder, fence, candidate.command.clone())
+            .await?;
+        assert_eq!(
+            recorded,
+            crate::durability::house_furniture_destroy::HouseDestroyOutcome::Committed
+        );
+        let mut second = candidate.command;
+        second.command = successor.continuity.next_command_id;
+        let refused = owner
+            .root
+            .destroy_house_furniture(owner.holder, fence, second)
+            .await?;
+        assert!(matches!(
+            refused,
+            crate::durability::house_furniture_destroy::HouseDestroyOutcome::NoAccess
+                | crate::durability::house_furniture_destroy::HouseDestroyOutcome::Stale
+        ));
     }
     let durable = durable_state(h, target_instance).await?;
     if expected == UseDisposition::Committed {
