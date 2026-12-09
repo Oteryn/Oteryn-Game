@@ -34,7 +34,7 @@ use tokio::io::AsyncWriteExt;
 // Crystal 201189f8 data/scripts/spells/attack/scorch.lua:56-63.
 const SCORCH_MANA: i64 = 8;
 const RAT_HEALTH: u64 = 10_000;
-const CAPABILITIES: &[u32] = &[6, 7, actor_spell::CAPABILITY_SPELL_AIM_MODE_V1];
+const CAPABILITIES: &[u32] = &[6, 7];
 
 #[derive(Clone, Copy)]
 enum Case {
@@ -491,17 +491,11 @@ async fn scenario(admin: String, case: Case) -> TestResult {
                 y: caster.y + dy,
                 floor: caster.floor.abs() + i16::from(off_floor),
             }),
-            aim_at_target: false,
+            // The pinned source room takes the legacy cursor encoding. Bundle rooms can
+            // negotiate the dedicated aim-mode field.
+            aim_at_target: aimed,
         };
-        let payload = if aimed {
-            actor_spell::encode_aimed_spell_cast_intent(&actor_spell::AimedSpellCastIntent {
-                intent,
-                aim_mode: Some(actor_spell::SpellAimMode::Cursor),
-            })
-            .map_err(debug)?
-        } else {
-            actor_spell::encode_spell_cast_intent(&intent)
-        };
+        let payload = actor_spell::encode_spell_cast_intent(&intent);
         Ok((
             actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
             payload,
