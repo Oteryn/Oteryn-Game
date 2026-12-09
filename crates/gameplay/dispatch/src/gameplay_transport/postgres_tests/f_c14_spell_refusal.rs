@@ -66,7 +66,7 @@ fn automatic_learning_preserves_manual_unlocks_and_cast_refuses_ineligible_spell
             ),
         ];
         let template = deps.spells.spoken("exura").ok_or("Light Healing")?.spell;
-        let key = |name| format!("candidate:spell/c14_{name}");
+        let key = |name: &str| format!("candidate:spell/c14_{name}");
         deps.spells = SpellBook::new(
             cases
                 .iter()
