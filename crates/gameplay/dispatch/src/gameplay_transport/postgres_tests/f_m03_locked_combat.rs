@@ -1,4 +1,5 @@
-use super::fixture::{Harness, debug, id, run};
+use super::fixture::{Harness, debug, id};
+use super::kill_reward_e2e_fixtures::scenario_thread::run_async;
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::content::{NativeEntryStart, native_gameplay::test_support::activated_with_loot_tables};
 use crate::durability::fresh_admission::FreshAdmissionStore;

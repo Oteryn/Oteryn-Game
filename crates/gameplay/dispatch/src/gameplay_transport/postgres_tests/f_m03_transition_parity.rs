@@ -1,4 +1,5 @@
-use super::fixture::{Harness, debug, run};
+use super::fixture::{Harness, debug};
+use super::kill_reward_e2e_fixtures::scenario_thread::run_async;
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::content::qualify_native_entry_room;
 use crate::foundation::MovementLocalPosition;
@@ -19,54 +20,46 @@ const COMMIT_US: u64 = 300_000;
 
 #[test]
 fn stairs_start_two_second_aggression_lock_at_landing_commit() -> TestResult {
-    super::item_look_fixtures::large_stack(|| {
-        exercise(
-            "stairs_start_two_second_aggression_lock_at_landing_commit",
-            (0, 0, 8),
-            StepDirection::East,
-            (2, 0, 7),
-            true,
-        )
-    })
+    exercise(
+        "stairs_start_two_second_aggression_lock_at_landing_commit",
+        (0, 0, 8),
+        StepDirection::East,
+        (2, 0, 7),
+        true,
+    )
 }
 
 #[test]
 fn same_floor_teleport_locks_aggression_without_blocking_healing() -> TestResult {
-    super::item_look_fixtures::large_stack(|| {
-        exercise(
-            "same_floor_teleport_locks_aggression_without_blocking_healing",
-            (0, 0, 8),
-            StepDirection::South,
-            (5, 1, 8),
-            true,
-        )
-    })
+    exercise(
+        "same_floor_teleport_locks_aggression_without_blocking_healing",
+        (0, 0, 8),
+        StepDirection::South,
+        (5, 1, 8),
+        true,
+    )
 }
 
 #[test]
 fn protection_zone_exit_arms_aggression_lock_on_an_adjacent_tile() -> TestResult {
-    super::item_look_fixtures::large_stack(|| {
-        exercise(
-            "protection_zone_exit_arms_aggression_lock_on_an_adjacent_tile",
-            (5, 1, 8),
-            StepDirection::North,
-            (5, 0, 8),
-            true,
-        )
-    })
+    exercise(
+        "protection_zone_exit_arms_aggression_lock_on_an_adjacent_tile",
+        (5, 1, 8),
+        StepDirection::North,
+        (5, 0, 8),
+        true,
+    )
 }
 
 #[test]
 fn ordinary_same_floor_step_does_not_arm_aggression_lock() -> TestResult {
-    super::item_look_fixtures::large_stack(|| {
-        exercise(
-            "ordinary_same_floor_step_does_not_arm_aggression_lock",
-            (2, 0, 8),
-            StepDirection::East,
-            (3, 0, 8),
-            false,
-        )
-    })
+    exercise(
+        "ordinary_same_floor_step_does_not_arm_aggression_lock",
+        (2, 0, 8),
+        StepDirection::East,
+        (3, 0, 8),
+        false,
+    )
 }
 
 fn exercise(
@@ -86,7 +79,7 @@ fn exercise(
         &serde_json::from_str(include_str!("../../../../../../tools/content-schema/spell-authoring/samples/starter-bundles/instant-magic_patch/dependencies.json"))?,
     ).map_err(debug)?;
     let book = crate::spell::SpellBook::new(vec![strike, heal]).map_err(debug)?;
-    run(async move |admin| {
+    run_async(async move |admin| {
         let h = Harness::create_with_admission_seed(admin, "m03_parity", true, false).await?;
         prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
@@ -126,7 +119,7 @@ fn exercise(
                 .initialize_first_entry_position(actor)
                 .map_err(debug)?;
             let mut states = owner.states.spell_states.lock().await;
-            let state = states
+            states
                 .initialize(
                     &runtime,
                     actor,
@@ -141,11 +134,7 @@ fn exercise(
                     owner.owner_now(),
                 )
                 .ok_or("spell state")?;
-            let _ = state;
-            let state = states
-                .get_mut(&runtime, actor, session)
-                .ok_or("caster state")?;
-            state.health = 1;
+            crate::gameplay_transport::actor_spell::tests::wound(&mut states, actor, session, 1);
         }
         owner
             .states

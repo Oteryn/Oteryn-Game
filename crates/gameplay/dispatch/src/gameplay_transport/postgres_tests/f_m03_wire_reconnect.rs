@@ -1,5 +1,6 @@
-use super::fixture::{Harness, debug, id, run};
+use super::fixture::{Harness, debug, id};
 use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
+use super::kill_reward_e2e_fixtures::scenario_thread::run_async;
 use super::{Dependencies, TestResult};
 use crate::content::qualify_native_entry_room;
 use crate::durability::fresh_admission::FreshAdmissionStore;
@@ -28,16 +29,16 @@ use std::time::Duration;
 
 #[test]
 fn teleport_step_landing_survives_resume_and_is_saved_on_logout() -> TestResult {
-    super::item_look_fixtures::large_stack(|| scenario(false))
+    scenario(false)
 }
 
 #[test]
 fn disconnect_before_step_publication_preserves_one_teleport_and_remaining_lock() -> TestResult {
-    super::item_look_fixtures::large_stack(|| scenario(true))
+    scenario(true)
 }
 
 fn scenario(lose_ack: bool) -> TestResult {
-    run(async move |admin| {
+    run_async(async move |admin| {
         let h = Harness::create_with_admission_seed(admin, "m03_reconnect", false, false).await?;
         let recovery = RecoverySource::start(&h).await?;
         prepare_owned_session(&h).await?;
@@ -310,10 +311,7 @@ fn scenario(lose_ack: bool) -> TestResult {
         {
             let runtime = owner.runtime.lock().await;
             let actual = runtime.read_actor_position(actor).map_err(debug)?;
-            assert_eq!(
-                actual.revision().get(),
-                position_before.revision().get() + 1
-            );
+            assert_eq!(actual.revision(), position_before.revision() + 1);
             let states = owner.states.spell_states.lock().await;
             assert_eq!(
                 states
