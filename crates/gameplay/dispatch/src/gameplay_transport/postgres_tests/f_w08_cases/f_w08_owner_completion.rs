@@ -5,6 +5,7 @@ use crate::content::bosses::activity_template::PinnedActivitySourceRoom;
 use crate::domain::soulpit::{EncounterPhase, SPAWN_DELAY_MICROS, WAVE_CHECK_DELAY_MICROS};
 use crate::foundation::{CommandId, CommandRef, MovementLocalPosition};
 use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand};
+use crate::map::boot::BundleCollisionIndexExt;
 use crate::map::view::MapFacts;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_protocol_oteryn::animus_mastery::{
@@ -679,9 +680,9 @@ async fn stage_second_player(
     Ok(peer)
 }
 
-async fn leave_before_first_wave(
-    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
-    instance: &crate::gameplay_transport::activity_runtime::RegisteredRuntime<'_>,
+async fn leave_before_first_wave<'a>(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'a, '_, '_>,
+    instance: &crate::gameplay_transport::activity_runtime::RegisteredRuntime<'a>,
     source: crate::gameplay_transport::connection::AdmittedSession,
 ) -> TestResult<crate::gameplay_transport::connection::AdmittedSession> {
     let into = owner
