@@ -17,6 +17,9 @@ type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const VECTOR: &[u8] = include_bytes!(
     "../../../docs/contracts/fixtures/client-directory-v1/directory-three-channels.json"
 );
+const EMPTY: &str = include_str!(
+    "../../../docs/contracts/fixtures/client-directory-v1-channels/directory-empty.json"
+);
 const TOKEN: &str = "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpbXF1eX2A";
 const OAUTH_CLIENT: &str = "019a5f4a-1000-7000-8000-000000000001";
 
@@ -26,7 +29,7 @@ fn field<'a>(input: &'a Value, key: &str) -> TestResult<&'a str> {
         .ok_or_else(|| format!("missing {key}").into())
 }
 
-fn serve(listener: &TcpListener, directory: Value, input: &Value) -> TestResult {
+fn serve(listener: &TcpListener, directory: Value, input: &Value, removed: bool) -> TestResult {
     for (index, expected) in [
         "GET /v1/client/directory",
         "POST /oauth/token",
@@ -36,6 +39,7 @@ fn serve(listener: &TcpListener, directory: Value, input: &Value) -> TestResult 
         "POST /v1/login",
     ]
     .into_iter()
+    .take(if removed { 4 } else { 6 })
     .enumerate()
     {
         let (mut stream, _) = listener.accept()?;
@@ -64,6 +68,7 @@ fn serve(listener: &TcpListener, directory: Value, input: &Value) -> TestResult 
         let mut body = vec![0; length];
         reader.read_exact(&mut body)?;
         let response = match index {
+            3 if removed => serde_json::from_str(EMPTY)?,
             0 | 3 => directory.clone(),
             1 => json!({"token_type":"Bearer","access_token":TOKEN,"expires_in":300,"scope":"game:ticket"}),
             2 => json!({"protocol_version":2,"characters":[{"character_id":input["character_id"],"world_id":input["world_id"],"name":"Directory Knight","availability":"AVAILABLE"}]}),
@@ -108,15 +113,25 @@ fn browser_callback(url: &str) -> TestResult {
     Ok(())
 }
 
-fn enter(scratch: &Path) -> TestResult {
-    let input: Value = serde_json::from_slice(&std::fs::read(scratch.join("input.json"))?)?;
+fn enter(scratch: &Path, removed: bool) -> TestResult {
+    let mut directory: Value = serde_json::from_slice(VECTOR)?;
+    let input: Value = if removed {
+        json!({
+            "world_id": directory["worlds"][0]["id"],
+            "channel_id": directory["worlds"][0]["channels"][1]["id"],
+            "character_id": "019a5f4a-3000-7000-8000-000000000008",
+        })
+    } else {
+        serde_json::from_slice(&std::fs::read(scratch.join("input.json"))?)?
+    };
     let world = field(&input, "world_id")?;
     let channel = field(&input, "channel_id")?;
     let character = field(&input, "character_id")?;
-    let mut directory: Value = serde_json::from_slice(VECTOR)?;
-    // The Game harness owns the seeded UUIDs. Bind its scope to Obscura in memory.
-    directory["worlds"][0]["id"] = world.into();
-    directory["worlds"][0]["channels"][1]["id"] = channel.into();
+    if !removed {
+        // The Game harness owns the seeded UUIDs. Bind its scope to Obscura in memory.
+        directory["worlds"][0]["id"] = world.into();
+        directory["worlds"][0]["channels"][1]["id"] = channel.into();
+    }
 
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let base = format!("http://{}", listener.local_addr()?);
@@ -145,7 +160,8 @@ fn enter(scratch: &Path) -> TestResult {
             channel_id: channel.id.clone(),
         })
     }));
-    config.select_character = Arc::new(|rows, _, _| {
+    config.select_character = Arc::new(move |rows, _, _| {
+        assert!(!removed, "removed channel reached character selection");
         assert_eq!(rows.len(), 1);
         assert!(rows[0].available);
         SelectionAction::Play {
@@ -155,11 +171,31 @@ fn enter(scratch: &Path) -> TestResult {
     });
     let server = std::thread::spawn({
         let input = input.clone();
-        move || serve(&listener, directory, &input)
+        move || serve(&listener, directory, &input, removed)
     });
     let client = ClientBootstrap::new()?.with_native_login(config);
     let admitted = client.request_gameplay_entry();
     form.finish(admitted.as_ref().map(|_| ()).map_err(Clone::clone));
+    if removed {
+        assert_eq!(
+            admitted.err(),
+            Some(GameplayEntryError::TopologyUnavailable)
+        );
+        // The scripted server completed at the owner directory read, before any
+        // ticket or Gateway route could be used to open a Game session.
+        server
+            .join()
+            .map_err(|_| "Platform fixture thread failed")??;
+        assert_eq!(
+            form.alert(),
+            Some((
+                "Login Error",
+                "The selected World or Channel is unavailable. Choose again when signing in."
+            ))
+        );
+        client.shutdown();
+        return Ok(());
+    }
     let admitted = admitted?;
     assert_eq!(
         (
@@ -197,21 +233,16 @@ fn client_directory_enters_selected_game_channel() -> TestResult {
     let scratch = std::env::var_os("CLIDIR_HANDOFF").ok_or("CLIDIR_HANDOFF missing")?;
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(move || enter(Path::new(&scratch)))?
+        .spawn(move || enter(Path::new(&scratch), false))?
         .join()
         .map_err(|_| "native client thread failed")?
 }
 
 #[test]
-fn removed_directory_channel_shows_login_refusal() {
-    // The existing OAuth test drives revalidation and proves this error occurs before ticketing.
-    let mut form = LoginForm::new(LoginSettings::default());
-    form.finish(Err(GameplayEntryError::TopologyUnavailable));
-    assert_eq!(
-        form.alert(),
-        Some((
-            "Login Error",
-            "The selected World or Channel is unavailable. Choose again when signing in."
-        ))
-    );
+fn removed_directory_channel_shows_login_refusal() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| enter(tempfile::tempdir()?.path(), true))?
+        .join()
+        .map_err(|_| "native client thread failed")?
 }
