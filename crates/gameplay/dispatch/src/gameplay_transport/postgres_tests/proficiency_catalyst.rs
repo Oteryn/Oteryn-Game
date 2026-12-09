@@ -261,8 +261,39 @@ fn unknown_scenario(combined: bool) -> TestResult {
         let generation = controller.active().ok_or("active")?;
         let room = pin.qualified_room().clone();
         let frame_digest = pin.frame_binding().digest();
+        let (content_pin, room, frame_digest, cells) = if combined {
+            let index = generation.native_gameplay().and_then(|native| native.item_index()).ok_or("catalyst item index")?;
+            let reference = |key| index.definition_ref("Item", key, index.revision(key)?);
+            let (bytes, pins) = crate::map::boot::tests::bundle_with_item_ids(
+                (SWORD, reference(SWORD).ok_or("sword reference")?.get() - 1),
+                (GOLD, reference(GOLD).ok_or("gold reference")?.get() - 1),
+            );
+            let base = crate::map::load(&bytes, &pins).map_err(debug)?;
+            let channel = crate::foundation::ChannelId::decode(&id(43)).map_err(debug)?;
+            let map = crate::map::boot::boot(&bytes, &crate::map::boot::BootPins {
+                map_revision: crate::map::overlay::map_revision(&base),
+                bundle: pins,
+                start: crate::map::overlay::TilePos { x: 7, y: 0, floor: -7 },
+            }, world, channel, |key| Some(crate::map::facts::ItemDefinition {
+                reference: reference(key)?,
+                solid: Some(false),
+                blocks_projectile: false,
+                pickupable: true,
+                door: false,
+            })).map_err(debug)?;
+            let cells = map.movement_cells(room.movement_cells()).map_err(debug)?;
+            let room = super::rust_lottery_fixtures::bundle_action_room(&room, &map, world, &cells)?;
+            let frame = map.frame_binding_digest(world);
+            let content = crate::foundation::ChannelContentPin::from_activation(
+                world, pin.activation_sequence(), pin.identity().server_artifact_digest(),
+                pin.identity().client_artifact_digest(), frame, map.map_revision_digest(), (7, 0, 7),
+            );
+            (content, room, frame, Some(cells))
+        } else {
+            (pin.into_channel_pin(), room, frame_digest, None)
+        };
         let deps = Dependencies::with_content(
-            pin.into_channel_pin(),
+            content_pin,
             room,
             crate::spell::cast::v1_spell_book().map_err(debug)?,
         )?;
@@ -284,6 +315,8 @@ fn unknown_scenario(combined: bool) -> TestResult {
         owner.proficiency_catalogue = Some(Arc::clone(&catalogue));
         if let Some(recovery) = &recovery {
             owner.evidence = &recovery.evidence;
+            owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&deps.room));
+            owner.movement_cells = cells.as_ref().ok_or("bundled catalyst cells")?.into();
             super::initialize_positioned_actor_with_lease(&owner, &deps).await?;
         } else {
             deps.initialize(&owner).await;
@@ -351,6 +384,7 @@ async fn combined_fault(
     admitted.continuity.selected_capabilities = SelectedCapabilities::select(
         owner.offered_capabilities(), &[4, 6, 11, 15, 18],
     ).ok_or("catalyst capabilities")?;
+    assert_eq!(admitted.continuity.selected_capabilities.as_slice(), &[4, 6, 11, 15, 18]);
     let ingress = &owner.states.command_ingress;
     ingress.admit(admitted.game_session_id);
     let catalyst = lookup(CATALYST).ok_or("catalyst index")?;
