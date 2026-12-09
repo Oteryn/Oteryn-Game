@@ -57,7 +57,6 @@ pub(in crate::gameplay_transport) enum UseReceipt {
     PartyHunt {
         fence: CurrentCharacterItemFence,
         binding: [u8; 32],
-        plan: Option<std::sync::Arc<super::super::analyser_party::shared::Plan>>,
     },
     Planting(Vec<u8>),
     PromotionScroll(PromotionScrollReceiptKey),

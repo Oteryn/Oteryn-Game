@@ -49,6 +49,8 @@ pub(super) fn run_notices(admin: String) -> TestResult {
 pub(super) enum HuntCase {
     Reset,
     ResetRecovery,
+    ResetPendingRead,
+    ResetLeaderExpiry,
     Valuation,
     NpcPrices,
 }

@@ -58,7 +58,7 @@ pub(super) fn retain_store_read_refusal(
             admitted.continuity.connection_generation,
             admitted.continuity.server_sequence,
             true,
-            &[],
+            &super::wake_exit::store_read_refusal_payload(admitted, command.command_type, write),
         );
     }
 }

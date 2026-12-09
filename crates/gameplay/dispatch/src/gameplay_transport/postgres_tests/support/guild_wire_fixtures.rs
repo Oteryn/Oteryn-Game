@@ -610,6 +610,20 @@ pub(super) async fn lost_ack(
     pool: &sqlx::PgPool,
     receipt_table: &'static str,
 ) -> TestResult<Vec<u8>> {
+    let (lost, reference) =
+        commit_without_reply(owner, admitted, kind, payload, pool, receipt_table).await?;
+    let (_, reply) = super::item_mutation_receipt::recover(owner, lost, reference).await?;
+    Ok(reply)
+}
+
+pub(super) async fn commit_without_reply(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    kind: u32,
+    payload: &[u8],
+    pool: &sqlx::PgPool,
+    receipt_table: &'static str,
+) -> TestResult<(AdmittedSession, crate::foundation::CommandRef)> {
     use crate::foundation::{CommandId, CommandRef};
     use std::time::Duration;
     let id = admitted.continuity.next_command_id;
@@ -653,6 +667,5 @@ pub(super) async fn lost_ack(
     assert!(committed, "the PostgreSQL COMMIT must complete for command {kind}");
     assert!(result.is_err(), "the first stream cannot acknowledge command {kind}: {result:?}");
     eprintln!("POSTGRES_COMMIT_ACK_LOST command={kind} ordinal={id} receipt={receipt_table}");
-    let (_, reply) = super::item_mutation_receipt::recover(owner, lost, reference).await?;
-    Ok(reply)
+    Ok((lost, reference))
 }

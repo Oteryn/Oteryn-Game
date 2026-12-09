@@ -17,6 +17,22 @@ fn analyser_party_reset_recovery_keeps_member_loot() -> super::TestResult {
 }
 
 #[test]
+fn analyser_party_member_reads_committed_reset_before_leader_reply() -> super::TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    run_hunt(admin, HuntCase::ResetPendingRead)
+}
+
+#[test]
+fn analyser_party_member_totals_and_valuation_survive_leader_grace_expiry() -> super::TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    run_hunt(admin, HuntCase::ResetLeaderExpiry)
+}
+
+#[test]
 fn analyser_party_valuation_through_route_reprices_retained_counts() -> super::TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());

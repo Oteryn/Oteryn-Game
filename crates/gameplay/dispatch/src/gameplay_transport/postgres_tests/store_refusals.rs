@@ -25,7 +25,7 @@ fn store_browse_refuses_stale_cursor_separately_from_unavailable_catalogue() -> 
         return Ok(());
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("store-browse-refusal", || {
-        scenario("store_browse_refusal", true)
+        scenario("store_browse_refusal", Case::Browse)
     })
 }
 
@@ -35,11 +35,36 @@ fn store_action_distinguishes_invalid_request_from_missing_authority() -> TestRe
         return Ok(());
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("store-action-refusal", || {
-        scenario("store_action_refusal", false)
+        scenario("store_action_refusal", Case::Action)
     })
 }
 
-fn scenario(name: &str, is_browse: bool) -> TestResult {
+#[test]
+fn store_catalogue_platform_failure_keeps_negotiated_unavailable() -> TestResult {
+    platform_read_failure("store_catalogue_balance_failure", Case::CatalogueBalance)
+}
+
+#[test]
+fn store_browse_platform_failure_keeps_negotiated_unavailable() -> TestResult {
+    platform_read_failure("store_browse_balance_failure", Case::BrowseBalance)
+}
+
+fn platform_read_failure(name: &'static str, case: Case) -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run(name, move || scenario(name, case))
+}
+
+#[derive(Clone, Copy)]
+enum Case {
+    Browse,
+    Action,
+    CatalogueBalance,
+    BrowseBalance,
+}
+
+fn scenario(name: &str, case: Case) -> TestResult {
     run(async |admin| {
         let harness = Harness::create_with_admission_seed(admin, name, true, false).await?;
         prepare_current_session(&harness).await?;
@@ -77,6 +102,7 @@ fn scenario(name: &str, is_browse: bool) -> TestResult {
             Some(crate::gameplay_transport::item_fence_of(current).ok_or("fence")?);
         let ledger = Arc::new(SyncMutex::new(Ledger {
             balance: 60,
+            fail_balance: matches!(case, Case::CatalogueBalance | Case::BrowseBalance),
             world: uuid(admitted.world_id.as_bytes()),
             ..Ledger::default()
         }));
@@ -84,10 +110,12 @@ fn scenario(name: &str, is_browse: bool) -> TestResult {
             Box::new(FakePlatform(ledger)),
             "oteryn-game/store-consumer".into(),
         ))));
-        let result = if is_browse {
-            browse(&mut owner, &mut admitted).await
-        } else {
-            action(&owner, &mut admitted).await
+        let result = match case {
+            Case::Browse => browse(&mut owner, &mut admitted).await,
+            Case::Action => action(&owner, &mut admitted).await,
+            Case::CatalogueBalance | Case::BrowseBalance => {
+                balance_failure(&owner, &mut admitted, case).await
+            }
         };
         drop(owner);
         drop(authority);
@@ -192,4 +220,48 @@ fn assert_refusal(result: &(CommandStatus, Vec<u8>), reason: RefusalDetail) -> T
         (&[][..], Some(reason))
     );
     Ok(())
+}
+
+async fn balance_failure(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    case: Case,
+) -> TestResult {
+    let (kind, body) = if matches!(case, Case::CatalogueBalance) {
+        (
+            wire::COMMAND_TYPE_STORE_CATALOGUE_PAGE,
+            wire::encode_catalogue_request(&wire::StoreCatalogueRequest {
+                category: "featured".into(),
+                page_cursor: String::new(),
+            })
+            .map_err(debug)?,
+        )
+    } else {
+        (
+            wire::browse::COMMAND_TYPE,
+            wire::browse::Query {
+                category: "featured".into(),
+                search: "no matches expected 4e8df4b9".into(),
+                sort: 0,
+                cursor: String::new(),
+            }
+            .encode()
+            .map_err(debug)?,
+        )
+    };
+    let command = [(kind, body)];
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(offers(), &[66, wire::CAPABILITY_STORE_V1])
+            .ok_or("legacy Store selection")?;
+    assert_eq!(
+        serve(owner, admitted, &command).await?,
+        [(CommandStatus::Rejected, vec![])]
+    );
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(offers(), &[66, wire::CAPABILITY_STORE_V1, 744])
+            .ok_or("negotiated Store selection")?;
+    let reply = serve(owner, admitted, &command).await?;
+    assert_eq!(reply.len(), 1);
+    eprintln!("STORE_PLATFORM_READ_FAILURE_POSTGRES_EXECUTED command={kind}");
+    assert_refusal(&reply[0], RefusalDetail::Unavailable)
 }

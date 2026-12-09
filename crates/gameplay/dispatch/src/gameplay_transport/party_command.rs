@@ -165,7 +165,7 @@ fn unavailable(step: &'static str) -> Option<Vec<u8>> {
 #[derive(Default)]
 struct PartyAttempt {
     busy: bool,
-    hunt_plan: Option<std::sync::Arc<super::analyser_party::shared::Plan>>,
+    hunt_commit_attempted: bool,
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -376,11 +376,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.states.command_ingress.bind_use_receipt(
                 reference,
                 &payload,
-                super::session_ingress::UseReceipt::PartyHunt {
-                    fence,
-                    binding,
-                    plan: attempt.hunt_plan.clone(),
-                },
+                super::session_ingress::UseReceipt::PartyHunt { fence, binding },
             );
         }
         let hunt_index = if hunt {
@@ -422,11 +418,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &mut failed_step,
                 &mut *view,
                 &mut hunt_reply,
-                &mut attempt.hunt_plan,
+                &mut attempt.hunt_commit_attempted,
             );
             let outcome = pass.run_with_context(&mut ctx, move |holder, deadline, ctx| {
             Box::pin(async move {
-                let (owner, permit, runtime, attack, step, session_view, hunt_reply, hunt_plan) = ctx;
+                let (owner, permit, runtime, attack, step, session_view, hunt_reply, hunt_commit_attempted) = ctx;
                 let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
                 **step = "item_authority";
                 let authority = match item_tx::assert_spell_item_authority_in_transaction(&mut tx, permit, owner.root, owner.character, owner.holder, &fence, CommandRef::new(admitted.game_session_id, command), binding).await {
@@ -460,7 +456,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let view = world_party::ingress::read_in_transaction(&mut tx, &authority).await.map_err(|_| DurabilityError::Unavailable)?;
                 if hunt_mutation {
                     #[cfg(test)]
-                    if hunt_plan.is_some()
+                    if **hunt_commit_attempted
                         && FAIL_PARTY_HUNT_INLINE_RECEIPT_READ.try_with(|()| ()).is_ok()
                     {
                         return Err(DurabilityError::Unavailable);
@@ -506,18 +502,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         tx.rollback().await?;
                         return Ok(Err(RefusalDetail::Unavailable));
                     };
-                    world_party::ingress::write_hunt_receipt(&mut tx, &authority, command_type, binding, &payload).await?;
-                    let plan = std::sync::Arc::new(plan);
-                    // Start collecting reset totals before COMMIT while the runtime guard
-                    // excludes loot publication. The receipt can remain unresolved after return.
-                    plan.stage_reset(&owner.states.analyser);
-                    owner.states.command_ingress.set_use_receipt(
-                        reference,
-                        Some(super::session_ingress::UseReceipt::PartyHunt {
-                            fence, binding, plan: Some(std::sync::Arc::clone(&plan)),
-                        }),
-                    );
-                    **hunt_plan = Some(plan);
+                    let receipt = world_party::ingress::write_hunt_receipt(&mut tx, &authority, command_type, binding, &payload).await?;
+                    // Stage before COMMIT while the runtime guard excludes loot publication.
+                    // Each member retains its candidate until the World receipt proves the outcome.
+                    plan.stage_reset(&owner.states.analyser, receipt);
+                    **hunt_commit_attempted = true;
                     **step = "hunt_commit";
                     let committed = crate::durability::party_kill_xp::commit_party_kill_transaction(tx, deadline).await;
                     if matches!(&committed, Err(DurabilityError::CommitOutcomeUnknown)) {
@@ -529,6 +518,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         super::command_write::record_unresolved();
                         return Err(DurabilityError::CommitOutcomeUnknown);
                     }
+                    let _ = plan.apply_committed(&owner.states.analyser, receipt);
                     **hunt_reply = Some((payload, snapshot));
                     super::command_write::record_committed();
                     return Ok(Ok(None));
@@ -547,9 +537,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Once the exact receipt is known, live boundary projection is best effort.
         if let Some((payload, snapshot)) = hunt_reply {
             let _ = runtime.project_world_party(actor, admitted.game_session_id, snapshot);
-            if let Some(plan) = attempt.hunt_plan.take() {
-                let _ = plan.apply_committed(&self.states.analyser, false);
-            }
             view.hunt_reply = Some(Ok(payload));
             return None;
         }

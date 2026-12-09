@@ -527,12 +527,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             return super::store::purchase_recovery::recover(self, reference, recovery).await;
         }
-        if let UseReceipt::PartyHunt {
-            fence,
-            binding,
-            ref plan,
-        } = receipt
-        {
+        if let UseReceipt::PartyHunt { fence, binding } = receipt {
             if lost.item_fence != Some(fence) {
                 return None;
             }
@@ -544,9 +539,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             else {
                 return ingress.complete_reconciled(reference, true, &[]);
             };
-            if let Some(plan) = plan {
-                plan.apply_committed(&self.states.analyser, true)?;
-            }
             return ingress.complete_reconciled(reference, false, &bytes);
         }
         if let UseReceipt::Consumable(retained) = &receipt {
@@ -884,8 +876,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if *original != fence {
                 return None;
             }
-            let payload =
-                Box::pin(self.read_house_guild_command_receipt(reference, fence, receipt)).await?;
+            let payload = Box::pin(
+                self.read_house_guild_command_receipt(reference, fence, receipt, loss_epoch),
+            )
+            .await?;
             return match payload {
                 Some(payload) => ingress.complete_reconciled(reference, false, &payload),
                 None => ingress.complete_reconciled(reference, true, &[]),

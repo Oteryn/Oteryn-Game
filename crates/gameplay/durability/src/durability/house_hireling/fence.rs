@@ -8,7 +8,7 @@ use crate::foundation::RuntimeScopeRefV1;
 use sqlx::{Postgres, Row, Transaction};
 
 /// Recheck the authenticated loss under the original House item fence.
-/// The calling receipt owner holds its command lock before taking this lock.
+/// Call under the recovery and admission relation locks, in the receipt owner's lock order.
 pub(crate) async fn assert_house_loss_fence(
     tx: &mut Transaction<'_, Postgres>,
     node: &NodeIncarnationProof,

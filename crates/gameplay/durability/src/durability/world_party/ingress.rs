@@ -217,7 +217,7 @@ pub async fn write_hunt_receipt(
     command_type: u32,
     binding: [u8; 32],
     payload: &[u8],
-) -> std::result::Result<(), DurabilityError> {
+) -> std::result::Result<[u8; 16], DurabilityError> {
     let command = authority.command();
     let world = authority.runtime_scope().world_id();
     // Keep the shared intent valid JSON for the party invitation rate query.
@@ -225,13 +225,13 @@ pub async fn write_hunt_receipt(
         "schema": "WORLD_PARTY_HUNT_COMMAND/v1",
         "command_type": command_type,
     })).map_err(|_| DurabilityError::InvalidStoredState)?;
-    sqlx::query(
+    let receipt: Vec<u8> = sqlx::query_scalar(
         "INSERT INTO game_world_party_receipts
          (game_session_id,command_id,receipt_id,world_id,character_id,connection_generation,
           lease_generation,scope_generation,intent,binding,result)
          VALUES(encode($1,'hex')::uuid,$2::text::numeric,game_character_uuid_v7(),
                 encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5::text::numeric,$6::text::numeric,
-                $7::text::numeric,$8,$9,$10)",
+                $7::text::numeric,$8,$9,$10) RETURNING uuid_send(receipt_id)",
     )
     .bind(command.game_session_id().as_bytes().as_slice())
     .bind(command.command_id().get().to_string())
@@ -243,9 +243,31 @@ pub async fn write_hunt_receipt(
     .bind(intent)
     .bind(binding.as_slice())
     .bind(json!({"hunt_reply": payload}))
-    .execute(&mut **tx)
+    .fetch_one(&mut **tx)
     .await?;
-    Ok(())
+    receipt
+        .try_into()
+        .map_err(|_| DurabilityError::InvalidStoredState)
+}
+
+/// Resolve a staged reset using the immutable receipt inserted by its transaction.
+pub async fn hunt_reset_committed(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &SpellItemAuthority,
+    receipt: [u8; 16],
+) -> std::result::Result<bool, RefusalDetail> {
+    let (world, _) = owner(tx, authority)
+        .await
+        .map_err(|_| RefusalDetail::Unavailable)?;
+    sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_world_party_receipts
+         WHERE receipt_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid)",
+    )
+    .bind(receipt.as_slice())
+    .bind(world.as_slice())
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|_| RefusalDetail::Unavailable)
 }
 
 pub async fn hunt_settings_in_transaction(

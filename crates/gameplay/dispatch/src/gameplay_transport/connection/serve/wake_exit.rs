@@ -76,7 +76,7 @@ pub(crate) fn reject_parked_command(
     if super::command::store_prewrite_command(command_type) {
         return Ok(ParkedCommandExit::Reply(
             CommandStatus::Rejected,
-            Vec::new(),
+            store_read_refusal_payload(admitted, command_type, state),
         ));
     }
     if routing::npc_trade::packed_command(&selected, command) {
@@ -94,6 +94,26 @@ pub(crate) fn reject_parked_command(
         );
     }
     unissued_refusal(selected, command_type, channel_step_expiry)
+}
+
+pub(super) fn store_read_refusal_payload(
+    admitted: &AdmittedSession,
+    command_type: u32,
+    state: WriteState,
+) -> Vec<u8> {
+    use oteryn_protocol_oteryn::{refusal_detail::RefusalDetail, store};
+    if matches!(state, WriteState::ReceiptReadFailed(_))
+        && matches!(
+            command_type,
+            store::COMMAND_TYPE_STORE_CATALOGUE_PAGE
+                | store::browse::COMMAND_TYPE
+                | store::browse::COMMAND_TYPE_RECENT
+        )
+    {
+        crate::gameplay_transport::store::refused(*admitted, RefusalDetail::Unavailable).1
+    } else {
+        Vec::new()
+    }
 }
 
 fn unissued_refusal(

@@ -1,12 +1,12 @@
 //! ANALYSER-EMIT-1: bounded advisory facts, derived only from committed outcomes.
 //! Rules never read these facts. Only selected, exact actor/session bindings have queues.
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::num::{NonZeroU16, NonZeroU32};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex};
 
 use super::analyser_party::{
     Totals,
-    shared::{Boundary, LocalMember, Plan},
+    shared::{Boundary, LocalMember},
 };
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
@@ -49,7 +49,8 @@ fn entity_ref(actor: ExactActorRef) -> oteryn_protocol_oteryn::world_spatial_ent
 
 #[derive(Debug)]
 struct PendingHuntReset {
-    plan: Weak<Plan>,
+    receipt: [u8; 16],
+    boundary: Boundary,
     totals: Totals,
 }
 
@@ -62,7 +63,7 @@ struct Stream {
     pending: AnalyserPendingQueue,
     totals: Totals,
     hunt: Option<(Boundary, Totals)>,
-    pending_hunt_resets: Vec<PendingHuntReset>,
+    pending_hunt_reset: Option<PendingHuntReset>,
     started: std::time::Instant,
     items: Option<Arc<crate::content::item_ref::ItemDefinitionIndex>>,
 }
@@ -111,7 +112,7 @@ impl AnalyserStreams {
                 pending: AnalyserPendingQueue::default(),
                 totals: Default::default(),
                 hunt: None,
-                pending_hunt_resets: Vec::new(),
+                pending_hunt_reset: None,
                 started: std::time::Instant::now(),
                 items,
             },
@@ -145,13 +146,9 @@ impl AnalyserStreams {
             if let Some((_, totals)) = &mut held.hunt {
                 totals.observe(&fact);
             }
-            held.pending_hunt_resets.retain_mut(|reset| {
-                if reset.plan.strong_count() == 0 {
-                    return false;
-                }
+            if let Some(reset) = &mut held.pending_hunt_reset {
                 reset.totals.observe(&fact);
-                true
-            });
+            }
             let attacker = attacker
                 .filter(|attacker| held.attributed && *attacker != actor)
                 .filter(|_| {
@@ -223,36 +220,54 @@ impl AnalyserStreams {
         Some(())
     }
 
-    pub(super) fn stage_hunt_reset(&self, members: &[LocalMember], plan: &Arc<Plan>) {
+    pub(super) fn pending_hunt_receipts<'a>(
+        &self,
+        members: impl Iterator<Item = &'a LocalMember>,
+    ) -> Option<BTreeSet<[u8; 16]>> {
+        let mut streams = self.0.lock().ok()?;
+        Some(
+            members
+                .filter_map(|member| {
+                    let held = streams
+                        .get_mut(&member.session)
+                        .filter(|held| held.actor == member.actor)?;
+                    let reset = held.pending_hunt_reset.as_ref()?;
+                    if member.boundary.same_membership(reset.boundary) {
+                        Some(reset.receipt)
+                    } else {
+                        held.pending_hunt_reset = None;
+                        None
+                    }
+                })
+                .collect(),
+        )
+    }
+
+    pub(super) fn stage_hunt_reset(&self, members: &[LocalMember], receipt: [u8; 16]) {
         let Ok(mut streams) = self.0.lock() else {
             return;
         };
-        let plan = Arc::downgrade(plan);
         for member in members {
             if let Some(held) = streams
                 .get_mut(&member.session)
                 .filter(|held| held.actor == member.actor)
             {
-                // The receipt plan owns this candidate's lifetime. An aborted reset
-                // can leave the same interval number available for another attempt.
-                held.pending_hunt_resets
-                    .retain(|reset| reset.plan.strong_count() != 0);
-                held.pending_hunt_resets.push(PendingHuntReset {
-                    plan: Weak::clone(&plan),
+                held.pending_hunt_reset = Some(PendingHuntReset {
+                    receipt,
+                    boundary: member.boundary,
                     totals: Totals::default(),
                 });
             }
         }
     }
 
-    pub(super) fn complete_hunt_reset(
+    pub(super) fn settle_hunt_reset<'a>(
         &self,
-        members: &[LocalMember],
-        plan: &Arc<Plan>,
-        recovered: bool,
+        members: impl Iterator<Item = &'a LocalMember>,
+        receipt: [u8; 16],
+        committed: bool,
     ) -> Option<()> {
         let mut streams = self.0.lock().ok()?;
-        let plan = Arc::downgrade(plan);
         for member in members {
             let Some(held) = streams
                 .get_mut(&member.session)
@@ -260,22 +275,11 @@ impl AnalyserStreams {
             else {
                 continue;
             };
-            let Some(pending) = held
-                .pending_hunt_resets
-                .iter()
-                .position(|reset| reset.plan.ptr_eq(&plan))
-            else {
-                continue;
-            };
-            let reset = held.pending_hunt_resets.swap_remove(pending);
-            // Recovery can follow a read that installed the same boundary with
-            // missing history, or a membership change or reset that superseded it.
-            if !recovered
-                || held.hunt.as_ref().is_none_or(|(current, _)| {
-                    *current == member.boundary || member.boundary.follows(*current)
-                })
-            {
-                held.hunt = Some((member.boundary, reset.totals));
+            let reset = held.pending_hunt_reset.take_if(|reset| {
+                reset.receipt == receipt && member.boundary.same_membership(reset.boundary)
+            });
+            if committed && let Some(reset) = reset {
+                held.hunt = Some((reset.boundary, reset.totals));
             }
         }
         Some(())
