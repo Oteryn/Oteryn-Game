@@ -2,7 +2,9 @@ use oteryn_client::play::{PlayLink, play_channel, run_session};
 use oteryn_client_ui::player_trade::{Intent, panel_text};
 use oteryn_protocol_oteryn::{
     self as wire, CommandStatus, MessageType, item_view, player_trade,
-    world_spatial_entities::EntityRef,
+    world_spatial_entities::{
+        self, EntityDetail, EntityKind, EntityRef, WorldSpatialEntitiesSnapshot, WorldSpatialEntity,
+    },
 };
 use oteryn_session::{Admission, Session, read_frame, write_frame};
 use std::{num::NonZeroU32, time::Duration};
@@ -199,33 +201,73 @@ impl Player {
                 })?,
             )
             .await?;
-            let spatial = wire::world_spatial::encode_world_spatial(
-                &wire::world_spatial::WorldSpatialObservation {
-                    content_generation: [0x11; 32],
-                    actor_position: wire::world_spatial::ActorPosition {
-                        x: 100,
-                        y: 200,
-                        floor: 0,
-                    },
+            let actor_position = wire::world_spatial::ActorPosition {
+                x: 100,
+                y: 200,
+                floor: 0,
+            };
+            let player = |entity, position| WorldSpatialEntity {
+                motion: None,
+                display_name: None,
+                kind: EntityKind::Player,
+                entity,
+                position,
+                detail: EntityDetail::Actor {
+                    direction: wire::world_spatial::StepDirection::North,
+                    appearance_ref: 1,
+                    health_percent: 100,
                 },
-            );
+            };
+            let partner = state.partner.ok_or("snapshot trade partner")?;
+            let spatial =
+                world_spatial_entities::encode_world_spatial_entities_snapshot_with_item_handles(
+                    &WorldSpatialEntitiesSnapshot {
+                        content_generation: [0x11; 32],
+                        actor_position,
+                        own_identity: me.identity,
+                        entities: vec![
+                            player(me, actor_position),
+                            player(
+                                partner,
+                                wire::world_spatial::ActorPosition {
+                                    x: actor_position.x + 1,
+                                    ..actor_position
+                                },
+                            ),
+                        ],
+                    },
+                )
+                .map_err(|error| format!("{error:?}"))?;
             let overlay = wire::world_object::encode_world_object_overlay_snapshot(&[])
                 .map_err(|error| format!("{error:?}"))?;
             let payloads = [
-                (1, spatial),
-                (2, overlay),
+                (
+                    wire::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+                    world_spatial_entities::SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2,
+                    spatial,
+                ),
+                (
+                    wire::world_object::STATE_DOMAIN_WORLD_OBJECT_OVERLAY,
+                    wire::world_object::SNAPSHOT_TYPE_WORLD_OBJECT_OVERLAY_V1,
+                    overlay,
+                ),
                 (
                     item_view::STATE_DOMAIN_CHARACTER_INVENTORY,
+                    item_view::SNAPSHOT_TYPE_CHARACTER_INVENTORY_V1,
                     inventory_bytes(own)?,
                 ),
-                (player_trade::STATE_DOMAIN_PLAYER_TRADE, trade_bytes(state)?),
+                (
+                    player_trade::STATE_DOMAIN_PLAYER_TRADE,
+                    1,
+                    trade_bytes(state)?,
+                ),
             ];
             let domains = payloads
                 .each_ref()
-                .map(|(domain_id, payload)| wire::DomainSnapshot {
+                .map(|(domain_id, snapshot_type, payload)| wire::DomainSnapshot {
                     domain_id: *domain_id,
                     revision: 1,
-                    snapshot_type: 1,
+                    snapshot_type: *snapshot_type,
                     payload,
                 });
             for frame in wire::encode_single_chunk_snapshot(1, 1, 1, &domains)? {
