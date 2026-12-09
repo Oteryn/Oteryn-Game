@@ -881,10 +881,12 @@ fn scenario_with_recovery(
             (2, 11, -7),
         );
         super::boss_activity_fixtures::issue_content_and_reset(&h, &channel_pin).await?;
-        let deps = Dependencies::with_content(
+        // The combat parity case keeps two targets alive across the rank change.
+        let deps = Dependencies::with_content_and_capacity(
             channel_pin,
             room,
             crate::spell::cast::v1_spell_book().map_err(debug)?,
+            6,
         )?;
         let mut owner = deps.owner(&h, &authority);
         owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&deps.room));
