@@ -128,17 +128,17 @@ fn run(name: &'static str, case: Case) -> TestResult {
         admitted.item_fence =
             Some(crate::gameplay_transport::item_fence_of(current).ok_or("item fence")?);
         admitted.first_entry = FirstEntryOutcome::Positioned;
+        admitted.runtime_actor = Some(deps.actor);
+        deps.runtime
+            .lock()
+            .await
+            .bind_attacker_lease(
+                deps.actor,
+                admitted.game_session_id,
+                current.current_character_lease(),
+            )
+            .map_err(debug)?;
         let capabilities: &[u32] = if matches!(case, Case::LostAck) {
-            admitted.runtime_actor = Some(deps.actor);
-            deps.runtime
-                .lock()
-                .await
-                .bind_attacker_lease(
-                    deps.actor,
-                    admitted.game_session_id,
-                    current.current_character_lease(),
-                )
-                .map_err(debug)?;
             &[4, 6, 12, 14, 39, 179]
         } else {
             &[4, 6, 12, 14, 179]
