@@ -12,10 +12,14 @@ use wire::skill_display::{
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 const DEADLINE: Duration = Duration::from_secs(5);
-const CAPS: &[u32] = &[CAPABILITY_ACTOR_SPELL_CATALOG_V1, CAPABILITY_SKILL_DISPLAY_V1];
+const CAPS: &[u32] = &[
+    CAPABILITY_ACTOR_SPELL_CATALOG_V1,
+    CAPABILITY_SKILL_DISPLAY_V1,
+];
 
 // A Light Healing catalogue entry at level 8, with both learning and availability set.
-const LEARNED_CATALOG: &[u8] = b"\x0a\x21\x08\x13\x12\x0dLight Healing\x1a\x05exura\x20\x08\x28\x14\x40\x01\x48\x01\x50\x01";
+const LEARNED_CATALOG: &[u8] =
+    b"\x0a\x22\x08\x13\x12\x0dLight Healing\x1a\x05exura\x20\x08\x28\x14\x40\x01\x48\x01\x50\x01";
 
 fn id(marker: u8) -> [u8; 16] {
     let mut bytes = [marker; 16];
@@ -66,34 +70,64 @@ fn skills_wire(earned: bool) -> [u8; 224] {
 
 async fn accept(peer: &mut DuplexStream) -> Result<(), Error> {
     read_frame(peer).await?;
-    write_frame(peer, &wire::encode_server_accepted(&wire::ServerAcceptedValue {
-        game_session_id: wire::GameSessionId::decode(&id(1))?,
-        world_id: wire::WorldId::decode(&id(2))?,
-        channel_id: wire::ChannelId::decode(&id(3))?,
-        connection_generation: 1,
-        current_server_sequence: 0,
-        next_command_id: 1,
-        schema_revision: 1,
-        selected_capabilities: CAPS,
-    })?).await?;
-    let position = wire::world_spatial::encode_world_spatial(&wire::world_spatial::WorldSpatialObservation {
-        content_generation: [17; 32],
-        actor_position: wire::world_spatial::ActorPosition { x: 100, y: 200, floor: 0 },
-    });
+    write_frame(
+        peer,
+        &wire::encode_server_accepted(&wire::ServerAcceptedValue {
+            game_session_id: wire::GameSessionId::decode(&id(1))?,
+            world_id: wire::WorldId::decode(&id(2))?,
+            channel_id: wire::ChannelId::decode(&id(3))?,
+            connection_generation: 1,
+            current_server_sequence: 0,
+            next_command_id: 1,
+            schema_revision: 1,
+            selected_capabilities: CAPS,
+        })?,
+    )
+    .await?;
+    let position =
+        wire::world_spatial::encode_world_spatial(&wire::world_spatial::WorldSpatialObservation {
+            content_generation: [17; 32],
+            actor_position: wire::world_spatial::ActorPosition {
+                x: 100,
+                y: 200,
+                floor: 0,
+            },
+        });
     let overlay = wire::world_object::encode_world_object_overlay_snapshot(&[])
         .map_err(|error| format!("{error:?}"))?;
-    for frame in wire::encode_single_chunk_snapshot(1, 1, 1, &[
-        wire::DomainSnapshot { domain_id: 1, revision: 1, snapshot_type: 1, payload: &position },
-        wire::DomainSnapshot { domain_id: 2, revision: 1, snapshot_type: 1, payload: &overlay },
-        wire::DomainSnapshot { domain_id: STATE_DOMAIN_ACTOR_SPELL_CATALOG, revision: 1, snapshot_type: 1, payload: &[] },
-    ])? {
+    for frame in wire::encode_single_chunk_snapshot(
+        1,
+        1,
+        1,
+        &[
+            wire::DomainSnapshot {
+                domain_id: 1,
+                revision: 1,
+                snapshot_type: 1,
+                payload: &position,
+            },
+            wire::DomainSnapshot {
+                domain_id: 2,
+                revision: 1,
+                snapshot_type: 1,
+                payload: &overlay,
+            },
+            wire::DomainSnapshot {
+                domain_id: STATE_DOMAIN_ACTOR_SPELL_CATALOG,
+                revision: 1,
+                snapshot_type: 1,
+                payload: &[],
+            },
+        ],
+    )? {
         write_frame(peer, &frame).await?;
     }
     Ok(())
 }
 
 #[test]
-fn earned_xp_and_spell_replay_refresh_client_skills_and_keep_one_catalog_entry() -> Result<(), Error> {
+fn earned_xp_and_spell_replay_refresh_client_skills_and_keep_one_catalog_entry() -> Result<(), Error>
+{
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(|| {
@@ -101,13 +135,18 @@ fn earned_xp_and_spell_replay_refresh_client_skills_and_keep_one_catalog_entry()
                 let (client, mut peer) = tokio::io::duplex(64 << 10);
                 let (server, session) = tokio::join!(
                     accept(&mut peer),
-                    Session::admit(client, Admission {
-                        appearance_items: None, schema_revision: 1,
-                        character_id: wire::CharacterId::decode(&id(4))?,
-                        admission_material: b"c14-progression-replay",
-                        client_build_id: "c14-progression-replay",
-                        supported_capabilities: CAPS, deadline: DEADLINE,
-                    }),
+                    Session::admit(
+                        client,
+                        Admission {
+                            appearance_items: None,
+                            schema_revision: 1,
+                            character_id: wire::CharacterId::decode(&id(4))?,
+                            admission_material: b"c14-progression-replay",
+                            client_build_id: "c14-progression-replay",
+                            supported_capabilities: CAPS,
+                            deadline: DEADLINE,
+                        }
+                    ),
                 );
                 server?;
                 let (link, commands, outbox) = play_channel();
@@ -116,7 +155,8 @@ fn earned_xp_and_spell_replay_refresh_client_skills_and_keep_one_catalog_entry()
                     while !link.skill_progress_panel().complete_selected {
                         tokio::task::yield_now().await;
                     }
-                }).await?;
+                })
+                .await?;
 
                 let mut sequence = 2;
                 for (phase, earned, status) in [
@@ -126,20 +166,38 @@ fn earned_xp_and_spell_replay_refresh_client_skills_and_keep_one_catalog_entry()
                 ] {
                     link.skill_progress_request();
                     let frame = tokio::time::timeout(DEADLINE, read_frame(&mut peer)).await??;
-                    let command = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+                    let envelope = wire::decode_wire_envelope(&frame)?;
+                    let command = envelope.client_command(1)?;
                     assert_eq!(command.command_type, COMMAND_TYPE_SKILL_DISPLAY_QUERY);
                     assert!(command.payload.is_empty());
                     if earned {
-                        write_frame(&mut peer, &wire::encode_state_delta(
-                            1, sequence, STATE_DOMAIN_ACTOR_SPELL_CATALOG, phase - 1, phase, 1,
-                            LEARNED_CATALOG,
-                        )?).await?;
+                        write_frame(
+                            &mut peer,
+                            &wire::encode_state_delta(
+                                1,
+                                sequence,
+                                STATE_DOMAIN_ACTOR_SPELL_CATALOG,
+                                phase - 1,
+                                phase,
+                                1,
+                                LEARNED_CATALOG,
+                            )?,
+                        )
+                        .await?;
                         sequence += 1;
                     }
                     let payload = skills_wire(earned);
-                    write_frame(&mut peer, &wire::encode_command_result(
-                        1, sequence, command.command_id, status, &payload,
-                    )?).await?;
+                    write_frame(
+                        &mut peer,
+                        &wire::encode_command_result(
+                            1,
+                            sequence,
+                            command.command_id,
+                            status,
+                            &payload,
+                        )?,
+                    )
+                    .await?;
                     sequence += 1;
                     tokio::time::timeout(DEADLINE, async {
                         while link.skill_progress_panel().pending
@@ -147,14 +205,29 @@ fn earned_xp_and_spell_replay_refresh_client_skills_and_keep_one_catalog_entry()
                         {
                             tokio::task::yield_now().await;
                         }
-                    }).await?;
-                    let skills: SkillDisplay = link.skill_progress_panel().complete.ok_or("skills")?;
-                    let expected = if earned { (8, 4200, 11, 13) } else { (7, 4199, 10, 12) };
-                    assert_eq!((skills.level, skills.experience, skills.trained.skills[1].level,
-                        skills.current_levels.ok_or("current skills")?[1]), expected);
+                    })
+                    .await?;
+                    let skills: SkillDisplay =
+                        link.skill_progress_panel().complete.ok_or("skills")?;
+                    let expected = if earned {
+                        (8, 4200, 11, 13)
+                    } else {
+                        (7, 4199, 10, 12)
+                    };
+                    assert_eq!(
+                        (
+                            skills.level,
+                            skills.experience,
+                            skills.trained.skills[1].level,
+                            skills.current_levels.ok_or("current skills")?[1]
+                        ),
+                        expected
+                    );
                     let panel = link.spell_catalog_panel();
                     if earned {
-                        let [entry] = panel.catalog.entries() else { return Err("expected one learned spell".into()); };
+                        let [entry] = panel.catalog.entries() else {
+                            return Err("expected one learned spell".into());
+                        };
                         assert_eq!(entry.words, "exura");
                         assert!(entry.learned && entry.available);
                     } else {
@@ -165,5 +238,7 @@ fn earned_xp_and_spell_replay_refresh_client_skills_and_keep_one_catalog_entry()
                 tokio::time::timeout(DEADLINE, task).await??;
                 Ok::<(), Error>(())
             })
-        })?.join().map_err(|_| "progression replay thread panicked")?
+        })?
+        .join()
+        .map_err(|_| "progression replay thread panicked")?
 }
