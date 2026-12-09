@@ -306,11 +306,12 @@ async fn scenario(h: &Harness, reconnect: bool) -> TestResult {
             owner.drain_kill_rewards(session).await,
             DrainOutcome::Drained
         );
-        super::super::forge_creature_fixtures::assert_committed_sliver_in_corpse(h).await?;
         let quantity: i64 = sqlx::query_scalar(
             "SELECT i.quantity FROM game_item_mint_receipts r
              JOIN game_item_instances i USING(item_instance_id)
-             WHERE r.loot_purpose_key=$1",
+             JOIN game_item_corpse_container_entries e USING(item_instance_id)
+             WHERE r.loot_purpose_key=$1 AND e.parent_item_instance_id=r.destination_parent_item_instance_id
+               AND i.lifecycle=1",
         )
         .bind(SLIVER)
         .fetch_one(&h.pool)
