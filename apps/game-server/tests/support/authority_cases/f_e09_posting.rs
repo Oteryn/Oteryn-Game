@@ -455,7 +455,7 @@ const MAIL_CONTENT_DIGEST: [u8; 32] = [1; 32];
 
 impl crate::durability::item_transfer::ItemWeightLookup for MailContent {
     fn generation_digest(&self) -> [u8; 32] {
-        MAIL_CONTENT_DIGEST
+        crate::durability::item_weight_lookup::GENERATION_DIGEST
     }
 
     fn weight_of(
