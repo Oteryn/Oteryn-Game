@@ -585,9 +585,36 @@ async fn kill_rat(
     let room = owner.rooms().gate_auto_attack().ok_or("combat room")?;
     let actor = admitted.runtime_actor.ok_or("attacker")?;
     let session = admitted.game_session_id;
+    assert!(
+        owner.progression_binding(session).is_some(),
+        "kill progression owner"
+    );
+    // As in the existing Task Board kill scenario, a trained fist makes the
+    // minimum real swing lethal after the rat's defence and armor.
+    let mut skills = [(10, 0); 7];
+    skills[0] = (1_000, 0);
+    let build = crate::durability::character_build::DurableBuildState::new(
+        "monk",
+        (
+            crate::gameplay_transport::actor_spell::tests::FACTS
+                .magic_level
+                .try_into()?,
+            0,
+        ),
+        skills,
+    )
+    .map_err(debug)?;
     let now = owner.owner_now();
     {
         let mut runtime = owner.runtime.lock().await;
+        assert!(
+            owner
+                .states
+                .spell_states
+                .lock()
+                .await
+                .load_owned_build(&runtime, actor, session, &build,)
+        );
         let pin = runtime.content_pin().clone();
         runtime
             .realize_native_qualification_spawn_for_source(
