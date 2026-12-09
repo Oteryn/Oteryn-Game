@@ -337,7 +337,8 @@ async fn scenario(harness: &Harness, case: SpillCase) -> TestResult {
     )
     .fetch_all(&harness.pool)
     .await?;
-    let splashes = async || -> TestResult<Vec<(Vec<u8>, i16, i32, i64)>> {
+    type Splash = (Vec<u8>, i16, i32, i64);
+    let splashes = async || -> TestResult<Vec<Splash>> {
         Ok(sqlx::query_as(
             "SELECT placement,fluid_subtype,splash_item_id,
                     (extract(epoch FROM expires_at-created_at)*1000000)::bigint
