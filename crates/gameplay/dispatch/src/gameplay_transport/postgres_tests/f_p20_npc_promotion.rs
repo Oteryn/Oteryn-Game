@@ -2,11 +2,7 @@ use super::fixture::{Harness, debug, id};
 
 use super::{Dependencies, TestResult, reset};
 
-use crate::content::native_gameplay::test_support::activated_with_loot_tables;
-
 use crate::content::{NpcDataCatalogue, npc_catalogue_preproduction_limits};
-
-use crate::foundation::ChannelContentPin;
 
 use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::capabilities::{
@@ -108,7 +104,8 @@ async fn purchase(h: &Harness, case: Case) -> TestResult {
     // Compile content before opening the admission holder; cold Native setup can exceed
     // the holder's idle lifetime on a contended CI worker.
     let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
-    let (controller, pin) = activated_with_loot_tables(world, None);
+    let (controller, pin) =
+        super::death_ml_loss_composed_fixtures::production_generation_with_pin(world, "content-1")?;
     let recovery = super::house_transfer_fixtures::RecoverySource::start(h).await?;
     let request = super::house_transfer_fixtures::prepare_owned_session_request(h).await?;
     super::tutorial_vitals_fixture::publish_native_activation(h, &pin).await?;
@@ -119,19 +116,15 @@ async fn purchase(h: &Harness, case: Case) -> TestResult {
         .await
         .map_err(debug)?;
     let active = controller.active().ok_or("active content")?;
-    let channel_pin = ChannelContentPin::from_activation(
-        world,
-        pin.activation_sequence(),
-        pin.identity().server_artifact_digest(),
-        pin.identity().client_artifact_digest(),
-        pin.frame_binding().digest(),
-        pin.qualified_room().map_revision_digest(),
-        (2, 0, 7),
-    );
+    let room = pin.qualified_room().clone();
     let dependencies = Dependencies::with_content(
-        channel_pin,
-        crate::content::qualify_native_entry_room(world).map_err(debug)?,
-        crate::spell::cast::v1_spell_book().map_err(debug)?,
+        pin.into_channel_pin(),
+        room,
+        active
+            .native_gameplay()
+            .ok_or("native gameplay")?
+            .spell_book()
+            .clone(),
     )?;
     let (coordinator, expire) = purchase_fixture::expiring_travel(id(40), &h.root).await?;
     let mut owner = dependencies.owner(h, &authority);
