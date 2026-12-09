@@ -531,15 +531,7 @@ async fn barrier_case(
             decode_use_result(&result).map_err(debug)?,
             UseDisposition::Committed
         );
-        let Some(MapUpdate::Delta(delta)) = owner
-            .observe_world_map(actor, &mut map_view, &mut map_items)
-            .await
-            .ok_or("barrier map view")?
-            .map_err(debug)?
-        else {
-            return Err("barrier placement must produce a map delta".into());
-        };
-        let delta = decode_world_map_delta(&map_header, &delta.payload).map_err(debug)?;
+        let delta = read_tile_delta(&mut client, &map_header, start).await?;
         let tile = delta
             .tiles
             .iter()
@@ -675,15 +667,7 @@ async fn barrier_case(
         assert_eq!(expiry, blocking.then_some(deadline));
 
         if blocking {
-            let Some(MapUpdate::Delta(delta)) = owner
-                .observe_world_map(actor, &mut map_view, &mut map_items)
-                .await
-                .ok_or("expiry map view")?
-                .map_err(debug)?
-            else {
-                return Err("expiry must produce a map delta".into());
-            };
-            let removed = decode_world_map_delta(&map_header, &delta.payload).map_err(debug)?;
+            let removed = read_tile_delta(&mut client, &map_header, start).await?;
             let tile = removed
                 .tiles
                 .iter()
@@ -693,7 +677,10 @@ async fn barrier_case(
                 })
                 .ok_or("expiry map tile")?;
             assert_eq!(tile.items.len(), 1);
-            eprintln!("C16A_REMOVAL_CAPTURE {output} {:02x?}", delta.payload);
+            let capture =
+                oteryn_protocol_oteryn::world_map::encode_world_map_delta(&map_header, &removed)
+                    .map_err(debug)?;
+            eprintln!("C16A_REMOVAL_CAPTURE {output} {capture:02x?}");
 
             let result = send(
                 &mut client,
@@ -738,6 +725,32 @@ async fn barrier_case(
     drop(authority);
     drop(seal);
     harness.cleanup().await
+}
+
+async fn read_tile_delta(
+    client: &mut DuplexStream,
+    header: &oteryn_protocol_oteryn::world_map::MapViewHeader,
+    start: MovementLocalPosition,
+) -> TestResult<oteryn_protocol_oteryn::world_map::WorldMapViewDelta> {
+    use oteryn_protocol_oteryn::{decode_state_delta, world_map::STATE_DOMAIN_WORLD_MAP_VIEW};
+    loop {
+        let frame = read_frame(client).await?;
+        let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+        assert_ne!(envelope.message_type(), MessageType::ProtocolError);
+        if envelope.message_type() != MessageType::StateDelta {
+            continue;
+        }
+        let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
+        if delta.domain_id == STATE_DOMAIN_WORLD_MAP_VIEW {
+            let delta = decode_world_map_delta(header, delta.payload).map_err(debug)?;
+            if delta.tiles.iter().any(|tile| {
+                (tile.position.x, tile.position.y, tile.position.floor)
+                    == (start.x + 1, start.y, start.floor)
+            }) {
+                return Ok(delta);
+            }
+        }
+    }
 }
 
 async fn send(
@@ -1175,14 +1188,21 @@ async fn verify_field_replacement_precedence(
     .fetch_one(&harness.pool)
     .await?;
     assert_eq!(replacement.1, format!("oteryn:item.tibia.i{output}"));
-    let operations: Vec<(i16, String)> = sqlx::query_as(
-        "SELECT l.operation_kind,l.item_instance_id::text
+    let operations: Vec<(i16, String, i64, i64)> = sqlx::query_as(
+        "SELECT l.operation_kind,l.item_instance_id::text,l.quantity_before,l.quantity_after
          FROM game_spell_item_lines l JOIN game_spell_item_receipts r USING(transaction_id)
-         WHERE r.command_id=$1::text::numeric ORDER BY l.ordinal LIMIT 3",
+         WHERE r.command_id=$1::text::numeric ORDER BY l.ordinal LIMIT 4",
     )
     .bind((command + 4).to_string())
     .fetch_all(&harness.pool)
     .await?;
-    assert_eq!(operations, [(2, field.0), (1, replacement.0)]);
+    assert_eq!(
+        operations,
+        [
+            (2, field.0, 1, 0),
+            (1, replacement.0, 0, 1),
+            (5, crate::gameplay_transport::canonical_uuid(&id(71)), 3, 2),
+        ]
+    );
     Ok(())
 }

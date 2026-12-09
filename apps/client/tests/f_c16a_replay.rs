@@ -412,10 +412,8 @@ fn replayed_wall_and_growth_render_above_ground_and_update_walk_prediction() -> 
                     let mut atlas = Vec::new();
                     for (appearance, source) in [(2128, 3180_u32), (2130, 3156_u32)] {
                         let [snapshot, placement, removal] = scripted_map(appearance)?;
-                        let refusal = wire::world_object::encode_use_result(
-                            wire::world_object::UseDisposition::TargetIllegal,
-                        )
-                        .map_err(|error| format!("{error:?}"))?;
+                        // TargetIllegal payload recorded through admitted USE in the C16a PostgreSQL case.
+                        let refusal = [0x08, 0x12];
                         atlas.push(
                             tokio::time::timeout(
                                 Duration::from_secs(20),
