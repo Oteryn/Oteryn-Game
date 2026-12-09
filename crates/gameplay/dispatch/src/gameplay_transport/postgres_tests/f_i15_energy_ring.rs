@@ -458,7 +458,8 @@ async fn resume_equip(
         assert_eq!(second.item_definition_ref, definition);
         let payload = encode_item_move_intent_for(
             &ItemMoveIntent {
-                source: first.handle,
+                // Domain 9 lists the newest backpack placement first. Equip ordinal 1.
+                source: second.handle,
                 destination: ItemMoveDestination::Equipment(EquipmentSlot::Ring),
             },
             ItemMoveSelection {
@@ -491,6 +492,11 @@ async fn resume_equip(
             .pending_reconciliation(reference)
     );
     let committed = wire::durable(&h.pool, session).await?;
+    assert_eq!(
+        committed.placement,
+        (0, 0, 1),
+        "ordinal 1 is the equipped ring"
+    );
     assert_eq!(committed.receipts, (1, 0));
     assert_eq!(committed.equipment_revision, 2);
     assert!(
