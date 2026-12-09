@@ -24,7 +24,7 @@ fn challenge_hotkey_reports_cast_and_refusal_while_monster_movement_stays_author
     run(|| async {
         tokio::time::timeout(Duration::from_secs(5), async {
             let (mut session, mut peer) = joined().await?;
-            // This recording advertises Challenge in slot 9.
+            // The wire fixture binds Challenge to slot 9.
             let challenge = CombatCommand::Cast(NonZeroU32::new(9).ok_or("Challenge slot")?);
             let mut feedback = SpellFeedback::default();
             let mut rat = WorldSpatialEntity {
@@ -60,12 +60,17 @@ fn challenge_hotkey_reports_cast_and_refusal_while_monster_movement_stays_author
                 };
                 assert_eq!(read_frame(&mut peer).await?, request(7));
                 write_frame(&mut peer, &reply(7, 42, &[8, 1])).await?;
+                let vitals =
+                    message(&[scalar(1, 100), scalar(2, 100), scalar(3, 10), scalar(4, 50)]);
+                let vitals_delta =
+                    message(&[scalar(1, 3), scalar(3, 1), scalar(4, 1), field(5, &vitals)]);
+                write_frame(&mut peer, &envelope(9, 1, 43, &vitals_delta)).await?;
                 rat.position.x = 1;
-                write_frame(&mut peer, &spatial_frame(43, 2, vec![], vec![rat])?).await?;
+                write_frame(&mut peer, &spatial_frame(44, 2, vec![], vec![rat])?).await?;
                 assert_eq!(read_frame(&mut peer).await?, request(8));
-                write_frame(&mut peer, &reply(8, 44, &[8, 5])).await?;
+                write_frame(&mut peer, &reply(8, 45, &[8, 5])).await?;
                 rat.position.x = 2;
-                write_frame(&mut peer, &spatial_frame(45, 3, vec![], vec![rat])?).await?;
+                write_frame(&mut peer, &spatial_frame(46, 3, vec![], vec![rat])?).await?;
                 Ok::<_, BoxError>(peer)
             });
             let position = |session: &oteryn_session::Session<tokio::io::DuplexStream>| {
@@ -82,6 +87,7 @@ fn challenge_hotkey_reports_cast_and_refusal_while_monster_movement_stays_author
                 CombatReport::Cast(SpellCastDisposition::Cast)
             );
             assert_eq!(feedback.text(), Some("Spell cast"));
+            assert_eq!(session.actor_vitals().map(|vitals| vitals.mana), Some(10));
             session.wait_for_events(Duration::from_secs(1)).await?;
             assert_eq!(position(&session), Some(ActorPosition { x: 1, ..ORIGIN }));
             assert_eq!(
@@ -89,6 +95,7 @@ fn challenge_hotkey_reports_cast_and_refusal_while_monster_movement_stays_author
                 CombatReport::Cast(SpellCastDisposition::NotEnoughMana)
             );
             assert_eq!(feedback.text(), Some("Not enough mana"));
+            assert_eq!(session.actor_vitals().map(|vitals| vitals.mana), Some(10));
             session.wait_for_events(Duration::from_secs(1)).await?;
             assert_eq!(position(&session), Some(ActorPosition { x: 2, ..ORIGIN }));
             assert_eq!(session.combat_state().and_then(|state| state.target), None);
