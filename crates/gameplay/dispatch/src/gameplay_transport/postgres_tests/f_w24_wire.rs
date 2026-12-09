@@ -530,9 +530,7 @@ async fn reconnect_after_lost_clear(
 ) -> TestResult {
     use crate::durability::DurabilityRoot;
     use crate::durability::fresh_admission::FreshAdmissionStore;
-    use crate::gameplay_transport::connection::{
-        ControlLossResult, FreshAdmissionAuthority, admit_frame,
-    };
+    use crate::gameplay_transport::connection::{ControlLossResult, admit_frame};
     use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
     use oteryn_protocol_oteryn::recovery::{
         ClientResumeValue, decode_server_resume_accepted, encode_client_resume,
