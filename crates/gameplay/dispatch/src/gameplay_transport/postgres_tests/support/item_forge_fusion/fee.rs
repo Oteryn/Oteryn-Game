@@ -14,21 +14,7 @@ pub(in super::super) async fn exercise(
     admitted: &mut AdmittedSession,
     lost_ack: crate::durability::character_forge_dust::ForgeCommitPhase,
 ) -> TestResult {
-    seed_bank(h).await?;
-    seed_items(
-        h,
-        &[
-            (101, SWORD, 1, 0),
-            (102, SWORD, 1, 0),
-            (104, "oteryn:item.tibia.i3043", 1, 0),
-            (105, "oteryn:item.tibia.i3035", 7, 0),
-            (106, "oteryn:item.tibia.i3031", 13, 0),
-        ],
-    )
-    .await?;
-    let bank_before = bank(h).await?;
-    let mut action = request(Operation::Fusion, 146);
-    action.occurrence = occurrence_for(h, 146, |rolls| rolls[0] < 50 && rolls[2] < 7400).await?;
+    let (action, bank_before) = prepare(h).await?;
     let charge = exchange_pair(
         owner,
         admitted,
@@ -45,6 +31,47 @@ pub(in super::super) async fn exercise(
     assert!(lost, "the {lost_ack:?} transaction committed before the lost ack");
     let (action, (status, reply)) = result?;
     assert_eq!(status, CommandStatus::Accepted);
+    assert_charge(h, action, bank_before, &reply).await?;
+
+    let after = assets(h).await?;
+    assert_eq!(
+        exchange(owner, admitted, action).await?,
+        (CommandStatus::Accepted, reply.clone())
+    );
+    assert_eq!(
+        assets(h).await?,
+        after,
+        "replay cannot burn coins or debit bank twice"
+    );
+    evidence(h, action, bank_before).await?;
+    receipt(h, action, &reply, Some((100, 0, FEE))).await
+}
+
+pub(in super::super) async fn prepare(h: &Harness) -> TestResult<(Request, i64)> {
+    seed_bank(h).await?;
+    seed_items(
+        h,
+        &[
+            (101, SWORD, 1, 0),
+            (102, SWORD, 1, 0),
+            (104, "oteryn:item.tibia.i3043", 1, 0),
+            (105, "oteryn:item.tibia.i3035", 7, 0),
+            (106, "oteryn:item.tibia.i3031", 13, 0),
+        ],
+    )
+    .await?;
+    let bank_before = bank(h).await?;
+    let mut action = request(Operation::Fusion, 146);
+    action.occurrence = occurrence_for(h, 146, |rolls| rolls[0] < 50 && rolls[2] < 7400).await?;
+    Ok((action, bank_before))
+}
+
+pub(in super::super) async fn assert_charge(
+    h: &Harness,
+    action: Request,
+    bank_before: i64,
+    reply: &Value,
+) -> TestResult {
     assert_eq!(reply["applied"], true, "{reply}");
     assert_eq!(reply["succeeded"], true);
     assert_eq!(reply["bonus"], 0);
@@ -59,20 +86,7 @@ pub(in super::super) async fn exercise(
         item_state(h, id(coin), None).await?;
     }
     evidence(h, action, bank_before).await?;
-    receipt(h, action, &reply, Some((100, 0, FEE))).await?;
-
-    let after = assets(h).await?;
-    assert_eq!(
-        exchange(owner, admitted, action).await?,
-        (CommandStatus::Accepted, reply.clone())
-    );
-    assert_eq!(
-        assets(h).await?,
-        after,
-        "replay cannot burn coins or debit bank twice"
-    );
-    evidence(h, action, bank_before).await?;
-    receipt(h, action, &reply, Some((100, 0, FEE))).await
+    receipt(h, action, reply, Some((100, 0, FEE))).await
 }
 
 async fn evidence(h: &Harness, action: Request, bank_before: i64) -> TestResult {

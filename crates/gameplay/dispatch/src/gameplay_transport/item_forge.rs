@@ -179,14 +179,14 @@ pub(super) async fn execute(
         Ok(Some(_)) | Err(_) => return refused(RefusalReason::Busy),
     }
     // A reservation COMMIT with an unknown outcome that the receipt read proves
-    // prepared, but not applied, finishes on a fresh lane. The rerun reuses the
-    // stored reservation and its charged attempt, so it never charges again.
+    // prepared, but not applied, finishes on a fresh lane with its own issuance
+    // window. The rerun reuses the stored reservation and its charged attempt.
     let attempt = async |remember| {
         on_lane(owner, &admitted, fence, command, request, &intent, item_view, remember).await
     };
     match attempt(true).await {
         Ok(reply) => reply,
-        Err(ReservationPrepared) => match attempt(false).await {
+        Err(ReservationPrepared) => match super::with_fresh_command_window(attempt(false)).await {
             Ok(reply) => reply,
             // As in recovery: only preparation committed, and a new ordinal can finish it.
             Err(ReservationPrepared) => refused(RefusalReason::Busy),

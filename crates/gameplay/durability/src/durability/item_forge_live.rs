@@ -112,11 +112,11 @@ pub enum ForgeCommitPhase {
 #[cfg(feature = "test-support")]
 tokio::task_local! {
     static FORGE_COMMIT_FAULT: std::cell::Cell<(Option<ForgeCommitPhase>, bool)>;
-    static FORGE_EFFECT_COMMITTED: std::cell::Cell<Option<tokio::sync::oneshot::Sender<tokio::time::Instant>>>;
+    static FORGE_COMMITTED: std::cell::Cell<Option<tokio::sync::oneshot::Sender<tokio::time::Instant>>>;
 }
 
 #[cfg(feature = "test-support")]
-fn after_forge_commit(phase: ForgeCommitPhase) -> NativeResult<()> {
+async fn after_forge_commit(phase: ForgeCommitPhase) -> NativeResult<()> {
     if FORGE_COMMIT_FAULT.try_with(|state| {
         let (armed, fail_read) = state.get();
         if armed == Some(phase) {
@@ -126,6 +126,12 @@ fn after_forge_commit(phase: ForgeCommitPhase) -> NativeResult<()> {
             false
         }
     }) == Ok(true) {
+        if let Ok(Some(committed)) = FORGE_COMMITTED.try_with(std::cell::Cell::take)
+            && let Some(cutoff) = crate::durability::db::holder_deadline()
+        {
+            let _ = committed.send(cutoff);
+            tokio::time::sleep_until(cutoff).await;
+        }
         return Err(DurabilityError::CommitOutcomeUnknown);
     }
     Ok(())
@@ -148,18 +154,20 @@ fn before_forge_receipt_read() -> NativeResult<()> {
 }
 
 impl DurabilityRoot {
-    /// Deliver a lost effects acknowledgement after a holder-woken route's cutoff.
+    /// Deliver a lost acknowledgement after a holder-woken route's cutoff.
     #[cfg(feature = "test-support")]
-    pub async fn with_late_forge_effect_ack<F: std::future::Future>(
+    pub async fn with_late_forge_ack<F: std::future::Future>(
         action: F,
+        phase: ForgeCommitPhase,
         committed: tokio::sync::oneshot::Sender<tokio::time::Instant>,
     ) -> (F::Output, bool) {
-        FORGE_EFFECT_COMMITTED
+        let (result, lost, _) = FORGE_COMMITTED
             .scope(
                 std::cell::Cell::new(Some(committed)),
-                Self::with_lost_forge_commit_ack(action),
+                Self::with_forge_receipt_faults(action, phase, false),
             )
-            .await
+            .await;
+        (result, lost)
     }
 
     /// Lose the acknowledgement after a real Forge effects COMMIT.
@@ -403,7 +411,7 @@ impl DurabilityRoot {
                         ).await?.into());
                         commit_semantic_read(tx, deadline).await?;
                         #[cfg(feature = "test-support")]
-                        after_forge_commit(ForgeCommitPhase::History)?;
+                        after_forge_commit(ForgeCommitPhase::History).await?;
                         return Ok(Ok(Err(history_read.take().ok_or(DurabilityError::InvalidStoredState)?)));
                     }
                     match retained_reply(&mut tx, fence, command, request, &reserve_intent).await {
@@ -463,7 +471,7 @@ impl DurabilityRoot {
                     }
                     commit_semantic_transaction(tx, deadline).await?;
                     #[cfg(feature = "test-support")]
-                    after_forge_commit(ForgeCommitPhase::Reservation)?;
+                    after_forge_commit(ForgeCommitPhase::Reservation).await?;
                     Ok(Ok(Ok(reserved)))
                 })
             })
@@ -633,16 +641,7 @@ impl DurabilityRoot {
                     };
                     tx.commit(deadline).await?;
                     #[cfg(feature = "test-support")]
-                    {
-                        if let Ok(Some(committed)) =
-                            FORGE_EFFECT_COMMITTED.try_with(std::cell::Cell::take)
-                            && let Some(cutoff) = crate::durability::db::holder_deadline()
-                        {
-                            let _ = committed.send(cutoff);
-                            tokio::time::sleep_until(cutoff).await;
-                        }
-                        after_forge_commit(ForgeCommitPhase::Effects)?;
-                    }
+                    after_forge_commit(ForgeCommitPhase::Effects).await?;
                     Ok(Ok(result))
                 })
             })

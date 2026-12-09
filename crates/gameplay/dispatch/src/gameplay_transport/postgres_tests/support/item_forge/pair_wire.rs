@@ -149,7 +149,7 @@ pub(in super::super) async fn exchange_pair(
     })
 }
 
-async fn inventory(
+pub(in super::super) async fn inventory(
     client: &mut tokio::io::DuplexStream,
 ) -> TestResult<item_view::CharacterInventory> {
     let mut inventory = None;

@@ -263,7 +263,7 @@ pub(in super::super) fn request(operation: Operation, seed: u8) -> Request {
 
 /// Fixture data only, following the existing native dust-chain PostgreSQL fixtures.
 /// Production operations below retain all chain and cause guards.
-async fn seed_dust(h: &Harness, dust: i64, limit: u16) -> TestResult {
+pub(in super::super) async fn seed_dust(h: &Harness, dust: i64, limit: u16) -> TestResult {
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)

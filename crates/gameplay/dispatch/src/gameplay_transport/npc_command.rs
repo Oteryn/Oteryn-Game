@@ -1692,7 +1692,7 @@ pub(super) async fn npc_bank_talk(
             fence.runtime_scope,
             crate::foundation::RuntimeScopeRefV1::Instance { .. }
         ) {
-            super::with_fresh_house_command_window(settlement).await
+            super::with_fresh_command_window(settlement).await
         } else {
             settlement.await
         };
