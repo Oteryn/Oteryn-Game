@@ -191,10 +191,11 @@ async fn replay(peer: &mut DuplexStream, cube: ItemEntry, potion: ItemEntry) -> 
         .map_err(|error| format!("{error:?}"))?;
     let overlay = wire::world_object::encode_world_object_overlay_snapshot(&[])
         .map_err(|error| format!("{error:?}"))?;
+    let mut sequence = 1;
     let frames = wire::encode_single_chunk_snapshot(
         1,
         1,
-        1,
+        sequence,
         &[
             wire::DomainSnapshot {
                 domain_id: 1,
@@ -216,9 +217,7 @@ async fn replay(peer: &mut DuplexStream, cube: ItemEntry, potion: ItemEntry) -> 
             },
         ],
     )?;
-    let mut sequence = 0;
     for frame in frames {
-        sequence = wire::decode_wire_envelope(&frame)?.server_sequence();
         write_frame(peer, &frame).await?;
     }
 
