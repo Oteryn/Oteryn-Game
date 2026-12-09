@@ -100,10 +100,10 @@ fn scenario(case: Case) -> TestResult {
         let mut deps = Dependencies::new()
             .map_err(|error| format!("W03 fixture native dependencies: {error:?}"))?;
         use crate::content::native_gameplay::test_support::{
-            activated_boss_slot_loot_fixture, activated_with_loot_tables,
+            activated_nested_reward_boss_fixture, activated_with_loot_tables,
         };
         let (controller, pin) = if matches!(case, Case::Parity) {
-            activated_boss_slot_loot_fixture(deps.admitted.world_id, None)
+            activated_nested_reward_boss_fixture(deps.admitted.world_id)
         } else {
             activated_with_loot_tables(deps.admitted.world_id, None)
         };
@@ -804,7 +804,7 @@ async fn parity(
     index: &crate::content::item_ref::ItemDefinitionIndex,
     gold: std::num::NonZeroU32,
 ) -> TestResult {
-    const BOSS: &str = "oteryn:creature.foreman_kneebiter";
+    const BOSS: &str = "oteryn:creature.rat";
     const SEVEN_DAYS_MS: u64 = 7 * 24 * 60 * 60 * 1_000;
     let native = owner
         .active_generation
@@ -815,7 +815,7 @@ async fn parity(
         .policies()
         .iter()
         .find(|policy| policy.definition_key == BOSS && policy.reward_boss == Some(true))
-        .ok_or("qualified Foreman Kneebiter policy")?;
+        .ok_or("qualified reward rat policy")?;
     let fence = admitted.item_fence.ok_or("recipient fence")?;
     let character = CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?;
     let actor = admitted.runtime_actor.ok_or("recipient actor")?;
@@ -856,10 +856,10 @@ async fn parity(
             current_lease_generation: fence.character_lease_generation,
             command: CommandRef::new(admitted.game_session_id, CommandId::new(91).map_err(debug)?),
             occurrence: SpellOccurrenceBinding {
-                id: "w03:foreman-lethal".into(),
+                id: "w03:reward-rat-lethal".into(),
                 revisions: ["r1"; 5].map(str::to_owned),
             },
-            binding: b"w03-foreman-lethal".to_vec(),
+            binding: b"w03-reward-rat-lethal".to_vec(),
             anchor: None,
             now_us: Some(now),
             now_ms: now.get() / 1_000,
@@ -978,23 +978,11 @@ async fn parity(
         "both fixture entries succeed at minimum Crystal jitter"
     );
 
-    // Crystal 201189f8 data/libs/functions/monster.lua:207-224 traverses the loot
-    // entries in draw order. The activated Kneebiter fixture authors ring then gold.
-    let ring = index
-        .definition_ref("Item", "oteryn:item.tibia.i3051", "definition-r1")
-        .ok_or("fixture ring")?;
-    let expected_rows = vec![
-        RewardRow {
-            ordinal: 1,
-            definition_reference: ring.get(),
-            quantity: 1,
-        },
-        RewardRow {
-            ordinal: 2,
-            definition_reference: gold.get(),
-            quantity: 1,
-        },
-    ];
+    // Crystal 201189f8 data/libs/functions/monstertype.lua:18-23 and
+    // data/libs/systems/reward_boss.lua:24-46 traverse the bag before its child.
+    let bag = index
+        .definition_ref("Item", "oteryn:item.tibia.i2863", "definition-r1")
+        .ok_or("fixture bag")?;
     let browse = encode_browse_request(&BrowseRequest {
         death,
         after_ordinal: 0,
@@ -1007,7 +995,11 @@ async fn parity(
             death,
             status: BossRewardStatus::Ok,
             expires_at_unix_ms: u64::try_from(deadline)?,
-            rows: expected_rows.clone(),
+            rows: vec![RewardRow {
+                ordinal: 1,
+                definition_reference: bag.get(),
+                quantity: 1
+            }],
             more: false,
         }
     );
@@ -1017,24 +1009,33 @@ async fn parity(
         decode_collect_reply(&bytes).map_err(debug)?,
         CollectReply {
             status: BossRewardStatus::Ok,
-            moved: 1,
+            moved: 2,
             remaining: 0
         }
     );
     let (_, bytes) = exchange(owner, admitted, 3, COMMAND_TYPE_BOSS_REWARD_BROWSE, &browse).await?;
     assert_eq!(
-        decode_browse_reply(&bytes).map_err(debug)?.rows,
-        expected_rows[1..]
+        decode_browse_reply(&bytes).map_err(debug)?,
+        BrowseReply {
+            death,
+            status: BossRewardStatus::Empty,
+            expires_at_unix_ms: u64::try_from(deadline)?,
+            rows: vec![],
+            more: false,
+        }
     );
-    let retained: Vec<(i32, String, bool, bool)> = sqlx::query_as(
-        "SELECT item_ordinal, definition_production_key, collected_transaction_id IS NOT NULL, expired
+    let retained: Vec<(i32, Option<i32>, String, bool, bool)> = sqlx::query_as(
+        "SELECT item_ordinal, parent_item_ordinal, definition_production_key,
+                collected_transaction_id IS NOT NULL, expired
          FROM game_boss_reward_items ORDER BY item_ordinal",
-    ).fetch_all(&h.pool).await?;
+    )
+    .fetch_all(&h.pool)
+    .await?;
     assert_eq!(
         retained,
         [
-            (1, "oteryn:item.tibia.i3051".into(), true, false),
-            (2, "oteryn:item.tibia.i3031".into(), false, false),
+            (1, None, "oteryn:item.tibia.i2863".into(), true, false),
+            (2, Some(1), "oteryn:item.tibia.i3031".into(), true, false),
         ]
     );
 
