@@ -377,9 +377,9 @@ pub(super) async fn recover_taming(
     let mut retained = admitted(owner, actor, session)?;
     retained.continuity.selected_capabilities =
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(
-            owner.offered_capabilities(), &[4, 6, 14, 15],
+            owner.offered_capabilities(), &[4, 6, 15, 18],
         ).ok_or("creature taming recovery capabilities")?;
-    assert_eq!(retained.continuity.selected_capabilities.as_slice(), &[4, 6, 14, 15]);
+    assert_eq!(retained.continuity.selected_capabilities.as_slice(), &[4, 6, 15, 18]);
     let fence = crate::gameplay_transport::item_fence_of(current).ok_or("admitted item fence")?;
     retained.item_fence = Some(fence);
     retained.continuity.connection_generation = fence.connection_generation.get();

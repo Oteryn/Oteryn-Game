@@ -43,7 +43,7 @@ pub(super) async fn scenario(admin: String, cases: Cases) -> TestResult {
         .bind(id(42).as_slice()).bind(id(43).as_slice()).bind(native.source_digest().as_slice())
         .bind(active.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
     let mut room = pin.qualified_room().clone();
-    if matches!(cases, Cases::Construction) {
+    if owned_session {
         let map = construction::machine_map(world, channel, index)?;
         let cells = map.movement_cells(room.movement_cells())?;
         room = super::super::rust_lottery_fixtures::bundle_action_room(&room, &map, world, &cells)?;
@@ -96,7 +96,7 @@ pub(super) async fn scenario(admin: String, cases: Cases) -> TestResult {
         pin.identity().client_artifact_digest(),
         room.frame_binding().digest(),
         room.map_revision_digest(),
-        if matches!(cases, Cases::Construction) {
+        if owned_session {
             (6, 0, 7)
         } else {
             (0, 0, 0)
@@ -174,7 +174,7 @@ pub(super) async fn scenario(admin: String, cases: Cases) -> TestResult {
     }
     .build();
     owner.active_generation = Some(active);
-    if matches!(cases, Cases::Construction) {
+    if owned_session {
         owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&room));
     }
     // Carried-item refining uses active content and inventory, so the shared owner's
