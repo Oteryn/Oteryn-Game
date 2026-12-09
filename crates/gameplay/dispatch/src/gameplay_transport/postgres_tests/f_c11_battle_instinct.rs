@@ -186,8 +186,19 @@ async fn exercise(admin: String) -> TestResult {
                 .is_some()
         );
         assert!(states.load_owned_build(&runtime, actor, session, &build));
+        // Leave the entry edge so the fixture has all eight adjacent squares.
+        let placed = runtime.read_actor_position(actor).map_err(debug)?;
+        let mut one_east = placed.position();
+        one_east.x += 1;
+        let moved = runtime
+            .borrow_movement_position()
+            .commit_cardinal(placed, one_east)
+            .map_err(debug)?;
+        let mut one_south = moved.position();
+        one_south.y += 1;
         runtime
-            .read_actor_position(actor)
+            .borrow_movement_position()
+            .commit_cardinal(moved, one_south)
             .map_err(debug)?
             .position()
     };
