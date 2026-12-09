@@ -276,31 +276,37 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         return Ok(());
     }
 
-    let mut serving = [serve_a, serve_b];
+    let (first_server, second_server) = if second == 0 {
+        (&mut serve_b, &mut serve_a)
+    } else {
+        (&mut serve_a, &mut serve_b)
+    };
     send(&mut clients[second], 1, CONFIRM, &payload).await?;
     // Wait on durable settlement without reading either client's completion.
-    let committed = async {
+    let committed = tokio::time::timeout(Duration::from_secs(15), async {
         loop {
             if trade_counts(&h.pool).await? == (1, 2, 1) {
                 return Ok::<_, Box<dyn std::error::Error>>(());
             }
             tokio::task::yield_now().await;
         }
-    };
+    });
     tokio::select! {
-        end = &mut serving[second] => return Err(format!("accept ended before durable settlement: {end:?}").into()),
-        outcome = committed => outcome?,
+        end = &mut *second_server => return Err(format!("accept ended before durable settlement: {end:?}").into()),
+        end = &mut *first_server => return Err(format!("partner ended before durable settlement: {end:?}").into()),
+        outcome = committed => outcome.map_err(|_| "second accept did not settle before the deadline")??,
     }
     // Drop both transport queues unread, including any frames already written
     // by the server. The first peer has received only its preliminary accept.
     drop(clients);
-    let ConnectionEnd::AdmittedThenDisconnected(confirming) = (&mut serving[second]).await else {
+    let (confirming, waiting) = tokio::join!(second_server, first_server);
+    let ConnectionEnd::AdmittedThenDisconnected(confirming) = confirming else {
         return Err("confirming transport failed to hand back its session".into());
     };
-    let ConnectionEnd::AdmittedThenDisconnected(waiting) = (&mut serving[first]).await else {
+    let ConnectionEnd::AdmittedThenDisconnected(waiting) = waiting else {
         return Err("waiting transport failed to hand back its session".into());
     };
-    drop(serving);
+    drop((serve_a, serve_b));
     let (left, right) = inventory_before.split_at_mut(1);
     std::mem::swap(&mut left[0].1, &mut right[0].1);
     assert_eq!(custody(&h.pool).await?, inventory_before);
