@@ -162,6 +162,27 @@ async fn assert_rotations(
         move_child(owner, admitted).await?,
         LoopMoveResult::Committed
     );
+    // The setup move uses a container at the actor's tile. Place the now
+    // occupied fixture on the adjacent tile before testing controller recovery.
+    let [x, y, floor] = position;
+    let adjacent: Vec<_> = [x + 1, y, floor]
+        .into_iter()
+        .flat_map(i32::to_be_bytes)
+        .collect();
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let moved = sqlx::query(
+        "UPDATE game_item_house_interior_locations SET spatial_position=$1
+        WHERE item_instance_id=encode($2,'hex')::uuid",
+    )
+    .bind(&adjacent)
+    .bind(id(74).as_slice())
+    .execute(&mut *tx)
+    .await?;
+    assert_eq!(moved.rows_affected(), 1);
+    tx.commit().await?;
     let footprint = footprint(h).await?;
     assert_eq!(footprint.len(), 11);
     let contents = contents(h).await?;
@@ -586,24 +607,23 @@ async fn place_furniture(h: &Harness, position: [i32; 3]) -> TestResult {
         .await?;
     sqlx::query("DELETE FROM game_item_container_entries WHERE item_instance_id IN (SELECT encode(ids,'hex')::uuid FROM unnest($1::bytea[]) AS ids)")
         .bind((71..=83).filter(|item| ![78, 80].contains(item)).map(|n| id(n).to_vec()).collect::<Vec<_>>()).execute(&mut *tx).await?;
-    // The occupied furniture is one tile from the resident. The actual
-    // House placement owner must be able to re-admit the controller.
+    let position_bytes = |position: [i32; 3]| {
+        position
+            .into_iter()
+            .flat_map(i32::to_be_bytes)
+            .collect::<Vec<_>>()
+    };
     let [x, y, floor] = position;
-    let adjacent: Vec<_> = [x + 1, y, floor]
-        .into_iter()
-        .flat_map(i32::to_be_bytes)
-        .collect();
-    sqlx::query(
-        "INSERT INTO game_house_tiles VALUES(encode($1,'hex')::uuid,$2,$3) ON CONFLICT DO NOTHING",
-    )
-    .bind(id(42).as_slice())
-    .bind(HOUSE)
-    .bind(&adjacent)
-    .execute(&mut *tx)
-    .await?;
+    let main = position_bytes(position);
+    let adjacent = position_bytes([x + 1, y, floor]);
+    for location in [&main, &adjacent] {
+        sqlx::query("INSERT INTO game_house_tiles VALUES(encode($1,'hex')::uuid,$2,$3) ON CONFLICT DO NOTHING")
+            .bind(id(42).as_slice()).bind(HOUSE).bind(location).execute(&mut *tx).await?;
+    }
     for item in (71..=83).filter(|item| ![78, 80].contains(item)) {
+        let location = if item == 74 { &main } else { &adjacent };
         sqlx::query("INSERT INTO game_item_house_interior_locations VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,$4,$5,encode($1,'hex')::uuid)")
-            .bind(id(item).as_slice()).bind(id(42).as_slice()).bind(HOUSE).bind(&adjacent)
+            .bind(id(item).as_slice()).bind(id(42).as_slice()).bind(HOUSE).bind(location)
             .bind(i64::from(item - 70)).execute(&mut *tx).await?;
         sqlx::query("INSERT INTO game_item_house_reclaim_provenance(item_instance_id,world_id,house_key,reclaim_subject_character_id,placement_transaction_id,provenance_revision) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,encode($4,'hex')::uuid,encode($1,'hex')::uuid,1)")
             .bind(id(item).as_slice()).bind(id(42).as_slice()).bind(HOUSE).bind(id(41).as_slice()).execute(&mut *tx).await?;
