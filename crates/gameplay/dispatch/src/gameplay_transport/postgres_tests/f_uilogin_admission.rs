@@ -166,8 +166,12 @@ fn admission_case(name: &'static str, entry: Entry) -> TestResult {
                         let expected = peer.game_session_id().ok_or("fixture session ID")?;
                         assert_eq!(snapshot.game_session_id, expected);
                         assert!(snapshot.world_spatial_revision > 0);
-                        assert_eq!(snapshot.world_object_overlay_revision, 0);
-                        assert!(snapshot.world_object_overlay.is_empty());
+                        let door = owner
+                            .observe_world_object_overlay()
+                            .await
+                            .ok_or("qualified entry-room door overlay")?;
+                        assert_eq!(snapshot.world_object_overlay_revision, door.revision);
+                        assert_eq!(snapshot.world_object_overlay, [door]);
                         let current = FreshAdmissionStore::from_root(h.root.clone())
                             .current_session(expected)
                             .await?;
