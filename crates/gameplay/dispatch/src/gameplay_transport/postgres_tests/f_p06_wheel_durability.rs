@@ -1,7 +1,11 @@
 //! P06 allocation refusals, lost replies, and dedication through the composed owner.
 use super::atelier_fixtures::fixture as atelier_fixture;
 use super::fixture::{Harness, debug, id, run};
-use super::{Dependencies, TestResult, prepare_current_session};
+use super::{
+    Dependencies, TestResult,
+    house_transfer_fixtures::{RecoverySource, prepare_owned_session_request, resume_same_session},
+    prepare_current_session,
+};
 use crate::content::channel_content_pin::ChannelContentPin;
 use crate::foundation::{ExactActorRef, GameSessionId, MessageType, decode_wire_envelope};
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
@@ -105,7 +109,16 @@ fn wheel_persists_reference_budget_and_applies_exact_vocation_dedication() -> Te
 fn scenario(level: i64, vocation: &str, case: Case) -> TestResult {
     run(async |admin| {
         let h = Harness::create_with_admission_seed(admin, "f_p06_wheel", true, false).await?;
-        let admission_request = prepare_current_session(&h).await?;
+        let recovery = if matches!(case, Case::LostReply) {
+            Some(RecoverySource::start(&h).await?)
+        } else {
+            None
+        };
+        let admission_request = if recovery.is_some() {
+            prepare_owned_session_request(&h).await?
+        } else {
+            prepare_current_session(&h).await?
+        };
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
             .root
@@ -283,7 +296,6 @@ fn scenario(level: i64, vocation: &str, case: Case) -> TestResult {
                     assert_eq!(result.0, CommandStatus::Rejected);
                 } else {
                     assert_eq!(result, expected(true, 0, [0; 36])?);
-                    eprintln!("F_P06_CAPTURE_REFUSAL {:?}", result.1);
                 }
                 assert_eq!(stored(&h).await?, initial);
                 assert_eq!(
@@ -303,13 +315,6 @@ fn scenario(level: i64, vocation: &str, case: Case) -> TestResult {
                     .ok_or("allocated vitals")?
                     .1;
                 assert_eq!(committed.4, [1]);
-                let source = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
-                assert_eq!(
-                    owner
-                        .lose_control(admitted, std::time::Duration::ZERO, None)
-                        .await,
-                    ControlLossResult::Recorded
-                );
                 let old = admitted;
                 let rooms = owner.rooms.clone();
                 drop(owner);
@@ -319,9 +324,17 @@ fn scenario(level: i64, vocation: &str, case: Case) -> TestResult {
                 restarted.wheel_ruleset = Some(Arc::clone(&ruleset));
                 restarted.premium_coordinator = Some(&gate);
                 restarted.rooms = rooms;
-                restarted.evidence = &source.evidence;
-                let token = super::house_transfer_fixtures::RecoverySource::token(92)?;
-                let mut resumed = super::house_transfer_fixtures::resume_same_session(
+                restarted.evidence = &recovery.as_ref().ok_or("recovery source")?.evidence;
+                // The replacement owner handles the disconnected transport after the
+                // Save reply is discarded. Its native loss path publishes resume readiness.
+                assert_eq!(
+                    restarted
+                        .lose_control(old, std::time::Duration::ZERO, None)
+                        .await,
+                    ControlLossResult::Recorded
+                );
+                let token = RecoverySource::token(92)?;
+                let mut resumed = resume_same_session(
                     &restarted,
                     session,
                     &token,
@@ -330,6 +343,7 @@ fn scenario(level: i64, vocation: &str, case: Case) -> TestResult {
                 )
                 .await?;
                 assert_eq!(resumed.game_session_id, old.game_session_id);
+                let resumed_actor = resumed.runtime_actor.ok_or("resumed actor")?;
                 assert_eq!(
                     resumed.continuity.connection_generation,
                     old.continuity.connection_generation + 1
@@ -365,7 +379,7 @@ fn scenario(level: i64, vocation: &str, case: Case) -> TestResult {
                 ));
                 assert_eq!(stored(&h).await?, before_replay);
                 let reloaded = restarted
-                    .observe_actor_vitals(deps.actor, session)
+                    .observe_actor_vitals(resumed_actor, session)
                     .await
                     .ok_or("reloaded vitals")?;
                 assert_eq!(
@@ -378,7 +392,7 @@ fn scenario(level: i64, vocation: &str, case: Case) -> TestResult {
                 );
                 assert_eq!(stored(&h).await?, before_replay);
                 assert_eq!(
-                    live_vitals(&restarted, deps.actor, session).await,
+                    live_vitals(&restarted, resumed_actor, session).await,
                     Some(reloaded)
                 );
             }
@@ -387,9 +401,6 @@ fn scenario(level: i64, vocation: &str, case: Case) -> TestResult {
                     .await?
                     .ok_or("allocation reply")?;
                 assert_eq!(accepted, expected(false, 1, points)?);
-                if level == 75 {
-                    eprintln!("F_P06_CAPTURE_ALLOCATION {:?}", accepted.1);
-                }
                 let stored = h
                     .root
                     .read_character_wheel(&authority, fence.character_id, ruleset)
