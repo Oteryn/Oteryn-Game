@@ -799,6 +799,7 @@ async fn exercise_competing_pull(
         expected_revision: map.facts.object_revision(key),
     };
     offering(owner, first_fence, diamond, 90001).await?;
+    let activation_started = owner.owner_now().get();
     owner
         .states
         .quest_callbacks
@@ -823,6 +824,9 @@ async fn exercise_competing_pull(
         .facts
         .next_movement_decay_time()
         .ok_or("Dread Lord reset deadline")?;
+    assert!(
+        (activation_started + 4_000_000..=owner.owner_now().get() + 4_000_000).contains(&timer)
+    );
     assert_eq!(map.facts.object_revision(key), target.expected_revision + 1);
     assert_eq!(map.facts.expire_movement_items(timer - 1), 0);
     assert_eq!(map.facts.expire_movement_items(timer), 1);
