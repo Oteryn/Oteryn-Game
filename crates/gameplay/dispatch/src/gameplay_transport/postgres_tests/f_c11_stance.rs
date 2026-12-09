@@ -544,20 +544,15 @@ async fn spend_harmony(
     let jab = cast("candidate:spell/swift_jab")?;
     for charge in 1..=5 {
         clock.set(start + u64::from(charge) * 2_000_000);
-        let (replies, _) =
-            exchange(owner, admitted, std::slice::from_ref(&jab), false, false).await?;
-        let [(status, payload)] = replies.as_slice() else {
-            return Err("one builder reply".into());
-        };
-        assert_eq!(*status, CommandStatus::Accepted);
+        let vitals = exchange_cast_vitals(owner, admitted, &jab).await?;
         assert_eq!(
-            decode_spell_cast_result(payload).map_err(debug)?,
-            SpellCastDisposition::Cast
+            owner
+                .observe_vitals(actor, session)
+                .await
+                .ok_or("builder vitals")?
+                .1,
+            vitals
         );
-        let (_, vitals) = owner
-            .observe_vitals(actor, session)
-            .await
-            .ok_or("builder vitals")?;
         assert_eq!((vitals.harmony, vitals.serene), (charge, true));
     }
 
@@ -591,7 +586,7 @@ async fn spend_harmony(
         ))
         .await?;
     }
-    if follow_up == FollowUp::LostSpenderReply {
+    let framed_vitals = if follow_up == FollowUp::LostSpenderReply {
         drop_spender_reply(owner, admitted, &spender[0], before.harmony).await?;
         let predecessor = *admitted;
         assert_eq!(
@@ -613,21 +608,17 @@ async fn spend_harmony(
         assert_eq!(admitted.continuity.connection_generation, 2);
         let (stale_vitals, _) = owner.observe_join_vitals(actor, predecessor, false).await;
         assert_eq!(stale_vitals, None);
+        None
     } else {
-        let (replies, _) = exchange(owner, admitted, &spender, false, false).await?;
-        let [(status, payload)] = replies.as_slice() else {
-            return Err("one spender reply".into());
-        };
-        assert_eq!(*status, CommandStatus::Accepted);
-        assert_eq!(
-            decode_spell_cast_result(payload).map_err(debug)?,
-            SpellCastDisposition::Cast
-        );
-    }
+        Some(exchange_cast_vitals(owner, admitted, &spender[0]).await?)
+    };
     let (_, paid) = owner
         .observe_vitals(actor, session)
         .await
         .ok_or("paid vitals")?;
+    if let Some(framed) = framed_vitals {
+        assert_eq!(framed, paid);
+    }
     // Crystal 201189f8 data/scripts/spells/attack/tiger_clash.lua:59 costs 18 mana.
     // https://www.tibiawiki.com.br/wiki/Virtue_of_Harmony describes the one-charge refund.
     assert_eq!(
@@ -855,6 +846,69 @@ async fn reach_serene_boundary(
         .install_creature_policy(creature, "oteryn:creature.rat")
         .map_err(debug)?;
     Ok(())
+}
+
+async fn exchange_cast_vitals(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    command: &(u32, Vec<u8>),
+) -> TestResult<ActorVitals> {
+    use super::autowalk_fixtures::{read, send};
+    use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
+    use oteryn_protocol_oteryn::{
+        MessageType, decode_command_result, decode_state_delta, decode_wire_envelope,
+    };
+    let session = *admitted;
+    let command_id = session.continuity.next_command_id;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let serve = serve_admitted(&mut server, session, owner, IDLE_LIVENESS);
+    let client = async move {
+        loop {
+            let bytes = read(&mut client).await?;
+            if decode_wire_envelope(&bytes).map_err(debug)?.message_type()
+                == MessageType::SnapshotCommit
+            {
+                break;
+            }
+        }
+        send(&mut client, command_id, command.0, &command.1).await?;
+        let mut cast_received = false;
+        loop {
+            let bytes = read(&mut client).await?;
+            let frame = decode_wire_envelope(&bytes).map_err(debug)?;
+            match frame.message_type() {
+                MessageType::CommandResult => {
+                    let result = decode_command_result(frame.payload()).map_err(debug)?;
+                    assert_eq!(result.command_id, command_id);
+                    assert_eq!(result.status, CommandStatus::Accepted);
+                    assert_eq!(
+                        decode_spell_cast_result(result.payload).map_err(debug)?,
+                        SpellCastDisposition::Cast
+                    );
+                    cast_received = true;
+                }
+                MessageType::StateDelta if cast_received => {
+                    let delta = decode_state_delta(frame.payload()).map_err(debug)?;
+                    if delta.domain_id == STATE_DOMAIN_ACTOR_VITALS {
+                        assert_eq!(delta.delta_type, DELTA_TYPE_ACTOR_VITALS_V1);
+                        assert_eq!(delta.new_revision, delta.base_revision + 1);
+                        return Ok::<_, Box<dyn std::error::Error>>(
+                            decode_actor_vitals(delta.payload).map_err(debug)?,
+                        );
+                    }
+                }
+                _ => {}
+            }
+        }
+    };
+    let (end, vitals) =
+        tokio::time::timeout(Duration::from_secs(45), join_two(serve, client)).await?;
+    let ConnectionEnd::AdmittedThenDisconnected(retained) = end else {
+        return Err(format!("cast transport ended as {end:?}").into());
+    };
+    assert_eq!(retained.continuity.next_command_id, command_id + 1);
+    *admitted = retained;
+    vitals
 }
 
 async fn drop_spender_reply(
