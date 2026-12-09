@@ -232,7 +232,11 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             .bind_attacker_lease(
                 actor,
                 session,
-                CharacterLease::new(fence.character_id, 2).map_err(debug)?,
+                CharacterLease::new(
+                    oteryn_protocol_oteryn::CharacterId::decode(fence.character_id.as_bytes())?,
+                    fence.character_lease_generation,
+                )
+                .map_err(debug)?,
             )
             .map_err(debug)?;
         let target = if secondary {
