@@ -99,9 +99,16 @@ async fn exercise(h: &Harness, recover_as_successor: bool) -> TestResult {
     assert_eq!(preparation(h, request).await?, (1, 1, 0));
     assert_eq!(assets(h).await?, before);
 
-    let incumbent_guards = if recover_as_successor {
+    let incumbent = if recover_as_successor {
         None
     } else {
+        // The fixture logs A out to admit B, which also discards A's command
+        // stream. Retain its real counters and reply for the rewind below.
+        let restore_command_ingress = owner
+            .states
+            .command_ingress
+            .retain_for_test(a.game_session_id)
+            .ok_or("A command ingress snapshot")?;
         let mut connection = h.pool.acquire().await?;
         for (query, key) in [
             (
@@ -118,7 +125,7 @@ async fn exercise(h: &Harness, recover_as_successor: bool) -> TestResult {
                 .execute(&mut *connection)
                 .await?;
         }
-        Some(connection)
+        Some((connection, restore_command_ingress))
     };
     let mut b = a;
     fresh_login(h, &owner, &deps, &mut b).await?;
@@ -154,15 +161,10 @@ async fn exercise(h: &Harness, recover_as_successor: bool) -> TestResult {
         );
         &mut b
     } else {
-        restore_incumbent(
-            h,
-            &deps,
-            &owner,
-            &mut a,
-            b,
-            incumbent_guards.ok_or("A guard snapshot")?,
-        )
-        .await?;
+        let (guards, restore_command_ingress) = incumbent.ok_or("A admission snapshot")?;
+        restore_incumbent(h, &deps, &owner, &mut a, b, guards).await?;
+        restore_command_ingress().ok_or("restore A command ingress")?;
+        assert!(owner.states.command_ingress.resumable(&a));
         &mut a
     };
     let (status, reply) = exchange(&owner, completing, request).await?;

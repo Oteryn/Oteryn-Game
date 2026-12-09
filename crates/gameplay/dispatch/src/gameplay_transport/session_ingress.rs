@@ -210,6 +210,22 @@ impl SessionCommands {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn retain_for_test(
+        &self,
+        session: GameSessionId,
+    ) -> Option<impl FnOnce() -> Option<()> + '_> {
+        let retained = Arc::clone(self.0.lock().ok()?.get(&session)?);
+        Some(move || {
+            let mut commands = self.0.lock().ok()?;
+            let std::collections::hash_map::Entry::Vacant(entry) = commands.entry(session) else {
+                return None;
+            };
+            entry.insert(retained);
+            Some(())
+        })
+    }
+
     pub(super) fn record_write(&self, command: crate::foundation::CommandRef, write: WriteState) {
         if let Ok(commands) = self.0.lock()
             && let Some(entry) = commands.get(&command.game_session_id())
