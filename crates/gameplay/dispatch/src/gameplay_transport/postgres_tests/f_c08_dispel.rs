@@ -16,6 +16,7 @@ use crate::gameplay_transport::connection::{
     FirstEntryOutcome, FreshAdmissionAuthority, UseCommand,
 };
 use crate::gameplay_transport::item_view::ItemKey;
+use oteryn_gameplay_progression::condition_potions::{ConditionPotion, DURATION_MS, SUB_ID};
 use oteryn_protocol_oteryn::CommandStatus;
 use oteryn_protocol_oteryn::actor_spell::encode_actor_vitals;
 use oteryn_protocol_oteryn::world_object::{
@@ -27,6 +28,7 @@ use std::num::NonZeroU64;
 enum Case {
     LostAck,
     HealAfterCleanse,
+    LongerModifier,
     CleanTarget,
 }
 
@@ -35,6 +37,9 @@ impl Case {
         match self {
             Self::HealAfterCleanse => {
                 "native_poison_tick_then_antidote_allows_healing_and_checkpoints"
+            }
+            Self::LongerModifier => {
+                "longer_skill_modifier_refuses_potion_without_consumption_until_expiry"
             }
             Self::LostAck => "antidote_lost_ack_recovery_does_not_revive_poison_or_charge_twice",
             Self::CleanTarget => "antidote_on_clean_target_charges_once_and_preserves_fire",
@@ -55,6 +60,11 @@ fn antidote_on_clean_target_charges_once_and_preserves_fire() -> TestResult {
 #[test]
 fn native_poison_tick_then_antidote_allows_healing_and_checkpoints() -> TestResult {
     run_case(Case::HealAfterCleanse)
+}
+
+#[test]
+fn longer_skill_modifier_refuses_potion_without_consumption_until_expiry() -> TestResult {
+    run_case(Case::LongerModifier)
 }
 
 fn run_case(case: Case) -> TestResult {
@@ -181,7 +191,11 @@ fn scenario(case: Case) -> TestResult {
                 .initialize_first_entry_position(deps.actor)
                 .map_err(debug)?;
         }
-        let key = "oteryn:item.tibia.i7644";
+        let key = if case == Case::LongerModifier {
+            ConditionPotion::Mastermind.key()
+        } else {
+            "oteryn:item.tibia.i7644"
+        };
         super::item_look_fixtures::seed_main_backpack(&h, &[(key, 5)]).await?;
         let mut owner = deps.owner(&h, &authority);
         owner.active_generation = Some(generation);
@@ -242,7 +256,22 @@ fn scenario(case: Case) -> TestResult {
                     delayed: true,
                 },
             )];
-            if case != Case::CleanTarget {
+            if case == Case::LongerModifier {
+                // Crystal 201189f8 condition.cpp:436-447,552-563 preserves an
+                // active attribute condition against a shorter replacement.
+                definitions.push((
+                    "oteryn:test.longer-skill-modifier",
+                    ConditionValues::SpellSkills {
+                        duration_ms: 2 * DURATION_MS,
+                        sub_id: SUB_ID,
+                        magic_level: 9,
+                        fist: 0,
+                        melee: 0,
+                        distance: 0,
+                        shielding: 0,
+                    },
+                ));
+            } else if case != Case::CleanTarget {
                 definitions.push((
                     "oteryn:test.poison",
                     ConditionValues::DamageOverTime {
@@ -326,6 +355,17 @@ fn scenario(case: Case) -> TestResult {
             command_id: 1,
             item_fence: Some(fence),
         };
+
+        if case == Case::LongerModifier {
+            verify_longer_modifier(&h, &deps, &owner, &clock, command, source).await?;
+            drop(clock);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            h.cleanup().await?;
+            eprintln!("POSTGRES_CASE_COMPLETED {}", case.name());
+            return Ok(());
+        }
 
         // Crystal 201189f8 potions.lua:21-26 limits Antidote to poison and allows
         // use without poison. Lines 141-147 return the container and count the dose.
@@ -566,5 +606,68 @@ fn record_phase(
     let status = status.encode().ok_or("C08 status payload")?;
     let vitals = encode_actor_vitals(&vitals).map_err(debug)?;
     eprintln!("C08_WIRE {phase} conditions={status:?} vitals={vitals:?}");
+    Ok(())
+}
+
+async fn verify_longer_modifier(
+    h: &Harness,
+    deps: &Dependencies,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    clock: &NativeOwnerClock<'_>,
+    command: UseCommand,
+    source: ItemKey,
+) -> TestResult {
+    let read_state = || async {
+        let runtime = deps.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
+        let state = states
+            .get(&runtime, deps.actor, command.game_session_id)
+            .ok_or("active modifier owner")?;
+        Ok::<_, Box<dyn std::error::Error>>((state.owned_conditions().clone(), state.vitals()))
+    };
+    let read_costs = || async {
+        let row: (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid),
+                    (SELECT count(*) FROM game_item_condition_potion_receipts)",
+        ).bind(id(71).as_slice()).fetch_one(&h.pool).await?;
+        Ok::<_, sqlx::Error>(row)
+    };
+    let before = read_state().await?;
+    assert_eq!(
+        owner
+            .use_backpack_item(deps.actor, command, source)
+            .await
+            .disposition,
+        UseDisposition::Rejected
+    );
+    assert_eq!(read_state().await?, before);
+    assert_eq!(read_costs().await?, (5, 0));
+
+    clock.set(owner.owner_now().get() + u64::from(2 * DURATION_MS) * 1_000);
+    let next = UseCommand {
+        command_id: 2,
+        ..command
+    };
+    assert_eq!(
+        owner
+            .use_backpack_item(deps.actor, next, source)
+            .await
+            .disposition,
+        UseDisposition::Committed
+    );
+    let (conditions, vitals) = read_state().await?;
+    let modifier = conditions
+        .get(ConflictKey::SpellSkills(SUB_ID))
+        .ok_or("new modifier")?;
+    assert_eq!(
+        modifier.definition().key(),
+        ConditionPotion::Mastermind.key()
+    );
+    assert_eq!(
+        modifier.remaining_duration_ms(owner.owner_now().get()),
+        Some(i32::try_from(DURATION_MS)?)
+    );
+    assert_eq!(vitals, before.1);
+    assert_eq!(read_costs().await?, (4, 1));
     Ok(())
 }
