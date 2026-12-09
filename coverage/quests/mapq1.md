@@ -2,7 +2,7 @@
 
 Base SHA `16fe2d513bddc44394352cf46b08283604893f45`.
 
-**Quests 140 in scope · Mapped 139 · FULL 12 · CLAIM-ONLY 106 · NONE 21 · Owner-excluded 1.** Checkpoint through definition ordinal 139.
+**Quests 145 in scope · Mapped 144 · FULL 12 · CLAIM-ONLY 107 · NONE 25 · Owner-excluded 1.** Checkpoint through definition ordinal 144.
 
 Quest IDs are definition identities. Mission/step labels come from `content/quests/definitions/quests-00000-00099.json:1` and `content/quests/definitions/quests-00100-00199.json:1`. Lowered counts come from `content/quests/missions/quest-state.json:1`. A dash means no qualifying evidence was located. NONE describes the two headline test columns and can include verified partial coverage. Owner exclusions are outside the status totals.
 
@@ -149,5 +149,10 @@ Quest IDs are definition identities. Mission/step labels come from `content/ques
 | `oteryn:quest.elemental_spheres_quest` | Elemental Spheres Quest | s1 talk, s2 collect, s3 use, s4 use, s5 kill, s6 complete; 2 lowered tracks, 4 transitions | — | — | — | — | **NONE** — Journey stages s1–s6 |
 | `oteryn:quest.elementalist_outfits_quest` | Elementalist Outfits Quest | s1 talk, s2 use, s3 kill, s4 collect, s5 kill, s6 kill, s7 talk, s8 complete; 4 lowered tracks, 5 transitions | [`qengine_outfit_stories.rs:14`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qengine_outfit_stories.rs#L14) | — | — | Same-command payout replay ([`support/qengine_outfit_stories_fixtures.rs:3112`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/qengine_outfit_stories_fixtures.rs#L3112)) | **CLAIM-ONLY** — Acquisition or prerequisite legs before the scripted outfit exchanges; selected dialogue, consumptions and grants are asserted at [`support/qengine_outfit_stories_fixtures.rs:2899`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/qengine_outfit_stories_fixtures.rs#L2899) |
 | `oteryn:quest.factions` | Factions | s1 talk, s2 talk, s3 talk, s4 use, s5 complete; 4 lowered tracks, 6 transitions | — | — | — | — | **NONE** — Journey stages s1–s5 |
+| `oteryn:quest.falconer_outfits_quest` | Falconer Outfits Quest | s1 use, s2 kill, s3 use, s4 kill, s5 complete | — | — | — | — | **NONE** — Journey stages s1–s5 |
+| `oteryn:quest.feaster_of_souls_quest` | Feaster of Souls Quest | 23 recipe stages (talk ×3, use ×6, kill ×9, collect ×2, explore ×2, complete ×1) | — | — | — | — | **NONE** — Journey stages s1–s23 |
+| `oteryn:quest.festive_outfits_quest` | Festive Outfits Quest | s1 talk, s2 collect, s3 use, s4 collect, s5 use, s6 complete; 2 lowered tracks, 4 transitions | [`qengine_outfit_stories.rs:10`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qengine_outfit_stories.rs#L10) | — | — | Same-command payout replay ([`support/qengine_outfit_stories_fixtures.rs:3112`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/qengine_outfit_stories_fixtures.rs#L3112)) | **CLAIM-ONLY** — Acquisition or prerequisite legs before the scripted outfit exchanges; selected dialogue, consumptions and grants are asserted at [`support/qengine_outfit_stories_fixtures.rs:2899`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/qengine_outfit_stories_fixtures.rs#L2899) |
+| `oteryn:quest.fiend_slayer_outfits_quest` | Fiend Slayer Outfits Quest | s1 talk, s2 collect, s3 use, s4 collect, s5 use, s6 complete | — | — | — | — | **NONE** — Journey stages s1–s6 |
+| `oteryn:quest.fire_fighter_outfits_quest` | Fire-Fighter Outfits Quest | s1 explore, s2 kill, s3 talk, s4 collect, s5 use, s6 collect, s7 use, s8 complete | — | — | — | — | **NONE** — Journey stages s1–s8 |
 
 `oteryn:quest.dawnport_quest` — EXCLUDED (owner)
