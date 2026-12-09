@@ -439,15 +439,19 @@ async fn donor_cadence(
         "runtime accepted the restored slot at its donor index"
     );
 
-    let melee = record
-        .monster_melee
-        .as_ref()
-        .ok_or("native melee profile")?;
-    assert_eq!((melee.minimum, melee.maximum), (800, 2_500));
     let native_spells = record
         .attack_definitions
         .as_ref()
         .ok_or("native spell definitions")?;
+    let melee = crate::creature_auto_attack::MeleeSource::from_native(
+        &record.profile.target,
+        0,
+        &native_spells.records,
+        &native_spells.profiles,
+        native.source_digest(),
+    )
+    .map_err(debug)?;
+    assert_eq!((melee.minimum, melee.maximum), (800, 2_500));
     for (index, minimum, maximum, area, targeted) in [
         (
             1,
