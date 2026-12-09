@@ -79,7 +79,8 @@ async fn scenario(admin: String) -> TestResult {
         runtime
             .install_companion_policies(native.policies().clone())
             .map_err(debug)?;
-        // TibiaWiki Rat and Elf Scout give different answers for "Can See Invisible".
+        // The Rat cannot see invisible players and the Elf Scout can.
+        // https://tibia.fandom.com/wiki/Rat and https://tibia.fandom.com/wiki/Elf_Scout
         let rat = runtime
             .realize_native_qualification_spawn_for_source(
                 100,
@@ -106,6 +107,15 @@ async fn scenario(admin: String) -> TestResult {
             .map_err(debug)?;
         (rat.actor, scout.actor)
     };
+    sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
+        .bind(id(41).as_slice()).execute(&h.pool).await?;
+    sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
+        .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
+    sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
+        .bind(id(42).as_slice()).bind(id(43).as_slice())
+        .bind(pin.identity().server_artifact_digest().as_slice())
+        .bind(pin.identity().client_artifact_digest().as_slice())
+        .bind(pin.frame_binding().digest().as_slice()).execute(&h.pool).await?;
     let clock = NativeOwnerClock::new(&owner);
     let start = 10_000_000;
     clock.set(start - 1_000_000);
