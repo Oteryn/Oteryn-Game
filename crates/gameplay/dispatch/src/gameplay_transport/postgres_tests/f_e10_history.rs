@@ -102,6 +102,7 @@ fn scenario() -> TestResult {
             ui::catalogue(&mut panel).ok_or("catalogue request")?,
         )
         .await?;
+        capture("catalogue", &quoted.payload)?;
         ui::apply_result(&mut panel, &quoted);
         let quote = panel.catalogue.clone().ok_or("catalogue applied")?;
         panel.selected_offer = quote
@@ -122,6 +123,7 @@ fn scenario() -> TestResult {
         );
         assert_eq!(sent.catalog_revision, quote.catalog_revision);
         let bought = exchange(&owner, &mut admitted, request).await?;
+        capture("purchase", &bought.payload)?;
         ui::apply_result(&mut panel, &bought);
         let order = panel.purchase.as_ref().ok_or("purchase applied")?;
         assert_eq!(order.code, wire::StorePurchaseCode::Accepted);
@@ -155,6 +157,7 @@ fn scenario() -> TestResult {
         .ok_or("Inbox request")?;
         panel.inbox_query_pending = Some(None);
         let inbox = exchange(&owner, &mut admitted, inbox_command).await?;
+        capture("inbox", &inbox.payload)?;
         ui::apply_result(&mut panel, &inbox);
         assert_eq!(
             panel.inbox.entries,
@@ -167,6 +170,7 @@ fn scenario() -> TestResult {
 
         let claim = ui::claim(&mut panel).ok_or("claim request")?;
         let claimed = exchange(&owner, &mut admitted, claim).await?;
+        capture("claim", &claimed.payload)?;
         ui::apply_result(&mut panel, &claimed);
         let receipt = panel.claim.as_ref().ok_or("claim applied")?;
         assert_eq!(receipt.result, wire::StoreClaimCode::Committed);
@@ -176,6 +180,7 @@ fn scenario() -> TestResult {
         let committed = receipt.clone();
         let claim_retry = ui::claim(&mut panel).ok_or("claim retry request")?;
         let claim_replay = exchange(&owner, &mut admitted, claim_retry).await?;
+        capture("claim-retry", &claim_replay.payload)?;
         ui::apply_result(&mut panel, &claim_replay);
         assert_eq!(panel.claim.as_ref(), Some(&committed));
         let moved: i64 = sqlx::query_scalar(
@@ -367,10 +372,22 @@ async fn history(
     let command = history_ui::protocol::request(panel, next).ok_or("history request")?;
     let response = exchange(owner, admitted, command).await?;
     let decoded = wire::decode_history_page(&response.payload).map_err(debug)?;
+    if !next && decoded.entries.len() == 1 {
+        capture("history", &response.payload)?;
+    }
     history_ui::protocol::apply_result(panel, &response);
     assert_eq!(panel.page.as_ref(), Some(&decoded));
     assert!(history_ui::panel_text(panel).contains("store:exercise-sword"));
     Ok(decoded)
+}
+
+// Opt in to recording the real dispatch replies used by the standalone client test.
+fn capture(name: &str, payload: &[u8]) -> TestResult {
+    if let Some(directory) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
+        let path = std::path::Path::new(&directory).join(format!("f-e10-{name}.bin"));
+        std::fs::write(path, payload)?;
+    }
+    Ok(())
 }
 
 async fn exchange(
