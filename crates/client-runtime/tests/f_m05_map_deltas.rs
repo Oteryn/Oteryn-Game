@@ -19,7 +19,7 @@ const DOOR: ActorPosition = ActorPosition {
     y: 0,
     floor: 7,
 };
-const CAPABILITIES: &[u32] = &[4, 6, 11, 18];
+const CAPABILITIES: &[u32] = &[4, 6, 11, 15, 18];
 
 #[test]
 fn captured_door_deltas_refresh_the_native_use_target_and_reject_stale_selections()
