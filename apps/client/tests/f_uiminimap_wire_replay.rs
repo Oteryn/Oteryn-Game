@@ -139,9 +139,10 @@ fn assert_floor_and_fog(view: &PlayView, player_visible: bool) -> Result<(), Err
 
 async fn write_recording(peer: &mut DuplexStream, frames: &[&str]) -> Result<(), Error> {
     for frame in frames {
-        let bytes = frame
-            .as_bytes()
-            .chunks_exact(2)
+        let (pairs, remainder) = frame.as_bytes().as_chunks::<2>();
+        assert!(remainder.is_empty(), "capture contains a partial byte");
+        let bytes = pairs
+            .iter()
             .map(|pair| Ok(u8::from_str_radix(std::str::from_utf8(pair)?, 16)?))
             .collect::<Result<Vec<_>, Error>>()?;
         write_frame(peer, &bytes).await?;
