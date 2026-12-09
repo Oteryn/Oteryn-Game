@@ -1175,7 +1175,7 @@ async fn retire_during_gate_step(
     drop(server);
     let mut reply = Vec::new();
     tokio::io::AsyncReadExt::read_to_end(&mut client, &mut reply).await?;
-    assert_eq!(reply, []);
+    assert!(reply.is_empty(), "retired transport sent {reply:?}");
     assert_eq!(
         owner
             .runtime
