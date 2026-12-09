@@ -109,7 +109,14 @@ pub(super) fn resolve_attack_target(
             visible
                 .players
                 .iter()
-                .filter(|_| allow_player)
+                .filter(|player| {
+                    allow_player
+                        || (player.actor == actor
+                            && matches!(
+                                spell.carrier,
+                                crate::spell::Carrier::Rune { item: 3152, .. }
+                            ))
+                })
                 .map(|p| (p.actor, p.generation)),
         )
         .find_map(|(actor, generation)| {
