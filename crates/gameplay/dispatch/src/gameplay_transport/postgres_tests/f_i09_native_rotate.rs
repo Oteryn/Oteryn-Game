@@ -5,6 +5,8 @@ use super::house_transfer_fixtures::{
 };
 use super::item_look_fixtures::seed_main_backpack;
 use super::{TestResult, antidup, item_mutation_receipt};
+use crate::durability::item_loop_move::ITEM_LOOP_DROP_REF_PREFIX;
+use crate::durability::item_rotate::ChannelRotateTarget;
 use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
@@ -13,6 +15,7 @@ use crate::gameplay_transport::connection::{
 };
 use crate::gameplay_transport::item_rotate::{Target, execute};
 use crate::gameplay_transport::item_view::ItemKey;
+use crate::gameplay_transport::session_ingress::{ItemMutationReceipt, RotationReply};
 use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
 use oteryn_protocol_oteryn::container_tree::{
     self as tree, ContainerViewIntent, ContainerViewOutcome,
@@ -242,12 +245,18 @@ async fn seed_ground(
     let scope = owner.terrain_scope().ok_or("terrain scope")?;
     let fence = admitted.item_fence.ok_or("item fence")?;
     let actor = admitted.runtime_actor.ok_or("actor")?;
-    let at = {
+    let (at, frame_binding) = {
         let mut runtime = owner.runtime.lock().await;
-        crate::gameplay_transport::bundle_map_position(&mut runtime, owner.movement_cells(), actor)
+        let at = crate::gameplay_transport::bundle_map_position(&mut runtime, owner.movement_cells(), actor)
             .ok_or("map position")?
-            .at
+            .at;
+        (at, runtime.content_pin().frame_binding_digest())
     };
+    let content_revision = format!(
+        "sha256:{}",
+        scope.content_generation.iter().map(|byte| format!("{byte:02x}")).collect::<String>()
+    );
+    let drop_ref = [ITEM_LOOP_DROP_REF_PREFIX, id(71).as_slice()].concat();
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
@@ -262,11 +271,12 @@ async fn seed_ground(
             runtime_scope_ownership_generation,spatial_position,corpse_ref,map_revision,content_revision,
             native_room_placement_context,stack_ordinal)
          VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,$4::text::numeric,
-            int4send($5)||int4send($6)||int2send($7),decode('01','hex'),$8,'definition-r1',
-            decode('01','hex'),nextval('game_item_ground_stack_ordinal_seq'))",
+            int4send($5)||int4send($6)||int2send($7),$8,$9,$10,
+            $11,nextval('game_item_ground_stack_ordinal_seq'))",
     ).bind(id(71).as_slice()).bind(admitted.world_id.as_bytes().as_slice())
      .bind(admitted.channel_id.as_bytes().as_slice()).bind(fence.scope_ownership_generation.get().to_string())
-     .bind(at.x).bind(at.y).bind(at.floor).bind(scope.map_revision).execute(&mut *tx).await?;
+     .bind(at.x).bind(at.y).bind(at.floor).bind(drop_ref).bind(scope.map_revision)
+     .bind(content_revision).bind(frame_binding.as_slice()).execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -276,6 +286,8 @@ async fn enter_house_as_guest(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
 ) -> TestResult<AdmittedSession> {
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
     sqlx::query(
         "INSERT INTO game_house_acl_entries(world_id,house_key,list_key,character_id)
          VALUES(encode($1,'hex')::uuid,$2,'guest',encode($3,'hex')::uuid)",
@@ -283,8 +295,9 @@ async fn enter_house_as_guest(
     .bind(id(42).as_slice())
     .bind(TRANSFER_TEST_HOUSE)
     .bind(id(41).as_slice())
-    .execute(&h.pool)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
     let mut request = vec![8, 1, 18, u8::try_from(TRANSFER_TEST_HOUSE.len())?];
     request.extend(TRANSFER_TEST_HOUSE.as_bytes());
     let (inside, reply) = owner
@@ -352,6 +365,7 @@ async fn interrupted_or_lost(
 ) -> TestResult {
     let intent = rotate::encode(&UseTarget::Item(NonZeroU64::MIN)).map_err(debug)?;
     let (stream, reference) = item_mutation_receipt::reserve(owner, &admitted, &intent)?;
+    if case == Case::Interrupted {
     let operation = execute(
         owner,
         admitted,
@@ -359,7 +373,6 @@ async fn interrupted_or_lost(
         Target::Item(ItemKey::Instance(id(71))),
         &intent,
     );
-    if case == Case::Interrupted {
         antidup::interrupt(
             &h.pool,
             "LOCK TABLE game_generic_item_rotate_receipts IN SHARE MODE",
@@ -382,12 +395,29 @@ async fn interrupted_or_lost(
             Some(UseDisposition::StaleState)
         );
     } else {
+        // Arm the write transaction, after the composed route's independent receipt probe.
+        let fence = admitted.item_fence.ok_or("item fence")?;
+        let native = owner.active_generation.and_then(|active| active.native_gameplay()).ok_or("native content")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("Channel lane")?;
+        owner.mark_item_mutation(reference, ItemMutationReceipt::ChannelRotation {
+            map: false,
+            intent: intent.clone(),
+            reply: RotationReply::Generic,
+        });
+        let operation = owner.root.rotate_channel_item(
+            &permit, owner.character, owner.holder, fence, reference,
+            owner.terrain_scope().ok_or("terrain scope")?,
+            rotate::COMMAND_TYPE_ITEM_ROTATE, intent.clone(),
+            ChannelRotateTarget::Instance { item: id(71), origin: (0, 0, 0) },
+            native,
+        );
         let (reply, committed) = crate::durability::with_stalled_commit_response(operation).await;
+        drop(permit);
         assert!(
             committed,
             "the database accepted COMMIT before its response was lost"
         );
-        assert_eq!(reply, None);
+        assert!(matches!(reply, Err(crate::durability::DurabilityError::CommitOutcomeUnknown)), "{reply:?}");
         owner.states.command_ingress.wait_for_use_receipt(reference);
         drop(stream);
         assert_eq!(state(h).await?.2, 1);
@@ -562,6 +592,8 @@ async fn drive(
         _ => NonZeroU64::MAX,
     };
     if case == Case::HouseDenied {
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
         let revoked = sqlx::query(
             "DELETE FROM game_house_acl_entries WHERE world_id=encode($1,'hex')::uuid
              AND house_key=$2 AND list_key='guest' AND character_id=encode($3,'hex')::uuid",
@@ -569,8 +601,9 @@ async fn drive(
         .bind(id(42).as_slice())
         .bind(TRANSFER_TEST_HOUSE)
         .bind(id(41).as_slice())
-        .execute(&h.pool)
+        .execute(&mut *tx)
         .await?;
+        tx.commit().await?;
         assert_eq!(revoked.rows_affected(), 1);
     }
     let payload = if case == Case::Malformed {
