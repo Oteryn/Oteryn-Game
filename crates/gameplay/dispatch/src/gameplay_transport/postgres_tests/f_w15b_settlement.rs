@@ -256,11 +256,23 @@ fn settle(name: &'static str, case: Case) -> TestResult {
                     assert_eq!(obligation, "PENDING");
                 }
                 let original = mint_identity(&h).await?;
-                // Reconstruct the admitted owner so journal state must load from PostgreSQL.
+                // Model the accepted replacement generation, then rebuild the session's
+                // projection from PostgreSQL before retrying the original CommandRef.
+                let replacement = fence.connection_generation.get() + 1;
+                set_receipt_replay_generation(&h.pool, fence, replacement).await?;
                 let mut resumed = deps.owner(&h, &authority);
                 resumed.active_generation = owner.active_generation;
                 resumed.chest = &content;
                 resumed.quest_catalogue = owner.quest_catalogue.clone();
+                let resumed_fence = resumed
+                    .current_quest_fence(session)
+                    .await
+                    .map_err(debug)?
+                    .ok_or("replacement quest fence")?
+                    .item_fence();
+                assert_eq!(resumed_fence.connection_generation.get(), replacement);
+                admitted.continuity.connection_generation = replacement;
+                admitted.item_fence = Some(resumed_fence);
                 resumed.admit_progression_session(&mut admitted).await;
                 resumed.admit_quest_session(&admitted).await;
                 let replay = resumed
@@ -269,7 +281,7 @@ fn settle(name: &'static str, case: Case) -> TestResult {
                         UseCommand {
                             game_session_id: session,
                             command_id: 1,
-                            item_fence: Some(fence),
+                            item_fence: Some(resumed_fence),
                         },
                         target(entry_chest::PLACEMENT),
                     )
