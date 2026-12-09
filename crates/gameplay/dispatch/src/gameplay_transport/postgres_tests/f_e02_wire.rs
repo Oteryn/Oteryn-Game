@@ -30,7 +30,6 @@ const PLATINUM: &str = "oteryn:item.tibia.i3035";
 const CRYSTAL: &str = "oteryn:item.tibia.i3043";
 
 #[test]
-
 fn framed_coin_exchange_confirms_and_conserves_carried_value() -> TestResult {
     run_case(
         "framed_coin_exchange_confirms_and_conserves_carried_value",
@@ -211,117 +210,73 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         _ => &[(GOLD, 100), (GOLD, 100), (GOLD, 1)],
     };
     seed_main_backpack(h, seed).await?;
-    if case != Case::Happy {
-        return followup(h, &owner, admitted, npc, alternate, case).await;
-    }
+    exchange_on_connection(h, &owner, admitted, npc, alternate, case).await
+}
+
+async fn happy_exchange(
+    client: &mut DuplexStream,
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    npc: EntityRef,
+) -> TestResult {
+    // Crystal 201189f8 data-global/npc/paulie.lua:231-255 defines the
+    // prompt order, 100:1 rate and the reply for an insufficient remainder.
+    // data/libs/functions/functions.lua:115-122 extracts the first digit run.
     let before = coins(h).await?;
     assert_eq!(before, [299, 0, 0]);
-    let (mut server, mut client) = tokio::io::duplex(1 << 20);
-    let serving = async {
-        let ended = boxed_quest_connection(&mut server, admitted, &owner).await;
-        drop(server);
-        assert!(
-            matches!(ended, ConnectionEnd::AdmittedThenDisconnected(_)),
-            "{ended:?}"
+    let mut expected = before;
+    for (offset, (text, line)) in [
+        ("hi", None),
+        (
+            "Please CHANGE GOLD!",
+            Some("How many platinum coins would you like to get?"),
+        ),
+        (
+            "make it 2 platinum",
+            Some("So you would like me to change 200 of your gold coins into 2 platinum coins?"),
+        ),
+        ("yes please", Some("Here you are.")),
+        (
+            "change gold",
+            Some("How many platinum coins would you like to get?"),
+        ),
+        (
+            "1",
+            Some("So you would like me to change 100 of your gold coins into 1 platinum coins?"),
+        ),
+        ("yes", Some("Sorry, you do not have enough gold coins.")),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        set_clock(owner, owner.owner_now().get() + 1_000_000)?;
+        let reply = talk(
+            client,
+            admitted,
+            admitted.continuity.next_command_id + u64::try_from(offset)?,
+            npc,
+            text,
+        )
+        .await?;
+        assert_eq!(
+            reply.open,
+            Some((npc, wire::NpcConversationState::Open)),
+            "{text}"
         );
-        Ok::<(), Box<dyn std::error::Error>>(())
-    };
-    let driving = async {
-        while decode_wire_envelope(&read_frame(&mut client).await?)
-            .map_err(debug)?
-            .message_type()
-            != MessageType::SnapshotCommit
-        {}
-        // Crystal 201189f8 data-global/npc/paulie.lua:231-255 defines the
-        // gold prompt order and 100:1 rate. Amount and confirmation accept surrounding words.
-        for (offset, (text, line)) in [
-            ("hi", None),
-            (
-                "Please CHANGE GOLD!",
-                Some("How many platinum coins would you like to get?"),
-            ),
-            (
-                "make it 2 platinum",
-                Some(
-                    "So you would like me to change 200 of your gold coins into 2 platinum coins?",
-                ),
-            ),
-            ("yes please", Some("Here you are.")),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            set_clock(&owner, owner.owner_now().get() + 1_000_000)?;
-            let reply = talk(
-                &mut client,
-                admitted,
-                admitted.continuity.next_command_id + u64::try_from(offset)?,
-                npc,
-                text,
-            )
-            .await?;
-            assert_eq!(
-                reply.open,
-                Some((npc, wire::NpcConversationState::Open)),
-                "{text}"
-            );
-            if let Some(line) = line {
-                assert_eq!(reply.lines, [line], "{text}");
-            } else {
-                assert_eq!(reply.lines.len(), 1, "Paulie greeting");
-            }
-            if offset < 3 {
-                assert_eq!(
-                    coins(h).await?,
-                    before,
-                    "{text} cannot move coins before confirmation"
-                );
-            }
+        if let Some(line) = line {
+            assert_eq!(reply.lines, [line], "{text}");
+        } else {
+            assert_eq!(reply.lines.len(), 1, "Paulie greeting");
         }
-        assert_eq!(coins(h).await?, [99, 2, 0]);
-        // Crystal 201189f8 data-global/npc/paulie.lua:247-252 consumes exactly
-        // 100 gold per platinum. The remainder is one gold short of another trade.
-        for (offset, text, expected) in [
-            (
-                4,
-                "change gold",
-                "How many platinum coins would you like to get?",
-            ),
-            (
-                5,
-                "1",
-                "So you would like me to change 100 of your gold coins into 1 platinum coins?",
-            ),
-            (6, "yes", "Sorry, you do not have enough gold coins."),
-        ] {
-            set_clock(&owner, owner.owner_now().get() + 1_000_000)?;
-            let reply = talk(
-                &mut client,
-                admitted,
-                admitted.continuity.next_command_id + offset,
-                npc,
-                text,
-            )
-            .await?;
-            assert_eq!(
-                reply.open,
-                Some((npc, wire::NpcConversationState::Open)),
-                "{text}"
-            );
-            assert_eq!(reply.lines, [expected], "{text} at the 99-gold boundary");
-            assert_eq!(coins(h).await?, [99, 2, 0]);
+        if offset == 3 {
+            expected = [99, 2, 0];
         }
-        client.shutdown().await?;
-        Ok::<(), Box<dyn std::error::Error>>(())
-    };
-    tokio::time::timeout(Duration::from_secs(30), async {
-        tokio::try_join!(serving, driving)
-    })
-    .await??;
-    let after = coins(h).await?;
-    assert_eq!(after, [99, 2, 0]);
+        assert_eq!(coins(h).await?, expected, "carried coins after {text}");
+    }
     let gold_value = |[gold, platinum, crystal]: [i64; 3]| gold + 100 * platinum + 10_000 * crystal;
-    assert_eq!(gold_value(before), gold_value(after));
+    assert_eq!(gold_value(before), gold_value(coins(h).await?));
+    assert_eq!(receipt_count(h).await?, 2);
     Ok(())
 }
 
@@ -395,7 +350,7 @@ async fn read_talk(
             }
             MessageType::StateDelta => {
                 let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
-                if delta.domain_id == wire::STATE_DOMAIN_NPC_CONVERSATION {
+                if acknowledged && delta.domain_id == wire::STATE_DOMAIN_NPC_CONVERSATION {
                     conversation = Some((
                         wire::decode_npc_conversation(delta.payload).map_err(debug)?,
                         envelope.server_sequence(),
@@ -435,6 +390,7 @@ async fn coins(h: &Harness) -> TestResult<[i64; 3]> {
     }
     Ok(totals)
 }
+
 async fn check_resume(
     h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -571,6 +527,7 @@ async fn receipt_count(h: &Harness) -> TestResult<i64> {
             .await?,
     )
 }
+
 async fn check_crystal_parity(
     client: &mut DuplexStream,
     h: &Harness,
@@ -686,7 +643,7 @@ async fn check_crystal_parity(
     Ok(())
 }
 
-async fn followup(
+async fn exchange_on_connection(
     h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
@@ -706,8 +663,12 @@ async fn followup(
     };
     let driving = async {
         await_snapshot(&mut client).await?;
-        if case == Case::Parity {
-            check_crystal_parity(&mut client, h, owner, admitted, npc).await?;
+        match case {
+            Case::Happy => happy_exchange(&mut client, h, owner, admitted, npc).await?,
+            Case::Parity => check_crystal_parity(&mut client, h, owner, admitted, npc).await?,
+            _ => {}
+        }
+        if matches!(case, Case::Happy | Case::Parity) {
             client.shutdown().await?;
             return Ok(0);
         }
@@ -738,9 +699,9 @@ async fn followup(
                     let actor = admitted.runtime_actor.ok_or("admitted actor")?;
                     let mut movement = runtime.borrow_movement_position();
                     let mut position = movement.read(actor).map_err(debug)?;
-                    for _ in 0..wire::TALK_RANGE_TILES {
+                    for _ in 0..=wire::TALK_RANGE_TILES {
                         let mut next = position.position();
-                        next.x -= 1;
+                        next.y += 1;
                         position = movement.commit_grid_step(position, next).map_err(debug)?;
                     }
                 }
@@ -783,7 +744,7 @@ async fn followup(
     .await??;
     if matches!(case, Case::Stale | Case::LostReply) {
         check_resume(h, owner, lost, npc, last_applied, case == Case::LostReply).await?;
-    } else if case != Case::Parity {
+    } else if matches!(case, Case::Range | Case::Switch) {
         assert_eq!((receipt_count(h).await?, coins(h).await?), (0, [201, 0, 0]));
     }
     Ok(())
