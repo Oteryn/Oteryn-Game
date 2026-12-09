@@ -475,7 +475,7 @@ fn sparse_arena(
                 reference: index.definition_ref("Item", key, "definition-r1")?,
                 solid: Some(false),
                 blocks_projectile: false,
-                pickupable: true,
+                pickupable: key != "oteryn:item.tibia.i100",
                 door: false,
             })
         },
