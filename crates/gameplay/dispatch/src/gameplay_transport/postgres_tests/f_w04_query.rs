@@ -538,6 +538,30 @@ async fn stampede(h: &Harness, case: StampedeCase) -> TestResult {
             unacknowledged = Some(live);
         }
     }
+    // A completed run may still be discoverable while its creatures live.
+    // Advancing it again must leave the effect trace and actors intact.
+    let key = crate::content::ProductionKey::new(KEY).map_err(debug)?;
+    let catalogue =
+        oteryn_gameplay_encounter_rules::raid::RaidCatalogue::embedded().map_err(debug)?;
+    let selected = catalogue
+        .get(&key)
+        .ok_or("Stampede definition")?
+        .select(bundle, firing)
+        .map_err(debug)?;
+    let generation = crate::foundation::ScopeOwnershipGeneration::new(1).map_err(debug)?;
+    assert!(
+        h.root
+            .advance_raid_run(
+                &h.node,
+                firing,
+                channel,
+                generation,
+                selected.definition,
+                2_001
+            )
+            .await?
+            .is_none()
+    );
     let trace: Vec<(i32, i16, i16, Option<bool>)> = sqlx::query_as(
         "SELECT step_ordinal,action_kind,state,cleanup FROM game_world_raid_effects WHERE firing_id=encode($1,'hex')::uuid ORDER BY step_ordinal",
     ).bind(firing.as_slice()).fetch_all(&h.pool).await?;
