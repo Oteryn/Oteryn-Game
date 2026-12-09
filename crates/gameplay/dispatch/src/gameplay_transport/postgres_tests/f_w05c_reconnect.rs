@@ -2,7 +2,9 @@ use super::fixture::{Harness, debug};
 use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session, resume_same_session};
 use super::{Dependencies, TestResult, classic_quests_fixtures, npc_paid_travel_fixtures};
 use crate::foundation::MovementLocalPosition;
-use crate::gameplay_transport::connection::{ControlLossResult, FreshAdmissionAuthority};
+use crate::gameplay_transport::connection::{
+    ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority,
+};
 use crate::gameplay_transport::npc_talk::NpcTalkBook;
 use crate::gameplay_transport::npc_voice::NpcVoiceCycle;
 use oteryn_gameplay_entities::rashid_schedule::{RASHID_NPC_KEY, destination_at};
@@ -63,6 +65,8 @@ fn f_w05c_reconnect_after_rashid_rollover_closes_the_prior_conversation() -> Tes
 
         let mut prior = deps.admitted;
         let session = prior.game_session_id;
+        prior.first_entry = FirstEntryOutcome::Positioned;
+        owner.states.command_ingress.admit(session);
         prior.item_fence = Some(
             owner
                 .current_quest_fence(session)
@@ -75,6 +79,7 @@ fn f_w05c_reconnect_after_rashid_rollover_closes_the_prior_conversation() -> Tes
             owner.lose_control(prior, Duration::ZERO, None).await,
             ControlLossResult::Recorded
         );
+        assert!(owner.states.chat.engaged(session).is_some());
         let mut cycle = {
             let runtime = deps.runtime.lock().await;
             NpcVoiceCycle::new(&runtime, &NpcTalkBook::default())
@@ -114,6 +119,14 @@ fn f_w05c_reconnect_after_rashid_rollover_closes_the_prior_conversation() -> Tes
         assert_eq!(
             resumed.continuity.connection_generation,
             prior.continuity.connection_generation + 1
+        );
+        assert_eq!(
+            resumed
+                .item_fence
+                .ok_or("resumed item fence")?
+                .connection_generation
+                .get(),
+            resumed.continuity.connection_generation
         );
         let actor = resumed.runtime_actor.ok_or("resumed actor")?;
         assert_eq!(Some(actor), prior.runtime_actor);
