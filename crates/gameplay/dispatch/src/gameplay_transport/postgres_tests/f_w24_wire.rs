@@ -194,12 +194,27 @@ fn walk(ambient: bool) -> TestResult {
             .movement_cells(deps.room.movement_cells())
             .map_err(debug)?;
         support::seed(&harness, world.base().digest()).await?;
+        let frame = world.frame_binding_digest(deps.admitted.world_id);
+        deps.combat_room = Some(
+            deps.room
+                .bundle_view(
+                    cells.clone(),
+                    frame,
+                    world.map_revision_digest(),
+                    crate::content::NativeEntryStart {
+                        x: 1,
+                        y: 1,
+                        floor: 7,
+                    },
+                )
+                .ok_or("bundle presentation room")?,
+        );
         let pin = ChannelContentPin::from_activation(
             deps.admitted.world_id,
             1,
             generation.identity().server_artifact_digest(),
             generation.identity().client_artifact_digest(),
-            world.frame_binding_digest(deps.admitted.world_id),
+            frame,
             world.map_revision_digest(),
             (1, 1, 7),
         );
@@ -235,9 +250,17 @@ fn walk(ambient: bool) -> TestResult {
             caps.push(CAPABILITY_AMBIENT_SOUND_V1);
         }
         use crate::gameplay_transport::connection::FreshAdmissionAuthority as _;
+        let native_presentation = owner.native_world_presentation_available().await;
+        assert!(
+            native_presentation,
+            "the bundle room supplies native presentation"
+        );
+        let offered = crate::gameplay_transport::native_cue_offer::offered(
+            owner.offered_capabilities(),
+            native_presentation,
+        );
         admitted.continuity.selected_capabilities =
-            SelectedCapabilities::select(owner.offered_capabilities(), &caps)
-                .ok_or("wire selection")?;
+            SelectedCapabilities::select(&offered, &caps).ok_or("wire selection")?;
         assert_eq!(admitted.continuity.selected_capabilities.as_slice(), &caps);
         let (mut server, mut client) = tokio::io::duplex(1 << 20);
         let client_flow = async {
@@ -324,7 +347,7 @@ async fn walk_wire(client: &mut DuplexStream, ambient: bool) -> TestResult {
         assert_eq!(received.cues.len(), before_exit + 1);
         assert_eq!(received.cues.last(), Some(&0));
     } else {
-        assert!(received.cues.is_empty());
+        assert_eq!(received.cues, [], "unselected ambient domain");
     }
     Ok(())
 }
@@ -360,10 +383,14 @@ struct AmbientFrames {
 
 impl AmbientFrames {
     async fn wait_for_cues(&mut self, client: &mut DuplexStream, count: usize) -> TestResult {
-        while self.cues.len() < count {
-            self.read(client).await?;
-        }
-        Ok(())
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            while self.cues.len() < count {
+                self.read(client).await?;
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|_| format!("expected {count} ambient cues, received {:?}", self.cues))?
     }
 
     async fn read(&mut self, client: &mut DuplexStream) -> TestResult<Option<()>> {
