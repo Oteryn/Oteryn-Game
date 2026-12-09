@@ -43,10 +43,26 @@ fn replay_recording() -> Result<(), Error> {
         let (link, commands, outbox) = play_channel();
         let task = tokio::spawn(run_session(session, commands, outbox));
 
-        wait_for(|| link.appearance_panel().catalogue.is_some() && carried(&link) == 5).await?;
+        wait_for(|| link.appearance_panel().catalogue.is_some() && carried(&link) == 5)
+            .await
+            .map_err(|err| {
+                format!(
+                    "join catalogue={} inventory={}: {err}",
+                    link.appearance_panel().catalogue.is_some(),
+                    carried(&link)
+                )
+            })?;
         assert_eq!(steed_rows(&link), 0);
         first.notify_one();
-        wait_for(|| carried(&link) == 2 && steed_rows(&link) == 1).await?;
+        wait_for(|| carried(&link) == 2 && steed_rows(&link) == 1)
+            .await
+            .map_err(|err| {
+                format!(
+                    "grant catalogue mount rows={} inventory={}: {err}",
+                    steed_rows(&link),
+                    carried(&link)
+                )
+            })?;
         assert_eq!(
             link.appearance_panel().feedback,
             format!("Unlocked mount: {STEED}")
@@ -60,12 +76,18 @@ fn replay_recording() -> Result<(), Error> {
         assert_eq!(feedback, "Choose an outfit from the catalogue");
         repeat.notify_one();
         // The inventory frame follows the repeated catalogue on this stream.
-        wait_for(|| carried(&link) == 1).await?;
+        wait_for(|| carried(&link) == 1)
+            .await
+            .map_err(|err| format!("repeat catalogue and final debit: {err}"))?;
         assert_eq!(steed_rows(&link), 1);
         assert_eq!(link.appearance_panel().feedback, feedback);
         drop(link);
-        tokio::time::timeout(DEADLINE, task).await??;
-        tokio::time::timeout(DEADLINE, peer).await???;
+        tokio::time::timeout(DEADLINE, task)
+            .await
+            .map_err(|err| format!("client task exit: {err}"))??;
+        tokio::time::timeout(DEADLINE, peer)
+            .await
+            .map_err(|err| format!("recording peer exit: {err}"))???;
         Ok::<(), Error>(())
     })?
 }
