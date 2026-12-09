@@ -342,7 +342,13 @@ fn earned_outfit_addon_and_mount_survive_lost_apply_reply_and_reload() -> TestRe
             addons: 1,
         };
         for (view, character) in [(self_view, 41), (observer_view, 101)] {
-            let entries = joined_appearances(&owner, view, character).await?;
+            let (entries, appearance) = joined_appearances(&owner, view, character).await?;
+            let binding = appearance
+                .bindings
+                .iter()
+                .find(|binding| binding.entity == entity)
+                .ok_or("selected player from appearance snapshot")?;
+            assert_eq!(binding.selection_revision, Some(committed));
             let shown = entries
                 .iter()
                 .find(|entry| entry.entity.entity == entity)
@@ -364,7 +370,7 @@ async fn joined_appearances(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     character: u8,
-) -> TestResult<Vec<oteryn_session::VisibleAppearance>> {
+) -> TestResult<(Vec<oteryn_session::VisibleAppearance>, appearance::Snapshot)> {
     use oteryn_protocol_oteryn::{ServerAcceptedValue, encode_server_accepted};
     use oteryn_session::{Admission, Session};
 
@@ -389,7 +395,7 @@ async fn joined_appearances(
         Ok::<_, Box<dyn std::error::Error>>(())
     };
     let receiving = async {
-        let client = Session::admit(
+        let mut client = Session::admit(
             client,
             Admission {
                 appearance_items: None,
@@ -404,7 +410,11 @@ async fn joined_appearances(
         )
         .await
         .map_err(debug)?;
-        Ok::<_, Box<dyn std::error::Error>>(client.visible_appearances())
+        let snapshot = client
+            .gated_snapshot(appearance::STATE_DOMAIN_APPEARANCE)
+            .ok_or("appearance snapshot from framed join")?;
+        let decoded = appearance::Snapshot::decode(&snapshot.payload).map_err(debug)?;
+        Ok::<_, Box<dyn std::error::Error>>((client.visible_appearances(), decoded))
     };
     let ((), appearances) = tokio::try_join!(serving, receiving)?;
     Ok(appearances)
