@@ -249,7 +249,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         start,
     );
     let mut deps =
-        Dependencies::with_content_and_capacity(cp, room.clone(), native.spell_book().clone(), 6)?;
+        Dependencies::with_content_and_capacity(cp, room.clone(), native.spell_book().clone(), 8)?;
     deps.combat_room = Some(room);
     let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
     h.root
