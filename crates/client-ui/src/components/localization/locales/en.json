@@ -982,5 +982,8 @@
  "Server error {code}. Connection trace {trace}.": "Server error {code}. Connection trace {trace}.",
  "The connection closed before logout was confirmed.": "The connection closed before logout was confirmed.",
  "Disable raid announcements": "Disable raid announcements",
- "Enable raid announcements": "Enable raid announcements"
+ "Enable raid announcements": "Enable raid announcements",
+ "You did not catch anything.": "You did not catch anything.",
+ "You do not have the required bait.": "You do not have the required bait.",
+ "The Store is temporarily unavailable. Try again shortly.": "The Store is temporarily unavailable. Try again shortly."
 }

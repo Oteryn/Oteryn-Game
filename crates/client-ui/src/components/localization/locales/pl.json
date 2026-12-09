@@ -982,5 +982,8 @@
  "Server error {code}. Connection trace {trace}.": "Błąd serwera {code}. Identyfikator połączenia {trace}.",
  "The connection closed before logout was confirmed.": "Połączenie zamknięto przed potwierdzeniem wylogowania.",
  "Disable raid announcements": "Wyłącz zapowiedzi najazdów",
- "Enable raid announcements": "Włącz zapowiedzi najazdów"
+ "Enable raid announcements": "Włącz zapowiedzi najazdów",
+ "You did not catch anything.": "Nic nie udało ci się złowić.",
+ "You do not have the required bait.": "Nie masz wymaganej przynęty.",
+ "The Store is temporarily unavailable. Try again shortly.": "Sklep jest chwilowo niedostępny. Spróbuj ponownie za chwilę."
 }

@@ -982,5 +982,8 @@
  "Server error {code}. Connection trace {trace}.": "Serverfel {code}. Anslutnings-ID {trace}.",
  "The connection closed before logout was confirmed.": "Anslutningen stängdes innan utloggningen bekräftades.",
  "Disable raid announcements": "Inaktivera rädmeddelanden",
- "Enable raid announcements": "Aktivera rädmeddelanden"
+ "Enable raid announcements": "Aktivera rädmeddelanden",
+ "You did not catch anything.": "Du fick ingen fångst.",
+ "You do not have the required bait.": "Du har inte rätt bete.",
+ "The Store is temporarily unavailable. Try again shortly.": "Butiken är tillfälligt otillgänglig. Försök igen om en stund."
 }

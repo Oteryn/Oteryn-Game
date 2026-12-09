@@ -570,3 +570,6 @@ fn store_notice_respects_the_server_log_unread_filter() -> Result<(), Box<dyn st
     }
     Ok(())
 }
+
+#[path = "refusals.rs"]
+mod refusals;

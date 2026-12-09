@@ -982,5 +982,8 @@
  "Server error {code}. Connection trace {trace}.": "Error del servidor {code}. Identificador de conexión {trace}.",
  "The connection closed before logout was confirmed.": "La conexión se cerró antes de que se confirmara el cierre de sesión.",
  "Disable raid announcements": "Desactivar anuncios de incursiones",
- "Enable raid announcements": "Activar anuncios de incursiones"
+ "Enable raid announcements": "Activar anuncios de incursiones",
+ "You did not catch anything.": "No has pescado nada.",
+ "You do not have the required bait.": "No tienes el cebo necesario.",
+ "The Store is temporarily unavailable. Try again shortly.": "La tienda no está disponible temporalmente. Vuelve a intentarlo en breve."
 }

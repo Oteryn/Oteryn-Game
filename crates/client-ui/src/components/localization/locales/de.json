@@ -982,5 +982,8 @@
  "Server error {code}. Connection trace {trace}.": "Serverfehler {code}. Verbindungskennung {trace}.",
  "The connection closed before logout was confirmed.": "Die Verbindung wurde getrennt, bevor die Abmeldung bestätigt wurde.",
  "Disable raid announcements": "Raid-Ankündigungen deaktivieren",
- "Enable raid announcements": "Raid-Ankündigungen aktivieren"
+ "Enable raid announcements": "Raid-Ankündigungen aktivieren",
+ "You did not catch anything.": "Du hast nichts gefangen.",
+ "You do not have the required bait.": "Dir fehlt der benötigte Köder.",
+ "The Store is temporarily unavailable. Try again shortly.": "Der Store ist vorübergehend nicht verfügbar. Versuche es in Kürze erneut."
 }
