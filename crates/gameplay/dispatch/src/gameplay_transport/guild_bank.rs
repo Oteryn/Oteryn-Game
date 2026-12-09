@@ -2,6 +2,8 @@
 use super::ComposedFreshAdmission;
 use super::connection::AdmittedSession;
 use super::guild_intent::GuildReply;
+use super::session_ingress::UseReceipt;
+use super::use_receipt_recovery::HouseGuildCommandReceipt;
 use crate::domain::guild::GuildId;
 use crate::durability::guild::{
     GuildCommand, GuildDisbandJobRequest, GuildDisbandRequest, GuildError, GuildOperationIdentity,
@@ -185,20 +187,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 next_claim: None,
             }));
         }
+        let request = GuildBankRequest {
+            operation_id: derive(b"oteryn:guild-bank-operation:v1"),
+            command,
+            occurred_at: now,
+            wire_digest: Sha256::digest(payload).into(),
+            intent,
+        };
+        let _ = self.states.command_ingress.bind_use_receipt(
+            command,
+            payload,
+            UseReceipt::HouseGuildCommand(
+                fence,
+                std::sync::Arc::new(HouseGuildCommandReceipt::Bank(request.clone())),
+            ),
+        );
         reply(
             self.root
-                .commit_guild_bank(
-                    self.character,
-                    self.holder,
-                    fence,
-                    GuildBankRequest {
-                        operation_id: derive(b"oteryn:guild-bank-operation:v1"),
-                        command,
-                        occurred_at: now,
-                        wire_digest: Sha256::digest(payload).into(),
-                        intent,
-                    },
-                )
+                .commit_guild_bank(self.character, self.holder, fence, request)
                 .await,
         )
     }
