@@ -111,6 +111,18 @@ impl ProvenNativeReply {
     fn payload(self, selected: SelectedCapabilities) -> Option<(bool, Vec<u8>)> {
         match self {
             Self::ItemUse(disposition) => {
+                use oteryn_protocol_oteryn::world_object::{
+                    CAPABILITY_ITEM_USE_V1, CAPABILITY_RUNE_USE_V1, CAPABILITY_WORLD_INTERACTION_V1,
+                };
+                let (disposition, _) = super::connection::negotiated_use_disposition(
+                    super::connection::UseCapabilities {
+                        item_use: selected.contains(CAPABILITY_ITEM_USE_V1),
+                        world_interaction: selected.contains(CAPABILITY_WORLD_INTERACTION_V1),
+                        rune_use: selected.contains(CAPABILITY_RUNE_USE_V1),
+                    },
+                    disposition,
+                    None,
+                );
                 let mut payload =
                     oteryn_protocol_oteryn::world_object::encode_use_result(disposition).ok()?;
                 oteryn_protocol_oteryn::refusal_detail::append_refusal_detail(

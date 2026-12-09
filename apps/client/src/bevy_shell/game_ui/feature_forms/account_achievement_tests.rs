@@ -73,3 +73,25 @@ fn account_achievements_form_renders_in_german() -> TestResult {
         Ok(())
     })
 }
+
+#[test]
+fn achievements_closed_during_admission_sends_no_read() -> TestResult {
+    let (mut app, mut commands, outbox) = capable()?;
+    outbox.fixture_begin_admission();
+    open_key(
+        &mut app,
+        crate::play::PlayLink::achievements_input,
+        4,
+        ctrl_shift(),
+    )?;
+    let title = "Account achievements — Ctrl+Shift+A";
+    assert!(form_open(&app, title)?);
+    click(&mut app, None)?;
+    assert!(!form_open(&app, title)?);
+    outbox.fixture_finish_admission();
+    assert!(
+        commands.try_recv().is_err(),
+        "closed achievements enqueued a read"
+    );
+    Ok(())
+}

@@ -219,6 +219,15 @@ impl ContainerViewState {
         self.views.get(&id).map(|view| view.container)
     }
 
+    /// Item definition from an open container page.
+    pub(super) fn projected_definition(&self, key: ItemKey) -> Option<std::num::NonZeroU32> {
+        self.views
+            .values()
+            .flat_map(|view| view.page_entries().iter().chain(&view.scanned_rows))
+            .find(|item| item.key == key)
+            .map(|item| item.item_definition_ref)
+    }
+
     /// The parent in the published container view. Two open views can disagree
     /// after another resident moves the item. Such an observation is ambiguous.
     pub(super) fn observed_item_parent(&self, item: ItemKey) -> Result<Option<[u8; 16]>, ()> {

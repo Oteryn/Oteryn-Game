@@ -33,5 +33,12 @@ pub(super) async fn exercise(
     )
     .map_err(debug)?;
     assert!(!page.offers.is_empty());
+    assert_eq!(
+        page.catalog_revision,
+        crate::gameplay_transport::store::active_catalogue_revision()
+    );
+    // store_fixtures::platform reports a Platform balance of 60 coins; the catalogue page
+    // projects that one balance into both fields (store.rs, catalogue page).
+    assert_eq!((page.total_coins, page.transferable_coins), (60, 60));
     Ok(())
 }

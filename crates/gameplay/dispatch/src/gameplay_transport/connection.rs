@@ -1711,7 +1711,7 @@ where
 /// gets `Rejected`, the one refusal it can decode, for any of them. So does a session without
 /// capability 11 for the dispositions 11 to 17 (WORLD-INTERACTION-0 §10.1), and a session without
 /// capability 22 for the dispositions 18 and 19 (RUNE-USE-0 §4).
-fn negotiated_use_disposition(
+pub(super) fn negotiated_use_disposition(
     capabilities: UseCapabilities,
     disposition: UseDisposition,
     gate_message_id: Option<u8>,
@@ -1752,10 +1752,10 @@ fn negotiated_use_disposition(
 /// The capabilities that widen the USE result: 15 `ITEM_USE_V1`, 11 `WORLD_INTERACTION_V1` and 22
 /// `RUNE_USE_V1`.
 #[derive(Debug, Clone, Copy)]
-struct UseCapabilities {
-    item_use: bool,
-    world_interaction: bool,
-    rune_use: bool,
+pub(super) struct UseCapabilities {
+    pub(super) item_use: bool,
+    pub(super) world_interaction: bool,
+    pub(super) rune_use: bool,
 }
 
 pub(super) fn vitals_delta_publishable(

@@ -1,4 +1,4 @@
-//! Inject receipt facts after production ingress reserves the original wire command.
+//! Exercise wake exits and fresh USE receipt failures through production ingress.
 use super::*;
 use crate::durability::{DurabilityError, command_replay::CommandReceipt};
 use crate::gameplay_transport::session_ingress::{SessionCommands, UseReceipt};
@@ -19,7 +19,10 @@ use oteryn_protocol_oteryn::{
         self, CAPABILITY_WEAPON_PROFICIENCY_RECEIPT_V1, COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT,
     },
     weapon_proficiency_state::CAPABILITY_WEAPON_PROFICIENCY_STATE_V1,
-    world_object::COMMAND_TYPE_USE_INTENT,
+    world_object::{
+        CAPABILITY_ITEM_USE_V1, COMMAND_TYPE_USE_INTENT, UseIntent, UseTarget, WorldObjectTarget,
+        decode_use_intent_target, encode_item_use_intent,
+    },
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -27,6 +30,14 @@ enum Fault {
     NotIssued,
     ReadFailed,
     IssuedUnknown,
+    UseReadFailed(UseSource),
+}
+
+#[derive(Clone, Copy, Debug)]
+enum UseSource {
+    Covered,
+    Unresolved,
+    TempleScroll,
 }
 
 tokio::task_local! {
@@ -47,6 +58,7 @@ pub(super) fn probe(
     let state = match fault {
         Fault::NotIssued => WriteState::not_issued(),
         Fault::ReadFailed => WriteState::ReceiptReadFailed(ReceiptReadFailure::Unavailable),
+        Fault::UseReadFailed(_) => return None,
         Fault::IssuedUnknown => {
             let identity = PendingCommand::from_wire(admitted.game_session_id, command)?;
             let id = crate::foundation::CommandId::new(command.command_id).ok()?;
@@ -64,6 +76,8 @@ pub(super) fn probe(
 #[derive(Default)]
 struct Authority {
     commands: SessionCommands,
+    use_receipt_reads: std::cell::Cell<usize>,
+    use_classification: std::cell::Cell<Option<(std::num::NonZeroU32, bool)>>,
     unavailable_calls: std::cell::Cell<u32>,
     podium_approach_ready: bool,
     busy_guard: Option<tokio::sync::Notify>,
@@ -87,6 +101,10 @@ struct IssuedMove {
     reads: std::cell::Cell<usize>,
     busy: bool,
 }
+
+const MATRIX_USE_DEFINITION: std::num::NonZeroU32 = std::num::NonZeroU32::MIN;
+// Fixture definition index for the Temple Scroll, which requires a readable receipt.
+const TEMPLE_SCROLL_DEFINITION: std::num::NonZeroU32 = MATRIX_USE_DEFINITION.saturating_add(1);
 
 const ENTRY_DOOR: &[u8] = b"oteryn:cell/entry-door";
 
@@ -147,11 +165,28 @@ impl Authority {
 }
 
 impl FreshAdmissionAuthority for Authority {
+    async fn use_receipt_read_failure_is_terminal(&self, definition: std::num::NonZeroU32) -> bool {
+        let terminal = definition == MATRIX_USE_DEFINITION;
+        assert_eq!(
+            self.use_classification
+                .replace(Some((definition, terminal))),
+            None
+        );
+        terminal
+    }
+
     async fn replay_or_fence(
         &self,
         _: AdmittedSession,
         command: ClientCommandView<'_>,
     ) -> Result<Option<CommandReceipt>, DurabilityError> {
+        if command.command_id == 1
+            && matches!(FAULT.try_with(|fault| *fault), Ok(Fault::UseReadFailed(_)))
+        {
+            assert_eq!(command.command_type, COMMAND_TYPE_USE_INTENT);
+            self.use_receipt_reads.set(self.use_receipt_reads.get() + 1);
+            return Err(DurabilityError::Unavailable);
+        }
         if let Some(ready) = self.storage_receipt_at.get() {
             return if tokio::time::Instant::now() < ready {
                 Err(DurabilityError::RootNotReady)
@@ -706,7 +741,7 @@ impl FreshAdmissionAuthority for Authority {
             main_backpack: Some(ViewItem {
                 appearance_id: 0,
                 key: ItemKey::Instance([7; 16]),
-                item_definition_ref: std::num::NonZeroU32::MIN,
+                item_definition_ref: MATRIX_USE_DEFINITION,
                 count: std::num::NonZeroU32::MIN,
                 sub_type: 0,
             }),
@@ -934,6 +969,23 @@ async fn matrix_case(
     id: u32,
     fault: Fault,
 ) -> TestResult {
+    let use_source = match fault {
+        Fault::UseReadFailed(source) => Some(source),
+        _ => None,
+    };
+    let selected = if use_source.is_some() {
+        SelectedCapabilities::select(
+            crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
+            &[
+                CAPABILITY_ITEM_VIEW_MOVE_V1,
+                oteryn_protocol_oteryn::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+                CAPABILITY_ITEM_USE_V1,
+            ],
+        )
+        .ok_or("USE capabilities")?
+    } else {
+        selected
+    };
     let admitted = admitted_for_matrix(selected)?;
     let authority = Authority::default();
     authority.commands.admit(admitted.game_session_id);
@@ -951,7 +1003,32 @@ async fn matrix_case(
         target: None,
     }
     .encode();
+    let use_intent;
     let wire: &[u8] = match id {
+        _ if let Some(source) = use_source => {
+            let intent = UseIntent {
+                target: match source {
+                    UseSource::Covered => UseTarget::ItemByDefinition(MATRIX_USE_DEFINITION),
+                    UseSource::Unresolved => UseTarget::WorldObject(WorldObjectTarget {
+                        placement: ENTRY_DOOR.to_vec(),
+                        expected_revision: 1,
+                    }),
+                    UseSource::TempleScroll => {
+                        UseTarget::ItemByDefinition(TEMPLE_SCROLL_DEFINITION)
+                    }
+                },
+                use_with: None,
+                use_with_map_item: None,
+                use_with_position: None,
+            };
+            use_intent = encode_item_use_intent(&intent).map_err(|error| format!("{error:?}"))?;
+            assert_eq!(
+                decode_use_intent_target(selected.as_slice(), &use_intent)
+                    .map_err(|error| format!("{error:?}"))?,
+                intent
+            );
+            &use_intent
+        }
         COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT => &receipt_query,
         COMMAND_TYPE_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER => &achievement_query,
         _ => &[0xA7, 0x18],
@@ -971,6 +1048,13 @@ async fn matrix_case(
         write_frame(&mut client, &encode(1, id, wire)?).await?;
         let first = read_result(&mut client).await?;
         match fault {
+            Fault::UseReadFailed(UseSource::Unresolved | UseSource::TempleScroll) => {
+                assert_eq!(
+                    first, None,
+                    "retryable USE sent a terminal result in House={house}, fault={fault:?}"
+                );
+                return Ok(());
+            }
             Fault::IssuedUnknown => {
                 assert!(
                     first.is_none(),
@@ -978,7 +1062,7 @@ async fn matrix_case(
                 );
                 return Ok(());
             }
-            Fault::NotIssued | Fault::ReadFailed => {}
+            Fault::NotIssued | Fault::ReadFailed | Fault::UseReadFailed(UseSource::Covered) => {}
         }
         let (command_id, status, payload) = first.ok_or_else(|| {
             format!("missing typed refusal for command {id}, House={house}, fault={fault:?}")
@@ -1004,7 +1088,13 @@ async fn matrix_case(
                     "command {id}, House={house}, fault={fault:?}"
                 )
             }
-            _ if id == COMMAND_TYPE_USE_INTENT && !selected.contains(CAPABILITY_ITEM_USE_V1) => {
+            _ if selected.command_selected(id)
+                && matches!(
+                    id,
+                    COMMAND_TYPE_USE_INTENT
+                        | oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE
+                ) =>
+            {
                 assert_eq!(status, CommandStatus::Rejected);
                 assert_eq!(
                     payload,
@@ -1034,13 +1124,37 @@ async fn matrix_case(
     let (end, drove) = FAULT
         .scope(fault, async { tokio::join!(serving, drive) })
         .await;
+    if let Some(source) = use_source {
+        assert_eq!(
+            authority.use_receipt_reads.get(),
+            1,
+            "House={house}, {source:?}"
+        );
+        let expected = match source {
+            UseSource::Covered => Some((MATRIX_USE_DEFINITION, true)),
+            UseSource::Unresolved => None,
+            UseSource::TempleScroll => Some((TEMPLE_SCROLL_DEFINITION, false)),
+        };
+        assert_eq!(
+            authority.use_classification.get(),
+            expected,
+            "fresh USE classification in House={house}, {source:?}"
+        );
+    }
     drove.map_err(|error| format!("command {id} in House={house}, fault={fault:?}: {error}"))?;
     let ConnectionEnd::AdmittedThenDisconnected(ended) = end? else {
         return Err(format!("command {id} lost control in House={house}, fault={fault:?}").into());
     };
     match fault {
-        Fault::NotIssued | Fault::ReadFailed => {
+        Fault::NotIssued | Fault::ReadFailed | Fault::UseReadFailed(UseSource::Covered) => {
             assert_eq!(ended.continuity.next_command_id, 3);
+            assert!(authority.commands.resumable(&ended));
+        }
+        Fault::UseReadFailed(UseSource::Unresolved | UseSource::TempleScroll) => {
+            assert_eq!(
+                ended.continuity.next_command_id, admitted.continuity.next_command_id,
+                "retryable USE reserved its ordinal in House={house}, fault={fault:?}"
+            );
             assert!(authority.commands.resumable(&ended));
         }
         Fault::IssuedUnknown => {
@@ -1093,6 +1207,7 @@ async fn read_result(
         };
         let envelope = decode_wire_envelope(&frame)?;
         if envelope.message_type() == MessageType::CommandResult {
+            assert_ne!(envelope.server_sequence(), 0);
             let result = oteryn_protocol_oteryn::decode_command_result(envelope.payload())?;
             return Ok(Some((
                 result.command_id,
@@ -1374,7 +1489,7 @@ fn parked_admission(house: bool, case: AdmissionCase) -> TestResult {
                     AdmissionCase::Rate => {
                         assert_eq!(
                             disposition,
-                            UseDisposition::Exhausted,
+                            UseDisposition::Rejected,
                             "receipt miss keeps the rate refusal"
                         );
                         assert!(
@@ -1499,7 +1614,7 @@ fn key_use_owner_park(case: KeyPark, house: bool) -> TestResult {
             assert_eq!(
                 decode_use_result(&payload).map_err(|error| format!("{error:?}"))?,
                 match case {
-                    KeyPark::LateMiss => UseDisposition::Exhausted,
+                    KeyPark::LateMiss => UseDisposition::Rejected,
                     KeyPark::BusyRead | KeyPark::Issued => UseDisposition::Committed,
                 },
             );
@@ -1667,7 +1782,19 @@ fn parked_command_exit_matrix_uses_both_production_serve_loops() -> TestResult {
                             )
                             .await??;
                         }
-                        for fault in [Fault::NotIssued, Fault::ReadFailed, Fault::IssuedUnknown] {
+                        let read_faults: &[_] = if id == COMMAND_TYPE_USE_INTENT {
+                            &[
+                                Fault::UseReadFailed(UseSource::Covered),
+                                Fault::UseReadFailed(UseSource::Unresolved),
+                                Fault::UseReadFailed(UseSource::TempleScroll),
+                            ]
+                        } else {
+                            &[Fault::ReadFailed]
+                        };
+                        for fault in [Fault::NotIssued, Fault::IssuedUnknown]
+                            .into_iter()
+                            .chain(read_faults.iter().copied())
+                        {
                             tokio::time::timeout(
                                 std::time::Duration::from_secs(3),
                                 matrix_case(negotiated, house, id, fault),
@@ -2294,14 +2421,14 @@ fn guard_park_eof(receipt_repark: bool) -> TestResult {
                 ) {
                     assert_eq!(
                         result.payload,
-                        world_object::encode_use_result(world_object::UseDisposition::Exhausted)
+                        world_object::encode_use_result(world_object::UseDisposition::Rejected)
                             .map_err(|error| format!("{error:?}"))?
                     );
                 }
                 if command_type == house_rotation::COMMAND {
                     assert_eq!(
                         result.payload,
-                        house_rotation::Reply::Applied(world_object::UseDisposition::Exhausted)
+                        house_rotation::Reply::Applied(world_object::UseDisposition::Rejected)
                             .encode()
                             .ok_or("rotation refusal")?
                     );

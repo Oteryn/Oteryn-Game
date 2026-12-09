@@ -41,25 +41,14 @@ impl Request {
             Self::Status | Self::Load => ExchangeKind::Read,
             Self::Confirm(_) => ExchangeKind::Terminal,
         };
-        let mut request = ExchangeRequest {
+        let request = ExchangeRequest {
             kind,
             command,
             stamp: None,
             recovery: None,
             projection: Box::new(self),
         };
-        // Opening the picker during admission still requests status and load.
-        // The worker can send these reads once initialization finishes.
-        if kind == ExchangeKind::Read
-            && mailbox.scope_initialize
-            && !mailbox.scope_pending
-            && !mailbox.logout_pending()
-        {
-            request.kind = ExchangeKind::AdmissionRead;
-            mailbox.register_exchange_locked(!commands.is_closed(), request).is_some()
-        } else {
-            mailbox.register_fifo_exchange(commands, request).is_some()
-        }
+        mailbox.register_fifo_exchange(commands, request).is_some()
     }
 }
 

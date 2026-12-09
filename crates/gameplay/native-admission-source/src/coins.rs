@@ -77,6 +77,7 @@ pub struct CoinClient {
     market_enabled: bool,
     transfers_enabled: bool,
     transport: Box<dyn Transport>,
+    client_leaf: Option<rustls::pki_types::CertificateDer<'static>>,
 }
 impl CoinClient {
     pub fn with_market_enabled(mut self, enabled: bool) -> Self {
@@ -96,9 +97,13 @@ impl CoinClient {
     pub fn new(transport: Box<dyn Transport>) -> Self {
         Self {
             transport,
+            client_leaf: None,
             market_enabled: false,
             transfers_enabled: false,
         }
+    }
+    pub fn client_leaf(&self) -> Option<&rustls::pki_types::CertificateDer<'static>> {
+        self.client_leaf.as_ref()
     }
     pub async fn receipt(
         &mut self,

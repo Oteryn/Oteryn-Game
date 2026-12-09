@@ -49,12 +49,7 @@ impl PlayLink {
         if !(panel.selected && panel.prefer_named)
             && mailbox.properties.house.ownership.model.available()
         {
-            mailbox.properties.house.ownership.open = true;
-            super::super::feature_0049_house::input::ownership::page(
-                &mut mailbox,
-                &self.commands,
-                0,
-            );
+            super::super::feature_0049_house::input::ownership::open(&mut mailbox, &self.commands);
         } else {
             mailbox.properties.house_move_out.open = true;
         }

@@ -241,6 +241,9 @@ fn finish(
         return;
     }
     if action.kind == Kind::Close {
+        if let Some(play) = &owner.play {
+            play.link.highscores_close();
+        }
         owner.controls.highscores_generation = None;
         state.seek = None;
         return;

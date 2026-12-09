@@ -14,7 +14,9 @@ mod condition;
 mod court_warlock;
 mod creature_removal;
 #[cfg(test)]
-pub(super) use court_warlock::{PRE_SOURCE_BOSS_CHARGE, SOURCE_BOSS_PAID};
+pub(super) use court_warlock::{
+    PRE_SOURCE_BOSS_CHARGE, SOURCE_BOSS_COMMIT_ACK_LOST, SOURCE_BOSS_PAID,
+};
 #[path = "daily_world_gates.rs"]
 mod daily_world_gates;
 mod definition_target;

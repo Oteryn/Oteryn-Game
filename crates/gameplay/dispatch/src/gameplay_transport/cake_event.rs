@@ -518,7 +518,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             Ok(Some(_)) => return Some(outcome(UseDisposition::Committed)),
             Ok(None) => {}
-            Err(_) => return Some(outcome(UseDisposition::Exhausted)),
+            Err(_) => return Some(outcome(UseDisposition::Rejected)),
         }
         if !candidate {
             return None;

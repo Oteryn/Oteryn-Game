@@ -239,6 +239,46 @@ pub(super) async fn consume_duplicate(
         .map(|execute| !execute)
 }
 
+pub(super) async fn terminal_use_on_read_failure(
+    authority: &impl FreshAdmissionAuthority,
+    selected: SelectedCapabilities,
+    command: ClientCommandView<'_>,
+    item_view: Option<&SessionItemView>,
+    containers: Option<&ContainerViewState>,
+    map: Option<&SessionMapView>,
+) -> bool {
+    use oteryn_protocol_oteryn::world_object::{
+        COMMAND_TYPE_USE_INTENT, UseTarget, decode_use_intent_target,
+    };
+
+    if command.command_type != COMMAND_TYPE_USE_INTENT {
+        return false;
+    }
+    let Ok(intent) = decode_use_intent_target(selected.as_slice(), command.payload) else {
+        return false;
+    };
+    let definition = match intent.target {
+        UseTarget::ItemByDefinition(definition) => Some(definition),
+        UseTarget::Item(handle) => item_view.and_then(|view| {
+            let key = view.resolve(handle)?;
+            view.projected_definition(key)
+                .or_else(|| containers?.projected_definition(key))
+                .or_else(|| map?.projected_definition(handle))
+        }),
+        UseTarget::WorldObject(target) => {
+            map.and_then(|map| map.projected_object_definition(&target))
+        }
+    };
+    match definition {
+        Some(definition) => {
+            authority
+                .use_receipt_read_failure_is_terminal(definition)
+                .await
+        }
+        None => false,
+    }
+}
+
 async fn begin_command(
     stream: &mut (impl AsyncWrite + Unpin),
     authority: &impl FreshAdmissionAuthority,
@@ -493,7 +533,7 @@ where
         deadline,
         holder_waiter,
         park,
-        write,
+        mut write,
     } = input;
     // Also fence direct/previously buffered dispatch; this is before integrity,
     // command reservation, replay acknowledgement or any owner invocation.
@@ -628,11 +668,20 @@ where
             }
         })
     };
-    // Keep the ordinal available unless this mechanic defines a sequenced
-    // pre-write read refusal.
+    // A new ordinal with an unreadable receipt stays available for retry, unless this
+    // mechanic defines a sequenced pre-write read refusal or the USE source is covered.
     if !woken
         && !fresh_read_refusal(command.command_type)
         && matches!(receipt, Some(Ok(ReceiptOutcome::ReceiptReadFailed(_))))
+        && !terminal_use_on_read_failure(
+            authority,
+            session.selected_capabilities,
+            command,
+            session.item_view.as_ref(),
+            session.container_views.as_ref(),
+            session.world_map.as_ref(),
+        )
+        .await
     {
         return Err(ServeEnd::Disconnected);
     }
@@ -659,7 +708,7 @@ where
             .ok_or(ServeEnd::Disconnected)?;
     }
     let replayed = match receipt {
-        Some(Ok(receipt)) => receipt.route_if_not_issued(),
+        Some(Ok(receipt)) => receipt.route_if_not_issued(&mut write),
         Some(Err(busy)) if park != Some(ParkWake::Expired) => {
             admission.receipt_pending |= write.is_not_issued();
             if write.is_not_issued() {
@@ -813,7 +862,7 @@ where
             .await
             {
                 Ok(Ok(replay)) => replay
-                    .route_if_not_issued()
+                    .route_if_not_issued(&mut write)
                     .or_else(|| issued_item.then_some(Dispatch::Interrupted(write))),
                 Err(_) => Some(Dispatch::Interrupted(WriteState::ReceiptReadFailed(
                     ReceiptReadFailure::Deadline,

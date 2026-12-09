@@ -36,7 +36,8 @@ pub(super) fn run_case(case: Case) -> TestResult {
     let started = std::time::Instant::now();
     eprintln!("B1T_PG_CASE {case:?}");
     std::thread::Builder::new()
-        .stack_size(64 << 20)
+        // The busy checkout wraps the full connection future in another polling scope.
+        .stack_size(256 << 20)
         .spawn(move || {
             run(async |admin| {
                 let harness =

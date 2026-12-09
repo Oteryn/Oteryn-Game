@@ -1,8 +1,8 @@
 use super::{GameSessionId, Result};
-use sqlx::{Postgres, Transaction};
+use sqlx::{PgPool, Postgres, Transaction};
 
 /// Stage the locator from the session row protected by the caller's fences.
-pub(super) async fn stage(
+pub(in crate::durability) async fn stage(
     tx: &mut Transaction<'_, Postgres>,
     session: GameSessionId,
     present: bool,
@@ -16,20 +16,20 @@ pub(super) async fn stage(
 }
 
 use super::super::{
-    DurabilityError, DurabilityRoot, db,
+    DurabilityError, DurabilityRoot,
     runtime_scope_assignment::{NodeRegistrationFact, RuntimeScopeAssignment},
 };
 use super::RuntimeScopeRefV1;
 
 impl DurabilityRoot {
-    /// Preserve the node's reporting inputs for this Channel assignment, also
-    /// when transport is disabled or the offline executor releases the session.
+    /// Bind the reporter's Platform identity under the current Channel assignment.
+    /// This uses the reporter's pool, independently of admission durability.
     pub async fn bind_recovery_locator_assignment(
-        &self,
+        pool: &PgPool,
         current: &RuntimeScopeAssignment,
         node: NodeRegistrationFact,
         epoch: i64,
-        source: String,
+        source: &str,
     ) -> Result<()> {
         let RuntimeScopeRefV1::Channel {
             world_id,
@@ -38,16 +38,13 @@ impl DurabilityRoot {
         else {
             return Err(DurabilityError::InvalidStoredState);
         };
-        let generation = i64::try_from(current.ownership_generation)
-            .map_err(|_| DurabilityError::InvalidStoredState)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = db::begin_semantic_transaction(holder, deadline).await?;
+        let generation = current.ownership_generation.to_string();
             let bound = sqlx::query(
                 "INSERT INTO game_recovery_locator_assignments
                     (world_id, channel_id, scope_ownership_generation, assignment_epoch, source_authority)
-                 SELECT world_id, channel_id, $3, $4, $5 FROM game_runtime_scope_assignments
+                 SELECT world_id, channel_id, $3::text::numeric, $4, $5 FROM game_runtime_scope_assignments
                  WHERE scope_key=decode('01','hex') || $1 || $2
-                   AND ownership_generation=$3::bigint AND state=1
+                   AND ownership_generation=$3::text::numeric AND state=1
                    AND holder_node_id=encode($6,'hex')::uuid AND holder_registration_revision=$7::text::numeric
                  FOR SHARE
                  ON CONFLICT (world_id, channel_id, scope_ownership_generation) DO UPDATE
@@ -63,12 +60,11 @@ impl DurabilityRoot {
             .bind(source)
             .bind(node.node_id().as_bytes().as_slice())
             .bind(node.registration_revision().to_string())
-            .execute(&mut *tx)
+            .execute(pool)
             .await?;
             if bound.rows_affected() != 1 {
                 return Err(DurabilityError::Unavailable);
             }
-            db::commit_semantic_transaction(tx, deadline).await
-        })).await
+            Ok(())
     }
 }

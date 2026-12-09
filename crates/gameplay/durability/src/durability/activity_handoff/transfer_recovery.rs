@@ -287,6 +287,7 @@ impl ActivityHandoffOwner {
                 .bind(current.current_session.as_bytes().as_slice()).bind(next.to_string()).bind(transport.to_bytes().as_slice())
                 .bind(current.connection_generation.to_string()).execute(&mut *tx).await?;
             if changed.rows_affected() != 1 { return Err(DurabilityError::Unavailable); }
+            super::super::fresh_admission::recovery_locator::stage(&mut tx, current.current_session, true).await?;
             current.connection_generation = next;
             commit_semantic_transaction(tx, deadline).await?;
             Ok(current)

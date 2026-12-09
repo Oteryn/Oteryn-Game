@@ -203,8 +203,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &content,
                 true,
             )
-            .await
-            .map_err(|_| ())?;
+            .await;
+        let replay = match replay {
+            Ok(replay) => replay,
+            Err(_) if pending_source.is_some() => return Err(()),
+            Err(_) => {
+                self.mark_use_receipt(command, None);
+                super::command_write::record_read_failed();
+                return Ok(Some(outcome(UseDisposition::Rejected)));
+            }
+        };
         if let Some(receipt) = replay.as_ref() {
             if receipt.disposition == UseDisposition::Committed {
                 if serde_json::from_value::<NoveltyEffects>(receipt.effects.clone()).is_ok() {
