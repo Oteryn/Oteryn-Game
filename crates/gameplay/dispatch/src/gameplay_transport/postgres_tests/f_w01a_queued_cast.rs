@@ -1,6 +1,6 @@
 //! W01a: a retained profile proposal still addresses the original exact actor.
 use super::fixture::{Harness, debug, id};
-use super::loop_monster_fixtures::fixture::{dependencies, run_case};
+use super::loop_monster_fixtures::fixture::{cell, dependencies, run_case};
 use super::{TestResult, prepare_current_session};
 use crate::foundation::ExactActorRef;
 use oteryn_simulation_determinism::SemanticTimeMicros;
@@ -125,6 +125,108 @@ fn f_w01a_pending_cast_refuses_replaced_target_then_commits_one_fresh_occurrence
         assert_eq!(committed_occurrences(harness, rat).await?, occurrences);
         eprintln!(
             "POSTGRES_CASE_COMPLETED f_w01a_pending_cast_refuses_replaced_target_then_commits_one_fresh_occurrence"
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn f_w01a_wall_refuses_the_ranged_field_until_the_ray_clears() -> TestResult {
+    run_case(async |harness| {
+        prepare_current_session(harness).await?;
+        let seal = harness.recovery.seal_current().map_err(debug)?;
+        let authority = harness
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
+        let (controller, pin) =
+            crate::content::native_gameplay::test_support::activated_loop_monster(world, true);
+        let active = controller.active().ok_or("active content")?;
+        let (mut deps, rat) = dependencies(active, &pin)?;
+        let session = deps.admitted.game_session_id;
+        let blocking = std::collections::BTreeSet::new();
+        {
+            let runtime = deps.runtime.get_mut();
+            runtime
+                .remove_terminal_session(session, deps.actor)
+                .map_err(debug)?;
+            let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
+            deps.actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
+            deps.admitted.runtime_actor = Some(deps.actor);
+            // The fixture's Thalom wall at (5, 12) is between these two open cells.
+            runtime
+                .initialize_source_pinned_lab_player_position(deps.actor, session, cell(6))
+                .map_err(debug)?;
+            crate::movement::relocate::relocate_creature(
+                runtime,
+                rat,
+                deps.room.movement_cells(),
+                &blocking,
+                cell(4),
+            )
+            .map_err(debug)?;
+        }
+        let mut owner = deps.owner(harness, &authority);
+        owner.active_generation = Some(active);
+        owner.movement_cells = deps.room.movement_cells().into();
+        deps.initialize_player(&owner, deps.actor, session).await;
+        owner
+            .drain_monster_melee_at(SemanticTimeMicros::from_micros(10_000_000))
+            .await;
+        let blocked_sequence = {
+            let states = owner.states.spell_states.lock().await;
+            let report = states
+                .monster_melee
+                .creature_ai
+                .last_report_for_test(rat)
+                .ok_or("blocked think")?;
+            assert_eq!(report.target, Some(deps.actor));
+            assert_eq!(
+                report.proposals.len(),
+                1,
+                "the field reached its real physical consumer"
+            );
+            report.sequence
+        };
+        assert!(
+            committed_occurrences(harness, rat).await?.is_empty(),
+            "the wall blocks the field"
+        );
+
+        crate::movement::relocate::relocate_creature(
+            &mut *deps.runtime.lock().await,
+            rat,
+            deps.room.movement_cells(),
+            &blocking,
+            cell(7),
+        )
+        .map_err(debug)?;
+        let mut next_sequence = blocked_sequence;
+        for second in 11..=16 {
+            owner
+                .drain_monster_melee_at(SemanticTimeMicros::from_micros(second * 1_000_000))
+                .await;
+            let states = owner.states.spell_states.lock().await;
+            next_sequence = states
+                .monster_melee
+                .creature_ai
+                .last_report_for_test(rat)
+                .ok_or("clear-ray think")?
+                .sequence;
+            if next_sequence > blocked_sequence {
+                break;
+            }
+        }
+        assert_eq!(next_sequence, blocked_sequence + 1);
+        assert_eq!(
+            committed_occurrences(harness, rat).await?.len(),
+            1,
+            "the first due cast after sight clears commits the source field"
+        );
+        eprintln!(
+            "POSTGRES_CASE_COMPLETED f_w01a_wall_refuses_the_ranged_field_until_the_ray_clears"
         );
         Ok(())
     })
