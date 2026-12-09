@@ -1,5 +1,8 @@
 use super::*;
-use oteryn_protocol_oteryn::server_modal::{Answer, Reply};
+use oteryn_protocol_oteryn::server_modal::{
+    Answer, COMMAND_TYPE_HIRELING_STORE_SELECTION, COMMAND_TYPE_SERVER_MODAL_ANSWER, Reply,
+    input::{InputAnswer, decode_reply_with_input},
+};
 use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWriteExt;
 
@@ -25,12 +28,136 @@ fn server_modal_hireling_rename_lost_debit_answer_recovers_original_command_post
     )
 }
 
-pub(super) async fn scenario(
+#[test]
+fn server_modal_hireling_checkout_read_refusal_allows_retry_and_cancel_postgres() -> TestResult {
+    if !enabled() {
+        return Ok(());
+    }
+    for input in [true, false] {
+        super::super::kill_reward_e2e_fixtures::scenario_thread::run(
+            "modal-hireling-read",
+            move || super::scenario(Case::ModalReadRefusal { input }),
+        )?;
+    }
+    Ok(())
+}
+
+pub(super) async fn read_refusal(
     harness: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &mut AdmittedSession,
+    admitted: &AdmittedSession,
     ledger: &Arc<SyncMutex<Ledger>>,
-    rename_loss: bool,
+    input: bool,
+) -> TestResult {
+    bind_actor(owner, admitted).await?;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let mut next = admitted.continuity.next_command_id;
+    let serving = async {
+        serve_admitted(&mut server, *admitted, owner, IDLE_LIVENESS).await;
+        drop(server);
+    };
+    let playing = async move {
+        for (seed, cancel) in [(74, true), (75, false)] {
+            let (_, payload) = command(seed, 25437, 120, None)?;
+            let (status, payload) = exchange(
+                &mut client,
+                &mut next,
+                (COMMAND_TYPE_HIRELING_STORE_SELECTION, payload),
+            )
+            .await?;
+            assert_eq!(status, CommandStatus::Accepted);
+            let reply = if input {
+                let (reply, dialog_input) = decode_reply_with_input(&payload).map_err(debug)?;
+                assert!(dialog_input.is_none());
+                reply
+            } else {
+                Reply::decode(&payload).map_err(debug)?
+            };
+            let Reply::Dialog(dialog) = reply else {
+                return Err("Hireling selection dialog".into());
+            };
+            let select = Answer {
+                dialog_id: dialog.id,
+                button_id: 1,
+                choice_id: Some(dialog.choices.first().ok_or("Hireling choice")?.0),
+            };
+            let answer_command = |answer: Answer| -> TestResult<(u32, Vec<u8>)> {
+                let payload = if input {
+                    InputAnswer {
+                        answer,
+                        value: None,
+                        dont_show_again: false,
+                    }
+                    .encode()
+                } else {
+                    answer.encode()
+                };
+                Ok((COMMAND_TYPE_SERVER_MODAL_ANSWER, payload.map_err(debug)?))
+            };
+
+            // Fail the reservation lookup inside checkout, before the transaction or
+            // the Platform debit can commit. The modal's Hireling list uses another table.
+            sqlx::query(
+                "ALTER TABLE game_hireling_store_reservations RENAME TO unavailable_reservations",
+            )
+            .execute(&harness.pool)
+            .await?;
+            let refused = exchange(&mut client, &mut next, answer_command(select)?).await;
+            sqlx::query(
+                "ALTER TABLE unavailable_reservations RENAME TO game_hireling_store_reservations",
+            )
+            .execute(&harness.pool)
+            .await?;
+            assert_eq!(refused?, (CommandStatus::Rejected, Vec::new()));
+            assert_eq!(ledger.lock().map_err(debug)?.debits, 1);
+            assert_eq!(
+                count(harness, "SELECT count(*) FROM store_purchase_requests").await?,
+                1
+            );
+
+            let next_answer = if cancel {
+                Answer {
+                    button_id: 2,
+                    choice_id: None,
+                    ..select
+                }
+            } else {
+                select
+            };
+            let (status, payload) =
+                exchange(&mut client, &mut next, answer_command(next_answer)?).await?;
+            assert_eq!(
+                status,
+                CommandStatus::Accepted,
+                "cancel={cancel}, input={input}"
+            );
+            assert_eq!(
+                Reply::decode(&payload).map_err(debug)?,
+                Reply::Answered(next_answer)
+            );
+            assert_eq!(
+                ledger.lock().map_err(debug)?.debits,
+                if cancel { 1 } else { 2 }
+            );
+        }
+        let sex: i16 = sqlx::query_scalar("SELECT sex FROM game_house_hirelings")
+            .fetch_one(&harness.pool)
+            .await?;
+        assert_eq!(sex, 2);
+        client.shutdown().await?;
+        eprintln!("HIRELING_MODAL_READ_REFUSAL_POSTGRES_EXECUTED input={input}");
+        Ok(())
+    };
+    let (_, result) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        tokio::join!(serving, playing)
+    })
+    .await?;
+    result
+}
+
+async fn bind_actor(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
 ) -> TestResult {
     // Store-only fixtures do not bind combat leases; modal admission proves the
     // same exact actor/character lease as the other current-player projections.
@@ -55,6 +182,17 @@ pub(super) async fn scenario(
             )
         );
     }
+    Ok(())
+}
+
+pub(super) async fn scenario(
+    harness: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    ledger: &Arc<SyncMutex<Ledger>>,
+    rename_loss: bool,
+) -> TestResult {
+    bind_actor(owner, admitted).await?;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let mut next = admitted.continuity.next_command_id;
     let game_session = admitted.game_session_id;
