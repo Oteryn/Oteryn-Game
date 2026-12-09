@@ -223,6 +223,14 @@ pub(super) fn store_refusal(result: &ServerMechanicResponse) -> Option<RefusalDe
 }
 
 pub fn apply_result(panel: &mut StorePanel, result: &ServerMechanicResponse) {
+    apply_result_with_modal_input(panel, result, false);
+}
+
+pub fn apply_result_with_modal_input(
+    panel: &mut StorePanel,
+    result: &ServerMechanicResponse,
+    modal_input: bool,
+) {
     if super::extensions::apply(panel, result) {
         if panel.pending_action == store::COMMAND_TYPE_NAME_INPUT
             && store_refusal(result) == Some(RefusalDetail::InvalidRequest)
@@ -241,6 +249,46 @@ pub fn apply_result(panel: &mut StorePanel, result: &ServerMechanicResponse) {
     let inbox_query = std::mem::take(&mut panel.inbox_query_pending);
     if panel.pending_action == store::cosmetic_tokens::BALANCE {
         panel.cosmetic_tokens = None;
+    }
+    if matches!(
+        panel.pending_action,
+        COMMAND_TYPE_STORE_PURCHASE | store::cosmetic_tokens::PURCHASE
+    ) {
+        let code = store::decode_purchase_result_selected(
+            panel.paid_awaiting_delivery_supported,
+            &result.payload,
+        )
+        .map(|purchase| purchase.code);
+        match code {
+            Ok(StorePurchaseCode::PaidAwaitingDelivery) => {
+                panel.feedback = Some(
+                    super::view::purchase_notice(StorePurchaseCode::PaidAwaitingDelivery).into(),
+                );
+                return;
+            }
+            Ok(StorePurchaseCode::OfferUnavailable)
+                if panel.paid_awaiting_delivery_supported
+                    && result.status == CommandStatus::Rejected =>
+            {
+                panel.confirmed_purchase = None;
+                panel.feedback = Some(
+                    "This purchase can no longer be completed. Check your Store purchase history."
+                        .into(),
+                );
+                return;
+            }
+            _ => {}
+        }
+    }
+    if panel.pending_action
+        == oteryn_client_runtime::server_modal::COMMAND_TYPE_HIRELING_STORE_SELECTION
+        && result.status == CommandStatus::Rejected
+        && store::decode_purchase_result(&result.payload)
+            .is_ok_and(|purchase| purchase.code == StorePurchaseCode::OfferUnavailable)
+    {
+        panel.confirmed_purchase = None;
+        panel.feedback = Some("You do not own a Hireling for this purchase.".into());
+        return;
     }
     let detail = store_refusal(result);
     let feedback = match (panel.pending_action, detail) {
@@ -311,7 +359,7 @@ pub fn apply_result(panel: &mut StorePanel, result: &ServerMechanicResponse) {
         }
         panel.feedback = Some(
             match crate::server_modal_input::decode_reply(
-                panel.hireling_modal_input_selected,
+                modal_input || panel.hireling_modal_input_selected,
                 &result.payload,
             ) {
                 Ok((oteryn_client_runtime::server_modal::Reply::Dialog(dialog), _)) => {

@@ -51,7 +51,7 @@ pub fn panel_text(p: &super::DepotSearchPanel) -> String {
                     .join(" / ");
                 let _ = lwrite!(
                     s,
-                    "\n{} · placement {} · {} items",
+                    "\n{} · placement {} · quantity {}",
                     root,
                     path,
                     location.quantity

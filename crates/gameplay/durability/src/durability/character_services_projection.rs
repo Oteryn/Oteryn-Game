@@ -21,7 +21,14 @@ impl Store for CharacterServicesStore<'_, '_, '_, '_> {
             assert_recovery_fence(&mut tx,&recovery).await?;
             if !prove_current_incarnation(&mut tx,&proof).await? {return Err(DurabilityError::Unavailable);}
             sqlx::query("SELECT game_character_service_resync_page()").execute(&mut *tx).await?;
-            let row=sqlx::query("SELECT o.account_id::text,o.character_id::text,o.projection_epoch,o.projection_revision,o.snapshot FROM game_character_service_outbox o CROSS JOIN game_character_service_feed f JOIN game_character_account_projection_epoch e ON e.epoch_scope=1 WHERE f.singleton AND f.quarantined_epoch<e.projection_epoch AND o.projection_epoch=e.projection_epoch AND o.projection_revision>o.delivered_revision AND NOT EXISTS(SELECT 1 FROM game_character_service_outbox q WHERE q.account_id=o.account_id AND q.projection_epoch=e.projection_epoch AND q.quarantined) ORDER BY o.committed_at_ms,o.account_id,o.character_id LIMIT 1")
+            // Capture labels the constrained Bazaar lifecycle (2) with this
+            // internal sentinel. Acknowledge it as a private removal of service
+            // eligibility, even when account ownership has not yet changed.
+            let row=sqlx::query("SELECT o.account_id::text,o.character_id::text,o.projection_epoch,o.projection_revision,
+                CASE WHEN o.snapshot->>'lifecycle'='UNSUPPORTED_LIFECYCLE'
+                     THEN o.snapshot || jsonb_build_object('lifecycle','REMOVED_FROM_ACCOUNT','sex',NULL)
+                     ELSE o.snapshot END AS snapshot
+                FROM game_character_service_outbox o CROSS JOIN game_character_service_feed f JOIN game_character_account_projection_epoch e ON e.epoch_scope=1 WHERE f.singleton AND f.quarantined_epoch<e.projection_epoch AND o.projection_epoch=e.projection_epoch AND o.projection_revision>o.delivered_revision AND NOT EXISTS(SELECT 1 FROM game_character_service_outbox q WHERE q.account_id=o.account_id AND q.projection_epoch=e.projection_epoch AND q.quarantined) ORDER BY o.committed_at_ms,o.account_id,o.character_id LIMIT 1")
                 .fetch_optional(&mut *tx).await?;
             let row=row.map(|row|->Result<_,DurabilityError>{Ok(Snapshot {
                 account_id:row.try_get("account_id")?,character_id:row.try_get("character_id")?,

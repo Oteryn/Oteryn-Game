@@ -1669,6 +1669,12 @@ where
         }
     }
     let end = serve::start_admitted_actor(stream, admitted, authority, policy, deadline).await;
+    #[cfg(test)]
+    if let Ok(probe) = super::store::STORE_LOOKUP_PROBE.try_with(std::sync::Arc::clone) {
+        // Let the EOF fixture return its pass before teardown checks readiness.
+        probe.actor_ended.notify_one();
+        probe.continue_teardown.notified().await;
+    }
     if deadline.is_some_and(|deadline| tokio::time::Instant::now() >= deadline)
         && join_recovery::JOIN_RECOVERY
             .try_with(|join| !join.published())

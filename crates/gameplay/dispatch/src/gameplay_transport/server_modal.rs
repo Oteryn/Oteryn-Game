@@ -1,9 +1,9 @@
 //! Connection-owned dialogs; rule callbacks use their existing fenced owners.
 use super::{ComposedFreshAdmission, capabilities::OfferedCapability, connection::AdmittedSession};
+use oteryn_protocol_oteryn::server_modal::CAPABILITY_SERVER_MODAL_V1;
 use oteryn_protocol_oteryn::server_modal::input::{
     CAPABILITY_SERVER_MODAL_INPUT_V1, decode_answer_selected,
 };
-use oteryn_protocol_oteryn::server_modal::CAPABILITY_SERVER_MODAL_V1;
 #[path = "server_modal/motd.rs"]
 pub(super) mod motd;
 #[path = "server_modal/owner.rs"]
@@ -11,7 +11,7 @@ mod owner;
 #[path = "server_modal/rules.rs"]
 mod rules;
 #[path = "server_modal/store.rs"]
-mod store;
+pub(super) mod store;
 pub(super) use owner::ModalHub;
 
 /// An uncertain rule commit must not become a refusal or a successful answer.
@@ -19,6 +19,7 @@ pub enum ServerModalOutcome {
     Reply(Vec<u8>),
     LoggedOut(Vec<u8>),
     Unavailable,
+    Receipt(super::ReceiptOutcome<(oteryn_protocol_oteryn::CommandStatus, Vec<u8>)>),
 }
 
 fn actor_is_current(
@@ -121,6 +122,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             return self.bed_receipt(admitted, key).await;
         }
+        if kind == oteryn_protocol_oteryn::server_modal::COMMAND_TYPE_SERVER_MODAL_ANSWER
+            && let (Some(fence), Ok(id)) = (
+                admitted.item_fence,
+                crate::foundation::CommandId::new(command_id),
+            )
+            && self
+                .states
+                .command_ingress
+                .store_purchase_owner(
+                    crate::foundation::CommandRef::new(admitted.game_session_id, id),
+                    fence,
+                    kind,
+                    payload,
+                )
+                .is_some()
+        {
+            return Some(ServerModalOutcome::Receipt(
+                super::store::purchase_recovery::execute(
+                    self, admitted, command_id, kind, payload, None,
+                )
+                .await,
+            ));
+        }
         let runtime = self.runtime.lock().await;
         if !actor_is_current(&runtime, admitted) {
             return None;
@@ -137,6 +161,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             self.states.server_modals.select_defaults(root)?;
         }
+        let original_payload = payload;
         // Capability 490: dialogs carry their input block and an answer carries its value,
         // which is checked against the pending dialog before the V1 answer reaches its owner.
         let answer;
@@ -158,14 +183,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             payload
         };
         if kind == oteryn_protocol_oteryn::server_modal::COMMAND_TYPE_HIRELING_STORE_SELECTION {
-            return store::start(self, admitted, root, payload)
-                .await
-                .map(ServerModalOutcome::Reply);
+            return store::start(self, admitted, root, payload).await;
         }
         if kind == oteryn_protocol_oteryn::server_modal::COMMAND_TYPE_SERVER_MODAL_ANSWER
-            && let Some(reply) = store::answer(self, admitted, root, command_id, payload).await
+            && let Some(reply) = store::answer(self, admitted, root, command_id, payload, original_payload).await
         {
-            return reply.map(ServerModalOutcome::Reply);
+            return Some(reply);
         }
         if kind == oteryn_protocol_oteryn::server_modal::COMMAND_TYPE_SERVER_MODAL_ANSWER
             && let Some(reply) = rules::answer(self, admitted, root, command_id, payload).await

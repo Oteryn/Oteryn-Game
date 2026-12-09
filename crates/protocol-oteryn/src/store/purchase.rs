@@ -20,6 +20,7 @@ pub enum StorePurchaseCode {
     PurchaseDisabled = 4,
     InsufficientBalance = 5,
     AccountRestricted = 6,
+    PaidAwaitingDelivery = 7,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -156,7 +157,19 @@ pub fn decode_purchase_request_with_hireling(
     ))
 }
 
+pub const CAPABILITY_STORE_PAID_AWAITING_DELIVERY_V1: u32 = 753;
+
 pub fn encode_purchase_result(value: &StorePurchaseResult) -> Result<Vec<u8>, StoreWireError> {
+    encode_purchase_result_selected(false, value)
+}
+
+pub fn encode_purchase_result_selected(
+    selected: bool,
+    value: &StorePurchaseResult,
+) -> Result<Vec<u8>, StoreWireError> {
+    if value.code == StorePurchaseCode::PaidAwaitingDelivery && !selected {
+        return Err(StoreWireError::Malformed);
+    }
     let accepted = value.code == StorePurchaseCode::Accepted;
     if value.order_id.is_some() != accepted || value.operation_id.is_some() != accepted {
         return Err(StoreWireError::Malformed);
@@ -179,6 +192,13 @@ pub fn encode_purchase_result(value: &StorePurchaseResult) -> Result<Vec<u8>, St
 }
 
 pub fn decode_purchase_result(input: &[u8]) -> Result<StorePurchaseResult, StoreWireError> {
+    decode_purchase_result_selected(false, input)
+}
+
+pub fn decode_purchase_result_selected(
+    selected: bool,
+    input: &[u8],
+) -> Result<StorePurchaseResult, StoreWireError> {
     if input.len() > 64 {
         return Err(StoreWireError::LimitExceeded);
     }
@@ -208,6 +228,7 @@ pub fn decode_purchase_result(input: &[u8]) -> Result<StorePurchaseResult, Store
         Some(4) => StorePurchaseCode::PurchaseDisabled,
         Some(5) => StorePurchaseCode::InsufficientBalance,
         Some(6) => StorePurchaseCode::AccountRestricted,
+        Some(7) if selected => StorePurchaseCode::PaidAwaitingDelivery,
         _ => return Err(StoreWireError::Malformed),
     };
     let result = StorePurchaseResult {
@@ -215,7 +236,7 @@ pub fn decode_purchase_result(input: &[u8]) -> Result<StorePurchaseResult, Store
         order_id: order,
         operation_id: operation,
     };
-    encode_purchase_result(&result)?;
+    encode_purchase_result_selected(selected, &result)?;
     Ok(result)
 }
 
@@ -238,5 +259,46 @@ mod name_input_tests {
             decode_name_input_result(&[1, 0]),
             Err(StoreWireError::Malformed)
         );
+    }
+}
+
+#[cfg(test)]
+mod paid_pending_tests {
+    use super::*;
+    #[test]
+    fn paid_pending_is_selected_and_legacy_purchase_bytes_are_unchanged() {
+        for code in [
+            StorePurchaseCode::StaleQuote,
+            StorePurchaseCode::OfferUnavailable,
+            StorePurchaseCode::PurchaseDisabled,
+            StorePurchaseCode::InsufficientBalance,
+            StorePurchaseCode::AccountRestricted,
+        ] {
+            let result = StorePurchaseResult {
+                code,
+                order_id: None,
+                operation_id: None,
+            };
+            assert_eq!(
+                encode_purchase_result_selected(false, &result),
+                Ok(vec![8, code as u8])
+            );
+            assert_eq!(
+                encode_purchase_result_selected(true, &result),
+                encode_purchase_result(&result)
+            );
+        }
+        let pending = StorePurchaseResult {
+            code: StorePurchaseCode::PaidAwaitingDelivery,
+            order_id: None,
+            operation_id: None,
+        };
+        assert!(encode_purchase_result(&pending).is_err());
+        assert!(decode_purchase_result(&[8, 7]).is_err());
+        assert_eq!(
+            encode_purchase_result_selected(true, &pending),
+            Ok(vec![8, 7])
+        );
+        assert_eq!(decode_purchase_result_selected(true, &[8, 7]), Ok(pending));
     }
 }

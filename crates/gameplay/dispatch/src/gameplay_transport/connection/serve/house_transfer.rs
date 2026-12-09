@@ -258,16 +258,16 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
     )
     .ok_or_else(|| Box::new(ServeEnd::Disconnected.finish(admitted)))?;
     let mut podium = None::<PodiumWalk>;
+    let (frames, mut liveness, mut cadence) = repaired_io.unwrap_or_else(|| {
+        let mut cadence = tokio::time::interval_at(
+            tokio::time::Instant::now() + policy.interval,
+            policy.interval,
+        );
+        cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        (FrameReader::default(), Liveness::new(policy), cadence)
+    });
+    let mut queue = house_hireling::step::Queue::with_frames(frames);
     let run = async {
-        let (frames, mut liveness, mut cadence) = repaired_io.unwrap_or_else(|| {
-            let mut cadence = tokio::time::interval_at(
-                tokio::time::Instant::now() + policy.interval,
-                policy.interval,
-            );
-            cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-            (FrameReader::default(), Liveness::new(policy), cadence)
-        });
-        let mut queue = house_hireling::step::Queue::with_frames(frames);
         let mut service_cadence = tokio::time::interval_at(
             tokio::time::Instant::now() + std::time::Duration::from_secs(1),
             std::time::Duration::from_secs(1),
@@ -334,10 +334,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     end_after_podium = Some(end);
                     finish_podium()
                 }
-                Err(end) => {
-                    queue.cancel_buffered_guard(&mut commands, admitted);
-                    return Err(end);
-                }
+                Err(end) => return Err(end),
             };
             let mut priority_reply = None;
             let mut successor_before_walk = false;
@@ -515,7 +512,13 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             admission.holder_turned |= park == Some(ParkWake::Turn);
             let mut limited = admission.limited;
             let command_selected =
-                super::command::selected_for_controller(authority, admitted, command).await?;
+                super::command::selected_for_controller(authority, admitted, command)
+                    .await
+                    .inspect_err(|_| {
+                        if buffered_original {
+                            super::command::retain_store_read_refusal(&mut commands, &admitted, command, write);
+                        }
+                    })?;
             // A selected successor cancels a reserved automatic action before dispatch.
             // Retransmissions stay attached to the original reservation.
             if command_selected
@@ -550,7 +553,10 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             } else {
                 None
             };
-            if park.is_none() && matches!(replayed, Some(Ok(ReceiptOutcome::ReceiptReadFailed(_)))) {
+            if park.is_none()
+                && !super::command::fresh_read_refusal(command.command_type)
+                && matches!(replayed, Some(Ok(ReceiptOutcome::ReceiptReadFailed(_))))
+            {
                 return Err(ServeEnd::Disconnected);
             }
             let refreshed = new_command && command_selected && replayed.is_none()
@@ -630,7 +636,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             admission.execution_deadline = Some(deadline);
             let receipt_result = replayed.is_some();
             if !new_command {
-                refresh_staff_if_due(authority, admitted, &mut next_staff_refresh).await?;
+                refresh_staff_if_due(authority, admitted, &mut next_staff_refresh).await.inspect_err(|_| {
+                    super::command::retain_store_read_refusal(&mut commands, &admitted, command, write);
+                })?;
             }
             let issued_item = command_selected && recovery_deadline.is_some() && super::command::item_receipt(command.command_type);
             let permit_deadline = recovery_deadline.unwrap_or(deadline);
@@ -643,6 +651,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             let is_forge = crate::gameplay_transport::item_forge::is_command(command.command_type);
             let is_proficiency_receipt = command.command_type == COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT;
             let packed_trade = routing::npc_trade::packed_command(&selected, command);
+            let store_command = super::command::store_prewrite_command(command.command_type);
             use super::command::GuardOutcome;
             let (mut permit, mut guard) = if ((limited || recovering) && !issued_item) || receipt_result {
                 (None, GuardOutcome::Ready)
@@ -656,7 +665,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     Ok(permit) if Instant::now() < permit_deadline => (permit, GuardOutcome::Ready),
                     Ok(_) | Err(_) if packed_trade || podium_read => (None, GuardOutcome::Deadline),
                     Ok(_) => (None, GuardOutcome::Ready),
-                    Err(_) if negotiated_house_move || is_forge || is_proficiency_receipt || park.is_some() => {
+                    Err(_) if negotiated_house_move || is_forge || is_proficiency_receipt || store_command || park.is_some() => {
                         (None, GuardOutcome::Ready)
                     }
                     Err(_) => return Err(ServeEnd::Disconnected),
@@ -730,7 +739,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 {
                     Ok(Ok(result)) => {
                         let result = result.map_err(|end| {
-                            super::command::retain_guard_refusal(&mut commands, &admitted, command, end)
+                            super::command::retain_guard_refusal(&mut commands, &admitted, command, write, end)
                         })?;
                         if !owner_classifies_commit && Instant::now() >= deadline {
                             GuardOutcome::Deadline
@@ -759,7 +768,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         continue;
                     }
                     Ok(_) => GuardOutcome::Deadline,
-                    Err(_) if negotiated_house_move || is_proficiency_receipt || podium_read || park.is_some() => GuardOutcome::Deadline,
+                    Err(_) if negotiated_house_move || is_proficiency_receipt || podium_read || store_command || park.is_some() => GuardOutcome::Deadline,
                     Err(_) => return Err(ServeEnd::Disconnected),
                 }
             }
@@ -1296,6 +1305,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
         }
     }
     .await;
+    if run.is_err() {
+        queue.cancel_buffered_guard(&mut commands, admitted);
+    }
     if run.is_err()
         && let Some(walk) = podium
     {

@@ -96,6 +96,7 @@ pub(super) async fn execute(
             .root
             .store_popularity(products.iter().map(|p| p.offer.offer_key.clone()).collect())
             .await
+            .inspect_err(purchase_recovery::flag)
             .map_err(|_| RefusalDetail::Unavailable)?
     };
     let cursor_domain = if recent {
@@ -107,7 +108,7 @@ pub(super) async fn execute(
     // Reuse the accepted Platform balance projection; never synthesize a commercial balance.
     let account = uuid_text(&admitted.controller.ok_or(RefusalDetail::AuthorityChanged)?.account_id);
     let mut client = owner.store.as_ref().ok_or(RefusalDetail::Unavailable)?.lock().await;
-    let balances = client.balance(&account).await.map_err(|_| RefusalDetail::Unavailable)?;
+    let balances = client.balance(&account).await.inspect_err(purchase_recovery::flag_protocol).map_err(|_| RefusalDetail::Unavailable)?;
     let [balance] = balances.balances.as_slice() else {
         return Err(RefusalDetail::Unavailable);
     };

@@ -310,6 +310,7 @@ impl AdmissionAttempt for NativeAttempt<'_> {
         capabilities
             .retain(|id| *id != oteryn_session::quick_loot::CAPABILITY_QUICK_LOOT_DESTINATIONS_V1);
         capabilities.extend([
+            753,
             615,
             616,
             617,

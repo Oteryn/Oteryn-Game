@@ -105,25 +105,33 @@ customization encoding. It requires selected capabilities 450, 154 and 250 and
 the exact current connected actor. Only the admitted Hireling rename and sex-change
 offers are accepted. Rename can supply a valid name without a Hireling identity.
 A session that selected 490 can also omit the customization and collect the name
-in a server dialog. Sex change supplies no customization. The quote and
-purchase-request UUID are retained unchanged until the answer. No debit or
-reservation occurs at this step.
-The client retains its confirmed request until the matching modal answer is
-acknowledged; opening the selector alone cannot discard its retry identity.
+in a server dialog. Sex change supplies no customization. The quote and purchase-request UUID are
+retained unchanged until the answer. No debit or reservation occurs at this step.
+The client retains its confirmed request until a terminal reply. Opening the
+selector preserves the purchase UUID.
 
-The response is a modal descriptor. The server reads the player's bounded owned
-Hireling list, maps choice ids to those exact identities, and provides Select and
-Cancel buttons. Repeating the same pending request returns the same descriptor;
-a different request cannot replace it. Query 736 returns that pending descriptor.
-Cancel clears the selection without buying anything. Select resolves the stored
-identity and invokes the ordinary command 185 purchase owner, which rechecks the
-quote, ownership, lamp state, session fences, purchase mode and funds. Its existing
-purchase UUID and receipts prevent repeated debit or delivery. An uncertain result
-keeps the exact submitted answer retryable; another choice or Cancel cannot abandon
-that potentially paid purchase. A decoded result acknowledges the answer, and the
-next query presents the purchase result as an informational dialog. Disconnect
-discards pending connection state; it cannot cancel a purchase already retained
-by the durable Store owner.
+A successful response is a modal descriptor with Select and Cancel buttons.
+On initial checkout the server maps choice ids to the player's bounded owned
+Hireling list. If the purchase UUID already has a reservation for a Hireling,
+the selector offers only that original identity. Repeating the same pending
+request returns the same descriptor. A different request cannot replace it.
+Query 736 returns the pending descriptor.
+
+If the fenced read finds neither an owned Hireling nor a reserved target for
+this purchase, command 6196 returns `Rejected` with the existing Store purchase
+result `OfferUnavailable` (code 3, with no order or operation fields).
+This confirms a pre-debit refusal and releases the saved confirmation.
+An empty rejection or unknown outcome leaves the saved confirmation retryable.
+
+Cancel closes the selector. If the client restored the confirmation from disk,
+Cancel preserves the original request because a prior Select may have committed.
+Select resolves the stored identity and invokes the ordinary command 185 purchase
+owner, which rechecks the quote, ownership, lamp state, session fences, purchase
+mode and funds. Its existing purchase UUID and receipts prevent repeated debit or
+delivery. An uncertain result keeps the exact submitted answer retryable. A
+decoded terminal result acknowledges the answer, and the next query presents the
+purchase result as an informational dialog. Disconnect discards pending connection
+state and preserves purchases retained by the durable Store owner.
 
 With 490 selected, a rename request omitting both customization and the base
 request's name field opens a single-line text dialog with a 3–18 byte bound.

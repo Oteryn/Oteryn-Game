@@ -167,6 +167,7 @@ impl ClientBootstrap {
             view.use_shared_frontend();
             link.use_shared_frontend();
         }
+        link.configure_store_receipt(self.native_login.as_ref(), admitted.character_id());
         link.configure_coin_shop(self.native_login.clone(), admitted.character_id());
         link.party_own_character(admitted.character_name());
         link.world_channels(

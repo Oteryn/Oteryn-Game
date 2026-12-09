@@ -134,7 +134,8 @@ pub(super) fn encode(
             | crate::gameplay_transport::server_modal::ServerModalOutcome::LoggedOut(payload),
         ) => (CommandStatus::Accepted, payload.clone()),
         Dispatch::ServerModal(
-            crate::gameplay_transport::server_modal::ServerModalOutcome::Unavailable,
+            crate::gameplay_transport::server_modal::ServerModalOutcome::Unavailable
+            | crate::gameplay_transport::server_modal::ServerModalOutcome::Receipt(_),
         ) => {
             return Err(ServeEnd::Disconnected);
         }

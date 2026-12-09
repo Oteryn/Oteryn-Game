@@ -515,37 +515,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !ingress.pending_reconciliation(reference) {
             return Some(());
         }
-        if let UseReceipt::StoreInboxClaim {
-            fence,
-            delivery,
-            operation,
-            item,
-        } = receipt
-        {
-            use oteryn_protocol_oteryn::store as wire;
-
-            if lost.item_fence != Some(fence) {
+        if let UseReceipt::StoreClaim(original, recovery) = &receipt {
+            if lost.item_fence != Some(*original) {
                 return None;
             }
-            let request = wire::decode_inbox_claim_request(&wire).ok()?;
-            let Some((receipt, _)) = self
-                .root
-                .recover_store_inbox_claim(
-                    self.character,
-                    fence,
-                    reference,
-                    delivery,
-                    operation,
-                    item,
-                )
-                .await
-                .ok()?
-            else {
-                return ingress.complete_reconciled(reference, true, &[]);
-            };
-            let receipt = super::store::committed_receipt(operation, request, &receipt)?;
-            let bytes = wire::encode_claim_receipt(&receipt).ok()?;
-            return ingress.complete_reconciled(reference, false, &bytes);
+            return super::store::claim::recover(self, reference, *original, recovery, &wire).await;
+        }
+        if let UseReceipt::StorePurchase(original, recovery) = &receipt {
+            if lost.item_fence != Some(*original) {
+                return None;
+            }
+            return super::store::purchase_recovery::recover(self, reference, recovery).await;
         }
         if let UseReceipt::PartyHunt {
             fence,
@@ -1225,7 +1205,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(());
         }
         let disposition = match receipt {
-            UseReceipt::ItemMutation(_)
+            UseReceipt::StorePurchase(..)
+            | UseReceipt::StoreClaim(..)
+            | UseReceipt::ItemMutation(_)
             | UseReceipt::ConsumeTransform(_)
             | UseReceipt::FieldRemoval { .. }
             | UseReceipt::Dispenser(_)
@@ -1244,7 +1226,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             | UseReceipt::Forge(_)
             | UseReceipt::PackedNpcTrade
             | UseReceipt::PartyHunt { .. }
-            | UseReceipt::StoreInboxClaim { .. }
             | UseReceipt::HouseCommand(..)
             | UseReceipt::HouseGuildCommand(..)
             | UseReceipt::TimedItem { .. } => return None,

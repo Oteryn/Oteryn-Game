@@ -79,6 +79,7 @@ impl FreshAdmissionStore {
                 write_final_position(&mut tx, &current, &final_position, store.final_house.as_ref(), store.pending_vocation_refill).await?;
             }
             store.write_terminal_effect(&mut tx, current, TerminalEffect { evidence, encoded: &encoded, successors, rows: &rows, encoded_successors: &encoded_successors, decided_at }).await?;
+            recovery_locator::stage(&mut tx, session_id, false).await?;
             super::super::admission_journal::commit_pass_transaction(tx, deadline).await?;
             Ok((decided_at, slept))
         })).await

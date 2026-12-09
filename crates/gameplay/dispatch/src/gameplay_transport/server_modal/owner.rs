@@ -290,6 +290,17 @@ impl ModalHub {
         Some(())
     }
 
+    pub(super) fn release_store_submission(&self, root: Root, answer: Answer) {
+        if let Ok(mut state) = self.state.lock()
+            && let Some(entry) = state.entries.get_mut(&root)
+            && entry.submitted == Some(answer)
+        {
+            // A parked checkout can redispatch its retained command directly, without
+            // checking the input block again. A new answer can replace the checked input.
+            entry.submitted = None;
+        }
+    }
+
     pub(super) fn notify(&self, root: Root, dialog: Dialog) -> Option<()> {
         let mut state = self.state.lock().ok()?;
         state.entries.get_mut(&root)?.notification = Some(dialog);

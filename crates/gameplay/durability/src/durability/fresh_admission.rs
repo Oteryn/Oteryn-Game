@@ -3,6 +3,7 @@
 mod activity_loss;
 mod house_lifecycle;
 mod offline_terminal;
+mod recovery_locator;
 mod retired_holder_release;
 mod terminal_release;
 mod training_lineage;

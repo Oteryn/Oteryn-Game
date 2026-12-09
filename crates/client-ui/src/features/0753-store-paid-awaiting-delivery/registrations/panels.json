@@ -1,0 +1,7 @@
+{
+  "mechanic": "0753-store-paid-awaiting-delivery",
+  "kind": "panels",
+  "id": "0753-store-paid-awaiting-delivery-panel",
+  "status": "supported",
+  "entry": "protocol.rs::apply_result"
+}

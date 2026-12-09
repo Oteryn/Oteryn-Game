@@ -133,6 +133,40 @@ always pass the model and effort explicitly), `poll <thread>`, `status <thread>`
 client's internal RPC, not an official API: if it fails, report the error
 verbatim and do not retry a submit blindly.
 
+## Risk-class packets: inventory, class sweep, self-check
+
+Owner decision 2026-12-09, after first-round reviews of risk-class PRs kept
+returning P1s in paths the packet never named (missed commit paths, House and
+offline scopes, ownership changes, lock order) and pushes that had never
+compiled. Paste these into every risk-class packet and every fix packet:
+
+- Inventory first, code second. Before writing code, list in the report every
+  caller, commit or write path, scope kind (Channel, House, Activity,
+  offline, ownership or generation change) and lock site the change touches,
+  each with `file:line`. A path left out of the inventory is a finding.
+- Fix the class, not the line. The fix list is the verified tree-wide sweep
+  of `oteryn-review` §7: every instance of each finding's class, sibling tests
+  in other crates or languages included, plus the class guard test. Instances
+  outside the packet's owned paths are reported `OUT OF SCOPE` for their
+  owner, never left silent.
+- Self-check before the push: review the diff at effort high against
+  `docs/agents/review/CODEX-CHECKLIST.md` and put the result in the report
+  (`oteryn-coding` *Before you push*, item 5).
+- Never push an unbuilt crate. Route the pre-push build by dependency, not
+  only by changed crate: `cargo check --tests` in Codex Cloud covers changed
+  crates that do not depend on `oteryn-gameplay-dispatch`; dispatch and every
+  crate that depends on it (for example `oteryn-game-server`) are built and
+  tested on the PC lane or left to CI, and the report says which. A build is
+  not a PostgreSQL run: the PostgreSQL pre-push rule of `oteryn-dev`
+  `references/ci-merge.md` still applies.
+- Size is a warning, not a split order. A risk-class change past about 800
+  hand-written lines or spanning several paths is split only when the parts
+  are independently reviewable and mergeable (`AGENTS.md`, *Work in
+  batches*); an owner and its consumer stay in one PR.
+
+The coordinator checks that a packet carries these lines before forwarding
+it; a lane packet without them goes back to its lane.
+
 ## Limits to paste into every packet
 
 The receiving agent cannot see this skill, so paste these lines verbatim:
