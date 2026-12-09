@@ -24,6 +24,7 @@ use crate::gameplay_transport::{
     tcp_tls,
 };
 use crate::spell::cast::CharacterCastFacts;
+use oteryn_dev_client::client_runtime::spell::{SpellFeedback, cast_selected};
 use oteryn_protocol_oteryn::{self as wire, CommandStatus, actor_spell, presentation};
 use oteryn_session::SessionEvent;
 use std::{num::NonZeroU32, time::Duration};
@@ -310,29 +311,27 @@ async fn casts_with_client(
                 .is_empty()
         );
         assert_eq!(initial.mana, 50);
-        for (index, target, status, disposition) in [
+        let mut feedback = SpellFeedback::default();
+        for (index, aimed, status, disposition, message) in [
             (
                 unknown,
-                actor_spell::SpellTarget::None,
+                false,
                 CommandStatus::Rejected,
                 actor_spell::SpellCastDisposition::Rejected,
+                "Spells unavailable",
             ),
             (
                 spear,
-                actor_spell::SpellTarget::AttackTarget,
+                true,
                 CommandStatus::Accepted,
                 actor_spell::SpellCastDisposition::TargetRequired,
+                "Select a target first",
             ),
         ] {
-            let refused = client
-                .cast_spell(
-                    index,
-                    target,
-                    target == actor_spell::SpellTarget::AttackTarget,
-                )
-                .await?;
+            let refused = cast_selected(&mut client, &mut feedback, index, aimed).await?;
             assert_eq!(refused.status, status);
             assert_eq!(refused.disposition, disposition);
+            assert_eq!(feedback.text(), Some(message));
             assert!(refused.actor_vitals_delta.is_none());
             assert_eq!(client.actor_vitals(), Some(&initial));
             assert!(client.take_events().iter().all(|event| !matches!(
@@ -342,15 +341,21 @@ async fn casts_with_client(
         }
         let mut before = initial;
         let mut bar = oteryn_client_ui::spell_action_bar::ActionBarPanel::default();
+        let first_slot = NonZeroU32::MIN;
+        let last_slot = first_slot.saturating_add(11);
+        assert!(bar.bar.bind(11, Some(arrow)));
+        assert!(bar.bar.bind(0, Some(light)));
         // Independent references for resource costs and simultaneous spell/group cooldowns.
         // https://tibia.fandom.com/wiki/Arrow_Call
         // https://tibia.fandom.com/wiki/Light_Healing
-        for (spell, mana, soul, group_id, duration) in
-            [(arrow, 30, 1, 3, 2000), (light, 20, 0, 2, 1000)]
-        {
-            let outcome = client
-                .cast_spell(spell, actor_spell::SpellTarget::None, false)
-                .await?;
+        for (slot, spell, mana, soul, group_id, duration) in [
+            (last_slot, arrow, 30, 1, 3, 2000),
+            (first_slot, light, 20, 0, 2, 1000),
+        ] {
+            let binding = bar.bar.spell(slot).ok_or("native slot binding")?;
+            assert_eq!(binding, spell);
+            let outcome = cast_selected(&mut client, &mut feedback, binding, false).await?;
+            assert_eq!(feedback.text(), Some("Spell cast"));
             assert_eq!(outcome.status, CommandStatus::Accepted);
             assert_eq!(outcome.disposition, actor_spell::SpellCastDisposition::Cast);
             let vitals = outcome.actor_vitals_delta.ok_or("cast vitals")?;
@@ -395,9 +400,8 @@ async fn casts_with_client(
             before = vitals.value;
         }
         clock.set(3_000_000);
-        let refused = client
-            .cast_spell(arrow, actor_spell::SpellTarget::None, false)
-            .await?;
+        let refused = cast_selected(&mut client, &mut feedback, arrow, false).await?;
+        assert_eq!(feedback.text(), Some("Not enough mana"));
         assert_eq!(refused.status, CommandStatus::Accepted);
         assert_eq!(
             refused.disposition,
