@@ -191,13 +191,14 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         Case::ResetReadFailure => {
             activate_next_epoch(h, admitted).await?;
             owner.reset_epoch = 1;
-            sqlx::query("REVOKE SELECT ON game_world_daily_boosts FROM oteryn_game_runtime")
+            // The disposable database's boost relation is unavailable to every holder role.
+            sqlx::query("ALTER TABLE game_world_daily_boosts RENAME TO w13_unavailable_boosts")
                 .execute(&h.pool)
                 .await?;
             assert_query_closes_without_result(&owner, admitted).await?;
             assert_eq!(login_info(&owner, admitted).await?, None);
             let epochs: Vec<String> = sqlx::query_scalar(
-                "SELECT reset_epoch::text FROM game_world_daily_boosts ORDER BY reset_epoch",
+                "SELECT reset_epoch::text FROM w13_unavailable_boosts ORDER BY reset_epoch",
             )
             .fetch_all(&h.pool)
             .await?;
