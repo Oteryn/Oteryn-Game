@@ -277,8 +277,7 @@ impl HostOwner {
         }
         if oteryn_client_ui::highscores::open_key(&routed) {
             self.controls.highscores_generation = Some(generation);
-            play.link
-                .highscores_request(oteryn_client_ui::highscores::Action::Refresh);
+            play.link.highscores_open();
             return;
         }
         if play.link.imbue_input(&routed) {

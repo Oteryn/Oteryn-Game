@@ -3,6 +3,7 @@ use crate::{
     play::{
         PlayLink,
         mailbox::{Mailbox, lock},
+        activity_scope::PanelRead,
     },
 };
 use oteryn_client_runtime::{
@@ -13,8 +14,11 @@ use oteryn_client_ui::cyclopedia_map::Panel;
 use tokio::sync::mpsc::UnboundedSender;
 impl PlayLink {
     pub fn cyclopedia_atlas_open(&self) {
-        self.cyclopedia_atlas_action(0);
-        lock(&self.mailbox).properties.cyclopedia_map.geometry.open = true;
+        let mut mailbox = lock(&self.mailbox);
+        mailbox.properties.cyclopedia_map.geometry.open = true;
+        mailbox.request_panel_read(PanelRead::Atlas, &self.commands, |mailbox, commands| {
+            submit(mailbox, commands, 0);
+        });
     }
     pub fn cyclopedia_atlas_action(&self, action: usize) {
         submit(&mut lock(&self.mailbox), &self.commands, action);

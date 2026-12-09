@@ -334,6 +334,9 @@ pub(super) async fn exercise(
         .await?,
         1
     );
+    let dust_entries: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_forge_dust_entries WHERE cause_occurrence_id=encode($1,'hex')::uuid")
+        .bind(request.occurrence.as_slice()).fetch_one(&h.pool).await?;
+    assert_eq!(dust_entries, 1, "the occurrence charges its dust exactly once");
     if let Some(first) = first {
         assert_eq!(
             first,

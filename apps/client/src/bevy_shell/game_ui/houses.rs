@@ -79,6 +79,9 @@ fn keyboard(
             && !event.repeat
     });
     if close && state.root.is_some_and(|root| guard.allows(root)) {
+        if let Some(play) = &owner.play {
+            play.link.cancel_house_ownership_open_read();
+        }
         state.open = false;
         state.request = None;
         state.review = None;
@@ -277,6 +280,9 @@ fn activate(
     } else if let Some(selection) = control.selection {
         state.request = Some(selection);
     } else {
+        if let Some(play) = &owner.play {
+            play.link.cancel_house_ownership_open_read();
+        }
         state.open = false;
         state.review = None;
         state.map = false;

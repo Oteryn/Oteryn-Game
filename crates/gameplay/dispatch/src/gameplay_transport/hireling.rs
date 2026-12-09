@@ -256,7 +256,7 @@ async fn return_to_lamp_input(owner:&ComposedFreshAdmission<'_,'_,'_>,actor:Exac
         return record_refusal(owner,command,input.binding(hireling),Refusal::NotInHouse).await
     }
     tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
-    super::with_fresh_house_command_window(async {
+    super::with_fresh_command_window(async {
     let definition=lamp_definition(owner).await?;
     let native=owner.active_generation?.native_gameplay()?;
     let item=super::item_ref_admission::generation_inbox_item_facts(native,&definition).ok()?;

@@ -178,6 +178,38 @@ pub(super) async fn execute(
         Ok(None) => {}
         Ok(Some(_)) | Err(_) => return refused(RefusalReason::Busy),
     }
+    // A reservation COMMIT with an unknown outcome that the receipt read proves
+    // prepared, but not applied, finishes on a fresh lane with its own issuance
+    // window. The rerun reuses the stored reservation and its charged attempt.
+    let attempt = async |remember| {
+        on_lane(owner, &admitted, fence, command, request, &intent, item_view, remember).await
+    };
+    match attempt(true).await {
+        Ok(reply) => reply,
+        Err(ReservationPrepared) => match super::with_fresh_command_window(attempt(false)).await {
+            Ok(reply) => reply,
+            // As in recovery: only preparation committed, and a new ordinal can finish it.
+            Err(ReservationPrepared) => refused(RefusalReason::Busy),
+        },
+    }
+}
+
+/// The receipt read proved that only the reservation of this command committed.
+struct ReservationPrepared;
+
+// The lane attempt keeps the caller's checked command identity instead of re-deriving it.
+#[allow(clippy::too_many_arguments)]
+async fn on_lane(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    fence: CurrentCharacterItemFence,
+    command: CommandRef,
+    request: Request,
+    intent: &[u8],
+    item_view: Option<&SessionItemView>,
+    remember: bool,
+) -> Result<Option<Vec<u8>>, ReservationPrepared> {
+    let refused = |reason| Ok(Some(refusal_detail(admitted, reason).unwrap_or_default()));
     let Some(actor) = admitted.runtime_actor else {
         return refused(RefusalReason::SessionStale);
     };
@@ -250,7 +282,7 @@ pub(super) async fn execute(
     // Record the original wire and fence before the writer can issue COMMIT.
     // A direct in-process call can have no transport reservation to remember.
     let ingress = &owner.states.command_ingress;
-    if ingress.remember_use_wire(command, &intent).is_some() {
+    if remember && ingress.remember_use_wire(command, intent).is_some() {
         ingress.set_use_receipt(command, Some(UseReceipt::Forge(fence)));
     }
     match owner
@@ -268,30 +300,22 @@ pub(super) async fn execute(
         )
         .await
     {
-        Ok(result) => Some(result_bytes(&admitted, result)),
+        Ok(result) => Ok(Some(result_bytes(admitted, result))),
         Err(ForgeDustLimitError::Unavailable(
             DurabilityError::CommitOutcomeUnknown,
         )) => {
             // The receipt reader serializes with the writer on the occurrence.
             // Release the spell lane before waiting for the receipt holder.
             drop(permit);
-            let result = read_issued_receipt(owner, command, fence, &intent).await?;
-            Some(result_bytes(&admitted, result))
+            let key = ReceiptKey { command, command_type: COMMAND_TYPE_ITEM_FORGE, payload: intent };
+            // A failed read or missing evidence leaves the outcome unknown: disconnect.
+            match owner.root.recover_issued_item_forge(key, fence).await {
+                Ok(Some(ForgeRecovery::Reply(result))) => Ok(Some(result_bytes(admitted, result))),
+                Ok(Some(ForgeRecovery::Prepared)) => Err(ReservationPrepared),
+                Ok(None) | Err(_) => Ok(None),
+            }
         }
         Err(error) => refused(domain_refusal(&error)),
-    }
-}
-
-async fn read_issued_receipt(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    command: CommandRef,
-    fence: CurrentCharacterItemFence,
-    wire: &[u8],
-) -> Option<ForgeReply> {
-    let key = ReceiptKey { command, command_type: COMMAND_TYPE_ITEM_FORGE, payload: wire };
-    match owner.root.recover_issued_item_forge(key, fence).await.ok()?? {
-        ForgeRecovery::Reply(result) => Some(result),
-        ForgeRecovery::Prepared => None,
     }
 }
 

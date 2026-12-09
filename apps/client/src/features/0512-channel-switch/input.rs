@@ -1,6 +1,6 @@
 //! chsw (capability 512): the Change Channel window's actions.
 use super::protocol::{exchange::Request, now_ms};
-use crate::play::{PlayLink, mailbox::lock};
+use crate::play::{PlayLink, mailbox::lock, activity_scope::PanelRead};
 use oteryn_client_runtime::channel_switch::SwitchLock;
 use oteryn_client_ui::channel_switch;
 use oteryn_foundation::CancellationToken;
@@ -47,8 +47,10 @@ impl PlayLink {
             row.ping_ms = channel_ping(row.channel, current, live, &mailbox.channel_probe_pings);
         }
         panel.confirming = None;
-        Request::Status.enqueue(mailbox, &self.commands);
-        Request::Load.enqueue(mailbox, &self.commands);
+        mailbox.request_panel_read(PanelRead::ChannelSwitch, &self.commands, |mailbox, commands| {
+            Request::Status.enqueue(mailbox, commands);
+            Request::Load.enqueue(mailbox, commands);
+        });
     }
 
     /// A click on a Channel row: the confirmation, or the error of the lock in the way.

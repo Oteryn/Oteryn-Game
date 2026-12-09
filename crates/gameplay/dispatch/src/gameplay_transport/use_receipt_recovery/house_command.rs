@@ -225,15 +225,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Kind::Bank => {
                 use crate::durability::bank::BankError;
                 let epoch = loss_epoch?;
-                match super::super::with_fresh_house_command_window(
-                    self.root.resume_house_npc_bank(
-                        self.character,
-                        self.holder,
-                        fence,
-                        reference,
-                        epoch,
-                    ),
-                )
+                match super::super::with_fresh_command_window(self.root.resume_house_npc_bank(
+                    self.character,
+                    self.holder,
+                    fence,
+                    reference,
+                    epoch,
+                ))
                 .await
                 {
                     Ok(Some(completion)) => {
