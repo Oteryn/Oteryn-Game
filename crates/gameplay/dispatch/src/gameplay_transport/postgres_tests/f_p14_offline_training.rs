@@ -99,8 +99,17 @@ fn run_case<const N: usize>(name: &'static str, targets: [Target; N]) -> TestRes
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
+    // The full statue connection also runs the serving and terminal-release stacks.
+    let stack_mib = if targets
+        .iter()
+        .any(|target| matches!(target, Target::LostReply))
+    {
+        128
+    } else {
+        64
+    };
     std::thread::Builder::new()
-        .stack_size(64 << 20)
+        .stack_size(stack_mib << 20)
         .spawn(move || {
             let result = targets
                 .into_iter()
@@ -484,6 +493,7 @@ async fn settle(
          FROM game_durability_reconnect_sessions WHERE game_session_id=encode($1,'hex')::uuid",
     )
     .bind(previous.game_session_id.as_bytes().as_slice())
+    .bind(prior.character_lease_generation.to_string())
     .fetch_one(&harness.pool)
     .await?;
     assert_eq!(logout, (3, 1, i16::from(family)));
