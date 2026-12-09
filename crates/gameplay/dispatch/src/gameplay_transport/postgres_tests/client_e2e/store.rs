@@ -33,5 +33,10 @@ pub(super) async fn exercise(
     )
     .map_err(debug)?;
     assert!(!page.offers.is_empty());
+    assert_eq!(
+        page.catalog_revision,
+        crate::gameplay_transport::store::active_catalogue_revision()
+    );
+    assert_eq!((page.total_coins, page.transferable_coins), (1_000, 1_000));
     Ok(())
 }

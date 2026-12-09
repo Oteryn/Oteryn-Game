@@ -9,6 +9,28 @@ use tokio::io::AsyncReadExt;
 use support::{BoxError, ORIGIN, OWN, envelope, field, handle, joined, message, run, scalar};
 
 #[test]
+fn client_admitted_then_disconnected_keeps_pending_command_unconfirmed() -> Result<(), BoxError> {
+    run(|| async {
+        let (mut session, mut peer) = joined().await?;
+        let command = plain_use(2);
+        let server = tokio::spawn(async move {
+            let _command = read_frame(&mut peer).await?;
+            Ok::<_, BoxError>(())
+        });
+
+        assert!(
+            world_interaction::send(&mut session, &command)
+                .await
+                .is_err()
+        );
+        server.await??;
+        assert_eq!(session.next_command_id(), 8);
+        assert!(!session.is_usable());
+        Ok(())
+    })
+}
+
+#[test]
 fn stash_picker_respects_stack_maximum_capability_on_both_receive_paths() -> Result<(), BoxError> {
     run(|| async {
         use oteryn_client_runtime::stash::{self as runtime, StashCommand, stash};
