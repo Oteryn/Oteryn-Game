@@ -7,9 +7,9 @@ use super::{
     srx3_native_source_cast_fixtures,
 };
 
-[path = "f_w08_cases/f_w08_kill_xp.rs"]
+#[path = "f_w08_cases/f_w08_kill_xp.rs"]
 mod f_w08_kill_xp;
-[path = "f_w08_cases/f_w08_owner_completion.rs"]
+#[path = "f_w08_cases/f_w08_owner_completion.rs"]
 mod f_w08_owner_completion;
-[path = "f_w08_cases/f_w08_query_refusals.rs"]
+#[path = "f_w08_cases/f_w08_query_refusals.rs"]
 mod f_w08_query_refusals;
