@@ -24,22 +24,35 @@ mod source_hall;
 
 #[test]
 fn f_w17_drome_client_sees_native_wave_cooldown_and_rotation_potion() -> TestResult {
+    drome_case(
+        "f_w17_drome_client_sees_native_wave_cooldown_and_rotation_potion",
+        false,
+    )
+}
+
+#[test]
+fn f_w17_drome_reconnect_keeps_the_active_wave_and_rejects_the_old_controller() -> TestResult {
+    drome_case(
+        "f_w17_drome_reconnect_keeps_the_active_wave_and_rejects_the_old_controller",
+        true,
+    )
+}
+
+fn drome_case(name: &'static str, reconnect: bool) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| scenario().map_err(|error| error.to_string()))?
+        .spawn(move || scenario(reconnect).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "Drome test thread panicked")??;
-    eprintln!(
-        "POSTGRES_CASE_COMPLETED f_w17_drome_client_sees_native_wave_cooldown_and_rotation_potion"
-    );
+    eprintln!("POSTGRES_CASE_COMPLETED {name}");
     Ok(())
 }
 
-fn scenario() -> TestResult {
-    run(async |admin| {
+fn scenario(reconnect: bool) -> TestResult {
+    run(async move |admin| {
         let harness =
             Harness::create_with_admission_seed(admin, "f_w17_drome", false, false).await?;
         super::reset();
@@ -63,7 +76,15 @@ fn scenario() -> TestResult {
         let cells = world
             .movement_cells(deps.room.movement_cells())
             .map_err(debug)?;
+        let recovery = if reconnect {
+            Some(super::house_transfer_fixtures::RecoverySource::start(&harness).await?)
+        } else {
+            None
+        };
         let mut owner = deps.owner(&harness, &authority);
+        if let Some(recovery) = &recovery {
+            owner.evidence = &recovery.evidence;
+        }
         owner.active_generation = Some(active);
         owner.movement_cells = (&cells).into();
 
@@ -286,6 +307,57 @@ fn scenario() -> TestResult {
             targets
         };
         assert_eq!(targets.len(), 4);
+        if reconnect {
+            let previous = admitted;
+            let before = stored_run(&harness).await?;
+            assert!(before.active && !before.preparing);
+            super::e2e_eqp_wire::publish_loss(&owner, previous).await?;
+            let token = super::house_transfer_fixtures::RecoverySource::token(92)?;
+            admitted = super::house_transfer_fixtures::resume_same_session(
+                &owner,
+                session,
+                &token,
+                92,
+                previous.continuity.selected_capabilities.as_slice(),
+            )
+            .await?;
+            assert_eq!(
+                admitted.continuity.connection_generation,
+                previous.continuity.connection_generation + 1
+            );
+            assert_eq!(admitted.runtime_actor, previous.runtime_actor);
+            let cheat = wire::encode_match_request(ArenaAction::Drome(DromeAction::Leave))
+                .map_err(debug)?;
+            assert!(
+                owner
+                    .arena_match_command(previous, admitted.continuity.next_command_id, &cheat)
+                    .await
+                    .is_none()
+            );
+            let resumed =
+                client_command(&owner, &mut admitted, &mut client, DromeAction::Status).await?;
+            assert_eq!(
+                (
+                    resumed.disposition,
+                    resumed.phase,
+                    resumed.wave,
+                    resumed.level
+                ),
+                (1, 2, 10, 0)
+            );
+            let after = stored_run(&harness).await?;
+            assert_eq!(
+                (after.run, after.session, after.generation),
+                (before.run, before.session, before.generation)
+            );
+            let runtime = deps.runtime.lock().await;
+            assert!(
+                targets
+                    .iter()
+                    .all(|target| runtime.contains_live_creature(*target))
+            );
+            return Ok(());
+        }
         for target in targets {
             arena_fixture::fight(&mut owner, &mut admitted, deps.actor, target).await?;
         }
@@ -305,13 +377,7 @@ fn scenario() -> TestResult {
             (1, 11, 11, 11)
         );
         assert!(panel::panel_text(&client).contains("Preparation: wave 11"));
-        let body: serde_json::Value = sqlx::query_scalar(
-            "SELECT body FROM game_character_tibiadrome WHERE character_id=encode($1,'hex')::uuid",
-        )
-        .bind(id(41).as_slice())
-        .fetch_one(&harness.pool)
-        .await?;
-        let stored: Record = serde_json::from_value(body)?;
+        let stored = stored_run(&harness).await?;
         assert!(stored.active && stored.preparing);
         assert_eq!(stored.session, *session.as_bytes());
         assert_eq!(
@@ -498,4 +564,14 @@ async fn seed_rotation_rivals(harness: &Harness, rotation: u32) -> TestResult {
     assert_eq!(rivals.rows_affected(), 20);
     tx.commit().await?;
     Ok(())
+}
+
+async fn stored_run(harness: &Harness) -> TestResult<Record> {
+    let body: serde_json::Value = sqlx::query_scalar(
+        "SELECT body FROM game_character_tibiadrome WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(id(41).as_slice())
+    .fetch_one(&harness.pool)
+    .await?;
+    Ok(serde_json::from_value(body)?)
 }
