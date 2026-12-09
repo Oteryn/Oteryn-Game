@@ -290,7 +290,9 @@ async fn repair_refusals(
                     deps.actor,
                     session,
                     u32::MAX,
-                    owner.owner_now(),
+                    crate::foundation::owner_timer::SemanticTimeMicros::from_micros(
+                        owner.owner_now().get(),
+                    ),
                 )
                 .ok_or("lethal hit")?;
             assert!(states.is_dead(deps.actor));
