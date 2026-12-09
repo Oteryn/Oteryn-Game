@@ -442,7 +442,7 @@ async fn recover_mail(
     assert_eq!(unreadable, None);
     assert!(ingress.pending_reconciliation(original));
     let (_, reply) = super::item_mutation_receipt::resume_replay_command(
-        owner, lost, original, COMMAND_TYPE_MAIL, &payload, lost.continuity.server_sequence,
+        owner, lost, original, u32::from(COMMAND_TYPE_MAIL), &payload, lost.continuity.server_sequence,
     ).await?;
     assert_eq!(reply, [outcome as u8]);
     assert_eq!(count().fetch_one(&harness.pool).await?, 1);

@@ -13,7 +13,6 @@ use crate::foundation::{CommandId, CommandRef};
 use oteryn_protocol_oteryn::world_object::{
     UseDisposition, decode_use_intent_target, encode_item_use_intent,
 };
-use sha2::{Digest, Sha256};
 
 #[path = "use_receipt_recovery/house_command.rs"]
 mod house_command;
