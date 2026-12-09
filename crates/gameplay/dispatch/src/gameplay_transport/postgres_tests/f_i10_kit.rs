@@ -64,10 +64,10 @@ fn construction_kit_replays_after_lost_ack_with_one_placement() -> TestResult {
 }
 
 #[test]
-fn destroy_observed_before_resume_cannot_retire_furniture_with_the_old_generation() -> TestResult {
+fn destroy_observed_before_generation_advance_cannot_retire_furniture() -> TestResult {
     run_case(
         Case::DestroyFence,
-        "destroy_observed_before_resume_cannot_retire_furniture_with_the_old_generation",
+        "destroy_observed_before_generation_advance_cannot_retire_furniture",
     )
 }
 
@@ -124,7 +124,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     .bind(id(41).as_slice())
     .execute(&h.pool)
     .await?;
-    let reconnects = matches!(case, Case::LostAck | Case::DestroyFence);
+    let reconnects = case == Case::LostAck;
     if reconnects {
         let (session, _) = FreshAdmissionStore::from_root(h.root.clone())
             .current_session_at(base.admitted.game_session_id)
@@ -344,7 +344,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     tx.commit().await?;
 
     if case == Case::DestroyFence {
-        return destroy_across_resume(h, &owner, admitted).await;
+        return destroy_across_generation_advance(h, &owner, admitted).await;
     }
 
     if proven_kit {
@@ -499,19 +499,16 @@ async fn assert_custody(
     Ok(())
 }
 
-async fn destroy_across_resume(
+async fn destroy_across_generation_advance(
     h: &Harness,
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     before: crate::gameplay_transport::connection::AdmittedSession,
 ) -> TestResult {
     use crate::durability::house_furniture_destroy::HouseDestroyOutcome;
-    use crate::gameplay_transport::connection::{ControlLossResult, UseCommand};
-    use std::time::Duration;
+    use crate::gameplay_transport::connection::UseCommand;
 
     let old_fence = before.item_fence.ok_or("pre-resume House fence")?;
     let actor = before.runtime_actor.ok_or("pre-resume resident actor")?;
-    h.root.await_ready().await?;
-    owner.note_house_input(before).await?;
     h.root.await_ready().await?;
     let mut candidate = owner
         .observe_house_destroy_impl(
@@ -530,38 +527,44 @@ async fn destroy_across_resume(
     // A winning roll keeps the fence as the deciding condition in the writer.
     assert_eq!(candidate.roll, 1);
     candidate.expected_success = true;
-    h.root.await_ready().await?;
-    assert_eq!(
-        owner.lose_control(before, Duration::ZERO, None).await,
-        ControlLossResult::Recorded,
-    );
-    h.root.await_ready().await?;
-    let successor = super::house_transfer_fixtures::resume_same_session(
-        owner,
-        before.game_session_id,
-        &RecoverySource::token(81)?,
-        81,
-        before.continuity.selected_capabilities.as_slice(),
+    // Advance only the fixture's durable connection generation after the
+    // real observer has captured the old intent and before the real writer.
+    let generation: String = sqlx::query_scalar(
+        "UPDATE game_durability_reconnect_sessions SET current_generation=current_generation+1
+         WHERE game_session_id=encode($1,'hex')::uuid AND current_generation=$2::text::numeric
+         RETURNING current_generation::text",
     )
+    .bind(before.game_session_id.as_bytes().as_slice())
+    .bind(old_fence.connection_generation.get().to_string())
+    .fetch_one(&h.pool)
     .await?;
-    let current = successor.item_fence.ok_or("replacement House fence")?;
-    assert_eq!(
-        current.connection_generation.get(),
-        old_fence.connection_generation.get() + 1
-    );
+    let generation: u64 = generation.parse()?;
+    assert_eq!(generation, old_fence.connection_generation.get() + 1);
+    let mut current = old_fence;
+    current.connection_generation =
+        crate::foundation::ConnectionGeneration::new(generation).map_err(debug)?;
 
     h.root.await_ready().await?;
     let result = h
         .root
-        .destroy_house_furniture(&h.node, old_fence, candidate)
+        .destroy_house_furniture(&h.node, old_fence, candidate.clone())
         .await?;
     assert_eq!(result, HouseDestroyOutcome::Stale);
-    let state: (i16, i64, bool, i64) = sqlx::query_as(
+    let state = async || -> TestResult<(i16, i64, bool, i64)> {
+        Ok(sqlx::query_as(
         "SELECT i.lifecycle,i.quantity,
                 EXISTS(SELECT 1 FROM game_item_house_interior_locations WHERE item_instance_id=i.item_instance_id),
                 (SELECT count(*) FROM game_house_furniture_destroy_receipts)
          FROM game_item_instances i WHERE i.item_instance_id=encode($1,'hex')::uuid",
-    ).bind(id(75).as_slice()).fetch_one(&h.pool).await?;
-    assert_eq!(state, (1, 1, true, 0));
+    ).bind(id(75).as_slice()).fetch_one(&h.pool).await?)
+    };
+    assert_eq!(state().await?, (1, 1, true, 0));
+    h.root.await_ready().await?;
+    let result = h
+        .root
+        .destroy_house_furniture(&h.node, current, candidate)
+        .await?;
+    assert_eq!(result, HouseDestroyOutcome::Committed);
+    assert_eq!(state().await?, (2, 0, false, 1));
     Ok(())
 }

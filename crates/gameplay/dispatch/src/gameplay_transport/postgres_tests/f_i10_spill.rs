@@ -75,7 +75,6 @@ fn run_case(case: SpillCase, name: &'static str) -> TestResult {
 
 async fn scenario(harness: &Harness, case: SpillCase) -> TestResult {
     const FLASK: &str = "oteryn:item.tibia.i2874";
-    const FLASK_TARGET: &str = "oteryn:item.tibia.i283";
     const GROUND_OBJECT: &str = "oteryn:item.tibia.i3264";
     const BAG: &str = "oteryn:item.tibia.i2854";
     let start_x = if case == SpillCase::TooFar { 3 } else { 6 };
@@ -208,7 +207,7 @@ async fn scenario(harness: &Harness, case: SpillCase) -> TestResult {
         .bind(pin.frame_binding().digest().as_slice())
         .execute(&harness.pool).await?;
 
-    let entries = [(FLASK, 1), (FLASK_TARGET, 1)];
+    let entries = [(FLASK, 1), (FLASK, 1)];
     let count = if case == SpillCase::Empty { 2 } else { 1 };
     super::item_look_fixtures::seed_main_backpack(harness, &entries[..count]).await?;
     if case != SpillCase::Empty {
@@ -258,13 +257,21 @@ async fn scenario(harness: &Harness, case: SpillCase) -> TestResult {
             use_with_position: None,
         })
         .map_err(debug)?;
-        let (_, reply, _) = super::item_craft_fixtures::exchange_carried(
+        use super::item_craft_fixtures::{
+            ExchangeOperands, SelectedTarget, exchange_with_operands,
+        };
+        let vial = source.ok_or("vial definition")?;
+        let (_, reply, _) = exchange_with_operands(
             &owner,
             admitted,
             admitted.continuity.next_command_id,
             &payload,
-            source,
-            Some(reference(FLASK_TARGET).ok_or("empty flask definition")?),
+            ExchangeOperands {
+                current_source: Some(vial),
+                source_offset: 1,
+                selected_target: Some(SelectedTarget::Carried(vial)),
+                ..Default::default()
+            },
         )
         .await?;
         assert_eq!(reply, UseDisposition::NothingToUse);
@@ -277,7 +284,7 @@ async fn scenario(harness: &Harness, case: SpillCase) -> TestResult {
         .bind(id(72).as_slice())
         .fetch_all(&harness.pool)
         .await?;
-        assert_eq!(vessels, [(FLASK.into(), 1, 1), (FLASK_TARGET.into(), 1, 1)]);
+        assert_eq!(vessels, [(FLASK.into(), 1, 1), (FLASK.into(), 1, 1)]);
         let effects: (i64, i64, i64) = sqlx::query_as(
             "SELECT (SELECT count(*) FROM game_item_fluid_states),
                     (SELECT count(*) FROM game_item_fluid_transitions),
