@@ -222,7 +222,9 @@ fn accepts_canonical_target_categories_and_refuses_invalid_listing_boundaries() 
         for (id, (field, value)) in (1..).zip(invalid_fields) {
             let mut payload = valid.clone();
             let field_index = payload
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .position(|pair| pair[0] == field << 3)
                 .ok_or("missing one-byte fixture field")?;
             let offset = field_index * 2 + 1;
