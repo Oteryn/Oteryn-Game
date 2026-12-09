@@ -119,16 +119,15 @@ async fn exercise(h: &Harness) -> TestResult {
     target.evidence = &source.evidence;
     let ring = RelayKeyRing::new(vec![RelayKey::new(1, 0, [37; 32])]).map_err(debug)?;
     let options = h.root.chat_relay_connect_options().ok_or("relay options")?;
-    let incoming = Arc::new(ChatRelay::new(ring.clone(), id(42), options.clone()).map_err(debug)?);
-    let outgoing = Arc::new(ChatRelay::new(ring.clone(), id(42), options.clone()).map_err(debug)?);
+    let relay = Arc::new(ChatRelay::new(ring.clone(), id(42), options.clone()).map_err(debug)?);
     let expired_sender = ChatRelay::new(ring, id(42), options).map_err(debug)?;
-    observer.states.chat.install_relay(incoming.clone());
-    target.states.chat.install_relay(outgoing.clone());
+    // One live World listener is enough for this fixture. Both owners send via PostgreSQL.
+    observer.states.chat.install_relay(relay.clone());
+    target.states.chat.install_relay(relay.clone());
     let stop = CancellationToken::new();
-    let listener = incoming.run(&observer.states.chat, &stop);
-    let publishing = outgoing.run(&target.states.chat, &stop);
+    let listener = relay.run(&observer.states.chat, &stop);
     let driving = async {
-        while !incoming.is_ready() || !outgoing.is_ready() {
+        while !relay.is_ready() {
             tokio::task::yield_now().await;
         }
         // The observer has previously received consent, while the target has no active lease.
@@ -206,7 +205,7 @@ async fn exercise(h: &Harness) -> TestResult {
                     "Fixture Hero has logged in."
                 );
                 let target_id = CharacterId::decode(&id(41)).map_err(debug)?;
-                publish_hint(&outgoing, target_id, true).await?;
+                publish_hint(&relay, target_id, true).await?;
                 let repeated = next_presence(&mut watcher, Status::Online).await?;
                 assert!(!repeated.announce, "a second login hint must not announce");
                 // This synthetic entry room advertises logout but only the bundle offer
@@ -246,7 +245,7 @@ async fn exercise(h: &Harness) -> TestResult {
                     );
                     let target_id = CharacterId::decode(&id(41)).map_err(debug)?;
                     publish_hint(&expired_sender, target_id, true).await?;
-                    publish_hint(&outgoing, target_id, status == Status::Online).await?;
+                    publish_hint(&relay, target_id, status == Status::Online).await?;
                     let observed = next_presence(&mut watcher, status).await?;
                     assert!(!observed.announce);
                     let rows = observer_root
@@ -301,7 +300,6 @@ async fn exercise(h: &Harness) -> TestResult {
         tokio::select! {
             result = driving => result,
             () = listener => Err("observer relay exited".into()),
-            () = publishing => Err("target relay exited".into()),
         }
     })
     .await?
