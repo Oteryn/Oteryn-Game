@@ -2,7 +2,7 @@
 //! The source is f_w06_wire::client_kill_steps_through_echo_portal_and_opens_one_earned_warden_corpse
 //! at 15af00b5ae06deaa562c945dc9e5897c0c66438b, using its wire capture output.
 
-use oteryn_client::play::{PlayView, play_channel};
+use oteryn_client::play::{PlayEvent, PlayView, play_channel};
 use oteryn_protocol_oteryn::{decode_state_delta, item_view};
 use oteryn_renderer::TileCoord;
 use oteryn_session::{
@@ -17,37 +17,50 @@ fn recorded_echo_entry_removes_the_portal_and_presents_each_earned_item_once()
     let entered =
         decode_world_map_snapshot(PORTAL_ENTERED).map_err(|error| format!("{error:?}"))?;
     assert_eq!(spawn.header.bundle_digest, entered.header.bundle_digest);
-    let mut portals = spawn
-        .tiles
-        .iter()
-        .flat_map(|tile| tile.items.iter().map(move |item| (tile.position, item)))
-        .filter(|(_, item)| item.appearance_id == 54_133);
-    let (tile, portal) = portals.next().ok_or("recorded portal resource")?;
-    assert!(portals.next().is_none());
-    assert_eq!(portal.count, 1);
-    assert!(matches!(portal.origin, MapOrigin::Handle(_)));
-    assert_eq!((tile.x, tile.y, tile.floor), (2, 1, 7));
-    assert!(entered.tiles.iter().any(|entry| entry.position == tile));
-    assert!(
-        entered
+    let start = spawn.header.origin;
+    let mut world = PlayView::new(TileCoord::new(start.x, start.y), start.floor, &[])?;
+    let (link, _commands, outbox) = play_channel();
+    for (sequence, map, count) in [(1, spawn, 1), (2, entered, 0)] {
+        outbox.push(vec![SessionEvent::WorldMapSnapshot(AppliedDelta {
+            server_sequence: sequence,
+            base_revision: sequence - 1,
+            new_revision: sequence,
+            value: map,
+        })]);
+        let Some(PlayEvent::Pushed(pushed)) = link.poll() else {
+            return Err("recorded world window did not reach the play view".into());
+        };
+        let observed = pushed.map.as_ref().ok_or("client world map replacement")?;
+        let tile = observed
+            .tiles
+            .iter()
+            .find(|tile| (tile.position.x, tile.position.y, tile.position.floor) == (2, 1, 7))
+            .ok_or("portal tile retained in the client window")?;
+        let portals = observed
             .tiles
             .iter()
             .flat_map(|tile| &tile.items)
-            .all(|item| item.appearance_id != 54_133)
-    );
+            .filter(|item| item.appearance_id == 54_133)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            portals.len(),
+            count,
+            "portal resources after map event {sequence}"
+        );
+        if let Some(portal) = portals.first() {
+            assert_eq!(portal.count, 1);
+            assert!(matches!(portal.origin, MapOrigin::Handle(_)));
+            assert!(tile.items.contains(portal));
+        }
+        world.apply_pushed(&pushed)?;
+        assert_eq!(world.own().x, i32::try_from(sequence)?);
+    }
 
-    let start = spawn.header.origin;
-    let mut world = PlayView::new(TileCoord::new(start.x, start.y), start.floor, &[])?;
-    world.set_live_map(&spawn)?;
-    world.set_live_map(&entered)?;
-    assert_eq!(world.floor(), tile.floor);
-
-    let (link, _commands, outbox) = play_channel();
     assert!(link.container_panel().corpse().is_none());
     let delta = decode_state_delta(OPEN_REWARD).map_err(|error| format!("{error:?}"))?;
     assert_eq!(delta.domain_id, item_view::STATE_DOMAIN_OPEN_CONTAINER);
     let opened = SessionEvent::OpenContainer(AppliedDelta {
-        server_sequence: 1,
+        server_sequence: 3,
         base_revision: delta.base_revision,
         new_revision: delta.new_revision,
         value: item_view::decode_open_container(delta.payload)
