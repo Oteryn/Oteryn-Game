@@ -599,14 +599,14 @@ async fn exchange(
 }
 
 fn request(intent: &ItemMoveIntent) -> TestResult<Vec<u8>> {
-    Ok(encode_item_move_intent_for(
+    encode_item_move_intent_for(
         intent,
         ItemMoveSelection {
             equip_drop: true,
             ..Default::default()
         },
     )
-    .map_err(debug)?)
+    .map_err(debug)
 }
 
 fn carried(
