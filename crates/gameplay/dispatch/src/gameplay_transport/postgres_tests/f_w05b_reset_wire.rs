@@ -56,6 +56,26 @@ const FURY_RETURNS: [(u16, u16); 10] = [
     (32834, 32082),
 ];
 
+// Crystal 201189f8 nightmare_isles.lua:75-119.
+const NIGHTMARE_LADDERS: [(u16, u16, u16, i8); 16] = [
+    (64103, 33475, 32641, 10),
+    (64104, 33473, 32647, 9),
+    (64105, 33463, 32585, 8),
+    (64106, 33457, 32580, 8),
+    (64107, 33422, 32582, 8),
+    (64108, 33430, 32600, 10),
+    (64109, 33420, 32604, 10),
+    (64120, 33446, 32616, 11),
+    (64121, 33460, 32632, 10),
+    (64122, 33429, 32626, 10),
+    (64123, 33425, 32633, 8),
+    (64124, 33435, 32631, 8),
+    (64125, 33478, 32621, 10),
+    (64126, 33484, 32629, 8),
+    (64127, 33452, 32617, 11),
+    (64128, 33419, 32589, 10),
+];
+
 const fn position(x: i32, y: i32, floor: i16) -> MovementLocalPosition {
     MovementLocalPosition { x, y, floor }
 }
@@ -80,11 +100,11 @@ fn gate_map(
         }),
     });
     data.manifest.world = bundle::Extent {
-        min_x: 99,
+        min_x: 98,
         min_y: 99,
         max_x: 33499,
         max_y: 32842,
-        floors: vec![-8, -7],
+        floors: vec![-11, -10, -9, -8, -7],
     };
     let ground = |x, y| sector::Tile {
         x,
@@ -131,6 +151,21 @@ fn gate_map(
         .entry((-8, 32616 / 32, 33497 / 32))
         .or_default()
         .extend([ground(33497, 32616), ground(33498, 32616)]);
+    // Place each ladder one tile west of the previous landing so one actor can
+    // exercise all selector IDs through ordinary movement in the same epoch.
+    let mut predecessor = (99, 100, 7);
+    for (action, x, y, floor) in NIGHTMARE_LADDERS {
+        let source = (predecessor.0 - 1, predecessor.1, predecessor.2);
+        groups
+            .entry((-source.2, source.1 / 32, source.0 / 32))
+            .or_default()
+            .push(gate(source.0, source.1, Some(action), None));
+        groups
+            .entry((-floor, y / 32, x / 32))
+            .or_default()
+            .push(ground(x, y));
+        predecessor = (x, y, floor);
+    }
     let sectors: Vec<_> = groups
         .into_iter()
         .map(|((floor, sy, sx), mut tiles)| {
@@ -293,6 +328,27 @@ fn f_w05b_nightmare_placements_stop_teleporting_when_their_layer_is_no_longer_se
         })?;
         eprintln!(
             "POSTGRES_CASE_COMPLETED f_w05b_nightmare_placements_stop_teleporting_when_their_layer_is_no_longer_selected"
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn f_w05b_each_nightmare_ladder_lands_on_its_donor_coordinates_and_floor() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    scenario_thread::run("f-w05b-nightmare-ladders", || {
+        let mut steps = vec![(StepDirection::West, position(99, 100, 7))];
+        steps.extend(NIGHTMARE_LADDERS.map(|(_, x, y, floor)| {
+            (
+                StepDirection::West,
+                position(i32::from(x), i32::from(y), i16::from(floor)),
+            )
+        }));
+        run(async |admin| rotation(admin, 1, NIGHTMARE[1].0, false, &steps).await)?;
+        eprintln!(
+            "POSTGRES_CASE_COMPLETED f_w05b_each_nightmare_ladder_lands_on_its_donor_coordinates_and_floor"
         );
         Ok(())
     })
@@ -677,7 +733,7 @@ async fn lose_gate_reply(
         (expected.x, expected.y, expected.floor),
     );
     let replay = wire(
-        &owner,
+        owner,
         &mut resumed,
         id,
         COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
