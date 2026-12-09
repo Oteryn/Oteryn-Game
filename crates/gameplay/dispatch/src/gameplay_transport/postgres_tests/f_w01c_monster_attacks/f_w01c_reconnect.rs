@@ -146,6 +146,13 @@ fn w01c_successor_observes_committed_melee_damage_once_when_the_update_was_lost(
                 envelope.connection_generation(),
                 successor.continuity.connection_generation
             );
+            if envelope.message_type() == MessageType::CommandResult {
+                assert_eq!(
+                    wire_health,
+                    [after_hit.0],
+                    "the successor sees committed HP before the replay reply"
+                );
+            }
             if envelope.message_type() == MessageType::SnapshotChunk {
                 let (_, domains) = decode_snapshot_chunk(envelope.payload()).map_err(debug)?;
                 for domain in domains {

@@ -366,7 +366,15 @@ async fn retry_after_sql_abort(
     // Crystal 201189f8, data-global/scripts/quests/soul_war/spell-fire_beam_megalomania.lua:21-29.
     assert!((2300..=3000).contains(&(after.0 - before.0)));
     let cues_after = cues(owner)?;
-    assert!(!cues_after[cues_before.len()..].is_empty());
+    let area_cues = &cues_after[cues_before.len()..];
+    assert!(!area_cues.is_empty());
+    // The rows of the Crystal donor mask are traversed in order.
+    assert!(
+        area_cues
+            .windows(2)
+            .all(|pair| { (pair[0].1.y, pair[0].1.x) < (pair[1].1.y, pair[1].1.x) }),
+        "area cues retain their tile order and appear once per cell"
+    );
     assert!(cues_after[cues_before.len()..].iter().all(|cue| cue.2 == 7));
     assert_eq!(
         drain_due(owner, due, MapTransaction::Available).await?,
