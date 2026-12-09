@@ -162,8 +162,16 @@ fn exercise(case: Case, name: &'static str) -> TestResult {
                     async |mut client| {
                         let initial = client.world_map_snapshot().ok_or("joined map")?;
                         assert_eq!(initial.header.origin, start);
-                        let west = ActorPosition { x: start.x - 8, y: start.y - 6, ..start };
-                        let east = ActorPosition { x: start.x + 10, y: start.y + 7, ..start };
+                        let west = ActorPosition {
+                            x: start.x - 8,
+                            y: start.y - 6,
+                            ..start
+                        };
+                        let east = ActorPosition {
+                            x: start.x + 10,
+                            y: start.y + 7,
+                            ..start
+                        };
                         assert!(initial.tiles.iter().any(|tile| tile.position == west));
                         assert!(!initial.tiles.iter().any(|tile| tile.position == east));
                         let step = client.step(StepDirection::East).await?;
@@ -230,7 +238,10 @@ fn exercise(case: Case, name: &'static str) -> TestResult {
                         let kind = u32::from(COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT);
                         let payload = encode_step_intent(StepDirection::East);
                         let original = peer.send(command_id, kind, &payload).await?;
-                        assert_eq!(decode_step_result(&original).map_err(debug)?, StepDisposition::Moved);
+                        assert_eq!(
+                            decode_step_result(&original).map_err(debug)?,
+                            StepDisposition::Moved
+                        );
                         let replay = peer.send(command_id, kind, &payload).await?;
                         assert_eq!(replay, original);
                         Ok(())
@@ -239,8 +250,17 @@ fn exercise(case: Case, name: &'static str) -> TestResult {
                 .await??;
                 assert_eq!(admitted.continuity.next_command_id, command_id + 1);
                 assert!(admitted.continuity.world_map_revision > revision);
-                let position = deps.runtime.lock().await.read_actor_position(deps.actor).map_err(debug)?;
-                assert_eq!((position.position.x, position.position.y, position.position.floor), (start.x + 1, start.y, start.floor));
+                let position = deps
+                    .runtime
+                    .lock()
+                    .await
+                    .read_actor_position(deps.actor)
+                    .map_err(debug)?
+                    .position();
+                assert_eq!(
+                    (position.x, position.y, position.floor),
+                    (start.x + 1, start.y, start.floor)
+                );
             } else {
                 // Simulate a failed read of the selected bundle map's placement owner
                 // in this case's isolated database. The other snapshot owners stay live.
