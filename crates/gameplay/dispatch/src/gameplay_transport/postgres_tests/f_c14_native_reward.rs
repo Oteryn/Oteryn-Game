@@ -213,8 +213,8 @@ fn exercise(name: &'static str, reconnect: bool) -> TestResult {
         let caps = [
             CAPABILITY_WORLD_SPATIAL_ENTITIES,
             attack::CAPABILITY_ATTACK_V1,
-            CAPABILITY_ACTOR_SPELL_CATALOG_V1,
             skill_progress::CAPABILITY_SKILL_PROGRESS_V1,
+            CAPABILITY_ACTOR_SPELL_CATALOG_V1,
         ];
         admitted.continuity.selected_capabilities =
             SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &caps)
