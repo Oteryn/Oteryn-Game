@@ -625,7 +625,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
     assert_eq!(training().await? - training_before, debit);
     if matches!(case, Case::Diagonal) {
         h.root.await_ready().await?;
-        let character = crate::foundation::CharacterId::decode(&id(41)).map_err(debug)?;
+        let character = current_fence(&owner, session).await?.character_id;
         let reloaded = h
             .root
             .read_character_build_state(&authority, character)
