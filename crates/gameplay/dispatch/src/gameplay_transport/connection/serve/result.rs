@@ -3,7 +3,9 @@
 //! refusal detail (field 15); without it every payload keeps its bytes.
 
 use super::*;
-use oteryn_protocol_oteryn::refusal_detail::{RefusalDetail, append_refusal_detail};
+use oteryn_protocol_oteryn::refusal_detail::{
+    RefusalDetail, append_command_refusal_detail, append_refusal_detail, append_use_refusal_detail,
+};
 
 /// `payload` with the refusal detail the session selected capability 66 for.
 fn detailed(session: &ServeState, mut payload: Vec<u8>, detail: Option<RefusalDetail>) -> Vec<u8> {
@@ -222,21 +224,22 @@ pub(super) fn encode(
                     }),
                 )
             };
+            let mut payload = payload.unwrap_or_else(|_| {
+                encode_use_result(UseDisposition::Rejected).unwrap_or_default()
+            });
+            append_use_refusal_detail(
+                &mut payload,
+                session.selected_capabilities.as_slice(),
+                outcome.disposition,
+                outcome.refusal_detail,
+            );
             (
                 if disposition == UseDisposition::Rejected {
                     CommandStatus::Rejected
                 } else {
                     CommandStatus::Accepted
                 },
-                detailed(
-                    session,
-                    payload.unwrap_or_else(|_| {
-                        encode_use_result(UseDisposition::Rejected).unwrap_or_default()
-                    }),
-                    outcome
-                        .refusal_detail
-                        .or(RefusalDetail::of_use(outcome.disposition)),
-                ),
+                payload,
             )
         }
         Dispatch::ParameterSpell(outcome, payload) => (
@@ -415,6 +418,15 @@ pub(super) fn encode(
         }
         Dispatch::Guild(payload) | Dispatch::Highscores(HighscoresReply::Result(payload)) => {
             (CommandStatus::Accepted, std::mem::take(payload))
+        }
+        Dispatch::Highscores(HighscoresReply::Refused(detail)) => {
+            let mut payload = Vec::new();
+            append_command_refusal_detail(
+                &mut payload,
+                session.selected_capabilities.as_slice(),
+                *detail,
+            );
+            (CommandStatus::Rejected, payload)
         }
         Dispatch::Unregistered
             if command.command_type

@@ -272,6 +272,50 @@ fn highscores_query_reads_only_the_admitted_session_under_capability_9()
     })
 }
 
+#[test]
+fn highscores_refusal_detail_preserves_legacy_rejection_bytes() -> Result<(), Box<dyn Error>> {
+    use crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES;
+    use oteryn_protocol_oteryn::highscores::CAPABILITY_HIGHSCORES_V1;
+    use oteryn_protocol_oteryn::refusal_detail::{
+        CAPABILITY_COMMAND_REFUSAL_DETAIL_V1, CAPABILITY_REFUSAL_DETAIL_V1, RefusalDetail,
+    };
+
+    super::serve::run_connection_test(|| async {
+        let supported = [
+            CAPABILITY_HIGHSCORES_V1,
+            CAPABILITY_REFUSAL_DETAIL_V1,
+            CAPABILITY_COMMAND_REFUSAL_DETAIL_V1,
+        ];
+        let authority = HighscoresAuthority {
+            calls: RefCell::new(Vec::new()),
+            reply: HighscoresReply::Refused(RefusalDetail::Busy),
+        };
+        let cases = [
+            (&supported[..1], &[][..]),
+            (&supported[..2], &[][..]),
+            (&supported[..], &[0x78, 0x0a][..]),
+        ];
+        for (capabilities, payload) in cases {
+            let mut admitted = positioned()?;
+            admitted.continuity.selected_capabilities =
+                SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, capabilities)
+                    .ok_or("bounded")?;
+            let command = highscores_command(1, &[0x08, 0x01, 0x18, 0x01]);
+            let (end, frames) = drive_session(&authority, admitted, &[command]).await?;
+            let expected = encode_command_result(
+                ADMITTED_GENERATION,
+                1,
+                1,
+                CommandStatus::Rejected,
+                payload,
+            )?;
+            assert_eq!(frames.last(), Some(&expected), "selection {capabilities:?}: {end:?}");
+        }
+        assert_eq!(authority.calls.borrow().len(), cases.len());
+        Ok(())
+    })
+}
+
 /// T143 keeps admitted authority separate from the requested public read World.
 #[test]
 fn cross_world_highscores_route_forwards_selection_without_replacing_session_authority()

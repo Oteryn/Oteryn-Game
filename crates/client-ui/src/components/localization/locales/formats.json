@@ -277,5 +277,9 @@
  "{}: {}",
  "Stage {stage} · Cooldown {seconds} s",
  "Stage {stage} · Ready",
- "{seconds} s"
+ "{seconds} s",
+ "Depot town {}, box {}",
+ "\n{} · placement {} · {} items",
+ "\r\n#{}: {} {} ({} → {}) — {}: {}",
+ "\r\nDeclaring guild stake: {} gold\r\nOpposing guild stake: {} gold"
 ]

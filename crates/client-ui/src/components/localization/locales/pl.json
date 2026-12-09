@@ -959,5 +959,18 @@
  "The requested amount exceeds the stash limit.": "Żądana ilość przekracza limit schowka.",
  "Unlocked title:": "Odblokowano tytuł:",
  "Weekly task completed:": "Ukończono zadanie tygodniowe:",
- "{seconds} s": "{seconds} s"
+ "{seconds} s": "{seconds} s",
+ "Enter connection settings, then choose Save and sign in. Sign-in opens your browser.": "Wprowadź ustawienia połączenia, a następnie wybierz pozycję Zapisz i zaloguj się.",
+ "Sign-in is already running. Complete browser sign-in or wait for it to time out.": "Zarejestruj się już w bieżąco. kompletny przeglądarka zarejestruj się lub poczekaj na to do czasu wyczerpania.",
+ "Signing in: complete sign-in in your browser (up to five minutes). Please wait for gateway admission.": "Zarejestruj się: kompletny rejestracja w przeglądarce (do pięciu minut). proszę poczekać na przyjęcie bramy.",
+ "Actor": "Postać",
+ "War": "Wojna",
+ "War reserve": "Rezerwa wojenna",
+ "War settlement": "Rozliczenie wojny",
+ "Inbox": "Skrzynka odbiorcza",
+ "\nMore matching locations": "\nWięcej pasujących lokalizacji",
+ "Depot town {}, box {}": "Depozyt w mieście {}, skrzynia {}",
+ "\n{} · placement {} · {} items": "\n{} · miejsce {} · {} przedmiotów",
+ "\r\n#{}: {} {} ({} → {}) — {}: {}": "\r\n#{}: {} {} ({} → {}) — {}: {}",
+ "\r\nDeclaring guild stake: {} gold\r\nOpposing guild stake: {} gold": "\r\nStawka gildii wypowiadającej wojnę: {} szt. złota\r\nStawka przeciwnej gildii: {} szt. złota"
 }

@@ -56,6 +56,50 @@ pub fn with_weather_offer(
     offered
 }
 
+/// The command refusal extension follows the legacy refusal carrier in the composed offer.
+pub(super) fn with_command_refusal_detail(
+    mut offered: Vec<OfferedCapability>,
+) -> Vec<OfferedCapability> {
+    use oteryn_protocol_oteryn::refusal_detail::{
+        CAPABILITY_COMMAND_REFUSAL_DETAIL_V1, CAPABILITY_COMMAND_REFUSAL_DETAIL_V1_REQUIRES,
+        CAPABILITY_REFUSAL_DETAIL_V1,
+    };
+    let parent = offered
+        .binary_search_by_key(&CAPABILITY_REFUSAL_DETAIL_V1, |capability| capability.id)
+        .is_ok();
+    match offered.binary_search_by_key(&CAPABILITY_COMMAND_REFUSAL_DETAIL_V1, |capability| {
+        capability.id
+    }) {
+        Err(at) if parent => offered.insert(
+            at,
+            OfferedCapability {
+                id: CAPABILITY_COMMAND_REFUSAL_DETAIL_V1,
+                requires: CAPABILITY_COMMAND_REFUSAL_DETAIL_V1_REQUIRES,
+            },
+        ),
+        Ok(at) if !parent => {
+            offered.remove(at);
+        }
+        _ => {}
+    }
+    offered
+}
+
+/// A payload extension must travel with its parent route's current offer.
+pub(super) fn retain_receipt_offer(
+    mut offered: Vec<OfferedCapability>,
+    capability: u32,
+    parent: u32,
+) -> Vec<OfferedCapability> {
+    if offered
+        .binary_search_by_key(&parent, |entry| entry.id)
+        .is_err()
+    {
+        offered.retain(|entry| entry.id != capability);
+    }
+    offered
+}
+
 // Materialize the protocol's generated facts at compile time; no allocation or runtime scan.
 const fn offers<const N: usize>(entries: &[(u32, &'static [u32])]) -> [OfferedCapability; N] {
     assert!(entries.len() == N);

@@ -13,6 +13,7 @@ use oteryn_protocol_oteryn as wire;
 pub(super) enum Case {
     BrowseField,
     DailyBoost,
+    DepotDetail,
     DepotSearch,
     Hireling,
     HotkeyEquip,
@@ -268,7 +269,7 @@ fn body(case: Case, admin: String) -> TestResult {
         let capability = match case {
             Case::BrowseField => 230,
             Case::DailyBoost => 151,
-            Case::DepotSearch => 153,
+            Case::DepotDetail | Case::DepotSearch => 153,
             Case::Hireling => 165,
             Case::HotkeyEquip | Case::HotkeyEquipLeatherHelmet => {
                 wire::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_V1
@@ -321,6 +322,7 @@ fn body(case: Case, admin: String) -> TestResult {
         match case {
             Case::BrowseField => super::browse_field::exercise(&h, &owner, &mut admitted).await?,
             Case::DailyBoost => super::daily_boost::exercise(&h, &owner, &mut admitted).await?,
+            Case::DepotDetail => super::depot_search::detail(&h, &owner, &mut admitted).await?,
             Case::DepotSearch => super::depot_search::exercise(&h, &owner, &mut admitted).await?,
             Case::Hireling => super::hireling::exercise(&h, &owner, &mut admitted).await?,
             Case::HotkeyEquip => super::hotkey_equip::exercise(&h, &owner, &mut admitted).await?,

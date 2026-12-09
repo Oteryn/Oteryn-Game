@@ -51,7 +51,46 @@ pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<Offere
         .filter(|entry| available || entry.id != CAPABILITY_SERVER_MODAL_V1)
         .collect()
 }
+pub(super) fn offer_bed_receipt(
+    offered: Vec<OfferedCapability>,
+) -> Vec<OfferedCapability> {
+    super::capabilities::retain_receipt_offer(
+        offered, oteryn_protocol_oteryn::server_modal::CAPABILITY_BED_RECEIPT_V1,
+        CAPABILITY_SERVER_MODAL_V1,
+    )
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
+    async fn bed_receipt(
+        &self,
+        admitted: AdmittedSession,
+        key: oteryn_protocol_oteryn::command_receipt::ReceiptKey,
+    ) -> Option<ServerModalOutcome> {
+        use super::weapon_proficiency_receipt::{house_origin, receipt_controller_current};
+        use crate::foundation::{CommandId, CommandRef, GameSessionId};
+        use oteryn_protocol_oteryn::server_modal::BedReceiptReply;
+
+        let fence = admitted.item_fence?;
+        let transport = admitted.controller?.transport;
+        if !receipt_controller_current(self, admitted).await {
+            return None;
+        }
+        let original = CommandRef::new(
+            GameSessionId::decode(key.original_session.as_bytes()).ok()?,
+            CommandId::new(key.original_command_id.get()).ok()?,
+        );
+        let stamp = self.root.read_bed_sleep_receipt(
+            self.character, self.holder, fence, house_origin(admitted, &fence), transport, original,
+        ).await.ok()?;
+        if !receipt_controller_current(self, admitted).await {
+            return None;
+        }
+        let reply = stamp.map_or(BedReceiptReply::NotFound, |slept_at_ms| {
+            BedReceiptReply::Committed { slept_at_ms }
+        });
+        Some(ServerModalOutcome::Reply(reply.encode()))
+    }
+
     pub(super) async fn server_modal_page(
         &self,
         admitted: AdmittedSession,
@@ -65,6 +104,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .contains(CAPABILITY_SERVER_MODAL_V1)
         {
             return None;
+        }
+        use oteryn_protocol_oteryn::server_modal as wire;
+        if kind == wire::COMMAND_TYPE_SERVER_MODAL_QUERY
+            && let Some(key) = wire::decode_bed_receipt_query(payload)
+        {
+            if !admitted.continuity.selected_capabilities.contains(wire::CAPABILITY_BED_RECEIPT_V1) {
+                return None;
+            }
+            return self.bed_receipt(admitted, key).await;
         }
         let runtime = self.runtime.lock().await;
         if !actor_is_current(&runtime, admitted) {

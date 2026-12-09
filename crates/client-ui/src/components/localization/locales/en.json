@@ -959,5 +959,18 @@
  "The requested amount exceeds the stash limit.": "The requested amount exceeds the stash limit.",
  "Unlocked title:": "Unlocked title:",
  "Weekly task completed:": "Weekly task completed:",
- "{seconds} s": "{seconds} s"
+ "{seconds} s": "{seconds} s",
+ "Enter connection settings, then choose Save and sign in. Sign-in opens your browser.": "Enter connection settings, then choose Save and sign in. Sign-in opens your browser.",
+ "Sign-in is already running. Complete browser sign-in or wait for it to time out.": "Sign-in is already running. Complete browser sign-in or wait for it to time out.",
+ "Signing in: complete sign-in in your browser (up to five minutes). Please wait for gateway admission.": "Signing in: complete sign-in in your browser (up to five minutes). Please wait for gateway admission.",
+ "Actor": "Actor",
+ "War": "War",
+ "War reserve": "War reserve",
+ "War settlement": "War settlement",
+ "Inbox": "Inbox",
+ "\nMore matching locations": "\nMore matching locations",
+ "Depot town {}, box {}": "Depot town {}, box {}",
+ "\n{} · placement {} · {} items": "\n{} · placement {} · {} items",
+ "\r\n#{}: {} {} ({} → {}) — {}: {}": "\r\n#{}: {} {} ({} → {}) — {}: {}",
+ "\r\nDeclaring guild stake: {} gold\r\nOpposing guild stake: {} gold": "\r\nDeclaring guild stake: {} gold\r\nOpposing guild stake: {} gold"
 }

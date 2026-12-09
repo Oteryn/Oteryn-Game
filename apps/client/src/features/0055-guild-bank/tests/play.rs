@@ -171,7 +171,7 @@ fn cp01_guild_bank_scenario() -> Result<(), Error> {
                             amount: 1,
                             before: ordinal,
                             after: ordinal + 1,
-                            actor: ITEM,
+                            source: wire::GuildBankEntrySource::Actor(ITEM),
                         })
                         .collect();
                     send(

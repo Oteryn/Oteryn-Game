@@ -24,7 +24,7 @@ pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<Offere
 
 macro_rules! authority_methods {
     () => {
-        fn authorize_weapon_proficiency_replay(
+        fn authorize_command_receipt_replay(
             &self,
             _admitted: $crate::gameplay_transport::AdmittedSession,
         ) -> impl std::future::Future<Output = bool> {
@@ -44,7 +44,7 @@ pub(super) use authority_methods;
 
 macro_rules! composed_methods {
     () => {
-        async fn authorize_weapon_proficiency_replay(
+        async fn authorize_command_receipt_replay(
             &self,
             admitted: $crate::gameplay_transport::AdmittedSession,
         ) -> bool {
@@ -63,7 +63,7 @@ macro_rules! composed_methods {
 }
 pub(super) use composed_methods;
 
-async fn receipt_controller_current(
+pub(super) async fn receipt_controller_current(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
 ) -> bool {
@@ -75,7 +75,7 @@ async fn receipt_controller_current(
             || actor_is_current(&*owner.runtime.lock().await, admitted))
 }
 
-fn house_origin(
+pub(super) fn house_origin(
     admitted: AdmittedSession,
     fence: &CurrentCharacterItemFence,
 ) -> Option<ChannelId> {
@@ -95,7 +95,7 @@ pub(super) async fn authorize_replay(
     };
     let current = owner
         .root
-        .authorize_weapon_proficiency_receipt(
+        .authorize_command_receipt(
             owner.character,
             owner.holder,
             fence,

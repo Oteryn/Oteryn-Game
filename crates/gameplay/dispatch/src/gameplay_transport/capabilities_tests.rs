@@ -295,6 +295,14 @@ fn session(continuity: SessionContinuity) -> Result<AdmittedSession, Box<dyn Err
 }
 
 impl FreshAdmissionAuthority for NegotiatingAuthority {
+    fn guild_wire_records_available(&self) -> bool {
+        true
+    }
+
+    fn depot_search_locations_available(&self) -> bool {
+        true
+    }
+
     async fn admit(
         &self,
         attempt: FreshAdmissionAttempt<'_>,

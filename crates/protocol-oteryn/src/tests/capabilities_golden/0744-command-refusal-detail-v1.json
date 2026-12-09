@@ -1,0 +1,17 @@
+{
+  "id": 744,
+  "name": "COMMAND_REFUSAL_DETAIL_V1",
+  "constant": "refusal_detail::CAPABILITY_COMMAND_REFUSAL_DETAIL_V1",
+  "requires": [
+    66
+  ],
+  "acceptance_requires": true,
+  "commands": [],
+  "domains": [],
+  "supersedes": [],
+  "offers": {
+    "production": false,
+    "item_view": false,
+    "bundle_world": true
+  }
+}
