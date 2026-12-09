@@ -48,11 +48,11 @@ fn f_w08_mastered_species_applies_first_and_capped_xp_tiers_before_event_rate_on
             let mut owner = deps.owner(&h, &authority);
             owner.active_generation = Some(active);
             let mut admitted = deps.admitted;
-            sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,$1::text::uuid,$2::text::uuid,4)")
-                .bind(admitted.world_id.to_string()).bind(admitted.channel_id.to_string())
+            sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
+                .bind(admitted.world_id.as_bytes().as_slice()).bind(admitted.channel_id.as_bytes().as_slice())
                 .execute(&h.pool).await?;
-            sqlx::query("SELECT game_content_record_activation($1::text::uuid,$2::text::uuid,1,NULL,$3,$4,$5)")
-                .bind(admitted.world_id.to_string()).bind(admitted.channel_id.to_string())
+            sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
+                .bind(admitted.world_id.as_bytes().as_slice()).bind(admitted.channel_id.as_bytes().as_slice())
                 .bind(active.identity().server_artifact_digest().as_slice())
                 .bind(active.identity().client_artifact_digest().as_slice()).bind(frame.as_slice())
                 .execute(&h.pool).await?;
@@ -77,8 +77,8 @@ fn f_w08_mastered_species_applies_first_and_capped_xp_tiers_before_event_rate_on
             let _event_clock = test_clock::set(event, 1_893_456_000);
 
             let mut keys = Vec::new();
+            // The bonus starts at 2%, adds 0.1% per ten species, and caps at 4%.
             // https://tibia.fandom.com/wiki/Animus_Mastery
-            // starts at 2%, adds 0.1% per ten species, and caps the total at 4%.
             for (stage, (count, bonus, base, award)) in [
                 (1, 200, 188, 564),
                 (10, 210, 188, 564),
@@ -92,20 +92,25 @@ fn f_w08_mastered_species_applies_first_and_capped_xp_tiers_before_event_rate_on
                     .await
                     .map_err(|()| "mastery fence")?
                     .ok_or("current character")?;
-                while keys.len() < count {
-                    let key = if keys.is_empty() {
-                        SPECIES.to_owned()
-                    } else {
-                        format!("oteryn:creature.w08_fixture_{:03}", keys.len())
-                    };
+                let new_keys: Vec<_> = (keys.len()..count)
+                    .map(|index| {
+                        if index == 0 {
+                            SPECIES.to_owned()
+                        } else {
+                            format!("oteryn:creature.w08_fixture_{index:03}")
+                        }
+                    })
+                    .collect();
+                // Reverse acquisition order within each group. The list is byte-sorted.
+                for key in new_keys.iter().rev() {
                     assert!(
                         h.root
-                            .complete_animus_mastery(&authority, &h.node, fence, &key)
+                            .complete_animus_mastery(&authority, &h.node, fence, key)
                             .await
                             .map_err(debug)?
                     );
-                    keys.push(key);
                 }
+                keys.extend(new_keys);
                 assert!(
                     !h.root
                         .complete_animus_mastery(&authority, &h.node, fence, SPECIES)
