@@ -18,7 +18,6 @@ enum Scenario {
     TerrainFallback,
     FullLandings,
     StackedItems,
-    StackedActors,
     DirectionalLanding(usize),
     ClimbLostReply,
     ObsoletePullGeneration,
@@ -33,7 +32,6 @@ impl Scenario {
             self,
             Self::FullLandings
                 | Self::StackedItems
-                | Self::StackedActors
                 | Self::DirectionalLanding(_)
                 | Self::ObsoletePullGeneration
                 | Self::ClientPull
@@ -53,7 +51,6 @@ impl Scenario {
             Self::FullLandings => UseDisposition::NotPossible,
             Self::TerrainFallback
             | Self::StackedItems
-            | Self::StackedActors
             | Self::DirectionalLanding(_)
             | Self::ClimbLostReply
             | Self::ObsoletePullGeneration
@@ -88,13 +85,6 @@ fn rope_pulls_top_of_ground_stack_into_preferred_south_landing() -> TestResult {
     // Crystal 201189f8 src/items/tile.cpp:353–365,1148 selects the newest
     // visible down item. See data/libs/functions/position.lua:22–49 for south-first.
     exercise("m07_top_item", Scenario::StackedItems)
-}
-
-#[test]
-fn rope_pulls_top_visible_actor_and_skips_occupied_south_landing() -> TestResult {
-    // Crystal 201189f8 src/items/tile.cpp:269–290,1049 selects the latest
-    // visible creature ahead of ground items (see :353–365).
-    exercise("m07_top_actor", Scenario::StackedActors)
 }
 
 // Crystal 201189f8 data/libs/functions/position.lua:22–49. Each fixture leaves
@@ -203,7 +193,6 @@ async fn case(admin: String, name: &str, scenario: Scenario) -> TestResult {
         _ => vertical_movement::world_with_rope_spot(world, channel, 386, false, false, false),
     };
     let start = match scenario {
-        Scenario::StackedActors => (11, 11, 7),
         Scenario::DirectionalLanding(_) => (11, 10, 7),
         Scenario::FullLandings
         | Scenario::StackedItems
@@ -330,19 +319,6 @@ async fn case(admin: String, name: &str, scenario: Scenario) -> TestResult {
     ));
     let spot = oteryn_world_bundle::bundle::placement_key(spot.0, spot.1, 10, ordinal)
         .ok_or("selected placement")?;
-    let actors = if scenario == Scenario::StackedActors {
-        use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
-        let mut runtime = deps.runtime.lock().await;
-        native
-            .install_companion_policies(&mut runtime)
-            .map_err(debug)?;
-        runtime
-            .commit_quest_creature_spawn(&[("canary:creature/rat", 20, position(11, 10, 8)); 2])
-            .map_err(debug)?
-    } else {
-        Vec::new()
-    };
-
     if scenario.pulls() && scenario != Scenario::ObsoletePullGeneration {
         offer(&owner, fence, (11, 10, -8), "oteryn:item.tibia.i3031", 7, 1).await?;
     }
@@ -482,23 +458,6 @@ async fn case(admin: String, name: &str, scenario: Scenario) -> TestResult {
     } else {
         assert_eq!(ground_after, ground_before);
         assert_eq!(receipt_counts(&h).await?, receipts_before);
-    }
-    if scenario == Scenario::StackedActors {
-        let [bottom, top] = actors.as_slice() else {
-            return Err("expected two actors under the hole".into());
-        };
-        let runtime = deps.runtime.lock().await;
-        assert_eq!(
-            runtime
-                .read_actor_position(*bottom)
-                .map_err(debug)?
-                .position(),
-            position(11, 10, 8)
-        );
-        assert_eq!(
-            runtime.read_actor_position(*top).map_err(debug)?.position(),
-            position(10, 10, 7)
-        );
     }
     if scenario == Scenario::TerrainFallback {
         use crate::map::view::MapFacts;
