@@ -228,7 +228,15 @@ impl Wire {
     async fn command(&mut self, intent: ChatIntent, expected: ChatDisposition) -> TestResult {
         let command_id = self.next_id;
         self.next_id += 1;
-        let payload = chat::encode_chat_intent(&intent).map_err(debug)?;
+        self.send(command_id, &intent).await?;
+        let (status, reply) = self.reply(command_id).await?;
+        assert_eq!(status, CommandStatus::Accepted, "{intent:?}");
+        assert_eq!(reply.disposition, expected, "{intent:?}");
+        Ok(())
+    }
+
+    async fn send(&mut self, command_id: u64, intent: &ChatIntent) -> TestResult {
+        let payload = chat::encode_chat_intent(intent).map_err(debug)?;
         let frame = encode_client_command(
             self.admitted.continuity.connection_generation,
             &ClientCommandValue {
@@ -239,21 +247,23 @@ impl Wire {
         )
         .map_err(debug)?;
         write_frame(&mut self.stream, &frame).await?;
+        Ok(())
+    }
+
+    async fn reply(
+        &mut self,
+        command_id: u64,
+    ) -> TestResult<(CommandStatus, chat::ChatIntentResult)> {
         loop {
             let frame = self.read().await?;
             let envelope = decode_wire_envelope(&frame).map_err(debug)?;
             if envelope.message_type() == MessageType::CommandResult {
                 let result = decode_command_result(envelope.payload()).map_err(debug)?;
                 assert_eq!(result.command_id, command_id);
-                assert_eq!(result.status, CommandStatus::Accepted, "{intent:?}");
-                assert_eq!(
-                    chat::decode_chat_intent_result(result.payload)
-                        .map_err(debug)?
-                        .disposition,
-                    expected,
-                    "{intent:?}"
-                );
-                return Ok(());
+                return Ok((
+                    result.status,
+                    chat::decode_chat_intent_result(result.payload).map_err(debug)?,
+                ));
             }
         }
     }
@@ -303,4 +313,224 @@ impl Wire {
             self.read().await?;
         }
     }
+}
+
+#[test]
+fn lost_create_invite_and_tell_acknowledgements_replay_once_after_reconnect() -> TestResult {
+    use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
+    use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new().stack_size(64 << 20).spawn(|| {
+        run(async |admin| {
+            reset();
+            let h = Harness::create_with_admission_seed(admin, "s04b_recovery", true, false).await?;
+            prepare_owned_session(&h).await?;
+            {
+                let evidence = RecoverySource::start(&h).await?;
+                let (node, mut recipient) = world::admit_second_node(&h).await?;
+                let seal = h.recovery.seal_current().map_err(debug)?;
+                let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+                let mut sender = Dependencies::new()?;
+                let mut fence = super::fixture::fence(1)?.item_fence();
+                fence.character_lease_generation = 2;
+                sender.admitted.item_fence = Some(fence);
+                {
+                    let mut runtime = sender.runtime.lock().await;
+                    runtime.initialize_first_entry_position(sender.actor).map_err(debug)?;
+                    runtime.bind_attacker_lease(
+                        sender.actor,
+                        sender.admitted.game_session_id,
+                        CharacterLease::new(CharacterId::decode(&id(41)).map_err(debug)?, 2).map_err(debug)?,
+                    ).map_err(debug)?;
+                }
+                sender.admitted.first_entry = FirstEntryOutcome::Positioned;
+                let selected = SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &[6, 7, 42, 80])
+                    .ok_or("private chat capabilities")?;
+                sender.admitted.continuity.selected_capabilities = selected;
+                recipient.admitted.continuity.selected_capabilities = selected;
+                let (consumer, clock, _, _) = purchase_fixture::current(id(40));
+                let premium = SpellPremiumCoordinator::new(consumer, Some(clock), None, Some(h.root.clone()));
+                let mut owner = sender.owner(&h, &authority);
+                owner.evidence = &evidence.evidence;
+                owner.premium_coordinator = Some(&premium);
+                let target_root = h.independent_root()?;
+                assert!(target_root.maintain_ready_once().await?);
+                let target_authority = target_root.open_character_authority(&seal).await.map_err(debug)?;
+                let mut target = recipient.owner(&h, &target_authority);
+                target.root = &target_root;
+                target.holder = &node;
+                sender.initialize(&owner).await;
+                recipient.initialize(&target).await;
+                target.chat_admit(recipient.actor, recipient.admitted.game_session_id).await;
+                target.public_chat_admit(recipient.admitted, chat::ChatRoomSet::default()).await;
+                target.private_channel_admit(recipient.admitted, true).await;
+
+                let admitted = lose_ack_and_resume(
+                    &owner, sender.admitted, ChatIntent::PrivateChannel(Room::Create), 92, CommitSignal::Receipt(&h),
+                ).await?;
+                let room = owner.private_channel_list(admitted).await.ok_or("resumed owner projection")?.own_channel.ok_or("replayed room")?;
+                let admitted = lose_ack_and_resume(
+                    &owner, admitted,
+                    ChatIntent::PrivateChannel(Room::Invite { name: world::RECIPIENT_NAME.into() }),
+                    93, CommitSignal::Receipt(&h),
+                ).await?;
+                let invite = target.private_channel_list(recipient.admitted).await.ok_or("resumed invitation projection")?;
+                assert_eq!(invite.invited.iter().map(|entry| entry.channel_id).collect::<Vec<_>>(), [room]);
+                for (sql, count) in [
+                    ("SELECT count(*) FROM game_private_chat_channels", 1_i64),
+                    ("SELECT count(*) FROM game_private_chat_members", 2),
+                    ("SELECT count(*) FROM game_private_chat_receipts", 2),
+                ] {
+                    assert_eq!(sqlx::query_scalar::<_, i64>(sql).fetch_one(&h.pool).await?, count);
+                }
+
+                let keys = RelayKeyRing::new(vec![RelayKey::new(1, 0, [19; 32])]).map_err(debug)?;
+                let options = h.root.chat_relay_connect_options().ok_or("relay endpoint")?;
+                let left = Arc::new(ChatRelay::new(keys.clone(), id(42), options.clone()).map_err(debug)?);
+                let right = Arc::new(ChatRelay::new(keys, id(42), options).map_err(debug)?);
+                owner.states.chat.install_relay(left.clone());
+                target.states.chat.install_relay(right.clone());
+                let stop = CancellationToken::new();
+                let mut listeners = std::pin::pin!(join_two(
+                    left.run(&owner.states.chat, &stop),
+                    right.run(&target.states.chat, &stop),
+                ));
+                let mut scenario = std::pin::pin!(async {
+                    while !left.is_ready() || !right.is_ready() { tokio::task::yield_now().await; }
+                    let channel = crate::chat::relay::channel_name(&crate::durability::guild_chat_fixture::uuid(id(42))).map_err(debug)?;
+                    let mut audit = sqlx::postgres::PgListener::connect_with(&h.pool).await?;
+                    audit.listen(&channel).await?;
+                    let text = "deliver once across reconnect";
+                    let _resumed = lose_ack_and_resume(
+                        &owner, admitted, ChatIntent::Private { recipient_name: world::RECIPIENT_NAME.into(), text: text.into() },
+                        94, CommitSignal::Notification(&mut audit),
+                    ).await?;
+                    sqlx::query("SELECT pg_notify($1,'barrier')").bind(&channel).execute(&h.pool).await?;
+                    assert_eq!(audit.recv().await?.payload(), "barrier");
+                    let line = loop {
+                        if let Some(line) = target.chat_next_bound(recipient.admitted, &mut 64).await { break line; }
+                        tokio::task::yield_now().await;
+                    };
+                    assert_eq!(line, ChatLine::Private { speaker_name: "Fixture Hero".into(), text: text.into() });
+                    target.chat_delivered(recipient.admitted.game_session_id).await;
+                    assert!(target.chat_next_bound(recipient.admitted, &mut 64).await.is_none());
+                    Ok::<_, Box<dyn std::error::Error>>(())
+                });
+                tokio::time::timeout(Duration::from_secs(90), std::future::poll_fn(|cx| {
+                    let _ = listeners.as_mut().poll(cx);
+                    scenario.as_mut().poll(cx)
+                })).await??;
+            }
+            h.cleanup().await?;
+            eprintln!("POSTGRES_CASE_COMPLETED lost_create_invite_and_tell_acknowledgements_replay_once_after_reconnect");
+            Ok(())
+        }).map_err(|error| error.to_string())
+    })?.join().map_err(|_| "private chat recovery scenario panicked")?.map_err(Into::into)
+}
+
+enum CommitSignal<'a> {
+    Receipt(&'a Harness),
+    Notification(&'a mut sqlx::postgres::PgListener),
+}
+async fn lose_ack_and_resume(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    intent: ChatIntent,
+    nonce: u8,
+    committed: CommitSignal<'_>,
+) -> TestResult<AdmittedSession> {
+    use super::house_transfer_fixtures::{RecoverySource, resume_same_session};
+    use crate::gameplay_transport::connection::{
+        ConnectionEnd, ControlLossResult, FreshAdmissionAuthority,
+    };
+    let id = admitted.continuity.next_command_id;
+    let (mut server, mut peer) = Wire::new(admitted);
+    let serve = async {
+        let end = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
+        server.shutdown().await?;
+        Ok::<_, Box<dyn std::error::Error>>(end)
+    };
+    let disconnect = async {
+        peer.snapshot().await?;
+        peer.send(id, &intent).await?;
+        match committed {
+            CommitSignal::Notification(audit) => {
+                assert!(!audit.recv().await?.payload().is_empty());
+            }
+            CommitSignal::Receipt(h) => loop {
+                let committed: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM game_private_chat_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric)",
+            )
+            .bind(admitted.game_session_id.as_bytes().as_slice())
+            .bind(id.to_string())
+            .fetch_one(&h.pool).await?;
+                if committed {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            },
+        }
+        // Drop the transport while the peer still has not read CommandResult.
+        drop(peer);
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let (ConnectionEnd::AdmittedThenDisconnected(ended), ()) =
+        tokio::time::timeout(Duration::from_secs(15), async {
+            tokio::try_join!(serve, disconnect)
+        })
+        .await??
+    else {
+        return Err("expected transport loss after room commit".into());
+    };
+
+    assert_eq!(
+        owner.lose_control(ended, Duration::ZERO, None).await,
+        ControlLossResult::Recorded
+    );
+    let current = resume_same_session(
+        owner,
+        ended.game_session_id,
+        &RecoverySource::token(nonce)?,
+        nonce,
+        ended.continuity.selected_capabilities.as_slice(),
+    )
+    .await?;
+    assert_eq!(current.game_session_id, admitted.game_session_id);
+    assert_eq!(
+        current.continuity.connection_generation,
+        admitted.continuity.connection_generation + 1
+    );
+    let (mut server, mut peer) = Wire::new(current);
+    let serve = async {
+        let end = serve_admitted(&mut server, current, owner, IDLE_LIVENESS).await;
+        server.shutdown().await?;
+        Ok::<_, Box<dyn std::error::Error>>(end)
+    };
+    let replay = async {
+        peer.snapshot().await?;
+        peer.send(id, &intent).await?;
+        let (status, reply) = peer.reply(id).await?;
+        assert_eq!(status, CommandStatus::DuplicateReplay);
+        assert_eq!(
+            reply,
+            chat::ChatIntentResult {
+                disposition: ChatDisposition::Ok,
+                wait_seconds: 0
+            }
+        );
+        drop(peer);
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let (ConnectionEnd::AdmittedThenDisconnected(replayed), ()) =
+        tokio::time::timeout(Duration::from_secs(15), async {
+            tokio::try_join!(serve, replay)
+        })
+        .await??
+    else {
+        return Err("expected resumed room controller".into());
+    };
+    Ok(replayed)
 }
