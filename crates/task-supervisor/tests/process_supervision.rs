@@ -18,10 +18,11 @@ fn the_process_watchdog_reports_missing_heartbeats_while_tasks_keep_their_output
             let lifecycle = spawn_lifecycle_supervised("lifecycle", None, async {
                 lifecycle_released.await.map(|()| Err::<u8, _>("refused"))
             });
-            let heartbeat = spawn_supervised_with_heartbeat("heartbeat", None, |heartbeat| async move {
-                heartbeat.beat();
-                heartbeat_released.await.map(|()| 23)
-            });
+            let heartbeat =
+                spawn_supervised_with_heartbeat("heartbeat", None, |heartbeat| async move {
+                    heartbeat.beat();
+                    heartbeat_released.await.map(|()| 23)
+                });
 
             // Drive past the 30-second stall threshold and the following watchdog tick.
             for _ in 0..8 {
