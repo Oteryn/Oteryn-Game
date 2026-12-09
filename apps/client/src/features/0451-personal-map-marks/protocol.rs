@@ -52,6 +52,13 @@ pub(in crate::play) struct Poll {
 }
 
 impl Poll {
+    pub(in crate::play) fn reset_scope(&mut self) {
+        *self = Self {
+            earliest: self.earliest,
+            ..Self::default()
+        };
+    }
+
     pub(in crate::play) fn after_manual_step(&mut self) {
         self.demand |= self.selected;
     }
@@ -120,10 +127,12 @@ impl ExchangeProjection for MarksRead {
         sent: bool,
     ) {
         let poll = &mut mailbox.connection.marks_poll;
+        // A handoff can interrupt the read after dispatch. Keep its spacing through retirement.
+        if let Some(started) = self.started {
+            poll.earliest = Some(started + Duration::from_secs(1));
+        }
         if sent {
-            let now = Instant::now();
-            poll.idle_due = Some(now + Duration::from_secs(5));
-            poll.earliest = Some(self.started.unwrap_or(now) + Duration::from_secs(1));
+            poll.idle_due = Some(Instant::now() + Duration::from_secs(5));
         } else {
             poll.demand |= self.demand;
         }
@@ -134,7 +143,7 @@ impl Outbox {
     pub(in crate::play) fn personal_map_marks_initialize(&self) {
         let mut mailbox = lock(&self.0);
         mailbox.pushed.personal_map_marks = Some(Ok(PersonalMapMarks::default()));
-        mailbox.connection.marks_poll = Poll { selected: true, ..Poll::default() };
+        mailbox.connection.marks_poll.selected = true;
     }
 
     pub(in crate::play) fn register_personal_map_marks(&self) {

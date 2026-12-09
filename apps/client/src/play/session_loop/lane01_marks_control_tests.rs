@@ -110,6 +110,7 @@ fn replacement_scope_clears_source_marks_before_the_destination_read() -> Result
     scenario(async {
         let caps = [3, 4, 6, 18, 117, 451];
         let (link, mut peer, task) = PlayLink::fixture_start_wire(&caps).await?;
+        let earliest_destination_read = tokio::time::Instant::now() + Duration::from_millis(999);
         let frame = read_frame(&mut peer).await?;
         let first = wire::decode_wire_envelope(&frame)?.client_command(1)?;
         assert_eq!(first.command_type, 741);
@@ -164,6 +165,12 @@ fn replacement_scope_clears_source_marks_before_the_destination_read() -> Result
                 .quest_marks
                 .0
                 .is_empty()
+        );
+        assert!(
+            tokio::time::timeout_at(earliest_destination_read, read_frame(&mut peer))
+                .await
+                .is_err(),
+            "the destination read must respect the source read's minimum spacing"
         );
         let frame = tokio::time::timeout(Duration::from_secs(2), read_frame(&mut peer))
             .await

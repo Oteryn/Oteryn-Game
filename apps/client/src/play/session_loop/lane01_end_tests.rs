@@ -27,6 +27,15 @@ fn terminal_delivery_cannot_be_reopened_by_another_fault() -> Result<(), Error> 
             std::iter::from_fn(|| link.poll()).filter(terminal).count(),
             1
         );
+        let (replacement, mut peer) = wire_admission(2, &[3, 4, 6, 18, 451], None).await?;
+        let (_sender, commands) = tokio::sync::mpsc::unbounded_channel();
+        let attempted = tokio::spawn(run_session(replacement?, commands, outbox.clone()));
+        let frame = oteryn_session::read_frame(&mut peer).await;
+        assert!(
+            matches!(frame, Err(oteryn_session::SessionError::Io(ref error)) if error.kind() == std::io::ErrorKind::UnexpectedEof),
+            "admission on the ended mailbox must close before sending a command"
+        );
+        attempted.await?;
         outbox.end(oteryn_platform_client::native_login::PublicClass::SessionUnavailable);
         assert_eq!(
             std::iter::from_fn(|| link.poll()).filter(terminal).count(),

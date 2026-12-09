@@ -441,7 +441,7 @@ impl ExchangeRegistry {
         crate::play::activity_scope::discard_scope_commands(mailbox);
         let owned = mailbox.exchanges.owned_slots();
         Self::retire(mailbox, Retirement::Handoff);
-        mailbox.connection.marks_poll = Default::default();
+        mailbox.connection.marks_poll.reset_scope();
         mailbox.exchanges.awaiting_presentation = !mailbox.exchanges.queue.is_empty();
         // Legacy cleanup still uses the pending projection to retire old window requests.
         mailbox.cancel_activity_requests_with_owned(&owned);
