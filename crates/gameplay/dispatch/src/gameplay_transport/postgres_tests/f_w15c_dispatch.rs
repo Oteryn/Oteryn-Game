@@ -522,10 +522,10 @@ async fn check_refusals<'a>(
             .map_err(debug)?;
             runtime.commit_source_step(proof).map_err(debug)?;
         }
-        owner.clock_origin = owner
-            .clock_origin
-            .checked_sub(Duration::from_secs(2))
-            .ok_or("clock")?;
+        owner
+            .states
+            .test_owner_time
+            .fetch_add(2_000_000, std::sync::atomic::Ordering::Relaxed);
         assert_eq!(
             speak(owner, admitted, npc, "snapper", fence).await?.0,
             NpcIntentDisposition::NotInRange
