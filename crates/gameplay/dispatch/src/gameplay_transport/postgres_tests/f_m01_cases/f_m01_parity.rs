@@ -95,7 +95,12 @@ fn run_case(name: &'static str, case: Parity) -> TestResult {
                         .definition_ref("Item", key, "definition-r1")
                         .ok_or("bundle item")
                 };
-                let (bytes, pins) = bundle(reference(DOOR)?.get() - 1, reference(COIN)?.get() - 1)?;
+                let (bytes, pins) = if matches!(case, Parity::FollowFloor) {
+                    // Combat needs the existing fixture's Tibia-keyed ground spell facts.
+                    super::super::creature_push_fixtures::bundle(None)?
+                } else {
+                    bundle(reference(DOOR)?.get() - 1, reference(COIN)?.get() - 1)?
+                };
                 let base = crate::map::load(&bytes, &pins).map_err(debug)?;
                 let map = boot(
                     &bytes,
