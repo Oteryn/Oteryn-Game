@@ -682,5 +682,4 @@ async fn drain_due(
     })
     .await
     .map_err(debug)
-    .map_err(Into::into)
 }
