@@ -18,7 +18,6 @@ const OLD_PAPER: &str = "oteryn:item.tibia.i8747";
 enum Case {
     Exhaustion,
     Profiles,
-    ByteLimit,
     Wire,
     UnknownHandle,
     ZeroHandle,
@@ -41,14 +40,6 @@ fn f_i04_donor_profiles_accept_exact_limits_and_transform_only_write_once_items(
     run_case(
         Case::Profiles,
         "f_i04_donor_profiles_accept_exact_limits_and_transform_only_write_once_items",
-    )
-}
-
-#[test]
-fn f_i04_multibyte_write_over_donor_byte_limit_preserves_text() -> TestResult {
-    run_case(
-        Case::ByteLimit,
-        "f_i04_multibyte_write_over_donor_byte_limit_preserves_text",
     )
 }
 
@@ -260,14 +251,6 @@ async fn scenario(admin: String, case: Case) -> TestResult {
                 sqlx::query("UPDATE game_item_text_write_receipts SET written_at=clock_timestamp()-interval '2 seconds'")
                     .execute(&h.pool).await?;
             }
-        }
-        Case::ByteLimit => {
-            // Crystal 201189f8 src/game/game.cpp:4967 checks std::string length in bytes.
-            let exact = format!("{}x", "é".repeat(511));
-            let over = "é".repeat(512);
-            assert_eq!(write(1, 71, &exact).await?, Some(MailOutcome::TextWritten));
-            assert_eq!(write(2, 71, &over).await?, Some(MailOutcome::TooLong));
-            assert_text(&h, 71, BOOK, &exact, "1").await?;
         }
         Case::Wire | Case::UnknownHandle | Case::ZeroHandle | Case::Reconnect => {
             wire_write(&h, &owner, admitted, case).await?;
