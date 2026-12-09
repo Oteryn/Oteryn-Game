@@ -366,11 +366,13 @@ fn postgres_case(name: &'static str, case: Case) -> TestResult {
                 .await?
                 .ok_or("backpack")?;
             assert!(bag.entries.is_empty());
-            let transfers: i64 =
-                sqlx::query_scalar("SELECT count(*) FROM game_item_loop_move_receipts")
-                    .fetch_one(&h.pool)
-                    .await?;
-            assert_eq!(transfers, 0);
+            let (mints, transfers): (i64, i64) = sqlx::query_as(
+                "SELECT (SELECT count(*) FROM game_map_item_mint_receipts),
+                        (SELECT count(*) FROM game_item_loop_move_receipts)",
+            )
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!((mints, transfers), (0, 0));
         }
         let doors = world.facts().doors();
         let key = crate::map::view::placement_key(pos(1, 6), 1).ok_or("door placement")?;
