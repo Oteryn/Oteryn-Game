@@ -420,7 +420,15 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         channel_id: channel,
         required_capabilities:
             crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(
-                &[],
+                if recovery_source.is_some() {
+                    &[
+                        oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1,
+                        oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
+                        oteryn_protocol_oteryn::capability_tables::CAPABILITY_WORLD_SPATIAL_FIELDS,
+                    ]
+                } else {
+                    &[]
+                },
                 first.current_runtime_scope(),
                 1,
                 "policy-1",
@@ -868,9 +876,8 @@ async fn assert_recipient_resume_after_rejected_cast(
 ) -> TestResult {
     use super::house_transfer_fixtures::{RecoverySource, resume_same_session};
     use crate::durability::fresh_admission::FreshAdmissionStore;
-    use crate::gameplay_transport::{
-        capabilities::{BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities},
-        connection::{ControlLossResult, ControllerBinding, FreshAdmissionAuthority},
+    use crate::gameplay_transport::connection::{
+        ControlLossResult, ControllerBinding, FreshAdmissionAuthority,
     };
     use oteryn_protocol_oteryn::party_effects::{CAPABILITY_PARTY_EFFECTS_V1, PartyEffects};
     use std::time::Duration;
@@ -878,9 +885,13 @@ async fn assert_recipient_resume_after_rejected_cast(
     let store = FreshAdmissionStore::from_root(h.root.clone());
     let current = store.current_session(session).await?;
     let prior_generation = current.current_connection_generation().get();
-    let supported = [CAPABILITY_PARTY_EFFECTS_V1];
-    let selected = SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &supported)
-        .ok_or("party effects capability")?;
+    let mut supported = owner.required_capabilities.effective().to_vec();
+    supported.push(CAPABILITY_PARTY_EFFECTS_V1);
+    let selected = owner
+        .required_capabilities
+        .authenticate_support(&supported)
+        .map_err(debug)?
+        .selected();
     assert!(selected.contains(CAPABILITY_PARTY_EFFECTS_V1));
     let old = AdmittedSession {
         game_session_id: session,
