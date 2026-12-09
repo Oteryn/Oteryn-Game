@@ -840,7 +840,7 @@ async fn exercise_combat(
     // Energy Strike's authored level-20, magic-0 damage bounds are 12..=17.
     // Crystal 201189f8 combat.cpp:2695-2702 adds critical chance/extra before the block.
     let occurrence = DecisionOccurrenceId::from_bytes(
-        crate::gameplay_transport::native_combat_cast::cast_occurrence_bytes(
+        crate::gameplay_transport::actor_spell::native_combat_cast::cast_occurrence_bytes(
             actor, session, ordinal,
         ),
     );
