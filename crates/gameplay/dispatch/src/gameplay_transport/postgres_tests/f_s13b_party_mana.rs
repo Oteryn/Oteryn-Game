@@ -713,8 +713,8 @@ async fn reconnect_after_lost_cast(
     owner.states.command_ingress.admit(session);
     let generation = admitted.continuity.connection_generation;
 
-    // The peer closes its writing half without applying the response. Read the
-    // original frames afterwards as an observer, without acknowledging them.
+    // Record the server frames without acknowledging them as applied. The
+    // second input retries the same command after the first result was emitted.
     let (end, original) =
         cast_connection(owner, admitted, generation, &[1, 1], intent, true).await?;
     let mut original_results = Vec::new();
@@ -853,46 +853,61 @@ async fn cast_connection(
 )> {
     use crate::gameplay_transport::connection::{IDLE_LIVENESS, serve_admitted};
     use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
-    use oteryn_protocol_oteryn::{ClientCommandValue, actor_spell, encode_client_command};
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, MessageType, actor_spell, decode_wire_envelope, encode_client_command,
+    };
     use tokio::io::AsyncWriteExt;
 
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
-    for (index, &command_id) in command_ids.iter().enumerate() {
-        let frame = encode_client_command(
-            generation,
-            &ClientCommandValue {
-                command_id,
-                command_type: actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
-                payload: &actor_spell::encode_spell_cast_intent(&intent),
-            },
-        )?;
-        if read_replies
-            && generation == 1
-            && index == 0
-            && let Some(path) = std::env::var_os("F_S13B_CAPTURE")
-        {
-            let mut path = std::path::PathBuf::from(path);
-            path.set_extension("intent");
-            std::fs::write(path, &frame)?;
-        }
-        write_frame(&mut client, &frame).await?;
-    }
-    client.shutdown().await?;
-    let end = tokio::time::timeout(
-        Duration::from_secs(30),
-        serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
-    )
-    .await?;
-    drop(server);
-    let mut frames = Vec::new();
-    if read_replies {
-        loop {
-            match read_frame(&mut client).await {
-                Ok(frame) => frames.push(frame),
-                Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => break,
-                Err(error) => return Err(error.into()),
+    let serving = async move { serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await };
+    let driving = async move {
+        let mut frames = Vec::new();
+        for (index, &command_id) in command_ids.iter().enumerate() {
+            let frame = encode_client_command(
+                generation,
+                &ClientCommandValue {
+                    command_id,
+                    command_type: actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
+                    payload: &actor_spell::encode_spell_cast_intent(&intent),
+                },
+            )?;
+            if read_replies
+                && generation == 1
+                && index == 0
+                && let Some(path) = std::env::var_os("F_S13B_CAPTURE")
+            {
+                let mut path = std::path::PathBuf::from(path);
+                path.set_extension("intent");
+                std::fs::write(path, &frame)?;
+            }
+            write_frame(&mut client, &frame).await?;
+            if read_replies {
+                loop {
+                    let frame = read_frame(&mut client).await?;
+                    let result =
+                        decode_wire_envelope(&frame)?.message_type() == MessageType::CommandResult;
+                    frames.push(frame);
+                    if result {
+                        break;
+                    }
+                }
             }
         }
-    }
-    Ok((end, frames))
+        client.shutdown().await?;
+        if read_replies {
+            loop {
+                match read_frame(&mut client).await {
+                    Ok(frame) => frames.push(frame),
+                    Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => break,
+                    Err(error) => return Err(error.into()),
+                }
+            }
+        }
+        Ok::<_, Box<dyn std::error::Error>>(frames)
+    };
+    let (end, frames) = tokio::time::timeout(Duration::from_secs(30), async {
+        tokio::join!(serving, driving)
+    })
+    .await?;
+    Ok((end, frames?))
 }
