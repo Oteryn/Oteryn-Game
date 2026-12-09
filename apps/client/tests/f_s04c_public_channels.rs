@@ -1,6 +1,5 @@
 use oteryn_client::play::{PlayLink, play_channel, run_session};
-use oteryn_client_ui::chat::{ChannelEntry, ChannelTab};
-use oteryn_client_ui::chat_public_channels::Intent;
+use oteryn_client_ui::chat::{ChannelEntry, ChannelTab, Mode};
 use oteryn_protocol_oteryn as wire;
 use oteryn_protocol_oteryn::chat::{
     self, ChatDisposition, ChatIntent, ChatLine, ChatRoom, ChatRoomSet,
@@ -232,8 +231,8 @@ fn public_chat_wire_updates_mute_feedback_and_deselects_a_revoked_room() -> Resu
                         (2, 180, "Wait 180 seconds before speaking"),
                         (3, 1, "Wait 1 seconds before speaking"),
                     ] {
-                        link.chat_public_text("Can I speak now?".into());
-                        link.chat_public_request(Intent::Send(ChatRoom::Help));
+                        link.chat_text("Can I speak now?".into());
+                        link.chat_request(Mode::Say, "");
                         respond(
                             &mut peer,
                             command,
@@ -246,7 +245,8 @@ fn public_chat_wire_updates_mute_feedback_and_deselects_a_revoked_room() -> Resu
                             seconds,
                         )
                         .await?;
-                        wait_for(&link, |link| !link.chat_public_panel().pending).await?;
+                        wait_for(&link, |link| !link.chat_panel().pending).await?;
+                        assert_eq!(link.chat_panel().feedback.as_deref(), Some(feedback));
                         assert_eq!(link.chat_public_panel().feedback.as_deref(), Some(feedback));
                         assert_eq!(link.chat_panel().console.current.as_ref(), Some(&selected));
                     }
