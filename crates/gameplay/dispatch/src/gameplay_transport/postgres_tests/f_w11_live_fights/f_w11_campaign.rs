@@ -18,7 +18,8 @@ use oteryn_client_ui::boss_encounter::panel_text;
 use oteryn_gameplay_encounters::bosses::goshnars_greed as greed;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_protocol_oteryn::{
-    appearance, decode_snapshot_chunk, item_view, npc_service, world_object,
+    appearance, decode_snapshot_body, decode_snapshot_chunk_framing, item_view, npc_service,
+    world_object,
 };
 use std::time::Duration;
 
@@ -614,55 +615,62 @@ async fn check_reward_snapshot(
 ) -> TestResult {
     let mut frames = Vec::new();
     boss_activity_fixtures::capture_current_snapshot(owner, resumed, &mut frames).await?;
-    let mut quantity = None;
+    let mut body = Vec::new();
+    let mut expected_chunk = 0;
     for frame in &frames {
         let envelope = decode_wire_envelope(frame).map_err(debug)?;
-        if envelope.message_type() != MessageType::SnapshotChunk {
-            continue;
+        if envelope.message_type() == MessageType::SnapshotChunk {
+            assert_eq!(
+                envelope.connection_generation(),
+                resumed.continuity.connection_generation,
+            );
+            let (index, bytes) =
+                decode_snapshot_chunk_framing(envelope.payload()).map_err(debug)?;
+            assert_eq!(index, expected_chunk);
+            expected_chunk += 1;
+            body.extend_from_slice(bytes);
         }
-        let (_, domains) = decode_snapshot_chunk(envelope.payload()).map_err(debug)?;
-        for domain in domains {
-            let observed = match item {
-                Some(reference)
-                    if domain.domain_id == item_view::STATE_DOMAIN_CHARACTER_INVENTORY =>
-                {
-                    let inventory =
-                        item_view::decode_character_inventory_with_equip_drop(domain.payload, true)
-                            .map_err(debug)?;
-                    let mut panel = oteryn_client_ui::inventory::InventoryPanel::default();
-                    panel.apply(Some(inventory));
-                    let rewards: Vec<_> = panel
-                        .rows()
-                        .into_iter()
-                        .filter(|entry| entry.item_definition_ref == reference)
-                        .collect();
-                    assert_eq!(rewards.len(), 1, "one visible Soul War item");
-                    assert!(panel.select(rewards[0].handle));
-                    assert!(panel.text().contains(&format!("{reference} ×1")));
-                    Some(rewards[0].count.get())
-                }
-                None if domain.domain_id == appearance::STATE_DOMAIN_APPEARANCE => {
-                    let catalogue = appearance::Snapshot::decode(domain.payload)
-                        .map_err(debug)?
-                        .catalogue;
-                    let panel = oteryn_client_ui::appearance::Panel {
-                        selected: true,
-                        catalogue: Some(catalogue),
-                        ..Default::default()
-                    };
-                    let wardrobe = oteryn_client_ui::appearance::panel_text(&panel);
-                    Some(u32::try_from(
-                        wardrobe.matches(&format!("{OUTFIT}: look ")).count(),
-                    )?)
-                }
-                _ => None,
-            };
-            if let Some(observed) = observed {
-                assert!(
-                    quantity.replace(observed).is_none(),
-                    "one reward-bearing snapshot domain"
-                );
+    }
+    let mut quantity = None;
+    for domain in decode_snapshot_body(&body).map_err(debug)? {
+        let observed = match item {
+            Some(reference) if domain.domain_id == item_view::STATE_DOMAIN_CHARACTER_INVENTORY => {
+                let inventory =
+                    item_view::decode_character_inventory_with_equip_drop(domain.payload, true)
+                        .map_err(debug)?;
+                let mut panel = oteryn_client_ui::inventory::InventoryPanel::default();
+                panel.apply(Some(inventory));
+                let rewards: Vec<_> = panel
+                    .rows()
+                    .into_iter()
+                    .filter(|entry| entry.item_definition_ref == reference)
+                    .collect();
+                assert_eq!(rewards.len(), 1, "one visible Soul War item");
+                assert!(panel.select(rewards[0].handle));
+                assert!(panel.text().contains(&format!("{reference} ×1")));
+                Some(rewards[0].count.get())
             }
+            None if domain.domain_id == appearance::STATE_DOMAIN_APPEARANCE => {
+                let catalogue = appearance::Snapshot::decode(domain.payload)
+                    .map_err(debug)?
+                    .catalogue;
+                let panel = oteryn_client_ui::appearance::Panel {
+                    selected: true,
+                    catalogue: Some(catalogue),
+                    ..Default::default()
+                };
+                let wardrobe = oteryn_client_ui::appearance::panel_text(&panel);
+                Some(u32::try_from(
+                    wardrobe.matches(&format!("{OUTFIT}: look ")).count(),
+                )?)
+            }
+            _ => None,
+        };
+        if let Some(observed) = observed {
+            assert!(
+                quantity.replace(observed).is_none(),
+                "one reward-bearing snapshot domain"
+            );
         }
     }
     assert_eq!(
