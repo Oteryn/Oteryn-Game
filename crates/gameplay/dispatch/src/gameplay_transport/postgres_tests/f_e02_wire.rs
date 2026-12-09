@@ -457,26 +457,43 @@ async fn check_resume(
         );
         await_snapshot(&mut client).await?;
         if !confirmation_sent {
-            // A confirmation from the former transport must be rejected even though its
-            // ordinal is the replacement transport's next unused command.
+            // The replacement transport must not inherit an unconfirmed quote.
+            set_clock(owner, owner.owner_now().get() + 1_000_000)?;
+            send_talk(&mut client, generation, ordinal, npc, "yes").await?;
+            assert_talk_disposition(&mut client, ordinal, NpcIntentDisposition::NoConversation)
+                .await?;
+            // The old generation cannot apply even the replacement's next unused ordinal.
             send_talk(
                 &mut client,
                 lost.continuity.connection_generation,
-                ordinal,
+                ordinal + 1,
                 npc,
                 "yes",
             )
             .await?;
+            let mut refused = false;
             loop {
                 match read_frame(&mut client).await {
                     Ok(frame) => {
                         let envelope = decode_wire_envelope(&frame).map_err(debug)?;
                         assert_ne!(envelope.message_type(), MessageType::CommandResult);
+                        if envelope.message_type() == MessageType::ProtocolError {
+                            let error =
+                                oteryn_protocol_oteryn::decode_protocol_error(envelope.payload())
+                                    .map_err(debug)?;
+                            assert_eq!(error.error_code, oteryn_protocol_oteryn::FoundationProtocolError::StaleConnectionGeneration.code());
+                            assert!(!refused, "one generation refusal");
+                            refused = true;
+                        }
                     }
                     Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => break,
                     Err(error) => return Err(error.into()),
                 }
             }
+            assert!(
+                refused,
+                "the old generation must receive its protocol refusal"
+            );
         } else {
             // Replay the same intent and original ordinal. Recovered dialogue is
             // emitted after the replacement snapshot and before this duplicate result.
