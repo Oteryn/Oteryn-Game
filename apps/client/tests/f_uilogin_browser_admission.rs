@@ -281,26 +281,7 @@ async fn serve_platform(
     ] {
         let (stream, _) = listener.accept().await?;
         let mut stream = BufReader::new(stream);
-        let mut line = String::new();
-        stream.read_line(&mut line).await?;
-        assert_eq!(line.trim_end(), format!("{expected} HTTP/1.1"));
-        let mut length = 0;
-        loop {
-            line.clear();
-            assert_ne!(
-                stream.read_line(&mut line).await?,
-                0,
-                "truncated request headers"
-            );
-            if line == "\r\n" {
-                break;
-            }
-            if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                length = value.trim().parse()?;
-            }
-        }
-        let mut body = vec![0; length];
-        stream.read_exact(&mut body).await?;
+        let body = expect_platform_request(&mut stream, expected).await?;
         let response = match expected {
             "GET /v1/client/directory" => DIRECTORY.to_owned(),
             "POST /oauth/token" => {
@@ -327,11 +308,47 @@ async fn serve_platform(
             }
             _ => return Err("unexpected fixture route".into()),
         };
-        stream.get_mut().write_all(format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}", response.len()
-        ).as_bytes()).await?;
-        stream.get_mut().shutdown().await?;
+        respond(stream.get_mut(), "200 OK", &response).await?;
     }
+    Ok(())
+}
+
+async fn expect_platform_request(
+    stream: &mut BufReader<impl tokio::io::AsyncRead + Unpin>,
+    route: &str,
+) -> Result<Vec<u8>, Error> {
+    let mut line = String::new();
+    stream.read_line(&mut line).await?;
+    assert_eq!(line.trim_end(), format!("{route} HTTP/1.1"));
+    let mut length = 0;
+    loop {
+        line.clear();
+        assert_ne!(
+            stream.read_line(&mut line).await?,
+            0,
+            "truncated request headers"
+        );
+        if line == "\r\n" {
+            break;
+        }
+        if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+            length = value.trim().parse()?;
+        }
+    }
+    let mut body = vec![0; length];
+    stream.read_exact(&mut body).await?;
+    Ok(body)
+}
+
+async fn respond(
+    stream: &mut (impl tokio::io::AsyncWrite + Unpin),
+    status: &str,
+    response: &str,
+) -> TestResult {
+    stream.write_all(format!(
+        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}", response.len()
+    ).as_bytes()).await?;
+    stream.shutdown().await?;
     Ok(())
 }
 
@@ -408,4 +425,289 @@ async fn serve_game(
     }
     tls.shutdown().await?;
     Ok(())
+}
+
+mod device {
+    use super::*;
+    use oteryn_client::device_login::{DeviceLogin, vault::Vault};
+    use oteryn_client::play::MiscellaneousPreferences;
+    use oteryn_foundation::CancellationToken;
+    use oteryn_platform_client::{
+        PlatformClientConfig, device_sessions::now, native_login::NativeLoginClient,
+    };
+    use rustls::pki_types::{CertificateDer, pem::PemObject};
+    use std::sync::{Mutex, atomic::AtomicUsize};
+
+    const CLIENT: &str = "019a5f4a-1000-7000-8000-000000000001";
+    const DEVICE_ROSTER: &str = "POST /api/v1/game-auth/device-sessions/native-characters";
+    const DEVICE_TICKET: &str = "POST /api/v1/game-auth/device-sessions/tickets";
+    const ENROLL: &str = "POST /api/v1/game-auth/device-sessions";
+    const REVOKE: &str = "POST /api/v1/game-auth/device-sessions/revoke";
+    const DIRECTORY_ROUTE: &str = "GET /v1/client/directory";
+
+    #[test]
+    fn remembered_device_selects_roster_and_enters_play_without_browser() -> TestResult {
+        // Oteryn's device route in ARCH-NATIVE-DEVICE-SESSION uses the Device roster
+        // and a Device ticket in place of the browser bearer routes.
+        device_login(false)
+    }
+
+    #[test]
+    fn revoked_remembered_device_clears_sign_in_and_cannot_reach_game() -> TestResult {
+        device_login(true)
+    }
+
+    #[derive(Default)]
+    struct TestVault(Mutex<Option<Vec<u8>>>);
+
+    impl Vault for TestVault {
+        fn available(&self) -> bool {
+            true
+        }
+
+        fn read(&self) -> Result<Option<Vec<u8>>, String> {
+            Ok(self.0.lock().map_err(|error| error.to_string())?.clone())
+        }
+
+        fn write(&self, bytes: &[u8]) -> Result<(), String> {
+            *self.0.lock().map_err(|error| error.to_string())? = Some(bytes.to_vec());
+            Ok(())
+        }
+
+        fn clear(&self) -> Result<(), String> {
+            *self.0.lock().map_err(|error| error.to_string())? = None;
+            Ok(())
+        }
+    }
+
+    fn device_login(revoked: bool) -> TestResult {
+        const KEY: &str = "OTERYN_F_UILOGIN_DEVICE_KEY";
+        const CERT: &str = "OTERYN_F_UILOGIN_DEVICE_CERT";
+        // The Platform HTTPS client reads the system trust on creation. Give each
+        // subprocess its own trust store, configuration and device vault.
+        let (Some(key), Some(root)) = (std::env::var_os(KEY), std::env::var_os(CERT)) else {
+            let fixture = tempfile::tempdir()?;
+            let certificate =
+                rcgen::generate_simple_self_signed(vec!["127.0.0.1".into(), "localhost".into()])?;
+            let root = fixture.path().join("root.pem");
+            let key = fixture.path().join("key.der");
+            std::fs::write(&root, certificate.cert.pem())?;
+            std::fs::write(&key, certificate.signing_key.serialize_der())?;
+            let thread = std::thread::current();
+            let test = thread.name().ok_or("device test name")?;
+            let child = std::process::Command::new(std::env::current_exe()?)
+                .args(["--exact", test])
+                .env(KEY, key)
+                .env(CERT, &root)
+                .env("SSL_CERT_FILE", &root)
+                .env("XDG_CONFIG_HOME", fixture.path())
+                .status()?;
+            assert!(child.success(), "isolated device sign-in failed");
+            return Ok(());
+        };
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(move || {
+                run_device(
+                    revoked,
+                    std::path::Path::new(&key),
+                    std::path::Path::new(&root),
+                )
+            })?
+            .join()
+            .map_err(|_| "device sign-in thread panicked")?
+    }
+
+    fn run_device(revoked: bool, key: &std::path::Path, root: &std::path::Path) -> TestResult {
+        let platform = TcpListener::bind("127.0.0.1:0")?;
+        let game = TcpListener::bind("127.0.0.1:0")?;
+        let url = format!("https://{}/", platform.local_addr()?);
+        let port = game.local_addr()?.port();
+        platform.set_nonblocking(true)?;
+        game.set_nonblocking(true)?;
+        let tls = rustls::ServerConfig::builder_with_provider(Arc::new(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()?
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![CertificateDer::from_pem_file(root)?],
+            PrivatePkcs8KeyDer::from(std::fs::read(key)?).into(),
+        )?;
+        let mut game_tls = tls.clone();
+        game_tls.alpn_protocols = vec![b"oteryn-game/1".to_vec()];
+        let vault = Arc::new(TestVault::default());
+        let profile = tempfile::tempdir()?;
+        let mut form = LoginForm::new(LoginSettings::from_values([
+            url.clone(),
+            url.clone(),
+            CLIENT.into(),
+            WORLD.into(),
+            CHARACTER.into(),
+            root.to_string_lossy().into_owned(),
+        ]));
+        let mut config = form.submit()?;
+        config.channel_ref = CHANNEL.into();
+        let preferences_path = profile.path().join("preferences.json");
+        config.preference_path = Some(preferences_path.clone());
+        let options = MiscellaneousPreferences {
+            stay_logged_in: true,
+            remember_device: true,
+            ..Default::default()
+        };
+        options.save(&preferences_path.with_extension("session-options.json"))?;
+        config.device_sessions =
+            Arc::new(DeviceLogin::configured(&url, CLIENT, true).with_storage(
+                profile.path().join("devices"),
+                vault.clone(),
+                |_| Arc::new(TestVault::default()),
+            ));
+        let browser_calls = Arc::new(AtomicUsize::new(0));
+        let browser = browser_calls.clone();
+        config.open_browser = Arc::new(move |_| {
+            browser.fetch_add(1, Ordering::SeqCst);
+            false
+        });
+        let selected = Arc::new(AtomicBool::new(false));
+        let picker = selected.clone();
+        config.select_character = Arc::new(move |rows, _, _| {
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].character.character_id, CHARACTER);
+            assert_eq!(rows[0].channels[0].id, CHANNEL);
+            assert!(!picker.swap(true, Ordering::SeqCst));
+            SelectionAction::Play {
+                character_id: CHARACTER.into(),
+                channel_id: Some(CHANNEL.into()),
+            }
+        });
+        let server = std::thread::Builder::new().stack_size(64 << 20).spawn(move || -> TestResult {
+            tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(async {
+                let platform = tokio::net::TcpListener::from_std(platform)?;
+                let game = tokio::net::TcpListener::from_std(game)?;
+                tokio::time::timeout(DEADLINE, async {
+                    serve_device(&platform, TlsAcceptor::from(Arc::new(tls)), port, revoked, &selected).await?;
+                    if !revoked {
+                        serve_game(&game, &TlsAcceptor::from(Arc::new(game_tls)), Reply::Accepted).await?;
+                    }
+                    let result = game.try_accept();
+                    assert!(matches!(result, Err(error) if error.kind() == std::io::ErrorKind::WouldBlock));
+                    Ok(())
+                }).await?
+            })
+        })?;
+
+        let platform = PlatformClientConfig::new(&url)?;
+        let seed = NativeLoginClient::new(&platform, &platform, CLIENT)?;
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(async {
+                let cancel = CancellationToken::new();
+                let token = seed
+                    .exchange_code(
+                        "seed",
+                        "verifier",
+                        "http://127.0.0.1/callback",
+                        cancel.clone(),
+                    )
+                    .await?;
+                let mut attempt = config
+                    .device_sessions
+                    .begin(&seed, options, cancel.clone())
+                    .await?
+                    .ok_or("device enrollment unavailable")?;
+                attempt.enroll(&seed, &token, cancel).await?;
+                assert!(attempt.has_session());
+                Ok::<(), Error>(())
+            })?;
+
+        let client = ClientBootstrap::new()?.with_native_login(config);
+        let result = client.request_gameplay_entry();
+        server
+            .join()
+            .map_err(|_| "device Platform peer panicked")??;
+        form.finish(result.as_ref().map(|_| ()).map_err(Clone::clone));
+        assert!(!form.pending());
+        if revoked {
+            assert_eq!(
+                result.err(),
+                Some(GameplayEntryError::Rejected(PublicClass::RetryLogin))
+            );
+            assert_eq!(browser_calls.load(Ordering::SeqCst), 1);
+            assert_eq!(form.submit_caption(), "Retry sign-in");
+            assert!(vault.read()?.is_none());
+        } else {
+            let admitted = result?;
+            assert_eq!(admitted.character_id(), CHARACTER);
+            assert_eq!(admitted.channel_id(), CHANNEL);
+            admitted.play_view()?;
+            assert_eq!(browser_calls.load(Ordering::SeqCst), 0);
+            assert_eq!(form.message(), "Connected.");
+        }
+        client.shutdown();
+        Ok(())
+    }
+
+    async fn serve_device(
+        platform: &tokio::net::TcpListener,
+        acceptor: TlsAcceptor,
+        port: u16,
+        revoked: bool,
+        selected: &AtomicBool,
+    ) -> TestResult {
+        let mut routes = vec!["POST /oauth/token", ENROLL, DIRECTORY_ROUTE, DEVICE_ROSTER];
+        if revoked {
+            routes.extend([REVOKE, DIRECTORY_ROUTE]);
+        } else {
+            routes.extend([DIRECTORY_ROUTE, DEVICE_TICKET, "POST /v1/login"]);
+        }
+        let now = now()?;
+        for route in routes {
+            let (stream, _) = platform.accept().await?;
+            let mut stream = BufReader::new(acceptor.accept(stream).await?);
+            let request = expect_platform_request(&mut stream, route).await?;
+            let mut status = "200 OK";
+            let response = match route {
+                "POST /oauth/token" => json!({"token_type":"Bearer","access_token":"seed-token","expires_in":300,"scope":"game:ticket"}).to_string(),
+                DIRECTORY_ROUTE => DIRECTORY.to_owned(),
+                DEVICE_ROSTER | REVOKE if revoked => {
+                    status = "401 Unauthorized";
+                    json!({"error":"device_authorization_unavailable"}).to_string()
+                }
+                ENROLL | DEVICE_ROSTER | DEVICE_TICKET => {
+                    let suffix = match route { ENROLL => 'A', DEVICE_ROSTER => 'E', _ => 'I' };
+                    let mut device = json!({
+                        "protocol_version":1,"family_id":CLIENT,
+                        "device_credential":format!("otd1.{}{suffix}", "A".repeat(42)),
+                        "absolute_expires_at":now + 3600,"idle_expires_at":now + 1800
+                    });
+                    if route == DEVICE_ROSTER {
+                        device["characters"] = json!([{
+                            "character_id":CHARACTER,"world_id":WORLD,
+                            "name":"Roster Knight","availability":"AVAILABLE"
+                        }]);
+                    }
+                    if route == DEVICE_TICKET {
+                        assert!(selected.load(Ordering::SeqCst));
+                        device["ticket"] = "device-ticket".into();
+                        device["expires_in"] = 60.into();
+                        device["expires_at"] = (now + 59).into();
+                    }
+                    device.to_string()
+                }
+                "POST /v1/login" => {
+                    let request: Value = serde_json::from_slice(&request)?;
+                    assert_eq!(request["channel_id"], CHANNEL);
+                    json!({
+                        "protocol_version":2,"attempt_ref":request["attempt_ref"],"world_id":WORLD,"channel_id":CHANNEL,
+                        "endpoint":{"host":"127.0.0.1","port":port,"tls_server_name":"localhost","alpn":"oteryn-game/1","protocol_major":1,"transport_profile":1},
+                        "grant":{"profile":"oteryn-pre-admission-v1","token":GRANT,"valid_for_seconds":30}
+                    }).to_string()
+                }
+                _ => return Err("unexpected device fixture route".into()),
+            };
+            respond(stream.get_mut(), status, &response).await?;
+        }
+        Ok(())
+    }
 }
