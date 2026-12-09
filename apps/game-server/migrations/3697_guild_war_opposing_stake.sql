@@ -75,9 +75,9 @@ BEGIN
   -- Materialise the duration clock. The two stakes remain held.
  ELSIF TG_OP='UPDATE' AND OLD.state=1 AND NEW.state=3 AND NEW.ended_reason IN (3,4)
     AND (OLD.accepted_reset_epoch IS NULL OR
-         CASE WHEN disbanding THEN OLD.accepted_reset_epoch>=coalesce(
-           (SELECT reset_epoch FROM game_world_reset_read_locked(NEW.world_id)),0)
-         ELSE greatest(OLD.declaring_frags,OLD.opposing_frags)<OLD.frag_limit END)
+         (greatest(OLD.declaring_frags,OLD.opposing_frags)<OLD.frag_limit
+          AND (NOT disbanding OR OLD.accepted_reset_epoch>=coalesce(
+           (SELECT reset_epoch FROM game_world_reset_read_locked(NEW.world_id)),0))))
     AND NEW.accepted_reset_epoch IS NOT DISTINCT FROM OLD.accepted_reset_epoch THEN
   d:=NEW.stake_gold+fee;
   IF OLD.accepted_reset_epoch IS NOT NULL THEN o:=opposing_stake+fee; END IF;
@@ -129,7 +129,7 @@ CREATE OR REPLACE FUNCTION game_guild_bank_release_ready(g UUID,w UUID) RETURNS 
    AND c.relkind IN('r','p') AND (c.relname LIKE 'game_guildhall_%' OR c.relname LIKE 'game_house_guild_%'))
  AND NOT EXISTS(SELECT 1 FROM game_guild_wars
   WHERE stake_gold IS NOT NULL AND state<3
-    AND (stake_gold>0 OR opposing_stake_gold>0 OR (state=1 AND accepted_reset_epoch IS NULL))
+    AND (stake_gold>0 OR opposing_stake_gold>0 OR state=1)
     AND g IN (declaring_guild,opposing_guild))
 $$;
 

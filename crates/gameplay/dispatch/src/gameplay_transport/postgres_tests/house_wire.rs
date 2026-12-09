@@ -167,7 +167,16 @@ fn house_wire_postgres_real_dispatch_acl_notice_replay_reload_and_fences() -> Te
         .map_err(|_| "house wire PG thread panicked")??;
     Ok(())
 }
+#[test]
+fn house_acl_recovers_lost_ack_postgres() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario_with_fault(true))
+}
+
 fn scenario() -> TestResult {
+    scenario_with_fault(false)
+}
+
+fn scenario_with_fault(lose_ack: bool) -> TestResult {
     run(async |admin| {
         reset();
         let h =
@@ -259,6 +268,17 @@ fn scenario() -> TestResult {
             "the fixture must reproduce S7's settled, served owner"
         );
         super::journal_inventory::runtime_role(&h.root).await?;
+        if lose_ack {
+            let payload = super::guild_wire_fixtures::lost_ack(&owner, admitted, 56, &body, &h.pool, "game_house_management_receipts").await?;
+            assert_eq!(payload, ok);
+            let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM game_house_management_receipts")
+                .fetch_one(&h.pool).await?;
+            assert_eq!(rows, 1);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         assert_eq!(
             send(&owner, &mut admitted, 56, &body).await?,
             (CommandStatus::Accepted, ok.clone())

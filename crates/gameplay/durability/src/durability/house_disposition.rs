@@ -60,6 +60,36 @@ impl DurabilityRoot {
             .await
     }
 
+    /// Inspect the exact original command without entering the move-out writer.
+    pub async fn read_house_move_out_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        house: HouseId,
+        action: HouseMoveOutCommand,
+    ) -> Result<Option<HouseMoveOutReply>> {
+        let p = command_binding(fence, &house, command, Some(action))?;
+        let recovery = authority.record_for(self).map_err(|_| HouseDispositionError::AuthorityChanged)?;
+        let node = node.clone();
+        self.issue_ready_semantic_pass().await?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            assert_recovery_fence(&mut tx, &recovery).await?;
+            lock_admission_relations(&mut tx).await?;
+            let value = port(&mut tx, &node, "receipt", &p).await?;
+            let result = if value.is_null() {
+                Ok(None)
+            } else if value.get("refusal").is_some() {
+                Err(HouseDispositionError::Conflict)
+            } else {
+                reply(&value).map(Some)
+            };
+            super::db::commit_semantic_read(tx, deadline).await?;
+            Ok(result)
+        })).await?
+    }
+
     /// Single-property owner projection. No player identity comes from the request payload.
     pub async fn read_house_move_out_owner(
         &self,
@@ -95,6 +125,9 @@ impl DurabilityRoot {
                     let result = execute(&mut tx, &node, fence, &house, request).await;
                     match result {
                         Ok(reply) => {
+                            if request.1.is_some() {
+                                super::db::house_command_commit_issued(request.0);
+                            }
                             commit_semantic_transaction(tx, deadline).await?;
                             Ok(Ok(reply))
                         }
@@ -115,37 +148,7 @@ async fn execute(
     request: (CommandRef, Option<HouseMoveOutCommand>),
 ) -> Result<HouseMoveOutReply> {
     let (command, action) = request;
-    if house.world_id() != fence.runtime_scope.world_id()
-        || command.game_session_id() != fence.game_session_id
-    {
-        return Err(HouseDispositionError::AuthorityChanged);
-    }
-    let (kind, due) = match action {
-        Some(HouseMoveOutCommand::Notice { due_at_unix_ms }) => (1, due_at_unix_ms),
-        Some(HouseMoveOutCommand::Cancel) => (2, 0),
-        None => (0, 0),
-    };
-    let generation = fence.scope_ownership_generation.get();
-    let mut p = match fence.runtime_scope {
-        RuntimeScopeRefV1::Channel { .. } => scope_payload(fence.runtime_scope, generation)?,
-        RuntimeScopeRefV1::Instance {
-            world_id,
-            instance_id,
-        } => serde_json::json!({
-            "world": hex(world_id.as_bytes()),
-            "channel": null,
-            "generation": generation.to_string(),
-            "instance": hex(&instance_id),
-        }),
-    };
-    p["house"] = house.house_key().into();
-    p["session"] = hex(fence.game_session_id.as_bytes()).into();
-    p["character"] = hex(fence.character_id.as_bytes()).into();
-    p["command"] = command.command_id().get().to_string().into();
-    p["connection"] = fence.connection_generation.get().to_string().into();
-    p["lease"] = fence.character_lease_generation.to_string().into();
-    p["action"] = kind.into();
-    p["due"] = due.into();
+    let p = command_binding(fence, house, command, action)?;
     let mode = if action.is_some() {
         "command_detailed"
     } else {
@@ -217,6 +220,46 @@ async fn execute(
         audit::write(tx, node, &p, operation).await?;
     }
     Ok(result)
+}
+
+fn command_binding(
+    fence: CurrentCharacterItemFence,
+    house: &HouseId,
+    command: CommandRef,
+    action: Option<HouseMoveOutCommand>,
+) -> Result<Value> {
+    if house.world_id() != fence.runtime_scope.world_id()
+        || command.game_session_id() != fence.game_session_id
+    {
+        return Err(HouseDispositionError::AuthorityChanged);
+    }
+    let (kind, due) = match action {
+        Some(HouseMoveOutCommand::Notice { due_at_unix_ms }) => (1, due_at_unix_ms),
+        Some(HouseMoveOutCommand::Cancel) => (2, 0),
+        None => (0, 0),
+    };
+    let generation = fence.scope_ownership_generation.get();
+    let mut p = match fence.runtime_scope {
+        RuntimeScopeRefV1::Channel { .. } => scope_payload(fence.runtime_scope, generation)?,
+        RuntimeScopeRefV1::Instance {
+            world_id,
+            instance_id,
+        } => serde_json::json!({
+            "world": hex(world_id.as_bytes()),
+            "channel": null,
+            "generation": generation.to_string(),
+            "instance": hex(&instance_id),
+        }),
+    };
+    p["house"] = house.house_key().into();
+    p["session"] = hex(fence.game_session_id.as_bytes()).into();
+    p["character"] = hex(fence.character_id.as_bytes()).into();
+    p["command"] = command.command_id().get().to_string().into();
+    p["connection"] = fence.connection_generation.get().to_string().into();
+    p["lease"] = fence.character_lease_generation.to_string().into();
+    p["action"] = kind.into();
+    p["due"] = due.into();
+    Ok(p)
 }
 
 fn hex(id: &[u8; 16]) -> String {

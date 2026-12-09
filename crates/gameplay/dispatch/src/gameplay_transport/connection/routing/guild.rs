@@ -10,6 +10,11 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     admitted: &AdmittedSession,
     command: ClientCommandView<'_>,
 ) -> Option<Dispatch> {
+    if transport::guild_war::owns(command.command_type)
+        || command.command_type == oteryn_protocol_oteryn::house::COMMAND_TYPE_GUILDHALL_LEADERSHIP
+    {
+        super::receipt::remember_house_guild_command(authority, admitted, command)?;
+    }
     let reply = if command.command_type
         == oteryn_protocol_oteryn::house::COMMAND_TYPE_GUILDHALL_LEADERSHIP
     {

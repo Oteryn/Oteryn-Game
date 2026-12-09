@@ -48,9 +48,9 @@ DECLARE w UUID; ch UUID; named_house BOOLEAN; detailed BOOLEAN; o game_house_dis
  c UUID; sid UUID; cid NUMERIC; a INT; due BIGINT; now_ms BIGINT; result JSONB; binding BYTEA;
  ids JSONB; step INT; moved INT; cur game_house_disposition_job_cursors; last_row RECORD;
 BEGIN
- detailed:=mode IN('command_detailed','query_detailed');
+ detailed:=mode IN('command_detailed','query_detailed','receipt');
  IF detailed THEN mode:=split_part(mode,'_',1); END IF;
- IF mode NOT IN('command','query','candidates','advance','audit_snapshot','audit_insert','release') OR p IS NULL OR jsonb_typeof(p)<>'object'
+ IF mode NOT IN('command','query','receipt','candidates','advance','audit_snapshot','audit_insert','release') OR p IS NULL OR jsonb_typeof(p)<>'object'
   OR octet_length(p::text)>(CASE WHEN mode='audit_insert' THEN 300000 ELSE 2048 END)
   OR NOT p ?& ARRAY['world','channel','generation']
   OR EXISTS(SELECT 1 FROM jsonb_object_keys(p) k WHERE k NOT IN('world','channel','generation','house','session','character','command','connection','lease','action','due','operation','event','now','envelope','instance'))
@@ -58,7 +58,7 @@ BEGIN
   RAISE EXCEPTION 'house disposition ingress refused' USING ERRCODE='23514'; END IF;
  w:=(p->>'world')::uuid;ch:=(p->>'channel')::uuid;
  named_house:=p->>'instance' IS NOT NULL;
- IF mode='command' THEN
+ IF mode IN('command','receipt') THEN
   sid:=(p->>'session')::uuid;cid:=(p->>'command')::numeric;binding:=convert_to(p::text,'UTF8');
   IF sid IS NULL OR cid IS NULL OR cid NOT BETWEEN 1 AND 18446744073709551615 THEN RAISE EXCEPTION 'invalid command' USING ERRCODE='23514'; END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended(sid::text||':'||cid::text,178));
@@ -70,6 +70,7 @@ BEGIN
    END IF;
    RETURN prior.outcome;
   END IF;
+  IF mode='receipt' THEN RETURN NULL; END IF;
  END IF;
  -- Legacy actor entrances and World jobs keep their Channel-only scope.
  IF (named_house AND NOT (detailed OR mode IN('audit_snapshot','audit_insert')))

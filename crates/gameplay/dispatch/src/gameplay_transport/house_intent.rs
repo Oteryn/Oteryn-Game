@@ -114,6 +114,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 kind: kind.database(),
                 catalogue_rent,
             };
+            self.retain_house_guild_command(command_ref, fence, super::use_receipt_recovery::HouseGuildCommandReceipt::Bid(request.clone()));
             return match retry_house_holder(
                 self.root,
                 async || {
@@ -248,6 +249,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             action,
             content_digest,
         };
+        self.retain_house_guild_command(request.command, fence, super::use_receipt_recovery::HouseGuildCommandReceipt::Management(request.clone()));
         reply_selected(
             retry_management(self.root, async || {
                 self.root

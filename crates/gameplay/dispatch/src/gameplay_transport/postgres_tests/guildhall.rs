@@ -146,6 +146,16 @@ fn run_scenario(ending: u8, reject_ordinary_release: bool) -> TestResult {
         .map_err(|_| "guildhall thread panicked")??;
     Ok(())
 }
+#[test]
+fn house_bid_recovers_lost_ack_postgres() -> TestResult {
+    run_scenario(4, false)
+}
+
+#[test]
+fn guildhall_leadership_recovers_lost_ack_postgres() -> TestResult {
+    run_scenario(5, false)
+}
+
 fn scenario(ending: u8, reject_ordinary_release: bool) -> TestResult {
     run(|admin| async move {
         reset();
@@ -361,6 +371,14 @@ fn scenario(ending: u8, reject_ordinary_release: bool) -> TestResult {
             wire::HouseDisposition::NotGuildLeader,
         )
         .await?;
+        if ending == 4 {
+            let payload = super::guild_wire_fixtures::lost_ack(&owner, leader, 56, &bid(700), &h.pool, "game_guild_bank_operations").await?;
+            assert_eq!(payload, wire::encode_house_result(wire::HouseDisposition::Ok, 0));
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         let bid_command = leader.continuity.next_command_id;
         house(&owner, &mut leader, 700, wire::HouseDisposition::Ok).await?;
         let before = bank_seed::financial_snapshot(&h).await?;
@@ -592,6 +610,14 @@ fn scenario(ending: u8, reject_ordinary_release: bool) -> TestResult {
         assert_eq!(status, CommandStatus::Accepted);
         let denial = guild_wire::decode_guild_intent_result(&denial).map_err(debug)?;
         assert_eq!(denial.code, 2);
+        if ending == 5 {
+            let payload = super::guild_wire_fixtures::lost_ack(&owner, leader, kind, &request_bytes, &h.pool, "game_guild_operations").await?;
+            assert_eq!(guild_wire::decode_guild_intent_result(&payload).map_err(debug)?.code, 1);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         let leadership_command = leader.continuity.next_command_id;
         let (status, result) = exchange(
             &owner,

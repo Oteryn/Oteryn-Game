@@ -10,6 +10,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     admitted: &AdmittedSession,
     command: ClientCommandView<'_>,
 ) -> Option<Dispatch> {
+    if command.command_type == oteryn_protocol_oteryn::house_move_out::COMMAND_TYPE_HOUSE_MOVE_OUT {
+        super::receipt::remember_house_guild_command(authority, admitted, command)?;
+    }
     Some({
         match authority
             .house_move_out_command(

@@ -54,7 +54,21 @@ fn house_move_out_uses_live_named_house_connection() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn named_house_move_out_recovers_lost_ack_postgres() -> TestResult {
+    super::item_look_fixtures::large_stack(|| named_house_scenario_with_fault(true))
+}
+
+#[test]
+fn channel_move_out_recovers_lost_ack_postgres() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario_with_move_out_fault(false, false, true))
+}
+
 fn named_house_scenario() -> TestResult {
+    named_house_scenario_with_fault(false)
+}
+
+fn named_house_scenario_with_fault(lose_ack: bool) -> TestResult {
     use super::house_transfer_fixtures::{
         RecoverySource, initialize_transfer_source, prepare_owned_session, prepare_transfer_scene,
     };
@@ -156,6 +170,13 @@ fn named_house_scenario() -> TestResult {
                 .await?;
         let due = now + 2 * 86_400_000;
         let next = destination.continuity.next_command_id;
+        if lose_ack {
+            assert_lost_notice(&h, &owner, destination, due).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         let noticed = command(&owner, &mut destination, next, 1, due).await?;
         assert_eq!(noticed.state, 1);
         assert_eq!(
@@ -329,6 +350,25 @@ fn t135_move_out_wraps_furniture_before_depot_delivery() -> TestResult {
     Ok(())
 }
 fn scenario_with_furniture(bound: bool, wrap: bool) -> TestResult {
+    scenario_with_move_out_fault(bound, wrap, false)
+}
+
+async fn assert_lost_notice(
+    h: &Harness, owner: &ComposedFreshAdmission<'_, '_, '_>, admitted: AdmittedSession, due: i64,
+) -> TestResult {
+    let wire = encode_house_move_out_request(&HouseMoveOutRequest {
+        house: HOUSE.into(), action: 1, due_at_unix_ms: due,
+    }).map_err(debug)?;
+    let reply = super::guild_wire_fixtures::lost_ack(owner, admitted, COMMAND_TYPE_HOUSE_MOVE_OUT, &wire, &h.pool, "game_house_disposition_commands").await?;
+    let reply = decode_house_move_out_reply(&reply).map_err(debug)?;
+    assert_eq!((reply.state, reply.due_at_unix_ms), (1, due));
+    let audits: i64 = sqlx::query_scalar("SELECT count(*) FROM game_house_disposition_audit_outbox")
+        .fetch_one(&h.pool).await?;
+    assert_eq!(audits, 1);
+    Ok(())
+}
+
+fn scenario_with_move_out_fault(bound: bool, wrap: bool, lose_ack: bool) -> TestResult {
     run(async |admin| {
         reset();
         let mut h =
@@ -394,6 +434,13 @@ fn scenario_with_furniture(bound: bool, wrap: bool) -> TestResult {
             assert_eq!(query.state, 0);
             let before_notice = admitted;
             let due = now * 1000 + 2 * 86_400_000;
+            if lose_ack {
+                assert_lost_notice(&h, &owner, admitted, due).await?;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return h.cleanup().await;
+            }
             let noticed = command(&owner, &mut admitted, 2, 1, due).await?;
             assert_eq!(noticed.state, 1);
             assert_eq!(noticed.due_at_unix_ms, due);

@@ -22,6 +22,7 @@ enum Case {
     V1,
     BankHistory,
     CancelBeforeSave(Cancellation),
+    LostAck,
 }
 
 #[derive(Clone, Copy)]
@@ -29,6 +30,38 @@ struct Cancellation {
     opening: u64,
     frags: (i32, i32),
     by_worker: bool,
+    outcome: Settlement,
+}
+
+#[derive(Clone, Copy)]
+enum Settlement {
+    Refund,
+    EarnedPayout,
+    ZeroStake,
+}
+
+#[test]
+fn p0_disband_preserves_earned_pre_save_war_payout() -> TestResult {
+    item_look_fixtures::large_stack(|| disband_after_acceptance(Settlement::EarnedPayout, (10, 0)))
+}
+
+#[test]
+fn p0_zero_stake_disband_waits_for_fee_refund() -> TestResult {
+    item_look_fixtures::large_stack(|| disband_after_acceptance(Settlement::ZeroStake, (0, 0)))
+}
+
+fn disband_after_acceptance(outcome: Settlement, frags: (i32, i32)) -> TestResult {
+    scenario(Case::CancelBeforeSave(Cancellation {
+        opening: DEPOSIT,
+        frags,
+        by_worker: true,
+        outcome,
+    }))
+}
+
+#[test]
+fn guild_war_recovers_lost_ack_postgres() -> TestResult {
+    item_look_fixtures::large_stack(|| scenario(Case::LostAck))
 }
 
 #[test]
@@ -60,6 +93,7 @@ fn check_cancellation_refunds(by_worker: bool) -> TestResult {
                     opening,
                     frags,
                     by_worker,
+                    outcome: Settlement::Refund,
                 }))
                 .err()
                 .map(|error| format!("opening {opening}, score {frags:?}: {error}"))
@@ -93,6 +127,7 @@ fn scenario(case: Case) -> TestResult {
         let tag = match case {
             Case::AcceptedWar => "f2g_accepted_war",
             Case::V1 => "f2g_war_v1",
+            Case::LostAck => "f2g_war_lost_ack",
             Case::BankHistory => "f2g_war_history",
             Case::CancelBeforeSave(_) => "f2g_war_cancel_before_save",
         };
@@ -252,6 +287,20 @@ fn scenario(case: Case) -> TestResult {
             duration_days: 7,
             stake_gold: stake,
         };
+        if matches!(case, Case::LostAck) {
+            let wire = war::encode_guild_war_intent(&staked).map_err(debug)?;
+            let reply = guild_wire_fixtures::lost_ack(&owner, leader, war::COMMAND_TYPE_GUILD_WAR_INTENT, &wire, &h.pool, "game_guild_war_commands").await?;
+            assert_eq!(war::decode_guild_war_result(&reply).map_err(debug)?.code, 1);
+            let effects: (i64, i64) = sqlx::query_as(
+                "SELECT (SELECT count(*) FROM game_guild_war_commands),
+                        (SELECT balance FROM game_guild_bank_balances WHERE guild_id=encode($1,'hex')::uuid)"
+            ).bind(declaring.as_slice()).fetch_one(&h.pool).await?;
+            assert_eq!(effects, (1, i64::try_from(DEPOSIT - fee - u64::from(stake))?));
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         if matches!(case, Case::V1) {
             assert_eq!(
                 war_command(&owner, &mut leader, staked).await?.0,
@@ -425,9 +474,10 @@ async fn cancel_before_save(
     cancellation: Cancellation,
 ) -> TestResult {
     let opening = i64::try_from(cancellation.opening)?;
-    let stakes = war::GuildWarStakes {
-        declaring: 2_000,
-        opposing: 3_000,
+    let stakes = if matches!(cancellation.outcome, Settlement::ZeroStake) {
+        war::GuildWarStakes { declaring: 0, opposing: 0 }
+    } else {
+        war::GuildWarStakes { declaring: 2_000, opposing: 3_000 }
     };
     let (status, reply) = war_command(
         owner,
@@ -492,12 +542,18 @@ async fn cancel_before_save(
             .await?;
     assert_eq!(guild_state, 3);
 
+    if matches!(cancellation.outcome, Settlement::ZeroStake) {
+        let claim: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_guild_disband_claims WHERE guild_id=encode($1,'hex')::uuid)")
+            .bind(opposing.as_slice()).fetch_one(&h.pool).await?;
+        assert!(!claim, "a disband cannot pay out before the accepted war returns its held fee");
+    }
+    let earned = matches!(cancellation.outcome, Settlement::EarnedPayout);
     if cancellation.by_worker {
         assert_eq!(
             h.root
                 .finish_due_guild_wars(owner.character, &h.node, leader.world_id)
                 .await?,
-            0
+            usize::from(earned)
         );
     } else {
         let (status, _) = war_command(owner, leader, war::GuildWarIntent::Cancel { war }).await?;
@@ -510,10 +566,32 @@ async fn cancel_before_save(
     .bind(war.as_slice())
     .fetch_one(&h.pool)
     .await?;
-    assert_eq!(outcome, (3, 4, declaring_frags, opposing_frags));
+    assert_eq!(outcome, (3, if earned { 1 } else { 4 }, declaring_frags, opposing_frags));
     let actual = balances().await?;
+    if earned {
+        assert_eq!(actual, (opening - fee + i64::from(stakes.opposing), opening - fee - i64::from(stakes.opposing)));
+        return Ok(());
+    }
     if actual != (opening, opening) {
         return Err(format!("expected ({opening}, {opening}), got {actual:?}").into());
+    }
+    if matches!(cancellation.outcome, Settlement::ZeroStake) {
+        use crate::durability::guild::{GuildDisbandJobRequest, GuildDisbandOutcome};
+        let job = GuildDisbandJobRequest {
+            world_id: leader.world_id,
+            guild_id: GuildId::from_bytes(opposing).map_err(debug)?,
+        };
+        assert_eq!(
+            h.root.advance_guild_disband(owner.character, &h.node, job.clone()).await?,
+            GuildDisbandOutcome::Advanced { step: 1, removed: 0 },
+        );
+        let _ = h.root.advance_guild_disband(owner.character, &h.node, job).await?;
+        let payout: (i64, i64) = sqlx::query_as(
+            "SELECT count(*),coalesce(sum(amount),0)::bigint FROM game_guild_bank_operations
+             WHERE guild_id=encode($1,'hex')::uuid AND kind='GUILD_DISBAND_PAYOUT'"
+        ).bind(opposing.as_slice()).fetch_one(&h.pool).await?;
+        assert_eq!(payout, (1, opening));
+        assert_eq!(balances().await?, (opening, 0));
     }
     eprintln!(
         "POSTGRES_CASE_COMPLETED opening {opening}, score {declaring_frags}-{opposing_frags}, restored {actual:?}"

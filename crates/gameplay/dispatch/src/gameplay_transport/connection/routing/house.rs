@@ -31,6 +31,11 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             RefusalDetail::AccessDenied,
         )));
     }
+    if command.command_type == wire::COMMAND_TYPE_HOUSE_INTENT
+        && super::receipt::remember_house_guild_command(authority, admitted, command).is_none()
+    {
+        return Dispatch::House(None);
+    }
     Dispatch::House(
         transport::house_intent::dispatch(
             authority,
@@ -96,6 +101,9 @@ pub(in super::super) async fn guild_acl<A: FreshAdmissionAuthority>(
             == Some(transport::house_query::CatalogueKind::Guildhall)
     {
         return rejected(RefusalDetail::AccessDenied);
+    }
+    if super::receipt::remember_house_guild_command(authority, admitted, command).is_none() {
+        return Dispatch::House(None);
     }
     Dispatch::House(
         authority

@@ -74,27 +74,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             guild_id,
             operation: GuildCommand::Resign(successor),
         };
+        let reference = common.command;
         let Ok(request) = GuildResignRequest::new(common, intent.expected_revision) else {
             return Err(Reason::InvalidRequest);
         };
+        self.retain_house_guild_command(
+            reference, fence, super::use_receipt_recovery::HouseGuildCommandReceipt::Leadership {
+                request: request.clone(), guild: intent.guild,
+            },
+        );
         match self
             .root
             .commit_guild_resign(self.character, self.holder, fence, request, premium)
             .await
         {
-            Ok(GuildOutcome::Committed(receipt) | GuildOutcome::Replayed(receipt)) => {
-                let Ok(code) = u8::try_from(receipt.result.code() + 1) else {
-                    return Ok(GuildReply::Unavailable);
-                };
-                Ok(
-                    guild::encode_guild_intent_result(&guild::GuildIntentResult {
-                        code,
-                        guild: intent.guild,
-                        revision: receipt.revision,
-                    })
-                    .map_or(GuildReply::Unavailable, GuildReply::Payload),
-                )
-            }
+            Ok(receipt) => Ok(leadership_result(receipt, intent.guild)
+                .map_or(GuildReply::Unavailable, GuildReply::Payload)),
             Err(GuildError::Unavailable(error)) if error.is_holder_unavailable() => {
                 Err(Reason::Busy)
             }
@@ -104,4 +99,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(GuildError::ConflictingOccurrence) => Err(Reason::ReplayConflict),
         }
     }
+}
+
+pub(super) fn leadership_result(outcome: GuildOutcome, guild: [u8; 16]) -> Option<Vec<u8>> {
+    let (GuildOutcome::Committed(receipt) | GuildOutcome::Replayed(receipt)) = outcome;
+    guild::encode_guild_intent_result(&guild::GuildIntentResult {
+        code: u8::try_from(receipt.result.code() + 1).ok()?,
+        guild,
+        revision: receipt.revision,
+    }).ok()
 }

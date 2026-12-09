@@ -92,6 +92,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return GuildReply::Unavailable;
         };
+        let digest = Sha256::digest(canonical).into();
+        self.retain_house_guild_command(
+            command,
+            fence,
+            super::use_receipt_recovery::HouseGuildCommandReceipt::War { digest, two_stakes },
+        );
         match self
             .root
             .commit_guild_war(
@@ -99,7 +105,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.holder,
                 fence,
                 command,
-                Sha256::digest(canonical).into(),
+                digest,
                 intent,
                 war,
                 now,

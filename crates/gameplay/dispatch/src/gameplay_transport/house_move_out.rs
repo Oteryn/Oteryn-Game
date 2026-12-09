@@ -88,6 +88,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 } else {
                     HouseMoveOutCommand::Cancel
                 };
+                self.retain_house_guild_command(
+                    command, fence,
+                    super::use_receipt_recovery::HouseGuildCommandReceipt::MoveOut(house.clone(), action),
+                );
                 self.root
                     .apply_house_move_out_command(
                         self.character,
