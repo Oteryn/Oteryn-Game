@@ -237,8 +237,11 @@ async fn exercise(h: &Harness, level: u32, max_mana: u32, check: Check) -> TestR
             .bind_attacker_lease(
                 actor,
                 session,
-                CharacterLease::new(fence.character_id, fence.character_lease_generation)
-                    .map_err(debug)?,
+                CharacterLease::new(
+                    crate::foundation::CharacterId::decode(fence.character_id.as_bytes())?,
+                    fence.character_lease_generation,
+                )
+                .map_err(debug)?,
             )
             .map_err(debug)?;
         let mut states = owner.states.spell_states.lock().await;
