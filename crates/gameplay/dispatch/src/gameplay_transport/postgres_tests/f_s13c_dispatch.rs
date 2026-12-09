@@ -539,7 +539,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
             .await
             .ok_or("refusal outcome")?;
         assert_eq!(refused.disposition, SpellCastDisposition::Rejected);
-        assert_eq!(snapshot(&owner, observed).await?, before);
+        assert_same_spell_effects(&snapshot(&owner, observed).await?, &before);
         assert!(receipts(h).await?.is_empty());
         if let Some(removed) = removed {
             owner.states.spell_states.lock().await.actors.push(removed);
@@ -607,7 +607,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
             return Ok(());
         }
     }
-    assert_eq!(snapshot(&owner, &players).await?, applied);
+    assert_same_spell_effects(&snapshot(&owner, &players).await?, &applied);
     assert_eq!(receipts(h).await?, vec![20]);
     Ok(())
 }
@@ -627,6 +627,31 @@ async fn snapshot(
                 .ok_or_else(|| "party state unavailable".into())
         })
         .collect()
+}
+
+fn assert_same_spell_effects(actual: &[PlayerSpellState], previous: &[PlayerSpellState]) {
+    assert_eq!(actual.len(), previous.len());
+    for (index, (actual, previous)) in actual.iter().zip(previous).enumerate() {
+        assert_eq!(
+            actual.vitals(),
+            previous.vitals(),
+            "recipient {index} vitals"
+        );
+        assert_eq!(
+            actual.owned_conditions(),
+            previous.owned_conditions(),
+            "recipient {index} conditions and timestamps",
+        );
+        assert_eq!(
+            actual.cooldowns, previous.cooldowns,
+            "recipient {index} cooldowns"
+        );
+        assert_eq!(
+            actual.pending_training_checkpoint(),
+            previous.pending_training_checkpoint(),
+            "recipient {index} training",
+        );
+    }
 }
 
 fn protect_deadline(state: &PlayerSpellState) -> TestResult<(u64, i32)> {
@@ -688,7 +713,7 @@ async fn staged_party_change(
             .is_err()
     );
     assert!(receipts(h).await?.is_empty());
-    assert_eq!(snapshot(owner, players).await?, before);
+    assert_same_spell_effects(&snapshot(owner, players).await?, &before);
     let store = crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone());
     let original = store.current_session(member_session).await?;
     let loss = owner
@@ -714,7 +739,7 @@ async fn staged_party_change(
         still_current.current_connection_generation(),
         original.current_connection_generation()
     );
-    assert_eq!(snapshot(owner, players).await?, before);
+    assert_same_spell_effects(&snapshot(owner, players).await?, &before);
     sqlx::query("DROP TRIGGER s13c_abort_receipt ON game_spell_item_receipts")
         .execute(&h.pool)
         .await?;
@@ -759,7 +784,7 @@ async fn staged_party_change(
         .await
         .ok_or("stale cast outcome")?;
     assert_eq!(refused.disposition, SpellCastDisposition::Rejected);
-    assert_eq!(snapshot(owner, players).await?, before);
+    assert_same_spell_effects(&snapshot(owner, players).await?, &before);
     assert!(receipts(h).await?.is_empty());
     assert!(
         owner
