@@ -265,7 +265,6 @@ fn walk(ambient: bool) -> TestResult {
         deps.runtime = tokio::sync::Mutex::new(runtime);
         let mut owner = deps.owner(&harness, &authority);
         owner.movement_cells = (&cells).into();
-        owner.active_generation = Some(generation);
         deps.initialize(&owner).await;
         let mut admitted = deps.admitted;
         admitted.runtime_actor = Some(deps.actor);
