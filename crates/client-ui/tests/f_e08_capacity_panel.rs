@@ -4,7 +4,8 @@ use oteryn_client_ui::depot_search::{
     DepotSearchPanel, apply_result, command, panel_text, request, search,
 };
 
-// Expected wire bytes pending capture from the E08 full-backpack dispatch case.
+// Reply payloads captured from the PostgreSQL dispatch case
+// depot_search_reports_no_room_and_preserves_all_instances.
 const SEARCH_RESULT: &[u8] = &[
     8, 1, 26, 16, 8, 245, 161, 2, 16, 3, 24, 0, 32, 2, 42, 4, 8, 0, 16, 5,
 ];
