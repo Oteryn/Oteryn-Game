@@ -187,6 +187,16 @@ fn scenario(case: Case) -> TestResult {
                 .current_session_at(deps.admitted.game_session_id)
                 .await?
                 .0;
+        owner
+            .runtime
+            .lock()
+            .await
+            .bind_attacker_lease(
+                deps.actor,
+                deps.admitted.game_session_id,
+                current.current_character_lease(),
+            )
+            .map_err(debug)?;
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
@@ -271,31 +281,16 @@ async fn verify_refusals(
 
     // The fixture's row 8 has walkable tiles outside the admitted area mask.
     for destination in [8, 0] {
-        {
-            let mut runtime = owner.runtime.lock().await;
-            let mut movement = runtime.borrow_movement_position();
-            let mut position = movement.read(deps.actor).map_err(debug)?;
-            let target = MovementLocalPosition {
+        place_at(
+            owner,
+            deps,
+            MovementLocalPosition {
                 x: 20,
                 y: destination,
                 floor: 7,
-            };
-            while position.position() != target {
-                let at = position.position();
-                let next = if at.x != target.x {
-                    MovementLocalPosition {
-                        x: at.x + (target.x - at.x).signum(),
-                        ..at
-                    }
-                } else {
-                    MovementLocalPosition {
-                        y: at.y + (target.y - at.y).signum(),
-                        ..at
-                    }
-                };
-                position = movement.commit_cardinal(position, next).map_err(debug)?;
-            }
-        }
+            },
+        )
+        .await?;
         if destination == 8 {
             let command = admitted.continuity.next_command_id;
             let refused = support::exchange(
@@ -361,6 +356,32 @@ async fn verify_refusals(
             .await?,
         0
     );
+    Ok(())
+}
+
+async fn place_at(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    deps: &Dependencies,
+    target: MovementLocalPosition,
+) -> TestResult {
+    let mut runtime = owner.runtime.lock().await;
+    let mut movement = runtime.borrow_movement_position();
+    let mut position = movement.read(deps.actor).map_err(debug)?;
+    while position.position() != target {
+        let at = position.position();
+        let next = if at.x != target.x {
+            MovementLocalPosition {
+                x: at.x + (target.x - at.x).signum(),
+                ..at
+            }
+        } else {
+            MovementLocalPosition {
+                y: at.y + (target.y - at.y).signum(),
+                ..at
+            }
+        };
+        position = movement.commit_cardinal(position, next).map_err(debug)?;
+    }
     Ok(())
 }
 
@@ -613,6 +634,16 @@ async fn verify_speed_and_record_frames(
         assert_eq!(status, CommandStatus::Accepted);
         assert_eq!(bytes, bonus.to_le_bytes());
 
+        place_at(
+            owner,
+            deps,
+            MovementLocalPosition {
+                x: 20,
+                y: 7,
+                floor: 7,
+            },
+        )
+        .await?;
         owner.clock_origin -= Duration::from_secs(2);
         deps.initialize(owner).await;
         super::maintain_ready(owner.root).await?;
