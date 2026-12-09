@@ -65,13 +65,49 @@ async fn replay() -> TestResult {
         serene: true,
         death_occurrence_id: None,
     };
+    use wire::world_spatial_entities as spatial;
+    let position = wire::world_spatial::ActorPosition {
+        x: 2,
+        y: 11,
+        floor: -7,
+    };
+    let own = spatial::EntityRef {
+        identity: [1; 16],
+        generation: 1,
+    };
+    let world =
+        spatial::encode_world_spatial_entities_snapshot(&spatial::WorldSpatialEntitiesSnapshot {
+            content_generation: [17; 32],
+            actor_position: position,
+            own_identity: own.identity,
+            entities: vec![spatial::WorldSpatialEntity {
+                entity: own,
+                position,
+                kind: spatial::EntityKind::Player,
+                detail: spatial::EntityDetail::Actor {
+                    direction: wire::world_spatial::StepDirection::South,
+                    appearance_ref: 0,
+                    health_percent: 1,
+                },
+                display_name: None,
+                motion: None,
+            }],
+        })
+        .map_err(|error| format!("{error:?}"))?;
     let (session, mut peer) = peer_fixture::admit(
         &[
+            spatial::CAPABILITY_WORLD_SPATIAL_ENTITIES,
             presentation::CAPABILITY_PRESENTATION_V1,
             199,
             actor_spell::CAPABILITY_ACTOR_LIVE_STATE_V1,
         ],
         &[
+            wire::DomainSnapshot {
+                domain_id: wire::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+                revision: 1,
+                snapshot_type: spatial::SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2,
+                payload: &world,
+            },
             wire::DomainSnapshot {
                 domain_id: actor_spell::STATE_DOMAIN_ACTOR_VITALS,
                 revision: 1,
