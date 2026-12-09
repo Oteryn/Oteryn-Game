@@ -19,7 +19,10 @@ use oteryn_protocol_oteryn::{
         self, CAPABILITY_WEAPON_PROFICIENCY_RECEIPT_V1, COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT,
     },
     weapon_proficiency_state::CAPABILITY_WEAPON_PROFICIENCY_STATE_V1,
-    world_object::COMMAND_TYPE_USE_INTENT,
+    world_object::{
+        CAPABILITY_ITEM_USE_V1, COMMAND_TYPE_USE_INTENT, UseIntent, UseTarget,
+        decode_use_intent_target, encode_item_use_intent,
+    },
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -88,6 +91,8 @@ struct IssuedMove {
     busy: bool,
 }
 
+const MATRIX_USE_DEFINITION: std::num::NonZeroU32 = std::num::NonZeroU32::MIN;
+
 const ENTRY_DOOR: &[u8] = b"oteryn:cell/entry-door";
 
 #[derive(Clone, Copy)]
@@ -147,6 +152,10 @@ impl Authority {
 }
 
 impl FreshAdmissionAuthority for Authority {
+    async fn use_receipt_read_failure_is_terminal(&self, definition: std::num::NonZeroU32) -> bool {
+        definition == MATRIX_USE_DEFINITION
+    }
+
     async fn replay_or_fence(
         &self,
         _: AdmittedSession,
@@ -706,7 +715,7 @@ impl FreshAdmissionAuthority for Authority {
             main_backpack: Some(ViewItem {
                 appearance_id: 0,
                 key: ItemKey::Instance([7; 16]),
-                item_definition_ref: std::num::NonZeroU32::MIN,
+                item_definition_ref: MATRIX_USE_DEFINITION,
                 count: std::num::NonZeroU32::MIN,
                 sub_type: 0,
             }),
@@ -934,6 +943,20 @@ async fn matrix_case(
     id: u32,
     fault: Fault,
 ) -> TestResult {
+    let use_read_failure = id == COMMAND_TYPE_USE_INTENT && matches!(fault, Fault::ReadFailed);
+    let selected = if use_read_failure {
+        SelectedCapabilities::select(
+            crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
+            &[
+                CAPABILITY_ITEM_VIEW_MOVE_V1,
+                oteryn_protocol_oteryn::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+                CAPABILITY_ITEM_USE_V1,
+            ],
+        )
+        .ok_or("USE capabilities")?
+    } else {
+        selected
+    };
     let admitted = admitted_for_matrix(selected)?;
     let authority = Authority::default();
     authority.commands.admit(admitted.game_session_id);
@@ -951,7 +974,23 @@ async fn matrix_case(
         target: None,
     }
     .encode();
+    let use_intent;
     let wire: &[u8] = match id {
+        _ if use_read_failure => {
+            let intent = UseIntent {
+                target: UseTarget::ItemByDefinition(MATRIX_USE_DEFINITION),
+                use_with: None,
+                use_with_map_item: None,
+                use_with_position: None,
+            };
+            use_intent = encode_item_use_intent(&intent).map_err(|error| format!("{error:?}"))?;
+            assert_eq!(
+                decode_use_intent_target(selected.as_slice(), &use_intent)
+                    .map_err(|error| format!("{error:?}"))?,
+                intent
+            );
+            &use_intent
+        }
         COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT => &receipt_query,
         COMMAND_TYPE_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER => &achievement_query,
         _ => &[0xA7, 0x18],
