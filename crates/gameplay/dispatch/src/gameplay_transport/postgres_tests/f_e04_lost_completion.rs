@@ -32,21 +32,38 @@ const CONFIRM: u64 = 2;
 
 #[test]
 fn lost_completion_to_both_clients_resumes_either_accepting_side_once() -> TestResult {
-    let name = stringify!(lost_completion_to_both_clients_resumes_either_accepting_side_once);
+    run_cases(
+        stringify!(lost_completion_to_both_clients_resumes_either_accepting_side_once),
+        &[Case::ResumeFirst, Case::ResumeSecond],
+    )
+}
+
+#[test]
+fn queued_second_accept_cannot_settle_after_recovering_the_first_acceptor() -> TestResult {
+    run_cases(
+        stringify!(queued_second_accept_cannot_settle_after_recovering_the_first_acceptor),
+        &[Case::ReplaceGeneration],
+    )
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Case {
+    ResumeFirst,
+    ResumeSecond,
+    ReplaceGeneration,
+}
+
+fn run_cases(name: &'static str, cases: &'static [Case]) -> TestResult {
     if fixture::configured_admin().is_none() {
         return Ok(());
     }
-    super::antidup::run_case(name, || {
-        for recovering_side_confirms_last in [false, true] {
+    super::antidup::run_case(name, move || {
+        for &case in cases {
             fixture::run(async |admin| {
                 let h =
                     Harness::create_with_admission_seed(admin, "e04_lost_completion", true, false)
                         .await?;
-                let outcome = tokio::time::timeout(
-                    DEADLINE,
-                    Box::pin(scenario(&h, recovering_side_confirms_last)),
-                )
-                .await;
+                let outcome = tokio::time::timeout(DEADLINE, Box::pin(scenario(&h, case))).await;
                 h.cleanup().await?;
                 outcome?
             })?;
@@ -56,7 +73,8 @@ fn lost_completion_to_both_clients_resumes_either_accepting_side_once() -> TestR
     })
 }
 
-async fn scenario(h: &Harness, recovering_side_confirms_last: bool) -> TestResult {
+async fn scenario(h: &Harness, case: Case) -> TestResult {
+    let recovering_side_confirms_last = case == Case::ResumeSecond;
     let source = RecoverySource::start(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = {
@@ -220,6 +238,35 @@ async fn scenario(h: &Harness, recovering_side_confirms_last: bool) -> TestResul
         } => payload?,
     };
     assert_eq!(custody(&h.pool).await?, inventory_before);
+
+    if case == Case::ReplaceGeneration {
+        // Queue the final accept on its original transport, then suspend that
+        // connection until the first acceptor has a newly committed generation.
+        send(clients[1], 1, CONFIRM, &payload).await?;
+        clients[0].shutdown().await?;
+        let ConnectionEnd::AdmittedThenDisconnected(lost) = serve_a.await else {
+            return Err("first acceptor did not disconnect".into());
+        };
+        assert_eq!(
+            owner.lose_control(lost, Duration::ZERO, None).await,
+            ControlLossResult::Recorded,
+        );
+        let (resumed, mut server, mut client) = admit_replacement(&owner, lost).await?;
+        let mut replacement = Box::pin(serve_admitted(&mut server, resumed, &owner, IDLE_LIVENESS));
+        let (generation, inventory) = tokio::select! {
+            end = &mut replacement => return Err(format!("replacement ended during snapshot: {end:?}").into()),
+            snapshot = snapshot(&mut client) => snapshot?,
+        };
+        assert_eq!(generation, lost.continuity.connection_generation + 1);
+        assert_eq!(counts(&inventory, definitions), [GOLD_COUNT, 0]);
+        tokio::select! {
+            end = &mut serve_b => return Err(format!("queued accept ended with {end:?}").into()),
+            checked = result(clients[1], CONFIRM, CommandStatus::Accepted, wire::ResultCode::Stale) => checked?,
+        }
+        assert_eq!(custody(&h.pool).await?, inventory_before);
+        assert_eq!(trade_counts(&h.pool).await?, (0, 0, 0));
+        return Ok(());
+    }
 
     // Suspend before COMMIT with a real database lock so the ACK stall arms
     // exactly the second accept, after all inventory mutations are staged.
@@ -491,13 +538,10 @@ fn resume_frame(lost: AdmittedSession, token: &str) -> TestResult<Vec<u8>> {
     .map_err(debug)
 }
 
-async fn resume(
+async fn admit_replacement(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     lost: AdmittedSession,
-    payload: &[u8],
-    definitions: [u32; 2],
-    outcome: wire::ResultCode,
-) -> TestResult<AdmittedSession> {
+) -> TestResult<(AdmittedSession, DuplexStream, DuplexStream)> {
     let token = RecoverySource::token(72)?;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     write_frame(&mut client, &resume_frame(lost, &token)?).await?;
@@ -519,6 +563,17 @@ async fn resume(
             .message_type(),
         MessageType::ServerResumeAccepted
     );
+    Ok((resumed, server, client))
+}
+
+async fn resume(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    lost: AdmittedSession,
+    payload: &[u8],
+    definitions: [u32; 2],
+    outcome: wire::ResultCode,
+) -> TestResult<AdmittedSession> {
+    let (resumed, mut server, mut client) = admit_replacement(owner, lost).await?;
     let driving = async {
         let (generation, inventory) = snapshot(&mut client).await?;
         assert_eq!(generation, resumed.continuity.connection_generation);
