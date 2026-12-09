@@ -480,7 +480,12 @@ async fn scenario(h: &Harness, case: Scenario) -> TestResult {
                 }
             } else {
                 MovementLocalPosition {
-                    x: position.x + 37,
+                    x: position.x
+                        + if case == Scenario::ReplayRefusal {
+                            38
+                        } else {
+                            37
+                        },
                     y: i32::try_from(index)? - 1,
                     ..position
                 }
@@ -549,6 +554,11 @@ async fn scenario(h: &Harness, case: Scenario) -> TestResult {
         assert_eq!(snapshot(&owner, &players).await?, before);
         return Ok(());
     }
+    let command = if case == Scenario::ReadFailure {
+        21
+    } else {
+        20
+    };
     let cast = if case == Scenario::ConcurrentMove {
         use crate::gameplay_transport::actor_spell::NativeCastDispatch;
         let mut blocker = h.pool.begin().await?;
@@ -622,7 +632,7 @@ async fn scenario(h: &Harness, case: Scenario) -> TestResult {
             );
             assert_eq!(
                 owner
-                    .cast_spell_dispatch(actor, session, 18, intent)
+                    .cast_spell_dispatch(actor, session, 20, intent)
                     .await
                     .ok_or("cooldown cast pending")?
                     .disposition,
@@ -638,15 +648,18 @@ async fn scenario(h: &Harness, case: Scenario) -> TestResult {
             assert_eq!(changed.rows_affected(), 1);
         }
         owner
-            .cast_spell_dispatch(actor, session, 20, intent)
+            .cast_spell_dispatch(actor, session, command, intent)
             .await
             .ok_or("cast pending")?
     };
     let after = snapshot(&owner, &players).await?;
     let receipts = || {
         sqlx::query_scalar::<_, i64>(
-        "SELECT count(*) FROM game_spell_item_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=20",
-    ).bind(session.as_bytes().as_slice()).fetch_one(&h.pool)
+            "SELECT count(*) FROM game_spell_item_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric",
+        )
+        .bind(session.as_bytes().as_slice())
+        .bind(command.to_string())
+        .fetch_one(&h.pool)
     };
     match case {
         Scenario::OnlyCaster
@@ -876,9 +889,25 @@ async fn stale_generation(
     assert_eq!(next, old + 1);
     admitted.continuity.connection_generation = next;
     let session = admitted.game_session_id;
+    admitted
+        .item_fence
+        .as_mut()
+        .ok_or("successor fence")?
+        .connection_generation =
+        crate::foundation::ConnectionGeneration::new(next).map_err(debug)?;
+    owner
+        .states
+        .spell_states
+        .lock()
+        .await
+        .replace_cooldown_transport(
+            admitted.runtime_actor.ok_or("successor actor")?,
+            session,
+            next,
+        );
     let command_id = admitted.continuity.next_command_id;
     let (mut server, mut peer) = tokio::io::duplex(256 * 1024);
-    let serve = async { serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await };
+    let serve = async move { serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await };
     let drive = async move {
         loop {
             let frame = super::party_membership_fixtures::read_live_frame(&mut peer, next).await?;
