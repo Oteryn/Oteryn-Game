@@ -96,32 +96,29 @@ async fn scenario(animate: bool) -> Result<(), Error> {
             },
         )
         .await?;
+        let map = session.world_map_snapshot().ok_or("initial map")?;
+        let target = map
+            .tiles
+            .iter()
+            .find(|tile| tile.position == TARGET)
+            .ok_or("initial target tile")?;
+        assert_eq!(target.items, tile(animate).items);
+        let entities = session.world_entities().ok_or("initial actors")?;
+        assert_eq!(
+            entities
+                .others()
+                .map(|actor| actor.entity)
+                .collect::<Vec<_>>(),
+            if animate { Vec::new() } else { vec![RAT] }
+        );
+        let mut view = PlayView::from_join(session.join_snapshot())?
+            .with_entities(entities.others().copied().collect())?;
+        view.set_live_map(&map)?;
+
         let (link, commands, outbox) = play_channel();
         let task = tokio::spawn(run_session(session, commands, outbox));
-        let mut view = PlayView::new(TileCoord::new(CASTER.x, CASTER.y), CASTER.floor, &[])?;
-        let mut map_ready = false;
-        let mut actors_ready = false;
-        while !map_ready || !actors_ready || link.inventory_panel().inventory.is_none() {
+        while link.inventory_panel().inventory.is_none() {
             if let Some(pushed) = next_push(&link)? {
-                if let Some(actors) = &pushed.entities {
-                    assert_eq!(
-                        actors
-                            .iter()
-                            .find(|actor| actor.position == TARGET)
-                            .map(|actor| actor.entity),
-                        (!animate).then_some(RAT)
-                    );
-                    actors_ready = true;
-                }
-                if let Some(map) = &pushed.map {
-                    let target = map
-                        .tiles
-                        .iter()
-                        .find(|tile| tile.position.x == TARGET.x && tile.position.y == TARGET.y)
-                        .ok_or("initial target tile")?;
-                    assert_eq!(target.items, tile(animate).items);
-                    map_ready = true;
-                }
                 view.apply_pushed(&pushed)?;
             }
             tokio::task::yield_now().await;
