@@ -1,9 +1,11 @@
 use oteryn_client::play::{play_channel, run_session};
 use oteryn_input_actions::{ButtonState, KeyCode, Modifiers, NormalizedInputEvent};
-use oteryn_protocol_oteryn as wire;
+use oteryn_protocol_oteryn::{
+    self as wire,
+    item_view::{EquipmentSlot, EquippedItem},
+};
 use oteryn_session::{
-    Admission, CharacterInventory, EquipmentSlot, EquippedItem, ItemEntry, ItemMoveOutcome,
-    Session, read_frame, write_frame,
+    Admission, CharacterInventory, ItemEntry, ItemMoveOutcome, Session, read_frame, write_frame,
 };
 use std::time::Duration;
 use tokio::io::DuplexStream;
