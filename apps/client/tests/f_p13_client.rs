@@ -82,10 +82,11 @@ fn skills_hud_keeps_trained_current_and_loyalty_levels_distinct_after_reconnect(
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(|| {
-            let runtime = oteryn_client_runtime::ClientRuntime::new()?;
-            runtime.block_on(async {
-                tokio::time::timeout(DEADLINE, reconnect_and_read_hud()).await?
-            })?
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?;
+            runtime
+                .block_on(async { tokio::time::timeout(DEADLINE, reconnect_and_read_hud()).await? })
         })?
         .join()
         .map_err(|_| "P13 client thread panicked")?
@@ -158,9 +159,10 @@ async fn reconnect_and_read_hud() -> Result<(), Error> {
         let frame = read_frame(&mut peer).await?;
         let command = decode_wire_envelope(&frame)?.client_command(2)?;
         assert_eq!(
-            (command.command_id, command.command_type, command.payload),
-            (7, COMMAND_TYPE_SKILL_DISPLAY_QUERY, [].as_slice())
+            (command.command_id, command.command_type),
+            (7, COMMAND_TYPE_SKILL_DISPLAY_QUERY)
         );
+        assert!(command.payload.is_empty());
         write_frame(
             &mut peer,
             &encode_command_result(2, 43, 7, CommandStatus::Accepted, &RECORDED_DISPLAY)?,
