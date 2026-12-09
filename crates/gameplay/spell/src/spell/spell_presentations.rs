@@ -319,7 +319,7 @@ impl SpellPresentationOwner {
             && profile.spell()["execution"]["native_behavior"]["parameters"]["caster_effect"]
                 == "magic_green"
         {
-            allowed.insert("appearance:effect/magic_green");
+            allowed.insert("canary.appearance:effect/magic_green");
         }
         let acquisition = &profile.spell()["execution"]["native_behavior"];
         if acquisition["key"] == "acquire_summon"
