@@ -12,7 +12,7 @@ use crate::gameplay_transport::connection::{
 
 use oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin;
 
-use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellTarget};
+use oteryn_protocol_oteryn::actor_spell::{MAX_VITAL_POOL, SpellCastDisposition, SpellTarget};
 use std::{num::NonZeroU32, time::Duration};
 use tokio::sync::Mutex;
 
@@ -97,7 +97,10 @@ fn run_case(
         .spawn(move || {
             fixture::runtime().map_err(debug)?.block_on(async move {
                 for &(key, vocation, cost) in spells {
-                    let roster_sizes: &[u32] = if reconnect || matches!(cost, Cost::Overflow) {
+                    let roster_sizes: &[u32] = if matches!(cost, Cost::Overflow) {
+                        // With no falloff, 17 full pools exceed u32::MAX.
+                        &[u32::MAX / MAX_VITAL_POOL + 1]
+                    } else if reconnect {
                         &[2]
                     } else {
                         &[2, 3]
@@ -214,18 +217,21 @@ async fn scenario(
         recovery: &h.recovery,
     };
     let source = reconnect.then_some("platform-test");
-    let (first, _) =
-        committed_fresh_player_from_source_owned(&player_owners, 60, 62, 70, now, source)
-            .await
-            .map_err(|error| format!("caster admission: {error}"))?;
-    let (second, _) =
-        committed_fresh_player_from_source_owned(&player_owners, 61, 63, 71, now, source)
-            .await
-            .map_err(|error| format!("member admission: {error}"))?;
-    let (third, _) =
-        committed_fresh_player_from_source_owned(&player_owners, 62, 64, 72, now, source)
-            .await
-            .map_err(|error| format!("third actor admission: {error}"))?;
+    let mut currents = Vec::new();
+    for offset in 0..u8::try_from(members.max(3))? {
+        let (current, _) = committed_fresh_player_from_source_owned(
+            &player_owners,
+            60 + offset,
+            62 + offset,
+            70 + offset,
+            now,
+            source,
+        )
+        .await
+        .map_err(|error| format!("party admission {offset}: {error}"))?;
+        currents.push(current);
+    }
+    let first = currents[0];
     let seal = h.recovery.seal_current().map_err(debug)?;
     let recovery = h
         .root
@@ -252,8 +258,10 @@ async fn scenario(
                 entry["bundle"]["spell"]["identity"]["key"] == "candidate:spell/heal_party"
             })
             .ok_or("authored Heal Party")?;
-        entry["bundle"]["spell"]["execution"]["native_behavior"]["parameters"]["mana"]["base"] =
-            serde_json::json!(u32::MAX);
+        let mana =
+            &mut entry["bundle"]["spell"]["execution"]["native_behavior"]["parameters"]["mana"];
+        mana["base"] = serde_json::json!(MAX_VITAL_POOL);
+        mana["falloff"] = serde_json::json!(1.0);
         input.catalog.bytes = serde_json::to_vec(&catalog)?;
         let sha256 = |bytes: &[u8]| {
             Sha256::digest(bytes)
@@ -319,13 +327,12 @@ async fn scenario(
         1,
         1,
         "runtime-scope-assignment:1",
-        5,
+        members.max(5).try_into()?,
         pin.clone(),
     )
     .map_err(debug)?;
     let mut players = Vec::new();
-    let currents = [&first, &second, &third];
-    for current in currents {
+    for current in &currents {
         let session = current.current_game_session_id();
         let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
         let actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
@@ -343,28 +350,13 @@ async fn scenario(
     let lane = crate::durability::spell_owner_commit::SpellLane::new(world, channel);
     let permit = lane.acquire().await.map_err(|_| "lane")?;
     let mut party = None;
-    for (index, number, action) in [
-        (
-            0,
-            1,
-            PartyAction::Invite {
-                target: *second.current_character_lease().character_id().as_bytes(),
-            },
-        ),
-        (1, 1, PartyAction::Leave),
-        (
-            0,
-            2,
-            PartyAction::Invite {
-                target: *third.current_character_lease().character_id().as_bytes(),
-            },
-        ),
-        (2, 1, PartyAction::Leave),
-    ] {
-        if members == 2 && (index == 2 || (index == 0 && number == 2)) {
-            continue;
-        }
-        let current = [&first, &second, &third][index];
+    let mut commands = Vec::new();
+    for member in 1..usize::try_from(members)? {
+        commands.push((0, u64::try_from(member)?, Some(member)));
+        commands.push((member, 1, None));
+    }
+    for (index, number, invitee) in commands {
+        let current = currents[index];
         let item_fence = crate::durability::item_transfer::CurrentCharacterItemFence {
             character_id: crate::domain::CharacterId::from_bytes(
                 *current.current_character_lease().character_id().as_bytes(),
@@ -393,18 +385,27 @@ async fn scenario(
             )
             .await
             .map_err(debug)?;
-        let action = if index != 0 {
-            PartyAction::Accept {
-                party: party.ok_or("party")?,
-            }
+        let (action, visible) = if let Some(member) = invitee {
+            let (target, target_session) = players[member];
+            let visible = crate::durability::admission_journal::party_target_binding::prove_visible_party_target_in_transaction(
+                &mut tx, &h.root, &authority, &runtime, players[0].0, target, target_session,
+            ).await.map_err(debug)?;
+            (
+                PartyAction::Invite {
+                    target: *currents[member]
+                        .current_character_lease()
+                        .character_id()
+                        .as_bytes(),
+                },
+                visible,
+            )
         } else {
-            action
-        };
-        let visible = if matches!(action, PartyAction::Invite { .. }) {
-            crate::durability::admission_journal::party_target_binding::prove_visible_party_target_in_transaction(&mut tx,&h.root,&authority,&runtime,
-                players[0].0,players[if number == 1 { 1 } else { 2 }].0,players[if number == 1 { 1 } else { 2 }].1).await.map_err(debug)?
-        } else {
-            None
+            (
+                PartyAction::Accept {
+                    party: party.ok_or("party")?,
+                },
+                None,
+            )
         };
         let receipt = crate::durability::world_party::apply_world_party_command_in_transaction(
             &mut tx,
@@ -533,7 +534,7 @@ async fn scenario(
         .await?;
         if index == 0 && cost.is_none() {
             // Pass the donor's registered-base gate before testing scaled overflow.
-            facts.max_mana = u32::MAX;
+            facts.max_mana = MAX_VITAL_POOL;
         }
         let runtime = owner.runtime.lock().await;
         let mut states = owner.states.spell_states.lock().await;
