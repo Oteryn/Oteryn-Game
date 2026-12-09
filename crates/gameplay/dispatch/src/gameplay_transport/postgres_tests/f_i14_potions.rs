@@ -641,6 +641,27 @@ async fn check_keg(
             None,
             "retired keg cannot accept another fill"
         );
+        // The dispenser declines the retired instance, and the enclosing USE owner
+        // emits the terminal refusal for the stale target.
+        let rejected = owner
+            .use_craft(
+                actor,
+                UseCommand {
+                    command_id: 4,
+                    ..command
+                },
+                UseIntent {
+                    target: UseTarget::Item(4_u64.try_into()?),
+                    use_with: None,
+                    use_with_map_item: Some(MapUseTarget::Item(3_u64.try_into()?)),
+                    use_with_position: None,
+                },
+                Some(ItemKey::Instance(id(73))),
+                Some(ItemKey::Instance(id(72))),
+            )
+            .await
+            .ok_or("retired keg must settle as a refusal")?;
+        assert_eq!(rejected.disposition, UseDisposition::Rejected);
     } else {
         assert_eq!(fill(1, 2, 71).await?, Some(UseDisposition::NotPossible));
     }
