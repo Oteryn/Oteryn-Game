@@ -919,3 +919,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 }
+
+fn draw(draw: u64) -> u64 {
+    #[cfg(test)]
+    if let Some(injected) = test_draw::take() {
+        return injected;
+    }
+    draw
+}
+#[cfg(test)]
+pub(super) mod test_draw {
+    use std::cell::Cell;
+    thread_local! { static NEXT:Cell<Option<u64>>=const {Cell::new(None)}; }
+    pub(in crate::gameplay_transport) fn set(draw: u64) {
+        NEXT.set(Some(draw));
+    }
+    pub(super) fn take() -> Option<u64> {
+        NEXT.take()
+    }
+}
