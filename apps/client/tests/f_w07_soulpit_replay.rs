@@ -3,8 +3,12 @@ use oteryn_renderer::TileCoord;
 use oteryn_session::test_support::wire;
 use oteryn_session::{Admission, CharacterId, Session, read_frame, write_frame};
 use serde::Deserialize;
-use std::path::Path;
+use std::io::Cursor;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+#[path = "f_w07_soulpit_replay/f_w07_recorded.rs"]
+mod recorded;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -39,19 +43,16 @@ struct CapturedCommand {
 #[test]
 fn f_w07_soulpit_actual_entry_refusal_and_return_replay_preserves_scene_and_inventory() -> TestResult
 {
-    let Some(directory) = std::env::var_os("OTERYN_TEST_W07_CAPTURE_DIR") else {
-        return Ok(());
-    };
-    let directory = std::path::PathBuf::from(directory);
+    let directory = std::env::var_os("OTERYN_TEST_W07_CAPTURE_DIR").map(PathBuf::from);
     std::thread::Builder::new()
         .name("f-w07-client-replay".into())
         .stack_size(64 << 20)
         .spawn(move || {
             let runtime = oteryn_client_runtime::ClientRuntime::new()?;
             runtime.block_on(async {
-                let entry = load(&directory.join("f_w07_entry.json"))?;
-                let refusal = load(&directory.join("f_w07_refusal.json"))?;
-                let returned = load(&directory.join("f_w07_return.json"))?;
+                let entry = load(directory.as_deref(), "f_w07_entry.json")?;
+                let refusal = load(directory.as_deref(), "f_w07_refusal.json")?;
+                let returned = load(directory.as_deref(), "f_w07_return.json")?;
                 let core_definition =
                     replay(entry, (32375, 31158, -8), (32373, 31151, -8), None, 2, 1, "Entered activity instance")
                         .await?;
@@ -67,8 +68,14 @@ fn f_w07_soulpit_actual_entry_refusal_and_return_replay_preserves_scene_and_inve
         .map_err(|_| "W07 client replay thread panicked")?
 }
 
-fn load(path: &Path) -> TestResult<Capture> {
-    Ok(serde_json::from_slice(&std::fs::read(path)?)?)
+fn load(directory: Option<&Path>, file: &str) -> TestResult<Capture> {
+    if let Some(directory) = directory {
+        return Ok(serde_json::from_slice(&std::fs::read(
+            directory.join(file),
+        )?)?);
+    }
+    let mut recordings = zip::ZipArchive::new(Cursor::new(hex(recorded::RECORDINGS)?))?;
+    Ok(serde_json::from_reader(recordings.by_name(file)?)?)
 }
 
 fn hex(text: &str) -> TestResult<Vec<u8>> {
