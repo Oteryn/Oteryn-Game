@@ -3,15 +3,14 @@ use super::cyclopedia_fixtures::support;
 use super::fixture::{Harness, debug, id, join_two, run};
 use super::{Dependencies, TestResult, prepare_current_session, reset};
 use crate::foundation::{ChannelContentPin, ChannelRuntimeV1, NodeId};
-use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
-    ConnectionEnd, FirstEntryOutcome, IDLE_LIVENESS, serve_admitted,
+    ConnectionEnd, FirstEntryOutcome, IDLE_LIVENESS, fresh_capability_selection, serve_admitted,
 };
 use crate::map::boot::{BootPins, BundleWorld, boot};
 use crate::map::facts::ItemDefinition;
 use oteryn_protocol_oteryn::presentation::{
-    CAPABILITY_AMBIENT_SOUND_V1, CAPABILITY_PRESENTATION_V1, PresentationEvent,
-    PresentationEventKind, STATE_DOMAIN_AMBIENT_SOUND, STATE_DOMAIN_WORLD_PRESENTATION,
+    CAPABILITY_AMBIENT_SOUND_V1, CAPABILITY_ITEM_EFFECTS_V1, PresentationEvent,
+    PresentationEventKind, STATE_DOMAIN_AMBIENT_SOUND, STATE_DOMAIN_ITEM_EFFECTS,
     decode_presentation_batch,
 };
 use oteryn_protocol_oteryn::world_spatial::{
@@ -245,22 +244,15 @@ fn walk(ambient: bool) -> TestResult {
         let mut admitted = deps.admitted;
         admitted.runtime_actor = Some(deps.actor);
         admitted.first_entry = FirstEntryOutcome::Positioned;
-        let mut caps = vec![4, 6, CAPABILITY_PRESENTATION_V1];
+        // Keep the shared sound refresh active even without ambient negotiation.
+        let mut caps = vec![6];
         if ambient {
             caps.push(CAPABILITY_AMBIENT_SOUND_V1);
         }
-        use crate::gameplay_transport::connection::FreshAdmissionAuthority as _;
-        let native_presentation = owner.native_world_presentation_available().await;
-        assert!(
-            native_presentation,
-            "the bundle room supplies native presentation"
-        );
-        let offered = crate::gameplay_transport::native_cue_offer::offered(
-            owner.offered_capabilities(),
-            native_presentation,
-        );
-        admitted.continuity.selected_capabilities =
-            SelectedCapabilities::select(&offered, &caps).ok_or("wire selection")?;
+        caps.push(CAPABILITY_ITEM_EFFECTS_V1);
+        admitted.continuity.selected_capabilities = fresh_capability_selection(&owner, &caps)
+            .await
+            .ok_or("wire selection")?;
         assert_eq!(admitted.continuity.selected_capabilities.as_slice(), &caps);
         let (mut server, mut client) = tokio::io::duplex(1 << 20);
         let client_flow = async {
@@ -425,12 +417,8 @@ impl AmbientFrames {
                         assert_eq!(delta.new_revision, delta.base_revision + 1);
                         self.cues.push(*cue_id);
                     }
-                    STATE_DOMAIN_WORLD_PRESENTATION => {
-                        let events = decode_presentation_batch(delta.payload).map_err(debug)?;
-                        assert!(!events.iter().any(|event| matches!(
-                            event.kind,
-                            PresentationEventKind::AmbientSound { .. }
-                        )));
+                    STATE_DOMAIN_ITEM_EFFECTS => {
+                        return Err("STEP unexpectedly emitted an item-effect delta".into());
                     }
                     _ => {}
                 }
