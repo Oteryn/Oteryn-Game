@@ -22,6 +22,25 @@ fn id(marker: u8) -> [u8; 16] {
     id
 }
 
+fn own_actor(position: ActorPosition) -> wire::world_spatial_entities::WorldSpatialEntity {
+    use wire::world_spatial_entities as entities;
+    entities::WorldSpatialEntity {
+        motion: None,
+        entity: entities::EntityRef {
+            identity: [5; 16],
+            generation: 1,
+        },
+        kind: entities::EntityKind::Player,
+        display_name: None,
+        position,
+        detail: entities::EntityDetail::Actor {
+            direction: wire::world_spatial::StepDirection::South,
+            appearance_ref: 1,
+            health_percent: 100,
+        },
+    }
+}
+
 async fn join(peer: &mut tokio::io::DuplexStream, selected: &[u32]) -> Result<(), Error> {
     read_frame(peer).await?;
     write_frame(
@@ -52,21 +71,7 @@ async fn join(peer: &mut tokio::io::DuplexStream, selected: &[u32]) -> Result<()
                     content_generation: [1; 32],
                     actor_position: position,
                     own_identity: [5; 16],
-                    entities: vec![entities::WorldSpatialEntity {
-                        motion: None,
-                        entity: entities::EntityRef {
-                            identity: [5; 16],
-                            generation: 1,
-                        },
-                        kind: entities::EntityKind::Player,
-                        display_name: None,
-                        position,
-                        detail: entities::EntityDetail::Actor {
-                            direction: wire::world_spatial::StepDirection::South,
-                            appearance_ref: 1,
-                            health_percent: 100,
-                        },
-                    }],
+                    entities: vec![own_actor(position)],
                 },
             )
             .map_err(|error| format!("{error:?}"))?,
@@ -246,7 +251,7 @@ async fn replay_session(
                 content_generation: [1; 32],
                 actor_position,
                 enter: vec![],
-                update: vec![],
+                update: vec![own_actor(actor_position)],
                 leave: vec![],
             },
         )
