@@ -241,12 +241,12 @@ async fn replay(capabilities: &[u32]) -> Result<(), Error> {
     let menu = Menu::new(Target::Item(bag), false, false);
     let intent = wire::world_object::encode_use_item_intent(bag);
     for (id, payload, expected) in [(2, payload, text), (3, &[8, 1][..], "Use: completed")] {
-        let before = link.world_context_feedback();
         assert!(view.world_context_choose(&link, &menu, Action::Use));
+        let pending = link.world_context_feedback();
         respond(&mut peer, id, 2, &intent, payload).await?;
         render_until(&mut view, &link, |view| {
             link.world_context_feedback().is_some_and(|current| {
-                Some(current.as_str()) != before.as_deref() && view.hud_status().contains(&current)
+                Some(current.as_str()) != pending.as_deref() && view.hud_status().contains(&current)
             })
         })
         .await?;
