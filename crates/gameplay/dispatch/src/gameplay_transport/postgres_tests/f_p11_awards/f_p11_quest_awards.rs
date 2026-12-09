@@ -380,16 +380,33 @@ async fn complete_and_read_notice(
             assert_eq!(watermark??, AchievementWatermark { fact_count: 0, total_points: 0 });
         }
     }
-    let reply = owner
-        .npc_talk(
-            admitted.runtime_actor.ok_or("quest actor")?,
-            command,
-            NpcTalkIntent {
-                npc_actor: dragon,
-                text: finale.into(),
-            },
-        )
-        .await;
+    let settle_finale = async {
+        let actor = admitted.runtime_actor.ok_or("quest actor")?;
+        let reply = owner
+            .npc_talk(
+                actor,
+                command,
+                NpcTalkIntent {
+                    npc_actor: dragon,
+                    text: finale.into(),
+                },
+            )
+            .await;
+        if reply.unknown {
+            owner
+                .resume_npc_bank(actor, command)
+                .await
+                .ok_or("finale reconciliation")
+        } else {
+            Ok(reply)
+        }
+    };
+    // Drive the connection while the finale settles. Its remaining startup
+    // reads can still hold the durability root after the snapshot frame.
+    let reply = tokio::select! {
+        end = &mut serving => return Err(format!("quest connection ended: {end:?}").into()),
+        reply = tokio::time::timeout(Duration::from_secs(15), settle_finale) => reply??,
+    };
     assert!(!reply.unknown);
     assert_eq!(reply.disposition, NpcIntentDisposition::Ok);
     assert_eq!(
