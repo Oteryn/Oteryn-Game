@@ -1,4 +1,6 @@
+#[path = "f_i16_refusals/f_i16_grant_reconnect.rs"]
 mod f_i16_grant_reconnect;
+#[path = "f_i16_refusals/f_i16_trade_expiry.rs"]
 mod f_i16_trade_expiry;
 
 use std::{cell::Cell, sync::Arc, time::Duration};
@@ -139,26 +141,21 @@ fn scenario(case: Case) -> TestResult {
                     .fetch_one(&harness.pool)
                     .await?;
             use crate::world_party_runtime_postgres_cases::{
-                FreshPlayerOwners, committed_fresh_player, committed_fresh_player_from_source_owned,
+                FreshPlayerOwners, committed_fresh_player_from_source_owned,
             };
-            let peer = if recovery.is_some() {
-                committed_fresh_player_from_source_owned(
-                    &FreshPlayerOwners {
-                        root: harness.root.clone(),
-                        node: harness.node.clone(),
-                        recovery: &harness.recovery,
-                    },
-                    61,
-                    64,
-                    71,
-                    now,
-                    Some("platform-test"),
-                )
-                .await?
-                .0
-            } else {
-                committed_fresh_player(&harness, 61, 64, 71, now).await?
-            };
+            let (peer, _) = committed_fresh_player_from_source_owned(
+                &FreshPlayerOwners {
+                    root: harness.root.clone(),
+                    node: harness.node.clone(),
+                    recovery: &harness.recovery,
+                },
+                61,
+                64,
+                71,
+                now,
+                recovery.as_ref().map(|_| "platform-test"),
+            )
+            .await?;
             let character = *peer.commit().character_id().as_bytes();
             seed_character_backpack_id(
                 &harness,
