@@ -552,6 +552,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return None;
             }
             Ok(None) => {}
+            Err(
+                crate::durability::DurabilityError::CommitOutcomeUnknown
+                | crate::durability::DurabilityError::RootTaskFailed
+                | crate::durability::DurabilityError::RootPassDeadlineExceeded,
+            ) => {
+                super::command_write::record_unresolved();
+                return Some(None);
+            }
+            Err(
+                crate::durability::DurabilityError::CommitTransactionTimeout
+                | crate::durability::DurabilityError::CommitRejected,
+            ) => return Some(Some(UseOutcome::rejected())),
             Err(_) => {
                 self.states.command_ingress.set_use_receipt(reference, None);
                 super::command_write::record_read_failed();

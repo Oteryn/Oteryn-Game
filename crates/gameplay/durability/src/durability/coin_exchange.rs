@@ -154,7 +154,18 @@ impl DurabilityRoot {
                 ($transaction:expr, $phase:literal) => {{
                     #[cfg(any(test, feature = "test-support"))]
                     let probe = audit_commit_probe::CommitProbe::start(diagnostic_root, command, $phase, deadline);
-                    let result = $transaction.commit(deadline).await;
+                    let commit = $transaction.commit(deadline);
+                    #[cfg(any(test, feature = "test-support"))]
+                    let commit = async {
+                        if $phase == "finalization" && STALL_COIN_FINALIZATION.try_with(|_| ()).is_ok() {
+                            let (result, reached) = super::db::with_stalled_commit_response(commit).await;
+                            STALL_COIN_FINALIZATION.with(|state| state.set(reached));
+                            result
+                        } else {
+                            commit.await
+                        }
+                    };
+                    let result = commit.await;
                     #[cfg(any(test, feature = "test-support"))]
                     probe.finish(&result);
                     result
@@ -251,6 +262,19 @@ impl DurabilityRoot {
             Ok(Some(CoinExchangeReceipt { npc_identity: identity.try_into().map_err(|_| DurabilityError::InvalidStoredState)?, npc_generation: generation, line, changed: result == 1 }))
         })).await
     }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+tokio::task_local! {
+    static STALL_COIN_FINALIZATION: std::cell::Cell<bool>;
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub async fn with_stalled_coin_finalization<F: std::future::Future>(operation: F) -> (F::Output, bool) {
+    STALL_COIN_FINALIZATION.scope(std::cell::Cell::new(false), async {
+        let result = operation.await;
+        (result, STALL_COIN_FINALIZATION.with(std::cell::Cell::get))
+    }).await
 }
 
 /// Temporary, exact-command diagnostics consumed only by the native coin fixture.
