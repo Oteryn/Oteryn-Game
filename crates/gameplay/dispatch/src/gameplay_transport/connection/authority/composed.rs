@@ -1764,7 +1764,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         command: UseCommand,
         input: crate::durability::house_furniture_destroy::HouseDestroyCommand,
-    ) -> Option<UseOutcome> {
+    ) -> Option<Result<UseOutcome, crate::durability::DurabilityError>> {
         self.destroy_house_furniture_impl(actor, command, input)
             .await
     }

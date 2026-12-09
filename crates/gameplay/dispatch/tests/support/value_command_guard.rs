@@ -59,6 +59,7 @@ pub(in crate::gameplay_transport) fn value_command_guard() -> Result<(), Box<dyn
                 .ok_or("mechanic name")?;
             let Some(commands) = source
                 .lines()
+                .take_while(|line| *line != "[route]")
                 .find_map(|line| line.strip_prefix("commands="))
             else {
                 // Offer-only fragments have no commands or route to inventory.

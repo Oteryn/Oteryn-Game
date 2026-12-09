@@ -61,6 +61,10 @@ pub(in crate::gameplay_transport) enum UseReceipt {
     },
     Planting(Vec<u8>),
     PromotionScroll(PromotionScrollReceiptKey),
+    HouseGuildCommand(
+        CurrentCharacterItemFence,
+        std::sync::Arc<super::super::use_receipt_recovery::HouseGuildCommandReceipt>,
+    ),
     QuickLoot {
         command_type: u32,
     },

@@ -1,5 +1,29 @@
 use super::*;
 impl DurabilityRoot {
+    pub async fn read_guild_resign_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        resign: GuildResignRequest,
+    ) -> Result<Option<GuildOutcome>> {
+        let binding = resign_binding(&fence, &resign)?;
+        let recovery = authority.record_for(self).map_err(|_| GuildError::NotCurrent)?;
+        let node = node.clone();
+        self.issue_ready_semantic_pass().await?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            let result = async {
+                lock_fenced_guild_operation(&mut tx, &recovery, &resign.common).await?;
+                if crate::durability::character_progression::assert_session_fence(&mut tx, &fence, &node).await?.is_err() {
+                    return Err(GuildError::NotCurrent);
+                }
+                replay(&mut tx, &resign.common, &binding).await
+            }.await;
+            crate::durability::db::commit_semantic_read(tx, deadline).await?;
+            Ok(result)
+        })).await?
+    }
+
     /// Both moves into a NEW level1/2 consume their actual Account's native Premium decision.
     pub async fn commit_guild_resign(
         &self,

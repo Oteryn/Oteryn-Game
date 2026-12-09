@@ -962,7 +962,7 @@ pub trait FreshAdmissionAuthority {
         _actor: ExactActorRef,
         _command: UseCommand,
         _input: crate::durability::house_furniture_destroy::HouseDestroyCommand,
-    ) -> impl Future<Output = Option<UseOutcome>> {
+    ) -> impl Future<Output = Option<Result<UseOutcome, crate::durability::DurabilityError>>> {
         async { None }
     }
 

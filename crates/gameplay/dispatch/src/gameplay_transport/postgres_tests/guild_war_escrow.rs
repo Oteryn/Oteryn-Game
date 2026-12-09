@@ -10,3 +10,9 @@ fn guild_war_escrow_refuses_unfunded_acceptance_and_settles_refunds_and_timeout(
     eprintln!("POSTGRES_CASE_COMPLETED guild_war_escrow");
     Ok(())
 }
+
+#[test]
+fn guild_war_reserves_and_settles_each_guild_stake() -> TestResult {
+    use super::guild_war_fixtures::{WireCase, threaded_wire_scenario};
+    threaded_wire_scenario(WireCase::War)
+}

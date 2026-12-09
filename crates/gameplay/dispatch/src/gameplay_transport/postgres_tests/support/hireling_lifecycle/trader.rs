@@ -109,3 +109,140 @@ pub(super) async fn scenario(h:&Harness,owner:&ComposedFreshAdmission<'_, '_, '_
 }
 
 async fn count(h:&Harness,sql:&'static str)->TestResult<i64> {Ok(sqlx::query_scalar(sql).fetch_one(&h.pool).await?)}
+
+pub(super) async fn maximum_sell_all(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: AdmittedSession,
+    actor: ExactActorRef,
+    hireling: [u8; 16],
+) -> TestResult {
+    use crate::domain::hireling::catalogue;
+    use crate::gameplay_transport::connection::{
+        FreshAdmissionAuthority as _, test_npc_shop_route,
+    };
+    use crate::gameplay_transport::session_ingress::{CommandAction, SessionCommandStream};
+    use oteryn_protocol_oteryn::{
+        ClientCommandView, CommandStatus, command_receipt::ReceiptKey, npc_shop,
+    };
+
+    let (position, highest) = catalogue::offers(11)
+        .enumerate()
+        .filter(|(_, offer)| offer.side == catalogue::Side::Sell)
+        .max_by_key(|(_, offer)| offer.price)
+        .ok_or("largest hireling sell offer")?;
+    let item = format!(
+        "oteryn:item.tibia.i{}",
+        catalogue::ROWS[highest.row].item_id
+    );
+    super::super::item_look_fixtures::seed_main_backpack(h, &[(&item, 1)]).await?;
+    super::cook::entitlement(h, id(41), 1004, true).await?;
+    let npc = prepare_npc(owner, admitted, actor, hireling).await?;
+    let page = format!("buy loot {}", position / wire::MAX_OFFERS + 1);
+    let mut window = None;
+    for (command_id, text) in [(100, "hi"), (101, "goods"), (102, page.as_str())] {
+        let talk = owner
+            .npc_talk(
+                actor,
+                UseCommand {
+                    game_session_id: admitted.game_session_id,
+                    command_id,
+                    item_fence: admitted.item_fence,
+                },
+                wire::NpcTalkIntent {
+                    npc_actor: npc,
+                    text: text.into(),
+                },
+            )
+            .await;
+        assert_eq!(talk.disposition, wire::NpcIntentDisposition::Ok, "{text}");
+        window = talk.window;
+    }
+    let window = window.ok_or("trade window")?;
+    let (_, revision) = window.open.ok_or("open window")?;
+    let index = position % wire::MAX_OFFERS;
+    assert_eq!(u64::from(window.offers[index].unit_price), highest.price);
+    let payload = npc_shop::encode_npc_shop_intent(&npc_shop::NpcShopIntent {
+        npc_actor: npc,
+        catalogue_revision: revision,
+        offer_index: u32::try_from(index)?,
+        side: wire::NpcTradeSide::Sell,
+        action: npc_shop::NpcShopAction::SellAll,
+        expected_unit_price: u32::try_from(highest.price)?,
+    })
+    .map_err(debug)?;
+    let sale_id = admitted.continuity.next_command_id;
+    let command = ClientCommandView {
+        command_id: sale_id,
+        command_type: npc_shop::COMMAND_TYPE_NPC_SHOP,
+        payload: &payload,
+    };
+    let mut commands = SessionCommandStream::open(owner.session_commands(), &admitted)
+        .ok_or("shop command stream")?;
+    assert!(matches!(
+        commands.begin_command(
+            command,
+            &admitted,
+            admitted.continuity.server_sequence,
+            false
+        ),
+        Ok(CommandAction::Execute)
+    ));
+    let result = test_npc_shop_route(owner, &mut admitted, command).await;
+    let stored: (i64, i64) =
+        sqlx::query_as("SELECT quantity, total_gold_units FROM game_npc_trades WHERE sell_all")
+            .fetch_one(&h.pool)
+            .await?;
+    assert_eq!(
+        stored,
+        (1, i64::try_from(highest.price)?),
+        "sell-all committed"
+    );
+    let (status, body) =
+        result.ok_or("command 97 ended without a reply after the sell-all committed")?;
+    assert_eq!(status, CommandStatus::Accepted);
+    let sale = npc_shop::decode_npc_shop_result(&body).map_err(debug)?;
+    assert_eq!((sale.sold_units, sale.total_gold_units), (1, highest.price));
+    admitted.continuity.server_sequence += 1;
+    let frame = oteryn_protocol_oteryn::encode_command_result(
+        admitted.continuity.connection_generation,
+        admitted.continuity.server_sequence,
+        sale_id,
+        status,
+        &body,
+    )
+    .map_err(debug)?;
+    commands
+        .terminalize(sale_id, &frame)
+        .ok_or("terminal shop command")?;
+    admitted.continuity.next_command_id = commands.next_command_id();
+    drop(commands);
+
+    let query = npc_shop::encode_receipt_query(ReceiptKey {
+        original_session: oteryn_protocol_oteryn::GameSessionId::decode(
+            admitted.game_session_id.as_bytes(),
+        )
+        .map_err(debug)?,
+        original_command_id: std::num::NonZeroU64::new(sale_id).ok_or("sale ordinal")?,
+    });
+    let replies = super::super::server_modal_bed::receipt_exchange(
+        owner,
+        admitted,
+        npc_shop::COMMAND_TYPE_NPC_SHOP,
+        &[&query],
+        None,
+    )
+    .await?;
+    let [(status, body)] = replies.as_slice() else {
+        return Err("expected one receipt reply".into());
+    };
+    assert_eq!(*status, CommandStatus::Accepted);
+    assert_eq!(
+        npc_shop::ReceiptReply::decode(body),
+        Some(npc_shop::ReceiptReply::Sold {
+            units: 1,
+            gold: highest.price,
+        })
+    );
+    Ok(())
+}

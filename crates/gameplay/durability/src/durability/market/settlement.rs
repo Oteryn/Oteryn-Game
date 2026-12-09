@@ -4,6 +4,9 @@ use crate::character_recovery_fence::CharacterRecoveryFenceV1;
 use crate::durability::DurabilityRoot;
 use crate::durability::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use crate::durability::character_progression::assert_market_item_fence;
+use crate::durability::command_replay::{
+    CommittedCommandFamily, CommittedCommandKey, encode_receipt_fence,
+};
 use crate::durability::db::{
     begin_semantic_transaction, bound_periodic_lock_wait, commit_semantic_transaction,
     try_lock_admission_relations,
@@ -25,6 +28,142 @@ pub struct MarketMutation {
     pub request: MarketRequest,
     pub definition: Option<super::super::item_mint::TypedDefinitionRef>,
     pub town: u16,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct MarketReceiptKey {
+    action: u8,
+    kind: i16,
+    offer: [u8; 16],
+    binding: [u8; 32],
+}
+
+impl MarketMutation {
+    pub fn receipt_key(&self, fence: CurrentCharacterItemFence) -> Result<CommittedCommandKey> {
+        let (key, _) = self.receipt_bindings(fence)?;
+        Ok(CommittedCommandKey {
+            command: self.command,
+            fence,
+            family: CommittedCommandFamily::Market(key),
+        })
+    }
+
+    fn receipt_bindings(
+        &self,
+        fence: CurrentCharacterItemFence,
+    ) -> Result<(MarketReceiptKey, [u8; 32])> {
+        let action = self.request.action;
+        let kind = match action {
+            5 | 6 => 1,
+            7 => 3,
+            8 => 2,
+            _ => return Err(invalid()),
+        };
+        if self.command.game_session_id() != fence.game_session_id {
+            return Err(invalid());
+        }
+        let mut hash = Sha256::new();
+        hash.update(b"oteryn:market:v1");
+        hash.update(fence.character_id.as_bytes());
+        hash.update(fence.runtime_scope.world_id().as_bytes());
+        hash.update(wire::encode_request(self.request).map_err(|_| invalid())?);
+        if let Some(definition) = &self.definition {
+            hash.update(definition.production_key.as_bytes());
+            hash.update([0]);
+            hash.update(definition.revision_ref.as_bytes());
+        }
+        let legacy: [u8; 32] = hash.finalize().into();
+        // The receipt row already binds the actor and session ordinal. Use the
+        // existing request_binding to also prove the issuing generations.
+        let mut hash = Sha256::new();
+        hash.update(b"oteryn:market:receipt:v2");
+        hash.update(legacy);
+        hash.update(encode_receipt_fence(fence));
+        let binding = hash.finalize().into();
+        let offer = if kind == 1 {
+            market_transaction(self.command)
+        } else {
+            self.request.offer
+        };
+        Ok((
+            MarketReceiptKey {
+                action,
+                kind,
+                offer,
+                binding,
+            },
+            legacy,
+        ))
+    }
+}
+
+fn market_transaction(command: CommandRef) -> [u8; 16] {
+    let mut hash = Sha256::new();
+    hash.update(b"oteryn:market-transaction:v1");
+    hash.update(command.game_session_id().as_bytes());
+    hash.update(command.command_id().get().to_be_bytes());
+    let digest = hash.finalize();
+    let mut transaction = [0; 16];
+    transaction.copy_from_slice(&digest[..16]);
+    transaction[6] = (transaction[6] & 15) | 0x70;
+    transaction[8] = (transaction[8] & 63) | 0x80;
+    transaction
+}
+
+impl MarketReceiptKey {
+    /// Only a successful mutation can qualify the pending ordinal for reconnect.
+    pub(in crate::durability) async fn read_resume_success_locked(
+        self,
+        tx: &mut Transaction<'_, Postgres>,
+        command: CommandRef,
+        fence: CurrentCharacterItemFence,
+    ) -> Result<Option<MarketReply>> {
+        let reply = self
+            .read_outcome(tx, command, fence, self.binding)
+            .await?
+            .map(|outcome| self.decode_outcome(&outcome))
+            .transpose()?;
+        Ok(reply.filter(|reply| reply.code == 1))
+    }
+
+    async fn read_outcome(
+        self,
+        tx: &mut Transaction<'_, Postgres>,
+        command: CommandRef,
+        fence: CurrentCharacterItemFence,
+        binding: [u8; 32],
+    ) -> Result<Option<Vec<u8>>> {
+        sqlx::query_scalar(
+            "SELECT outcome FROM game_market_operations
+             WHERE occurrence = decode('0101','hex') || $1 || $2
+               AND world_id = encode($3,'hex')::uuid AND actor = encode($4,'hex')::uuid
+               AND kind = $5 AND request_binding = $6",
+        )
+        .bind(command.game_session_id().as_bytes().as_slice())
+        .bind(command.command_id().get().to_be_bytes().as_slice())
+        .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
+        .bind(fence.character_id.as_bytes().as_slice())
+        .bind(self.kind)
+        .bind(binding.as_slice())
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(Into::into)
+    }
+
+    fn decode_outcome(self, outcome: &[u8]) -> Result<MarketReply> {
+        let [code @ (1..=10 | 15), offer @ ..] = outcome else {
+            return Err(invalid());
+        };
+        if offer != self.offer {
+            return Err(invalid());
+        }
+        Ok(MarketReply {
+            action: self.action,
+            code: *code,
+            offer: self.offer,
+            rows: Vec::new(),
+        })
+    }
 }
 
 pub struct MarketPage {
@@ -76,46 +215,19 @@ impl DurabilityRoot {
         end: Instant,
         mut reprove: &(dyn Fn() -> Option<u8> + Sync),
     ) -> Result<MarketReply> {
+        let (receipt, legacy_binding) = mutation.receipt_bindings(fence)?;
         let MarketMutation { command, request, definition, town } = mutation;
-        let encoded = wire::encode_request(request).map_err(|_| invalid())?;
-        if command.game_session_id() != fence.game_session_id || !matches!(request.action, 5..=8) {
-            return Err(invalid());
-        }
         let recovery = authority
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        let mut hash = Sha256::new();
-        hash.update(b"oteryn:market:v1");
-        hash.update(fence.character_id.as_bytes());
-        hash.update(fence.runtime_scope.world_id().as_bytes());
-        hash.update(&encoded);
-        if let Some(definition) = &definition {
-            hash.update(definition.production_key.as_bytes());
-            hash.update([0]);
-            hash.update(definition.revision_ref.as_bytes());
-        }
-        let binding: [u8; 32] = hash.finalize().into();
-        let mut id = Sha256::new();
-        id.update(b"oteryn:market-transaction:v1");
-        id.update(command.game_session_id().as_bytes());
-        id.update(command.command_id().get().to_be_bytes());
-        let digest = id.finalize();
-        let mut transaction = [0; 16];
-        transaction.copy_from_slice(&digest[..16]);
-        transaction[6] = (transaction[6] & 15) | 0x70;
-        transaction[8] = (transaction[8] & 63) | 0x80;
-        let offer = if matches!(request.action, 5 | 6) {
-            transaction
-        } else {
-            request.offer
-        };
-        let kind: i16 = match request.action {
-            5 | 6 => 1,
-            7 => 3,
-            8 => 2,
-            _ => return Err(invalid()),
-        };
+        let transaction = market_transaction(command);
+        let MarketReceiptKey {
+            offer,
+            kind,
+            binding,
+            ..
+        } = receipt;
         let placement = if matches!(request.action, 5 | 6) {
             let side = if request.action == 5 {
                 Side::Buy
@@ -154,14 +266,20 @@ impl DurabilityRoot {
             assert_recovery_fence(&mut tx,&recovery).await?;
             try_lock_admission_relations(&mut tx).await?;
             assert_market_item_fence(&mut tx,&fence,&node).await?.map_err(|_|DurabilityError::InvalidStoredState)?;
-            let outcome:Vec<u8>=sqlx::query_scalar("SELECT game_market_write(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,$4::text::numeric,$5::text::numeric,$6::text::numeric,encode($7,'hex')::uuid,$8,encode($9,'hex')::uuid,$10,$11,$12,$13,$14,$15,$16,$17,$18)")
+            // Keep live retries of pre-upgrade receipts compatible. Only a
+            // generation-bound receipt is eligible for continuity recovery.
+            let outcome = if let Some(outcome) = receipt.read_outcome(&mut tx, command, fence, legacy_binding).await? {
+                outcome
+            } else {
+                sqlx::query_scalar("SELECT game_market_write(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,$4::text::numeric,$5::text::numeric,$6::text::numeric,encode($7,'hex')::uuid,$8,encode($9,'hex')::uuid,$10,$11,$12,$13,$14,$15,$16,$17,$18)")
                 .bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(fence.game_session_id.as_bytes().as_slice())
                 .bind(fence.connection_generation.get().to_string()).bind(fence.character_lease_generation.to_string()).bind(command.command_id().get().to_string())
                 .bind(transaction.as_slice()).bind(kind).bind(offer.as_slice()).bind(key).bind(revision).bind(if request.action==5 {1_i16}else{2_i16})
                 .bind(i32::try_from(request.amount).map_err(|_|invalid())?).bind(i64::try_from(request.price).map_err(|_|invalid())?).bind(request.anonymous).bind(i32::from(town)).bind(binding.as_slice()).bind(fee_cause)
-                .fetch_one(&mut *tx).await?;
-            if outcome.len()!=17 || !matches!(outcome[0],1..=10 | 15) || outcome[1..]!=offer {return Err(invalid());}
-            if let Some(plan)=placement.filter(|_|outcome[0]==1) {
+                .fetch_one(&mut *tx).await?
+            };
+            let reply = receipt.decode_outcome(&outcome)?;
+            if let Some(plan)=placement.filter(|_|reply.code==1) {
                 let values=sqlx::query("SELECT fee,escrow_delta FROM game_market_settlements WHERE transaction_id=encode($1,'hex')::uuid AND kind=1 LIMIT 1").bind(transaction.as_slice()).fetch_one(&mut *tx).await?;
                 if values.try_get::<i64,_>("fee")?!=i64::try_from(plan.fee).map_err(|_|invalid())?
                     || values.try_get::<i64,_>("escrow_delta")?!=i64::try_from(plan.escrow).map_err(|_|invalid())?
@@ -171,7 +289,6 @@ impl DurabilityRoot {
                 tx.rollback().await?;
                 return Ok(MarketReply { action: 0, code, offer: [0; 16], rows: Vec::new() });
             }
-            let reply=MarketReply{action:request.action,code:outcome[0],offer,rows:Vec::new()};
             commit_semantic_transaction(tx,deadline).await?;
             Ok(reply)
         })).await

@@ -85,6 +85,21 @@ pub(super) fn with_command_refusal_detail(
     offered
 }
 
+/// A payload extension must travel with its parent route's current offer.
+pub(super) fn retain_receipt_offer(
+    mut offered: Vec<OfferedCapability>,
+    capability: u32,
+    parent: u32,
+) -> Vec<OfferedCapability> {
+    if offered
+        .binary_search_by_key(&parent, |entry| entry.id)
+        .is_err()
+    {
+        offered.retain(|entry| entry.id != capability);
+    }
+    offered
+}
+
 // Materialize the protocol's generated facts at compile time; no allocation or runtime scan.
 const fn offers<const N: usize>(entries: &[(u32, &'static [u32])]) -> [OfferedCapability; N] {
     assert!(entries.len() == N);
