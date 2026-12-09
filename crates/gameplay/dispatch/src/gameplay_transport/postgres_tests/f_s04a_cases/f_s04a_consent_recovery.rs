@@ -217,11 +217,9 @@ async fn replay_consent(
     assert_eq!(resumed.continuity.connection_generation, 2);
     assert_eq!(resumed.continuity.next_command_id, consent_id + 1);
 
-    assert!(
-        pending
-            .commit(PremiumStatus::NotCurrent, None)
-            .await
-            .is_err()
+    assert_eq!(
+        pending.commit(PremiumStatus::NotCurrent, None).await?,
+        serde_json::json!({"code": 10, "revision": 0, "number": 0, "wait": 0})
     );
     // A new command presented by the old connection is also fenced before writing.
     let stale = old_owner
