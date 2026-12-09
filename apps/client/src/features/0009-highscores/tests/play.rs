@@ -1,4 +1,4 @@
-use crate::combat_input::{CombatCommand, CombatReport, PlayCommand};
+use crate::combat_input::{CombatCommand, CombatReport};
 use crate::play::{Stepper, play_channel, run_session};
 use oteryn_client_runtime::{
     ClientRuntime,
@@ -19,6 +19,20 @@ struct HighscoresPeer {
     commands: std::sync::Arc<std::sync::Mutex<Vec<u32>>>,
 }
 impl Stepper for HighscoresPeer {
+    async fn feature_exchange(
+        &mut self,
+        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+        _: Option<crate::play::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp>,
+        progress: &oteryn_session::ExchangeProgress,
+    ) -> Result<oteryn_session::GatedCommandResult, oteryn_session::SessionError> {
+        let reply = self.server_mechanic(&oteryn_client_runtime::server_mechanic::ServerMechanicCommand {
+            capability: command.capability,
+            command_type: command.kind,
+            payload: command.payload.clone(),
+        }).await?;
+        crate::play::tests::tests_audit::fixture_feature_exchange(command, progress, reply)
+    }
+
     fn drain(&mut self) -> Vec<SessionEvent> {
         vec![]
     }
@@ -180,7 +194,10 @@ fn scenario_category(category: u32) -> Result<(), String> {
         }
         Ok(())
     };
-    wait(&|| link.highscores_panel().selected)?;
+    wait(&|| {
+        let mailbox = crate::play::mailbox::lock(&link.mailbox);
+        mailbox.highscores.selected && !mailbox.scope_initialize
+    })?;
     let event = NormalizedInputEvent::Key {
         code: KeyCode::new(11).map_err(|e| e.to_string())?,
         state: ButtonState::Pressed,
@@ -279,14 +296,14 @@ fn phosphorus_record_category_uses_real_play_queue_and_displays_victory() -> Res
         category: 16,
         vocation: 0,
     });
-    let Ok(crate::combat_input::PlayCommand::ServerMechanic(command)) = commands.try_recv() else {
+    let Some(command) = commands.try_recv().ok().and_then(|marker| outbox.fixture_feature_command(marker)) else {
         return Err("missing highscore play command".into());
     };
     let Some(index) = highscores::category_selection(16) else {
         return Err("missing Phosphorus combo category".into());
     };
     assert_eq!(highscores::CATEGORIES[index], "Phosphorus Record");
-    assert_eq!((command.capability, command.command_type), (9, 14));
+    assert_eq!((command.capability, command.kind), (9, 14));
     let query = wire::decode_highscores_query(&command.payload).map_err(|e| format!("{e:?}"))?;
     assert_eq!(query.category, 16);
     let result = wire::HighscoresResult {
@@ -332,11 +349,11 @@ fn populated_then_delayed_no_data_keeps_the_newer_highscores_filter() -> Result<
             payload: wire::encode_highscores_result(&result).map_err(|e| format!("{e:?}"))? })
     };
     link.highscores_request(Action::Filter { category: 1, vocation: 0 });
-    let PlayCommand::ServerMechanic(old_command) = commands.try_recv().map_err(|e| e.to_string())? else { return Err("old query".into()) };
+    let Some(old_command) = outbox.fixture_feature_command(commands.try_recv().map_err(|e| e.to_string())?) else { return Err("old query".into()) };
     assert_eq!(wire::decode_highscores_query(&old_command.payload).map_err(|e| format!("{e:?}"))?.category, 1);
     outbox.highscores_result(&response(1, 1, vec![])?);
     link.highscores_request(Action::Filter { category: 2, vocation: 0 });
-    let PlayCommand::ServerMechanic(new_command) = commands.try_recv().map_err(|e| e.to_string())? else { return Err("new query".into()) };
+    let Some(new_command) = outbox.fixture_feature_command(commands.try_recv().map_err(|e| e.to_string())?) else { return Err("new query".into()) };
     assert_eq!(wire::decode_highscores_query(&new_command.payload).map_err(|e| format!("{e:?}"))?.category, 2);
     outbox.highscores_result(&response(2, 2, vec![wire::HighscoreRow { rank: 1, name: "Newest".into(), vocation: "knight".into(), level: 10, value: 20 }])?);
     outbox.highscores_result(&response(1, 1, vec![])?);
@@ -365,12 +382,12 @@ fn reordered_highscores_pages_and_dropped_reply_do_not_borrow_rows() -> Result<(
     };
     for (id, category, name) in [(1, 3, "old"), (2, 4, "new")] {
         link.highscores_request(Action::Filter { category, vocation: 0 });
-        let PlayCommand::ServerMechanic(command) = commands.try_recv().map_err(|e| e.to_string())? else { return Err("query".into()) };
+        let Some(command) = outbox.fixture_feature_command(commands.try_recv().map_err(|e| e.to_string())?) else { return Err("query".into()) };
         assert_eq!(wire::decode_highscores_query(&command.payload).map_err(|e| format!("{e:?}"))?.category, category);
         outbox.highscores_result(&result(id, category, name)?);
     }
     link.highscores_request(Action::Filter { category: 5, vocation: 0 });
-    let PlayCommand::ServerMechanic(command) = commands.try_recv().map_err(|e| e.to_string())? else { return Err("query".into()) };
+    let Some(command) = outbox.fixture_feature_command(commands.try_recv().map_err(|e| e.to_string())?) else { return Err("query".into()) };
     assert_eq!(wire::decode_highscores_query(&command.payload).map_err(|e| format!("{e:?}"))?.category, 5);
     outbox.highscores_result(&result(1, 3, "old")?);
     let panel = link.highscores_panel();
@@ -408,7 +425,10 @@ fn highscores_catalogue_exchange(battleye: bool, expected: [u32; 2]) -> Result<(
             let (link, commands, outbox) = play_channel();
             let mut task = tokio::spawn(run_session(peer, commands, outbox));
             tokio::time::timeout(Duration::from_secs(5), async {
-                while !link.highscores_panel().catalogue_selected {
+                while {
+                    let mailbox = crate::play::mailbox::lock(&link.mailbox);
+                    !mailbox.highscores.catalogue_selected || mailbox.scope_initialize
+                } {
                     tokio::task::yield_now().await;
                 }
             }).await.map_err(|e| e.to_string())?;
@@ -441,10 +461,10 @@ fn loyalty_v1_retains_old_query_bytes() -> Result<(), String> {
         category: 13,
         vocation: 0,
     });
-    let Ok(crate::combat_input::PlayCommand::ServerMechanic(command)) = commands.try_recv() else {
+    let Some(command) = commands.try_recv().ok().and_then(|marker| outbox.fixture_feature_command(marker)) else {
         return Err("missing Loyalty command".into());
     };
-    assert_eq!((command.capability, command.command_type), (9, 14));
+    assert_eq!((command.capability, command.kind), (9, 14));
     assert_eq!(command.payload, [0x08, 13, 0x18, 1, 0x30, 1]);
     Ok(())
 }

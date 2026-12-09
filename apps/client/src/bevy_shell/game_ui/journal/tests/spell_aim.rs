@@ -28,7 +28,11 @@ fn s6_facing_default_spellbook_slot_one_preserves_explicit_aim() -> Result {
     )?;
     outbox.bevy_journal_spellbook_select();
     open_spells(&mut host);
-    assert!(matches!(commands.try_recv()?, PlayCommand::Feature(_)));
+    assert!(
+        outbox
+            .fixture_feature_command(commands.try_recv()?)
+            .is_some()
+    );
     let page = Page {
         page: 0,
         total: 1,

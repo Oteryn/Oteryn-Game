@@ -1,5 +1,6 @@
 use super::{E, Preview, Reply, Scope, bind_effect_preview, read_error, refused};
-use crate::durability::admin_value::stats::{CorrectionAudit, CorrectionRules, StatsPatch};
+use crate::character_recovery_fence::SealedCharacterRecoveryFence;
+use crate::durability::admin_value::stats::{CorrectionRules, StatsPatch};
 use crate::durability::admin_value::{
     CharacterAdminRecovery, CharacterTarget, Error, GrantRequest, LockedCharacter, Refusal,
 };
@@ -48,8 +49,32 @@ impl<'a> Owner<'a> {
         native: Option<&'a NativeGameplayState>,
         config: &'a Config,
     ) -> Option<Self> {
+        Self::with_recovery(
+            CharacterAdminRecovery::capture(root, authority).ok()?,
+            native,
+            config,
+        )
+    }
+
+    pub(super) fn capture_offline(
+        seal: &SealedCharacterRecoveryFence<'_>,
+        native: Option<&'a NativeGameplayState>,
+        config: &'a Config,
+    ) -> Option<Self> {
+        Self::with_recovery(
+            CharacterAdminRecovery::for_offline_operation(seal),
+            native,
+            config,
+        )
+    }
+
+    fn with_recovery(
+        recovery: CharacterAdminRecovery,
+        native: Option<&'a NativeGameplayState>,
+        config: &'a Config,
+    ) -> Option<Self> {
         Some(Self {
-            recovery: CharacterAdminRecovery::capture(root, authority).ok()?,
+            recovery,
             native,
             blessings: BlessingCatalogue::load().ok()?,
             config,
@@ -99,6 +124,7 @@ pub(super) async fn prepare(
     scope: &Scope<'_>,
     request: &Request,
     evidence: &Value,
+    agent: &str,
     command: NodeCommand,
     attempt: Attempt,
 ) -> Result<(NodeResult, Option<Preview>), Reply> {
@@ -150,6 +176,7 @@ pub(super) async fn prepare(
         .ok_or_else(|| refused(E::AdmControlMissing))?;
     let actor = Actor {
         request,
+        agent,
         environment: &environment,
         issuer: &issuer,
         operation,
@@ -166,6 +193,7 @@ pub(super) async fn prepare(
 
 struct Actor<'a> {
     request: &'a Request,
+    agent: &'a str,
     environment: &'a str,
     issuer: &'a str,
     operation: Uuid,

@@ -18,6 +18,16 @@ struct Peer {
     activity_scope: Option<Vec<u8>>,
 }
 impl Stepper for Peer {
+    async fn feature_exchange(
+        &mut self,
+        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+        _: Option<crate::play::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp>,
+        progress: &oteryn_session::ExchangeProgress,
+    ) -> Result<oteryn_session::GatedCommandResult, oteryn_session::SessionError> {
+        let reply = self.feature(command).await?;
+        crate::play::tests::tests_audit::fixture_feature_exchange(command, progress, reply)
+    }
+
     fn feature_snapshot(&self, domain: u32) -> Option<Vec<u8>> {
         (domain == 99)
             .then(|| self.activity_scope.clone())

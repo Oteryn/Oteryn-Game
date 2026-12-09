@@ -1,5 +1,5 @@
 #[path = "input/bulk.rs"]
-pub(super) mod bulk;
+pub(in crate::play) mod bulk;
 use crate::combat_input::PlayCommand;
 use crate::play::{GroundItem, PlayLink, PlayView, mailbox::lock};
 use oteryn_client_runtime::container_tree::{ContainerViewIntent, ItemHandle};
@@ -118,7 +118,10 @@ impl PlayLink {
         if mailbox.world_input_blocked() || mailbox.inventory_shutdown {
             return false;
         }
-        let Some(seek) = mailbox.containers.request_page(view_id, handle, current, action) else {
+        let Some(seek) = mailbox
+            .containers
+            .request_page(view_id, handle, current, action)
+        else {
             return false;
         };
         self.enqueue_page_seek(&mut mailbox, seek)
@@ -141,7 +144,10 @@ impl PlayLink {
         let width = source
             .capacity
             .min(oteryn_session::container_tree::MAX_CONTAINER_VIEW_ENTRIES as u8);
-        let Some(seek) = mailbox.containers.request_contents_page(source, offset, width) else {
+        let Some(seek) = mailbox
+            .containers
+            .request_contents_page(source, offset, width)
+        else {
             return false;
         };
         self.enqueue_page_seek(&mut mailbox, seek)
@@ -230,7 +236,10 @@ impl PlayLink {
         counted: bool,
         equipment: bool,
     ) {
-        if views.as_ref().is_some_and(|views| views.views.iter().any(|view| view.browse.is_some())) {
+        if views
+            .as_ref()
+            .is_some_and(|views| views.views.iter().any(|view| view.browse.is_some()))
+        {
             outbox.browse_field_initialize(true);
         }
         outbox.inventory_initialize(inventory, counted);

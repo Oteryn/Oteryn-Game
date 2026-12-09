@@ -687,7 +687,8 @@ fn actor_trace(
             if !has_text(&mut app, "Elite Knight") {
                 return Err("confirmed vocation did not reach the rendered filter".into());
             }
-            let PlayCommand::Feature(query) = outbox.scope_command(&receiver)? else {
+            let Some(query) = outbox.fixture_feature_command(outbox.scope_command(&receiver)?)
+            else {
                 return Err("expected filtered spellbook query".into());
             };
             assert_eq!(query.capability, 449);
@@ -761,7 +762,7 @@ fn open_journal(
     use oteryn_client_runtime::spell_catalog::spellbook_details::Page;
 
     crate::bevy_shell::lifecycle_open_journal(app);
-    let PlayCommand::Feature(query) = outbox.scope_command(receiver)? else {
+    let Some(query) = outbox.fixture_feature_command(outbox.scope_command(receiver)?) else {
         return Err("expected Journal spellbook query".into());
     };
     assert_eq!(query.capability, 449);

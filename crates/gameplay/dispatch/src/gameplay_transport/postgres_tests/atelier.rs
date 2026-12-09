@@ -507,6 +507,44 @@ fn scenario() -> TestResult {
 
 // Reapply on initialized and then paid history: proof arms must not accumulate,
 // immutable receipts must survive, and historical imbuement fees stay NOT VALID.
+#[test]
+fn paid_refusal_migration_applies_twice() -> TestResult {
+    if crate::bestiary_postgres_harness::configured_admin().is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            run(async |admin| {
+                let h = Harness::create_with_admission_seed(
+                    admin, "paid_refusal_migration", true, false,
+                ).await?;
+                let mut tx = h.pool.begin().await?;
+                sqlx::raw_sql("DROP TABLE game_character_atelier_refusal_receipts, game_character_vessel_refusal_receipts")
+                    .execute(&mut *tx).await?;
+                let migration = include_str!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../../../apps/game-server/migrations/3699_paid_gem_refusal_receipts.sql"
+                ));
+                for _ in 0..2 {
+                    sqlx::raw_sql(migration).execute(&mut *tx).await?;
+                }
+                let triggers: i64 = sqlx::query_scalar(
+                    "SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal
+                      AND tgrelid IN ('game_character_atelier_refusal_receipts'::regclass,
+                                      'game_character_vessel_refusal_receipts'::regclass)",
+                ).fetch_one(&mut *tx).await?;
+                assert_eq!(triggers, 4);
+                tx.rollback().await?;
+                h.cleanup().await
+            }).map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "Refusal migration PostgreSQL thread panic")??;
+    eprintln!("PAID_REFUSAL_MIGRATION POSTGRES_CASE_COMPLETED");
+    Ok(())
+}
+
 async fn migration_reapplication(h: &Harness) -> TestResult {
     let state = stored(h).await?;
     let definitions = |pool: sqlx::PgPool| async move {

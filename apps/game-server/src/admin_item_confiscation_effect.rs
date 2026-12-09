@@ -50,7 +50,7 @@ pub async fn dispatch_confiscation(
     .execute(&mut *effect)
     .await?;
     check_window(&mut effect, request).await?;
-    let (issuer, binding) = authorize_item_delivery(
+    authorize_item_delivery(
         &mut effect,
         request,
         agent,
@@ -58,32 +58,19 @@ pub async fn dispatch_confiscation(
         CONFISCATE_PERMISSION,
     )
     .await?;
-    let character_locked: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM game_character_roots WHERE character_id=$1 FOR UPDATE)",
-    )
-    .bind(character)
-    .fetch_one(&mut *effect)
-    .await?;
+    let character_locked: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT FROM game_admin_lock_character_root($1))")
+            .bind(character)
+            .fetch_one(&mut *effect)
+            .await?;
     if !character_locked {
         return Err(PreviewFailure::NotIssued(E::AdmTargetNotFound));
     }
-    let _: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT i.item_instance_id FROM game_item_instances i
-          WHERE i.item_instance_id IN (
-             SELECT b.item_instance_id FROM game_item_container_slots b
-              WHERE b.character_id=$1 AND b.world_id=$2
-             UNION ALL
-             SELECT e.item_instance_id FROM game_item_container_slots b
-               JOIN game_item_container_entries e ON e.parent_item_instance_id=b.item_instance_id
-                 AND e.character_id=b.character_id AND e.world_id=b.world_id
-              WHERE b.character_id=$1 AND b.world_id=$2
-          ) ORDER BY i.item_instance_id LIMIT $3 FOR UPDATE OF i",
-    )
-    .bind(character)
-    .bind(world)
-    .bind(MAX_DIRECT_ENTRIES + 2)
-    .fetch_all(&mut *effect)
-    .await?;
+    let _: Vec<Uuid> = sqlx::query_scalar("SELECT game_admin_lock_confiscation_items($1,$2)")
+        .bind(character)
+        .bind(world)
+        .fetch_all(&mut *effect)
+        .await?;
     check_window(&mut effect, request).await?;
     let (owner, mut entries) =
         load_backpack(&mut effect, (account, character, world), item).await?;
@@ -108,26 +95,15 @@ pub async fn dispatch_confiscation(
     let entry = entries.remove(index);
     let inventory_revision = inventory_revision(&request.target, &owner, &entries)?;
 
-    let returned: String = sqlx::query_scalar(
-        "SELECT game_admin_item_confiscate_effect(
-             $1,(q->>'admin_operation_id')::uuid,$2,(p->>'line_id')::uuid,$3,$4,$5,
-             $6::text::numeric,$7,$8,$9,(p->>'expected_custody_revision')::numeric,
-             (p->>'quantity')::bigint,p->>'item_definition_key',p->>'definition_revision',
-             (p->>'provenance_ref')::uuid,(q->>'expires_at')::timestamptz)
-         FROM (SELECT $10::jsonb AS q, $10::jsonb->'params' AS p) AS input",
-    )
-    .bind(issuer)
-    .bind(binding)
-    .bind(account)
-    .bind(character)
-    .bind(world)
-    .bind(&owner.lease_generation)
-    .bind(item)
-    .bind(required_uuid(Some(&entry.parent))?)
-    .bind(required_uuid(Some(&entry.placement_transaction))?)
-    .bind(sqlx::types::Json(request))
-    .fetch_one(&mut *effect)
-    .await?;
+    let sqlx::types::Json(returned): sqlx::types::Json<String> =
+        sqlx::query_scalar("SELECT game_admin_dispatch_item_effect($1,$2,$3::text::numeric,$4,$5)")
+            .bind(sqlx::types::Json(request))
+            .bind(agent)
+            .bind(&owner.lease_generation)
+            .bind(required_uuid(Some(&entry.parent))?)
+            .bind(required_uuid(Some(&entry.placement_transaction))?)
+            .fetch_one(&mut *effect)
+            .await?;
     let status = match returned.as_str() {
         "ADM_FORBIDDEN" => Err(PreviewFailure::NotIssued(E::AdmForbidden)),
         "ADM_AGENT_SUPERSEDED" => Err(PreviewFailure::NotIssued(E::AdmAgentSuperseded)),

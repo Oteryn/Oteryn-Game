@@ -8,7 +8,7 @@ fn player_context_revalidates_exact_entity_generation_floor_and_party_snapshot()
     };
     let (mut owner, mut commands, outbox) = host()?;
     owner.play.as_ref().ok_or("play")?.link.open_party();
-    let _ = command(&mut commands)?;
+    let _ = command(&outbox, &mut commands)?;
     publish(&outbox, &state(), party::PartyDisposition::Ok)?;
     let tile = TileCoord::new(101, 100);
     let entity = EntityRef {
@@ -59,7 +59,7 @@ fn player_context_revalidates_exact_entity_generation_floor_and_party_snapshot()
     assert!(!invite(&owner, &target));
     owner.play.as_mut().ok_or("play")?.view = view()?.with_entities(vec![player])?;
     assert!(invite(&owner, &target));
-    let sent = command(&mut commands)?;
+    let sent = command(&outbox, &mut commands)?;
     assert_eq!(
         party::decode_party_intent(&sent.payload).map_err(|_| "invite")?,
         party::PartyIntent::Invite(entity)
@@ -77,7 +77,7 @@ fn player_context_revalidates_exact_entity_generation_floor_and_party_snapshot()
         .ok_or("play")?
         .link
         .party_request(Intent::Refresh);
-    let _ = command(&mut commands)?;
+    let _ = command(&outbox, &mut commands)?;
     let mut updated = state();
     updated.members[0].leader = false;
     updated.members[1].leader = true;

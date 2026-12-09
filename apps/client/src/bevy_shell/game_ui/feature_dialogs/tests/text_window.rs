@@ -192,9 +192,9 @@ fn house_query_rejects_identical_panel_from_new_activity() {
 
 #[test]
 fn house_list_window_sends_existing_list_intent() -> TestResult {
-    use crate::{combat_input::PlayCommand, play::play_channel};
+    use crate::play::play_channel;
     use oteryn_protocol_oteryn::house as wire;
-    let (link, mut receiver, _) = play_channel();
+    let (link, mut receiver, outbox) = play_channel();
     link.bevy_house_list_fixture();
     let expected = link.house_panel();
     let mut fields = expected.fields.clone();
@@ -208,7 +208,7 @@ fn house_list_window_sends_existing_list_intent() -> TestResult {
         fields,
         3,
     );
-    let PlayCommand::Feature(command) = receiver.try_recv()? else {
+    let Some(command) = outbox.fixture_feature_command(receiver.try_recv()?) else {
         return Err("list intent".into());
     };
     assert_eq!((command.capability, command.kind), (49, 56));
@@ -497,9 +497,9 @@ fn house_list_window_uses_selected_house_name() -> TestResult {
 
 #[test]
 fn house_browser_bid_sends_existing_auction_intent() -> TestResult {
-    use crate::{combat_input::PlayCommand, play::play_channel};
+    use crate::play::play_channel;
     use oteryn_protocol_oteryn::house as wire;
-    let (link, mut receiver, _) = play_channel();
+    let (link, mut receiver, outbox) = play_channel();
     link.bevy_house_list_fixture();
     let expected = link.house_panel();
     let mut fields = expected.fields.clone();
@@ -523,7 +523,7 @@ fn house_browser_bid_sends_existing_auction_intent() -> TestResult {
         fields,
         2,
     );
-    let PlayCommand::Feature(command) = receiver.try_recv()? else {
+    let Some(command) = outbox.fixture_feature_command(receiver.try_recv()?) else {
         return Err("auction intent".into());
     };
     let intent = wire::decode_house_intent(&command.payload).map_err(|e| format!("{e:?}"))?;

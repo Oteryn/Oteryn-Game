@@ -289,7 +289,7 @@ fn market_stash_book_refusal_survives_first_catalogue() -> TestResult {
     outbox.bevy_stash_initialize(true);
     outbox.bevy_stash_actions_selected();
     link(&app)?.open_stash();
-    assert!(matches!(commands.try_recv()?, PlayCommand::Stash(_)));
+    assert!(outbox.stash_fixture_request(commands.try_recv()?).is_some());
     outbox.bevy_stash_result(&StashResponse {
         status: CommandStatus::Accepted,
         reply: stash::StashReply {
