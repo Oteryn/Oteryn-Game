@@ -235,7 +235,7 @@ fn exercise(case: Case, name: &'static str) -> TestResult {
                 tokio::time::timeout(
                     Duration::from_secs(10),
                     super::admitted_wire_fixtures::drive(&owner, &mut admitted, async |peer| {
-                        let kind = u32::from(COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT);
+                        let kind = COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT;
                         let payload = encode_step_intent(StepDirection::East);
                         let original = peer.send(command_id, kind, &payload).await?;
                         assert_eq!(
