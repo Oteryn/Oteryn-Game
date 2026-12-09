@@ -469,6 +469,12 @@ fn apply_damage_spell(
     ghulosh_beam: bool,
 ) -> Result<(), ()> {
     let mut spells = std::mem::take(&mut states.monster_spells);
+    let hunter_arrow = parent_source.ability.key == "oteryn:ability.creature.hunter.attack-2";
+    let previous_cast = if hunter_arrow {
+        spells.retained_activity_time(proposal.issuer, proposal.list, proposal.entry_index)
+    } else {
+        None
+    };
     let execute = if phosphorus_curse {
         crate::creature_damage_spell::DamageSpellOwner::execute_current_target_condition
     } else {
@@ -493,6 +499,16 @@ fn apply_damage_spell(
         spells.retained_activity_time(proposal.issuer, proposal.list, proposal.entry_index);
     states.monster_spells = spells;
     if let Ok(outcome) = result {
+        if hunter_arrow
+            && activity_time.is_some()
+            && activity_time != previous_cast
+            && outcome
+                .targets
+                .iter()
+                .any(|(target, hit)| *target == proposal.target && hit.is_ok())
+        {
+            publish_hunter_arrow(runtime, room, proposal, reader.stamp);
+        }
         if ghulosh_beam {
             states.native_callbacks.commit_ghulosh_beam(
                 runtime,
@@ -551,6 +567,32 @@ fn apply_damage_spell(
         );
     }
     Ok(())
+}
+
+fn publish_hunter_arrow(
+    runtime: &ChannelRuntimeV1,
+    room: &QualifiedNativeEntryRoom,
+    proposal: &ProfileAbilityProposal,
+    stamp: RuntimeWorkStamp,
+) {
+    use super::super::soul_war_scene::wire_position;
+    use crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle;
+    use crate::map::{boot::BundleCollisionIndexExt, facts::CreatureVisualCue};
+
+    let Bundle(index) = room.movement_cells().index() else {
+        return;
+    };
+    // Canary hunter.lua:103 uses the arrow projectile. CONST_ANI_ARROW is 3
+    // in content/presentations/bindings/client-ids.json.
+    if let (Ok(from), Ok(to)) = (
+        runtime.read_actor_position(proposal.issuer),
+        runtime.read_actor_position(proposal.target),
+    ) && let (Some(from), Some(to)) =
+        (wire_position(from.position()), wire_position(to.position()))
+        && let Some(cue) = CreatureVisualCue::missile(runtime, stamp, proposal.issuer, from, to, 3)
+    {
+        index.map().facts.emit_creature_visual(runtime, cue);
+    }
 }
 
 pub(in crate::gameplay_transport) fn record_native_player_hit(
