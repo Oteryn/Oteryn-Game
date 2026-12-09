@@ -128,6 +128,21 @@ pub(super) fn record_transport_failure(cause: tcp_tls::FrameFailure) {
 }
 
 #[cfg(test)]
+pub(super) async fn capture_transport_failure<T>(
+    work: impl Future<Output = T>,
+) -> (T, Option<tcp_tls::FrameFailure>) {
+    CONNECTION_FAILURE
+        .scope(RefCell::default(), async {
+            let result = connection::join_recovery::JOIN_RECOVERY
+                .scope(connection::join_recovery::JoinRecovery::default(), work)
+                .await;
+            let cause = CONNECTION_FAILURE.with(|failure| failure.borrow().cause);
+            (result, cause)
+        })
+        .await
+}
+
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ReconnectCheckpoint {
     ServeEnded,

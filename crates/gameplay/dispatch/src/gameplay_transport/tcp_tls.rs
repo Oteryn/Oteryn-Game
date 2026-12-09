@@ -25,16 +25,19 @@ pub(super) fn record_protocol_failure(error: &crate::foundation::FoundationProto
     let stage = match error {
         MalformedEnvelope => "envelope",
         MalformedFrame => "frame_length",
-        _ => return,
+        _ => "protocol",
     };
     record_failure(stage, &io::ErrorKind::InvalidData.into());
 }
 
-pub(super) fn decode_ingress_envelope(
-    frame: &[u8],
-) -> Result<crate::foundation::WireEnvelopeView<'_>, crate::foundation::FoundationProtocolError> {
-    crate::foundation::decode_wire_envelope(frame)
-        .inspect_err(|_| record_failure("envelope", &io::ErrorKind::InvalidData.into()))
+pub(super) fn record_transport_timeout(stage: &'static str) -> io::Error {
+    let error = io::Error::from(io::ErrorKind::TimedOut);
+    record_failure(stage, &error);
+    error
+}
+
+pub(super) fn record_write_timeout() -> io::Error {
+    record_transport_timeout("write")
 }
 
 pub(super) fn tls_config(
@@ -163,6 +166,7 @@ impl FrameReader {
 #[cfg(test)]
 tokio::task_local! {
     pub(in crate::gameplay_transport) static FAIL_FRAME_WRITE: fn(&[u8]) -> bool;
+    pub(in crate::gameplay_transport) static STALL_FRAME_WRITE: fn(&[u8]) -> bool;
 }
 
 pub(super) async fn write_frame<W: AsyncWrite + Unpin>(
@@ -194,6 +198,13 @@ pub(super) async fn write_frame_with_progress<W: AsyncWrite + Unpin>(
             .unwrap_or(false)
         {
             return Err(io::ErrorKind::BrokenPipe.into());
+        }
+        #[cfg(test)]
+        if STALL_FRAME_WRITE
+            .try_with(|stall| stall(body))
+            .unwrap_or(false)
+        {
+            std::future::pending::<()>().await;
         }
         let written = writer.write(&prefix).await?;
         if written == 0 {

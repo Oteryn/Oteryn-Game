@@ -2,7 +2,6 @@
 mod vip_presence;
 
 use super::*;
-use crate::gameplay_transport::tcp_tls::decode_ingress_envelope;
 use crate::gameplay_transport::{ReceiptOutcome, operator_event, record_join_progress};
 
 mod achievement_notices;
@@ -267,12 +266,13 @@ struct ServeState {
 /// A wire command belongs to one GameSession, even when a successor restarts
 /// generation1/command1 on the same socket. Never acknowledge stale-session
 /// bytes against the successor's fresh counter or charge its ingress window.
+/// Lookahead also uses this validator, so terminal callers record any loss.
 fn command_session_matches(
     frame: &[u8],
     admitted: AdmittedSession,
     required: bool,
 ) -> Result<bool, FoundationProtocolError> {
-    let envelope = decode_ingress_envelope(frame)?;
+    let envelope = decode_wire_envelope(frame)?;
     if envelope.message_type() != MessageType::ClientCommand
         || envelope.connection_generation() != admitted.continuity.connection_generation
     {
@@ -416,6 +416,18 @@ where
     ))
 }
 
+#[inline(never)]
+fn start_hold_refused<S>(
+    stream: &mut S,
+    admitted: AdmittedSession,
+    policy: LivenessPolicy,
+) -> std::pin::Pin<Box<impl Future<Output = ConnectionEnd> + '_>>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    Box::pin(hold_refused(stream, admitted, policy))
+}
+
 async fn write_join_snapshot<S: AsyncWrite + Unpin>(
     stream: &mut S,
     fence: crate::gameplay_transport::spell_cooldowns::JoinSnapshotFence,
@@ -424,7 +436,11 @@ async fn write_join_snapshot<S: AsyncWrite + Unpin>(
     policy: LivenessPolicy,
 ) -> Option<std::io::Result<()>> {
     let stall_bound = policy.interval.saturating_mul(policy.missed_limit);
-    let timed_out = || Some(Err(std::io::Error::from(std::io::ErrorKind::TimedOut)));
+    let timed_out = || {
+        Some(Err(
+            crate::gameplay_transport::tcp_tls::record_write_timeout(),
+        ))
+    };
     // Decision A: each frame is one peer-write leaf with its own stall bound, taken
     // again per frame; the timer stays outside the generation fence. The last frame
     // records publication in the same fenced future, so no pause can land between.
@@ -570,7 +586,7 @@ where
         }) {
             // House services carry their own routing and view futures. Keep that
             // branch off the Channel connection's inline future, as for autowalk.
-            admitted = match Box::pin(house_transfer::serve(
+            admitted = match house_transfer::start(
                 stream,
                 admitted,
                 authority,
@@ -583,7 +599,7 @@ where
                     deadline: join_deadline.take(),
                     repaired_io: repaired_io.take(),
                 },
-            ))
+            )
             .await
             {
                 Ok(next) => next,
@@ -604,7 +620,7 @@ where
             return if join_deadline.is_some() {
                 join_unavailable_by(stream, admitted, generation, join_deadline).await
             } else {
-                Box::pin(hold_refused(stream, admitted, policy)).await
+                start_hold_refused(stream, admitted, policy).await
             };
         };
         record_join_progress("baseline", admitted.first_entry);
@@ -617,12 +633,12 @@ where
             return if join_deadline.is_some() {
                 join_unavailable_by(stream, admitted, generation, join_deadline).await
             } else {
-                Box::pin(hold_refused(stream, admitted, policy)).await
+                start_hold_refused(stream, admitted, policy).await
             };
         };
         // Keep the join snapshot and its temporary session state out of the
         // connection coroutine, which also carries the live command path.
-        let setup = Box::pin(setup::prepare(
+        let setup = setup::start(
             stream,
             &mut admitted,
             authority,
@@ -630,7 +646,7 @@ where
             actor,
             baseline,
             integrity,
-        ));
+        );
         let prepared = match join_deadline.take() {
             Some(deadline) => crate::durability::with_holder_deadline(deadline, setup).await,
             None => setup.await,

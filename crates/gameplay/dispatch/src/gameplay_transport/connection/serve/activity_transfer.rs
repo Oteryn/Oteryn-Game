@@ -114,7 +114,7 @@ where
     )
     .await
     .map_err(|_| ServeEnd::ControlLost("activity_transfer"))??;
-    let envelope = decode_ingress_envelope(&frame).map_err(ServeEnd::Closed)?;
+    let envelope = decode_wire_envelope(&frame).map_err(ServeEnd::Closed)?;
     let command = envelope
         .client_command(session.generation)
         .map_err(ServeEnd::Closed)?;
@@ -170,7 +170,7 @@ async fn read_acknowledgement<S: AsyncRead + Unpin>(
             .next(stream)
             .await
             .map_err(|_| ServeEnd::Disconnected)?;
-        let envelope = decode_ingress_envelope(&frame).map_err(ServeEnd::Closed)?;
+        let envelope = decode_wire_envelope(&frame).map_err(ServeEnd::Closed)?;
         envelope
             .validate(crate::foundation::Direction::ClientToServer, true)
             .map_err(ServeEnd::Closed)?;

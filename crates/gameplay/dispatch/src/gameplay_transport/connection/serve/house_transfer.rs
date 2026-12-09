@@ -101,6 +101,7 @@ pub(super) async fn execute<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
     session.sequence = sequence;
     if let Some(next) = next {
         session.admitted = next;
+        crate::gameplay_transport::listener::transport_owner(session.admitted);
     }
     write_frame(stream, &result)
         .await
@@ -128,6 +129,30 @@ pub(super) struct Join<'a> {
 }
 
 /// House custody serves commands within the admitted House scope.
+// Keep the House coroutine's construction out of the Channel poll frame.
+#[inline(never)]
+pub(super) fn start<'a, 'root: 'a, S, A>(
+    stream: &'a mut S,
+    admitted: AdmittedSession,
+    authority: &'a A,
+    root_authority: &'root A,
+    server_messages: &'a mut Option<ServerMessageConnection<'root, A>>,
+    join: Join<'a>,
+) -> std::pin::Pin<Box<impl Future<Output = Result<AdmittedSession, Box<ConnectionEnd>>> + 'a>>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
+    Box::pin(serve(
+        stream,
+        admitted,
+        authority,
+        root_authority,
+        server_messages,
+        join,
+    ))
+}
+
 pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
     stream: &mut S,
     mut admitted: AdmittedSession,
@@ -342,7 +367,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 if matches!(
                     command_session_matches(&input.frame, admitted, require_session_binding),
                     Ok(true)
-                ) && let Ok(command) = decode_ingress_envelope(&input.frame)
+                ) && let Ok(command) = decode_wire_envelope(&input.frame)
                     .and_then(|envelope| envelope.client_command(generation))
                     && command.command_id == commands.next_command_id()
                     && matches!(
@@ -463,7 +488,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 }
                 house_hireling::step::Event::Input(input) => input,
             };
-            let envelope = decode_ingress_envelope(&frame).map_err(ServeEnd::Closed)?;
+            let envelope = decode_wire_envelope(&frame).map_err(ServeEnd::Closed)?;
             if envelope.connection_generation() != generation {
                 return Err(ServeEnd::Closed(
                     FoundationProtocolError::StaleConnectionGeneration,

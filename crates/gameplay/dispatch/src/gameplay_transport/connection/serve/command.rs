@@ -44,7 +44,7 @@ pub(super) fn park_retry(
     root: Option<&crate::durability::DurabilityRoot>,
     _busy: crate::gameplay_transport::HolderBusy,
 ) -> Result<BufferedStep, ServeEnd> {
-    let command = decode_ingress_envelope(&frame)
+    let command = decode_wire_envelope(&frame)
         .and_then(|envelope| envelope.client_command(generation))
         .map_err(|_| ServeEnd::Disconnected)?;
     let buffered_step =
@@ -199,6 +199,7 @@ async fn begin_command(
         buffered_original,
     ) {
         Err((error, expected)) => {
+            crate::gameplay_transport::tcp_tls::record_protocol_failure(&error);
             let _ = match encode_command_protocol_error(
                 error,
                 session.generation,
@@ -274,7 +275,7 @@ pub(super) async fn probe_ready_frame(
     {
         return None;
     }
-    let command = decode_ingress_envelope(frame)
+    let command = decode_wire_envelope(frame)
         .ok()?
         .client_command(session.generation)
         .ok()?;
@@ -315,7 +316,7 @@ where
             }
         });
     let session_id = session.admitted.game_session_id;
-    let command = decode_ingress_envelope(&input.frame)
+    let command = decode_wire_envelope(&input.frame)
         .and_then(|envelope| envelope.client_command(session.generation))
         .ok();
     let identity = command.and_then(|command| {
@@ -448,7 +449,7 @@ where
         Ok(true) => {}
         Err(error) => return Err(close(stream, session.admitted, error).await),
     }
-    let command = match decode_ingress_envelope(&frame) {
+    let command = match decode_wire_envelope(&frame) {
         Err(error) => return Err(close(stream, session.admitted, error).await),
         Ok(envelope) if envelope.connection_generation() != session.generation => {
             return Err(close(

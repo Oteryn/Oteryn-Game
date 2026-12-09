@@ -1,5 +1,5 @@
 use super::*;
-use crate::gameplay_transport::tcp_tls::{FAIL_FRAME_WRITE, tls_config};
+use crate::gameplay_transport::tcp_tls::{FAIL_FRAME_WRITE, STALL_FRAME_WRITE, tls_config};
 use crate::gameplay_transport::{ConnectionObserver, ListenerLimits, serve_listener};
 use oteryn_foundation::CancellationToken;
 use oteryn_protocol_oteryn::recovery::decode_server_resume_accepted;
@@ -235,6 +235,9 @@ pub(super) enum Overlap {
     Security,
     Hotkey,
     Preframed,
+    PreframedTimeout,
+    FramedTimeout,
+    StaleGeneration,
     Budget,
 }
 
@@ -281,6 +284,21 @@ fn fast_reconnect_loss_overlap_preframed_write_postgres() -> TestResult {
 }
 
 #[test]
+fn fast_reconnect_loss_overlap_preframed_timeout_postgres() -> TestResult {
+    scenario(Case::PrepareOverlap(Overlap::PreframedTimeout))
+}
+
+#[test]
+fn fast_reconnect_loss_overlap_framed_timeout_postgres() -> TestResult {
+    scenario(Case::PrepareOverlap(Overlap::FramedTimeout))
+}
+
+#[test]
+fn fast_reconnect_loss_overlap_stale_generation_postgres() -> TestResult {
+    scenario(Case::PrepareOverlap(Overlap::StaleGeneration))
+}
+
+#[test]
 fn fast_reconnect_loss_overlap_budget_postgres() -> TestResult {
     scenario(Case::PrepareOverlap(Overlap::Budget))
 }
@@ -298,7 +316,11 @@ pub(super) async fn reconnect_overlap(
     overlap: Overlap,
 ) -> TestResult {
     let points: &[At] = match overlap {
-        Overlap::BeforeEnd(_) | Overlap::Preframed => &[At::ServeEnded, At::ProofRead],
+        Overlap::BeforeEnd(_)
+        | Overlap::Preframed
+        | Overlap::PreframedTimeout
+        | Overlap::FramedTimeout
+        | Overlap::StaleGeneration => &[At::ServeEnded, At::ProofRead],
         Overlap::Hotkey => &[At::HotkeyEof, At::ProofRead],
         Overlap::Security => &[At::SecurityRead],
         Overlap::Budget => &[At::LossLifecycle, At::ProofRead],
@@ -326,6 +348,8 @@ pub(super) async fn reconnect_overlap(
     let serve = async {
         match overlap {
             Overlap::Preframed => FAIL_FRAME_WRITE.scope(is_cooldown_delta, serve).await,
+            Overlap::PreframedTimeout => STALL_FRAME_WRITE.scope(is_cooldown_delta, serve).await,
+            Overlap::FramedTimeout => STALL_FRAME_WRITE.scope(is_liveness_probe, serve).await,
             Overlap::BeforeEnd(Failure::Write) => {
                 FAIL_FRAME_WRITE.scope(is_liveness_probe, serve).await;
             }
@@ -354,7 +378,7 @@ pub(super) async fn reconnect_overlap(
             Overlap::Hotkey => {
                 Some(oteryn_protocol_oteryn::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_V1)
             }
-            Overlap::Preframed => {
+            Overlap::Preframed | Overlap::PreframedTimeout => {
                 Some(oteryn_protocol_oteryn::presentation::CAPABILITY_PRESENTATION_V1)
             }
             _ => None,
@@ -389,7 +413,11 @@ pub(super) async fn reconnect_overlap(
                 supported_capabilities: &accepted.selected_capabilities,
             })?)
         };
-        let mut replacement = connect().await?;
+        let mut replacement = if overlap == Overlap::FramedTimeout {
+            None
+        } else {
+            Some(connect().await?)
+        };
         let started = Instant::now();
         match overlap {
             Overlap::BeforeEnd(Failure::Eof) | Overlap::Budget => original.shutdown().await?,
@@ -399,14 +427,31 @@ pub(super) async fn reconnect_overlap(
                 original.get_mut().0.write_all(&[0xff; 5]).await?
             }
             Overlap::BeforeEnd(Failure::Write) => {}
-            Overlap::Security => write_frame(&mut replacement, &resume(proof)?).await?,
+            Overlap::Security => {
+                write_frame(replacement.as_mut().ok_or("security contender")?, &resume(proof)?).await?;
+            }
             Overlap::Hotkey => {
                 arm_hotkey(owner, &accepted, &mut original).await?;
                 original.shutdown().await?;
             }
-            Overlap::Preframed => publish_cooldown(owner, accepted.game_session_id).await?,
+            Overlap::Preframed | Overlap::PreframedTimeout => {
+                publish_cooldown(owner, accepted.game_session_id).await?;
+            }
+            Overlap::FramedTimeout => {}
+            Overlap::StaleGeneration => {
+                let stale = oteryn_protocol_oteryn::encode_liveness_ack(2, 1, 0)?;
+                write_frame(&mut original, &stale).await?;
+                let reply = timeout(Duration::from_secs(2), read_frame(&mut original)).await??;
+                let error = crate::foundation::FoundationProtocolError::StaleConnectionGeneration;
+                assert_eq!(describe_reply(&reply)?, format!("E{}", error.code()));
+            }
         }
-        timeout(Duration::from_secs(7), pause.reached.notified())
+        let end_bound = if overlap == Overlap::FramedTimeout {
+            Duration::from_secs(15)
+        } else {
+            Duration::from_secs(7)
+        };
+        timeout(end_bound, pause.reached.notified())
             .await
             .map_err(|_| {
                 format!(
@@ -414,6 +459,10 @@ pub(super) async fn reconnect_overlap(
                     points[0]
                 )
             })?;
+        let mut replacement = match replacement {
+            Some(stream) => stream,
+            None => connect().await?,
+        };
         if overlap == Overlap::Security {
             original.shutdown().await?;
             timeout(Duration::from_secs(2), ended.recv())
@@ -487,8 +536,13 @@ pub(super) async fn reconnect_overlap(
         );
         Ok(())
     };
+    let scenario_bound = if overlap == Overlap::FramedTimeout {
+        Duration::from_secs(22)
+    } else {
+        Duration::from_secs(14)
+    };
     tokio::select! {
-        result = timeout(Duration::from_secs(14), drive) => result?,
+        result = timeout(scenario_bound, drive) => result?,
         () = serve => Err("listener stopped before driving overlap".into()),
     }
 }

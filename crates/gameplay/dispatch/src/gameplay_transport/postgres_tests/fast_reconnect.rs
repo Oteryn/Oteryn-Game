@@ -298,7 +298,9 @@ fn scenario(case: Case) -> TestResult {
             let seal = harness.recovery.seal_current().map_err(debug)?;
             let authority = harness.root.open_character_authority(&seal).await.map_err(debug)?;
             let hotkey = case == Case::PrepareOverlap(transport_loss::Overlap::Hotkey);
-            let bundle = hotkey || case == Case::PrepareOverlap(transport_loss::Overlap::Preframed);
+            let bundle = hotkey || matches!(case, Case::PrepareOverlap(
+                transport_loss::Overlap::Preframed | transport_loss::Overlap::PreframedTimeout
+            ));
             let (content, dependencies) = if bundle {
                 use crate::map::boot::tests::{floor_bundle, floor_items, floor_pins};
                 let world = WorldId::decode(&id(42)).map_err(debug)?;
@@ -315,9 +317,10 @@ fn scenario(case: Case) -> TestResult {
                     map.map_revision_digest(), (start.x, start.y, start.floor),
                 );
                 super::boss_activity_fixtures::issue_content_and_reset(&harness, &channel_pin).await?;
-                let dependencies = Dependencies::with_content(
+                let mut dependencies = Dependencies::with_content(
                     channel_pin, room, crate::spell::cast::v1_spell_book().map_err(debug)?,
                 )?;
+                dependencies.combat_room = Some(dependencies.room.clone());
                 if hotkey {
                     sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
                         .bind(id(41).as_slice()).execute(&harness.pool).await?;
@@ -337,9 +340,6 @@ fn scenario(case: Case) -> TestResult {
             let mut owner = dependencies.owner(&harness, &authority);
             owner.evidence = &evidence.evidence;
             owner.active_generation = content.as_ref().and_then(|controller| controller.active());
-            if bundle {
-                owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&dependencies.room));
-            }
             let signing_file = SigningFixture::new()?;
             let key = crate::gameplay_transport::game_reconnect_key::GameReconnectKey::from_file(signing_file.0.clone())?;
             publish_signing_fingerprint(&harness.pool, key.key_id()).await?;
@@ -352,7 +352,7 @@ fn scenario(case: Case) -> TestResult {
             let supported = match case {
                 Case::Death | Case::CommitRetry => &[logout][..],
                 Case::PrepareOverlap(transport_loss::Overlap::Hotkey) => &[4, 6, 12, 14, oteryn_protocol_oteryn::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_V1],
-                Case::PrepareOverlap(transport_loss::Overlap::Preframed) => &[6, oteryn_protocol_oteryn::presentation::CAPABILITY_PRESENTATION_V1],
+                Case::PrepareOverlap(transport_loss::Overlap::Preframed | transport_loss::Overlap::PreframedTimeout) => &[6, oteryn_protocol_oteryn::presentation::CAPABILITY_PRESENTATION_V1],
                 _ => &[],
             };
             let grant = RecoverySource::fresh_token(FRESH_TRANSPORT)?;

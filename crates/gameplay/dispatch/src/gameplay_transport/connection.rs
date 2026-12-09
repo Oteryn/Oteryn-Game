@@ -1462,7 +1462,7 @@ where
         }
         Err(_) => return ConnectionEnd::AdmittedThenDisconnected(admitted),
     };
-    let error = match super::tcp_tls::decode_ingress_envelope(&frame) {
+    let error = match decode_wire_envelope(&frame) {
         Err(error) => error,
         Ok(envelope)
             if envelope.connection_generation() != admitted.continuity.connection_generation =>
@@ -1627,17 +1627,27 @@ fn world_weather_delta(
 }
 
 #[cfg(any(test, feature = "test-support"))]
-pub async fn serve_admitted<S, A>(
-    stream: &mut S,
+pub fn serve_admitted<'a, S, A>(
+    stream: &'a mut S,
     admitted: AdmittedSession,
-    authority: &A,
+    authority: &'a A,
     policy: LivenessPolicy,
-) -> ConnectionEnd
+) -> std::pin::Pin<Box<impl Future<Output = ConnectionEnd> + 'a>>
 where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
-    serve_admitted_by(stream, admitted, authority, policy, None).await
+    Box::pin(serve_admitted_by(stream, admitted, authority, policy, None))
+}
+
+#[cfg(test)]
+fn start_test_authority_ready<A: FreshAdmissionAuthority>(
+    authority: &A,
+) -> std::pin::Pin<Box<impl Future<Output = ()>>> {
+    // Construct the readiness coroutine outside the serving future's stack frame.
+    Box::pin(super::monk_save::postgres_tests::maintain_authority_ready(
+        authority,
+    ))
 }
 
 pub(super) async fn serve_admitted_by<S, A>(
@@ -1654,7 +1664,7 @@ where
     #[cfg(test)]
     {
         // Deadline fixtures may deliberately hold the root until serving ends.
-        let ready = super::monk_save::postgres_tests::maintain_authority_ready(authority);
+        let ready = start_test_authority_ready(authority);
         if let Some(deadline) = deadline {
             let _ = tokio::time::timeout_at(deadline, ready).await;
         } else {
@@ -1693,7 +1703,7 @@ where
             .await;
     }
     #[cfg(test)]
-    super::monk_save::postgres_tests::maintain_authority_ready(authority).await;
+    start_test_authority_ready(authority).await;
     end
 }
 
@@ -2063,7 +2073,8 @@ async fn close_admitted<S: AsyncWrite + Unpin>(
 ) -> ConnectionEnd {
     super::listener::transport_owner(admitted);
     super::tcp_tls::record_protocol_failure(&error);
-    let _ = join_leaf_wait(
+    let _ = bounded_leaf_wait(
+        None,
         ADMISSION_REFUSAL_WRITE_BOUND,
         send_error(stream, error, admitted.continuity.connection_generation),
     )
@@ -2090,8 +2101,15 @@ async fn write_join_frame<S: AsyncWrite + Unpin>(
     .await
     {
         Some(Ok(())) => Ok(()),
-        None if !started => Err(join_unavailable(stream, admitted, generation).await),
-        Some(Err(_)) | None => Err(ConnectionEnd::AdmittedThenDisconnected(admitted)),
+        Some(Err(_)) => Err(ConnectionEnd::AdmittedThenDisconnected(admitted)),
+        None => {
+            super::tcp_tls::record_write_timeout();
+            if started {
+                Err(ConnectionEnd::AdmittedThenDisconnected(admitted))
+            } else {
+                Err(join_unavailable(stream, admitted, generation).await)
+            }
+        }
     }
 }
 
@@ -2210,7 +2228,7 @@ async fn send_join_unavailable<S: AsyncWrite + Unpin>(
     generation: u64,
     join: Option<tokio::time::Instant>,
 ) {
-    let _ = bounded_leaf_wait(
+    if bounded_leaf_wait(
         join,
         ADMISSION_REFUSAL_WRITE_BOUND,
         send_error(
@@ -2219,7 +2237,11 @@ async fn send_join_unavailable<S: AsyncWrite + Unpin>(
             generation,
         ),
     )
-    .await;
+    .await
+    .is_none()
+    {
+        super::tcp_tls::record_write_timeout();
+    }
 }
 
 /// `AdmittedThenDisconnected` after [`send_join_unavailable`].

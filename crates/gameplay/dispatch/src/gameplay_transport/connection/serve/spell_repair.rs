@@ -71,7 +71,10 @@ where
                     {
                         Ok(Ok(())) => partial_probe = false,
                         Ok(Err(_)) => return Err(ServeEnd::Disconnected),
-                        Err(_) => return Err(ServeEnd::ControlLost("spell_repair_probe_timeout")),
+                        Err(_) => {
+                            crate::gameplay_transport::tcp_tls::record_write_timeout();
+                            return Err(ServeEnd::ControlLost("spell_repair_probe_timeout"));
+                        }
                     }
                 }
                 PendingSpellEvent::Repaired(repaired) => {
@@ -83,7 +86,7 @@ where
                 }
                 PendingSpellEvent::Frame(frame) => {
                     let frame = frame.map_err(|_| ServeEnd::Disconnected)?;
-                    decode_ingress_envelope(&frame)
+                    decode_wire_envelope(&frame)
                         .and_then(|envelope| envelope.liveness_ack(generation))
                         .and_then(|ack| liveness.ack(ack.probe_id))
                         .map_err(ServeEnd::Closed)?;
