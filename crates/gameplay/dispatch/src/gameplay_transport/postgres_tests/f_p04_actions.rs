@@ -571,8 +571,9 @@ fn task_board_weekly_delivery_replays_after_lost_ack_with_one_debit_and_credit()
                     .delivered
             );
             assert_eq!(reply.weekly.pending_soulseals, 1);
-            // Crystal 201189f8 src/io/ioweeklytasks.cpp:989-1029, at admitted level 8.
-            assert_eq!(experience(h).await?, before_xp + 1100);
+            // Crystal 201189f8 src/io/ioweeklytasks.cpp:989-1029, at admitted level 1.
+            assert_eq!(started.weekly.delivery_experience, 50);
+            assert_eq!(experience(h).await?, before_xp + 50);
             let debits: Vec<i64> = sqlx::query_scalar(
             "SELECT amount FROM game_character_stash_entries WHERE definition_key=$1 AND quantity_after<quantity_before"
         ).bind(&item.key).fetch_all(&h.pool).await?;
@@ -613,25 +614,58 @@ fn task_board_weekly_kill_awards_recalculate_across_level_up_before_monday_settl
                 .ok_or("progression policy")?
                 .policy_for(&profile, &ruleset, &revision)
                 .map_err(debug)?;
-            let threshold = |level| -> TestResult<i64> {
-                Ok(policy
-                    .thresholds
-                    .iter()
-                    .find(|row| row.level == level)
-                    .ok_or("experience threshold")?
-                    .minimum_experience
-                    .get())
+            use crate::durability::character_progression::{
+                ExperienceAwardRequest, ExperienceCommitOutcome, ExperienceRewardOccurrence,
             };
-            let before = threshold(83)? - 1;
-            let mut tx = h.pool.begin().await?;
-            sqlx::query("SET LOCAL session_replication_role=replica")
-                .execute(&mut *tx)
-                .await?;
-            sqlx::query("UPDATE game_character_progression_state SET level=82,total_experience=$1")
-                .bind(before)
-                .execute(&mut *tx)
-                .await?;
-            tx.commit().await?;
+            use oteryn_simulation_determinism::ExactI64;
+
+            let before = policy
+                .thresholds
+                .iter()
+                .find(|row| row.level == 83)
+                .ok_or("level 83 experience threshold")?
+                .minimum_experience
+                .get()
+                - 1;
+            let fence = owner
+                .current_quest_fence(admitted.game_session_id)
+                .await
+                .map_err(|()| "XP seed fence read")?
+                .ok_or("XP seed fence")?;
+            let occurrence = ExperienceRewardOccurrence::from_bytes([
+                21, 21, 21, 21, 21, 21, 0x70, 21, 0x80, 21, 21, 21, 21, 21, 21, 21,
+            ])
+            .map_err(debug)?;
+            let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
+            let setup = slot
+                .commit_experience(
+                    owner.root,
+                    owner.character,
+                    owner.holder,
+                    fence,
+                    ExperienceAwardRequest {
+                        occurrence,
+                        amount: ExactI64::new(before - experience(h).await?),
+                        context: policy.context.clone(),
+                        policy_revision: policy.policy_revision.clone(),
+                        reward_revision: policy.reward_revision.clone(),
+                        policy,
+                    },
+                    None,
+                )
+                .await
+                .map_err(debug)?;
+            let ExperienceCommitOutcome::Committed(setup) = setup else {
+                return Err(format!("pre-breakpoint XP award: {setup:?}").into());
+            };
+            assert_eq!(
+                (setup.level_after, setup.experience_after.get()),
+                (82, before)
+            );
+            drop(slot);
+            owner
+                .refresh_quest_session(admitted.game_session_id, true)
+                .await;
 
             for (tag, expected) in [(1, before), (2, before + 162_050 + 165_503)] {
                 let fence = owner
@@ -705,6 +739,14 @@ fn task_board_talisman_upgrade_costs_and_bonus_breakpoints_match_snapshots() -> 
             // Crystal 201189f8 src/io/iobountytasks.cpp:668-670 gives the cost formula.
             // Canary 47dfd51f data/modules/scripts/taskboard/rules.lua:39-67,1188-1238
             // supplies the accepted talisman bonus curve and maximum.
+            let claim = command(
+                owner,
+                &mut admitted,
+                wire::full::COMMAND_CLAIM_DAILY_BOUNTY_TOKEN,
+                &request(wire::full::ACTION_CLAIM_DAILY_BOUNTY_TOKEN, 0, "")?,
+            )
+            .await?;
+            assert_eq!((claim.refusal, claim.bounty.rerolls), (0, 1));
             let mut tx = h.pool.begin().await?;
             sqlx::query("SET LOCAL session_replication_role=replica")
                 .execute(&mut *tx)
@@ -716,7 +758,7 @@ fn task_board_talisman_upgrade_costs_and_bonus_breakpoints_match_snapshots() -> 
                 (task_board::TALISMAN_PATHS[2], 55),
                 (task_board::TALISMAN_PATHS[3], 354),
             ] {
-                sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) SELECT character_id,$1,$2,$3,character_revision FROM game_character_roots")
+                sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) SELECT character_id,$1,$2,$3,character_revision FROM game_character_roots ON CONFLICT(character_id,track_key) DO UPDATE SET value=EXCLUDED.value")
                 .bind(key).bind(task_board::QUEST).bind(value).execute(&mut *tx).await?;
             }
             tx.commit().await?;
