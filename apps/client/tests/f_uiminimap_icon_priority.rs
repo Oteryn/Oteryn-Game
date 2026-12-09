@@ -187,7 +187,17 @@ async fn check_projection() -> TestResult {
 
     let (link, commands, outbox) = play_channel();
     let task = tokio::spawn(run_session(session, commands, outbox));
-    tokio::task::yield_now().await;
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while !link.target_walk_state().selected {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await?;
+    view.navigate_minimap(MinimapNavigation::FloorUp)?;
+    assert!(view.minimap_click(63.5, 49.5));
+    view.tick(&link).map_err(|error| format!("{error:?}"))?;
+    assert!(!link.target_walk_state().pending);
+    view.navigate_minimap(MinimapNavigation::Centre)?;
     assert!(view.minimap_click(63.5, 49.5));
     view.tick(&link).map_err(|error| format!("{error:?}"))?;
     let frame = tokio::time::timeout(Duration::from_secs(3), read_frame(&mut peer)).await??;
