@@ -15,10 +15,17 @@ const WAIT: Duration = Duration::from_secs(10);
 const WORLD: &str = "019a5f4a-3000-7000-8000-000000000004";
 const CHANNEL: &str = "019a5f4a-3000-7000-8000-000000000006";
 const ANTICA: &str = "019a5f4a-3000-7000-8000-000000000005";
-const ARI: &str = "019a5f4a-3000-7000-8000-000000000008";
+const ALDRIC: &str = "019a5f4a-4000-7000-8000-000000000005";
+const BRENNA: &str = "019a5f4a-4000-7000-8000-000000000006";
 const ZOE: &str = "019a5f4a-3000-7000-8000-000000000009";
 const MISSING: &str = "019a5f4a-3000-7000-8000-000000000010";
-const TICKET: &str = "synthetic-ticket";
+const TICKET: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+const RECORDED_ROSTER: &str = include_str!(
+    "../../../docs/contracts/fixtures/platform-native-characters-v1/characters-response.json"
+);
+const RECORDED_TICKET: &str = include_str!(
+    "../../../docs/contracts/fixtures/platform-native-oauth-ticket-v1/ticket-response.json"
+);
 const DIRECTORY: &str = include_str!(
     "../../../docs/contracts/fixtures/client-directory-v1/directory-three-channels.json"
 );
@@ -44,13 +51,21 @@ fn character(id: &str, world: &str, name: &str, availability: &str) -> Value {
     json!({"character_id":id,"world_id":world,"name":name,"availability":availability})
 }
 
-fn roster() -> Value {
-    json!({"protocol_version":2,"characters":[
-        character(ARI, WORLD, "Ari", "AVAILABLE"),
-        character(MISSING, "019a5f4a-3000-7000-8000-000000000011", "Missing", "AVAILABLE"),
-        character("019a5f4a-3000-7000-8000-000000000012", WORLD, "Unavailable", "UNAVAILABLE"),
+fn roster() -> TestResult<Value> {
+    let mut response: Value = serde_json::from_str(RECORDED_ROSTER)?;
+    let characters = response["characters"]
+        .as_array_mut()
+        .ok_or("recorded characters")?;
+    characters.extend([
+        character(
+            MISSING,
+            "019a5f4a-3000-7000-8000-000000000011",
+            "Missing",
+            "AVAILABLE",
+        ),
         character(ZOE, WORLD, "Zoe", "AVAILABLE"),
-    ]})
+    ]);
+    Ok(response)
 }
 
 fn responses(roster: Value) -> TestResult<Vec<Reply>> {
@@ -182,11 +197,8 @@ fn serve(listener: TcpListener, mut replies: VecDeque<Reply>) -> TestResult<Tran
     Ok(transcript)
 }
 
-fn ticket_reply() -> Reply {
-    (
-        TICKET_ROUTE,
-        json!({"protocol_version":1,"ticket":TICKET,"expires_in":60}),
-    )
+fn ticket_reply() -> TestResult<Reply> {
+    Ok((TICKET_ROUTE, serde_json::from_str(RECORDED_TICKET)?))
 }
 
 fn grant(channel: &str, port: u16) -> Reply {
@@ -238,8 +250,8 @@ const THROUGH_PICKER: [&str; 4] = [
 fn recorded_picker_choices_reach_exact_ticket_handoff_and_reject_mismatched_grant() -> TestResult {
     on_large_stack(|| {
         let scratch = tempfile::tempdir()?;
-        let mut replies = responses(roster())?;
-        replies.extend([ticket_reply(), grant(ANTICA, 1)]);
+        let mut replies = responses(roster()?)?;
+        replies.extend([ticket_reply()?, grant(ANTICA, 1)]);
         let wire = Wire::start(replies)?;
         let mut config = wire.config(scratch.path())?;
         config.select_topology = Some(Arc::new(|worlds, _, invalid, _| {
@@ -269,7 +281,7 @@ fn recorded_picker_choices_reach_exact_ticket_handoff_and_reject_mismatched_gran
                 rows.iter()
                     .map(|row| row.character.name.as_str())
                     .collect::<Vec<_>>(),
-                ["Ari", "Zoe"]
+                ["Aldric", "Zoe"]
             );
             assert!(preselect.is_empty());
             assert!(rows.iter().all(|row| row.available
@@ -307,12 +319,12 @@ fn unavailable_or_cancelled_picker_actions_never_request_a_ticket() -> TestResul
     on_large_stack(|| {
         for action in [
             play(MISSING, CHANNEL),
-            play("019a5f4a-3000-7000-8000-000000000012", CHANNEL),
-            play(ARI, ANTICA),
+            play(BRENNA, CHANNEL),
+            play(ALDRIC, ANTICA),
             SelectionAction::Cancel,
         ] {
             let scratch = tempfile::tempdir()?;
-            let wire = Wire::start(responses(roster())?)?;
+            let wire = Wire::start(responses(roster()?)?)?;
             let mut config = wire.config(scratch.path())?;
             config.select_character = Arc::new(move |_, _, _| action.clone());
             let client = ClientBootstrap::new()?.with_native_login(config);
@@ -336,14 +348,14 @@ fn unavailable_or_cancelled_picker_actions_never_request_a_ticket() -> TestResul
 fn refreshing_a_picker_after_channel_rotation_requires_a_new_choice() -> TestResult {
     on_large_stack(|| {
         let scratch = tempfile::tempdir()?;
-        let mut replies = responses(roster())?;
+        let mut replies = responses(roster()?)?;
         let mut rotated: Value = serde_json::from_str(DIRECTORY)?;
         rotated["epoch"] = 8.into();
         rotated["worlds"][0]["channels"]
             .as_array_mut()
             .ok_or("channels")?
             .remove(1);
-        replies.extend([(ROSTER_ROUTE, roster()), (DIRECTORY_ROUTE, rotated)]);
+        replies.extend([(ROSTER_ROUTE, roster()?), (DIRECTORY_ROUTE, rotated)]);
         let wire = Wire::start(replies)?;
         let mut config = wire.config(scratch.path())?;
         config.select_character = Arc::new(|_, _, _| SelectionAction::Refresh);
@@ -370,8 +382,8 @@ fn refreshing_a_picker_after_channel_rotation_requires_a_new_choice() -> TestRes
 fn double_play_and_abandoned_picker_cannot_publish_an_obsolete_selection() -> TestResult {
     on_large_stack(|| {
         let scratch = tempfile::tempdir()?;
-        let mut replies = responses(roster())?;
-        replies.extend(responses(roster())?);
+        let mut replies = responses(roster()?)?;
+        replies.extend(responses(roster()?)?);
         let wire = Wire::start(replies)?;
         let mut config = wire.config(scratch.path())?;
         let (ready, pending) = mpsc::channel();
@@ -430,8 +442,8 @@ fn chosen_character_and_channel_reach_game_admission_once() -> TestResult {
                 scripted_game(game, tls, admission_fixture::admitted_frames())
                     .map_err(|error| error.to_string())
             })?;
-        let mut replies = responses(roster())?;
-        replies.extend([ticket_reply(), grant(CHANNEL, port)]);
+        let mut replies = responses(roster()?)?;
+        replies.extend([ticket_reply()?, grant(CHANNEL, port)]);
         let wire = Wire::start(replies)?;
         let mut config = wire.config(scratch.path())?;
         config.dev_root = root;
@@ -545,8 +557,8 @@ fn abandoning_server_queue_produces_one_ticket_and_no_admission() -> TestResult 
             .spawn(move || {
                 scripted_game(game, tls, vec![queued]).map_err(|error| error.to_string())
             })?;
-        let mut replies = responses(roster())?;
-        replies.extend([ticket_reply(), grant(CHANNEL, port)]);
+        let mut replies = responses(roster()?)?;
+        replies.extend([ticket_reply()?, grant(CHANNEL, port)]);
         let wire = Wire::start(replies)?;
         let mut config = wire.config(scratch.path())?;
         config.dev_root = root;
@@ -588,7 +600,7 @@ fn headless_picker_requires_an_available_preselection() -> TestResult {
     on_large_stack(|| {
         for saved in ["", MISSING] {
             let scratch = tempfile::tempdir()?;
-            let wire = Wire::start(responses(roster())?)?;
+            let wire = Wire::start(responses(roster()?)?)?;
             let mut config = wire.config(scratch.path())?;
             config.character_id = saved.into();
             let client = ClientBootstrap::new()?.with_native_login(config);
