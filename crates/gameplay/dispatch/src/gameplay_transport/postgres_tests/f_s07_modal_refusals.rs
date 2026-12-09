@@ -9,7 +9,10 @@ use super::house_transfer_fixtures::{
 use super::kill_reward_e2e_fixtures::scenario_thread;
 use crate::gameplay_transport::{
     ComposedFreshAdmission,
-    connection::{AdmittedSession, FreshAdmissionAuthority, IDLE_LIVENESS, serve_admitted},
+    connection::{
+        AdmittedSession, ConnectionEnd, FreshAdmissionAuthority, IDLE_LIVENESS, UseCommand,
+        serve_admitted,
+    },
     spell_premium_coordinator::purchase_fixture,
     tcp_tls::{read_frame, write_frame},
 };
@@ -29,17 +32,18 @@ use oteryn_protocol_oteryn::{
 };
 
 #[derive(Clone, Copy)]
-enum Refusal {
+enum Case {
     Occupied,
     RevokedAcl,
     ExpiredPremium,
+    LostReply,
 }
 
 #[test]
 fn served_bed_modal_refuses_an_occupied_reciprocal_pair() -> TestResult {
     run(
         "served_bed_modal_refuses_an_occupied_reciprocal_pair",
-        Refusal::Occupied,
+        Case::Occupied,
     )
 }
 
@@ -47,7 +51,7 @@ fn served_bed_modal_refuses_an_occupied_reciprocal_pair() -> TestResult {
 fn served_bed_modal_rechecks_acl_at_answer_time() -> TestResult {
     run(
         "served_bed_modal_rechecks_acl_at_answer_time",
-        Refusal::RevokedAcl,
+        Case::RevokedAcl,
     )
 }
 
@@ -55,17 +59,25 @@ fn served_bed_modal_rechecks_acl_at_answer_time() -> TestResult {
 fn served_bed_modal_rechecks_premium_at_answer_time() -> TestResult {
     run(
         "served_bed_modal_rechecks_premium_at_answer_time",
-        Refusal::ExpiredPremium,
+        Case::ExpiredPremium,
     )
 }
 
-fn run(name: &'static str, refusal: Refusal) -> TestResult {
+#[test]
+fn lost_bed_sleep_reply_is_recovered_by_a_fresh_controller() -> TestResult {
+    run(
+        "lost_bed_sleep_reply_is_recovered_by_a_fresh_controller",
+        Case::LostReply,
+    )
+}
+
+fn run(name: &'static str, case: Case) -> TestResult {
     scenario_thread::run(name, move || {
         super::fixture::run(async move |admin| {
             super::reset();
             let h = Harness::create_with_admission_seed(admin, "s07_modal_refusal", false, false)
                 .await?;
-            let result = Box::pin(scenario(&h, refusal)).await;
+            let result = Box::pin(scenario(&h, case)).await;
             h.cleanup().await?;
             result?;
             eprintln!("POSTGRES_CASE_COMPLETED {name}");
@@ -74,7 +86,7 @@ fn run(name: &'static str, refusal: Refusal) -> TestResult {
     })
 }
 
-async fn scenario(h: &Harness, refusal: Refusal) -> TestResult {
+async fn scenario(h: &Harness, case: Case) -> TestResult {
     let evidence = RecoverySource::start(h).await?;
     prepare_owned_session(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
@@ -242,15 +254,32 @@ async fn scenario(h: &Harness, refusal: Refusal) -> TestResult {
             return Err("bed modal dialog".into());
         };
         assert_eq!(dialog.title, "Choose a Skill");
-        match refusal {
-            Refusal::Occupied => {
+        let answer = Answer {
+            dialog_id: dialog.id,
+            button_id: 1,
+            choice_id: Some(6),
+        };
+        if matches!(case, Case::LostReply) {
+            send(
+                &mut client,
+                admitted,
+                next,
+                COMMAND_TYPE_SERVER_MODAL_ANSWER,
+                &answer.encode().map_err(debug)?,
+            )
+            .await?;
+            drop(client);
+            return Ok(Some(next));
+        }
+        match case {
+            Case::Occupied => {
                 sqlx::query(
                     "INSERT INTO game_house_bed_sleepers
                      VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,32310,32804,7,1,'male',1,NULL,NULL)",
                 )
                 .bind(other.as_slice()).bind(id(42).as_slice()).bind(HOUSE).execute(&h.pool).await?;
             }
-            Refusal::RevokedAcl => {
+            Case::RevokedAcl => {
                 // Install a coherent historical ownership change after the offer.
                 let mut tx = h.pool.begin().await?;
                 sqlx::query("SET LOCAL session_replication_role=replica")
@@ -288,11 +317,12 @@ async fn scenario(h: &Harness, refusal: Refusal) -> TestResult {
                 .await?;
                 tx.commit().await?;
             }
-            Refusal::ExpiredPremium => expire(),
+            Case::ExpiredPremium => expire(),
+            Case::LostReply => return Err("sleep reply loss was not exercised".into()),
         }
 
         let before = reserved(h).await?;
-        if matches!(refusal, Refusal::ExpiredPremium) {
+        if matches!(case, Case::ExpiredPremium) {
             assert!(
                 !owner
                     .session_premium_gate(admitted.game_session_id)
@@ -300,15 +330,7 @@ async fn scenario(h: &Harness, refusal: Refusal) -> TestResult {
                     .premium_current()
             );
         }
-        assert_eq!(
-            before.len(),
-            usize::from(matches!(refusal, Refusal::Occupied))
-        );
-        let answer = Answer {
-            dialog_id: dialog.id,
-            button_id: 1,
-            choice_id: Some(6),
-        };
+        assert_eq!(before.len(), usize::from(matches!(case, Case::Occupied)));
         assert_eq!(
             command(
                 &mut client,
@@ -342,14 +364,103 @@ async fn scenario(h: &Harness, refusal: Refusal) -> TestResult {
         .await?;
         assert_eq!(durable, (2, 0));
         client.shutdown().await?;
-        Ok::<_, Box<dyn std::error::Error>>(())
+        Ok::<_, Box<dyn std::error::Error>>(None)
     };
-    let (_, result) = tokio::time::timeout(
+    let (end, result) = tokio::time::timeout(
         Duration::from_secs(30),
         super::fixture::join_two(serving, driving),
     )
     .await?;
-    result
+    if let Some(command_id) = result? {
+        assert!(
+            matches!(end, ConnectionEnd::AdmittedThenLoggedOut(_)),
+            "{end:?}"
+        );
+        let committed: (i16, i64, i64) = sqlx::query_as(
+            "SELECT session_state,(SELECT count(*) FROM game_house_bed_sleep_receipts),
+              (SELECT count(*) FROM game_house_bed_sleepers WHERE freed_at IS NULL)
+             FROM game_durability_reconnect_sessions WHERE game_session_id=encode($1,'hex')::uuid",
+        )
+        .bind(admitted.game_session_id.as_bytes().as_slice())
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(committed, (3, 1, 1));
+        assert_eq!(
+            owner.reconcile_terminal_session(admitted).await,
+            crate::gameplay_transport::connection::GraceExpiryResult::Released
+        );
+        let mut support = admitted
+            .continuity
+            .selected_capabilities
+            .as_slice()
+            .to_vec();
+        support.push(oteryn_protocol_oteryn::server_modal::CAPABILITY_BED_RECEIPT_V1);
+        let mut fresh_support = admitted;
+        fresh_support.continuity.selected_capabilities =
+            crate::gameplay_transport::connection::fresh_capability_selection(&owner, &support)
+                .await
+                .ok_or("successor receipt selection")?;
+        let fresh =
+            super::hireling_lifecycle_fixtures::bed_rest_fresh(&owner, fresh_support).await?;
+        assert_ne!(fresh.game_session_id, admitted.game_session_id);
+        assert!(
+            fresh
+                .item_fence
+                .ok_or("successor fence")?
+                .character_lease_generation
+                > admitted
+                    .item_fence
+                    .ok_or("predecessor fence")?
+                    .character_lease_generation
+        );
+        let item = crate::gameplay_transport::item_view::ItemKey::MapBase {
+            bundle_digest: owner
+                .bundle_map()
+                .ok_or("active bed map")?
+                .overlay
+                .base()
+                .digest(),
+            reset_epoch: owner.reset_epoch,
+            placement_key: crate::map::view::placement_key(
+                crate::map::overlay::TilePos {
+                    x: 32311,
+                    y: 32804,
+                    floor: -7,
+                },
+                1,
+            )
+            .ok_or("predecessor bed placement")?,
+        };
+        let outcome = owner
+            .production_bed_skill(
+                actor,
+                UseCommand {
+                    game_session_id: admitted.game_session_id,
+                    command_id: command_id + 1,
+                    item_fence: admitted.item_fence,
+                },
+                6,
+                item,
+                None,
+            )
+            .await
+            .map_err(debug)?;
+        assert_eq!(outcome.disposition, UseDisposition::Rejected);
+        assert!(reserved(h).await?.is_empty());
+        let wake_receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM game_bed_regen_receipts")
+            .fetch_one(&h.pool)
+            .await?;
+        assert_eq!(wake_receipts, 1);
+        super::server_modal_bed::check_receipt(
+            h,
+            &owner,
+            fresh,
+            admitted.game_session_id,
+            command_id,
+        )
+        .await?;
+    }
+    Ok(())
 }
 
 async fn reserved(h: &Harness) -> TestResult<Vec<serde_json::Value>> {
@@ -370,6 +481,25 @@ async fn command(
 ) -> TestResult<(CommandStatus, Vec<u8>)> {
     let command_id = *next;
     *next += 1;
+    send(client, admitted, command_id, kind, payload).await?;
+    loop {
+        let bytes = read_frame(client).await?;
+        let envelope = decode_wire_envelope(&bytes).map_err(debug)?;
+        if envelope.message_type() == MessageType::CommandResult {
+            let result = decode_command_result(envelope.payload()).map_err(debug)?;
+            assert_eq!(result.command_id, command_id);
+            return Ok((result.status, result.payload.to_vec()));
+        }
+    }
+}
+
+async fn send(
+    client: &mut tokio::io::DuplexStream,
+    admitted: AdmittedSession,
+    command_id: u64,
+    kind: u32,
+    payload: &[u8],
+) -> TestResult {
     let frame = encode_client_command(
         admitted.continuity.connection_generation,
         &ClientCommandValue {
@@ -380,15 +510,7 @@ async fn command(
     )
     .map_err(debug)?;
     write_frame(client, &frame).await?;
-    loop {
-        let bytes = read_frame(client).await?;
-        let envelope = decode_wire_envelope(&bytes).map_err(debug)?;
-        if envelope.message_type() == MessageType::CommandResult {
-            let result = decode_command_result(envelope.payload()).map_err(debug)?;
-            assert_eq!(result.command_id, command_id);
-            return Ok((result.status, result.payload.to_vec()));
-        }
-    }
+    Ok(())
 }
 
 async fn bed_target(client: &mut tokio::io::DuplexStream) -> TestResult<UseTarget> {
