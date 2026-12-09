@@ -1,6 +1,6 @@
 # Quest coverage mapq2
 
-**Quests 125 of 152 · FULL 31 · CLAIM-ONLY 31 · NONE 61 · EXCLUDED 2**
+**Quests 130 of 152 · FULL 31 · CLAIM-ONLY 31 · NONE 66 · EXCLUDED 2**
 
 Base commit `16fe2d513bddc44394352cf46b08283604893f45`. Scope follows [the definitions index](../../content/quests/definitions/index.json#L1) and covers `quests-00200-00299.json` and `quests-00300-00351.json`.
 
@@ -131,3 +131,8 @@ Base commit `16fe2d513bddc44394352cf46b08283604893f45`. Scope follows [the defin
 | `oteryn:quest.authored.noodles_is_gone_mini_world_change` | Noodles is Gone Mini World Change | s1 talk → s2 explore → s3 use → s4 complete | — | NONE | — | — | All listed steps and reward |
 | `oteryn:quest.authored.orcsoberfest` | Orcsoberfest | s1 explore → s2 use → s3 use → s4 use → s5 use → s6 explore → s7 use → s8 use → s9 use → s10 complete | — | NONE | — | — | All listed steps and reward |
 | `oteryn:quest.authored.poacher_caves_mini_world_change` | Poacher Caves Mini World Change | s1 explore → s2 kill → s3 complete | — | NONE | — | — | All listed steps and reward |
+| `oteryn:quest.authored.podzilla_quest` | Podzilla Quest | s1 talk → s2 explore → s3 use → s4 talk → s5 kill → s6 use → s7 kill → s8 use → s9 talk → s10 kill → s11 kill → s12 use → s13 use → s14 kill → s15 complete | — | NONE | — | — | All listed steps and reward |
+| `oteryn:quest.authored.rathleton_quest` | Rathleton Quest | s1 talk → s2 use → s3 talk → s4 use → s5 talk → s6 use → s7 talk → s8 use → s9 complete | — | NONE | — | — | All listed steps and reward |
+| `oteryn:quest.authored.ravenous_madness_quest` | Ravenous Madness Quest | s1 talk → s2 kill → s3 kill → s4 collect → s5 talk → s6 complete | — | NONE | — | — | All listed steps and reward |
+| `oteryn:quest.authored.rise_of_devovorga` | Rise of Devovorga | s1 talk → s2 kill → s3 kill → s4 kill → s5 kill → s6 kill → s7 complete | — | NONE | — | — | All listed steps and reward |
+| `oteryn:quest.authored.river_runs_deep_mini_world_change` | River Runs Deep Mini World Change | s1 explore → s2 use → s3 complete | — | NONE | — | — | All listed steps and reward |
