@@ -10,7 +10,9 @@ use crate::durability::character_death::PublicDeathCause;
 use crate::durability::item_fee_burn::test_support::item;
 use crate::durability::pvp_death_consequences::{PvpContributorKind, PvpDeathContributor};
 use crate::foundation::{ChannelContentPin, WorldId};
-use crate::gameplay_transport::capabilities::SelectedCapabilities;
+use crate::gameplay_transport::capabilities::{
+    BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
+};
 use crate::gameplay_transport::connection::{
     FirstEntryOutcome, FreshAdmissionAuthority, UseCommand,
 };
@@ -465,7 +467,7 @@ async fn purchase_on_wire(
 
     let requested = [3, 4, 6, 199, 382, 503, 584, 629];
     admitted.continuity.selected_capabilities =
-        SelectedCapabilities::select(owner.offered_capabilities(), &requested)
+        SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &requested)
             .ok_or("purchase capabilities")?;
     assert_eq!(
         admitted.continuity.selected_capabilities.as_slice(),
