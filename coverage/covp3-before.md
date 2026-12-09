@@ -38,4 +38,3 @@ Counts use one entry per hand-written function declaration in the owned library 
 - `crates/task-supervisor/src/lib.rs:92 oteryn_task_supervisor::spawn_lifecycle_supervised`
 - `crates/task-supervisor/src/lib.rs:107 oteryn_task_supervisor::spawn_supervised_with_heartbeat`
 - `crates/task-supervisor/src/lib.rs:530 <oteryn_task_supervisor::TaskGuard>::run_preserving`
-
