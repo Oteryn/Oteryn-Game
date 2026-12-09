@@ -29,7 +29,11 @@ fn w01c_client_replays_hunter_arrow_and_health_in_original_wire_order_once() -> 
         prepare_owned_session(h).await?;
         let recovery = RecoverySource::start(h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
-        let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+        let authority = h
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
         let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
         let (content, pin) =
             crate::content::native_gameplay::test_support::activated_loop_monster(world, false);
@@ -53,17 +57,22 @@ fn w01c_client_replays_hunter_arrow_and_health_in_original_wire_order_once() -> 
                 .0,
         );
         let fence = admitted.item_fence.ok_or("admitted Character fence")?;
-        let character = crate::foundation::CharacterId::decode(fence.character_id.as_bytes())
-            .map_err(debug)?;
-        let lease = crate::foundation::CharacterLease::new(character, fence.character_lease_generation)
-            .map_err(debug)?;
+        let character =
+            crate::foundation::CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?;
+        let lease =
+            crate::foundation::CharacterLease::new(character, fence.character_lease_generation)
+                .map_err(debug)?;
         let hunter = {
             let mut runtime = owner.runtime.lock().await;
-            runtime.bind_attacker_lease(deps.actor, session, lease).map_err(debug)?;
+            runtime
+                .bind_attacker_lease(deps.actor, session, lease)
+                .map_err(debug)?;
             runtime.remove_encounter_actor(rat).map_err(debug)?;
             let pin = runtime.content_pin().clone();
-            runtime.realize_native_qualification_spawn(pin, "oteryn:creature.hunter", cell(-2))
-                .map_err(debug)?.actor
+            runtime
+                .realize_native_qualification_spawn(pin, "oteryn:creature.hunter", cell(-2))
+                .map_err(debug)?
+                .actor
         };
         owner.states.command_ingress.admit(session);
         deps.initialize_player(&owner, deps.actor, session).await;
@@ -94,7 +103,8 @@ fn w01c_client_replays_hunter_arrow_and_health_in_original_wire_order_once() -> 
             let health = async || {
                 let runtime = owner.runtime.lock().await;
                 let states = owner.states.spell_states.lock().await;
-                states.get(&runtime, deps.actor, session)
+                states
+                    .get(&runtime, deps.actor, session)
                     .map(|state| state.vitals().health)
                     .ok_or("admitted player vitals")
             };
@@ -106,9 +116,13 @@ fn w01c_client_replays_hunter_arrow_and_health_in_original_wire_order_once() -> 
                 {
                     let mut runtime = owner.runtime.lock().await;
                     crate::movement::relocate::relocate_creature(
-                        &mut runtime, hunter, deps.room.movement_cells(),
-                        &std::collections::BTreeSet::new(), cell(-2),
-                    ).map_err(debug)?;
+                        &mut runtime,
+                        hunter,
+                        deps.room.movement_cells(),
+                        &std::collections::BTreeSet::new(),
+                        cell(-2),
+                    )
+                    .map_err(debug)?;
                 }
                 drain_ready_monster_melee_at(&owner, now).await?;
                 let hit = health().await?;
@@ -127,8 +141,12 @@ fn w01c_client_replays_hunter_arrow_and_health_in_original_wire_order_once() -> 
                 if let Some(event) = combat_event(&frame)? {
                     observed.push(event);
                 }
-                let got_both = observed.iter().any(|event| matches!(event, CombatEvent::Health(_)))
-                    && observed.iter().any(|event| matches!(event, CombatEvent::Presentation(_)));
+                let got_both = observed
+                    .iter()
+                    .any(|event| matches!(event, CombatEvent::Health(_)))
+                    && observed
+                        .iter()
+                        .any(|event| matches!(event, CombatEvent::Presentation(_)));
                 if got_both && envelope.message_type() == MessageType::LivenessProbe {
                     probes_after_attack += 1;
                 }
@@ -147,9 +165,8 @@ fn w01c_client_replays_hunter_arrow_and_health_in_original_wire_order_once() -> 
             drop(capture);
             Ok::<_, Box<dyn std::error::Error>>((frames, initial, hit, observed))
         };
-        let ((), recorded) = tokio::time::timeout(
-            Duration::from_secs(15), join_two(serving, recording),
-        ).await?;
+        let ((), recorded) =
+            tokio::time::timeout(Duration::from_secs(15), join_two(serving, recording)).await?;
         let (frames, initial, hit, observed) = recorded?;
 
         let selected = admitted.continuity.selected_capabilities.as_slice();
@@ -162,13 +179,18 @@ fn w01c_client_replays_hunter_arrow_and_health_in_original_wire_order_once() -> 
             next_command_id: admitted.continuity.next_command_id,
             schema_revision: 1,
             selected_capabilities: selected,
-        }).map_err(debug)?;
+        })
+        .map_err(debug)?;
         let (client, mut replay_peer) = tokio::io::duplex(256 << 10);
         let (applied, wait_for_apply) = tokio::sync::oneshot::channel();
         let replay = async {
             let bootstrap = read_frame(&mut replay_peer).await?;
-            assert_eq!(decode_wire_envelope(&bootstrap).map_err(debug)?.message_type(),
-                MessageType::ClientBootstrap);
+            assert_eq!(
+                decode_wire_envelope(&bootstrap)
+                    .map_err(debug)?
+                    .message_type(),
+                MessageType::ClientBootstrap
+            );
             write_frame(&mut replay_peer, &accepted).await?;
             for frame in &frames {
                 write_frame(&mut replay_peer, frame).await?;
@@ -177,23 +199,31 @@ fn w01c_client_replays_hunter_arrow_and_health_in_original_wire_order_once() -> 
             Ok::<_, Box<dyn std::error::Error>>(())
         };
         let apply = async {
-            let mut view = Session::admit(client, Admission {
-                schema_revision: 1,
-                appearance_items: None,
-                character_id: oteryn_protocol_oteryn::CharacterId::decode(character.as_bytes())
-                    .map_err(debug)?,
-                admission_material: b"w01c Hunter wire replay",
-                client_build_id: "w01c-hunter-replay",
-                supported_capabilities: selected,
-                deadline: Duration::from_secs(5),
-            }).await?;
+            let mut view = Session::admit(
+                client,
+                Admission {
+                    schema_revision: 1,
+                    appearance_items: None,
+                    character_id: oteryn_protocol_oteryn::CharacterId::decode(character.as_bytes())
+                        .map_err(debug)?,
+                    admission_material: b"w01c Hunter wire replay",
+                    client_build_id: "w01c-hunter-replay",
+                    supported_capabilities: selected,
+                    deadline: Duration::from_secs(5),
+                },
+            )
+            .await?;
             assert_eq!(view.actor_vitals().map(|v| v.health), Some(initial));
             let mut actual = Vec::new();
             while actual.len() < observed.len() {
                 for event in view.wait_for_events(Duration::from_secs(5)).await? {
                     match event {
-                        SessionEvent::ActorVitals(delta) => actual.push(CombatEvent::Health(delta.value.health)),
-                        SessionEvent::Presentation(delta) => actual.push(CombatEvent::Presentation(delta.value)),
+                        SessionEvent::ActorVitals(delta) => {
+                            actual.push(CombatEvent::Health(delta.value.health))
+                        }
+                        SessionEvent::Presentation(delta) => {
+                            actual.push(CombatEvent::Presentation(delta.value))
+                        }
                         _ => {}
                     }
                 }
@@ -203,10 +233,13 @@ fn w01c_client_replays_hunter_arrow_and_health_in_original_wire_order_once() -> 
             applied.send(()).map_err(|()| "wire replay peer dropped")?;
             Ok::<_, Box<dyn std::error::Error>>(())
         };
-        let (sent, checked) = tokio::time::timeout(Duration::from_secs(10), join_two(replay, apply)).await?;
+        let (sent, checked) =
+            tokio::time::timeout(Duration::from_secs(10), join_two(replay, apply)).await?;
         sent?;
         checked?;
-        eprintln!("POSTGRES_CASE_COMPLETED w01c_client_replays_hunter_arrow_and_health_in_original_wire_order_once");
+        eprintln!(
+            "POSTGRES_CASE_COMPLETED w01c_client_replays_hunter_arrow_and_health_in_original_wire_order_once"
+        );
         Ok(())
     })
 }
@@ -219,7 +252,9 @@ fn combat_event(frame: &[u8]) -> TestResult<Option<CombatEvent>> {
     let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
     match delta.domain_id {
         actor_spell::STATE_DOMAIN_ACTOR_VITALS => Ok(Some(CombatEvent::Health(
-            actor_spell::decode_actor_vitals(delta.payload).map_err(debug)?.health,
+            actor_spell::decode_actor_vitals(delta.payload)
+                .map_err(debug)?
+                .health,
         ))),
         presentation::STATE_DOMAIN_WORLD_PRESENTATION => Ok(Some(CombatEvent::Presentation(
             presentation::decode_presentation_batch(delta.payload).map_err(debug)?,
