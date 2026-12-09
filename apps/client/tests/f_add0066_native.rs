@@ -224,10 +224,12 @@ async fn replay(capabilities: &[u32]) -> Result<(), Error> {
     } else {
         (&[8, 2], "The way is blocked.")
     };
+    let before = view.combat_status();
     link.request(StepDir::North);
     respond(&mut peer, 1, 1, &[8, 1], payload).await?;
     let blocked = format!("spells 1-4 {text}");
-    render_until(&mut view, &link, |view| view.combat_status() == blocked).await?;
+    render_until(&mut view, &link, |view| view.combat_status() != before).await?;
+    assert_eq!(view.combat_status(), blocked);
     assert_eq!(view.own(), origin);
 
     // Crystal 201189f8 src/utils/tools.cpp:1420-1421 (TOOFARAWAY).
@@ -239,13 +241,16 @@ async fn replay(capabilities: &[u32]) -> Result<(), Error> {
     let menu = Menu::new(Target::Item(bag), false, false);
     let intent = wire::world_object::encode_use_item_intent(bag);
     for (id, payload, expected) in [(2, payload, text), (3, &[8, 1][..], "Use: completed")] {
+        let before = link.world_context_feedback();
         assert!(view.world_context_choose(&link, &menu, Action::Use));
         respond(&mut peer, id, 2, &intent, payload).await?;
         render_until(&mut view, &link, |view| {
-            link.world_context_feedback().as_deref() == Some(expected)
-                && view.hud_status().contains(expected)
+            link.world_context_feedback().is_some_and(|current| {
+                Some(current.as_str()) != before.as_deref() && view.hud_status().contains(&current)
+            })
         })
         .await?;
+        assert_eq!(link.world_context_feedback().as_deref(), Some(expected));
         assert_eq!(view.own(), origin);
     }
 
