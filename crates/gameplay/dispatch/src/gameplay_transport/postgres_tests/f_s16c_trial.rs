@@ -865,21 +865,23 @@ async fn assert_reconnect(
         resumed.continuity.connection_generation,
         admitted.continuity.connection_generation + 1
     );
-    let command = resumed.continuity.next_command_id;
-    let stats = wire(
-        owner,
-        &mut resumed,
-        command,
-        COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
-        vec![1, 0, 0, 1],
-    )
-    .await?;
-    assert_eq!(stats.last(), Some(&6), "General Stats reports knight");
-    assert_eq!(stats.get(9..13), Some(9_u32.to_le_bytes().as_slice()));
-    assert_eq!(
-        stats.get(33..42),
-        Some([1, 200, 0, 0, 0, 95, 0, 0, 0].as_slice())
-    );
+    if !lose_reply {
+        let command = resumed.continuity.next_command_id;
+        let stats = wire(
+            owner,
+            &mut resumed,
+            command,
+            COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
+            vec![1, 0, 0, 1],
+        )
+        .await?;
+        assert_eq!(stats.last(), Some(&6), "General Stats reports knight");
+        assert_eq!(stats.get(9..13), Some(9_u32.to_le_bytes().as_slice()));
+        assert_eq!(
+            stats.get(33..42),
+            Some([1, 200, 0, 0, 0, 95, 0, 0, 0].as_slice())
+        );
+    }
     let (_, vitals) = owner
         .observe_actor_vitals(actor, session)
         .await
