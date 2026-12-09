@@ -1,0 +1,3 @@
+# S14a Team Finder
+
+- **NOT FIXED — The relogged Team Finder editor loses the retained template.** Expected the previous listing values to populate the editor after relog, with no active advertisement until a new upsert. The client resets discovery state at `apps/client/src/features/0098-quick-loot/protocol.rs:53` and builds the editor from the active confirmation at `apps/client/src/bevy_shell/game_ui/team_finder.rs:166`. The applicants query returns an empty listing when the advertisement has ended, even though PostgreSQL retains the template (`crates/gameplay/durability/src/durability/team_finder/query.rs:61`). A fix needs a protocol representation for the template separate from active status, or a change to the neighboring Team Finder query mechanic.
