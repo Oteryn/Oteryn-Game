@@ -1418,6 +1418,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     self.owner_now().get(),
                 );
             }
+            // A resumed connection starts with an empty tutorial notice snapshot.
+            self.states.tutorial_sessions.discard_notices(session_id);
             // SPELL-D8 §8.2: the Serene initialization evaluation runs in this owner step,
             // before the resumed actor's first command. An actor without spell state has none.
             let mut states = self.states.spell_states.lock().await;
