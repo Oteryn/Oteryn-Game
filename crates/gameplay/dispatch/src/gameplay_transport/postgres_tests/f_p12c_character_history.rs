@@ -15,7 +15,7 @@ use crate::gameplay_transport::connection::{
     AdmittedSession, ConnectionEnd, ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority,
     IDLE_LIVENESS, ResumeAttempt, serve_admitted,
 };
-use crate::gameplay_transport::{ComposedFreshAdmission, fixture_checkout, item_fence_of};
+use crate::gameplay_transport::{ComposedFreshAdmission, item_fence_of};
 use oteryn_protocol_oteryn::cyclopedia_character::{
     CAPABILITY_CYCLOPEDIA_CHARACTER_V1 as CAPABILITY, COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB as TAB,
     KillStatus, TabView,
@@ -190,15 +190,14 @@ async fn scenario(admin: String, case: Case) -> TestResult {
                     kill_page(at, KillStatus::Unjustified, "Pvpcj")?
                 )
             );
-            fixture_checkout(h.root.checkout_ready())
-                .map_err(debug)?
-                .close()
+            // Keep the history owner unavailable across any holder reconnection.
+            let mut blocked = h.pool.begin().await?;
+            sqlx::query("LOCK TABLE game_character_unjustified_points IN ACCESS EXCLUSIVE MODE")
+                .execute(&mut *blocked)
                 .await?;
-            assert!(!h.root.is_ready());
-            assert_eq!(
-                exchange(&owner, &mut admitted, 2, TAB, &target).await?,
-                (CommandStatus::Rejected, Vec::new())
-            );
+            let refused = exchange(&owner, &mut admitted, 2, TAB, &target).await;
+            blocked.rollback().await?;
+            assert_eq!(refused?, (CommandStatus::Rejected, Vec::new()));
         }
         Case::Resume => resume_page(&h, &owner, admitted, at).await?,
         Case::Parity => reference_pages(&h, &owner, admitted, at).await?,
