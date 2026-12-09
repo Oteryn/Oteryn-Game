@@ -71,7 +71,9 @@ async fn with_party_owner(
             .fetch_one(&h.pool)
             .await?;
     let mut currents = Vec::new();
-    for (character, account, session) in [(60, 63, 70), (61, 64, 71), (62, 65, 72)] {
+    let players = [(60, 63, 70), (61, 64, 71), (62, 65, 72), (66, 67, 73)];
+    let player_count = if combat { players.len() } else { 3 };
+    for &(character, account, session) in &players[..player_count] {
         currents.push(
             crate::world_party_runtime_postgres_cases::committed_fresh_player(
                 h, character, account, session, now,
@@ -785,7 +787,7 @@ fn a_captured_kill_across_a_transport_handoff_awards_each_party_member_once() ->
             use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
             let _events = test_clock::set(Schedule::default(), 0);
             let death =
-                capture_shared_rat_kill(h, owner, sessions, targets, ["monk", "knight"]).await?;
+                capture_shared_rat_kill(h, owner, sessions, targets, &["monk", "knight"]).await?;
             let principal = death.facts.principal.session;
             assert_eq!(h.count("game_party_kill_xp_receipts").await?, 0);
 
@@ -863,14 +865,17 @@ async fn capture_shared_rat_kill(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     sessions: &mut [AdmittedSession],
     targets: &[EntityRef],
-    vocations: [&str; 2],
+    vocations: &[&str],
 ) -> TestResult<crate::gameplay_transport::kill_reward::PendingKillSettlement> {
     use crate::gameplay_transport::kill_reward::TakeOutcome;
     use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
-    let invite = roundtrip(owner, &mut sessions[0], &[Step::Invite(targets[1])]).await?;
-    assert_eq!(invite[0].disposition, PartyDisposition::Ok);
-    let accept = roundtrip(owner, &mut sessions[1], &[Step::Query, Step::Accept]).await?;
-    assert_eq!(accept[1].disposition, PartyDisposition::Ok);
+    let (leader, other) = sessions.split_first_mut().ok_or("party leader")?;
+    for (member, target) in other.iter_mut().zip(&targets[1..vocations.len()]) {
+        let invite = roundtrip(owner, leader, &[Step::Invite(*target)]).await?;
+        assert_eq!(invite[0].disposition, PartyDisposition::Ok);
+        let accept = roundtrip(owner, member, &[Step::Query, Step::Accept]).await?;
+        assert_eq!(accept[1].disposition, PartyDisposition::Ok);
+    }
     sqlx::query("UPDATE game_parties SET shared_xp_enabled=true, revision=revision+1")
         .execute(&h.pool)
         .await?;
@@ -879,7 +884,7 @@ async fn capture_shared_rat_kill(
         .clock_origin
         .checked_sub(std::time::Duration::from_secs(150))
         .ok_or("combat clock")?;
-    for (index, player) in sessions.iter_mut().take(2).enumerate() {
+    for (index, (player, &vocation)) in sessions.iter_mut().zip(vocations).enumerate() {
         let character = player.item_fence.ok_or("combat item fence")?.character_id;
         sqlx::query(
             "INSERT INTO game_character_equipment_state(character_id,revision)
@@ -894,7 +899,7 @@ async fn capture_shared_rat_kill(
         let (facts, build) = super::party_xp_fixtures::initialize_build(
             owner,
             session,
-            vocations[index],
+            vocation,
             90 + u8::try_from(index)?,
         )
         .await?;
@@ -907,7 +912,7 @@ async fn capture_shared_rat_kill(
         );
         assert!(states.load_owned_build(&runtime, actor, session, &build));
     }
-    for player in &sessions[..2] {
+    for player in &sessions[..vocations.len()] {
         assert!(
             owner
                 .refresh_source_party_presence(
@@ -917,11 +922,16 @@ async fn capture_shared_rat_kill(
                 .await
         );
     }
-    for (index, target_key) in [(1, "oteryn:creature.cave_rat"), (0, "oteryn:creature.rat")] {
+    for index in (0..vocations.len()).rev() {
+        let target_key = if index == 0 {
+            "oteryn:creature.rat"
+        } else {
+            "oteryn:creature.cave_rat"
+        };
         let player = sessions[index];
         let actor = player.runtime_actor.ok_or("attacking actor")?;
         let session = player.game_session_id;
-        let target = {
+        let (target, health_before) = {
             let runtime = owner.runtime.lock().await;
             let entry = runtime
                 .visible_entities()
@@ -949,7 +959,11 @@ async fn capture_shared_rat_kill(
                 ),
                 AttackIntentDisposition::Ok,
             );
-            entry.actor
+            let health = runtime
+                .companion_snapshot(entry.actor)
+                .map_err(debug)?
+                .health;
+            (entry.actor, health)
         };
         for attempt in 1..=256 {
             owner.refresh_attack_weapon(actor, session).await;
@@ -959,7 +973,7 @@ async fn capture_shared_rat_kill(
                 .companion_snapshot_including_dead(target)
                 .map_err(debug)?;
             let mut attack = owner.states.attack.lock().await;
-            if index == 1 && snapshot.health < snapshot.maximum_health {
+            if index != 0 && snapshot.health < health_before {
                 assert!(
                     snapshot.health > 0,
                     "activity swing must leave the cave rat alive"
@@ -1052,7 +1066,7 @@ fn shared_xp_uses_inclusive_crystal_level_distance_and_activity_limits() -> Test
             use oteryn_simulation_determinism::{ExactI64, SemanticTimeMicros};
             let _events = test_clock::set(Schedule::default(), 0);
             let mut death =
-                capture_shared_rat_kill(h, owner, sessions, targets, ["monk", "monk"]).await?;
+                capture_shared_rat_kill(h, owner, sessions, targets, &["monk", "monk"]).await?;
             // Use the real captured death, contributor identities and leases. Vary only
             // the eligible base reward and the inputs to the party planner under test.
             death.row = None;
@@ -1118,4 +1132,61 @@ fn shared_xp_uses_inclusive_crystal_level_distance_and_activity_limits() -> Test
             Ok(())
         },
     )
+}
+
+#[test]
+fn shared_xp_applies_the_vocation_bonus_before_rounding_each_member_share() -> TestResult {
+    use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
+    use oteryn_simulation_determinism::ExactI64;
+
+    // Crystal 201189f8, data/events/scripts/party.lua:73–91, and TibiaWiki
+    // https://tibia.fandom.com/wiki/Party#Shared_Experience list +20/35/70/100%.
+    // Oteryn qualifies +20/30/60/100% under the Tibia manual policy, documented
+    // in social-rules/src/shared_experience_split_tests.rs. Both apply the bonus
+    // to the pool before dividing and rounding up each member's share.
+    for (tag, vocations, native, crystal_percent, crystal_share) in [
+        ("f_s01_xp_one_vocation", ["monk"; 4], 31, 120, 31),
+        (
+            "f_s01_xp_two_vocations",
+            ["monk", "knight", "knight", "knight"],
+            33,
+            135,
+            35,
+        ),
+        (
+            "f_s01_xp_three_vocations",
+            ["monk", "knight", "paladin", "paladin"],
+            41,
+            170,
+            43,
+        ),
+        (
+            "f_s01_xp_four_vocations",
+            ["monk", "knight", "paladin", "druid"],
+            51,
+            200,
+            51,
+        ),
+    ] {
+        postgres_owner(tag, true, async move |h, owner, sessions, targets| {
+            let _events = test_clock::set(Schedule::default(), 0);
+            let mut death =
+                capture_shared_rat_kill(h, owner, sessions, targets, &vocations).await?;
+            death.row = None;
+            death.encounter_experience = Some(ExactI64::new(101));
+            assert_eq!((101_u64 * crystal_percent).div_ceil(400), crystal_share);
+            assert_eq!(
+                planned_xp(h, owner, &death).await?,
+                (true, vec![native; 4]),
+                "{vocations:?}"
+            );
+            if tag == "f_s01_xp_one_vocation" {
+                // ceil(27 × 1.20 / 4) = 9. Flooring the boosted pool first gives 8.
+                death.encounter_experience = Some(ExactI64::new(27));
+                assert_eq!(planned_xp(h, owner, &death).await?, (true, vec![9; 4]));
+            }
+            Ok(())
+        })?;
+    }
+    Ok(())
 }
