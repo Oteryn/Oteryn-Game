@@ -1,5 +1,5 @@
 use super::cyclopedia_fixtures::support::exchange;
-use super::death_ml_loss_composed_fixtures::{current_fence, production_generation_with_pin};
+use super::death_ml_loss_composed_fixtures::{current_fence, production_input_with_source};
 use super::fixture::{Harness, debug, id};
 use super::kill_reward_e2e_fixtures::scenario_thread::run_async;
 use super::tutorial_vitals_fixture::{admit, native_asset_revisions, publish_native_activation};
@@ -9,9 +9,9 @@ use crate::durability::character_build::{
 };
 use crate::foundation::{ChannelContentPin, WorldId};
 use crate::gameplay_transport::connection::FirstEntryOutcome;
-use crate::spell::{Carrier, ManaCost, SpellBook, Vocation};
+use crate::spell::Vocation;
 use oteryn_protocol_oteryn::{CommandStatus, actor_spell as wire};
-use std::collections::BTreeSet;
+use sha2::{Digest, Sha256};
 use std::num::NonZeroU32;
 
 #[test]
@@ -27,12 +27,30 @@ fn automatic_learning_preserves_manual_unlocks_and_cast_refuses_ineligible_spell
             .await
             .map_err(debug)?;
         let world = WorldId::decode(&id(42)).map_err(debug)?;
-        let (controller, pin) = production_generation_with_pin(world, "content-1")?;
+        let mut input = production_input_with_source("content-1", None)?;
+        let mut catalog: serde_json::Value = serde_json::from_slice(&input.catalog.bytes)?;
+        let definitions = catalog["bundles"].as_array_mut().ok_or("spell bundles")?;
+        // The catalog represents both purchased and quest-granted spells with learning_required.
+        // Keep both spells' real identities and execution profiles in the activated fixture.
+        let paid = "candidate:spell/intense_healing";
+        let quest = "candidate:spell/ultimate_healing";
+        for key in [paid, quest] {
+            let spell = definitions
+                .iter_mut()
+                .map(|row| &mut row["bundle"]["spell"])
+                .find(|spell| spell["identity"]["key"] == key)
+                .ok_or("manual-unlock spell definition")?;
+            spell["requirements"]["level"] = 1.into();
+            spell["requirements"]["learning_required"] = true.into();
+        }
+        input.catalog.bytes = serde_json::to_vec(&catalog)?;
+        input.catalog.sha256 = format!("{:x}", Sha256::digest(&input.catalog.bytes));
+        let (controller, pin) =
+            crate::content::native_gameplay::test_support::try_activate_input(world, &input)
+                .map_err(debug)?;
         let active = controller.active().ok_or("active generation")?;
-        let formula = active
-            .native_gameplay()
-            .and_then(|native| native.training_formula())
-            .ok_or("training formula")?;
+        let native = active.native_gameplay().ok_or("native content")?;
+        let formula = native.training_formula().ok_or("training formula")?;
         let room = pin.qualified_room();
         let channel_pin = ChannelContentPin::from_activation(
             world,
@@ -43,11 +61,8 @@ fn automatic_learning_preserves_manual_unlocks_and_cast_refuses_ineligible_spell
             room.map_revision_digest(),
             (2, 0, 7),
         );
-        let mut deps = Dependencies::with_content(
-            channel_pin,
-            room.clone(),
-            crate::spell::cast::v1_spell_book().map_err(debug)?,
-        )?;
+        let mut deps =
+            Dependencies::with_content(channel_pin, room.clone(), native.spell_book().clone())?;
         deps.combat_room = Some(room.clone());
         publish_native_activation(&h, &pin).await?;
         native_asset_revisions(&h, active).await?;
@@ -58,59 +73,6 @@ fn automatic_learning_preserves_manual_unlocks_and_cast_refuses_ineligible_spell
         .execute(&h.pool)
         .await?;
 
-        // Paid and quest spells are both represented by learning_required in the cast book.
-        let cases = [
-            ("automatic", Vocation::Druid, 1, false, None),
-            (
-                "higher_level",
-                Vocation::Druid,
-                2,
-                false,
-                Some(wire::SpellCastDisposition::LevelTooLow),
-            ),
-            (
-                "paid",
-                Vocation::Druid,
-                1,
-                true,
-                Some(wire::SpellCastDisposition::NotAvailable),
-            ),
-            (
-                "quest",
-                Vocation::Druid,
-                1,
-                true,
-                Some(wire::SpellCastDisposition::NotAvailable),
-            ),
-            (
-                "wrong_vocation",
-                Vocation::Knight,
-                1,
-                false,
-                Some(wire::SpellCastDisposition::NotAvailable),
-            ),
-        ];
-        let template = deps.spells.spoken("exura").ok_or("Light Healing")?.spell;
-        let key = |name: &str| format!("candidate:spell/c14_{name}");
-        deps.spells = SpellBook::new(
-            cases
-                .iter()
-                .map(|(name, vocation, level, learning_required, _)| {
-                    let mut spell = template.clone();
-                    spell.key = key(name);
-                    spell.carrier = Carrier::Instant {
-                        words: format!("c14 {name}"),
-                        takes_parameter: false,
-                    };
-                    spell.vocations = [*vocation].into();
-                    spell.level = *level;
-                    spell.learning_required = *learning_required;
-                    spell.mana = ManaCost::Fixed(0);
-                    spell
-                })
-                .collect(),
-        )
-        .map_err(debug)?;
         let mut owner = deps.owner(&h, &authority);
         owner.active_generation = Some(active);
         let mut admitted = deps.admitted;
@@ -153,28 +115,37 @@ fn automatic_learning_preserves_manual_unlocks_and_cast_refuses_ineligible_spell
                 )
                 .await
         );
-        let grants = BTreeSet::from([key("automatic")]);
-        assert_eq!(
-            h.root
-                .read_character_known_spells(&authority, fence.character_id)
-                .await
-                .map_err(debug)?,
-            grants
-        );
+        let grants = h
+            .root
+            .read_character_known_spells(&authority, fence.character_id)
+            .await
+            .map_err(debug)?;
+        assert!(grants.contains("candidate:spell/magic_patch"), "{grants:?}");
+        let cases = [
+            (
+                "candidate:spell/light_healing",
+                wire::SpellCastDisposition::LevelTooLow,
+            ),
+            (paid, wire::SpellCastDisposition::NotAvailable),
+            (quest, wire::SpellCastDisposition::NotAvailable),
+            (
+                "candidate:spell/divine_healing",
+                wire::SpellCastDisposition::NotAvailable,
+            ),
+        ];
+        for (key, _) in cases {
+            assert!(!grants.contains(key), "automatically learned {key}");
+        }
         admitted.item_fence = Some(fence.item_fence());
         admitted.first_entry = FirstEntryOutcome::Positioned;
 
-        let mut command = 0;
-        for (name, _, _, _, expected) in cases {
-            let Some(expected) = expected else {
-                continue;
-            };
-            command += 1;
+        for (sequence, (key, expected)) in cases.into_iter().enumerate() {
+            let command = u64::try_from(sequence + 1)?;
             let index = deps
                 .spells
                 .spells
                 .iter()
-                .position(|spell| spell.key == key(name))
+                .position(|spell| spell.key == key)
                 .ok_or("spell definition")?;
             let spell = NonZeroU32::new(u32::try_from(index + 1)?).ok_or("cast index")?;
             let intent = wire::encode_spell_cast_intent(&wire::SpellCastIntent {
@@ -190,11 +161,11 @@ fn automatic_learning_preserves_manual_unlocks_and_cast_refuses_ineligible_spell
                 &intent,
             )
             .await?;
-            assert_eq!(status, CommandStatus::Accepted, "{name}");
+            assert_eq!(status, CommandStatus::Accepted, "{key}");
             assert_eq!(
                 wire::decode_spell_cast_result(&reply).map_err(debug)?,
                 expected,
-                "{name}"
+                "{key}"
             );
             assert_eq!(
                 h.root
