@@ -432,6 +432,7 @@ async fn cast_and_relogin(
     let mut fresh_owner = fresh_deps.owner(h, &authority);
     fresh_owner.evidence = &recovery.evidence;
     fresh_owner.active_generation = Some(active);
+    fresh_owner.test_step_wait_receipts = Some(true);
     fresh_owner.premium_coordinator = Some(&premium);
     let fresh_clock = NativeOwnerClock::new(&fresh_owner);
     fresh_clock.set(NEW_START);
@@ -443,12 +444,12 @@ async fn cast_and_relogin(
                 .map_err(debug)?,
             admission_material: token.as_bytes(),
             client_build_id: "c17a-haste",
-            supported_capabilities: &[],
+            supported_capabilities: &[CAPABILITY_PACED_MOVEMENT_V1],
         },
     )
     .map_err(debug)?;
     let (mut server, _client) = tokio::io::duplex(1 << 20);
-    let fresh = crate::gameplay_transport::connection::admit_frame(
+    let mut fresh = crate::gameplay_transport::connection::admit_frame(
         &mut server,
         &frame,
         &fresh_owner,
@@ -470,11 +471,15 @@ async fn cast_and_relogin(
     );
     let fresh_fence = fresh.item_fence.ok_or("fresh lease fence")?;
     assert!(fresh_fence.character_lease_generation > saved.lease_generation);
-    let stale = owner
-        .cast_core_spell_completion(actor, &admitted, 6, intent)
-        .await
-        .ok_or("retired cast must return a terminal refusal")?;
-    assert_eq!(stale.disposition, SpellCastDisposition::Rejected);
+    // A retired durable session has no live command to complete. The wire
+    // generation fence is exercised when replaying the lost result below.
+    assert!(
+        owner
+            .cast_core_spell_completion(actor, &admitted, 6, intent)
+            .await
+            .is_none(),
+        "a retired session must not publish a cast result"
+    );
     let after_stale = h
         .root
         .read_character_conditions(&authority, fence.character_id)
@@ -507,6 +512,8 @@ async fn cast_and_relogin(
         observe(&fresh_owner, fresh, NEW_START + ends_in).await?,
         (base, before_mana - mana)
     );
+    fresh_clock.set(NEW_START + ends_in);
+    paced_move(&fresh_owner, &mut fresh, StepDirection::East, base).await?;
     Ok(())
 }
 
