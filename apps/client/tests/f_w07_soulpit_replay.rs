@@ -54,11 +54,11 @@ fn f_w07_soulpit_actual_entry_refusal_and_return_replay_preserves_scene_and_inve
                 let refusal = load(directory.as_deref(), "f_w07_refusal.json")?;
                 let returned = load(directory.as_deref(), "f_w07_return.json")?;
                 let core_definition =
-                    replay(entry, (32375, 31158, -8), (32373, 31151, -8), None, 2, 1, "Entered activity instance")
+                    replay(entry, (32375, 31158, 8), (32373, 31151, 8), None, 2, 1, "Entered activity instance")
                         .await?;
-                replay(refusal, (32375, 31158, -8), (32375, 31158, -8), Some(core_definition), 2, 2, "refused")
+                replay(refusal, (32375, 31158, 8), (32375, 31158, 8), Some(core_definition), 2, 2, "refused")
                     .await?;
-                replay(returned, (32373, 31151, -8), (32373, 31158, -8), Some(core_definition), 1, 1, "Returned to the channel")
+                replay(returned, (32373, 31151, 8), (32373, 31158, 8), Some(core_definition), 1, 1, "Returned to the channel")
                     .await?;
                 eprintln!("WIRE_REPLAY_COMPLETED f_w07_soulpit_actual_entry_refusal_and_return_replay_preserves_scene_and_inventory");
                 Ok(())
