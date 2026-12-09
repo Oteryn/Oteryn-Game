@@ -946,5 +946,18 @@
  "Compendium": "Kompendium",
  "Tier effects": "Stufeneffekte",
  "Outfit preview unavailable": "Outfit-Vorschau nicht verfügbar",
- "{name}: {}s": "{name}: {}s"
+ "{name}: {}s": "{name}: {}s",
+ "Bounty task completed:": "Kopfgeldaufgabe abgeschlossen:",
+ "Checking status…": "Status wird geprüft…",
+ "Gift": "Gabe",
+ "Gift of Life": "Gabe des Lebens",
+ "Passive: Gift of Life": "Passiv: Gabe des Lebens",
+ "Premium access has expired or could not be confirmed.": "Der Premiumzugang ist abgelaufen oder konnte nicht bestätigt werden.",
+ "Press to refresh status.": "Drücken, um den Status zu aktualisieren.",
+ "Stage {stage} · Cooldown {seconds} s": "Stufe {stage} · Abklingzeit {seconds} s",
+ "Stage {stage} · Ready": "Stufe {stage} · Bereit",
+ "The requested amount exceeds the stash limit.": "Die angeforderte Menge überschreitet das Vorratslagerlimit.",
+ "Unlocked title:": "Titel freigeschaltet:",
+ "Weekly task completed:": "Wochenaufgabe abgeschlossen:",
+ "{seconds} s": "{seconds} s"
 }

@@ -946,5 +946,18 @@
  "Compendium": "Kompendium",
  "Tier effects": "Nivåeffekter",
  "Outfit preview unavailable": "Förhandsvisning av klädseln är inte tillgänglig",
- "{name}: {}s": "{name}: {}s"
+ "{name}: {}s": "{name}: {}s",
+ "Bounty task completed:": "Prisjägaruppdrag slutfört:",
+ "Checking status…": "Kontrollerar status…",
+ "Gift": "Gåva",
+ "Gift of Life": "Livets gåva",
+ "Passive: Gift of Life": "Passiv: Livets gåva",
+ "Premium access has expired or could not be confirmed.": "Premiumåtkomsten har löpt ut eller kunde inte bekräftas.",
+ "Press to refresh status.": "Tryck för att uppdatera statusen.",
+ "Stage {stage} · Cooldown {seconds} s": "Steg {stage} · Återhämtningstid {seconds} s",
+ "Stage {stage} · Ready": "Steg {stage} · Redo",
+ "The requested amount exceeds the stash limit.": "Den begärda mängden överskrider förrådets gräns.",
+ "Unlocked title:": "Titel upplåst:",
+ "Weekly task completed:": "Veckouppdrag slutfört:",
+ "{seconds} s": "{seconds} s"
 }

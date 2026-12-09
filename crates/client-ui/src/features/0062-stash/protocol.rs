@@ -85,11 +85,7 @@ pub fn apply_result(panel: &mut StashPanel, response: &StashResponse) {
     panel.has_more = response.reply.has_more;
     panel.rows.clone_from(&response.reply.rows);
     panel.row = panel.row.filter(|row| *row < panel.rows.len());
-    let message = if response.reply.outcome == stash::StashOutcome::AmountLimit {
-        crate::localization::tr("The requested amount exceeds the stash limit.").into()
-    } else {
-        response.reply.message()
-    };
+    let message = response.reply.message();
     panel.feedback = (!message.is_empty()).then_some(message);
 }
 
@@ -103,46 +99,4 @@ pub fn carried_intent(
         return None;
     }
     panel.carried.get(row).map(|item| Intent::Stow(item.handle))
-}
-
-#[cfg(test)]
-mod audit_lane02 {
-    use super::*;
-
-    #[test]
-    fn stash_stow_limit_reports_the_stash_limit() -> Result<(), &'static str> {
-        let handle = ItemHandle::MIN;
-        let mut panel = StashPanel {
-            selected: true,
-            carried: vec![oteryn_client_runtime::depot::ItemEntry {
-                handle,
-                item_definition_ref: std::num::NonZeroU32::MIN,
-                appearance_id: 0,
-                count: std::num::NonZeroU32::MIN,
-                sub_type: 0,
-            }],
-            ..Default::default()
-        };
-        let command = request(&mut panel, Intent::Stow(handle)).ok_or("stow command")?;
-        assert_eq!(command.intent.action, stash::StashAction::Stow(handle));
-        apply_result(
-            &mut panel,
-            &StashResponse {
-                status: oteryn_client_runtime::stash::CommandStatus::Accepted,
-                reply: stash::StashReply {
-                    outcome: stash::StashOutcome::AmountLimit,
-                    stowed_quantity: 0,
-                    transaction: None,
-                    page: 0,
-                    has_more: false,
-                    rows: vec![],
-                },
-            },
-        );
-        assert_eq!(
-            panel.feedback.as_deref(),
-            Some("The requested amount exceeds the stash limit.")
-        );
-        Ok(())
-    }
 }

@@ -491,6 +491,24 @@ fn o005_every_client_text_has_all_six_languages_with_unchanged_arguments()
     used_texts(&manifest.join("src"), &mut found)?;
     used_texts(&manifest.join("../../apps/client/src"), &mut found)?;
     assert!(found.len() > 1000, "scan found {} texts", found.len());
+    // These call the translation function directly, outside the macro scan above.
+    found.extend(
+        [
+            "Bounty task completed:",
+            "Checking status…",
+            "Gift",
+            "Gift of Life",
+            "Passive: Gift of Life",
+            "Premium access has expired or could not be confirmed.",
+            "Press to refresh status.",
+            "Stage {stage} · Cooldown {seconds} s",
+            "Stage {stage} · Ready",
+            "Unlocked title:",
+            "Weekly task completed:",
+            "{seconds} s",
+        ]
+        .map(|key| (key.contains('{'), key.to_owned())),
+    );
     for (format, text) in found {
         assert!(english.contains_key(&text), "missing client text {text:?}");
         assert!(

@@ -837,29 +837,70 @@ fn paid_forge_reconnect_history_reconciles_dropped_terminal_receipt_once() -> Re
 
 #[test]
 fn lane03_forge_effects_button_queries_selected_receiver() -> Result<(), Error> {
-    let (mut app, mut commands, _) = fixture(Panel {
-        open: true,
-        ..panel()?
-    })?;
-    let button = app
-        .world_mut()
-        .query::<(&Text, &ChildOf)>()
-        .iter(app.world())
-        .find_map(|(text, parent)| (text.0 == "Tier effects").then_some(parent.parent()));
-    assert!(
-        button.is_some(),
-        "selected receiver should have a Tier effects control"
-    );
-    app.world_mut().trigger(Activate {
-        entity: button.ok_or("effects button")?,
-    });
-    let PlayCommand::Feature(command) = commands.try_recv()? else {
-        return Err("expected Forge preview command".into());
-    };
-    let request = wire::Request::decode(&command.payload).ok_or("preview request")?;
-    assert_eq!(
-        request.selection,
-        wire::Selection::Effects(std::num::NonZeroU64::new(2).ok_or("handle")?)
-    );
+    use oteryn_session::CommandStatus;
+    for (status, payload, expected) in [
+        (
+            CommandStatus::Accepted,
+            wire::Payload::Effects(wire::Effects {
+                item: item(2, 1)?,
+                tiers: std::iter::once("1: Onslaught 0.5%".into())
+                    .chain(std::iter::repeat_n("No effect".into(), 10))
+                    .collect(),
+            }),
+            "Tier 1: Onslaught 0.5%",
+        ),
+        (
+            CommandStatus::Rejected,
+            wire::Payload::Refused,
+            "Forge preview refused; refresh current items",
+        ),
+    ] {
+        let (mut app, mut commands, outbox) = fixture(Panel {
+            open: true,
+            ..panel()?
+        })?;
+        let button = app
+            .world_mut()
+            .query::<(&Text, &ChildOf)>()
+            .iter(app.world())
+            .find_map(|(text, parent)| (text.0 == tr!("Tier effects")).then_some(parent.parent()));
+        assert!(
+            button.is_some(),
+            "selected receiver should have a Tier effects control"
+        );
+        app.world_mut().trigger(Activate {
+            entity: button.ok_or("effects button")?,
+        });
+        let PlayCommand::Feature(command) = commands.try_recv()? else {
+            return Err("expected Forge preview command".into());
+        };
+        let request = wire::Request::decode(&command.payload).ok_or("preview request")?;
+        assert_eq!(
+            request.selection,
+            wire::Selection::Effects(std::num::NonZeroU64::new(2).ok_or("handle")?)
+        );
+        outbox.bevy_forge_test_preview_result(
+            &command,
+            &oteryn_session::GatedCommandResult {
+                command_id: 1,
+                status,
+                server_sequence: 1,
+                payload: wire::Reply {
+                    nonce: request.nonce,
+                    payload,
+                }
+                .encode()
+                .ok_or("effects reply")?,
+            },
+        );
+        app.update();
+        assert!(
+            app.world_mut()
+                .query::<&Text>()
+                .iter(app.world())
+                .any(|text| text.0.contains(expected)),
+            "expected visible Forge result {expected:?}"
+        );
+    }
     Ok(())
 }

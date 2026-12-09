@@ -946,5 +946,18 @@
  "Compendium": "Compêndio",
  "Tier effects": "Efeitos do nível",
  "Outfit preview unavailable": "Prévia do traje indisponível",
- "{name}: {}s": "{name}: {}s"
+ "{name}: {}s": "{name}: {}s",
+ "Bounty task completed:": "Tarefa de recompensa concluída:",
+ "Checking status…": "Verificando o estado…",
+ "Gift": "Dádiva",
+ "Gift of Life": "Dádiva da Vida",
+ "Passive: Gift of Life": "Passiva: Dádiva da Vida",
+ "Premium access has expired or could not be confirmed.": "O acesso premium expirou ou não pôde ser confirmado.",
+ "Press to refresh status.": "Pressione para atualizar o estado.",
+ "Stage {stage} · Cooldown {seconds} s": "Estágio {stage} · Recarga de {seconds} s",
+ "Stage {stage} · Ready": "Estágio {stage} · Pronta",
+ "The requested amount exceeds the stash limit.": "A quantidade solicitada ultrapassa o limite da reserva.",
+ "Unlocked title:": "Título desbloqueado:",
+ "Weekly task completed:": "Tarefa semanal concluída:",
+ "{seconds} s": "{seconds} s"
 }
