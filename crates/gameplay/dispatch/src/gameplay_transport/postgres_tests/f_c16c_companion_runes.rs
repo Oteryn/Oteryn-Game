@@ -36,6 +36,7 @@ use oteryn_protocol_oteryn::{
     ClientCommandValue, CommandStatus, decode_command_result, decode_snapshot_chunk,
     decode_state_delta, encode_client_command,
 };
+use sha2::Digest;
 use std::sync::OnceLock;
 use tokio::io::AsyncWriteExt;
 
@@ -977,8 +978,135 @@ async fn seed_corpse(
         .bind(id(item).as_slice()).bind(id(42).as_slice()).bind(id(item + 1).as_slice()).bind("oteryn:item.tibia.i3994").bind(revision).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO game_item_ground_locations(item_instance_id,world_id,channel_id,runtime_scope_ownership_generation,spatial_position,corpse_ref,map_revision,content_revision,native_room_placement_context,stack_ordinal) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,1,$4,$5,$6,$7,$8,$9)")
         .bind(id(item).as_slice()).bind(id(42).as_slice()).bind(id(43).as_slice()).bind(&target.spatial_position).bind(id(item + 2).as_slice()).bind(&target.map_revision).bind(&target.content_revision).bind(&target.placement_context).bind(ordinal).execute(&mut *tx).await?;
-    sqlx::query("INSERT INTO game_item_mint_receipts(death_scope_kind,death_scope_key,death_world_id,death_channel_id,death_scope_ownership_generation,death_actor_local_id,death_actor_local_generation,loot_table_family,loot_table_production_key,loot_table_revision_ref,loot_purpose_key,draw_ordinal,intent_binding,transaction_id,event_id,item_instance_id,occurred_at,envelope_sha256,committed_at,corpse_top_damage_character_id,materialized_at) VALUES(1,game_item_death_scope_key(encode($1,'hex')::uuid,1::smallint,encode($2,'hex')::uuid,NULL),encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,$10,1,'LootTable',$9,'r1','CORPSE_MATERIALIZATION',0,$3,encode($4,'hex')::uuid,encode($5,'hex')::uuid,encode($6,'hex')::uuid,1,$7,1,encode($8,'hex')::uuid,floor(extract(epoch FROM clock_timestamp())*1000)::bigint-10000)")
-            .bind(id(42).as_slice()).bind(id(43).as_slice()).bind(vec![1_u8;33]).bind(id(item + 1).as_slice()).bind(id(item + 3).as_slice()).bind(id(item).as_slice()).bind(vec![1_u8;32]).bind(id(41).as_slice()).bind("oteryn:creature.rat").bind(i64::from(item)).execute(&mut *tx).await?;
+    let wire = corpse_mint_envelope(target, item)?;
+    let digest = sha2::Sha256::digest(&wire);
+    sqlx::query(
+        "INSERT INTO game_item_mint_receipts(death_scope_kind,death_scope_key,death_world_id,
+          death_channel_id,death_scope_ownership_generation,death_actor_local_id,
+          death_actor_local_generation,loot_table_family,loot_table_production_key,
+          loot_table_revision_ref,loot_purpose_key,draw_ordinal,intent_binding,transaction_id,
+          event_id,item_instance_id,occurred_at,envelope_sha256,committed_at,
+          corpse_top_damage_character_id,materialized_at)
+         VALUES(1,game_item_death_scope_key(encode($1,'hex')::uuid,1::smallint,
+          encode($2,'hex')::uuid,NULL),encode($1,'hex')::uuid,encode($2,'hex')::uuid,
+          1,$3,1,'Item','oteryn:item.tibia.i5964','definition-r1','CORPSE_MATERIALIZATION',
+          0,$4,encode($5,'hex')::uuid,encode($6,'hex')::uuid,encode($7,'hex')::uuid,
+          1,$8,1,encode($9,'hex')::uuid,
+          floor(extract(epoch FROM clock_timestamp())*1000)::bigint-10000)",
+    )
+    .bind(id(42).as_slice())
+    .bind(id(43).as_slice())
+    .bind(i64::from(item))
+    .bind(vec![1_u8; 33])
+    .bind(id(item + 1).as_slice())
+    .bind(id(item + 3).as_slice())
+    .bind(id(item).as_slice())
+    .bind(digest.as_slice())
+    .bind(id(41).as_slice())
+    .execute(&mut *tx)
+    .await?;
+    // Refusal diagnostics read the target's real collision provenance. A receipt alone
+    // classifies a body as a corpse but cannot qualify current collision flags.
+    sqlx::query(
+        "INSERT INTO game_item_mint_reservations(death_scope_kind,death_scope_key,death_world_id,
+          death_channel_id,death_scope_ownership_generation,death_actor_local_id,
+          death_actor_local_generation,loot_table_family,loot_table_production_key,
+          loot_table_revision_ref,loot_purpose_key,draw_ordinal,intent_binding,transaction_id,
+          event_id,item_instance_id,occurred_at,envelope,fence_scope_ownership_generation,
+          fence_holder_node_id,fence_holder_registration_revision,work_units_used,reserved_at,
+          type2_schema_revision,type2_pre_activation)
+         SELECT death_scope_kind,death_scope_key,death_world_id,death_channel_id,
+          death_scope_ownership_generation,death_actor_local_id,death_actor_local_generation,
+          loot_table_family,loot_table_production_key,loot_table_revision_ref,loot_purpose_key,
+          draw_ordinal,intent_binding,transaction_id,event_id,item_instance_id,occurred_at,$2,
+          1,encode($3,'hex')::uuid,1,2,1,1,true
+         FROM game_item_mint_receipts WHERE item_instance_id=encode($1,'hex')::uuid",
+    )
+    .bind(id(item).as_slice())
+    .bind(&wire)
+    .bind(id(1).as_slice())
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO game_item_audit_outbox(event_id,transaction_id,transaction_ordinal,
+          transaction_count,event_type_id,schema_revision,retention_profile_id,item_instance_id,
+          occurred_at,expires_at,envelope,envelope_sha256,publication_state)
+         SELECT event_id,transaction_id,1,1,2,1,'DUR03_ONE_ITEM_DURABLE_AUDIT_RETENTION_V1',
+          item_instance_id,occurred_at,occurred_at+7776000000,$2,envelope_sha256,1
+         FROM game_item_mint_receipts WHERE item_instance_id=encode($1,'hex')::uuid",
+    )
+    .bind(id(item).as_slice())
+    .bind(&wire)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     Ok(())
+}
+
+fn corpse_mint_envelope(
+    target: &crate::durability::native_world_items::SpellGroundTarget,
+    item: u8,
+) -> TestResult<Vec<u8>> {
+    use crate::durability::item_mint_audit::{
+        CreatureDeathOccurrenceRefV1, MintEventIdentity, OneItemGroundV1, OneItemMintV1,
+        OneItemProvenanceV1, OneItemStateV1, OneItemTypedDefinitionRevisionV1, Type2EventTuple,
+        encode_mint_event,
+    };
+    let world_id = id(42).to_vec();
+    let channel_id = id(43).to_vec();
+    let definition = OneItemTypedDefinitionRevisionV1 {
+        family: "Item".into(),
+        production_key: "oteryn:item.tibia.i5964".into(),
+        revision_ref: "definition-r1".into(),
+    };
+    encode_mint_event(
+        MintEventIdentity {
+            event_id: id(item + 3),
+            transaction_id: id(item + 1),
+            occurred_at_unix_ms: 1,
+            server_build_id: "c16c-fixture",
+        },
+        OneItemMintV1 {
+            after: Some(OneItemStateV1 {
+                item_instance_id: id(item).to_vec(),
+                world_id: world_id.clone(),
+                definition: Some(definition.clone()),
+                quantity: 1,
+                lifecycle: 1,
+                key_number: 0,
+            }),
+            destination: Some(OneItemGroundV1 {
+                world_id: world_id.clone(),
+                channel_id: channel_id.clone(),
+                spatial_position: target.spatial_position.clone(),
+                corpse_ref: id(item + 2).to_vec(),
+                map_revision: target.map_revision.clone(),
+                content_revision: target.content_revision.clone(),
+                native_room_placement_context: target.placement_context.clone(),
+                runtime_scope_ownership_generation: 1,
+                instance_id: None,
+            }),
+            source: Some(OneItemProvenanceV1 {
+                typed_cause: "loot_mint".into(),
+                death_occurrence: Some(CreatureDeathOccurrenceRefV1 {
+                    world_id,
+                    channel_id,
+                    scope_ownership_generation: 1,
+                    actor_local_id: u32::from(item),
+                    actor_local_generation: 1,
+                    instance_id: None,
+                }),
+                loot_table: Some(definition),
+                loot_purpose_key: "CORPSE_MATERIALIZATION".into(),
+                draw_ordinal: 0,
+                content_revision: target.content_revision.clone(),
+                ruleset_revision: "ruleset-1".into(),
+                sim_revision: "sim-1".into(),
+            }),
+            before_semantically_absent: true,
+            corpse_container_entry: None,
+        },
+        Type2EventTuple::V1,
+    )
+    .map_err(|error| format!("corpse MINT audit: {error:?}").into())
 }
