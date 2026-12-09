@@ -277,6 +277,7 @@ enum PurchaseFault {
     RecoveryAnswer,
     ForegroundAnswer,
     RetainedIntent,
+    FirstReservationRollback,
 }
 
 #[test]
@@ -297,6 +298,11 @@ fn store_purchase_answer_commit_lost_ack_resumes_item_delivery_once_postgres() -
 #[test]
 fn store_purchase_retained_acceptance_intent_read_failure_keeps_owner_postgres() -> TestResult {
     purchase_fault_case(PurchaseFault::RetainedIntent)
+}
+
+#[test]
+fn store_purchase_never_debits_after_first_reservation_rolled_back_postgres() -> TestResult {
+    purchase_fault_case(PurchaseFault::FirstReservationRollback)
 }
 
 /// Drop a response only after the real Platform double has debited and saved its idempotent answer.
@@ -356,6 +362,7 @@ fn purchase_fault_case(fault: PurchaseFault) -> TestResult {
             false,
         )
         .await?;
+        eprintln!("Store purchase recovery fixture database created");
         prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
@@ -431,7 +438,29 @@ fn purchase_fault_case(fault: PurchaseFault) -> TestResult {
             admitted.game_session_id,
             CommandId::new(admitted.continuity.next_command_id).map_err(debug)?,
         );
-        let response = if matches!(
+        let reservation_rollback = matches!(fault, PurchaseFault::FirstReservationRollback);
+        let response = if reservation_rollback {
+            sqlx::raw_sql("CREATE FUNCTION hold_first_reservation() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(20); RETURN NEW; END $$;
+                CREATE CONSTRAINT TRIGGER hold_first_reservation AFTER INSERT ON game_store_item_reservations
+                DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION hold_first_reservation()")
+                .execute(&h.pool).await?;
+            let terminate = async {
+                loop {
+                    let pid: Option<i32> = sqlx::query_scalar("SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND query='COMMIT' AND wait_event='PgSleep' LIMIT 1")
+                        .fetch_optional(&h.pool).await?;
+                    if let Some(pid) = pid {
+                        assert!(sqlx::query_scalar::<_, bool>("SELECT pg_terminate_backend($1)").bind(pid).fetch_one(&h.pool).await?);
+                        return Ok::<_, Box<dyn std::error::Error>>(());
+                    }
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            };
+            let (response, ()) = tokio::time::timeout(Duration::from_secs(10), async {
+                tokio::try_join!(serve(&owner, &mut admitted, &commands), terminate)
+            }).await??;
+            sqlx::query("DROP TRIGGER hold_first_reservation ON game_store_item_reservations").execute(&h.pool).await?;
+            response
+        } else if matches!(
             fault,
             PurchaseFault::ForegroundAnswer | PurchaseFault::RetainedIntent
         ) {
@@ -454,6 +483,24 @@ fn purchase_fault_case(fault: PurchaseFault) -> TestResult {
             0,
             "foreground stopped before delivery"
         );
+        if reservation_rollback {
+            super::maintain_authority_ready(&owner).await;
+            assert!(ledger.lock().map_err(debug)?.debits.is_empty());
+            assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM store_purchase_requests").fetch_one(&h.pool).await?, 0);
+            sqlx::query("ALTER TABLE store_purchase_requests RENAME TO unreadable_purchase_requests").execute(&h.pool).await?;
+            let failed = owner.recover_pending_use_receipt_at_loss(&admitted, None).await;
+            sqlx::query("ALTER TABLE unreadable_purchase_requests RENAME TO store_purchase_requests").execute(&h.pool).await?;
+            assert_eq!(failed, None);
+            assert!(ingress.pending_reconciliation(command));
+            assert_eq!(owner.recover_pending_use_receipt_at_loss(&admitted, None).await, Some(()));
+            assert!(!ingress.pending_reconciliation(command));
+            assert!(ledger.lock().map_err(debug)?.debits.is_empty(), "receipt absence must not submit a first debit");
+            assert_eq!(store_item_count(&h).await?, 0);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         assert_eq!(ledger.lock().map_err(debug)?.debits, [25]);
         if matches!(
             fault,
@@ -886,6 +933,15 @@ async fn store_house_serve(
 
 #[test]
 fn store_token_recovery_transaction_timeout_completes_original_postgres() -> TestResult {
+    store_token_noncommit_case(true)
+}
+
+#[test]
+fn store_token_recovery_refuses_a_rolled_back_purchase_postgres() -> TestResult {
+    store_token_noncommit_case(false)
+}
+
+fn store_token_noncommit_case(timeout: bool) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -894,6 +950,7 @@ fn store_token_recovery_transaction_timeout_completes_original_postgres() -> Tes
         let lose_intent = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let h = Harness::create_with_admission_seed(admin, "store_token_noncommit", true, false)
             .await?;
+        eprintln!("Store token recovery fixture database created");
         prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
@@ -1004,8 +1061,17 @@ fn store_token_recovery_transaction_timeout_completes_original_postgres() -> Tes
         // transaction_timeout change does not rearm PostgreSQL's already active
         // native pass timer: disable it first, then arm the shorter real timer.
         // PostgreSQL itself raises 25P04; no classified error is injected.
-        sqlx::raw_sql("CREATE FUNCTION store_token_commit_timeout() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.state=2 THEN PERFORM set_config('transaction_timeout','0',true); PERFORM set_config('transaction_timeout','1ms',true); PERFORM pg_sleep(1); END IF; RETURN NEW; END; $$; CREATE CONSTRAINT TRIGGER store_token_commit_timeout AFTER INSERT OR UPDATE ON store_purchase_requests DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION store_token_commit_timeout();")
-            .execute(&h.pool).await?;
+        if timeout {
+            sqlx::raw_sql("CREATE FUNCTION store_token_commit_timeout() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.state=2 THEN PERFORM set_config('transaction_timeout','0',true); PERFORM set_config('transaction_timeout','1ms',true); PERFORM pg_sleep(1); END IF; RETURN NEW; END; $$; CREATE CONSTRAINT TRIGGER store_token_commit_timeout AFTER INSERT OR UPDATE ON store_purchase_requests DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION store_token_commit_timeout();")
+                .execute(&h.pool).await?;
+        } else {
+            super::maintain_authority_ready(&owner).await;
+            sqlx::query("ALTER TABLE store_purchase_requests RENAME TO unreadable_purchase_requests").execute(&h.pool).await?;
+            let failed = owner.recover_pending_use_receipt_at_loss(&admitted, None).await;
+            sqlx::query("ALTER TABLE unreadable_purchase_requests RENAME TO store_purchase_requests").execute(&h.pool).await?;
+            assert_eq!(failed, None);
+            assert!(owner.states.command_ingress.pending_reconciliation(command));
+        }
         let completed = crate::gameplay_transport::AdmissionRetryBudget::for_command(owner.root)
             .retry_until(async || {
                 owner
