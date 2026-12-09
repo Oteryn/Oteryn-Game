@@ -619,7 +619,9 @@ async fn travel(
                     MessageType::StateDelta => {
                         let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
                         match delta.domain_id {
-                            npc_service::STATE_DOMAIN_NPC_CONVERSATION => {
+                            npc_service::STATE_DOMAIN_NPC_CONVERSATION
+                                if !duplicate && !dialogue_seen =>
+                            {
                                 if let Some(dir) = &capture {
                                     let file = format!("s10-petros-{offset}-dialogue.bin");
                                     std::fs::write(dir.join(file), delta.payload)?;
