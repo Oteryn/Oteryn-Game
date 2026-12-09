@@ -103,8 +103,7 @@ fn scenario(case: RouteCase) -> TestResult {
             .map_err(debug)?;
 
         if matches!(case, RouteCase::ReferenceCaps) {
-            reference_caps(&h, &owner, &mut admitted).await?;
-            return h.cleanup().await;
+            return reference_caps(&h, &owner, &mut admitted).await;
         }
         seed_catalogue(&h, BOSS).await?;
         let open = wire::encode_request(&Request::OpenWithProgress {
@@ -185,7 +184,7 @@ fn scenario(case: RouteCase) -> TestResult {
         .fetch_one(&h.pool)
         .await?;
         assert!(!closed);
-        h.cleanup().await
+        Ok(())
     })
 }
 
