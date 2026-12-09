@@ -403,7 +403,7 @@ fn scenario(case: Case) -> TestResult {
                 .iter()
                 .find(|row| row.house == HOUSE)
                 .ok_or("title missing in ownership catalogue")?;
-            assert!(row.owner);
+            assert_eq!(row.owner, "Fixture Hero");
             assert_eq!(row.revision, 2);
             let stale_notice = sale::encode_request(&sale::HouseSaleRequest {
                 house: HOUSE.into(),
