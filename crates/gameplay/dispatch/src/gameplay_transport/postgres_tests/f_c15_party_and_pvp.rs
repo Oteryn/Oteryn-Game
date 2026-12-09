@@ -1,6 +1,7 @@
 use super::full_world_support::*;
 use super::kill_reward_e2e_fixtures::scenario_thread;
 use super::questpc8_magic_sword_fixtures::raise_level;
+use crate::durability::character_build::{BuildCommitOutcome, BuildOccurrence};
 use crate::gameplay_transport::actor_spell::TrainingSave;
 use crate::gameplay_transport::connection::{
     AdmittedSession, ControllerBinding, SessionContinuity,
@@ -69,9 +70,25 @@ fn scenario(shared: bool) -> TestResult {
                 raise_level(&owner, &peer, 3, 202).await?;
                 let peer_actor = peer.runtime_actor.ok_or("peer actor")?;
                 let peer_character = peer.item_fence.ok_or("peer item fence")?.character_id;
-                for (character, before) in [(fence.character_id, 2343), (peer_character, 842)] {
-                    sqlx::query("UPDATE game_character_build_state SET stamina_minutes=$2 WHERE character_id=encode($1,'hex')::uuid")
-                    .bind(character.as_bytes().as_slice()).bind(before).execute(&h.pool).await?;
+                for (player, before, seed) in [(admitted, 2343, 203), (peer, 842, 204)] {
+                    let current = owner
+                        .current_quest_fence(player.game_session_id)
+                        .await
+                        .map_err(|()| "stamina seed fence unavailable")?
+                        .ok_or("stamina seed fence")?;
+                    let mut slot = owner.revision_sequencer.acquire(current.character_id).await;
+                    let seeded = h
+                        .root
+                        .commit_hunting_stamina(
+                            &authority,
+                            &h.node,
+                            current,
+                            BuildOccurrence::from_bytes(id(seed))?,
+                            (2520, before),
+                        )
+                        .await?;
+                    assert!(matches!(seeded, BuildCommitOutcome::Committed(_)));
+                    slot.observe_loop_training();
                 }
                 let (rat, target) = {
                     let mut runtime = owner.runtime.lock().await;

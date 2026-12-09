@@ -2,7 +2,7 @@ use super::cyclopedia_fixtures::support::exchange;
 use super::full_world_support::*;
 use super::house_transfer_fixtures::{RecoverySource, resume_same_session};
 use super::kill_reward_e2e_fixtures::scenario_thread;
-use crate::durability::character_build::BuildOccurrence;
+use crate::durability::character_build::{BuildCommitOutcome, BuildOccurrence};
 use crate::durability::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence,
 };
@@ -126,11 +126,28 @@ fn hunt(before: u16, premium: bool, after: u16, xp: u64, case: Case) -> TestResu
             if let Some(source) = &recovery {
                 owner.evidence = &source.evidence;
             }
-            // Seed the legacy minute column before the character's first hunting receipt.
-            sqlx::query("UPDATE game_character_build_state SET stamina_minutes=$2 WHERE character_id=encode($1,'hex')::uuid")
-            .bind(fence.character_id.as_bytes().as_slice())
-            .bind(i32::from(before))
-            .execute(&h.pool).await?;
+            // Establish the starting band through the build owner so the admission
+            // receipt and the stamina projection remain consistent.
+            if before < 2520 {
+                let seed_fence = owner
+                    .current_quest_fence(session)
+                    .await
+                    .map_err(|()| "seed gameplay fence unavailable")?
+                    .ok_or("seed gameplay fence")?;
+                let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
+                let seeded = h
+                    .root
+                    .commit_hunting_stamina(
+                        &authority,
+                        &h.node,
+                        seed_fence,
+                        BuildOccurrence::from_bytes(id(200))?,
+                        (2520, before),
+                    )
+                    .await?;
+                assert!(matches!(seeded, BuildCommitOutcome::Committed(_)));
+                slot.observe_loop_training();
+            }
             assert_eq!(
                 h.root
                     .read_hunting_stamina(&authority, fence.character_id)
@@ -470,9 +487,16 @@ fn hunt(before: u16, premium: bool, after: u16, xp: u64, case: Case) -> TestResu
                     );
                     let stamina_receipts: Vec<(i32, i32)> = sqlx::query_as(
                     "SELECT stamina_minutes_before,stamina_minutes_after FROM game_character_build_receipts
-                     WHERE stamina_minutes_before<>stamina_minutes_after",
+                     WHERE stamina_minutes_before<>stamina_minutes_after
+                     ORDER BY committed_character_revision",
                 ).fetch_all(&h.pool).await?;
-                    assert_eq!(stamina_receipts, [(i32::from(before), i32::from(after))]);
+                    assert_eq!(
+                        stamina_receipts,
+                        [
+                            (2520, i32::from(before)),
+                            (i32::from(before), i32::from(after))
+                        ]
+                    );
                     let observed = ledger(&h).await?;
                     assert_eq!(
                         (observed.xp_receipts, observed.experience),
