@@ -13,8 +13,8 @@ use oteryn_protocol_oteryn::world_spatial::{
     encode_step_result, encode_world_spatial,
 };
 use oteryn_protocol_oteryn::{
-    ChannelId, CommandStatus, DomainSnapshot, GameSessionId, ServerAcceptedValue, WorldId,
-    decode_wire_envelope, encode_command_result, encode_server_accepted,
+    ChannelId, CommandStatus, DomainSnapshot, GameSessionId, MessageType, ServerAcceptedValue,
+    WorldId, decode_wire_envelope, encode_command_result, encode_server_accepted,
     encode_single_chunk_snapshot, encode_state_delta,
 };
 use oteryn_renderer::TileCoord;
@@ -106,7 +106,8 @@ async fn peer(
     loop {
         let bytes = read_frame(&mut stream).await?;
         let frame = decode_wire_envelope(&bytes)?;
-        if let Ok(command) = frame.client_command() {
+        if frame.message_type() == MessageType::ClientCommand {
+            let command = frame.client_command(1)?;
             assert_eq!(command.command_id, 1);
             assert_eq!(command.command_type, 1);
             assert_eq!(
