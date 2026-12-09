@@ -354,54 +354,26 @@ async fn scenario() -> Result<(), Error> {
         }
     ));
     link.cast_spell_slot(HEAL);
-    cast_command(&mut peer, 2, 2, HEAL).await?;
-    let timers = cooldown::encode_actor_cooldowns(&cooldown::ActorCooldowns {
-        server_now_ms: 0,
-        rtt_ms: None,
-        entries: vec![
-            cooldown::ActorCooldown {
-                kind: cooldown::ActorCooldownKind::Spell,
-                id: HEAL.get(),
-                expires_at_ms: 1000,
-            },
-            cooldown::ActorCooldown {
-                kind: cooldown::ActorCooldownKind::Group,
-                id: 2,
-                expires_at_ms: 1000,
-            },
+    // Frozen production codec frames for the mixed slot, including the sequence of
+    // sparse cooldown delta, successful result and paid vitals delta.
+    assert_eq!(
+        read_frame(&mut peer).await?,
+        [8, 7, 16, 2, 34, 10, 8, 2, 16, 3, 34, 4, 8, 1, 16, 1]
+    );
+    let cast_frames: [&[u8]; 3] = [
+        &[
+            8, 9, 16, 2, 24, 9, 34, 28, 8, 20, 16, 1, 24, 2, 32, 2, 42, 18, 34, 7, 8, 1, 16, 1, 24,
+            232, 7, 34, 7, 8, 2, 16, 2, 24, 232, 7,
         ],
-    })
-    .map_err(|e| format!("{e:?}"))?;
-    write_frame(
-        &mut peer,
-        &wire::encode_state_delta(
-            2,
-            9,
-            20,
-            1,
-            2,
-            cooldown::DELTA_TYPE_ACTOR_COOLDOWNS_SPARSE_V1,
-            &timers,
-        )?,
-    )
-    .await?;
-    write_frame(
-        &mut peer,
-        &wire::encode_command_result(
-            2,
-            10,
-            2,
-            wire::CommandStatus::Accepted,
-            &spell::encode_spell_cast_result(spell::SpellCastDisposition::Cast),
-        )?,
-    )
-    .await?;
-    let paid = spell::encode_actor_vitals(&vitals(30)).map_err(|e| format!("{e:?}"))?;
-    write_frame(
-        &mut peer,
-        &wire::encode_state_delta(2, 11, 3, 1, 2, 1, &paid)?,
-    )
-    .await?;
+        &[8, 8, 16, 2, 24, 10, 34, 8, 8, 2, 16, 1, 42, 2, 8, 1],
+        &[
+            8, 9, 16, 2, 24, 11, 34, 20, 8, 3, 16, 1, 24, 2, 32, 1, 42, 10, 8, 100, 16, 100, 24,
+            30, 32, 100, 40, 5,
+        ],
+    ];
+    for frame in cast_frames {
+        write_frame(&mut peer, frame).await?;
+    }
     wait_feedback(&mut view, &link, "Spell cast").await?;
     assert_eq!(link.actor_vitals(), Some(vitals(30)));
     let keys: Vec<_> = link
@@ -419,52 +391,49 @@ async fn scenario() -> Result<(), Error> {
         String::new()
     ]));
     let slot = NonZeroU32::new(2).ok_or("second slot")?;
-    for (index, (refusal, feedback)) in [
+    let refusal_frames: [(&[u8], &str); 6] = [
         (
-            spell::SpellCastDisposition::NotEnoughMana,
+            &[8, 8, 16, 2, 24, 12, 34, 8, 8, 3, 16, 1, 42, 2, 8, 5],
             "Not enough mana",
         ),
         (
-            spell::SpellCastDisposition::NotEnoughSoul,
+            &[8, 8, 16, 2, 24, 13, 34, 8, 8, 4, 16, 1, 42, 2, 8, 6],
             "Not enough soul",
         ),
         (
-            spell::SpellCastDisposition::NotAvailable,
+            &[8, 8, 16, 2, 24, 14, 34, 8, 8, 5, 16, 1, 42, 2, 8, 7],
             "Spell not available",
         ),
         (
-            spell::SpellCastDisposition::TargetRequired,
+            &[8, 8, 16, 2, 24, 15, 34, 8, 8, 6, 16, 1, 42, 2, 8, 8],
             "Select a target first",
         ),
-        (spell::SpellCastDisposition::TargetIllegal, "Illegal target"),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let index = u64::try_from(index)?;
+        (
+            &[8, 8, 16, 2, 24, 16, 34, 8, 8, 7, 16, 1, 42, 2, 8, 9],
+            "Illegal target",
+        ),
+        (
+            &[8, 8, 16, 2, 24, 17, 34, 8, 8, 8, 16, 2, 42, 2, 8, 10],
+            "Spells unavailable",
+        ),
+    ];
+    for (index, (frame, feedback)) in refusal_frames.into_iter().enumerate() {
         link.cast_spell_slot(slot);
-        cast_command(&mut peer, 2, 3 + index, UNKNOWN).await?;
-        write_frame(
-            &mut peer,
-            &wire::encode_command_result(
-                2,
-                12 + index,
-                3 + index,
-                wire::CommandStatus::Accepted,
-                &spell::encode_spell_cast_result(refusal),
-            )?,
-        )
-        .await?;
+        cast_command(&mut peer, 2, 3 + u64::try_from(index)?, UNKNOWN).await?;
+        write_frame(&mut peer, frame).await?;
         wait_feedback(&mut view, &link, feedback).await?;
         assert_eq!(link.actor_vitals(), Some(vitals(30)));
     }
 
     link.cast_spell_slot(HEAL);
-    cast_command(&mut peer, 2, 8, HEAL).await?;
-    let stale = spell::encode_actor_vitals(&vitals(0)).map_err(|e| format!("{e:?}"))?;
+    cast_command(&mut peer, 2, 9, HEAL).await?;
+    // Generation 1 vitals with zero mana, arriving while generation 2 awaits its result.
     write_frame(
         &mut peer,
-        &wire::encode_state_delta(1, 17, 3, 2, 3, 1, &stale)?,
+        &[
+            8, 9, 16, 1, 24, 18, 34, 18, 8, 3, 16, 2, 24, 3, 32, 1, 42, 8, 8, 100, 16, 100, 32,
+            100, 40, 5,
+        ],
     )
     .await?;
     tokio::time::timeout(WAIT, task).await??;
