@@ -192,7 +192,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     } else {
         key
     };
-    let id = *map
+    let palette_id = *map
         .base()
         .tile(x, y, target.floor)
         .ok_or("bar tile")?
@@ -201,7 +201,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         .ok_or("bar item")?;
     let current = || {
         map.facts()
-            .base_entry(target, 1, id)
+            .base_entry(target, 1, palette_id)
             .map(|entry| entry.appearance_id)
     };
     if case == Case::RetireGround {
@@ -288,7 +288,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         .next_movement_decay_time()
         .ok_or("residue deadline")?;
     // Crystal 201189f8 data/items/items.xml, item 3146, duration 120 seconds.
-    let duration_us = Duration::from_secs(120).as_micros().try_into()?;
+    let duration_us: u64 = Duration::from_secs(120).as_micros().try_into()?;
     assert!(
         (last_attempt_started + duration_us..=owner.owner_now().get() + duration_us).contains(&due)
     );
