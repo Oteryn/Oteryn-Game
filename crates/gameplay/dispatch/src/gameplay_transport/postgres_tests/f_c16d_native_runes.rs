@@ -572,7 +572,9 @@ async fn scenario(admin: String, rune: u32, delivery: Delivery) -> TestResult {
         let end = serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS).await;
         drop(server);
         match end {
-            ConnectionEnd::AdmittedThenDisconnected(session) => Ok(session),
+            ConnectionEnd::AdmittedThenDisconnected(session) => {
+                Ok::<_, Box<dyn std::error::Error>>(session)
+            }
             other => Err(format!("unexpected connection end: {other:?}").into()),
         }
     };
