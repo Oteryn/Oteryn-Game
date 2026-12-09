@@ -43,10 +43,10 @@ fn visible_npc_without_name_authority_rejects_named_observation() -> TestResult 
 }
 
 #[test]
-fn reconnect_snapshot_drops_retired_npc_and_names_its_replacement() -> TestResult {
+fn reconnect_after_lost_step_ack_replays_once_and_replaces_the_retired_npc_label() -> TestResult {
     run_case(
         Case::Replacement,
-        "reconnect_snapshot_drops_retired_npc_and_names_its_replacement",
+        "reconnect_after_lost_step_ack_replays_once_and_replaces_the_retired_npc_label",
     )
 }
 
@@ -456,12 +456,7 @@ async fn assert_reconnect(
     cell: NpcPlacement,
 ) -> TestResult {
     use crate::gameplay_transport::connection::ControlLossResult;
-    use oteryn_protocol_oteryn::{
-        MessageType, decode_snapshot_chunk, decode_wire_envelope,
-        world_spatial_entities::{
-            EntityFields, decode_world_spatial_entities_snapshot_with_fields,
-        },
-    };
+    use oteryn_protocol_oteryn::CommandStatus;
     use std::time::Duration;
     let first = owner
         .runtime
@@ -476,6 +471,25 @@ async fn assert_reconnect(
     assert_name(&channel, first, "Sam")?;
 
     let admitted = positioned_admission(owner, deps, selected).await?;
+    let command = admitted.continuity.next_command_id;
+    let before = owner
+        .runtime
+        .lock()
+        .await
+        .read_actor_position(deps.actor)
+        .map_err(debug)?
+        .position();
+    let (admitted, initial) =
+        serve_east_with_unapplied_result(owner, admitted, command, CommandStatus::Accepted).await?;
+    assert!(initial.iter().any(|entry| {
+        entry.entity.identity == first.placement_identity()
+            && entry
+                .display_name
+                .as_ref()
+                .and_then(|name| name.as_str().ok())
+                == Some("Sam")
+    }));
+    assert_eq!(admitted.continuity.next_command_id, command + 1);
     assert_eq!(
         owner.lose_control(admitted, Duration::ZERO, None).await,
         ControlLossResult::Recorded
@@ -504,26 +518,24 @@ async fn assert_reconnect(
         resumed.continuity.connection_generation,
         admitted.continuity.connection_generation + 1
     );
-    let (_, output) =
-        super::weather_wire_fixtures::fixture_access::serve_input(owner, resumed, &[]).await?;
-    let mut stream = output.as_slice();
-    let mut entities = Vec::new();
-    while !stream.is_empty() {
-        let bytes = crate::gameplay_transport::tcp_tls::read_frame(&mut stream).await?;
-        let envelope = decode_wire_envelope(&bytes)?;
-        if envelope.message_type() == MessageType::SnapshotChunk {
-            for domain in decode_snapshot_chunk(envelope.payload())?.1 {
-                if domain.domain_id == 1 {
-                    let (snapshot, _) = decode_world_spatial_entities_snapshot_with_fields(
-                        domain.payload,
-                        EntityFields::selected(selected.as_slice()),
-                    )
-                    .map_err(debug)?;
-                    entities.extend(snapshot.entities);
-                }
-            }
+    let (after_replay, entities) =
+        serve_east_with_unapplied_result(owner, resumed, command, CommandStatus::DuplicateReplay)
+            .await?;
+    assert_eq!(after_replay.continuity.next_command_id, command + 1);
+    let after = owner
+        .runtime
+        .lock()
+        .await
+        .read_actor_position(deps.actor)
+        .map_err(debug)?
+        .position();
+    assert_eq!(
+        after,
+        crate::foundation::MovementLocalPosition {
+            x: before.x + 1,
+            ..before
         }
-    }
+    );
     assert!(
         !entities
             .iter()
@@ -546,6 +558,91 @@ async fn assert_reconnect(
         "Rashid"
     );
     Ok(())
+}
+
+// Drain the emitted reply at the transport boundary and close without applying or
+// acknowledging it. The reconnect fixture advertises last-applied sequence zero.
+async fn serve_east_with_unapplied_result(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+    command_id: u64,
+    expected: oteryn_protocol_oteryn::CommandStatus,
+) -> TestResult<(
+    crate::gameplay_transport::connection::AdmittedSession,
+    Vec<oteryn_protocol_oteryn::world_spatial_entities::WorldSpatialEntity>,
+)> {
+    use crate::gameplay_transport::{
+        connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted},
+        tcp_tls::{read_frame, write_frame},
+    };
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, MessageType, decode_command_result, decode_snapshot_chunk,
+        decode_wire_envelope, encode_client_command,
+        world_spatial::{
+            COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDirection, StepDisposition,
+            decode_step_result, encode_step_intent,
+        },
+        world_spatial_entities::{
+            EntityFields, decode_world_spatial_entities_snapshot_with_fields,
+        },
+    };
+    let fields = EntityFields::selected(admitted.continuity.selected_capabilities.as_slice());
+    let (mut server, mut client) = tokio::io::duplex(256 * 1024);
+    let serving = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
+    let driving = async move {
+        let mut entities = Vec::new();
+        loop {
+            let bytes = read_frame(&mut client).await?;
+            let envelope = decode_wire_envelope(&bytes)?;
+            match envelope.message_type() {
+                MessageType::SnapshotChunk => {
+                    for domain in decode_snapshot_chunk(envelope.payload())?.1 {
+                        if domain.domain_id == 1 {
+                            let (snapshot, _) = decode_world_spatial_entities_snapshot_with_fields(
+                                domain.payload,
+                                fields,
+                            )
+                            .map_err(debug)?;
+                            entities.extend(snapshot.entities);
+                        }
+                    }
+                }
+                MessageType::SnapshotCommit => break,
+                _ => {}
+            }
+        }
+        let step = encode_client_command(
+            admitted.continuity.connection_generation,
+            &ClientCommandValue {
+                command_id,
+                command_type: COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+                payload: &encode_step_intent(StepDirection::East),
+            },
+        )?;
+        write_frame(&mut client, &step).await?;
+        loop {
+            let bytes = read_frame(&mut client).await?;
+            let envelope = decode_wire_envelope(&bytes)?;
+            if envelope.message_type() == MessageType::CommandResult {
+                let reply = decode_command_result(envelope.payload())?;
+                assert_eq!(reply.command_id, command_id);
+                assert_eq!(reply.status, expected);
+                assert_eq!(
+                    decode_step_result(reply.payload).map_err(debug)?,
+                    StepDisposition::Moved
+                );
+                return Ok::<_, Box<dyn std::error::Error>>(entities);
+            }
+        }
+    };
+    let (end, entities) = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        tokio::join!(serving, driving)
+    })
+    .await?;
+    let ConnectionEnd::AdmittedThenDisconnected(current) = end else {
+        return Err(format!("step transport ended with {end:?}").into());
+    };
+    Ok((current, entities?))
 }
 
 async fn positioned_admission(
