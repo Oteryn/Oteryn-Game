@@ -211,9 +211,13 @@ pub(super) async fn retire_recipient(h: &Harness, recipient: [u8; 16]) -> TestRe
     )
     .execute(&h.pool)
     .await?;
+    let scanned_at = h.root
+        .character_service_scan_time()
+        .await?
+        .ok_or("due deletion")?;
     assert!(
         h.root
-            .finalize_character_service_deletion(&authority, &h.node)
+            .finalize_character_service_deletion(&authority, &h.node, scanned_at, &[])
             .await
             .map_err(debug)?
     );

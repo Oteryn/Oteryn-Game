@@ -9,6 +9,16 @@ use sqlx::Row;
 #[path = "../../../../../../apps/game-server/tests/support/historical_portal_rename.rs"]
 mod historical_portal_rename;
 
+async fn finalize(
+    root: &crate::durability::DurabilityRoot,
+    authority: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
+    node: &crate::durability::runtime_scope_assignment::NodeIncarnationProof,
+) -> Result<bool, crate::durability::DurabilityError> {
+    let scanned_at = root.character_service_scan_time().await?.unwrap_or_default();
+    root.finalize_character_service_deletion(authority, node, scanned_at, &[])
+        .await
+}
+
 #[test]
 fn character_services_v2_postgres_repeatable_rename_delete_cancel_finalize_and_projection()
 -> TestResult {
@@ -406,7 +416,7 @@ fn scenario(race: bool, tag: &'static str, projection_only: bool) -> TestResult 
                 sqlx::query("UPDATE service_test_clock SET value=$1").bind(deadline).execute(&h.pool).await?;
                 sqlx::query("UPDATE preadm_clock.instant SET value=$1").bind(deadline).execute(&h.pool).await?;
                 super::HOST_NOW.replace(Some(deadline));
-                assert!(h.root.finalize_character_service_deletion(&authority,&h.node).await.map_err(debug)?);
+                assert!(finalize(&h.root, &authority, &h.node).await.map_err(debug)?);
                 assert_eq!(sqlx::query_scalar::<_,i16>("SELECT lifecycle FROM game_character_roots WHERE character_id=$1::uuid").bind(second).fetch_one(&h.pool).await?,4);
                 assert_eq!(sqlx::query_scalar::<_,i16>("SELECT lifecycle FROM game_character_roots WHERE character_id=$1::uuid").bind(&character).fetch_one(&h.pool).await?,3);
                 return Ok(());
@@ -429,7 +439,7 @@ fn scenario(race: bool, tag: &'static str, projection_only: bool) -> TestResult 
             let raw = intent("cancel",8,revision+3,now,&account,&character,Some(6))?;
             sqlx::query("CREATE OR REPLACE FUNCTION game_character_service_now() RETURNS BIGINT LANGUAGE sql VOLATILE AS 'SELECT NULL::bigint'").execute(&h.pool).await?;
             assert_eq!(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("CancelCharacterDeletion",&operation(8),8),Input::Intent(&raw)).await,Decision::Transient);
-            assert!(!h.root.finalize_character_service_deletion(&authority,&h.node).await.map_err(debug)?);
+            assert!(!finalize(&h.root, &authority, &h.node).await.map_err(debug)?);
             assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_character_service_receipts WHERE operation_id=$1::uuid").bind(operation(8)).fetch_one(&h.pool).await?,0);
             sqlx::query("CREATE OR REPLACE FUNCTION game_character_service_now() RETURNS BIGINT LANGUAGE sql VOLATILE SET search_path=pg_catalog,public AS 'SELECT value FROM service_test_clock'").execute(&h.pool).await?;
             committed(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("CancelCharacterDeletion",&operation(8),8),Input::Intent(&raw)).await)?;
@@ -451,14 +461,14 @@ fn scenario(race: bool, tag: &'static str, projection_only: bool) -> TestResult 
                 assert!(other.maintain_ready_once().await?);
                 let other_authority=other.open_character_authority(&seal).await.map_err(debug)?;
                 let cancel_operation=operation(10);
-                let (cancel,finalize)=tokio::join!(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("CancelCharacterDeletion",&cancel_operation,10),Input::Intent(&cancel_at_deadline)),other.finalize_character_service_deletion(&other_authority,&h.node));
+                let (cancel,finalize)=tokio::join!(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("CancelCharacterDeletion",&cancel_operation,10),Input::Intent(&cancel_at_deadline)),finalize(&other, &other_authority, &h.node));
                 rejected(cancel,"CHAR_CMD_DELETION_WINDOW_CLOSED")?;
                 assert!(finalize.map_err(debug)?);
             } else {
                 rejected(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("CancelCharacterDeletion",&operation(10),10),Input::Intent(&cancel_at_deadline)).await,"CHAR_CMD_DELETION_WINDOW_CLOSED")?;
-                assert!(h.root.finalize_character_service_deletion(&authority,&h.node).await.map_err(debug)?);
+                assert!(finalize(&h.root, &authority, &h.node).await.map_err(debug)?);
             }
-            assert!(!h.root.finalize_character_service_deletion(&authority,&h.node).await.map_err(debug)?);
+            assert!(!finalize(&h.root, &authority, &h.node).await.map_err(debug)?);
             assert_eq!(sqlx::query_scalar::<_,i16>("SELECT lifecycle FROM game_character_roots WHERE character_id=$1::uuid").bind(&character).fetch_one(&h.pool).await?,4);
             sqlx::query("UPDATE service_test_clock SET value=$1").bind(deadline+30*86400).execute(&h.pool).await?;
             sqlx::query("SELECT game_character_service_release_name($1)").bind(&held.0).execute(&h.pool).await?;
@@ -624,7 +634,7 @@ async fn review_case(
             let due: i64 = sqlx::query_scalar("SELECT effective_at FROM game_character_service_deletions")
                 .fetch_one(&h.pool).await?;
             sqlx::query("UPDATE service_test_clock SET value=$1").bind(due).execute(&h.pool).await?;
-            assert!(!h.root.finalize_character_service_deletion(authority, &h.node).await.map_err(debug)?,
+            assert!(!finalize(&h.root, authority, &h.node).await.map_err(debug)?,
                     "{tag}: finalizer stranded an unresolved obligation");
             let not_finalized: bool = sqlx::query_scalar("SELECT finalized_at IS NULL FROM game_character_service_deletions")
                 .fetch_one(&h.pool).await?;
@@ -770,8 +780,7 @@ async fn review_restored_cancel(
         .await
         .map_err(debug)?;
     assert!(
-        !h.root
-            .finalize_character_service_deletion(&authority, &h.node)
+        !finalize(&h.root, &authority, &h.node)
             .await
             .map_err(debug)?
     );
@@ -814,9 +823,7 @@ async fn review_restored_cancel(
         .bind(due + 1)
         .execute(&h.pool)
         .await?;
-    let finalized = h
-        .root
-        .finalize_character_service_deletion(&authority, &h.node)
+    let finalized = finalize(&h.root, &authority, &h.node)
         .await
         .map_err(debug)?;
     let state: (i16, String) = sqlx::query_as("SELECT lifecycle,character_revision::text FROM game_character_roots WHERE character_id=$1::uuid")

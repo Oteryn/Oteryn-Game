@@ -76,6 +76,7 @@ use crate::native_admission_source::account_characters::{
 use crate::native_admission_source::bazaar::transport as bazaar_transport;
 use crate::native_admission_source::character_commands::{
     CommandDescriptor, Consumer, CreateSendability, Decider, Decision, Input, MtlsSource,
+    PendingDeletionCancel,
 };
 use crate::native_admission_source::descriptor::ProducerDescriptor;
 use crate::native_admission_source::public_projections::{
@@ -516,7 +517,8 @@ type ServiceProjectionMaterial = (
     std::path::PathBuf,
 );
 
-type CommandTransportMaterial = (
+#[doc(hidden)]
+pub type CommandTransportMaterial = (
     CommandDescriptor,
     String,
     crate::durability::character_command::account_deletion::Config,
@@ -1881,10 +1883,29 @@ impl Decider for CommandDecider<'_, '_, '_> {
         )
         .await
     }
-    async fn maintain_services(&mut self) {
+    async fn deletion_scan_time(&mut self) -> Option<i64> {
+        match self.root.character_service_scan_time().await {
+            Ok(cutoff) => cutoff,
+            Err(_) => {
+                event("event=character_services state=pending reason=finalization_scan_clock");
+                None
+            }
+        }
+    }
+
+    async fn maintain_services(
+        &mut self,
+        scanned_at: i64,
+        pending_cancels: &[PendingDeletionCancel],
+    ) {
         if self
             .root
-            .finalize_character_service_deletion(self.authority, self.proof)
+            .finalize_character_service_deletion(
+                self.authority,
+                self.proof,
+                scanned_at,
+                pending_cancels,
+            )
             .await
             .is_err()
         {
@@ -2049,7 +2070,8 @@ impl Decider for CommandDecider<'_, '_, '_> {
 
 /// The character-command consumer until `stop`; configured only by an explicit
 /// `[platform.character_commands]` section, so disabled by default.
-async fn character_commands_loop(
+#[doc(hidden)]
+pub async fn character_commands_loop(
     root: &DurabilityRoot,
     authority: &ReconciledCharacterAuthority<'_, '_>,
     proof: &NodeIncarnationProof,

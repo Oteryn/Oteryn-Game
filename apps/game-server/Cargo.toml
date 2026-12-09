@@ -87,6 +87,7 @@ toml.workspace = true
 tracing-subscriber = { workspace = true, optional = true }
 
 [dev-dependencies]
+tempfile = "=3.27.0"
 oteryn-admin-agent = { version = "=0.1.0", path = "../../crates/admin/agent" }
 # Standalone server tests must not rely on another package enabling these features.
 oteryn-game-server = { version = "=0.1.0", path = ".", features = ["test-support"] }
