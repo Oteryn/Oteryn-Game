@@ -312,11 +312,22 @@ async fn field_placement(admin: String, scenario: Scenario) -> TestResult {
                 .is_some()
         );
         assert!(states.load_owned_build(&runtime, actor, session, &trained));
-        states
-            .get_mut(&runtime, actor, session)
-            .ok_or("caster")?
+        let state = states.get_mut(&runtime, actor, session).ok_or("caster")?;
+        state
             .enable_owned_training(&trained, formula)
             .map_err(debug)?;
+        // Keep passive regeneration outside the test clock's field tick window.
+        let monk = state.monk.take();
+        crate::spell::actor_conditions::clear_on_lifecycle(state);
+        state
+            .make_playable(
+                owner
+                    .owner_now()
+                    .checked_add(3_600_000_000)
+                    .map_err(debug)?,
+            )
+            .map_err(debug)?;
+        state.monk = monk;
     }
     sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
         .bind(id(41).as_slice()).execute(&harness.pool).await?;
