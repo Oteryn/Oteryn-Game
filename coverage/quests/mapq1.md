@@ -2,7 +2,7 @@
 
 Base SHA `16fe2d513bddc44394352cf46b08283604893f45`.
 
-**Quests 115 · FULL 12 · CLAIM-ONLY 95 · NONE 8 · Owner-excluded 0.** Checkpoint through definition ordinal 114.
+**Quests 120 · FULL 12 · CLAIM-ONLY 95 · NONE 13 · Owner-excluded 0.** Checkpoint through definition ordinal 119.
 
 Quest IDs are the definition identity keys with the shared `oteryn:quest.` prefix omitted. The two definition shards each store their records on line 1. Mission/step labels come from the definition and its chosen recipe where present. A dash means no qualifying evidence was located. NONE describes the two headline test columns and can include verified partial coverage. Owner exclusions are outside the status totals.
 
@@ -125,3 +125,8 @@ Quest IDs are the definition identity keys with the shared `oteryn:quest.` prefi
 | `barbarian_arena_quest` | Barbarian Arena Quest | s1 talk, s2 kill, s3 kill, s4 kill, s5 complete; 9 claims | [`quest_catalogue_chests.rs:782`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quest_catalogue_chests.rs#L782) (9/9 definition claims) | — | Already claimed (catalogue) | Duplicate and command replay (catalogue) | **CLAIM-ONLY** — Journey stages s1–s5 |
 | `barbarian_test` | Barbarian Test Quest | s1 talk, s2 use, s3 use, s4 use, s5 complete | — | — | — | — | **NONE** — Journey stages s1–s5 |
 | `battle_mage_outfits_quest` | Battle Mage Outfits Quest | s1 talk, s2 collect, s3 talk, s4 collect, s5 complete | — | — | — | — | **NONE** — Journey stages s1–s5 |
+| `bigfoot_s_burden_quest` | Bigfoot's Burden Quest | s1 talk, s2 use, s3 use, s4 use, s5 collect, s6 kill, s7 kill, s8 complete | — | — | — | — | **NONE** — Journey stages s1–s8 |
+| `blood_brothers_quest` | Blood Brothers Quest | s1 talk, s2 collect, s3 explore, s4 explore, s5 kill, s6 kill, s7 complete | — | — | — | — | **NONE** — Journey stages s1–s7 |
+| `bored_mini_world_change` | Bored Mini World Change | s1 talk, s2 collect, s3 kill, s4 complete | — | — | — | — | **NONE** — Journey stages s1–s4 |
+| `brotherhood_outfits_quest` | Brotherhood Outfits Quest | s1 talk, s2 collect, s3 use, s4 use, s5 complete | — | — | — | — | **NONE** — Journey stages s1–s5 |
+| `cave_explorer_outfits_quest` | Cave Explorer Outfits Quest | s1 talk, s2 kill, s3 talk, s4 collect, s5 complete | — | — | — | — | **NONE** — Journey stages s1–s5 |
