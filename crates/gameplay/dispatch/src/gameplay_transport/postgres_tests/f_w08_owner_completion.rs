@@ -5,7 +5,7 @@ use super::{Dependencies, TestResult};
 use crate::content::bosses::activity_template::PinnedActivitySourceRoom;
 use crate::domain::soulpit::{EncounterPhase, SPAWN_DELAY_MICROS, WAVE_CHECK_DELAY_MICROS};
 use crate::foundation::{CommandId, CommandRef, MovementLocalPosition};
-use crate::gameplay_transport::connection::UseCommand;
+use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand};
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_protocol_oteryn::animus_mastery::{
     COMMAND_TYPE_ANIMUS_MASTERY_XP_QUERY, encode_xp_page,
@@ -18,7 +18,7 @@ use oteryn_protocol_oteryn::world_object::{
 fn f_w08_four_instance_owned_waves_publish_mastery_to_the_survivor() -> TestResult {
     scenario(
         "f_w08_four_instance_owned_waves_publish_mastery_to_the_survivor",
-        false,
+        CompletionCase::Happy,
     )
 }
 
@@ -26,11 +26,26 @@ fn f_w08_four_instance_owned_waves_publish_mastery_to_the_survivor() -> TestResu
 fn f_w08_lease_change_during_completion_refuses_and_rolls_back_mastery() -> TestResult {
     scenario(
         "f_w08_lease_change_during_completion_refuses_and_rolls_back_mastery",
-        true,
+        CompletionCase::LeaseChange,
     )
 }
 
-fn scenario(name: &'static str, change_lease: bool) -> TestResult {
+#[test]
+fn f_w08_lost_completion_ack_and_owner_departure_preserve_one_reward() -> TestResult {
+    scenario(
+        "f_w08_lost_completion_ack_and_owner_departure_preserve_one_reward",
+        CompletionCase::LostAck,
+    )
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum CompletionCase {
+    Happy,
+    LeaseChange,
+    LostAck,
+}
+
+fn scenario(name: &'static str, case: CompletionCase) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
@@ -258,14 +273,110 @@ fn scenario(name: &'static str, change_lease: bool) -> TestResult {
                     );
                 }
                 let clear_at = snapshot.wave_started_at_micros + WAVE_CHECK_DELAY_MICROS;
+                if wave == 4 && case == CompletionCase::LostAck {
+                    // Settle the physical defeats first. The armed commit below
+                    // is then the global clearance that credits Animus.
+                    owner
+                        .drive_one_soulpit(&instance, spawn_at, true)
+                        .await
+                        .map_err(debug)?;
+                    let before = read().await?.encounter.snapshot();
+                    assert_eq!(before.phase, EncounterPhase::Fighting);
+                    assert_eq!(before.monsters_alive, 0);
+                    clock.set(clear_at);
+                    let (outcome, committed) = crate::durability::with_stalled_commit_response(
+                        owner.drive_one_soulpit(&instance, clear_at, true),
+                    )
+                    .await;
+                    assert!(committed, "completion must reach PostgreSQL COMMIT");
+                    assert!(
+                        outcome.is_err(),
+                        "the original owner must lose the commit reply"
+                    );
+                    h.root.await_ready().await?;
+                    assert_eq!(
+                        read().await?.encounter.snapshot().phase,
+                        EncounterPhase::Completed
+                    );
+                    let retained = completion_totals(&h).await?;
+                    assert_eq!(retained, (1, 1, 1, 1));
+                    drop(clock);
+                    drop(instance);
+                    drop(owner);
+
+                    revoke_instance(&h, fence.runtime_scope).await?;
+                    let mut restarted = deps.owner(&h, &authority);
+                    restarted.evidence = &evidence.evidence;
+                    install_scene(&mut restarted, &scene, PinnedActivitySourceRoom::Soulpit)?;
+                    assert!(
+                        restarted
+                            .activity_runtimes
+                            .activity_owners()
+                            .map_err(|_| "fresh runtime directory")?
+                            .is_empty()
+                    );
+                    restarted
+                        .activity_lifecycle_pass()
+                        .await
+                        .map_err(|_| "reconcile departed Soulpit")?;
+                    restarted
+                        .activity_lifecycle_pass()
+                        .await
+                        .map_err(|_| "repeat departed reconciliation")?;
+                    assert_eq!(completion_totals(&h).await?, retained);
+                    assert_eq!(
+                        store
+                            .current_session_at(fence.game_session_id)
+                            .await?
+                            .0
+                            .session_state(),
+                        crate::foundation::GameSessionState::Terminal,
+                    );
+                    let token = super::house_transfer_fixtures::RecoverySource::token(7)?;
+                    let resumed = super::house_transfer_fixtures::resume_same_session(
+                        &restarted,
+                        fence.game_session_id,
+                        &token,
+                        143,
+                        player.continuity.selected_capabilities.as_slice(),
+                    )
+                    .await;
+                    assert!(
+                        resumed.is_err(),
+                        "superseded Instance session must not reconnect"
+                    );
+                    assert!(
+                        restarted
+                            .animus_mastery_query(
+                                player,
+                                oteryn_protocol_oteryn::animus_mastery::AnimusPage {
+                                    offset: 0,
+                                    limit: 50
+                                },
+                                true,
+                            )
+                            .await
+                            .is_none()
+                    );
+                    assert_eq!(completion_totals(&h).await?, retained);
+                    drop(restarted);
+                    drop(authority);
+                    drop(seal);
+                    return h.cleanup().await;
+                }
                 clock.set(clear_at);
-                if wave == 4 && change_lease {
+                if wave == 4 && case == CompletionCase::LeaseChange {
                     install_lease_change(&h).await?;
                     let result = owner.drive_one_soulpit(&instance, clear_at, true).await;
                     let error = result.err().ok_or("a superseded lease committed mastery")?;
-                    assert_eq!(
-                        format!("{error:?}"),
-                        "At(\"commit_soulpit_progress\", Durable(AuthorityRejected))"
+                    assert!(
+                        matches!(
+                        error,
+                        crate::gameplay_transport::soulpit::runtime::SoulpitRuntimeError::Durable(
+                            crate::durability::soulpit::SoulpitWriteError::AuthorityRejected
+                        )
+                    ),
+                        "completion refused with {error:?}"
                     );
                     let changed: bool =
                         sqlx::query_scalar("SELECT is_called FROM w08_lease_changed")
@@ -402,5 +513,53 @@ async fn install_lease_change(h: &Harness) -> TestResult {
     )
     .execute(&h.pool)
     .await?;
+    Ok(())
+}
+
+async fn completion_totals(h: &Harness) -> TestResult<(i64, i64, i64, i64)> {
+    Ok(sqlx::query_as(
+        "SELECT (SELECT count(*) FROM game_soulpit_events WHERE effect ? 'Completed'),
+            (SELECT count(*) FROM game_soulpit_survival_rewards),
+            (SELECT count(*) FROM game_character_animus_masteries),
+            (SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid)",
+    ).bind(id(71).as_slice()).fetch_one(&h.pool).await?)
+}
+
+async fn revoke_instance(h: &Harness, scope: crate::foundation::RuntimeScopeRefV1) -> TestResult {
+    use crate::durability::runtime_scope_assignment::{
+        AssignmentCommand, AssignmentOutcome, AssignmentRequest, AssignmentState, ControlActor,
+        OperationKey, RuntimeScopeAssignmentWriter,
+    };
+    let crate::foundation::RuntimeScopeRefV1::Instance {
+        world_id,
+        instance_id,
+    } = scope
+    else {
+        return Err("Soulpit must be in an Instance".into());
+    };
+    sqlx::query("INSERT INTO game_control_activity_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,3)")
+        .bind(world_id.as_bytes().as_slice()).bind(instance_id.as_slice()).execute(&h.pool).await?;
+    let predecessor = h
+        .root
+        .read_runtime_scope_predecessor(scope)
+        .await
+        .map_err(debug)?
+        .ok_or("current Instance assignment")?;
+    let writer = RuntimeScopeAssignmentWriter::open(h.root.clone(), "sequencer-writer")
+        .await
+        .map_err(debug)?;
+    let outcome = writer
+        .submit(&AssignmentRequest {
+            operation_key: OperationKey::from_bytes([196; 32]),
+            actor: ControlActor::new("oteryn_test_admin").map_err(debug)?,
+            command: AssignmentCommand::Revoke { scope, predecessor },
+        })
+        .await
+        .map_err(debug)?;
+    let AssignmentOutcome::Committed(receipt) = outcome else {
+        return Err(format!("Instance revoke: {outcome:?}").into());
+    };
+    assert_eq!(receipt.assignment.scope, scope);
+    assert_eq!(receipt.assignment.state, AssignmentState::Revoked);
     Ok(())
 }
