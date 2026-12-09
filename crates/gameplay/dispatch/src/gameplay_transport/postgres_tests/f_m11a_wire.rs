@@ -634,6 +634,15 @@ async fn scenario(
             assert_eq!(cost["mana_before"], before.mana);
             assert_eq!(cost["mana_after"], after.mana);
             assert_eq!(read_position(&deps).await?, destination);
+            if matches!(expected, Expected::OccupiedLanding(_)) {
+                assert!(
+                    deps.runtime
+                        .lock()
+                        .await
+                        .position_occupied_by_other(actor, destination)
+                        .map_err(debug)?
+                );
+            }
             assert_eq!(owner.write_due_last_positions(true).await, 0);
             let saved: (i32, i32, i16, i32) = sqlx::query_as(
                 "SELECT tile_x, tile_y, tile_floor, mana FROM game_character_last_positions
@@ -839,6 +848,24 @@ async fn exchange_with_wire_evidence(
                 MessageType::CommandResult => {
                     let value = decode_command_result(envelope.payload()).map_err(debug)?;
                     assert_eq!(value.command_id, command_id);
+                    if let Some((destination, paid_mana)) = expected {
+                        // Crystal 201189f8 data/scripts/spells/support/levitate.lua:30
+                        // emits Teleport after the move. At reply time the current owner
+                        // must already hold the destination and the paid vitals.
+                        let actor = admitted.runtime_actor.ok_or("wire caster")?;
+                        let position = owner
+                            .runtime
+                            .lock()
+                            .await
+                            .read_actor_position(actor)
+                            .map_err(debug)?;
+                        assert_eq!(position.position(), destination);
+                        let vitals = owner
+                            .observe_vitals(actor, admitted.game_session_id)
+                            .await
+                            .ok_or("wire reply vitals")?;
+                        assert_eq!(vitals.1.mana, paid_mana);
+                    }
                     assert!(
                         reply
                             .replace((value.status, value.payload.to_vec()))
