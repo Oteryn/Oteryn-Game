@@ -192,8 +192,8 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     owner.active_generation = Some(active);
     owner.evidence = &source.evidence;
     owner.rooms = SeamRooms::new(Some(&deps.room), Some(&deps.room));
-    let (a, mut server_a, mut client_a) = fresh(&owner, id(40), characters[0], 51, 1).await?;
-    let (b, mut server_b, mut client_b) = fresh(&owner, id(120), characters[1], 52, 1).await?;
+    let (a, server_a, mut client_a) = fresh(&owner, id(40), characters[0], 51, 1).await?;
+    let (b, server_b, mut client_b) = fresh(&owner, id(120), characters[1], 52, 1).await?;
 
     let (first, second) = if recovering_side_confirms_last {
         (1, 0)
@@ -201,8 +201,8 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         (0, 1)
     };
     let mut serving = [
-        Box::pin(serve_admitted(&mut server_a, a, &owner, IDLE_LIVENESS)),
-        Box::pin(serve_admitted(&mut server_b, b, &owner, IDLE_LIVENESS)),
+        Box::pin(serve_peer(server_a, a, &owner)),
+        Box::pin(serve_peer(server_b, b, &owner)),
     ];
     let mut clients = [&mut client_a, &mut client_b];
     let target = |session: AdmittedSession| -> TestResult<EntityRef> {
@@ -321,8 +321,6 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         return Err("waiting transport failed to hand back its session".into());
     };
     drop(serving);
-    drop(server_a);
-    drop(server_b);
     for client in clients {
         no_completion(client).await?;
     }
@@ -350,6 +348,14 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     assert_eq!(custody(&h.pool).await?, inventory_before);
     assert_eq!(trade_counts(&h.pool).await?, (1, 2, 1));
     Ok(())
+}
+
+async fn serve_peer(
+    mut server: DuplexStream,
+    session: AdmittedSession,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+) -> ConnectionEnd {
+    serve_admitted(&mut server, session, owner, IDLE_LIVENESS).await
 }
 
 async fn custody(pool: &sqlx::PgPool) -> TestResult<Vec<(Vec<u8>, Vec<u8>, i64)>> {
