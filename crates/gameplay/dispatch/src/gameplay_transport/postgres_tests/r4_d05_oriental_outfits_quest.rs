@@ -154,6 +154,7 @@ fn routed_claim() -> TestResult {
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(fence);
+        deps.bind_lease(fence).await?;
         let target_at = |ordinal| -> TestResult<WorldObjectTarget> {
             let key = oteryn_world_bundle::bundle::placement_key(floor, x, y, ordinal)
                 .ok_or("retained placement key")?;

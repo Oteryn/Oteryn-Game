@@ -70,6 +70,7 @@ fn scenario(case:Case)->TestResult {
         let account:Vec<u8>=sqlx::query_scalar("SELECT uuid_send(account_id) FROM game_character_roots").fetch_one(&harness.pool).await?;
         let mut admitted=deps.admitted;admitted.first_entry=FirstEntryOutcome::Positioned;
         admitted.item_fence=Some(crate::gameplay_transport::item_fence_of(current).ok_or("fence")?);
+        deps.bind_lease(admitted.item_fence.ok_or("hireling session fence")?).await?;
         let mut controller_binding=admitted.controller.ok_or("controller")?;controller_binding.account_id=account.try_into().map_err(|_|"account uuid")?;admitted.controller=Some(controller_binding);
         admitted.continuity.selected_capabilities=SelectedCapabilities::select(&[
             OfferedCapability{id:3,requires:&[]},OfferedCapability{id:51,requires:&[]},

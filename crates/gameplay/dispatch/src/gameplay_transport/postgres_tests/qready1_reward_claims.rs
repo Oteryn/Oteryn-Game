@@ -240,6 +240,7 @@ pub(super) fn claim_case(
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(fence);
+        deps.bind_lease(fence).await?;
         let key = report
             .served
             .iter()

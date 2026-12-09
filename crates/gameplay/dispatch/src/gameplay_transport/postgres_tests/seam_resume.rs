@@ -112,6 +112,7 @@ fn resume_frames(delay_loss_publication: bool, expire_before_publication: bool) 
                         .current_session(admitted.game_session_id)
                         .await?,
                 );
+                deps.bind_lease(admitted.item_fence.ok_or("initial session fence")?).await?;
                 owner.states.command_ingress.admit(admitted.game_session_id);
                 for generation in [2, 3] {
                     let token = super::house_transfer_fixtures::RecoverySource::token(generation as u8)?;
@@ -191,6 +192,8 @@ fn resume_frames(delay_loss_publication: bool, expire_before_publication: bool) 
                         owner.resume(attempt).await.map_err(debug)?
                     };
                     assert_eq!(admitted.continuity.connection_generation, generation);
+                    // Resume advances the transport generation while retaining the Character lease.
+                    deps.bind_lease(admitted.item_fence.ok_or("resumed session fence")?).await?;
                     // Force the original-work lookup to meet an occupied holder. Its first poll
                     // must wait, not report an unknown original and close the resumed stream.
                     let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;

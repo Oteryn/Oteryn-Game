@@ -129,6 +129,25 @@ struct Dependencies {
     admitted: AdmittedSession,
     actor: ExactActorRef,
 }
+async fn bind_admitted_lease(
+    runtime: &Mutex<ChannelRuntimeV1>,
+    actor: ExactActorRef,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+) -> TestResult {
+    use crate::foundation::{CharacterId, CharacterLease};
+    let lease = CharacterLease::new(
+        CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,
+        fence.character_lease_generation,
+    )
+    .map_err(debug)?;
+    runtime
+        .lock()
+        .await
+        .bind_attacker_lease(actor, fence.game_session_id, lease)
+        .map_err(debug)?;
+    Ok(())
+}
+
 impl Dependencies {
     fn new() -> TestResult<Self> {
         let world = fence(1)?.runtime_scope.world_id();
@@ -288,18 +307,7 @@ impl Dependencies {
         &self,
         fence: crate::durability::item_transfer::CurrentCharacterItemFence,
     ) -> TestResult {
-        use crate::foundation::{CharacterId, CharacterLease};
-        let lease = CharacterLease::new(
-            CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,
-            fence.character_lease_generation,
-        )
-        .map_err(debug)?;
-        self.runtime
-            .lock()
-            .await
-            .bind_attacker_lease(self.actor, fence.game_session_id, lease)
-            .map_err(debug)?;
-        Ok(())
+        bind_admitted_lease(&self.runtime, self.actor, fence).await
     }
 
     async fn initialize(&self, owner: &ComposedFreshAdmission<'_, '_, '_>) {

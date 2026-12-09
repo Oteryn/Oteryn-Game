@@ -214,6 +214,7 @@ async fn scenario(h: &Harness, side: NpcTradeSide, recovery: Recovery) -> TestRe
     let store = FreshAdmissionStore::from_root(h.root.clone());
     admitted.item_fence =
         item_fence_of(store.current_session_at(admitted.game_session_id).await?.0);
+    deps.bind_lease(admitted.item_fence.ok_or("item fence")?).await?;
     admitted.first_entry = FirstEntryOutcome::Positioned;
     admitted.continuity.selected_capabilities = SelectedCapabilities::select(
         BUNDLE_WORLD_OFFERED_CAPABILITIES,

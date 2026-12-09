@@ -104,6 +104,7 @@ fn claim_view_case(case: ClaimViewCase) -> TestResult {
             admitted.first_entry = FirstEntryOutcome::Positioned;
             admitted.item_fence =
                 Some(crate::gameplay_transport::item_fence_of(current).ok_or("item fence")?);
+            deps.bind_lease(admitted.item_fence.ok_or("item fence")?).await?;
             admitted.controller.as_mut().ok_or("controller")?.account_id = *account.as_bytes();
 
             let ledger = Arc::new(Mutex::new(Ledger {

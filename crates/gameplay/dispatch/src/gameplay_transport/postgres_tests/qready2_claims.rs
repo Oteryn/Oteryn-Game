@@ -165,6 +165,7 @@ fn scenario(case: Case) -> TestResult {
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(fence);
+        deps.bind_lease(fence).await?;
         let target_at = |x| -> TestResult<WorldObjectTarget> {
             let key = oteryn_world_bundle::bundle::placement_key(chest.2, x, chest.1, 1)
                 .ok_or("placement")?;

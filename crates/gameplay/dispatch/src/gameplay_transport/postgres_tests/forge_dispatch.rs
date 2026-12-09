@@ -104,6 +104,7 @@ fn scenario() -> TestResult {
 
         let mut admitted = deps.admitted;
         admitted.item_fence = Some(fence);
+        deps.bind_lease(fence).await?;
         admitted.first_entry = FirstEntryOutcome::Positioned;
         // First prove the wire gate rejects without a selected capability.
         for enabled in [false, true] {
