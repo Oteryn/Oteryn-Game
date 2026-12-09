@@ -124,7 +124,10 @@ fn counted_case(name: &'static str, reconnect: bool) -> TestResult {
             .find(|binding| binding.tool == TerrainTool::Machete && binding.target == 3696)
             .ok_or("canonical jungle-grass transformation")?;
         let lane = SpellLane::for_scope(fence.runtime_scope);
-        let permit = lane.acquire().await.map_err(debug)?;
+        let permit = lane
+            .acquire()
+            .await
+            .map_err(|_| "terrain lane must be resolved")?;
         let cut = async |using, number, x| -> TestResult<Option<UseDisposition>> {
             let mut placement = [7; 32].to_vec();
             let key =
