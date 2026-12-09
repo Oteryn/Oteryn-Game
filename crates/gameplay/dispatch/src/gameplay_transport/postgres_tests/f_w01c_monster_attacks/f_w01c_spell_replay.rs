@@ -259,31 +259,22 @@ fn replay_attack(name: &'static str, attack: ReplayAttack) -> TestResult {
             let hit = settled.ok_or("the native monster attack never settled")?;
             let mut observed = Vec::new();
             let mut probes_after_attack = 0;
-            while probes_after_attack < 2 {
+            while probes_after_attack < 3 {
                 let frame = read_frame(&mut capture).await?;
                 let envelope = decode_wire_envelope(&frame).map_err(debug)?;
                 if let Some(event) = combat_event(&frame)? {
                     observed.push(event);
                 }
-                let saw_health = hit == initial || observed.contains(&CombatEvent::Health(hit));
-                let saw_attack = if field.is_some() {
-                    observed
-                        .iter()
-                        .any(|event| matches!(event, CombatEvent::MapRevision(_)))
-                } else {
-                    observed
-                        .iter()
-                        .any(|event| matches!(event, CombatEvent::Presentation(_)))
-                };
-                if saw_health
-                    && (saw_attack || field.is_none())
-                    && envelope.message_type() == MessageType::LivenessProbe
-                {
+                if envelope.message_type() == MessageType::LivenessProbe {
                     probes_after_attack += 1;
                 }
                 frames.push(frame);
             }
             assert_eq!(health().await?, hit);
+            assert!(
+                hit == initial || observed.contains(&CombatEvent::Health(hit)),
+                "expected settled health {hit} on the wire. Observed {observed:?}"
+            );
             if field.is_some() {
                 assert_eq!(receipts().await?, 1);
                 assert_eq!(
@@ -291,10 +282,15 @@ fn replay_attack(name: &'static str, attack: ReplayAttack) -> TestResult {
                         .iter()
                         .filter(|event| matches!(event, CombatEvent::MapRevision(_)))
                         .count(),
-                    1
+                    1,
+                    "expected one field map delta. Observed {observed:?}"
                 );
             } else {
-                assert_eq!(observed.len(), 2, "one HP delta and one presentation batch");
+                assert_eq!(
+                    observed.len(),
+                    2,
+                    "expected one HP delta and one presentation batch. Observed {observed:?}"
+                );
                 assert!(observed.contains(&CombatEvent::Health(hit)));
                 assert!(observed.iter().any(|event| matches!(
                     event,
