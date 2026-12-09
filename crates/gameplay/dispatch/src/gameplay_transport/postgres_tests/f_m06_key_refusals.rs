@@ -574,8 +574,6 @@ async fn scenario(admin: String, case: DoorCase, name: &str) -> TestResult {
             }
         }
         DoorCase::Reach => {
-            // Call the Channel USE owner on the far side of the impassable gap.
-            // The wire's path-to-use convenience is outside this reach check.
             let result = owner
                 .use_bundle_key(deps.actor, command, instance, &station)
                 .await
@@ -827,7 +825,7 @@ async fn scenario(admin: String, case: DoorCase, name: &str) -> TestResult {
     Ok(())
 }
 
-/// Close the peer before the door callback and let dispatch retain the STEP result.
+/// Close the peer before the door callback and retain the original STEP.
 async fn lose_step_reply(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     admitted: crate::gameplay_transport::connection::AdmittedSession,
