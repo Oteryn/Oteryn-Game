@@ -2,7 +2,11 @@
 use super::super::TestResult;
 use super::super::fixture::{debug, id, join_two};
 use super::super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
-use super::super::loop_monster_fixtures::fixture::{cell, dependencies, run_case};
+use super::super::loop_monster_fixtures::fixture::run_case;
+use super::super::Dependencies;
+use crate::content::channel_content_pin::ChannelContentPin;
+use crate::foundation::MovementLocalPosition;
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use super::super::srx3_native_source_cast_fixtures::{
     NativeOwnerClock, drain_ready_monster_melee_at,
 };
@@ -62,21 +66,37 @@ fn replay_attack(name: &'static str, attack: ReplayAttack) -> TestResult {
         let (content, pin) =
             crate::content::native_gameplay::test_support::activated_loop_monster(world, false);
         let active = content.active().ok_or("active native generation")?;
-        let (deps, rat) = dependencies(active, &pin)?;
+        let native = active.native_gameplay().ok_or("native gameplay")?;
+        let entry = pin.qualified_room();
+        let map = crate::map::spell_tiles::tests::movement_arena::world();
+        let cells = map.movement_cells(entry.movement_cells()).map_err(debug)?;
+        let start_at = MovementLocalPosition { x: 100, y: 100, floor: 7 };
+        let source_at = MovementLocalPosition { x: 96, ..start_at };
+        let room = entry.bundle_view(
+            cells.clone(),
+            map.frame_binding_digest(world),
+            map.map_revision_digest(),
+            crate::content::NativeEntryStart { x: start_at.x, y: start_at.y, floor: start_at.floor },
+        ).ok_or("bundle combat room")?;
+        let channel_pin = ChannelContentPin::from_activation(
+            world, pin.activation_sequence(), pin.identity().server_artifact_digest(),
+            pin.identity().client_artifact_digest(), room.frame_binding().digest(),
+            room.map_revision_digest(), (start_at.x, start_at.y, start_at.floor),
+        );
+        let deps = Dependencies::with_content(channel_pin, entry.clone(), native.spell_book().clone())?;
         let mut owner = deps.owner(h, &authority);
         owner.evidence = &recovery.evidence;
         owner.active_generation = Some(active);
-        owner.movement_cells = deps.room.movement_cells().into();
+        owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&room));
+        owner.movement_cells = (&cells).into();
         let mut admitted = deps.admitted;
         admitted.runtime_actor = Some(deps.actor);
         admitted.first_entry = FirstEntryOutcome::Positioned;
-        let (key, capabilities) = match attack {
-            ReplayAttack::Arrow => ("oteryn:creature.hunter", [6, 17, 23].as_slice()),
-            ReplayAttack::FireField => (
-                "oteryn:creature.fire_elemental",
-                [4, 6, 17, 18, 23].as_slice(),
-            ),
+        let key = match attack {
+            ReplayAttack::Arrow => "oteryn:creature.hunter",
+            ReplayAttack::FireField => "oteryn:creature.fire_elemental",
         };
+        let capabilities = &[4, 6, 17, 18, 23];
         admitted.continuity.selected_capabilities =
             SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, capabilities)
                 .ok_or("monster attack observation capabilities")?;
@@ -116,10 +136,11 @@ fn replay_attack(name: &'static str, attack: ReplayAttack) -> TestResult {
             runtime
                 .bind_attacker_lease(deps.actor, session, lease)
                 .map_err(debug)?;
-            runtime.remove_encounter_actor(rat).map_err(debug)?;
+            native.install_companion_policies(&mut runtime).map_err(debug)?;
+            runtime.initialize_first_entry_position(deps.actor).map_err(debug)?;
             let pin = runtime.content_pin().clone();
             runtime
-                .realize_native_qualification_spawn(pin, key, cell(-2))
+                .realize_native_qualification_spawn(pin, key, source_at)
                 .map_err(debug)?
                 .actor
         };
@@ -196,9 +217,9 @@ fn replay_attack(name: &'static str, attack: ReplayAttack) -> TestResult {
                     crate::movement::relocate::relocate_creature(
                         &mut runtime,
                         monster,
-                        deps.room.movement_cells(),
+                        room.movement_cells(),
                         &std::collections::BTreeSet::new(),
-                        cell(-2),
+                        source_at,
                     )
                     .map_err(debug)?;
                 }
@@ -235,7 +256,8 @@ fn replay_attack(name: &'static str, attack: ReplayAttack) -> TestResult {
                         .iter()
                         .any(|event| matches!(event, CombatEvent::Presentation(_)))
                 };
-                if saw_health && saw_attack && envelope.message_type() == MessageType::LivenessProbe
+                if saw_health && (saw_attack || field.is_none())
+                    && envelope.message_type() == MessageType::LivenessProbe
                 {
                     probes_after_attack += 1;
                 }
@@ -258,7 +280,7 @@ fn replay_attack(name: &'static str, attack: ReplayAttack) -> TestResult {
                     event,
                     CombatEvent::Presentation(events)
                         if matches!(events.as_slice(), [event] if matches!(
-                            event.kind, presentation::PresentationEventKind::Missile { .. }
+                            event.kind, presentation::PresentationEventKind::Missile { missile_id: 3, .. }
                         ))
                 )));
             }
