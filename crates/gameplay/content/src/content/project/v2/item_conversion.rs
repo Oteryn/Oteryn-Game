@@ -514,6 +514,7 @@ pub(super) fn validate_item_conversions(
         for (reference, count) in quantities {
             validate_quantity(reference, count, records, &snapshot)?;
         }
+        let baking_source = pinned == Some(&snapshot["sources"]["baking"]);
         for operand in &recipe.operands {
             let semantics = records.iter().find_map(|r| match r {
                 ProjectReferenceRecord::Item {
@@ -538,16 +539,17 @@ pub(super) fn validate_item_conversions(
                 .key
                 .strip_prefix("oteryn:item.tibia.i")
                 .unwrap_or("");
-            // C1 also adopts the baking source's holy-water flask, whose appearance
-            // lacks liquidcontainer even though the source explicitly matches its subtype.
+            // The baking source matches special flasks by subtype even when their
+            // appearances lack the fluid-container flag.
             let fluid = snapshot["item_facts"][id]["fluid_container"].as_bool() == Some(true)
-                || snapshot["facts"]["baking"]["tables"]["liquidContainers"]
-                    .as_array()
-                    .is_some_and(|ids| {
-                        ids.iter().any(|value| {
-                            value.as_u64().map(|value| value.to_string()).as_deref() == Some(id)
-                        })
-                    });
+                || (baking_source
+                    && snapshot["facts"]["baking"]["tables"]["liquidContainers"]
+                        .as_array()
+                        .is_some_and(|ids| {
+                            ids.iter().any(|value| {
+                                value.as_u64().map(|value| value.to_string()).as_deref() == Some(id)
+                            })
+                        }));
             if fluid != operand.sub_type.is_some() {
                 return Err(ProjectError::InvalidProject(
                     "item_conversion fluid subtype required only for fluid operands",
