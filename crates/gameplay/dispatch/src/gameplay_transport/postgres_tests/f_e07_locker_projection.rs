@@ -9,6 +9,7 @@ use crate::gameplay_transport::connection::{
 };
 use crate::gameplay_transport::tcp_tls::read_frame;
 use oteryn_client_ui::{container_tree::ContainerPanel, depot as depot_ui, stash as stash_ui};
+use oteryn_gameplay_items::mail::STAMPED_LETTER_KEY;
 use oteryn_protocol_oteryn::{
     self as wire, CommandStatus, MessageType, container_tree as tree, stash::*,
 };
@@ -195,7 +196,7 @@ fn scenario(ack_loss: bool) -> TestResult {
         admitted.item_fence = Some(fence);
         super::item_look_fixtures::seed_main_backpack(
             &h,
-            &[(GEM, 100), (GEM, 11), (GEM, 13), (GEM, 17)],
+            &[(GEM, 100), (GEM, 11), (STAMPED_LETTER_KEY, 1), (GEM, 17)],
         )
         .await?;
         seed_locker_items(&h.pool).await?;
@@ -281,13 +282,16 @@ fn scenario(ack_loss: bool) -> TestResult {
         let [entry] = inbox.current().ok_or("shown inbox")?.entries.as_slice() else {
             return Err("one inbox entry".into());
         };
+        let stamped_letter = index
+            .definition_ref("Item", STAMPED_LETTER_KEY, "definition-r1")
+            .ok_or("stamped letter definition")?;
         assert_eq!(
             (
                 entry.item_definition_ref,
                 entry.appearance_id,
                 entry.count.get()
             ),
-            (gem.item_definition_ref, 3028, 13),
+            (stamped_letter, 3506, 1),
         );
         let inbox_item = (entry.item_definition_ref, entry.appearance_id, entry.count);
         inbox.apply(Some(
@@ -411,7 +415,7 @@ fn scenario(ack_loss: bool) -> TestResult {
         assert_eq!(depots, [(0, 11), (20, 17)]);
         let inbox: i64 = sqlx::query_scalar("SELECT quantity FROM game_item_character_inbox_locations JOIN game_item_instances USING(item_instance_id)")
                 .fetch_one(&h.pool).await?;
-        assert_eq!(inbox, 13);
+        assert_eq!(inbox, 1);
         eprintln!("POSTGRES_CASE_COMPLETED {CASE}");
         drop(owner);
         drop(authority);
