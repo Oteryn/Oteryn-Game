@@ -60,14 +60,23 @@ async fn scenario(admin: String) -> TestResult {
         ],
     )
     .await?;
+    let mut inscription = harness.pool.begin().await?;
+    sqlx::query(
+        "INSERT INTO game_item_text_revisions(item_instance_id,last_revision)
+         VALUES(encode($1,'hex')::uuid,1)",
+    )
+    .bind(id(71).as_slice())
+    .execute(&mut *inscription)
+    .await?;
     sqlx::query(
         "INSERT INTO game_item_texts(item_instance_id,text,written_at,text_revision)
          VALUES(encode($1,'hex')::uuid,$2,now(),1)",
     )
     .bind(id(71).as_slice())
     .bind(INSCRIPTION)
-    .execute(&harness.pool)
+    .execute(&mut *inscription)
     .await?;
+    inscription.commit().await?;
 
     let seal = harness.recovery.seal_current().map_err(debug)?;
     let authority = harness
