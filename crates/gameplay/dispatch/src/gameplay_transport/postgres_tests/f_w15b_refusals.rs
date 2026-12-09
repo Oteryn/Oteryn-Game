@@ -1,7 +1,10 @@
 use super::fixture::{Harness, debug, id};
 use super::kill_reward_e2e_fixtures::scenario_thread::run_async;
 use super::{Dependencies, TestResult, prepare_current_session};
-use crate::content::ReferenceDefinitionKind;
+use crate::content::{
+    DefinitionFamily, DefinitionRevisionRef, ProductionKey, ReferenceDefinitionKind,
+    TypedDefinitionRef,
+};
 use crate::foundation::{GameSessionId, WorldId, owner_timer::SemanticTimeMicros};
 use crate::gameplay_transport::connection::UseCommand;
 use crate::interaction_chest_use::{entry_chest, with_entry_chest};
@@ -51,8 +54,8 @@ fn distant_chest_returns_too_far_without_floor_detail() -> TestResult {
 #[test]
 fn chest_on_another_floor_returns_direction_to_reach_it() -> TestResult {
     for (offset, detail) in [
-        (-1, RefusalDetail::FirstGoDownstairs),
-        (1, RefusalDetail::FirstGoUpstairs),
+        (-1, RefusalDetail::FirstGoUpstairs),
+        (1, RefusalDetail::FirstGoDownstairs),
     ] {
         refusal(
             "chest_on_another_floor_returns_direction_to_reach_it",
@@ -120,6 +123,24 @@ fn refusal(
             Case::Floor(offset) => placement.address.cell.z += offset,
             Case::Removed => content.placements.clear(),
             Case::Dead | Case::Trade => {}
+        }
+        if matches!(case, Case::Trade) {
+            // Make the chest mintable if the trade guard lets the command through.
+            // The standard seeded backpack uses the canonical ID, so attach the
+            // entry fixture's container facts to that ID for this scenario.
+            super::item_look_fixtures::seed_main_backpack(&h, &[]).await?;
+            let backpack = content
+                .definitions
+                .iter_mut()
+                .find(|definition| {
+                    definition.definition.key().as_str() == entry_chest::BACKPACK_ITEM
+                })
+                .ok_or("fixture backpack definition")?;
+            backpack.definition = TypedDefinitionRef::new(
+                DefinitionFamily::Item,
+                ProductionKey::new("oteryn:item.tibia.i2854")?,
+                DefinitionRevisionRef::new("definition-r1")?,
+            );
         }
         let mut owner = deps.owner(&h, &authority);
         owner.chest = &content;
