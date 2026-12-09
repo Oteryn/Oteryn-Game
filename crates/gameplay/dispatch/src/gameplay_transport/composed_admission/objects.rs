@@ -436,11 +436,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(_permit) = self.optional_spell_lane_permit().await else {
             return UseOutcome::rejected();
         };
-        if !self
-            .states
-            .player_trades
-            .physical(command.game_session_id, None)
-        {
+        if self.states.player_trades.open(command.game_session_id) {
             return UseOutcome::rejected();
         }
         {
