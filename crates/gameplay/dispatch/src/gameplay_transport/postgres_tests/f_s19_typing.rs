@@ -9,10 +9,12 @@ use crate::foundation::{
     AuthenticatedTransportRefV1, CharacterId, CharacterLease, ControlLossMark, GameSessionId,
     MovementLocalPosition,
 };
-use crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES;
+use crate::gameplay_transport::capabilities::{
+    BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
+};
 use crate::gameplay_transport::connection::{
     AdmittedSession, ConnectionEnd, ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority,
-    IDLE_LIVENESS, ResumeAttempt, SelectedCapabilities, serve_admitted,
+    IDLE_LIVENESS, ResumeAttempt, serve_admitted,
 };
 use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
 use oteryn_protocol_oteryn::player_typing::{
