@@ -449,18 +449,15 @@ fn scenario(case: Case) -> TestResult {
                     target.and_then(reference),
                 )
                 .await?;
-                if std::env::var_os("OTERYN_W19E_RECORD").is_some() {
-                    if let Some(UseCapture {
+                if std::env::var_os("OTERYN_W19E_RECORD").is_some()
+                    && let Some(UseCapture {
                         before,
                         intent,
                         result,
                         after,
                     }) = frames
-                    {
-                        eprintln!(
-                            "W19E_CAPTURE {case:?} {before:?} {intent:?} {result:?} {after:?}"
-                        );
-                    }
+                {
+                    eprintln!("W19E_CAPTURE {case:?} {before:?} {intent:?} {result:?} {after:?}");
                 }
                 disposition
             }
