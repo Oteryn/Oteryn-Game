@@ -132,6 +132,14 @@ fn run_scenario(case: Case, name: &str) -> TestResult {
         admitted.first_entry = crate::gameplay_transport::connection::FirstEntryOutcome::Positioned;
         const OFFERS: &[OfferedCapability] = &[
             OfferedCapability {
+                id: 4,
+                requires: &[6],
+            },
+            OfferedCapability {
+                id: 6,
+                requires: &[],
+            },
+            OfferedCapability {
                 id: 31,
                 requires: &[],
             },
@@ -149,7 +157,7 @@ fn run_scenario(case: Case, name: &str) -> TestResult {
             },
             OfferedCapability {
                 id: 508,
-                requires: &[],
+                requires: &[4, 6],
             },
             OfferedCapability {
                 id: CAPABILITY_SKILL_PROGRESS_V1,
@@ -159,6 +167,8 @@ fn run_scenario(case: Case, name: &str) -> TestResult {
         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
             OFFERS,
             &[
+                4,
+                6,
                 31,
                 504,
                 508,
