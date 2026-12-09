@@ -150,7 +150,7 @@ async fn exercise(harness: &Harness, case: Case) -> TestResult {
     let index = native.item_index().ok_or("item index")?;
     let bag = "oteryn:item.tibia.i2854";
     let oven = "oteryn:item.tibia.i2535";
-    let definition = |key| index.definition_ref("Item", key, "definition-r1");
+    let definition = |key: &str| index.definition_ref("Item", key, "definition-r1");
     let (bytes, pins) = crate::map::boot::tests::bundle_with_item_ids(
         (bag, definition(bag).ok_or("bag definition")?.get() - 1),
         (oven, definition(oven).ok_or("oven definition")?.get() - 1),
