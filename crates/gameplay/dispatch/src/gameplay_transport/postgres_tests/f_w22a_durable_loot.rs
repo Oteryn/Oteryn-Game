@@ -184,7 +184,8 @@ fn f_w22a_handoff_fences_loot_frozen_by_the_previous_runtime_generation() -> Tes
         let predecessor = h
             .root
             .read_runtime_scope_predecessor(scope)
-            .await?
+            .await
+            .map_err(debug)?
             .ok_or("first runtime assignment")?;
         assert_eq!(predecessor.ownership_generation, 1);
         let outcome = h
