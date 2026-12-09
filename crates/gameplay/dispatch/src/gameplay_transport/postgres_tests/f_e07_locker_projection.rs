@@ -442,6 +442,8 @@ async fn seed_locker_items(pool: &sqlx::PgPool) -> TestResult {
     // Tibia Wiki: https://tibia.fandom.com/wiki/Backpack (18.00 oz) and
     // https://tibia.fandom.com/wiki/Small_Diamond (0.10 oz/unit). Leave room for
     // exactly 37 units after stowing the full 100-unit source stack.
+    // Crystal 201189f8 data/items/items.xml:5959–5962 and :6806–6808
+    // gives the same weights in centi-ounces.
     sqlx::query(
         "INSERT INTO game_adm_g10_capacity(character_id,capacity_centi_ounces,build_occurrence_id)
          VALUES(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid)",
@@ -476,7 +478,7 @@ async fn capture(
     pool: &sqlx::PgPool,
 ) -> TestResult<Capture> {
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
-    let serving = async {
+    let serving = async move {
         let end = serve_admitted(
             &mut server,
             admitted,
@@ -490,17 +492,8 @@ async fn capture(
         drop(server);
         end
     };
-    let driving = async {
-        loop {
-            let frame = read_frame(&mut client).await?;
-            if wire::decode_wire_envelope(&frame)
-                .map_err(debug)?
-                .message_type()
-                == MessageType::SnapshotCommit
-            {
-                break;
-            }
-        }
+    let driving = async move {
+        wait_for_snapshot(&mut client).await?;
         let payload = encode_depot_intent(DepotIntent {
             town: None,
             page: 0,
@@ -599,6 +592,19 @@ async fn capture(
     Ok(captured)
 }
 
+async fn wait_for_snapshot(client: &mut DuplexStream) -> TestResult {
+    loop {
+        let frame = read_frame(client).await?;
+        if wire::decode_wire_envelope(&frame)
+            .map_err(debug)?
+            .message_type()
+            == MessageType::SnapshotCommit
+        {
+            return Ok(());
+        }
+    }
+}
+
 async fn open_inbox(client: &mut DuplexStream, id: u64) -> TestResult<Vec<u8>> {
     let reply = accepted(client, id, tree::COMMAND_TYPE_INBOX_CONTAINER_OPEN, &[]).await?;
     assert_eq!(
@@ -661,11 +667,13 @@ async fn recover_across_towns(
 
     let fault = Arc::new(CommitFault::default());
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
-    let serving = fault.scope(async {
+    let live = &*owner;
+    let driver_fault = fault.as_ref();
+    let serving = fault.scope(async move {
         let end = serve_admitted(
             &mut server,
             admitted,
-            owner,
+            live,
             LivenessPolicy {
                 interval: Duration::from_secs(60),
                 missed_limit: 3,
@@ -675,17 +683,8 @@ async fn recover_across_towns(
         drop(server);
         end
     });
-    let driving = async {
-        loop {
-            let frame = read_frame(&mut client).await?;
-            if wire::decode_wire_envelope(&frame)
-                .map_err(debug)?
-                .message_type()
-                == MessageType::SnapshotCommit
-            {
-                break;
-            }
-        }
+    let driving = async move {
+        wait_for_snapshot(&mut client).await?;
         let browse = stash_command(&mut client, 1, StashAction::Browse).await?;
         assert_eq!(
             decode_stash_reply(&browse).map_err(debug)?.outcome,
@@ -699,9 +698,9 @@ async fn recover_across_towns(
         );
         let row = stowed.rows.first().ok_or("stowed balance")?.handle;
         stash_commit_loss::withdraw(
-            owner,
+            live,
             &h.pool,
-            &fault,
+            driver_fault,
             &mut client,
             admitted,
             (3, row),
@@ -881,7 +880,10 @@ async fn recover_across_towns(
     assert_eq!(opened.rows[0].quantity, 63);
     let stale = decode_stash_reply(stale.payload).map_err(debug)?;
     assert_eq!(stale.outcome, StashOutcome::Stale);
-    assert_ne!(stale.transaction, Some(original_transaction));
+    assert_ne!(
+        stale.transaction.ok_or("successor refusal receipt")?,
+        original_transaction
+    );
     assert_eq!(stale.rows, opened.rows);
     assert_eq!(assert_withdrawal_effect(h).await?, minted);
     Ok(())
