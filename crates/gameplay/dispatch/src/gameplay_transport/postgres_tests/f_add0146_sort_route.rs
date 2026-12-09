@@ -1,10 +1,12 @@
 //! Command 168 refusals, reconciliation and atomicity through live dispatch.
 use super::fixture::{Harness, debug, id};
+use super::house_transfer_fixtures::{RecoverySource, resume_same_session};
 use super::{Dependencies, TestResult, item_look_fixtures, prepare_current_session};
 use crate::foundation::{ChannelContentPin, ChannelId, MovementLocalPosition, WorldId};
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
-    AdmittedSession, ConnectionEnd, FirstEntryOutcome, IDLE_LIVENESS, serve_admitted,
+    AdmittedSession, ConnectionEnd, ControlLossResult, FirstEntryOutcome, IDLE_LIVENESS,
+    serve_admitted,
 };
 use oteryn_protocol_oteryn::{
     self as protocol,
@@ -102,6 +104,11 @@ fn expiry_sort_orders_timed_and_permanent_items_with_deterministic_ties() -> Tes
 fn scenario(name: &'static str, case: Case) -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run_async(async move |admin| {
         let harness = Harness::create_with_admission_seed(admin, "f_add0146", true, false).await?;
+        let recovery = if matches!(case, Case::LostReply) {
+            Some(RecoverySource::start(&harness).await?)
+        } else {
+            None
+        };
         prepare_current_session(&harness).await?;
         let seal = harness.recovery.seal_current().map_err(debug)?;
         let authority = harness
@@ -170,6 +177,9 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
             .map_err(debug)?;
         let mut owner = deps.owner(&harness, &authority);
         owner.active_generation = Some(generation);
+        if let Some(recovery) = &recovery {
+            owner.evidence = &recovery.evidence;
+        }
         if let Some(cells) = &cells {
             owner.movement_cells = cells.into();
         }
@@ -180,6 +190,17 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
         .current_session_at(deps.admitted.game_session_id)
         .await?
         .0;
+        if matches!(case, Case::LostReply) {
+            deps.runtime
+                .lock()
+                .await
+                .bind_attacker_lease(
+                    deps.actor,
+                    current.current_game_session_id(),
+                    current.current_character_lease(),
+                )
+                .map_err(debug)?;
+        }
         let fence = crate::gameplay_transport::item_fence_of(current).ok_or("item fence")?;
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&harness.pool).await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
@@ -268,9 +289,10 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
             recursive: true,
         };
         let pool = &harness.pool;
+        let generation = admitted.continuity.connection_generation;
         let exercise = async move {
             if matches!(case, Case::MissingActor) {
-                write_command(&mut client, 1, 168, &request.encode()).await?;
+                write_command(&mut client, generation, 1, 168, &request.encode()).await?;
                 let frame = item_look_fixtures::read_frame(&mut client).await?;
                 assert_eq!(
                     protocol::decode_wire_envelope(&frame)
@@ -286,6 +308,7 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
                 Case::Synthetic => {
                     let opened = send(
                         &mut client,
+                        generation,
                         command,
                         tree::COMMAND_TYPE_INBOX_CONTAINER_OPEN,
                         &[],
@@ -306,7 +329,7 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
                             replace_view: None,
                         })
                         .map_err(debug)?;
-                    let opened = send(&mut client, command, 21, &open).await?;
+                    let opened = send(&mut client, generation, command, 21, &open).await?;
                     assert_eq!(opened.0, CommandStatus::Accepted);
                     assert_eq!(
                         tree::decode_container_view_result(&opened.1).map_err(debug)?,
@@ -317,13 +340,13 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
             }
             match case {
                 Case::Storage | Case::Interrupted => {
-                    write_command(&mut client, command, 168, &request.encode()).await?;
+                    write_command(&mut client, generation, command, 168, &request.encode()).await?;
                     // The server closes on an unknown owner outcome. A command
                     // result here, including a rejection, fails the test.
                     assert!(!read_result_or_eof(&mut client).await?);
                 }
                 Case::LostReply => {
-                    write_command(&mut client, command, 168, &request.encode()).await?;
+                    write_command(&mut client, generation, command, 168, &request.encode()).await?;
                     // Drop both directions as soon as the full sort frame is sent.
                     drop(client);
                     return Ok(());
@@ -343,7 +366,7 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
                             ..request
                         };
                         assert_eq!(
-                            send(&mut client, command, 168, &request.encode()).await?,
+                            send(&mut client, generation, command, 168, &request.encode()).await?,
                             (CommandStatus::Accepted, vec![1])
                         );
                         assert_eq!(orders(pool).await?[0], expected.map(seed_hex));
@@ -359,7 +382,7 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
                         &encoded[..]
                     };
                     assert_eq!(
-                        send(&mut client, command, 168, payload).await?,
+                        send(&mut client, generation, command, 168, payload).await?,
                         (CommandStatus::Rejected, vec![2])
                     );
                     client.shutdown().await?;
@@ -388,23 +411,35 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
                     orders(&harness.pool).await?[0],
                     [72, 71, 74, 73].map(seed_hex)
                 );
-                // Rebuild the ingress owner with the last acknowledged ordinal,
-                // so the resend takes the route's PostgreSQL receipt path.
-                let mut resumed = admitted;
-                resumed.continuity.next_command_id = 2;
-                let mut resumed_owner = deps.owner(&harness, &authority);
-                resumed_owner.active_generation = Some(generation);
+                let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
+                    return Err("no retained sort connection".into());
+                };
+                assert_eq!(lost.continuity.next_command_id, 3);
+                harness.root.await_ready().await?;
+                assert_eq!(
+                    owner
+                        .lose_control_for_cause(lost, Duration::ZERO, None)
+                        .await,
+                    ControlLossResult::Recorded
+                );
+                let token = RecoverySource::token(82)?;
+                let resumed =
+                    resume_same_session(&owner, lost.game_session_id, &token, 82, capabilities)
+                        .await?;
+                let successor = resumed.continuity.connection_generation;
+                assert_eq!(successor, generation + 1);
+                assert_eq!(resumed.continuity.next_command_id, 3);
                 let (mut server, mut client) = tokio::io::duplex(1 << 20);
                 let exercise = async {
                     read_snapshot(&mut client).await?;
                     assert_eq!(
-                        send(&mut client, 2, 168, &request.encode()).await?,
-                        (CommandStatus::Accepted, vec![1])
+                        send(&mut client, successor, 2, 168, &request.encode()).await?,
+                        (CommandStatus::DuplicateReplay, vec![1])
                     );
                     client.shutdown().await?;
                     Ok(())
                 };
-                run_connection(&mut server, resumed, &resumed_owner, exercise).await?;
+                run_connection(&mut server, resumed, &owner, exercise).await?;
                 assert_eq!(
                     orders(&harness.pool).await?,
                     [
@@ -543,12 +578,13 @@ async fn read_snapshot(
 
 async fn write_command(
     client: &mut DuplexStream,
+    generation: u64,
     id: u64,
     kind: u32,
     payload: &[u8],
 ) -> TestResult {
     let frame = protocol::encode_client_command(
-        1,
+        generation,
         &protocol::ClientCommandValue {
             command_id: id,
             command_type: kind,
@@ -563,11 +599,12 @@ async fn write_command(
 
 async fn send(
     client: &mut DuplexStream,
+    generation: u64,
     id: u64,
     kind: u32,
     payload: &[u8],
 ) -> TestResult<(CommandStatus, Vec<u8>)> {
-    write_command(client, id, kind, payload).await?;
+    write_command(client, generation, id, kind, payload).await?;
     loop {
         let frame = item_look_fixtures::read_frame(client).await?;
         let envelope = protocol::decode_wire_envelope(&frame).map_err(debug)?;
