@@ -17,7 +17,7 @@ use oteryn_protocol_oteryn::arena::{self as wire, ArenaAction, ArenaDisposition,
 fn f_w17_svargrond_refused_entry_preserves_gold_and_does_not_lease_a_pit() -> TestResult {
     svargrond_case(
         "f_w17_svargrond_refused_entry_preserves_gold_and_does_not_lease_a_pit",
-        false,
+        Scenario::Refusals,
     )
 }
 
@@ -25,24 +25,40 @@ fn f_w17_svargrond_refused_entry_preserves_gold_and_does_not_lease_a_pit() -> Te
 fn f_w17_svargrond_client_pays_fights_and_claims_a_single_weapon() -> TestResult {
     svargrond_case(
         "f_w17_svargrond_client_pays_fights_and_claims_a_single_weapon",
-        true,
+        Scenario::Finish,
     )
 }
 
-fn svargrond_case(name: &'static str, funded: bool) -> TestResult {
+#[test]
+fn f_w17_svargrond_paid_entry_survives_lost_ack_and_reconnect_without_a_second_fee() -> TestResult {
+    svargrond_case(
+        "f_w17_svargrond_paid_entry_survives_lost_ack_and_reconnect_without_a_second_fee",
+        Scenario::Reconnect,
+    )
+}
+
+#[derive(Clone, Copy)]
+enum Scenario {
+    Refusals,
+    Finish,
+    Reconnect,
+}
+
+fn svargrond_case(name: &'static str, scenario: Scenario) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(move || scenario(funded).map_err(|error| error.to_string()))?
+        .spawn(move || exercise(scenario).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "Svargrond test thread panicked")??;
     eprintln!("POSTGRES_CASE_COMPLETED {name}");
     Ok(())
 }
 
-fn scenario(funded: bool) -> TestResult {
+fn exercise(scenario: Scenario) -> TestResult {
+    let funded = !matches!(scenario, Scenario::Refusals);
     run(async move |admin| {
         let harness =
             Harness::create_with_admission_seed(admin, "f_w17_svargrond", false, false).await?;
@@ -68,7 +84,15 @@ fn scenario(funded: bool) -> TestResult {
         let cells = world
             .movement_cells(deps.room.movement_cells())
             .map_err(debug)?;
+        let recovery = if matches!(scenario, Scenario::Reconnect) {
+            Some(super::house_transfer_fixtures::RecoverySource::start(&harness).await?)
+        } else {
+            None
+        };
         let mut owner = deps.owner(&harness, &authority);
+        if let Some(recovery) = &recovery {
+            owner.evidence = &recovery.evidence;
+        }
         owner.active_generation = Some(active);
         owner.movement_cells = (&cells).into();
 
@@ -141,6 +165,9 @@ fn scenario(funded: bool) -> TestResult {
                     admitted.game_session_id,
                     &build,
                 ));
+            }
+            if matches!(scenario, Scenario::Reconnect) {
+                return lose_paid_ack(&owner, &mut admitted, &mut client, &harness).await;
             }
             return finish_greenhorn(&mut owner, &mut admitted, &mut client, &harness, deps.actor)
                 .await;
@@ -418,5 +445,98 @@ async fn finish_greenhorn(
     .fetch_one(&harness.pool)
     .await?;
     assert_eq!(records, (vec![1000], 10, 1, 1));
+    Ok(())
+}
+
+async fn lose_paid_ack(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    client: &mut ArenaPanel,
+    harness: &Harness,
+) -> TestResult {
+    let request =
+        panel::request(client, Intent::Action(ArenaAction::Enter)).ok_or("client paid entry")?;
+    let id = admitted.continuity.next_command_id;
+    let (status, undelivered) =
+        super::guild_wire_fixtures::exchange(owner, admitted, id, request.kind, &request.payload)
+            .await?;
+    assert_eq!(status, CommandStatus::Accepted);
+    let original = wire::decode_match_result(&undelivered).map_err(debug)?;
+    assert_eq!(original.disposition, ArenaDisposition::Applied);
+    assert_eq!((original.state.pit, original.state.phase), (1, 1));
+    assert_eq!(client.pending, Some(Intent::Action(ArenaAction::Enter)));
+    assert!(
+        client.result.is_none(),
+        "the captured ACK was never delivered to the client panel"
+    );
+
+    let previous = *admitted;
+    let session = previous.game_session_id;
+    let lease = || async {
+        sqlx::query_as::<_, (String, String, String, i16)>(
+            "SELECT run_id::text,game_session_id::text,scope_generation::text,pit
+             FROM game_svargrond_pit_leases WHERE game_session_id=encode($1,'hex')::uuid",
+        )
+        .bind(session.as_bytes().as_slice())
+        .fetch_one(&harness.pool)
+        .await
+    };
+    let original_owner = lease().await?;
+    super::e2e_eqp_wire::publish_loss(owner, previous).await?;
+    let token = super::house_transfer_fixtures::RecoverySource::token(91)?;
+    *admitted = super::house_transfer_fixtures::resume_same_session(
+        owner,
+        session,
+        &token,
+        91,
+        previous.continuity.selected_capabilities.as_slice(),
+    )
+    .await?;
+    assert_eq!(admitted.game_session_id, session);
+    assert_eq!(admitted.runtime_actor, previous.runtime_actor);
+    assert_eq!(
+        admitted.continuity.connection_generation,
+        previous.continuity.connection_generation + 1
+    );
+    assert!(
+        owner
+            .arena_match_command(previous, id, &request.payload)
+            .await
+            .is_none()
+    );
+    let (status, payload) =
+        super::guild_wire_fixtures::exchange(owner, admitted, id, request.kind, &request.payload)
+            .await?;
+    assert_eq!(status, CommandStatus::DuplicateReplay);
+    assert_eq!(payload, undelivered);
+    assert!(panel::apply_result(
+        client,
+        &GatedCommandResult {
+            command_id: id,
+            status,
+            server_sequence: admitted.continuity.server_sequence,
+            payload,
+        }
+    ));
+    assert_eq!(client.result, Some(original));
+    assert_eq!(
+        lease().await?,
+        original_owner,
+        "resuming a connection preserves run and pit ownership"
+    );
+    let current = client_command(owner, admitted, client, ArenaAction::Status).await?;
+    assert_eq!(
+        (
+            current.state.active_rank,
+            current.state.pit,
+            current.state.phase
+        ),
+        (1, 1, 1)
+    );
+    let fees: Vec<i64> =
+        sqlx::query_scalar("SELECT fee_gold_units FROM game_item_fee_burns WHERE cause_kind=17")
+            .fetch_all(&harness.pool)
+            .await?;
+    assert_eq!(fees, [1000]);
     Ok(())
 }
