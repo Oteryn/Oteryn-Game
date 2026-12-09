@@ -1,3 +1,4 @@
+#[path = "f_w11_live_fights/f_w11_campaign.rs"]
 mod f_w11_campaign;
 
 use super::fixture::{Harness, debug};

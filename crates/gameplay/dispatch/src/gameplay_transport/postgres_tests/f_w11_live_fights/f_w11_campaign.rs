@@ -582,7 +582,9 @@ async fn check_reward_snapshot(
                     )
                 }
                 None if domain.domain_id == appearance::STATE_DOMAIN_APPEARANCE => {
-                    let catalogue = appearance::Catalogue::decode(domain.payload).map_err(debug)?;
+                    let catalogue = appearance::Snapshot::decode(domain.payload)
+                        .map_err(debug)?
+                        .catalogue;
                     Some(u32::try_from(
                         catalogue
                             .outfits
