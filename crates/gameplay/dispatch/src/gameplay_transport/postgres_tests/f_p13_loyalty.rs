@@ -5,9 +5,7 @@ use super::{Dependencies, TestResult, prepare_current_session, reset};
 use crate::content::native_gameplay::{NativeGameplayInput, test_support::try_activate_input};
 use crate::foundation::{AuthenticatedTransportRefV1, WorldId};
 use crate::gameplay_transport::ComposedFreshAdmission;
-use crate::gameplay_transport::capabilities::{
-    BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
-};
+use crate::gameplay_transport::capabilities::{OfferedCapability, SelectedCapabilities};
 use crate::gameplay_transport::connection::{
     AdmittedSession, ConnectionEnd, ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority,
     IDLE_LIVENESS, ResumeAttempt, serve_admitted,
@@ -18,6 +16,11 @@ use oteryn_protocol_oteryn::loyalty_skills::{
     CAPABILITY_LOYALTY_SKILLS_V1, COMMAND_TYPE_LOYALTY_SKILLS_QUERY as QUERY, LoyaltySkills,
 };
 use oteryn_protocol_oteryn::{ClientCommandValue, CommandStatus, encode_client_command};
+
+const OFFER: &[OfferedCapability] = &[OfferedCapability {
+    id: CAPABILITY_LOYALTY_SKILLS_V1,
+    requires: &[],
+}];
 
 #[derive(Clone, Copy)]
 enum Case {
@@ -136,7 +139,7 @@ fn scenario(case: Case) -> TestResult {
                 crate::foundation::RuntimeScopeRefV1::channel(owner.world_id, owner.channel_id),
                 1,
                 "policy-1",
-                BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                OFFER,
             )
             .map_err(debug)?;
             deps.runtime
@@ -165,11 +168,9 @@ fn scenario(case: Case) -> TestResult {
                 .item_fence(),
         );
         // A peer with an already negotiated capability still has to pass the read's gates.
-        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-            BUNDLE_WORLD_OFFERED_CAPABILITIES,
-            &[6, CAPABILITY_LOYALTY_SKILLS_V1],
-        )
-        .ok_or("loyalty capability")?;
+        admitted.continuity.selected_capabilities =
+            SelectedCapabilities::select(OFFER, &[CAPABILITY_LOYALTY_SKILLS_V1])
+                .ok_or("loyalty capability")?;
         assert!(
             admitted
                 .continuity
