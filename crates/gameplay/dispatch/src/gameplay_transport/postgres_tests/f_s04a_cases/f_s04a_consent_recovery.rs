@@ -4,7 +4,8 @@ use super::house_transfer_fixtures::{RecoverySource, resume_same_session};
 use super::party_membership_fixtures::read_live_frame;
 use super::{Dependencies, TestResult, prepare_current_session, reset};
 use crate::chat::relay::{RelayKey, RelayKeyRing};
-use crate::durability::guild_chat_fixture::uuid;
+use crate::domain::premium::PremiumStatus;
+use crate::durability::{guild_chat_fixture::uuid, vip::VipPrepared};
 use crate::gameplay_transport::{
     ComposedFreshAdmission,
     capabilities::{BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities},
@@ -183,6 +184,28 @@ async fn replay_consent(
         return Err(format!("old consent transport: {end:?}").into());
     };
 
+    // Keep a real write prepared under generation one across the replacement.
+    let pending = h
+        .root
+        .prepare_vip(
+            &authority,
+            &h.node,
+            lost.item_fence.ok_or("old VIP writer fence")?,
+            consent_id + 1,
+            vip::Request {
+                operation: vip::Operation::Status,
+                number: 2,
+                text: String::new(),
+                icon: 0,
+                notify: false,
+                groups: Vec::new(),
+            },
+        )
+        .await?;
+    let VipPrepared::Fresh(pending) = pending else {
+        return Err("the current generation could not prepare the VIP write".into());
+    };
+
     assert_eq!(
         old_owner
             .lose_control_for_cause(lost, Duration::ZERO, None)
@@ -194,7 +217,13 @@ async fn replay_consent(
     assert_eq!(resumed.continuity.connection_generation, 2);
     assert_eq!(resumed.continuity.next_command_id, consent_id + 1);
 
-    // Retain the old admitted writer's exact fences while the replacement owns generation two.
+    assert!(
+        pending
+            .commit(PremiumStatus::NotCurrent, None)
+            .await
+            .is_err()
+    );
+    // A new command presented by the old connection is also fenced before writing.
     let stale = old_owner
         .vip_command(lost, consent_id + 1, 49, &[8, 11, 16, 2])
         .await
