@@ -118,6 +118,7 @@ fn private_chat_refusals_never_publish_and_only_room_commands_record_receipts() 
                     assert_eq!(dispatch(&owner, sender.admitted, 109, &ChatIntent::PrivateChannel(Room::Leave { channel_id: room })).await?, refuse(ChatDisposition::Ok));
                     assert_eq!(dispatch(&owner, sender.admitted, 110, &channel_speech).await?, refuse(ChatDisposition::NotInvited));
                     test_clock::set(None);
+                    check_world_room_limit(&h, &owner, sender.admitted).await?;
 
                     sqlx::query("SELECT pg_notify($1,'sender barrier'),pg_notify($2,'foreign barrier')")
                         .bind(&relay_channel).bind(&foreign_channel).execute(&h.pool).await?;
@@ -296,5 +297,114 @@ async fn check_invitation_limit(
     ).bind(candidate.game_session_id.as_bytes().as_slice()).fetch_all(&h.pool).await?;
     let expected: Vec<i32> = std::iter::once(i32::from(room)).chain(301..316).collect();
     assert_eq!(rooms, expected);
+    Ok(())
+}
+
+async fn check_world_room_limit(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult {
+    // Crystal 201189f8 src/creatures/interactions/chat.cpp:458-472 assigns the first free
+    // slot in 100..=9999. Seed the missing occupied slots with retained owner sessions
+    // so the production cleanup and allocator both see a full World.
+    sqlx::query(r#"
+WITH source AS (
+    SELECT r.*, s.runtime_scope_channel_id AS channel
+    FROM game_character_roots r JOIN game_durability_reconnect_sessions s USING (character_id)
+    WHERE s.game_session_id = encode($1,'hex')::uuid AND s.session_state = 2
+), slots AS (
+    SELECT n AS channel_id,
+        ('00000000-5400-7000-8000-' || lpad(to_hex(n), 12, '0'))::uuid AS account_id,
+        ('00000000-5401-7000-8000-' || lpad(to_hex(n), 12, '0'))::uuid AS character_id,
+        ('00000000-5402-7000-8000-' || lpad(to_hex(n), 12, '0'))::uuid AS session_id,
+        'Capacity ' || chr(65 + n / 676) || chr(65 + n / 26 % 26) || chr(65 + n % 26) AS name
+    FROM generate_series(100, 9999) AS n, source
+    WHERE NOT EXISTS (SELECT 1 FROM game_private_chat_channels c WHERE c.world_id = source.world_id AND c.channel_id = n)
+), accounts AS (
+    INSERT INTO game_character_account_guards (account_id)
+    SELECT account_id FROM slots RETURNING account_id
+), characters AS (
+    INSERT INTO game_character_roots (
+        character_id, account_id, world_id, lifecycle, character_revision, profile_revision,
+        ruleset_revision, content_revision, starter_template_revision, name, sex, creation_vocation
+    )
+    SELECT slots.character_id, accounts.account_id, source.world_id, 1, 1, source.profile_revision,
+        source.ruleset_revision, source.content_revision, source.starter_template_revision,
+        slots.name, source.sex, source.creation_vocation
+    FROM slots JOIN accounts USING (account_id) CROSS JOIN source
+    RETURNING character_id, account_id, world_id
+), sessions AS (
+    INSERT INTO game_durability_reconnect_sessions (
+        game_session_id, account_id, character_id, world_id, runtime_scope_kind,
+        runtime_scope_world_id, runtime_scope_channel_id, control_loss_epoch,
+        original_grace_deadline, predecessor_generation, character_lease_generation,
+        scope_ownership_generation, current_generation, session_state
+    )
+    SELECT slots.session_id, characters.account_id, characters.character_id, characters.world_id,
+        1, characters.world_id, source.channel, 1,
+        floor(extract(epoch FROM clock_timestamp()))::bigint + 120, 1, 1, 1, 1, 1
+    FROM slots JOIN characters USING (character_id) CROSS JOIN source
+    RETURNING game_session_id, world_id, character_id
+), participants AS (
+    INSERT INTO game_private_chat_participants (game_session_id, world_id, character_id, connection_generation, enabled)
+    SELECT game_session_id, world_id, character_id, 1, true FROM sessions
+    RETURNING game_session_id, world_id
+), rooms AS (
+    INSERT INTO game_private_chat_channels (world_id, channel_id, owner_session_id)
+    SELECT participants.world_id, slots.channel_id, participants.game_session_id
+    FROM participants JOIN slots ON slots.session_id = participants.game_session_id
+    RETURNING world_id, channel_id, owner_session_id
+)
+INSERT INTO game_private_chat_members (world_id, channel_id, game_session_id, joined, joined_at_micros)
+SELECT world_id, channel_id, owner_session_id, true, floor(extract(epoch FROM clock_timestamp()) * 1000000)::bigint
+FROM rooms;
+    "#)
+    .bind(admitted.game_session_id.as_bytes().as_slice())
+    .execute(&h.pool)
+    .await?;
+    let world = admitted.world_id.as_bytes();
+    let occupied: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_private_chat_channels WHERE world_id=encode($1,'hex')::uuid",
+    )
+    .bind(world.as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(occupied, 9_900);
+
+    let create = ChatIntent::PrivateChannel(Room::Create);
+    assert_eq!(
+        dispatch(owner, admitted, 300, &create).await?,
+        refuse(ChatDisposition::ChatUnavailable)
+    );
+    assert_eq!(
+        sqlx::query(
+            "DELETE FROM game_private_chat_channels WHERE world_id=encode($1,'hex')::uuid AND channel_id=9999",
+        )
+        .bind(world.as_slice())
+        .execute(&h.pool)
+        .await?
+        .rows_affected(),
+        1
+    );
+    assert_eq!(
+        dispatch(owner, admitted, 300, &create).await?,
+        refuse(ChatDisposition::ChatUnavailable)
+    );
+    assert_eq!(
+        dispatch(owner, admitted, 301, &create).await?,
+        refuse(ChatDisposition::Ok)
+    );
+    let projection = owner
+        .private_channel_list(admitted)
+        .await
+        .ok_or("room projection at capacity")?;
+    assert_eq!(projection.own_channel, Some(9_999));
+    let receipts: Vec<(String, i16)> = sqlx::query_as(
+        "SELECT command_id::text, disposition FROM game_private_chat_receipts WHERE command_id >= 300 ORDER BY command_id",
+    )
+    .fetch_all(&h.pool)
+    .await?;
+    assert_eq!(receipts, [("300".into(), 8), ("301".into(), 1)]);
     Ok(())
 }
