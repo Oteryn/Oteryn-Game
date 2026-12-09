@@ -69,12 +69,19 @@ async fn recover_catch(
     }
     let fishing = SkillFamily::Fishing.index();
     let progress = async || {
-        let runtime = owner.runtime.lock().await;
-        let states = owner.states.spell_states.lock().await;
-        let state = states.get(&runtime, actor, session).ok_or("fishing spell state")?;
         let occurrence = crate::durability::character_build::BuildOccurrence::from_bytes(id(93)).map_err(debug)?;
-        let pending = state.prepare_training_checkpoint(owner.owner_now().get(), formula, occurrence, true).map_err(debug)?;
-        Ok::<_, Box<dyn std::error::Error>>(pending.map_or(build.skills()[fishing], |pending| pending.request.after.skills()[fishing]))
+        let pending = {
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            states.get(&runtime, actor, session).ok_or("fishing spell state")?
+                .prepare_training_checkpoint(owner.owner_now().get(), formula, occurrence, true).map_err(debug)?
+        };
+        let state = if let Some(pending) = pending {
+            pending.request.after
+        } else {
+            owner.root.read_character_build_state(owner.character, fence.character_id).await.map_err(debug)?
+        };
+        Ok::<_, Box<dyn std::error::Error>>(state.skills()[fishing])
     };
 
     owner.states.command_ingress.admit(session);
@@ -109,7 +116,9 @@ async fn recover_catch(
             assert_eq!(FISHING_CREDIT_ATTEMPTS.with(Cell::get), 1, "the recovered catch must credit its Fishing try once");
             Ok::<_, Box<dyn std::error::Error>>(())
         }).await?;
-        assert_eq!(progress().await?, (before.0, before.1 + FISHING_TRIES_PER_USE), "the resumed live skill includes the Fishing try");
+        assert_eq!(progress().await?, oteryn_gameplay_progression::mana_training::advance(
+            formula, build.vocation(), fishing + 1, before, FISHING_TRIES_PER_USE,
+        ), "the resumed live skill includes the Fishing try");
         assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_craft_records").fetch_one(&h.pool).await?, 1);
         return Ok(());
     }
