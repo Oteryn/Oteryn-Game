@@ -84,7 +84,7 @@ async fn scenario(admin: String, lose_ack: bool) -> TestResult {
     );
     let book = native.spell_book();
     let deps = Dependencies::with_content(channel_pin, room.clone(), book.clone())?;
-    let h = Harness::create_with_admission_seed(admin, "f_uispellbar_cast", true, false).await?;
+    let h = Harness::create_with_admission_seed(admin, "f_uispellbar_cast", false, false).await?;
     let recovery = if lose_ack {
         let recovery = RecoverySource::start(&h).await?;
         prepare_owned_session(&h).await?;
