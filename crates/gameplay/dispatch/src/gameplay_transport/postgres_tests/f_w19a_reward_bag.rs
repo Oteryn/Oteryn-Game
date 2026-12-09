@@ -374,14 +374,8 @@ async fn scenario(admin: String, case: Case) -> TestResult {
             second.ok_or("duplicate gift disposition")?.disposition
         }
         Case::LostReply => {
-            let (lost, original) = super::rust_lottery_fixtures::exchange_lost_ack(
-                &owner,
-                admitted,
-                1,
-                &payload,
-                Some(source),
-            )
-            .await?;
+            let (lost, original, last_applied) =
+                lose_terminal_reply(&owner, admitted, source, &harness.pool).await?;
             let output_ids = || {
                 sqlx::query_scalar::<_, Vec<u8>>(
                 "SELECT uuid_send(item_instance_id) FROM game_item_instances WHERE minted_transaction_id=(SELECT transaction_id FROM game_item_craft_records) ORDER BY item_instance_id",
@@ -404,7 +398,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
                 reference,
                 oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
                 &original,
-                admitted.continuity.server_sequence,
+                last_applied,
             )
             .await?;
             assert_eq!(resumed.continuity.next_command_id, 2);
@@ -505,4 +499,112 @@ async fn scenario(admin: String, case: Case) -> TestResult {
     drop(authority);
     drop(seal);
     harness.cleanup().await
+}
+
+// Stall the actual craft COMMIT response after the INSERT acquires its lock.
+// This excludes the preceding inventory reads and receipt probes from injection.
+async fn lose_terminal_reply(
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: super::AdmittedSession,
+    definition: NonZeroU32,
+    pool: &sqlx::PgPool,
+) -> TestResult<(super::AdmittedSession, Vec<u8>, u64)> {
+    use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
+    use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
+    use oteryn_protocol_oteryn::{self as wire, MessageType, item_view};
+
+    let mut lock = pool.begin().await?;
+    sqlx::query("LOCK TABLE game_item_craft_records IN SHARE MODE")
+        .execute(&mut *lock)
+        .await?;
+    let blocker: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *lock)
+        .await?;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let mut serving = Box::pin(async move {
+        let end = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
+        drop(server);
+        end
+    });
+    let mut driving = Box::pin(async move {
+        let mut bag = None;
+        let last_applied = loop {
+            let frame = read_frame(&mut client).await?;
+            let envelope = wire::decode_wire_envelope(&frame)?;
+            if envelope.message_type() == MessageType::SnapshotChunk {
+                let (_, domains) = wire::decode_snapshot_chunk(envelope.payload())?;
+                for domain in domains {
+                    if domain.domain_id == item_view::STATE_DOMAIN_CHARACTER_INVENTORY {
+                        bag = item_view::decode_character_inventory(domain.payload)
+                            .map_err(debug)?
+                            .entries
+                            .into_iter()
+                            .find(|entry| entry.item_definition_ref == definition)
+                            .map(|entry| entry.handle);
+                    }
+                }
+            }
+            if envelope.message_type() == MessageType::SnapshotCommit {
+                break envelope.server_sequence();
+            }
+        };
+        let original =
+            wire::world_object::encode_use_item_intent(bag.ok_or("published bag handle")?);
+        let frame = wire::encode_client_command(
+            admitted.continuity.connection_generation,
+            &wire::ClientCommandValue {
+                command_id: 1,
+                command_type: wire::world_object::COMMAND_TYPE_USE_INTENT,
+                payload: &original,
+            },
+        )?;
+        write_frame(&mut client, &frame).await?;
+        loop {
+            match read_frame(&mut client).await {
+                Ok(frame) => {
+                    let envelope = wire::decode_wire_envelope(&frame)?;
+                    assert_ne!(
+                        envelope.message_type(),
+                        MessageType::CommandResult,
+                        "original client received a terminal reply"
+                    );
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => {
+                    return Ok::<_, Box<dyn std::error::Error>>((original, last_applied));
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+    });
+    let blocked = async {
+        loop {
+            let waiting: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database()                  AND $1=ANY(pg_blocking_pids(pid)) AND query LIKE 'INSERT INTO game_item_craft_records%')",
+            ).bind(blocker).fetch_one(pool).await?;
+            if waiting {
+                return Ok::<_, sqlx::Error>(());
+            }
+            tokio::task::yield_now().await;
+        }
+    };
+    tokio::select! {
+        end = &mut serving => return Err(format!("connection exited before craft INSERT: {end:?}").into()),
+        client = &mut driving => return Err(format!("client exited before craft INSERT: {client:?}").into()),
+        result = tokio::time::timeout(std::time::Duration::from_secs(10), blocked) => result??,
+    }
+    lock.rollback().await?;
+    let ((end, committed), received) = super::fixture::join_two(
+        crate::durability::with_stalled_commit_response(serving),
+        driving,
+    )
+    .await;
+    assert!(
+        committed,
+        "PostgreSQL must commit the craft before the reply is lost"
+    );
+    let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
+        return Err(format!("connection exited with {end:?}").into());
+    };
+    let (original, last_applied) = received?;
+    Ok((lost, original, last_applied))
 }
