@@ -68,6 +68,15 @@ fn cleave_hits_legal_flank_and_leaves_protection_zone_neighbour_untouched() -> T
     )
 }
 
+#[test]
+fn reconnect_after_unread_reflected_kill_replays_intent_without_another_reward() -> TestResult {
+    run(
+        "f_c03_unread_kill",
+        stringify!(reconnect_after_unread_reflected_kill_replays_intent_without_another_reward),
+        Case::LostAck,
+    )
+}
+
 #[derive(Clone, Copy)]
 enum Case {
     SwingAndReflection,
@@ -76,6 +85,7 @@ enum Case {
     Miss,
     Immune,
     IllegalCleave,
+    LostAck,
 }
 
 fn run(tag: &'static str, name: &'static str, case: Case) -> TestResult {
@@ -89,7 +99,13 @@ fn run(tag: &'static str, name: &'static str, case: Case) -> TestResult {
             fixture::runtime()
                 .map_err(|error| error.to_string())?
                 .block_on(async move {
-                    let h = Harness::create(admin, tag, false).await?;
+                    let h = Harness::create_with_admission_seed(
+                        admin,
+                        tag,
+                        false,
+                        !matches!(case, Case::LostAck),
+                    )
+                    .await?;
                     let result = exercise(&h, case).await;
                     h.cleanup().await?;
                     result?;
@@ -110,9 +126,24 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
             .fetch_one(&h.pool)
             .await?;
-    let first =
+    use super::house_transfer_fixtures::RecoverySource;
+    use crate::durability::fresh_admission::FreshAdmissionStore;
+
+    let source = if matches!(case, Case::LostAck) {
+        let source = RecoverySource::start(h).await?;
+        super::house_transfer_fixtures::prepare_owned_session(h).await?;
+        Some(source)
+    } else {
+        None
+    };
+    let first = if source.is_some() {
+        FreshAdmissionStore::from_root(h.root.clone())
+            .current_session(GameSessionId::decode(&id(fixture::SESSION)).map_err(debug)?)
+            .await?
+    } else {
         crate::world_party_runtime_postgres_cases::committed_fresh_player(h, 60, 62, 70, now)
-            .await?;
+            .await?
+    };
     let seal = h.recovery.seal_current().map_err(debug)?;
     let recovery = h
         .root
@@ -280,6 +311,9 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         room: &room,
     }
     .build();
+    if let Some(source) = &source {
+        owner.evidence = &source.evidence;
+    }
     owner.active_generation = Some(active);
     owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&room));
     owner.clock_origin = std::time::Instant::now()
@@ -364,6 +398,34 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         }
         Case::IllegalCleave => {
             return illegal_cleave(&mut owner, actor, session, rat).await;
+        }
+        Case::LostAck => {
+            use crate::gameplay_transport::capabilities::SelectedCapabilities;
+            use crate::gameplay_transport::connection::ControllerBinding;
+            let mut admitted = AdmittedSession {
+                game_session_id: session,
+                world_id: world,
+                channel_id: channel,
+                runtime_actor: Some(actor),
+                first_entry: FirstEntryOutcome::Positioned,
+                controller: Some(ControllerBinding {
+                    transport: first.current_transport().ok_or("controller transport")?,
+                    account_id: id(40),
+                }),
+                item_fence: crate::gameplay_transport::item_fence_of(first),
+                continuity: SessionContinuity::FRESH,
+            };
+            admitted.continuity.selected_capabilities =
+                SelectedCapabilities::select(owner.offered_capabilities(), &[6, 17])
+                    .ok_or("attack capabilities")?;
+            return reflected_kill_with_unread_reply(
+                &owner,
+                h,
+                admitted,
+                (actor, creature.actor),
+                rat,
+            )
+            .await;
         }
         Case::SwingAndReflection => {}
     }
@@ -873,4 +935,155 @@ async fn illegal_cleave(
         owner.clock_origin -= Duration::from_secs(3);
     }
     Err("the unprotected flank never received a cleave".into())
+}
+
+async fn reflected_kill_with_unread_reply(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    admitted: AdmittedSession,
+    (defender, creature): (ExactActorRef, ExactActorRef),
+    target: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
+) -> TestResult {
+    use crate::ability::creature_bite::CreatureBiteVitals;
+    use crate::foundation::{CommandId, CommandRef, owner_timer::SemanticTimeMicros};
+    use crate::gameplay_transport::{
+        connection::{
+            ConnectionEnd, ControlLossResult, FreshAdmissionAuthority, IDLE_LIVENESS,
+            serve_admitted,
+        },
+        kill_reward::DrainOutcome,
+        tcp_tls::write_frame,
+    };
+    use oteryn_protocol_oteryn::attack::{
+        self, AttackIntentDisposition, COMMAND_TYPE_ATTACK_TARGET_INTENT,
+    };
+
+    let session = admitted.game_session_id;
+    equipment_mods_fixtures::framed_target(owner, defender, session, target).await?;
+    owner.refresh_attack_weapon(defender, session).await;
+    owner.drain_auto_attacks().await;
+    let (_, leeched) = owner
+        .observe_vitals(defender, session)
+        .await
+        .ok_or("leeched vitals")?;
+    assert_eq!(leeched.health, 22);
+    let command = admitted.continuity.next_command_id;
+    assert_eq!(
+        owner
+            .select_attack_target(defender, session, command, None)
+            .await,
+        AttackIntentDisposition::Ok
+    );
+
+    let payload = attack::encode_attack_target_intent(None).map_err(debug)?;
+    let wire = oteryn_protocol_oteryn::encode_client_command(
+        admitted.continuity.connection_generation,
+        &oteryn_protocol_oteryn::ClientCommandValue {
+            command_id: command,
+            command_type: COMMAND_TYPE_ATTACK_TARGET_INTENT,
+            payload: &payload,
+        },
+    )?;
+    let reference = CommandRef::new(session, CommandId::new(command).map_err(debug)?);
+    let ingress = &owner.states.command_ingress;
+    ingress.admit(session);
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let (end, completed) = tokio::time::timeout(Duration::from_secs(15), async {
+        tokio::join!(
+            serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
+            async {
+                write_frame(&mut client, &wire).await?;
+                while !ingress.original_terminalized(reference) {
+                    tokio::task::yield_now().await;
+                }
+                {
+                    let mut runtime = owner.runtime.lock().await;
+                    let mut states = owner.states.spell_states.lock().await;
+                    runtime
+                        .set_test_creature_health(creature, 1)
+                        .map_err(debug)?;
+                    assert!(states.reflect_equipment_damage(
+                        &mut runtime,
+                        creature,
+                        defender,
+                        session,
+                        Some("physical"),
+                        10,
+                        b"c03-unread-reflection",
+                        SemanticTimeMicros::from_micros(owner.owner_now().get()),
+                    ));
+                    assert_eq!(runtime.live_creature_health(creature), None);
+                }
+                // A normal owner turn publishes the reflected death to the durable reward queue.
+                owner.drain_auto_attacks().await;
+                assert_eq!(
+                    owner.drain_kill_rewards(session).await,
+                    DrainOutcome::Drained
+                );
+                drop(client);
+                Ok::<_, Box<dyn std::error::Error>>(())
+            }
+        )
+    })
+    .await?;
+    completed?;
+    let ConnectionEnd::AdmittedThenDisconnected(ended) = end else {
+        return Err(format!("lost-ack connection ended as {end:?}").into());
+    };
+
+    let receipt = || async {
+        sqlx::query_scalar::<_, String>(
+            "SELECT reward_occurrence_id::text FROM game_character_xp_receipts ORDER BY reward_occurrence_id LIMIT 2",
+        ).fetch_all(&h.pool).await
+    };
+    let original = receipt().await?;
+    assert_eq!(original.len(), 1);
+    assert_eq!(
+        owner.lose_control(ended, Duration::ZERO, None).await,
+        ControlLossResult::Recorded
+    );
+    let token = super::house_transfer_fixtures::RecoverySource::token(97)?;
+    let mut resumed =
+        super::house_transfer_fixtures::resume_same_session(owner, session, &token, 97, &[6, 17])
+            .await?;
+    assert_eq!(resumed.runtime_actor, Some(defender));
+    assert_eq!(
+        resumed.continuity.connection_generation,
+        ended.continuity.connection_generation + 1
+    );
+    assert_eq!(resumed.continuity.next_command_id, command + 1);
+    tokio::time::timeout(
+        Duration::from_secs(15),
+        super::admitted_wire_fixtures::drive(owner, &mut resumed, async |peer| {
+            assert_eq!(
+                peer.send(command, COMMAND_TYPE_ATTACK_TARGET_INTENT, &payload)
+                    .await?,
+                attack::encode_attack_intent_result(AttackIntentDisposition::Ok)
+            );
+            Ok(())
+        }),
+    )
+    .await??;
+    assert!(matches!(
+        owner.lose_control(ended, Duration::ZERO, None).await,
+        ControlLossResult::Refused | ControlLossResult::NotApplicable
+    ));
+    assert_eq!(
+        owner.drain_kill_rewards(session).await,
+        DrainOutcome::Drained
+    );
+    assert_eq!(receipt().await?, original);
+    let (_, after) = owner
+        .observe_vitals(defender, session)
+        .await
+        .ok_or("replacement vitals")?;
+    assert_eq!((after.health, after.mana), (leeched.health, leeched.mana));
+    let quantity: i64 = sqlx::query_scalar(
+        "SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
+    )
+    .bind(id(112).as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(quantity, 99, "replay never recharges the shot");
+    Ok(())
 }
