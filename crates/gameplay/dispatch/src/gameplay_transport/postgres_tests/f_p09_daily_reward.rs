@@ -4,6 +4,7 @@ use crate::foundation::CommandStatus;
 use crate::gameplay_transport::capabilities::{
     PRODUCTION_OFFERED_CAPABILITIES, SelectedCapabilities,
 };
+use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use oteryn_protocol_oteryn::daily_reward as wire;
 
 #[derive(Clone, Copy)]
