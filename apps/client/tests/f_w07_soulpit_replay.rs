@@ -47,7 +47,7 @@ fn f_w07_soulpit_actual_entry_refusal_and_return_replay_preserves_scene_and_inve
     std::thread::Builder::new()
         .name("f-w07-client-replay".into())
         .stack_size(64 << 20)
-        .spawn(move || {
+        .spawn(move || -> TestResult {
             let runtime = oteryn_client_runtime::ClientRuntime::new()?;
             runtime.block_on(async {
                 let entry = load(directory.as_deref(), "f_w07_entry.json")?;
@@ -62,7 +62,7 @@ fn f_w07_soulpit_actual_entry_refusal_and_return_replay_preserves_scene_and_inve
                     .await?;
                 eprintln!("WIRE_REPLAY_COMPLETED f_w07_soulpit_actual_entry_refusal_and_return_replay_preserves_scene_and_inventory");
                 Ok(())
-            })
+            })?
         })?
         .join()
         .map_err(|_| "W07 client replay thread panicked")?
