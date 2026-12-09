@@ -57,7 +57,8 @@ const fn at(x: i32, y: i32) -> MovementLocalPosition {
 enum Scenario {
     Player,
     Immune,
-    Creature,
+    CreatureHaste,
+    CreatureDispel,
     LostResult,
 }
 
@@ -70,10 +71,18 @@ fn paralyze_rejoins_after_a_lost_result_and_preserves_later_haste() -> TestResul
 }
 
 #[test]
-fn creature_haste_and_dispel_replace_rune_paralysis_within_its_window() -> TestResult {
+fn creature_haste_replaces_rune_paralysis_within_its_window() -> TestResult {
     run_case(
-        "creature_haste_and_dispel_replace_rune_paralysis_within_its_window",
-        Scenario::Creature,
+        "creature_haste_replaces_rune_paralysis_within_its_window",
+        Scenario::CreatureHaste,
+    )
+}
+
+#[test]
+fn creature_dispel_removes_rune_paralysis_within_its_window() -> TestResult {
+    run_case(
+        "creature_dispel_removes_rune_paralysis_within_its_window",
+        Scenario::CreatureDispel,
     )
 }
 
@@ -314,7 +323,7 @@ async fn scenario(admin: String, case: Scenario) -> TestResult {
     if player {
         super::tutorial_vitals_fixture::native_asset_revisions(&harness, active).await?;
         prepare_target(&owner, &harness, victim, Case::ParalyzePlayer).await?;
-    } else if case == Scenario::Creature {
+    } else if case != Scenario::Immune {
         prepare_target(&owner, &harness, victim, Case::ParalyzeMonster).await?;
     }
     maintain_ready(&owner).await?;
@@ -447,8 +456,9 @@ async fn drive(
         return Ok(None);
     }
 
-    if case == Scenario::Creature {
-        creature_speed_order(client, owner, harness, victim, &intent, command_id).await?;
+    if matches!(case, Scenario::CreatureHaste | Scenario::CreatureDispel) {
+        cast(client, command_id, &intent, 1, Accepted, Committed).await?;
+        creature_speed_order(owner, harness, victim, case).await?;
         return Ok(None);
     }
     let actor = admitted.runtime_actor.ok_or("admitted caster")?;
@@ -915,77 +925,51 @@ async fn replay_after_lost_result(
 }
 
 async fn creature_speed_order(
-    client: &mut DuplexStream,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     harness: &Harness,
     victim: EntityRef,
-    intent: &UseIntent,
-    command_id: u64,
+    case: Scenario,
 ) -> TestResult {
-    cast(
-        client,
-        command_id,
-        intent,
-        1,
-        CommandStatus::Accepted,
-        UseDisposition::Committed,
-    )
-    .await?;
     assert_paralyzed(owner, victim, Case::ParalyzeMonster).await?;
     assert_durable(harness, (2, 1, 0)).await?;
     let clock = NativeOwnerClock::new(owner);
-    let start = owner.owner_now().get();
-    let before_expiry = start + 1_000_000;
+    let before_expiry = owner.owner_now().get() + 1_000_000;
     clock.set(before_expiry);
-    let creature = {
-        let mut runtime = owner.runtime.lock().await;
-        let actor = runtime.visible_entities().creatures[0].actor;
-        let before = runtime.companion_snapshot(actor).map_err(debug)?;
-        let mut next = before.state.clone();
-        let speed = u16::try_from(next.policy.base_speed)?;
-        apply_reference_haste(&mut next.conditions, speed, before_expiry, false)?;
-        runtime
-            .compare_companion_state(&before, next)
-            .map_err(debug)?;
-        actor
-    };
-    clock.set(start + 6_001_000);
-    cast(
-        client,
-        command_id + 1,
-        intent,
-        1,
-        CommandStatus::Accepted,
-        UseDisposition::Committed,
-    )
-    .await?;
-    clock.set(start + 7_001_000);
     let mut runtime = owner.runtime.lock().await;
-    let before = runtime.companion_snapshot(creature).map_err(debug)?;
+    let actor = runtime.visible_entities().creatures[0].actor;
+    let before = runtime.companion_snapshot(actor).map_err(debug)?;
     let mut next = before.state.clone();
-    let now = owner.owner_now().get();
-    let base = i64::from(next.policy.base_speed);
+    let base = u16::try_from(next.policy.base_speed)?;
+    let current = next
+        .conditions
+        .visible_statuses(before_expiry)
+        .collect::<Vec<_>>();
+    assert_eq!(current, vec![(ConditionType::Paralysis, 5_000)]);
     assert_eq!(
-        next.conditions.visible_statuses(now).collect::<Vec<_>>(),
-        vec![(ConditionType::Paralysis, 5_000)]
+        i64::from(base) + next.conditions.active_speed_delta(before_expiry),
+        40
     );
-    assert_eq!(base + next.conditions.active_speed_delta(now), 40);
-    // Healing removes the paralysis before the target's speed is projected.
-    // https://tibia.fandom.com/wiki/Paralyse_Rune
-    next.conditions.remove_type(ConditionType::Paralysis);
+
+    if case == Scenario::CreatureHaste {
+        apply_reference_haste(&mut next.conditions, base, before_expiry, false)?;
+    } else {
+        // Healing can break paralysis throughout the active interval.
+        // https://tibia.fandom.com/wiki/Paralyse_Rune
+        next.conditions.remove_type(ConditionType::Paralysis);
+        assert_eq!(next.conditions.active_speed_delta(before_expiry), 0);
+        assert!(
+            next.conditions
+                .visible_statuses(before_expiry)
+                .next()
+                .is_none()
+        );
+    }
+    let expected = next.conditions.clone();
     runtime
         .compare_companion_state(&before, next)
         .map_err(debug)?;
-    let cured = runtime.companion_snapshot(creature).map_err(debug)?;
-    assert_eq!(cured.state.conditions.active_speed_delta(now), 0);
-    assert!(
-        cured
-            .state
-            .conditions
-            .visible_statuses(now)
-            .next()
-            .is_none()
-    );
+    let applied = runtime.companion_snapshot(actor).map_err(debug)?;
+    assert_eq!(applied.state.conditions, expected);
     drop(runtime);
-    assert_durable(harness, (1, 2, 0)).await
+    assert_durable(harness, (2, 1, 0)).await
 }
