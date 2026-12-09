@@ -4,6 +4,7 @@ use super::fixture::{Harness, debug, id, join_two, run};
 use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
 use super::item_look_fixtures::{read_frame, seed_main_backpack};
 use super::{Dependencies, TestResult, prepare_current_session};
+use crate::content::{ContentActivationController, NativeEntryContentPin};
 use crate::durability::character_build::{
     BuildCause, BuildChangeRequest, BuildCommitOutcome, BuildOccurrence, DurableBuildState,
     convert_vocation,
@@ -35,6 +36,7 @@ use oteryn_protocol_oteryn::{
     ClientCommandValue, CommandStatus, decode_command_result, decode_snapshot_chunk,
     decode_state_delta, encode_client_command,
 };
+use std::sync::OnceLock;
 use tokio::io::AsyncWriteExt;
 
 const CASTER: MovementLocalPosition = MovementLocalPosition {
@@ -194,13 +196,20 @@ async fn run_case(admin: String, case: Case) -> TestResult {
     let committed = expected == UseDisposition::Committed;
     let harness = Harness::create_with_admission_seed(admin, "f_c16c", true, false).await?;
     let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
-    let (controller, pin) = production_generation_with_source(
+    static CONTENT: OnceLock<Result<(ContentActivationController, NativeEntryContentPin), String>> =
+        OnceLock::new();
+    let (controller, pin) = CONTENT
+        .get_or_init(|| {
+            production_generation_with_source(
         world,
         "content-1",
         Some(include_bytes!(
             "../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
         )),
-    )?;
+    ).map_err(|error| error.to_string())
+        })
+        .as_ref()
+        .map_err(String::as_str)?;
     let active = controller.active().ok_or("active generation")?;
     let native = active.native_gameplay().ok_or("native gameplay")?;
     let recovery = if replay {
@@ -891,6 +900,17 @@ async fn read_use(
         let frame = read_frame(peer).await?;
         let envelope = decode_wire_envelope(&frame).map_err(debug)?;
         assert_ne!(envelope.message_type(), MessageType::ProtocolError);
+        if envelope.message_type() == MessageType::LivenessProbe {
+            let probe = oteryn_protocol_oteryn::decode_liveness_probe(envelope.payload())?;
+            let ack = oteryn_protocol_oteryn::encode_liveness_ack(
+                envelope.connection_generation(),
+                probe,
+                envelope.server_sequence(),
+            )?;
+            peer.write_u32(u32::try_from(ack.len())?).await?;
+            peer.write_all(&ack).await?;
+        }
+
         if envelope.message_type() == MessageType::CommandResult {
             assert!(!got_result);
             if let Some((status, disposition)) = expected {
