@@ -5,7 +5,6 @@ use crate::gameplay_transport::actor_spell;
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use crate::map::boot::tests::{floor_items, floor_pins, teleport_bundle};
 use oteryn_protocol_oteryn::daily_reward as wire;
-use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
 use std::sync::atomic::Ordering;
 
 #[test]
@@ -159,11 +158,24 @@ fn scenario() -> TestResult {
                 .await?;
         assert_eq!((receipts, tokens), (1, 0));
 
-        // The movement owner uses the same bundle tile qualification as live STEP.
-        let (step, _) = owner.paced_step(actor, session, StepDirection::West).await;
-        assert_eq!(step.disposition, StepDisposition::Moved);
+        // Drive the Channel's committed walk against the qualified bundle cells.
         {
             let mut runtime = deps.runtime.lock().await;
+            let mut states = owner.states.spell_states.lock().await;
+            let (moved, _) = actor_spell::actor_movement::step_in_channel(
+                &mut runtime,
+                &mut states,
+                &cells,
+                actor,
+                session,
+                owner.owner_now().get(),
+                crate::movement::CardinalStep::West,
+                &std::collections::BTreeSet::new(),
+                None,
+            )
+            .map_err(debug)?;
+            let position = moved.position();
+            assert_eq!((position.x, position.y, position.floor), (5, 1, 8));
             assert_eq!(
                 actor_spell::qualified_protection_zone(&mut runtime, &cells, actor),
                 Some(true)
