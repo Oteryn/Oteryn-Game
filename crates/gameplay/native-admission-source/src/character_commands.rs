@@ -544,13 +544,13 @@ pub trait Decider: Send {
         async { Err(SourceError::Unavailable) }
     }
 
-    /// Legacy implementations have no v2 receipt to stop.
+    /// Report success only after the exact receipt is durably stopped.
     fn stop_services_receipt(
         &mut self,
         _operation: &str,
         _receipt: &[u8],
-    ) -> impl Future<Output = ()> + Send {
-        async {}
+    ) -> impl Future<Output = Result<(), SourceError>> + Send {
+        async { Err(SourceError::Unavailable) }
     }
 
     /// V2 has a separate decision entry: no downgrade through a v1 writer.
@@ -1137,10 +1137,21 @@ impl<C: ReportClock, S: CommandSource, D: Decider> Consumer<C, S, D> {
             );
             return Step::Settled(Settle::Retry);
         }
-        if self.services_wire && matches!(published, Err(Failure::NotFound | Failure::Conflict)) {
-            self.decider
+        if self.services_wire
+            && matches!(published, Err(Failure::NotFound | Failure::Conflict))
+            && self
+                .decider
                 .stop_services_receipt(operation_id, &receipt)
-                .await;
+                .await
+                .is_err()
+        {
+            self.log(
+                "PublishCharacterCommandReceiptV2",
+                Some(command),
+                "alarm=receipt_stop_write_failed",
+                started,
+            );
+            return Step::Settled(Settle::Retry);
         }
         if published.is_ok() {
             self.decider

@@ -5,6 +5,30 @@ use crate::foundation::admission_authority_publication::{
     AdmissionAuthorityGuardKeyV1, AdmissionAuthorityGuardStateV1,
 };
 
+pub(super) const HOUSING_OBLIGATIONS: &str =
+    "EXISTS (SELECT 1 FROM game_house_properties WHERE owner_character_id=subject.character_id)
+     OR EXISTS (SELECT 1 FROM game_house_bids WHERE character_id=subject.character_id AND state=1)";
+
+// These purchases need delivery under the Character's original World and lifecycle.
+pub(super) const UNFINISHED_PREY_OR_CHARM: &str = "EXISTS (
+             SELECT 1 FROM game_prey_expansion_purchases p WHERE p.character_id=subject.character_id
+             AND CASE WHEN p.slot_account_id IS NULL THEN NOT EXISTS (
+                 SELECT 1 FROM game_character_prey_expansions e WHERE e.character_id=p.character_id
+             ) ELSE NOT EXISTS (
+                 SELECT 1 FROM store_delivery_receipts r
+                 WHERE r.purchase_request_id=p.purchase_id AND r.character_id=p.character_id
+                   AND r.entitlement_key='permanent-prey-slot'
+             ) END
+         )
+         OR EXISTS (
+             SELECT 1 FROM game_charm_expansion_purchases p WHERE p.character_id=subject.character_id
+             AND NOT EXISTS (
+                 SELECT 1 FROM store_delivery_receipts r
+                 WHERE r.purchase_request_id=p.purchase_id AND r.character_id=p.character_id
+                   AND r.entitlement_key='charm-expansion'
+             )
+         )";
+
 pub(super) async fn refusal(
     root: &DurabilityRoot,
     tx: &mut Tx<'_>,
@@ -16,9 +40,8 @@ pub(super) async fn refusal(
     // Admission relations, the account portfolio, and the exact Character root
     // are already locked, matching the gameplay writers' ownership fence.
     let housing: bool = sqlx::query_scalar(
-        "SELECT game_character_service_has_house($1::uuid)
-         OR EXISTS (SELECT 1 FROM game_house_properties WHERE owner_character_id=$1::uuid)
-         OR EXISTS (SELECT 1 FROM game_house_bids WHERE character_id=$1::uuid AND state=1)",
+        sqlx::AssertSqlSafe(format!("SELECT game_character_service_has_house(subject.character_id)
+                   OR {HOUSING_OBLIGATIONS} FROM (VALUES($1::uuid)) AS subject(character_id)")),
     )
     .bind(character)
     .fetch_one(&mut **tx)
@@ -27,7 +50,7 @@ pub(super) async fn refusal(
         return Ok(Some("CHAR_CMD_HOUSING_NOT_PREPARED"));
     }
     // Pending character services and expansion purchases need their original World-bound delivery.
-    let blocked: bool = sqlx::query_scalar(
+    let blocked: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT EXISTS (SELECT 1 FROM game_guild_members WHERE character_id=$1::uuid)
          OR EXISTS (SELECT 1 FROM game_account_guild_leadership WHERE character_id=$1::uuid)
          OR EXISTS (SELECT 1 FROM game_market_offers WHERE world_id=$2::uuid AND character_id=$1::uuid AND (state=1 OR held_credit_gold>0))
@@ -41,24 +64,7 @@ pub(super) async fn refusal(
              SELECT 1 FROM game_store_character_service_reservations
              WHERE character_id=$1::uuid AND state=1
          )
-         OR EXISTS (
-             SELECT 1 FROM game_prey_expansion_purchases p WHERE p.character_id=$1::uuid
-             AND CASE WHEN p.slot_account_id IS NULL THEN NOT EXISTS (
-                 SELECT 1 FROM game_character_prey_expansions e WHERE e.character_id=p.character_id
-             ) ELSE NOT EXISTS (
-                 SELECT 1 FROM store_delivery_receipts r
-                 WHERE r.purchase_request_id=p.purchase_id AND r.character_id=p.character_id
-                   AND r.entitlement_key='permanent-prey-slot'
-             ) END
-         )
-         OR EXISTS (
-             SELECT 1 FROM game_charm_expansion_purchases p WHERE p.character_id=$1::uuid
-             AND NOT EXISTS (
-                 SELECT 1 FROM store_delivery_receipts r
-                 WHERE r.purchase_request_id=p.purchase_id AND r.character_id=p.character_id
-                   AND r.entitlement_key='charm-expansion'
-             )
-         )
+         OR {UNFINISHED_PREY_OR_CHARM}
          OR EXISTS (
              SELECT 1 FROM game_bazaar_escrows WHERE seller_character_id=$1::uuid
                AND world_id=$2::uuid AND state IN ('ESCROWED','INVALID')
@@ -67,8 +73,9 @@ pub(super) async fn refusal(
          OR EXISTS (SELECT 1 FROM game_character_pending_arrivals WHERE character_id=$1::uuid)
          OR EXISTS (SELECT 1 FROM game_character_pending_respawns WHERE character_id=$1::uuid)
          OR EXISTS (SELECT 1 FROM game_mail_operations m JOIN game_mail_outbox o USING(mail_id)
-                    WHERE (m.sender_character_id=$1::uuid OR m.recipient_character_id=$1::uuid) AND o.published_at IS NULL)",
-    )
+                    WHERE (m.sender_character_id=$1::uuid OR m.recipient_character_id=$1::uuid) AND o.published_at IS NULL)
+         FROM (VALUES($1::uuid)) AS subject(character_id)",
+    )))
     .bind(character)
     .bind(from)
     .fetch_one(&mut **tx)

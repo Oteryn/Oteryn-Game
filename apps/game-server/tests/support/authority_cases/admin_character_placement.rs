@@ -873,6 +873,34 @@ fn admin_placement_disabled_bad_input_and_missing_approver_scope_are_refused() -
 }
 
 #[test]
+fn admin_placement_world_preview_refuses_pending_rename() -> TestResult {
+    run_case("placement_preview_pending_rename", async |h| {
+        let (draft, _) = setup(h, false).await?;
+        install_policy(h).await?;
+        install_grants(h, &draft, true).await?;
+        let purchase = reserve_rename(h).await?;
+
+        assert_refused(deliver(h, &draft).await?, E::AdmPreconditionFailed);
+        let proof = ledger(h, &draft, None)
+            .await?
+            .ok_or("missing World placement preview refusal")?;
+        assert_eq!(proof["status"], "no_effect");
+        assert_eq!(proof["receipt"]["reason"], "ADM_PRECONDITION_FAILED");
+        assert_eq!(projection(h).await?, (uuid(WORLD), "1".into(), 0));
+        let hold: (String, i16, String) = sqlx::query_as(
+            "SELECT world_id::text, state, name_key FROM game_store_character_service_reservations
+             WHERE purchase_request_id=$1::uuid",
+        )
+        .bind(&purchase)
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(hold, (uuid(WORLD), 1, "redwoodvale".into()));
+        eprintln!("PG_ASSERT admin_placement_preview_pending_rename_refused ok");
+        Ok(())
+    })
+}
+
+#[test]
 fn admin_placement_world_refuses_rename_reserved_after_preview() -> TestResult {
     run_case("placement_pending_rename", async |h| {
         let (draft, _) = setup(h, false).await?;

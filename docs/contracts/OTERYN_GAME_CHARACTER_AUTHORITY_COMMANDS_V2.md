@@ -222,7 +222,8 @@ The shared v2 consumer switch (`OTERYN_CHARACTER_COMMANDS_V2_ENABLED` /
 `platform.services_v2_enabled`) dispatches the closed v2 vocabulary, but fresh
 execution is always limited by the durability allowlist to
 `ScheduleCharacterDeletion` and `CancelCharacterDeletion`.
-`RenameCharacter`, `ChangeCharacterSex` and `TransferCharacterWorld` receive
+In generation 1, `RenameCharacter`, `ChangeCharacterSex` and
+`TransferCharacterWorld` receive
 `CHAR_CMD_UNSUPPORTED`. Before that gate, Game first returns conflict for a
 readable command or operation-id contradiction or an operation id occupied by
 another command profile. An existing receipt replays only when its command and
@@ -232,6 +233,12 @@ Fresh portal rename requires a trusted ADM5 purchase binding and qualified
 commerce integration. The current v2 rename intent carries no purchase
 binding or paid/free distinction. The in-game Store continues fulfilling
 its bound purchases through the existing Store delivery flow.
+
+[#3882](https://github.com/Oteryn/Oteryn-Game/pull/3882) landed the unbound
+portal rename refusal and the admin World placement hold guard. Fresh
+portal rename receives `CHAR_CMD_UNSUPPORTED` until a trusted ADM5 purchase
+binding exists. Retained rename receipts still replay under the existing
+receipt rules. See [rename v1](OTERYN_GAME_CHARACTER_RENAME_V1.md#reuse-the-adm5-reservation-and-name-namespace).
 
 `TransferCharacterWorld` keeps the Game behaviour recorded under *Standard
 World transfer* above, but its activation is a follow-up tracked by
@@ -261,7 +268,9 @@ profile before attempting a mutation. The shared 40-operation issuance backlog
 and 256 pending ceiling remain obligations of the one Platform issuer, not two
 separate version-specific issuance capacities. Game issues no operations and
 uses one serialized consumer/deciding writer; reading a key never authorizes it.
-Receipts refused with 404/409 remain durable and automatic publication stops.
+Receipts refused with 404/409 remain durable. Automatic publication stops
+only after the receipt stop commits. A stop write failure leaves the key
+retryable.
 
 ## Companion delivery and resync
 
@@ -311,6 +320,15 @@ bound to immutable receipt bytes and recovery generation, including restart.
 The activation rule and replay conditions are defined under *Commands outside
 this activation slice* above and apply in every environment.
 
+From recovery generation 2 onward, the Character Services consumer replays
+surviving receipts under their existing publication fences. A command without
+a retained receipt defers before mutation or receipt creation, including an
+expired intent.
+The v2 intent cannot prove freshness after restore, so keep issuance off
+in a restored scope until the peers qualify such proof. This command fence
+leaves automatic finalization of retained schedules and projection drain
+available.
+
 The proposal says, verbatim:
 
 > backoff on 429/503 at most 10 s
@@ -334,9 +352,9 @@ An absent initialized progression baseline therefore keeps a service pending;
 this path does not fabricate gameplay initialization metadata or an admitted
 session to obtain it. Existing gameplay initialization must establish that
 owning dependency first. Same-key contradictory heads remain conflicts even
-when another malformed member prevents full decoding. A canonical, unique and
-matching identity with an invalid payload is instead attributable and settles
-deterministically as `CHAR_CMD_INTENT_INVALID`.
+when another malformed member prevents full decoding. In generation 1, a
+canonical, unique and matching identity with an invalid payload is attributable
+and settles deterministically as `CHAR_CMD_INTENT_INVALID`.
 
 For retention the proposal says:
 
@@ -390,10 +408,14 @@ progression writes cannot fail on service clock unavailability or a backward
 clock step. Initial migration and epoch changes queue bounded resync work;
 they do not synchronously walk all roots. JSONB is internal facts storage:
 the publisher reconstructs the specified member order through the production
-canonical codec before sending any bytes. A Bazaar-locked lifecycle has no
-matching lifecycle in this proposal; its scope remains unavailable rather
-than advertising ACTIVE. A later eligible root change queues replacement work;
-publication quarantine still requires an approved epoch/resync repair.
+canonical codec before sending any bytes. Capture represents Bazaar custody
+(root lifecycle 2) with an internal sentinel. The publisher emits the
+existing `REMOVED_FROM_ACCOUNT` shape for that private service subject, with
+null sex and deletion facts. It suppresses service eligibility while Bazaar
+holds the character and conveys no ownership transfer. Acknowledgement
+releases that revision's delivery hold on the watermark. A newer eligible
+snapshot can restore service eligibility. Previously quarantined delivery
+still requires an approved epoch/resync repair.
 
 
 ## Review repairs
