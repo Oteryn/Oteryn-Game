@@ -1,6 +1,8 @@
 //! Browse Up through the admitted wire route and the durable container observer.
-#[path = "browse_field/fixture.rs"]
-mod fixture;
+mod fixture {
+    // The fixture uses the caller's Case and wire hooks for its scenario.
+    include!("browse_field/fixture.rs");
+}
 
 use super::TestResult;
 use oteryn_protocol_oteryn::item_view::WorldTilePosition;
