@@ -818,7 +818,7 @@ async fn exchange(
             admitted,
             oteryn_protocol_oteryn::FoundationProtocolError::StaleConnectionGeneration,
         ) => admitted,
-        _ => return Err(format!("{end:?}").into()),
+        other => return Err(format!("{other:?}").into()),
     };
     let (reply, actual) = result?;
     Ok((admitted, reply, actual))
