@@ -215,12 +215,17 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
         let mut admitted = deps.admitted;
         owner.admit_progression_session(&mut admitted).await;
 
-        // Training progress that reaches the first modification level, checkpointed through
-        // the production saver.
+        sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
+        sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(generation.identity().server_artifact_digest().as_slice()).bind(generation.identity().client_artifact_digest().as_slice()).bind(frame_digest.as_slice()).execute(&harness.pool).await?;
+
+        // Place the paid-operation scenario one ordinary rat kill below the threshold.
+        // The other scenarios begin at an unlocked track to isolate their own behavior.
         let progress = (1..=u32::MAX / 2)
             .map(|step| step * 50)
             .find(|progress| track_shape.level(*progress) >= PROFICIENCY_FIRST_MODIFICATION_LEVEL)
             .ok_or("first modification level")?;
+        let fight = matches!(case, Case::PaidOperations);
+        let initial_progress = if fight { progress - 30 } else { progress };
         {
             let mut states = owner.states.proficiencies.lock().map_err(|_| "states")?;
             let state = states.entry(session).or_default();
@@ -229,7 +234,7 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
                 death_occurrence: id(181),
                 death_at_ms: 100,
                 creature_is_summon: false,
-                points: Some(progress),
+                points: Some(initial_progress),
                 contributor: oteryn_gameplay_domain::domain::weapon_proficiency::ProficiencyKillContributor {
                     character_in_channel: true,
                     last_damage_at_ms: 100,
@@ -237,9 +242,9 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
                     weapon_has_promoted_proficiency: true,
                 },
             };
-            assert_eq!(state.dispatch_kill(kill), Some(progress));
+            assert_eq!(state.dispatch_kill(kill), Some(initial_progress));
             assert_eq!(state.dispatch_kill(kill), None);
-            assert_eq!(state.track(SWORD).ok_or("trained track")?.progress, progress);
+            assert_eq!(state.track(SWORD).ok_or("trained track")?.progress, initial_progress);
         }
         assert_eq!(
             owner.save_weapon_proficiency(actor, session, true).await,
@@ -254,8 +259,6 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
             ) == Some(true)
         };
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&harness.pool).await?;
-        sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
-        sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(generation.identity().server_artifact_digest().as_slice()).bind(generation.identity().client_artifact_digest().as_slice()).bind(frame_digest.as_slice()).execute(&harness.pool).await?;
         assert!(in_zone);
         let mut inventory = harness.pool.begin().await?;
         sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *inventory).await?;
@@ -285,6 +288,10 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
                 fence.character_lease_generation,
             ).map_err(debug)?,
         ).map_err(debug)?;
+        if fight {
+            let native = generation.native_gameplay().ok_or("native combat content")?;
+            earn_rat_proficiency(&owner, admitted, native, progress).await?;
+        }
         let mut admitted = super::weapon_proficiency_state_fixtures::admission(admitted, fence)?;
         let lost_reply = matches!(case, Case::LostOrbReply);
         if lost_reply {
@@ -377,6 +384,7 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
                 return Ok(());
             }
             if !matches!(case, Case::Refusals) {
+                seed_alpha_draw(&harness, &owner, &catalogue, admitted).await?;
                 let mut command = 2;
                 let mut offer = None;
                 let mut expected_entry = None;
@@ -448,7 +456,11 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
                     assert_eq!(selections.first(), Some(&Some(0)));
                     assert_eq!(stored_rank, rank.map(i16::from));
                     let states = owner.states.proficiencies.lock().map_err(debug)?;
-                    let track = states.get(&session).and_then(|state| state.track(SWORD)).ok_or("live track")?;
+                    let state = states.get(&session).ok_or("live proficiency")?;
+                    let track = state.track(SWORD).ok_or("live track")?;
+                    if let ModificationOperation::Modify { .. } | ModificationOperation::RankUp = operation {
+                        assert_eq!(state.dispatch_attack(SWORD, 1000, 96, 100), 1020 + 8 * i64::from(rank.ok_or("alpha rank")?));
+                    }
                     assert_eq!(track.progress, progress);
                     assert_eq!(track.modifications[0].as_ref().map(|row| row.rank), rank);
                     command += 1;
@@ -559,6 +571,68 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
         eprintln!("POSTGRES_CASE_COMPLETED {name}");
         Ok(())
     })
+}
+
+async fn earn_rat_proficiency(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+    native: &crate::content::native_gameplay::NativeGameplayRuntime,
+    expected_progress: u32,
+) -> TestResult {
+    use crate::foundation::{CommandId, CommandRef, OwnerDamageCommand};
+    use crate::gameplay_transport::kill_reward::{DrainOutcome, KillSink, record_creature_kill};
+    use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
+
+    let actor = admitted.runtime_actor.ok_or("combat actor")?;
+    let session = admitted.game_session_id;
+    let queue = owner.states.attack.lock().await.kills().clone();
+    queue.proficiency_equipment(actor, session, 1, Some(SWORD));
+    let fence = owner.current_quest_fence(session).await.map_err(debug)?.ok_or("combat fence")?;
+    {
+        let mut runtime = owner.runtime.lock().await;
+        native.install_companion_policies(&mut runtime).map_err(debug)?;
+        let pin = runtime.content_pin().clone();
+        let rat = "oteryn:creature.rat";
+        let target = runtime.realize_native_qualification_spawn(
+            pin,
+            rat,
+            MovementLocalPosition { x: 4, y: 1, floor: 8 },
+        ).map_err(debug)?;
+        let hit_at = 300;
+        runtime.borrow_exact_actor_commit_at(hit_at)
+            .commit_damage_for_bound_attacker(
+                target.actor, actor, CommandRef::new(session, CommandId::new(900).map_err(debug)?), 0,
+                OwnerDamageCommand {
+                    target: rat.as_bytes(),
+                    occurrence: b"p08-rat-hit",
+                    binding: b"p08-rat-hit",
+                    damage: target.health,
+                },
+            ).map_err(debug)?;
+        record_creature_kill(
+            &mut runtime,
+            KillSink { prey: None, activity: &[], queue: &queue, rewards: native.reward_table(), charms: None },
+            target.actor,
+            crate::combat::CapturedRewardPrincipal {
+                character: crate::foundation::CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,
+                lease_generation: fence.character_lease_generation,
+                session,
+                actor,
+            },
+            hit_at,
+            None,
+        );
+    }
+    assert!(queue.has_session(session));
+    assert_eq!(owner.drain_kill_rewards(session).await, DrainOutcome::Drained);
+    assert_eq!(
+        owner.states.proficiencies.lock().map_err(debug)?.get(&session)
+            .and_then(|state| state.track(SWORD)).map(|track| track.progress),
+        Some(expected_progress)
+    );
+    assert_eq!(owner.save_weapon_proficiency(actor, session, true).await,
+        crate::gameplay_transport::actor_spell::TrainingSave::Saved);
+    Ok(())
 }
 
 /// Choose a fixture seed for which command 2 draws the first (Alpha Strike) pool entry.
