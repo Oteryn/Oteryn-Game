@@ -1,0 +1,3 @@
+# C17c Creature Illusion
+
+- **NOT FIXED — privileged illusion override.** Crystal 201189f8 `data/scripts/spells/support/creature_illusion.lua:6` allows a caster with `CanIllusionAll` to use an otherwise forbidden monster outfit. Oteryn's dispatch checks the flag in `crates/gameplay/dispatch/src/gameplay_transport/parameter_cast.rs:514`, but `crates/gameplay/durability/src/durability/spell_familiar_group.rs:97` accepts only the canonical ordinary group, whose enabled flag set is empty. `apps/game-server/migrations/0043_spell_familiar_group.sql:8` and `:19` constrain both durable records to group 1. A positive override requires a privileged group authority and a schema change, so the allowed-override case cannot be reached from the current dispatch fixture.
