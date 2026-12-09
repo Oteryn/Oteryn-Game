@@ -353,9 +353,11 @@ async fn combined_fault(
     ).ok_or("catalyst capabilities")?;
     let ingress = &owner.states.command_ingress;
     ingress.admit(admitted.game_session_id);
+    let catalyst = lookup(CATALYST).ok_or("catalyst index")?;
+    let sword = lookup(SWORD).ok_or("sword index")?;
     let operands = || ExchangeOperands {
-        current_source: lookup(CATALYST),
-        selected_target: Some(SelectedTarget::Carried(lookup(SWORD).expect("sword index"))),
+        current_source: Some(catalyst),
+        selected_target: Some(SelectedTarget::Carried(sword)),
         ..Default::default()
     };
     let handle = ItemHandle::new(1).ok_or("placeholder handle")?;

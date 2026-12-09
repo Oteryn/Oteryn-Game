@@ -424,12 +424,16 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
     }
     owner.active_generation = Some(active);
     owner.movement_cells = (&cells).into();
-    deps.initialize(&owner).await;
-    deps.runtime
-        .lock()
-        .await
-        .initialize_first_entry_position(deps.actor)
-        .map_err(debug)?;
+    if matches!(case, Case::CoinFinalizationReadFailure | Case::CrystalPackageRecovery) {
+        super::initialize_positioned_actor_with_lease(&owner, &deps).await?;
+    } else {
+        deps.initialize(&owner).await;
+        deps.runtime
+            .lock()
+            .await
+            .initialize_first_entry_position(deps.actor)
+            .map_err(debug)?;
+    }
     let mut admitted = deps.admitted;
     admitted.first_entry = FirstEntryOutcome::Positioned;
     let (current, _) =
@@ -437,7 +441,7 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
             .current_session_at(admitted.game_session_id)
             .await?;
     let fence = item_fence_of(current).ok_or("current item fence")?;
-    if case.scroll_lost_ack() || matches!(case, Case::ScrollRolledBack | Case::OrdinaryUse | Case::CoinFinalizationReadFailure) {
+    if case.scroll_lost_ack() || matches!(case, Case::ScrollRolledBack | Case::OrdinaryUse) {
         let lease = CharacterLease::new(
             CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,
             fence.character_lease_generation,
@@ -739,13 +743,15 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
         }
     }
     if let Some(target) = original_target {
+        if matches!(case, Case::CoinFinalizationReadFailure | Case::CrystalPackageRecovery) {
+            super::maintain_ready(owner.root).await?;
+        }
         assert!(!owner.states.command_ingress.resumable(&retained));
         assert_eq!(
             owner.lose_control(retained, Duration::ZERO, None).await,
             ControlLossResult::Recorded
         );
         if matches!(case, Case::CoinFinalizationReadFailure) {
-            super::maintain_ready(owner.root).await?;
             let ingress = &owner.states.command_ingress;
             let (original, _, _) = ingress.pending_use_receipt(retained.game_session_id, retained.item_fence)
                 .flatten().ok_or("coin finalization binding survived")?;
@@ -758,7 +764,6 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
             assert!(ingress.pending_reconciliation(original));
         }
         if matches!(case, Case::CrystalPackageRecovery) {
-            super::maintain_ready(owner.root).await?;
             let ingress = &owner.states.command_ingress;
             let (original, payload, _) = ingress.pending_use_receipt(retained.game_session_id, retained.item_fence)
                 .flatten().ok_or("crystal package USE binding survived")?;
