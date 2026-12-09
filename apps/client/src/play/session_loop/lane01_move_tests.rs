@@ -506,7 +506,7 @@ fn held_move_refusal_settles_after_logout_refusal() -> Result<(), Error> {
         ));
         let movement = link.item_movement();
         assert!(!movement.pending);
-        assert_eq!(movement.feedback.as_deref(), Some(expected));
+        assert_eq!(movement.feedback, Some(expected));
         no_frame(&mut peer).await;
         drop(peer);
         task.await?;
