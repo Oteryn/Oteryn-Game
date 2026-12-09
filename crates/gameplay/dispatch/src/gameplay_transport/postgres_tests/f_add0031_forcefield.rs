@@ -553,7 +553,7 @@ fn route_map(world: WorldId, channel: ChannelId) -> TestResult<BundleWorld> {
     let bytes = oteryn_world_bundle::writer::write(&manifest, &sectors, &Default::default())?;
     pins.digest = bundle::read(&bytes)?.digest;
     let base = crate::map::load(&bytes, &pins).map_err(debug)?;
-    Ok(crate::map::boot::boot(
+    crate::map::boot::boot(
         &bytes,
         &BootPins {
             map_revision: map_revision(&base),
@@ -568,5 +568,5 @@ fn route_map(world: WorldId, channel: ChannelId) -> TestResult<BundleWorld> {
         channel,
         floor_items,
     )
-    .map_err(debug)?)
+    .map_err(debug)
 }
