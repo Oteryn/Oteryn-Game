@@ -20,6 +20,11 @@
 | E07 | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | L |
 | E08 | FULL | NONE | PARTIAL | PARTIAL | FULL | M |
 | E09 | FULL | PARTIAL | PARTIAL | PARTIAL | FULL | M |
+| E10 | FULL | PARTIAL | FULL | PARTIAL | PARTIAL | L |
+| E11 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
+| E12 | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | L |
+| P01 | FULL | PARTIAL | PARTIAL | PARTIAL | FULL | L |
+| P02 | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | L |
 
 ### I19 Zaklinanie klejnotów i broni
 
@@ -260,3 +265,63 @@ Gap size: M — Owning test directory: `crates/gameplay/dispatch/src/gameplay_tr
 | client side (feature test, wire-recorded fixture) | FULL | apps/client/src/features/0115-mail/tests/play.rs:297–316 and :330–364 replay optional recorded write/post/unknown responses through the mail feature, with default synthesized payloads. | Recorded recipient view and Inbox-full outcome → matching item and actionable feedback. |
 
 Gap size: M — Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### E10 Sklep, zakupy i historia
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete scenario → expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent → server route → durable state/PG → reply) | FULL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/store_purchase_history.rs:90–143 checks purchase wire outcomes and PG-backed history through crates/gameplay/dispatch/src/gameplay_transport/connection/routing/store.rs:23 with a fake Platform wallet. | Native client buys, claims, then reopens history → game entitlement and delivery match the settled order. |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/store_purchase_history.rs:94–105 and :145–172 check insufficient balance, stale quote, capability and malformed history cursor via crates/gameplay/dispatch/src/gameplay_transport/connection/routing/store.rs:23. | Exercise unavailable offer, disabled purchases, restricted account, invalid customization and claim refusal → exact result and zero duplicate debits or mints. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | FULL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/store_receipt_outcomes.rs:444–570 checks uncertain intent, recovery, duplicate result and one debit/mint; crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/store_retry_fence.rs:124–193 checks abandoned generation cannot write, through crates/gameplay/dispatch/src/gameplay_transport/connection/routing/store.rs:23. | Repeat lost ack across paginated history refresh → same order identity and one row. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/store_purchase_history.rs:116–134 verifies descending order, tie direction, price and currency via crates/gameplay/dispatch/src/gameplay_transport/connection/routing/store.rs:23. | Reference price quote and multi-page order ties → same quoted values and stable cursor with no skipped entries. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | apps/client/src/features/0154-store/tests/play.rs:221–285 drives native confirmation, reply apply and catalogue request. | Recorded quote, purchase, claim and history → visible state agrees after retry. |
+
+Gap size: L — Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### E11 Monety transferowe i bazar postaci
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete scenario → expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent → server route → durable state/PG → reply) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/coin_market/gift.rs:11–13 and :93–134 exercise Game wire → crates/gameplay/dispatch/src/gameplay_transport/coin_transfer.rs:49 → Game PG operation recovery → transfer receipt with a fake Platform peer. Character Bazaar and the real wallet ledger belong to Platform (AGENTS.md:17). | Game boundary integration with actual Platform test peer → correlated transfer receipt and wallet entries. |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/coin_market/gift.rs:145–240 and :270–286 covers quote expiry/reuse, changed recipient, same account, idempotency conflict and insufficient transfer via crates/gameplay/dispatch/src/gameplay_transport/coin_transfer.rs:49. | Malformed input and transfer disabled/missing service → typed invalid/unavailable result and zero PG operations. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/coin_market/gift.rs:103–134 and :272–286 checks ack loss, worker restart, duplicate confirm and stale owner via crates/gameplay/dispatch/src/gameplay_transport/coin_transfer.rs:121. | Reconnect after confirm issued then poll from successor generation → original receipt and one wallet transfer. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/coin_market/gift.rs:79–95 and :124–134 pins legacy quote total and source-wallet debit behavior through crates/gameplay/dispatch/src/gameplay_transport/coin_transfer.rs:98–124. | Reference mixed-balance review and confirmation → exact eligible amount and debit order at the contract boundary. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | apps/client/src/features/0154-store/tests/play.rs:365–404 verifies review before confirmation and exact retry through the Store gift controls. | Recorded pending/settled gift responses → one receipt and correct visible balances. |
+
+Gap size: M — Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### E12 Najemnicy i usługi domowe
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete scenario → expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent → server route → durable state/PG → reply) | FULL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/hireling_lifecycle/wire.rs:96–123 asserts lamp placement, colors, return reply and PG-backed Inbox via crates/gameplay/dispatch/src/gameplay_transport/connection/routing/hireling_management.rs:5 and ordinary USE. | Client hires and configures then buys a house service → purchased entitlement, same lamp identity and service receipt. |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/hireling_lifecycle/wire.rs:75–81 and crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/hireling_lifecycle_fixtures.rs:1150–1173, :1282 checks invalid placement, full Inbox and OutfitNotOwned through hireling and USE callers. | Table-drive ACL, missing identity, stale quote, invalid appearance and service-specific capacity/funds → exact refusal with no charge. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/hireling_lifecycle/wire.rs:171–208 and :254–293 verifies outfit lost ack/resume, single use and lost ingress through crates/gameplay/dispatch/src/gameplay_transport/connection/routing/hireling_management.rs:5. | Lose paid service reply while generation changes → original receipt with one charge, obsolete owner cannot mutate. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/hireling_lifecycle/wire.rs:104–123 pins binding, appearance and lamp transition via management route. | Source hireling role/cost/order vectors → exact offer, amount and resulting service/entitlement. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | apps/client/src/features/0250-hireling-management/tests/play.rs:73–154 and :208–225 checks real play queue and bound configuration quote. | Recorded recall, service purchase and refused outfit → correct selected hireling, feedback and pending state. |
+
+Gap size: L — Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### P01 Bestiariusz i charmy
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete scenario → expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent → server route → durable state/PG → reply) | FULL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/charm_progression.rs:299–330 and :446–460 drive unlock/assign/remove through crates/gameplay/dispatch/src/gameplay_transport/connection/routing/charm_progression.rs:8 and assert PG receipts/fees; crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/srx2_scavenge.rs:488–526 verifies actual skinning output and replay. | One session earns threshold, unlocks and equips charm then triggers effect → client and PG snapshots agree. |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/charm_progression.rs:216–217 and :286–298 checks capability and missing assignment through charm route; crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/srx2_scavenge.rs:894–895 checks NoRoom via skinning owner. | Exercise stale stage, locked/incomplete race, slot limit, insufficient points/gold and malformed action → exact outcome with unchanged balances. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/charm_progression.rs:446–472 verifies one paid remove; crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/srx2_scavenge.rs:1144–1161 checks identical replay and custody via USE owner. | ResetAll commit ack lost then reconnect → same reply and one fee/refund; stale assignment generation cannot affect next hit. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/charm_progression.rs:308–312 and :446–460 pins unlock cost and remove fee through charm route; crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/all_charms_incoming_order.rs:488–520 checks incoming order and replay at combat owner. | Source thresholds, proc/mitigation order, all grade values and fee rounding → exact effects and point balances. |
+| client side (feature test, wire-recorded fixture) | FULL | apps/client/src/features/0067-bestiary-charm-progression/tests/e2e_p01.rs:51–89 and :119–172 accept recorded payloads with synthesized defaults and assert query/refusal panel behavior. | Recorded paid reset and subsequent unlock → reconnect restores correct point balance and assignments. |
+
+Gap size: L — Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### P02 Bosstiariusz, punkty i sloty
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete scenario → expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent → server route → durable state/PG → reply) | FULL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/bosstiary_slots.rs:154–210 uses framed slots via crates/gameplay/dispatch/src/gameplay_transport/connection/routing/boss_encounter.rs:29 and production kill settlement to assert PG kill credit and slot view; crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/bosstiary_slot_loot_kill.rs:302–344 checks loot through the real kill path. | Native client earns second slot and equips then kills → current points and loot projection agree. |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/bosstiary_slots.rs:154–168 and :305–318 checks locked slot and stale owner via crates/gameplay/dispatch/src/gameplay_transport/boss_encounter.rs:128. | Malformed request, invalid index, incomplete/boosted/duplicate boss, insufficient removal fee and unavailable read → exact refusal and no slot mutation. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/bosstiary_slots.rs:169–178, :292–318 checks duplicate death, fee rows and stale owner via kill and slot owners. | Drop paid removal ack during reconnect → original receipt and one fee; race equip vs death → captured bonus matches committed event. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/bosstiary_slots.rs:199–210 and :242–296 checks 270-point projection, boosted bonus, at-death snapshot and removal fees via crates/gameplay/dispatch/src/gameplay_transport/boss_encounter.rs:128. | Reference category threshold grid, interpolation/rounding and daily equipment exceptions → exact stage, points, fee and loot. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | apps/client/src/features/0117-boss-encounter/tests/slots.rs:118–219 sends native detailed query and equip/remove and asserts refusal, selected name and confirmed bonus. | Recorded kill, equipment bonus and removal refusal → correct native slots, points and unchanged selection. |
+
+Gap size: L — Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
