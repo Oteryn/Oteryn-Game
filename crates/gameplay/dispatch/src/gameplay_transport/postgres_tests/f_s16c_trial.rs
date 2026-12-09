@@ -350,6 +350,16 @@ fn scenario(case: Case) -> TestResult {
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(fence.item_fence());
         h.root
+            .initialize_admission_equipment(
+                &authority,
+                &h.node,
+                &fence.item_fence(),
+                pin.identity().server_artifact_digest(),
+                request.operation(),
+            )
+            .await
+            .map_err(debug)?;
+        h.root
             .read_movement_equipment(
                 &authority,
                 &h.node,
