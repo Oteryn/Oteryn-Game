@@ -702,7 +702,15 @@ async fn exercise_familiar(
                 let mut runtime = owner.runtime.lock().await;
                 let mut states = owner.states.spell_states.lock().await;
                 let hit = states
-                    .apply_creature_damage(&mut runtime, actor, session, 100_000, owner.owner_now())
+                    .apply_creature_damage(
+                        &mut runtime,
+                        actor,
+                        session,
+                        100_000,
+                        crate::foundation::owner_timer::SemanticTimeMicros::from_micros(
+                            owner.owner_now().get(),
+                        ),
+                    )
                     .ok_or("lethal owner damage")?;
                 assert_eq!(hit.damage.health_after, 0);
                 states
