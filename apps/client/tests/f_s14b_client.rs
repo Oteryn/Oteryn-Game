@@ -237,6 +237,8 @@ fn f_s14b_resumed_client_uses_next_cursor_and_refreshes_cancelled_application_wi
                     };
                     assert_eq!(listings.len(), 1);
                     let row = &listings[0];
+                    assert_eq!(row.name, LEADER_NAME);
+                    assert_eq!(row.leader_handle, LEADER_HANDLE);
                     assert_eq!(row.status, MemberStatus::Pending);
                     let mut previous = row.clone();
                     previous.leader_handle = CURSOR;
@@ -349,16 +351,23 @@ fn f_s14b_resumed_client_uses_next_cursor_and_refreshes_cancelled_application_wi
         .map_err(|_| "S14b client scenario panicked")?
 }
 
-// Wire-shaped seed for the draft. Replace with the PG owner's capture before qualification.
-const CURSOR: u64 = 71;
+// Next-page payloads and continuation captured from f_s14b_browse_cursor_pages_in_character_order_and_expires_previous_handles.
+const CURSOR: u64 = 1746328553754301588;
+const LEADER_HANDLE: u64 = 1333759343214425468;
+const LEADER_NAME: &str = "Party Player Gx";
 const PENDING_PAGE: &[u8] = &[
-    8, 1, 18, 44, 8, 72, 18, 15, 80, 97, 114, 116, 121, 32, 80, 108, 97, 121, 101, 114, 32, 71,
-    100, 26, 19, 8, 100, 16, 120, 24, 8, 32, 4, 40, 3, 48, 0, 56, 179, 1, 64, 1, 72, 1, 32, 1, 40,
-    1,
+    8, 1, 18, 52, 8, 252, 234, 157, 225, 229, 225, 157, 193, 18, 18, 15, 80, 97, 114, 116, 121, 32,
+    80, 108, 97, 121, 101, 114, 32, 71, 120, 26, 19, 8, 100, 16, 120, 24, 8, 32, 4, 40, 3, 48, 0,
+    56, 179, 1, 64, 1, 72, 1, 32, 1, 40, 1,
 ];
 const CANCELLED_PAGE: &[u8] = &[
-    8, 1, 18, 44, 8, 72, 18, 15, 80, 97, 114, 116, 121, 32, 80, 108, 97, 121, 101, 114, 32, 71,
-    100, 26, 19, 8, 100, 16, 120, 24, 8, 32, 4, 40, 3, 48, 0, 56, 179, 1, 64, 1, 72, 1, 32, 1, 40,
-    0,
+    8, 1, 18, 52, 8, 252, 234, 157, 225, 229, 225, 157, 193, 18, 18, 15, 80, 97, 114, 116, 121, 32,
+    80, 108, 97, 121, 101, 114, 32, 71, 120, 26, 19, 8, 100, 16, 120, 24, 8, 32, 4, 40, 3, 48, 0,
+    56, 179, 1, 64, 1, 72, 1, 32, 1, 40, 0,
 ];
-const CANCEL_NOTICE: &[u8] = b"\x12\x2cYour request to join the team was withdrawn.\x30\x04";
+// Categorized notice captured from f_s14b_cancel_releases_pending_and_reapply_restores_status.
+const CANCEL_NOTICE: &[u8] = &[
+    18, 44, 89, 111, 117, 114, 32, 114, 101, 113, 117, 101, 115, 116, 32, 116, 111, 32, 106, 111,
+    105, 110, 32, 116, 104, 101, 32, 116, 101, 97, 109, 32, 119, 97, 115, 32, 119, 105, 116, 104,
+    100, 114, 97, 119, 110, 46, 48, 4,
+];
