@@ -475,10 +475,10 @@ fn check_admission(case: AdmissionCase, name: &'static str) -> TestResult {
 }
 
 #[test]
-fn first_entry_retry_after_backpack_commit_completes_profession_kit_once() -> TestResult {
+fn reconnect_after_backpack_commit_completes_profession_kit_once() -> TestResult {
     check_newhaven_recovery(
         true,
-        "first_entry_retry_after_backpack_commit_completes_profession_kit_once",
+        "reconnect_after_backpack_commit_completes_profession_kit_once",
     )
 }
 
@@ -530,6 +530,35 @@ fn check_newhaven_recovery(interrupt: bool, name: &'static str) -> TestResult {
             .map_err(debug)?;
         publish_native_activation(&h, &pin).await?;
         let deps = dependencies(world, &pin)?;
+        let reservation = if interrupt {
+            // Keep the actual committed actor reservation for the unpublished-join record.
+            let mut runtime = deps.runtime.lock().await;
+            let mut entry_runtime = crate::foundation::ChannelRuntimeV1::from_committed_assignment(
+                world,
+                deps.admitted.channel_id,
+                crate::foundation::NodeId::decode(&super::fixture::id(1)).map_err(debug)?,
+                1,
+                1,
+                1,
+                "runtime-scope-assignment:1",
+                2,
+                runtime.content_pin().clone(),
+            )
+            .map_err(debug)?;
+            let reservation = entry_runtime
+                .reserve_fresh_session(deps.admitted.game_session_id)
+                .map_err(debug)?;
+            assert_eq!(
+                entry_runtime
+                    .commit_fresh_session(reservation)
+                    .map_err(debug)?,
+                deps.actor
+            );
+            *runtime = entry_runtime;
+            Some(reservation)
+        } else {
+            None
+        };
         let mut owner = deps.owner(&h, &authority);
         owner.active_generation = Some(active);
         owner.evidence = &recovery.evidence;
@@ -578,7 +607,31 @@ fn check_newhaven_recovery(interrupt: bool, name: &'static str) -> TestResult {
 
         // The returned entry result is used to model controller loss before the client
         // receives its first inventory. Only the database is used as the mint ledger.
-        let (outcome, item_fence, _) = entry().await;
+        let (outcome, item_fence) = if let Some(reservation) = reservation {
+            use crate::gameplay_transport::connection::join_recovery::{
+                JoinAction, UnpublishedJoin,
+            };
+            let mut pending = UnpublishedJoin {
+                source: super::AdmittedSession {
+                    first_entry: FirstEntryOutcome::RefusedUnavailable,
+                    ..admitted
+                },
+                action: JoinAction::Fresh {
+                    request: Box::new(request.clone()),
+                    reservation,
+                    channel_entry_started: true,
+                },
+                house: None,
+                committed: true,
+            };
+            let repaired = Box::pin(owner.settle_unpublished_join(&mut pending, admitted))
+                .await
+                .map_err(|()| "recover unpublished first entry")?;
+            (repaired.first_entry, repaired.item_fence)
+        } else {
+            let (outcome, item_fence, _) = entry().await;
+            (outcome, item_fence)
+        };
         assert!(
             matches!(
                 outcome,
@@ -629,24 +682,29 @@ fn check_newhaven_recovery(interrupt: bool, name: &'static str) -> TestResult {
                 ),
                 "{replayed:?}"
             );
-        } else {
-            admitted.first_entry = outcome;
-            admitted.item_fence = Some(old_fence);
-            admitted.continuity.selected_capabilities =
-                SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6])
-                    .ok_or("reconnect capabilities")?;
-            owner.states.command_ingress.admit(admitted.game_session_id);
-            super::e2e_eqp_wire::publish_loss(&owner, admitted).await?;
-            let successor = Box::pin(resume_same_session(
-                &owner,
-                admitted.game_session_id,
-                &RecoverySource::token(89)?,
-                10,
-                &[4, 6],
-            ))
-            .await?;
-            let new_fence = successor.item_fence.ok_or("replacement item fence")?;
-            assert!(new_fence.connection_generation.get() > old_fence.connection_generation.get());
+        }
+        admitted.first_entry = outcome;
+        admitted.item_fence = Some(old_fence);
+        admitted.continuity.selected_capabilities =
+            SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6])
+                .ok_or("reconnect capabilities")?;
+        owner.states.command_ingress.admit(admitted.game_session_id);
+        super::e2e_eqp_wire::publish_loss(&owner, admitted).await?;
+        let successor = Box::pin(resume_same_session(
+            &owner,
+            admitted.game_session_id,
+            &RecoverySource::token(89)?,
+            10,
+            &[4, 6],
+        ))
+        .await?;
+        let new_fence = successor.item_fence.ok_or("replacement item fence")?;
+        assert!(new_fence.connection_generation.get() > old_fence.connection_generation.get());
+        assert!(matches!(
+            successor.first_entry,
+            FirstEntryOutcome::Positioned | FirstEntryOutcome::Reconciled
+        ));
+        if !interrupt {
             assert!(
                 owner.grant_newhaven_starter(old_fence).await.is_err(),
                 "the previous controller must fail the fence before seeing a grant receipt"
