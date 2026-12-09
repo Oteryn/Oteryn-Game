@@ -220,8 +220,8 @@ fn chase(reconnect: bool) -> TestResult {
         };
         await_pvp_login_window(&h.pool, session).await?;
         if reconnect {
-            equip_protective_amulet(&h.pool, native).await?;
-            assert_eq!(amulet_charges(&h.pool).await?, 2);
+            equip_protective_ring(&h.pool, native).await?;
+            assert_eq!(ring_charges(&h.pool).await?, 2);
         }
         owner.states.command_ingress.admit(session);
         let first = admitted.continuity.next_command_id;
@@ -355,7 +355,7 @@ fn chase(reconnect: bool) -> TestResult {
             if reconnect {
                 let xp = experience(&h.pool).await?;
                 assert_eq!(
-                    amulet_charges(&h.pool).await?,
+                    ring_charges(&h.pool).await?,
                     1,
                     "the original melee swing consumes one charge"
                 );
@@ -408,7 +408,7 @@ fn chase(reconnect: bool) -> TestResult {
                 assert_eq!(harm(&h.pool, session, first).await?, committed);
                 assert_eq!(experience(&h.pool).await?, xp);
                 assert_eq!(
-                    amulet_charges(&h.pool).await?,
+                    ring_charges(&h.pool).await?,
                     1,
                     "duplicate attack cannot charge the victim again"
                 );
@@ -550,13 +550,13 @@ async fn await_pvp_login_window(pool: &sqlx::PgPool, session: GameSessionId) -> 
     Ok(())
 }
 
-async fn equip_protective_amulet(
+async fn equip_protective_ring(
     pool: &sqlx::PgPool,
     native: &crate::content::native_gameplay::NativeGameplayState,
 ) -> TestResult {
     let ring = native
-        .item_policy_for_source_id(3081)
-        .ok_or("Stone Skin Amulet policy")?;
+        .item_policy_for_source_id(3048)
+        .ok_or("Might Ring policy")?;
     let definition = &ring.record().production_definition;
     let mut tx = pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
@@ -567,7 +567,7 @@ async fn equip_protective_amulet(
         .bind(id(180).as_slice()).bind(id(42).as_slice()).bind(&definition.production_key)
         .bind(&definition.revision_ref).bind(id(181).as_slice()).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO game_character_equipment_slots(character_id,slot,item_instance_id,world_id,placed_transaction_id)
-         VALUES(encode($1,'hex')::uuid,7,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid)")
+         VALUES(encode($1,'hex')::uuid,8,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid)")
         .bind(id(101).as_slice()).bind(id(180).as_slice()).bind(id(42).as_slice()).bind(id(182).as_slice()).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO game_item_timed_states(item_instance_id,charges,state_revision) VALUES(encode($1,'hex')::uuid,2,1)")
         .bind(id(180).as_slice()).execute(&mut *tx).await?;
@@ -575,7 +575,7 @@ async fn equip_protective_amulet(
     Ok(())
 }
 
-async fn amulet_charges(pool: &sqlx::PgPool) -> TestResult<i32> {
+async fn ring_charges(pool: &sqlx::PgPool) -> TestResult<i32> {
     Ok(sqlx::query_scalar(
         "SELECT charges FROM game_item_timed_states WHERE item_instance_id=encode($1,'hex')::uuid",
     )
