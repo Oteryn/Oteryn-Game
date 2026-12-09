@@ -4,8 +4,8 @@ use std::time::Duration;
 use oteryn_client::play::{PlayLink, play_channel, run_session};
 use oteryn_client_ui::quest_log::panel_text;
 use oteryn_protocol_oteryn::{
-    DomainSnapshot, ServerAcceptedValue, decode_server_accepted, decode_snapshot_begin,
-    decode_snapshot_chunk, decode_wire_envelope, encode_server_accepted,
+    CommandStatus, DomainSnapshot, ServerAcceptedValue, decode_server_accepted,
+    decode_snapshot_begin, decode_snapshot_chunk, decode_wire_envelope, encode_server_accepted,
     encode_single_chunk_snapshot, encode_state_delta,
     npc_service::{self, NpcConversation, NpcConversationState},
     quest_log::{self, QuestLine, QuestLog, QuestLogView, QuestMission},
@@ -25,7 +25,7 @@ const MISSION: u32 = 1;
 const ACCEPTED: &str = "Happy hunting! Return here when your task is complete.";
 const REWARDED: &str =
     "You have completed Crocodiles. Your rewards are recorded; ask about bosses and new tasks.";
-const REFUSED: &str = "You have already accepted or completed that task.";
+const REFUSED: &str = "That task is outside your level range.";
 const ACTIVE: &str = "Hunted Crocodiles: 0/300. Return to Grizzly Adams when the hunt is complete.";
 const REPORTED: &str = "You reported this hunt and received its rewards.";
 
@@ -77,22 +77,39 @@ async fn startup(peer: &mut DuplexStream) -> Result<(u64, u64), Error> {
     Ok((generation, ready_sequence))
 }
 
-async fn replay(
-    mut peer: DuplexStream,
-    mut next: tokio::sync::mpsc::Receiver<()>,
-) -> Result<(), Error> {
+async fn replay(mut peer: DuplexStream) -> Result<(), Error> {
     read_frame(&mut peer).await?;
     let (generation, mut sequence) = startup(&mut peer).await?;
-    for (index, (line, journal)) in [
-        (ACCEPTED, Some((ACTIVE, false))),
-        (REWARDED, Some((REPORTED, true))),
-        (REFUSED, None),
+    for (index, (text, line, journal)) in [
+        ("yes", ACCEPTED, Some((ACTIVE, false))),
+        ("tasks", REWARDED, Some((REPORTED, true))),
+        ("ice golems", REFUSED, None),
     ]
     .into_iter()
     .enumerate()
     {
-        next.recv().await.ok_or("play test closed before replay")?;
         let revision = u64::try_from(index)?;
+        let raw = read_frame(&mut peer).await?;
+        let command = decode_wire_envelope(&raw)?.client_command(generation)?;
+        let intent = npc_service::decode_npc_talk_intent(command.payload)?;
+        assert_eq!(
+            command.command_type,
+            npc_service::COMMAND_TYPE_NPC_TALK_INTENT
+        );
+        assert_eq!(intent.npc_actor, NPC);
+        assert_eq!(intent.text, text);
+        sequence += 1;
+        write_frame(
+            &mut peer,
+            &encode_command_result(
+                generation,
+                sequence,
+                command.command_id,
+                CommandStatus::Accepted,
+                &npc_service::encode_npc_intent_result(npc_service::NpcIntentDisposition::Ok),
+            )?,
+        )
+        .await?;
         let payload = npc_service::encode_npc_conversation(&NpcConversation {
             open: Some((NPC, NpcConversationState::Open)),
             lines: vec![line.into()],
@@ -169,8 +186,7 @@ fn grizzly_acceptance_reward_and_refusal_update_conversation_and_journal() -> Re
             let runtime = oteryn_client_runtime::ClientRuntime::new()?;
             runtime.block_on(async {
                 let (client, server) = tokio::io::duplex(64 * 1024);
-                let (step, next) = tokio::sync::mpsc::channel(1);
-                let peer = tokio::spawn(replay(server, next));
+                let peer = tokio::spawn(replay(server));
                 let session = Session::admit(
                     client,
                     Admission {
@@ -189,19 +205,25 @@ fn grizzly_acceptance_reward_and_refusal_update_conversation_and_journal() -> Re
                 .await?;
                 let (link, commands, outbox) = play_channel();
                 let task = tokio::spawn(run_session(session, commands, outbox));
-                step.send(()).await?;
+                tokio::time::timeout(Duration::from_secs(3), async {
+                    while !link.npc_dialogue_panel().selected {
+                        tokio::task::yield_now().await;
+                    }
+                })
+                .await?;
+                assert!(link.npc_dialogue_submit(NPC, "yes"));
                 wait_for(&link, ACCEPTED, 1).await?;
                 assert!(link.quest_select_mission(QUEST, MISSION));
                 let journal = panel_text(&link.quest_panel());
                 assert!(journal.contains(ACTIVE), "{journal}");
 
-                step.send(()).await?;
+                assert!(link.npc_dialogue_submit(NPC, "tasks"));
                 wait_for(&link, REWARDED, 2).await?;
                 let journal = panel_text(&link.quest_panel());
                 assert!(journal.contains("Crocodiles (completed)"), "{journal}");
                 assert!(journal.contains(REPORTED), "{journal}");
 
-                step.send(()).await?;
+                assert!(link.npc_dialogue_submit(NPC, "ice golems"));
                 wait_for(&link, REFUSED, 2).await?;
                 assert_eq!(panel_text(&link.quest_panel()), journal);
                 drop(link);

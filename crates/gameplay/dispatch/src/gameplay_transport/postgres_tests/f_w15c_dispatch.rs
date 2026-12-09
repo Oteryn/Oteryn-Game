@@ -357,18 +357,29 @@ async fn check_refusals<'a>(
 ) -> TestResult {
     use quest::{BOSS_POINTS_STORAGE, KILL_COUNTER_BASE, QUEST_STORAGE_BASE, REPEAT_STORAGE_BASE};
     let fence = admitted.item_fence;
-    let (accepted, _) = speak(owner, admitted, npc, "hi", fence).await?;
-    assert_eq!(accepted, NpcIntentDisposition::Ok);
-    let before = snapshot(h).await?;
-    let (accepted, lines) = speak(owner, admitted, npc, "crocodiles", fence).await?;
-    assert_eq!(accepted, NpcIntentDisposition::Ok);
-    assert_eq!(lines, ["You must join before accepting tasks."]);
-    assert_eq!(snapshot(h).await?, before);
-    let (accepted, _) = speak(owner, admitted, npc, "yes", fence).await?;
-    assert_eq!(accepted, NpcIntentDisposition::Ok);
+    super::qc_npc_programmes_fixtures::with_wire(owner, admitted, npc, async |conversation| {
+        conversation.greet().await?;
+        let before = snapshot(h).await?;
+        conversation
+            .line("crocodiles", "You must join before accepting tasks.")
+            .await?;
+        assert_eq!(snapshot(h).await?, before);
+        conversation
+            .line(
+                "yes",
+                "Welcome to the Paw and Fur - Hunting Elite! Ask me for a task.",
+            )
+            .await?;
+        Ok(())
+    })
+    .await?;
 
     if level == 8 {
         let before = snapshot(h).await?;
+        owner
+            .states
+            .test_owner_time
+            .fetch_add(2_000_000, std::sync::atomic::Ordering::Relaxed);
         let (accepted, lines) = speak(owner, admitted, npc, "crocodiles", fence).await?;
         assert_eq!(accepted, NpcIntentDisposition::Ok);
         assert_eq!(lines, ["This task requires Premium."]);
@@ -446,10 +457,10 @@ async fn check_refusals<'a>(
         owner
             .refresh_quest_session(admitted.game_session_id, false)
             .await;
-        owner.clock_origin = owner
-            .clock_origin
-            .checked_sub(std::time::Duration::from_secs(2))
-            .ok_or("clock")?;
+        owner
+            .states
+            .test_owner_time
+            .fetch_add(2_000_000, std::sync::atomic::Ordering::Relaxed);
         let before = snapshot(h).await?;
         let (accepted, _) = speak(owner, admitted, npc, "hi", fence).await?;
         assert_eq!(accepted, NpcIntentDisposition::Ok, "{label} greeting");
@@ -465,10 +476,10 @@ async fn check_refusals<'a>(
         owner
             .refresh_quest_session(admitted.game_session_id, false)
             .await;
-        owner.clock_origin = owner
-            .clock_origin
-            .checked_sub(std::time::Duration::from_secs(2))
-            .ok_or("clock")?;
+        owner
+            .states
+            .test_owner_time
+            .fetch_add(2_000_000, std::sync::atomic::Ordering::Relaxed);
         let before = snapshot(h).await?;
         for word in ["hi", "bosses"] {
             assert_eq!(
