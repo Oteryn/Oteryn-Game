@@ -299,20 +299,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         };
         request.operand = Some(operand);
-        let result = self
-            .root
-            .harvest_map_item(
-                &permit,
-                self.character,
-                self.holder,
-                fence,
-                request,
-                native,
-                &weights,
-            )
-            .await
-            .map_err(|_| ())?
-            .ok_or(())?;
+        let harvest = self.root.harvest_map_item(
+            &permit,
+            self.character,
+            self.holder,
+            fence,
+            request,
+            native,
+            &weights,
+        );
+        #[cfg(test)]
+        let harvest = test_event_craft_writer(harvest);
+        let result = match harvest.await {
+            Ok(Some(result)) => result,
+            Err(DurabilityError::CommitRejected | DurabilityError::CommitTransactionTimeout) => {
+                return Ok(Some(outcome(UseDisposition::Rejected)));
+            }
+            Ok(None) | Err(_) => return Err(()),
+        };
         drop(permit);
         if result.disposition == UseDisposition::Committed {
             self.states.loop_ground.invalidate();

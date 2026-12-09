@@ -210,34 +210,43 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // rebuilds its overlay and the craft receipt owns the exact retry.
         let _ground_change =
             super::loop_move::GroundChange(drop.as_ref().map(|_| &self.states.loop_ground));
-        let result = if let Some(drop) = &drop {
-            self.root
-                .craft_blue_present(
-                    (&permit, self.character, self.holder),
-                    fence,
-                    request,
-                    native,
-                    &content,
-                    drop,
-                )
-                .await
-        } else {
-            self.root
-                .craft_item(
-                    &permit,
-                    self.character,
-                    self.holder,
-                    fence,
-                    request,
-                    native,
-                    &content,
-                    false,
-                )
-                .await
+        let write = async {
+            if let Some(drop) = &drop {
+                self.root
+                    .craft_blue_present(
+                        (&permit, self.character, self.holder),
+                        fence,
+                        request,
+                        native,
+                        &content,
+                        drop,
+                    )
+                    .await
+            } else {
+                self.root
+                    .craft_item(
+                        &permit,
+                        self.character,
+                        self.holder,
+                        fence,
+                        request,
+                        native,
+                        &content,
+                        false,
+                    )
+                    .await
+            }
         };
+        #[cfg(test)]
+        let write = super::item_craft::test_event_craft_writer(write);
+        let result = write.await;
         match result {
             Ok(Some(result)) => outcome(result),
-            _ => Some(None),
+            Err(
+                crate::durability::DurabilityError::CommitRejected
+                | crate::durability::DurabilityError::CommitTransactionTimeout,
+            ) => outcome(UseDisposition::Rejected),
+            Ok(None) | Err(_) => Some(None),
         }
     }
     fn blue_present_drop_tile(

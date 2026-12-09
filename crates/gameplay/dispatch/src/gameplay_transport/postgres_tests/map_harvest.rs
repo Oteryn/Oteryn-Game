@@ -26,10 +26,23 @@ fn map_harvest_resumes_same_session_after_rollback() -> TestResult {
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario(3699, true, None, true).map_err(|error| error.to_string()))?
+        .spawn(|| scenario(3699, true, None, true, false).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "map harvest resume scenario panicked")??;
     eprintln!("POSTGRES_CASE_COMPLETED map_harvest_resumes_same_session_after_rollback");
+    Ok(())
+}
+
+#[test]
+fn map_harvest_sequences_rollback_and_recovers_unreadable_commit() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    let started = std::time::Instant::now();
+    super::kill_reward_e2e_fixtures::scenario_thread::run("harvest-combined", || {
+        scenario(3699, true, None, false, true)
+    })?;
+    eprintln!("HARVEST_PG elapsed={:?}", started.elapsed());
     Ok(())
 }
 
@@ -100,7 +113,7 @@ fn run_case_with_source(before: u16, yields: bool, source: Option<ThawingSource>
     let started = std::time::Instant::now();
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(move || scenario(before, yields, source, false).map_err(|e| e.to_string()))?
+        .spawn(move || scenario(before, yields, source, false, false).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "map harvest e2e panic")??;
     eprintln!(
@@ -115,13 +128,14 @@ fn scenario(
     yields: bool,
     source: Option<ThawingSource>,
     resume_after_rollback: bool,
+    combined_fault: bool,
 ) -> TestResult {
     run(async move |admin| {
         let started = std::time::Instant::now();
         let harness =
             Harness::create_with_admission_seed(admin, "map_harvest", true, false).await?;
         super::reset();
-        let recovery = if resume_after_rollback {
+        let recovery = if resume_after_rollback || combined_fault {
             let recovery = RecoverySource::start(&harness).await?;
             prepare_owned_session(&harness).await?;
             Some(recovery)
@@ -318,6 +332,11 @@ fn scenario(
         .current_session_at(deps.admitted.game_session_id)
         .await?
         .0;
+        if combined_fault {
+            deps.runtime.lock().await.bind_attacker_lease(
+                deps.actor, deps.admitted.game_session_id, current.current_character_lease(),
+            ).map_err(debug)?;
+        }
         let fence = crate::gameplay_transport::item_fence_of(current).ok_or("fence")?;
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&harness.pool).await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
@@ -407,6 +426,22 @@ fn scenario(
             use_with_position: None,
         };
         let payload = encode_item_use_intent(&intent).map_err(debug)?;
+        if combined_fault {
+            use super::event_craft_recovery_fixtures::{ack_and_resume, definitive_rollback};
+            eprintln!("HARVEST_PG fixture database created");
+            let next = definitive_rollback(
+                &harness, &owner, admitted, &payload, None, "game_map_harvest_records",
+            ).await?;
+            let lost = super::event_object_uncertainty::exchange_uncertain(&owner, next, &payload);
+            ack_and_resume(&harness, &owner, lost, "game_terrain_tool_receipts").await?;
+            let writes: i64 = sqlx::query_scalar("SELECT count(*) FROM game_map_harvest_records")
+                .fetch_one(&harness.pool).await?;
+            assert_eq!(writes, 1);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         if yields && source.is_none() {
             // Fail after the real map CAS, before value rows. The transaction must restore
             // both map and value state, and retrying cannot select a different flower draw.

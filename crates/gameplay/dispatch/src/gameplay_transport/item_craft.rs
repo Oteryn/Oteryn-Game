@@ -153,6 +153,21 @@ fn write_disposition(
     }
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static STALL_EVENT_CRAFT_COMMIT: std::cell::Cell<bool>;
+}
+
+#[cfg(test)]
+pub(super) async fn test_event_craft_writer<F: std::future::Future>(writer: F) -> F::Output {
+    if STALL_EVENT_CRAFT_COMMIT.try_with(|_| ()).is_err() {
+        return writer.await;
+    }
+    let (result, reached) = crate::durability::with_stalled_commit_response(writer).await;
+    let _ = STALL_EVENT_CRAFT_COMMIT.try_with(|withheld| withheld.set(reached));
+    result
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn use_cooking_conversion(
         &self,

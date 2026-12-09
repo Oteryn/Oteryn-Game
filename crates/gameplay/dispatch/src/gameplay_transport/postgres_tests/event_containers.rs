@@ -45,16 +45,21 @@ fn w19_event_containers_music_box_soft_boots_mint_equip_and_replay() -> TestResu
 
 #[test]
 fn w19_event_containers_nested_christmas_wire_atomic_replay_and_refusals() -> TestResult {
-    run_scenario_source("oteryn:item.tibia.i6506", 1, 7, true, false)
+    run_scenario_source("oteryn:item.tibia.i6506", 1, 7, true, false, false)
 }
 
 #[test]
 fn rune_capable_reward_bag_use_recovers_pending_receipt_after_lost_commit_ack() -> TestResult {
-    run_scenario_source("oteryn:item.tibia.i6506", 1, 7, false, true)
+    run_scenario_source("oteryn:item.tibia.i6506", 1, 7, false, true, false)
+}
+
+#[test]
+fn reward_bag_sequences_rollback_and_recovers_unreadable_commit() -> TestResult {
+    run_scenario_source("oteryn:item.tibia.i6506", 1, 7, false, false, true)
 }
 
 fn run_scenario(bag_key: &'static str, source_quantity: u32, output_count: usize) -> TestResult {
-    run_scenario_source(bag_key, source_quantity, output_count, false, false)
+    run_scenario_source(bag_key, source_quantity, output_count, false, false, false)
 }
 
 fn run_scenario_source(
@@ -63,6 +68,7 @@ fn run_scenario_source(
     output_count: usize,
     nested: bool,
     lost_ack: bool,
+    combined_fault: bool,
 ) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         eprintln!(
@@ -70,15 +76,16 @@ fn run_scenario_source(
         );
         return Ok(());
     }
+    let started = std::time::Instant::now();
     std::thread::Builder::new()
         .stack_size(256 << 20)
         .spawn(move || {
-            scenario(bag_key, source_quantity, output_count, nested, lost_ack)
+            scenario(bag_key, source_quantity, output_count, nested, lost_ack, combined_fault)
                 .map_err(|e| e.to_string())
         })?
         .join()
         .map_err(|_| "event container e2e panic")??;
-    eprintln!("W19 POSTGRES_CASE_COMPLETED mode=POSTGRES item={bag_key} nested={nested}");
+    eprintln!("W19 POSTGRES_CASE_COMPLETED mode=POSTGRES item={bag_key} nested={nested} elapsed={:?}", started.elapsed());
     Ok(())
 }
 
@@ -88,12 +95,20 @@ fn scenario(
     output_count: usize,
     nested: bool,
     lost_ack: bool,
+    combined_fault: bool,
 ) -> TestResult {
     run(async |admin| {
         let harness =
             Harness::create_with_admission_seed(admin, "w19_event_container", true, false).await?;
         super::reset();
-        prepare_current_session(&harness).await?;
+        let recovery = if combined_fault {
+            let recovery = super::house_transfer_fixtures::RecoverySource::start(&harness).await?;
+            super::house_transfer_fixtures::prepare_owned_session(&harness).await?;
+            Some(recovery)
+        } else {
+            prepare_current_session(&harness).await?;
+            None
+        };
         let seal = harness.recovery.seal_current().map_err(debug)?;
         let authority = harness
             .root
@@ -188,6 +203,9 @@ fn scenario(
             .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
         let mut owner = deps.owner(&harness, &authority);
+        if let Some(recovery) = &recovery {
+            owner.evidence = &recovery.evidence;
+        }
         owner.active_generation = Some(active);
         owner.movement_cells = (&cells).into();
         deps.initialize(&owner).await;
@@ -197,6 +215,11 @@ fn scenario(
         .current_session_at(deps.admitted.game_session_id)
         .await?
         .0;
+        if combined_fault {
+            deps.runtime.lock().await.bind_attacker_lease(
+                deps.actor, deps.admitted.game_session_id, current.current_character_lease(),
+            ).map_err(debug)?;
+        }
         let fence = crate::gameplay_transport::item_fence_of(current).ok_or("fence")?;
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&harness.pool).await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
@@ -323,6 +346,23 @@ fn scenario(
                 .fetch_one(&harness.pool)
                 .await
         };
+        if combined_fault {
+            use super::event_craft_recovery_fixtures::{ack_and_resume, definitive_rollback};
+            eprintln!("REWARD_BAG_PG fixture database created");
+            let handle = reference(bag_key).ok_or("reward bag definition")?;
+            let next = definitive_rollback(
+                &harness, &owner, admitted, &payload, Some(handle), "game_item_craft_records",
+            ).await?;
+            let lost = super::event_object_uncertainty::exchange_item_uncertain(
+                &owner, next, &payload, handle,
+            );
+            ack_and_resume(&harness, &owner, lost, "game_item_craft_records").await?;
+            assert_eq!(craft_count().await?, 1);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         let command = |fence| UseCommand {
             game_session_id: deps.admitted.game_session_id,
             command_id,
