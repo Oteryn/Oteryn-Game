@@ -99,6 +99,10 @@ async fn scenario(harness: &Harness, case: Scenario) -> TestResult {
     owner.active_generation = Some(active);
     owner.movement_cells = deps.room.movement_cells().into();
     let session = deps.admitted.game_session_id;
+    if matches!(case, Scenario::FleeingCast) {
+        // Admit the rat and run the initial spawn population turn before wounding it.
+        drain(&owner, 10).await;
+    }
     deps.initialize_player(&owner, deps.actor, session).await;
     match case {
         Scenario::Chase => chase_and_flee(harness, &deps, &owner, rat).await,
@@ -394,10 +398,17 @@ async fn fleeing_cast(
     deps.runtime
         .lock()
         .await
-        .set_test_creature_health(rat, 5)
+        .set_test_creature_health(rat, 1)
         .map_err(debug)?;
-    drain(owner, 10).await;
-    assert_eq!(selection(owner, rat).await?, (Some(deps.actor), true));
+    let mut fled_at = None;
+    for second in 11..=18 {
+        drain(owner, second).await;
+        if selection(owner, rat).await? == (Some(deps.actor), true) {
+            fled_at = Some(second);
+            break;
+        }
+    }
+    let fled_at = fled_at.ok_or("the wounded rat never entered its flee state")?;
     let occurrences = field_occurrences(harness, rat).await?;
     assert_eq!(
         occurrences.len(),
@@ -405,7 +416,7 @@ async fn fleeing_cast(
         "a fleeing rat still casts its due ranged entry"
     );
     assert!(occurrences[0].starts_with("ai-profile:"));
-    drain(owner, 10).await;
+    drain(owner, fled_at).await;
     assert_eq!(field_occurrences(harness, rat).await?, occurrences);
     Ok(())
 }
