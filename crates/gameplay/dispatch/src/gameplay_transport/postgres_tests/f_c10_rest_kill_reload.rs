@@ -218,15 +218,28 @@ async fn exercise(h: &Harness) -> TestResult {
     let mut reloaded = restarted.owner(h, &authority);
     reloaded.movement_cells = (&cells).into();
     super::tutorial_vitals_fixture::admit(&reloaded, &restarted, &request).await?;
-    let runtime = restarted.runtime.lock().await;
-    let states = reloaded.states.spell_states.lock().await;
-    let restored = states
-        .get(&runtime, restarted.actor, session)
-        .ok_or("restored live actor")?
-        .vitals();
+    {
+        let runtime = restarted.runtime.lock().await;
+        let states = reloaded.states.spell_states.lock().await;
+        let restored = states
+            .get(&runtime, restarted.actor, session)
+            .ok_or("restored live actor")?
+            .vitals();
+        assert_eq!(
+            (restored.health, restored.mana, restored.soul),
+            (rest.health, rest.mana, 99)
+        );
+    }
+    let mut restored_session = restarted.admitted;
+    let (current, _) = FreshAdmissionStore::from_root(h.root.clone())
+        .current_session_at(session)
+        .await?;
+    restored_session.item_fence = crate::gameplay_transport::item_fence_of(current);
+    restored_session.first_entry = FirstEntryOutcome::Positioned;
+    restored_session.continuity = admitted.continuity;
     assert_eq!(
-        (restored.health, restored.mana, restored.soul),
-        (rest.health, rest.mana, 99)
+        rest_query(&reloaded, &mut restored_session).await?,
+        RestStatus::default()
     );
     Ok(())
 }
