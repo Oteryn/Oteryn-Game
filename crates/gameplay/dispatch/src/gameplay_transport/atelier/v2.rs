@@ -1,10 +1,12 @@
 //! Gem Atelier v2 (capability 483): the v1 Atelier writer's replies without the gem domain,
 //! plus the ordered Gem Vessel slots and Replace Vessel through the durable Wheel writer, and
 //! Mod Reshaping through the same Atelier writer.
-use super::AtelierWireReply;
+use super::{AtelierWireReply, project_atelier_board};
+use crate::durability::character_atelier::AtelierRefusalReply;
+use crate::durability::character_wheel::{WheelPresentationRead, WheelRuleset};
 use crate::gameplay_transport::connection::AdmittedSession;
 use crate::gameplay_transport::wheel_allocation::FencedWheelChange;
-use oteryn_gameplay_progression::atelier::{reshape, vessels};
+use oteryn_gameplay_progression::atelier::vessels;
 use oteryn_protocol_oteryn::atelier as v1;
 use oteryn_protocol_oteryn::atelier::v2 as wire;
 
@@ -62,6 +64,9 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             None => false,
             Some(request) => match self.replace_vessel(admitted, request).await {
                 FencedWheelChange::Done { refused } => refused,
+                FencedWheelChange::RecordedRefusal(bytes) => {
+                    return AtelierWireReply::Payload(bytes);
+                }
                 FencedWheelChange::Rejected => return AtelierWireReply::Rejected,
                 FencedWheelChange::Unavailable => return AtelierWireReply::Unavailable,
             },
@@ -77,6 +82,9 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         };
         let reply = match reply {
             AtelierWireReply::Payload(bytes) => bytes,
+            AtelierWireReply::RecordedRefusal(reply) => {
+                return AtelierWireReply::Payload(reply.board);
+            }
             other => return other,
         };
         let Ok(reply) = v1::decode_reply(&reply) else {
@@ -192,13 +200,9 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             admitted.game_session_id,
         )
         .await;
-        let Some(read) = self.atelier_wheel_read(expected).await else {
-            return AtelierWireReply::Unavailable;
-        };
-        // Admission binds fresh writes only: a refused request still reaches the writer as
-        // a replay probe, so a committed occurrence whose reply was lost replays its receipt
-        // after Premium lapsed or combat began.
-        let refused = reshape::admitted(in_temple, read.premium_permitted).is_err();
+        // Location gates a fresh reshape. The writer checks current Premium after
+        // replay lookup, so an existing receipt needs no live Premium read here.
+        let refused = !in_temple;
         let request = Some(crate::durability::character_atelier::AtelierRequest {
             occurrence: request.occurrence,
             expected_atelier_revision: request.expected_revision,
@@ -285,21 +289,62 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             admitted.game_session_id,
         )
         .await;
-        let open = if read.allocation.current {
-            vessels::open_slots_for(
-                rules,
-                &read.allocation.slots,
-                &read.vocation,
-                read.level,
-                read.promoted,
-            )
-        } else {
-            0
-        };
-        let slots = if reply.refused && reply.revision == 0 {
-            Vec::new()
-        } else {
-            read.vessels
+        encode_board(
+            reply,
+            &read,
+            rules,
+            in_temple,
+            replace_refused,
+            quotes,
+            offer,
+        )
+    }
+}
+
+pub(super) fn encode_atelier_refusal(
+    read: WheelPresentationRead,
+    rules: &WheelRuleset,
+    in_temple: bool,
+) -> Option<AtelierRefusalReply> {
+    let reply = project_atelier_board(read.atelier.as_ref(), true, false)?;
+    let legacy = v1::encode_reply(&reply).ok()?;
+    let board = encode_board(reply, &read, rules, in_temple, false, false, None)?;
+    Some(AtelierRefusalReply { legacy, board })
+}
+
+pub(super) fn encode_vessel_refusal(
+    read: WheelPresentationRead,
+    rules: &WheelRuleset,
+    in_temple: bool,
+) -> Option<Vec<u8>> {
+    let reply = project_atelier_board(read.atelier.as_ref(), false, true)?;
+    encode_board(reply, &read, rules, in_temple, true, false, None)
+}
+
+fn encode_board(
+    reply: v1::AtelierReply,
+    read: &WheelPresentationRead,
+    rules: &WheelRuleset,
+    in_temple: bool,
+    replace_refused: bool,
+    quotes: bool,
+    offer: Option<&wire::ReshapeOffer>,
+) -> Option<Vec<u8>> {
+    let open = if read.allocation.current {
+        vessels::open_slots_for(
+            rules,
+            &read.allocation.slots,
+            &read.vocation,
+            read.level,
+            read.promoted,
+        )
+    } else {
+        0
+    };
+    let slots = if reply.refused && reply.revision == 0 {
+        Vec::new()
+    } else {
+        read.vessels
                 .iter()
                 .zip(vessels::GEM_VESSEL_SLOT_QUALITIES)
                 .enumerate()
@@ -314,53 +359,52 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     quality: 0, open: false, gem: None,
                 }))
                 .collect()
-        };
-        let reply = wire::AtelierReply {
-            refused: reply.refused || replace_refused,
-            revision: reply.revision,
-            wheel_revision: read.allocation.wheel_revision,
-            in_temple,
-            premium: read.premium_permitted,
-            gems: reply
-                .gems
-                .into_iter()
-                .map(|gem| wire::GemView {
-                    slot: read
-                        .vessels
-                        .iter()
-                        .position(|cell| *cell == Some(gem.id))
-                        .and_then(|slot| u8::try_from(slot).ok()),
-                    id: gem.id,
-                    quality: gem.quality,
-                    locked: gem.locked,
-                    modifiers: gem.modifiers,
-                })
-                .collect(),
-            grades: reply.grades,
-            quality_quotes: reply
-                .quality_quotes
-                .into_iter()
-                .filter(|_| quotes)
-                .map(|quote| wire::QualityQuote {
-                    quality: quote.quality,
-                    reveal_gold: quote.reveal_gold,
-                    fragment_kind: quote.fragment_kind,
-                    fragment_min: quote.fragment_min,
-                    fragment_max: quote.fragment_max,
-                })
-                .collect(),
-            grade_quotes: if quotes {
-                reply.grade_quotes
-            } else {
-                Vec::new()
-            },
-            vessels: slots,
-            vessel_nodes: vessels::node_slots(rules, &read.vocation),
-            vessel_node_bonus: vessels::GEM_VESSEL_FLAT_DAMAGE_HEALING,
-            resistance_capped: resistance_capped(rules, &read),
-        };
-        wire::encode_choice_reply(&reply, offer).ok()
-    }
+    };
+    let reply = wire::AtelierReply {
+        refused: reply.refused || replace_refused,
+        revision: reply.revision,
+        wheel_revision: read.allocation.wheel_revision,
+        in_temple,
+        premium: read.premium_permitted,
+        gems: reply
+            .gems
+            .into_iter()
+            .map(|gem| wire::GemView {
+                slot: read
+                    .vessels
+                    .iter()
+                    .position(|cell| *cell == Some(gem.id))
+                    .and_then(|slot| u8::try_from(slot).ok()),
+                id: gem.id,
+                quality: gem.quality,
+                locked: gem.locked,
+                modifiers: gem.modifiers,
+            })
+            .collect(),
+        grades: reply.grades,
+        quality_quotes: reply
+            .quality_quotes
+            .into_iter()
+            .filter(|_| quotes)
+            .map(|quote| wire::QualityQuote {
+                quality: quote.quality,
+                reveal_gold: quote.reveal_gold,
+                fragment_kind: quote.fragment_kind,
+                fragment_min: quote.fragment_min,
+                fragment_max: quote.fragment_max,
+            })
+            .collect(),
+        grade_quotes: if quotes {
+            reply.grade_quotes
+        } else {
+            Vec::new()
+        },
+        vessels: slots,
+        vessel_nodes: vessels::node_slots(rules, &read.vocation),
+        vessel_node_bonus: vessels::GEM_VESSEL_FLAT_DAMAGE_HEALING,
+        resistance_capped: resistance_capped(rules, read),
+    };
+    wire::encode_choice_reply(&reply, offer).ok()
 }
 
 /// The cap warning from the same projection the Wheel applies: gems contribute only to a

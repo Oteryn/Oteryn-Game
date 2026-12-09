@@ -1,4 +1,4 @@
-use crate::{combat_input::PlayCommand, play::play_channel};
+use crate::play::play_channel;
 use oteryn_client_runtime::{
     house::house_sale as wire,
     raw_feature::{CommandStatus, GatedCommandResult},
@@ -12,7 +12,7 @@ fn house_ownership_menu_and_confirmations_reach_the_real_play_queue()
         .house
         .initialize(true);
     link.house_move_out_open();
-    let PlayCommand::Feature(query) = queue.try_recv()? else {
+    let Some(query) = outbox.fixture_feature_command(queue.try_recv()?) else {
         return Err("house catalogue was not requested".into());
     };
     assert_eq!(
@@ -75,7 +75,7 @@ fn house_ownership_menu_and_confirmations_reach_the_real_play_queue()
     assert!(queue.try_recv().is_err());
     let review = link.house_ownership_review(3, fields)?;
     link.house_ownership_confirm(review, true);
-    let PlayCommand::Feature(command) = queue.try_recv()? else {
+    let Some(command) = outbox.fixture_feature_command(queue.try_recv()?) else {
         return Err("confirmed transfer was not queued".into());
     };
     let offer = wire::decode_request(&command.payload).map_err(|e| format!("{e:?}"))?;
@@ -113,7 +113,7 @@ fn reordered_auction_results_keep_each_house_identity_and_final_ownership()
     let (link, mut queue, outbox) = play_channel();
     crate::play::mailbox::lock(&link.mailbox).properties.house.initialize(true);
     link.house_move_out_open();
-    let PlayCommand::Feature(query) = queue.try_recv()? else {
+    let Some(query) = outbox.fixture_feature_command(queue.try_recv()?) else {
         return Err("ownership query".into());
     };
     let rows = [("cancelled", 1_u8), ("lost", 2), ("won", 3)]

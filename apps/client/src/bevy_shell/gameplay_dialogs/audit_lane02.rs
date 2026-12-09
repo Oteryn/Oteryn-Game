@@ -124,9 +124,9 @@ fn accepted_house_bid_refreshes_auction_fields() -> Result<(), Box<dyn std::erro
     link.house_edit(3, "1250".into());
     link.house_edit(6, "CONFIRM".into());
     link.house_request(2);
-    let PlayCommand::Feature(bid) = commands.try_recv()? else {
-        return Err("bid command missing".into());
-    };
+    let bid = outbox
+        .fixture_feature_command(commands.try_recv()?)
+        .ok_or("bid command missing")?;
     let result = |id, payload| GatedCommandResult {
         command_id: id,
         server_sequence: id,
@@ -151,9 +151,11 @@ fn accepted_house_bid_refreshes_auction_fields() -> Result<(), Box<dyn std::erro
         .insert_non_send(owner);
     install(&mut app);
     app.update();
-    let Ok(PlayCommand::Feature(query)) = commands.try_recv() else {
-        return Err("a committed bid should request fresh auction fields".into());
-    };
+    let query = commands
+        .try_recv()
+        .ok()
+        .and_then(|marker| outbox.fixture_feature_command(marker))
+        .ok_or("a committed bid should request fresh auction fields")?;
     assert_eq!(query.kind, wire::COMMAND_TYPE_HOUSE_QUERY);
     let payload = wire::encode_house_page(
         &[wire::HouseSummary {

@@ -1,9 +1,15 @@
 //! Connection-local command state for the server's managed-container quote.
 #![cfg(bevy_shell)]
 
-use crate::{
-    combat_input::PlayCommand,
-    play::{Outbox, PlayLink, mailbox::lock},
+use crate::play::{
+    Outbox, PlayLink,
+    mailbox::{
+        Mailbox, lock,
+        logout::{
+            ExchangeCommand, ExchangeId, ExchangeKind, ExchangeOutcome, ExchangeProjection,
+            ExchangeReduction, ExchangeReply, ExchangeRequest, ExchangeSlot, Release,
+        },
+    },
 };
 use oteryn_client_runtime::raw_feature::FeatureCommand;
 use oteryn_session::container_batch::{self as wire, Reply, Request};
@@ -27,15 +33,21 @@ pub(in crate::play) struct State {
 
 impl Outbox {
     pub(in crate::play) fn managed_move_initialize(&self, selected: bool) {
-        lock(&self.0).managed_move = State {
-            selected,
-            active: None,
-        };
-    }
-
-    pub(in crate::play) fn managed_move_result(&self, result: &GatedCommandResult) {
         let mut mailbox = lock(&self.0);
-        let state = &mut mailbox.managed_move;
+        if mailbox.owns_exchange_slot(ExchangeSlot::ManagedMove) {
+            mailbox.managed_move.selected = selected;
+        } else {
+            mailbox.managed_move = State {
+                selected,
+                active: None,
+            };
+        }
+    }
+}
+
+impl State {
+    fn settle(&mut self, result: &GatedCommandResult) {
+        let state = self;
         let Some((id, phase @ (Status::Previewing | Status::Confirming))) = state.active else {
             return;
         };
@@ -109,18 +121,89 @@ impl PlayLink {
             }
             (false, _) => (Request::Preview { source, recursive }, Status::Previewing),
         };
-        if self
-            .commands
-            .send(PlayCommand::Feature(FeatureCommand {
-                capability: wire::CAPABILITY_MANAGED_CONTAINER_MOVE_V1,
-                kind: wire::COMMAND_TYPE_MANAGED_CONTAINER_MOVE,
-                payload: request.encode(),
-            }))
-            .is_err()
-        {
+        let projection = ManagedMove {
+            id,
+            source,
+            previous: mailbox.managed_move.active,
+            phase: next,
+        };
+        mailbox
+            .register_ordered_exchange(
+                &self.commands,
+                ExchangeRequest {
+                    kind: ExchangeKind::ActionContinuation,
+                    command: ExchangeCommand::Feature(FeatureCommand {
+                        capability: wire::CAPABILITY_MANAGED_CONTAINER_MOVE_V1,
+                        kind: wire::COMMAND_TYPE_MANAGED_CONTAINER_MOVE,
+                        payload: request.encode(),
+                    }),
+                    stamp: None,
+                    recovery: None,
+                    projection: Box::new(projection),
+                },
+            )
+            .is_some()
+    }
+}
+
+#[derive(Debug)]
+struct ManagedMove {
+    id: u64,
+    source: ItemHandle,
+    previous: Option<(u64, Status)>,
+    phase: Status,
+}
+
+impl ExchangeProjection for ManagedMove {
+    fn slot(&self) -> Option<ExchangeSlot> {
+        Some(ExchangeSlot::ManagedMove)
+    }
+
+    fn reserve(&mut self, mailbox: &mut Mailbox, _: ExchangeId) -> bool {
+        if mailbox.managed_move.active != self.previous {
             return false;
         }
-        mailbox.managed_move.active = Some((id, next));
+        mailbox.managed_move.active = Some((self.id, self.phase));
         true
+    }
+
+    fn current(&self, mailbox: &Mailbox, _: ExchangeId) -> bool {
+        mailbox.managed_move.active == Some((self.id, self.phase))
+            && mailbox.containers.views.as_ref().is_some_and(|views| {
+                views
+                    .views
+                    .iter()
+                    .any(|view| view.container_handle == self.source && view.browse.is_none())
+            })
+    }
+
+    fn revoke_action(&mut self, _: &mut Mailbox, _: ExchangeId) {}
+
+    fn reduce(
+        &mut self,
+        mailbox: &mut Mailbox,
+        reply: ExchangeReply,
+        current: bool,
+    ) -> ExchangeReduction {
+        if current && let ExchangeReply::Feature(reply) = reply {
+            mailbox.managed_move.settle(&reply);
+        }
+        ExchangeReduction::Applied
+    }
+
+    fn resolved(
+        &mut self,
+        mailbox: &mut Mailbox,
+        _: ExchangeId,
+        outcome: ExchangeOutcome,
+        _: bool,
+    ) {
+        if mailbox.managed_move.active == Some((self.id, self.phase)) {
+            mailbox.managed_move.active = match outcome {
+                ExchangeOutcome::Released(Release::QueueClosed) => self.previous,
+                ExchangeOutcome::Released(Release::Unavailable) => Some((self.id, Status::Refused)),
+                _ => None,
+            };
+        }
     }
 }

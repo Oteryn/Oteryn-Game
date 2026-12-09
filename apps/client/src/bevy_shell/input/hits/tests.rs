@@ -457,8 +457,8 @@ fn native_touch_on_world_joystick_emits_a_paced_step() -> TestResult {
     let play = owner.play.as_mut().ok_or("play")?;
     play.view.tick(&play.link).map_err(|_| "play ended")?;
     assert_eq!(
-        f.commands.try_recv()?,
-        PlayCommand::Step(crate::input::StepDir::East)
+        play.link.fixture_step_command(f.commands.try_recv()?),
+        Some(crate::input::StepDir::East)
     );
     Ok(())
 }

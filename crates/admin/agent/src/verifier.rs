@@ -50,7 +50,7 @@ pub fn authenticate(
     } else {
         300
     };
-    if issued > now.saturating_add(30)
+    if issued > now.saturating_add(i64::from(MAX_FUTURE_ISSUE_SECONDS))
         || now >= expires
         || expires <= issued
         || expires.saturating_sub(issued) > max_lifetime

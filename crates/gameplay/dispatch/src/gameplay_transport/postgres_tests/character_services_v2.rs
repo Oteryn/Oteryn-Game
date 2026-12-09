@@ -5,6 +5,10 @@ use crate::native_admission_source::character_commands::{Decision, Input};
 use crate::native_admission_source::character_services_v2::CharacterCommandIntentV2;
 use serde_json::{Value, json};
 use sqlx::Row;
+
+#[path = "../../../../../../apps/game-server/tests/support/historical_portal_rename.rs"]
+mod historical_portal_rename;
+
 #[test]
 fn character_services_v2_postgres_repeatable_rename_delete_cancel_finalize_and_projection()
 -> TestResult {
@@ -109,8 +113,7 @@ fn scenario(race: bool, tag: &'static str, projection_only: bool) -> TestResult 
             let raw = intent("rename",1,revision,now,&account,&character,None)?;
             let original_intent=raw.clone();
             stage.set("rename and immutable replay");
-            let first = h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("RenameCharacter",&operation(1),1),Input::Intent(&raw)).await;
-            let rename_receipt = committed(first)?;
+            let rename_receipt = historical_portal_rename::seed(&h.pool, &raw, now).await?;
             assert_eq!(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("RenameCharacter",&operation(1),1),Input::Intent(&raw)).await,Decision::Publish { receipt: rename_receipt.clone(),result_code:"CHAR_CMD_OK".into() });
             if tag.ends_with("clock_rollback") {
                 let written: i64 = sqlx::query_scalar("SELECT revised_at FROM game_character_service_revisions WHERE account_id=$1::uuid")
@@ -234,18 +237,16 @@ fn scenario(race: bool, tag: &'static str, projection_only: bool) -> TestResult 
             let world: String=sqlx::query_scalar("SELECT world_id::text FROM game_character_roots WHERE character_id=$1::uuid").bind(&character).fetch_one(&h.pool).await?;
             let other_account=operation(200);
             source.evidence.refresh_account(&h.root,&h.node,&other_account).await.map_err(debug)?;
-            let foreign=intent("rename",13,revision+1,now,&other_account,&character,None)?;
-            rejected(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("RenameCharacter",&operation(13),13),Input::Intent(&foreign)).await,"CHAR_CMD_OWNER_MISMATCH")?;
+            let foreign=intent("schedule",13,revision+1,now,&other_account,&character,None)?;
+            rejected(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("ScheduleCharacterDeletion",&operation(13),13),Input::Intent(&foreign)).await,"CHAR_CMD_OWNER_MISMATCH")?;
             let create=create_intent(201,now,&other_account,&world,&original_name)?;
             rejected(h.root.decide_character_command(&authority,&h.node,"oteryn:character-authority:primary","CreateCharacter",&operation(201),Input::Intent(&create)).await,"CHAR_CMD_NAME_UNAVAILABLE")?;
             let collision=std::str::from_utf8(&create_intent(203,now,&other_account,&world,&original_name)?)?.replace(&operation(203),&operation(1)).into_bytes();
             assert_eq!(h.root.decide_character_command(&authority,&h.node,"oteryn:character-authority:primary","CreateCharacter",&operation(1),Input::Intent(&collision)).await,Decision::Conflict);
             let collision=std::str::from_utf8(&intent("rename",12,revision+1,now,&account,&character,None)?)?.replace(&operation(12),&operation(201)).into_bytes();
             assert_eq!(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("RenameCharacter",&operation(201),201),Input::Intent(&collision)).await,Decision::Conflict);
-            let noop = intent("rename",2,revision+1,now,&account,&character,None)?;
-            rejected(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("RenameCharacter",&operation(2),2),Input::Intent(&noop)).await,"CHAR_CMD_NAME_UNAVAILABLE")?;
             let second = std::str::from_utf8(&intent("rename",3,revision+1,now,&account,&character,None)?)?.replace("Aldric Vale","Aldric Moor").into_bytes();
-            committed(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("RenameCharacter",&operation(3),3),Input::Intent(&second)).await)?;
+            historical_portal_rename::seed(&h.pool, &second, now).await?;
             let lcfa_before: String = sqlx::query_scalar("SELECT projection_revision::text FROM game_character_account_projections WHERE account_id=$1::uuid").bind(&account).fetch_one(&h.pool).await?;
             let service_before: i64 = sqlx::query_scalar("SELECT revision FROM game_character_service_revisions WHERE account_id=$1::uuid").bind(&account).fetch_one(&h.pool).await?;
             let character_before: (String, i16, String) = sqlx::query_as("SELECT world_id::text,sex,character_revision::text FROM game_character_roots WHERE character_id=$1::uuid").bind(&character).fetch_one(&h.pool).await?;

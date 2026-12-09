@@ -1588,6 +1588,18 @@ fn park_command(busy: HolderBusy) {
     let _ = PARK_COMMAND.try_with(|attempt| attempt.busy.set(Some(busy)));
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    static ROPE_HOLDER_REGISTRATIONS: tokio::sync::mpsc::UnboundedSender<RopeHolderRegistration>;
+}
+
+#[cfg(test)]
+#[derive(Debug, PartialEq, Eq)]
+enum RopeHolderRegistration {
+    Inner,
+    Command,
+}
+
 fn holder_wait_guarded() -> bool {
     PARK_COMMAND
         .try_with(|attempt| attempt.guarded)
@@ -1925,9 +1937,16 @@ impl<'r> AdmissionRetryBudget<'r> {
         }
         match self.root {
             Some(root) => {
-                let waiter = self
-                    .waiter
-                    .get_or_init(|| root.holder_waiter_by(self.deadline));
+                let waiter = self.waiter.get_or_init(|| {
+                    let ticket = root.holder_waiter_by(self.deadline);
+                    #[cfg(test)]
+                    if ticket.is_some() {
+                        let _ = ROPE_HOLDER_REGISTRATIONS.try_with(|registrations| {
+                            let _ = registrations.send(RopeHolderRegistration::Inner);
+                        });
+                    }
+                    ticket
+                });
                 if waiter.is_none() && !root.has_holder_waiter() {
                     return false;
                 }

@@ -81,6 +81,27 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
             crate::gameplay_transport::item_ref_admission::definition_ref(index, d)
         })
     }
+    async fn observe_character_equipment(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Option<Vec<(
+        oteryn_protocol_oteryn::item_view::EquipmentSlot,
+        crate::gameplay_transport::item_view::ViewItem,
+    )>> {
+        self.0.observe_character_equipment(actor, session).await
+    }
+    async fn observe_world_map(
+        &self,
+        actor: ExactActorRef,
+        view: &mut crate::gameplay_transport::world_map::SessionMapView,
+        items: &mut crate::gameplay_transport::item_view::SessionItemView,
+    ) -> Option<Result<
+        Option<crate::gameplay_transport::world_map::MapUpdate>,
+        crate::gameplay_transport::world_map::MapViewError,
+    >> {
+        self.0.observe_world_map(actor, view, items).await
+    }
     async fn observe_container(
         &self,
         actor: ExactActorRef,
@@ -441,6 +462,7 @@ async fn run(
     );
     assert_eq!(harness.count("game_pick_refinements").await?, 2);
     assert_eq!(petrologist(harness).await?, vec![2]);
+    eprintln!("MINING_PICK_WIRE_OK dispositions=Committed,Committed,NothingToUse,NothingToUse,Committed receipt=Committed refinements=2");
     Ok(())
 }
 

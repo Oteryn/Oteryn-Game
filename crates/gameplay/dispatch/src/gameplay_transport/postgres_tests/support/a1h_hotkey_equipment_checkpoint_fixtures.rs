@@ -27,6 +27,7 @@ pub(super) fn scenario(carried: bool) -> TestResult {
         prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+        let recovery = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
         let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
         let (controller, pin) = production_generation_with_pin(world, "content-1")?;
         let active = controller.active().ok_or("active content")?;
@@ -49,10 +50,20 @@ pub(super) fn scenario(carried: bool) -> TestResult {
             .await
             .initialize_first_entry_position(deps.actor)?;
         let mut owner = deps.owner(&h, &authority);
+        owner.evidence = &recovery.evidence;
         owner.active_generation = Some(active);
         deps.initialize(&owner).await;
         let session = deps.admitted.game_session_id;
         let fence = current_fence(&owner, session).await?.item_fence();
+        let (current, _) =
+            crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
+                .current_session_at(session)
+                .await?;
+        deps.runtime
+            .lock()
+            .await
+            .bind_attacker_lease(deps.actor, session, current.current_character_lease())
+            .map_err(debug)?;
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
             .bind(id(41).as_slice()).execute(&h.pool).await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
@@ -76,6 +87,13 @@ pub(super) fn scenario(carried: bool) -> TestResult {
             .await,
             EquipmentMoveResult::Committed
         );
+        // Equip starts the clock at its full-budget default. Persist a known
+        // elapsed interval before using the stored row as the comparison point.
+        owner.clock_origin -= std::time::Duration::from_secs(1);
+        {
+            let _permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
+            assert!(owner.checkpoint_timed_equipment(deps.actor, session, true).await);
+        }
         let before: i64 = sqlx::query_scalar("SELECT remaining_ms FROM game_item_timed_states WHERE item_instance_id=encode($1,'hex')::uuid")
             .bind(id(71).as_slice()).fetch_one(&h.pool).await?;
         owner.clock_origin = owner.clock_origin.checked_sub(std::time::Duration::from_secs(20)).ok_or("test clock")?;
@@ -92,6 +110,8 @@ pub(super) fn scenario(carried: bool) -> TestResult {
         admitted.continuity.selected_capabilities =
             SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, requested)
                 .ok_or("hotkey capability selection")?;
+        assert!(admitted.continuity.selected_capabilities.contains(179));
+        assert_eq!(admitted.continuity.selected_capabilities.contains(180), carried);
         let command_id = admitted.continuity.next_command_id;
         let payload = Request { definition }.encode();
         let frame = protocol::encode_client_command(
@@ -112,6 +132,11 @@ pub(super) fn scenario(carried: bool) -> TestResult {
         let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
             return Err(format!("lost hotkey acknowledgement ended with {end:?}").into());
         };
+        let checkpointed: i64 = sqlx::query_scalar("SELECT remaining_ms FROM game_item_timed_states WHERE item_instance_id=encode($1,'hex')::uuid")
+            .bind(id(71).as_slice()).fetch_one(&h.pool).await?;
+        assert!(checkpointed <= before - 20_000, "the hotkey pre-write checkpoint advances the timed clock before receipt recovery");
+        assert!(checkpointed > before - 60_000, "the hotkey pre-write checkpoint advances only one bounded interval");
+        eprintln!("A1H_HOTKEY_PREWRITE_CHECKPOINT_OK carried={carried} remaining_ms={checkpointed}");
         let reference = crate::foundation::CommandRef::new(
             session,
             crate::foundation::CommandId::new(command_id).map_err(debug)?,
@@ -144,9 +169,9 @@ pub(super) fn scenario(carried: bool) -> TestResult {
         assert_eq!(receipts, 1, "the hotkey equipment transaction commits once");
         let after: i64 = sqlx::query_scalar("SELECT remaining_ms FROM game_item_timed_states WHERE item_instance_id=encode($1,'hex')::uuid")
             .bind(id(71).as_slice()).fetch_one(&h.pool).await?;
-        assert!(after <= before - 20_000, "the pre-write checkpoint advances the timed clock");
-        assert!(after > before - 60_000, "the timed clock advances only one bounded interval");
-        eprintln!("A1H_POSTGRES_CASE_COMPLETED carried={carried}");
+        assert!(after <= before - 20_000, "replay preserves the elapsed timed clock");
+        assert!(after > before - 60_000, "replay preserves one bounded interval");
+        eprintln!("A1H_HOTKEY_DUPLICATE_REPLAY_OK carried={carried} receipts={receipts} equipped={equipped}");
         drop(owner);
         drop(authority);
         drop(seal);
