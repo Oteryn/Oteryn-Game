@@ -1,8 +1,7 @@
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, FreshAdmissionStore, TestResult, prepare_current_session};
 use crate::foundation::{ChannelContentPin, WorldId};
-use crate::gameplay_transport::capabilities::SelectedCapabilities;
-use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
+use crate::gameplay_transport::connection::FirstEntryOutcome;
 
 #[test]
 fn f_w05d_brutus_wire_refuses_unqualified_player_then_awards_each_category_once() -> TestResult {
@@ -38,7 +37,18 @@ async fn exercise(h: &Harness) -> TestResult {
         crate::content::native_gameplay::test_support::activated_with_loot_tables(world, None);
     let room = pin.qualified_room();
     let start = room.entry_start();
-    let deps = Dependencies::with_content(
+    let x = u16::try_from(start.x)?;
+    let y = u16::try_from(start.y)?;
+    let terrain = crate::map::spell_tiles::tests::movement_arena::rectangle(
+        (x, y),
+        (x + 2, y + 2),
+        -i8::try_from(start.floor)?,
+    );
+    let cells = terrain
+        .movement_cells(room.movement_cells())
+        .map_err(debug)?;
+    let room = super::rust_lottery_fixtures::bundle_action_room(room, &terrain, world, &cells)?;
+    let mut deps = Dependencies::with_content(
         ChannelContentPin::from_activation(
             world,
             pin.activation_sequence(),
@@ -51,6 +61,7 @@ async fn exercise(h: &Harness) -> TestResult {
         room.clone(),
         crate::spell::cast::v1_spell_book().map_err(debug)?,
     )?;
+    deps.combat_room = Some(room);
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
         .root
@@ -59,6 +70,7 @@ async fn exercise(h: &Harness) -> TestResult {
         .map_err(debug)?;
     let mut owner = deps.owner(h, &authority);
     owner.active_generation = controller.active();
+    owner.movement_cells = (&cells).into();
     owner.reset_epoch = 1;
     deps.initialize(&owner).await;
     owner
@@ -74,10 +86,7 @@ async fn exercise(h: &Harness) -> TestResult {
         .await?;
     admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
     assert!(admitted.item_fence.is_some());
-    admitted.continuity.selected_capabilities =
-        SelectedCapabilities::select(owner.offered_capabilities(), &[6, 25])
-            .ok_or("NPC capabilities")?;
-    assert!(admitted.continuity.selected_capabilities.contains(25));
+    super::questpc7_friends_fixtures::select_npc_capabilities(&owner, &mut admitted)?;
     let [brutus] =
         super::classic_quests_fixtures::install(&owner, &admitted, ["oteryn:npc.brutus_the_baker"])
             .await?;
