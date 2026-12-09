@@ -126,6 +126,15 @@ fn earned_outfit_addon_and_mount_survive_lost_apply_reply_and_reload() -> TestRe
             .await
             .ok_or("catalogue before applying earned selection")?
             .catalogue;
+        // https://tibia.fandom.com/wiki/Citizen_Outfits lists addons as earned,
+        // and the appearance owner decision §4.2 specifies the 133-colour palette.
+        assert_eq!(initial.palette.len(), 133);
+        let citizen = initial
+            .outfits
+            .iter()
+            .find(|option| option.key == "oteryn:outfit.citizen")
+            .ok_or("Citizen starter outfit")?;
+        assert_eq!((citizen.look_type, citizen.permitted_addons), (128, 0));
         let option = initial
             .outfits
             .iter()
