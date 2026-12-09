@@ -169,6 +169,28 @@ async fn scenario(admin: String) -> TestResult {
             };
             assert_eq!(text.lines().skip_while(|line| *line != "For Ada").collect::<Vec<_>>(),
                 ["For Ada", "From the arena keeper"]);
+            if vocation.is_none() {
+                // Drop the first result at the transport boundary, then resend the
+                // same command id and target after the item leaves the backpack.
+                let original = wire.next - 1;
+                let removed = sqlx::query(
+                    "DELETE FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid",
+                )
+                .bind(id(71).as_slice())
+                .execute(&harness.pool)
+                .await?;
+                assert_eq!(removed.rows_affected(), 1);
+                let before_retry = antidup::totals(&harness.pool).await?;
+                assert_eq!(
+                    wire.look_with_id(original, ItemLookTarget::Item(goblet), CommandStatus::DuplicateReplay).await?,
+                    ItemLookResult::Refused(ItemLookRefusal::NotAvailable)
+                );
+                assert_eq!(
+                    wire.look(ItemLookTarget::Item(goblet)).await?,
+                    ItemLookResult::Refused(ItemLookRefusal::NotAvailable)
+                );
+                assert_eq!(antidup::totals(&harness.pool).await?, before_retry);
+            }
             assert_eq!(wire.look(ItemLookTarget::Item(book)).await?, expected);
             let forged = ItemHandle::new(u64::MAX).ok_or("forged handle")?;
             assert_eq!(wire.look(ItemLookTarget::Item(forged)).await?,
@@ -179,19 +201,6 @@ async fn scenario(admin: String) -> TestResult {
                 ItemLookResult::Refused(ItemLookRefusal::NotAvailable));
             assert_eq!(wire.look(ItemLookTarget::Creature(EntityRef { identity: id(99), generation: 1 })).await?,
                 ItemLookResult::Refused(ItemLookRefusal::NotVisible));
-            if vocation.is_none() {
-                // The first response has reached the transport, but no client acknowledgement
-                // has returned. Reissue the intent using the previously visible handle.
-                let removed = sqlx::query(
-                    "DELETE FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid",
-                )
-                .bind(id(71).as_slice())
-                .execute(&harness.pool)
-                .await?;
-                assert_eq!(removed.rows_affected(), 1);
-                assert_eq!(wire.look(ItemLookTarget::Item(goblet)).await?,
-                    ItemLookResult::Refused(ItemLookRefusal::NotAvailable));
-            }
             while wire.next <= 10 {
                 assert_eq!(wire.look(ItemLookTarget::Item(forged)).await?,
                     ItemLookResult::Refused(ItemLookRefusal::NotAvailable));
