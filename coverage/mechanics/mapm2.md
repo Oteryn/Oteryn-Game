@@ -15,6 +15,11 @@
 | W01c | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | L |
 | W20b | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
 | M01 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | FULL | M |
+| M02 | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
+| M03 | PARTIAL | PARTIAL | NONE | PARTIAL | PARTIAL | M |
+| M04 | PARTIAL | PARTIAL | NONE | PARTIAL | FULL | M |
+| M05 | FULL | PARTIAL | NONE | PARTIAL | PARTIAL | M |
+| M06 | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | L |
 
 Statuses describe coverage verified by source inspection at base 16fe2d513bddc44394352cf46b08283604893f45. PARTIAL indicates an asserted slice of the aspect. NONE indicates no qualifying evidence identified for that aspect. PG cases were inspected without execution. For cadence-driven events, the happy path starts at the triggering event and ends at client publication. In-memory features are assessed against their authoritative owner state. Synthetic client replies establish feature coverage, with recorded server traffic tracked as a separate requirement within the client aspect.
 
@@ -197,3 +202,63 @@ Gap size: M · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
 | client side (feature test, wire-recorded fixture) | FULL | crates/client-runtime/src/features/0064-target-move/tests/e2e_m01.rs:9 feeds actual reply payloads into target-move decoding and compares visible results, with capture producer apps/game-server/src/qualification/client_phases/client_row_m01.rs:45. | — |
 
 Gap size: M · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### M02 Podejście do użycia i przesunięcia
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | FULL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/autowalk.rs:462 serves actual intents through crates/gameplay/dispatch/src/gameplay_transport/connection/serve/autowalk.rs:66 and :124; :935 asserts far USE walks around wall and commits, :950 asserts far MOVE after stepping, and :518 checks exactly one coin in durable backpack. | — |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/autowalk.rs:1017 asserts unreachable TooFar and no way notice; :1103 checks removed source returns Stale and :1114 checks death cancels without another step. | Force route/precondition unavailable, stale generation or input denial in each pending USE/MOVE -> corresponding refusal, no final action or extra step; test holder-busy before and after a paced step. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/autowalk.rs:1103 duplicates pending MOVE without another walk; :680 verifies retained reconciliation and :719 resumes MOVE after interrupted mint including acknowledged-unknown paths. | Lose final successful transfer reply -> same moved result and one durable item on resume. Advance generation midway before USE target -> old action cannot toggle the door. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/autowalk.rs:935 asserts approach before action and :1017 asserts no-path feedback through real route. | Pinned Crystal approach samples for diagonal reach, source versus destination, cooldown and manual-step interruption -> exact stop distance and action order. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | crates/session/src/tests/e2e_m02.rs:78 drives session decoder through approach landing and atomic malformed rejection; apps/game-server/src/qualification/client_phases/client_row_m02.rs:62 observes real far USE and re-encodes its spatial state. | Original USE and MOVE result + movement frames -> native control shows terminal outcome once and no remaining pending action. |
+
+Gap size: M · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### M03 Schody, teleporty i blokada agresji
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | apps/game-server/src/qualification/client_phases/client_row_m03.rs:38 exercises real stair STEP and checks floor delta, then :68 asserts aggressive cast cooldown. crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/floor_exhaust.rs:119 drives paced movement and checks exact stairs and same-floor teleporter positions via crates/gameplay/dispatch/src/gameplay_transport/paced_movement.rs:293. | Wire teleporter intent and reconnect -> durable landing state and returned spatial position agree; valid aggressive cast after lock succeeds. |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/floor_exhaust.rs:133 verifies CoolingDown and unchanged vitals before the boundary; :362 checks an exit into blocked teleport still arms the gate. | Unavailable or out-of-map destination, blocked landing and stale route -> no unintended floor/position update; while locked, check melee and rune branch codes and no expenditure. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | NONE | — | Disconnect between transition and publication -> successor sees a single landing and correct remaining lock; duplicate STEP or stale generation -> no second teleport or lock extension. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/floor_exhaust.rs:113 pins lock to movement commit timing and tests exact pre/post expiry through cast owner. | Use independently pinned reference time and displacement cases for stairs, teleports and safe-zone exit -> exact aggressive/nonaggressive order and no unintended lock. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | crates/session/src/tests/e2e_m03.rs:144 asserts floor change and cast refusal with no vitals delta via real Session step/cast; qualification re-encodes observations at apps/game-server/src/qualification/client_phases/client_row_m03.rs:76. | Original STEP, entity map and cooldown frames for stairs and teleport -> native prediction resets to exact landing and correct cast feedback. |
+
+Gap size: M · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### M04 Popychanie graczy i stworzeń
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/creature_push_fixtures.rs:492 serves real push requests through crates/gameplay/dispatch/src/gameplay_transport/creature_push.rs:16; :621 verifies creature and :660 verifies player displacement plus drowning owner state. apps/game-server/src/qualification/client_phases/client_row_m04.rs:244 checks real successful reply and observer update. | Push a player with a durable position binding into a field -> corresponding PG position/effect and observer/target publication. |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/creature_push_fixtures.rs:621 exercises Exhausted, NotPossible, OutOfReach, NotEnoughRoom and malformed Rejected; :605 tests NotMovable and :672 checks protection-zone exit. | NPC, dead/locked/stale issuer, map/lane unavailable and invalid frame -> correct refusal with unchanged actors; no-PvP boundary, diagonal player and busy target step -> branch-specific refusal and no effect. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | NONE | — | Lose successful push reply then retry/resume -> one relocation and field/trap callback; disconnect pusher or target mid-step -> old generation cannot push again or publish. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/creature_push_fixtures.rs:632 pins adjacency and occupancy; :660 verifies callback consequences through paced relocation. | Pinned donor timing/zone cases -> exact exhaustion boundary, target step-clock restart and condition/trap callback order. |
+| client side (feature test, wire-recorded fixture) | FULL | crates/session/src/tests/e2e_m04.rs:39 drives real Session entity-delta application and :148 validates the original envelope. apps/game-server/src/qualification/client_phases/client_row_m04.rs:244 captures successful real observer delta. | — |
+
+Gap size: M · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### M05 Zwykłe drzwi i otwieranie
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | FULL | apps/game-server/src/qualification/client_phases/client_row_m05.rs:124 sends real USE open/close and requires resulting overlay replies. crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/autowalk.rs:935 commits real bundle door USE through crates/gameplay/dispatch/src/gameplay_transport/composed_admission/objects.rs:403. Door pose is Channel owner state. | — |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/autowalk.rs:1017 asserts an unreachable real USE returns TooFar with no movement. | Occupied doorway by actor, item or disconnected retained player -> Occupied, no revision bump; stale revision -> StaleState; unknown placement -> NothingToUse; invalid/dead actor or exhausted gate -> refusal and unchanged overlay. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | NONE | — | Lose successful ordinary door reply then resume/replay -> same returned pose and one revision advance; superseded generation cannot toggle. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | apps/game-server/src/qualification/client_phases/client_row_m05.rs:124 exercises both sampled plain door families and their revision order. | Pin donor appearance transitions and occupied precedence for ordinary families -> exact appearance, collision and revision across open/close. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | crates/session/src/tests/e2e_m05.rs:114 applies observed overlay payloads via production Session reducer, asserts four transitions and malformed atomicity. | Original bundle map delta for door open/close -> native interaction shows correct appearance and revision and never uses a stale handle. |
+
+Gap size: M · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### M06 Klucze i drzwi poziomu/zadania
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | FULL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/m06_keys_fixtures.rs:477 drives real key USE, asserts open pose/revision and :510 reads durable carried keys. crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/m06q_quest_doors.rs:734 drives real PG-backed storage gate, :800 checks open/step and :2614 verifies actual progression-based level gate via crates/gameplay/dispatch/src/gameplay_transport/composed_admission/objects.rs:330. | — |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/m06_keys_fixtures.rs:467 checks KeyMismatch and :531 checks Locked; crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/m06q_quest_doors.rs:734 checks missing storage and :2671 stale revision. | Foreign/vanished key, missing target or bad pin, out of reach, exhausted use and unavailable storage -> expected reply and no toggle/relocation; closure onto blocked displacement -> preserve pose/items. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/m06_keys_fixtures.rs:486 replays exact bytes without a second toggle and :495 rebuilds owner, retained Channel pose and PG key custody. crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/m06q_quest_doors.rs:2665 checks level-door replay. | Lose reply between quest doorway step and displaced item publication, then resume -> one relocate/close across generations; stale connection may neither unlock nor close a successor's door. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/m06q_quest_doors.rs:2614 verifies real level boundaries and walk-through guard; crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/m06_keys_fixtures.rs:464 checks exact source appearance transition and wrong key. | Pin reference key/level/quest door ID families, item numbers, occupancy search order and already-open semantics -> exact transformation and close behavior. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | crates/session/src/tests/e2e_m06.rs:64 applies captured live overlay from apps/game-server/src/qualification/client_phases/client_row_m06.rs:120 and checks placement, state and invalid atomicity. | Capture keyed USE and quest-door enter/auto-close with wrong-key and missing-storage replies -> correct native feedback plus synchronized collision and pose. |
+
+Gap size: L · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
