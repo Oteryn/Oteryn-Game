@@ -442,16 +442,24 @@ async fn exercise(admin: String, combat: bool) -> TestResult {
         stacked_vitals
     );
 
-    // At full health minus one the unaugmented heal has an exact capped result.
+    // Restore the original wound so the two cast magnitudes can be compared.
     {
         let mut states = owner.states.spell_states.lock().await;
-        wound(&mut states, deps.actor, session, before.max_health - 1);
+        wound(&mut states, deps.actor, session, before.health);
     }
     let now = stacked_time + spell.cooldown_micros + 1_000_000;
     owner
         .states
         .test_owner_time
         .store(now + 1, Ordering::Relaxed);
+    // At level 8 and magic level 0, authored Light Healing adds 8..=11 to the
+    // level contribution of 1 (instant-light_healing/dependencies.json).
+    let base_heal = u32::try_from(expected_spell_roll(
+        &owner,
+        admitted,
+        admitted.continuity.next_command_id,
+        (9, 12),
+    )?)?;
     let (base, _) = exchange(&owner, &mut admitted, &command, false, false).await?;
     assert_eq!(base, result);
     let after = owner
@@ -461,7 +469,7 @@ async fn exercise(admin: String, combat: bool) -> TestResult {
         .1;
     assert_eq!(
         (after.health, after.mana),
-        (before.max_health, before.mana - 60)
+        (before.health + base_heal, before.mana - 60)
     );
     assert_cooldown(&owner, admitted, spell, now, now + spell.cooldown_micros).await?;
     assert_eq!(
@@ -682,10 +690,6 @@ async fn exercise_combat(
     use oteryn_protocol_oteryn::{
         attack::AttackIntentDisposition, world_spatial_entities::EntityRef,
     };
-    use oteryn_simulation_determinism::{
-        DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
-    };
-
     let actor = admitted.runtime_actor.ok_or("caster")?;
     let ally = peer.runtime_actor.ok_or("ally")?;
     let session = admitted.game_session_id;
@@ -769,10 +773,15 @@ async fn exercise_combat(
             ..caster
         };
         let demon = "oteryn:creature.demon";
-        let max_hp = runtime
-            .companion_policy(demon)
-            .map_err(debug)?
-            .maximum_health;
+        let policy = runtime.companion_policy(demon).map_err(debug)?;
+        let max_hp = policy.maximum_health;
+        let mitigation = policy.mitigation.ok_or("demon mitigation")?;
+        let resistance = policy
+            .resistances
+            .iter()
+            .find(|entry| entry.damage_type == "energy")
+            .ok_or("demon energy resistance")?
+            .percent;
         runtime
             .realize_activation_spawns(vec![(
                 vec![(tile.x, tile.y, tile.floor)],
@@ -791,15 +800,6 @@ async fn exercise_combat(
         let facts = runtime
             .creature_combat_facts(target, owner.owner_now().get() / 1000)
             .map_err(debug)?;
-        let mitigation = facts.state.policy.mitigation.ok_or("demon mitigation")?;
-        let resistance = facts
-            .state
-            .policy
-            .resistances
-            .iter()
-            .find(|entry| entry.damage_type == "energy")
-            .ok_or("demon energy resistance")?
-            .percent;
         (target, tile, facts.health, mitigation, resistance)
     };
     let before = owner
@@ -861,15 +861,7 @@ async fn exercise_combat(
 
     // Energy Strike's authored level-20, magic-0 damage bounds are 12..=17.
     // Crystal 201189f8 combat.cpp:2695-2702 adds critical chance/extra before the block.
-    let occurrence = DecisionOccurrenceId::from_bytes(
-        crate::gameplay_transport::actor_spell::native_combat_cast::cast_occurrence_bytes(
-            actor, session, ordinal,
-        ),
-    );
-    let stream = GameplayDecisionRoot::from_bytes(native.source_digest());
-    let ticket =
-        deterministic_decision_u64(&stream, occurrence, "spell.cast.draw", 0).map_err(debug)?;
-    let base = crate::spell::uniform_draw(ticket, 12, 17);
+    let base = expected_spell_roll(owner, admitted, ordinal, (12, 17))?;
     let first = base + base / 4;
     let stacked = first + first / 4;
     let critical = stacked * 3 / 2;
@@ -919,4 +911,30 @@ async fn exercise_combat(
         paid
     );
     Ok(())
+}
+
+fn expected_spell_roll(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    command: u64,
+    (minimum, maximum): (i64, i64),
+) -> TestResult<i64> {
+    use crate::gameplay_transport::actor_spell::native_combat_cast::cast_occurrence_bytes;
+    use oteryn_simulation_determinism::{
+        DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
+    };
+    let content = owner
+        .active_generation
+        .and_then(|active| active.native_gameplay())
+        .ok_or("native gameplay")?;
+    let actor = admitted.runtime_actor.ok_or("caster")?;
+    let occurrence = DecisionOccurrenceId::from_bytes(cast_occurrence_bytes(
+        actor,
+        admitted.game_session_id,
+        command,
+    ));
+    let stream = GameplayDecisionRoot::from_bytes(content.source_digest());
+    let ticket =
+        deterministic_decision_u64(&stream, occurrence, "spell.cast.draw", 0).map_err(debug)?;
+    Ok(crate::spell::uniform_draw(ticket, minimum, maximum))
 }
