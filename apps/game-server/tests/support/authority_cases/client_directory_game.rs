@@ -11,31 +11,28 @@ use oteryn_gameplay_dispatch::gameplay_transport::{
     composed_test_owner::{self, ComposedTestOwner, fresh_fixture::fresh::Source},
     serve_listener,
 };
-use std::process::{Child, Command};
+use reqwest::Url;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tokio::{net::TcpListener, sync::Mutex};
+use tokio::{
+    net::TcpListener,
+    sync::{Mutex, oneshot},
+};
 
-/// Build the client_directory_game test executable separately. Set CLIDIR_CLIENT_TEST
-/// to its absolute path and run this PostgreSQL case by name with `--ignored`.
+#[path = "../../../../client/tests/support/client_directory_game.rs"]
+mod directory_client;
+
 #[test]
-#[ignore = "requires the separately built client_directory_game test executable"]
 fn client_directory_live_session_in_selected_channel() -> TestResult {
     run("client_directory", async |h| {
-        let executable =
-            std::env::var_os("CLIDIR_CLIENT_TEST").ok_or("CLIDIR_CLIENT_TEST missing")?;
         bind_assignment(h).await?;
         let (evidence, peer) = platform(h, 1).await?;
-        let result = exercise(h, &evidence, &executable).await;
+        let result = exercise(h, &evidence).await;
         peer.abort();
         result
     })
 }
 
-async fn exercise(
-    h: &Harness,
-    evidence: &FreshEvidenceSource,
-    executable: &std::ffi::OsStr,
-) -> TestResult {
+async fn exercise(h: &Harness, evidence: &FreshEvidenceSource) -> TestResult {
     let scope = fixture::scope()?;
     let world = scope.world_id();
     let channel = scope.channel_id().ok_or("Channel")?;
@@ -195,29 +192,28 @@ async fn exercise(
         .await?;
         let scratch = tempfile::tempdir()?;
         std::fs::write(scratch.path().join("game.der"), certificate.as_ref())?;
-        std::fs::write(
-            scratch.path().join("input.json"),
-            serde_json::to_vec(&serde_json::json!({
-                "port": listener.local_addr()?.port(), "world_id": world_id, "channel_id": channel_id,
-                "character_id": character_id, "grant": token(false, false)?, "floor": start.floor,
-            }))?,
-        )?;
-        let mut child = ClientProcess(
-            Command::new(executable)
-                .args([
-                    "--ignored",
-                    "--exact",
-                    "client_directory_enters_selected_game_channel",
-                ])
-                .env_remove("OTERYN_TEST_POSTGRES_ADMIN_URL")
-                .env("CLIDIR_HANDOFF", scratch.path())
-                .spawn()?,
-        );
-        while !scratch.path().join("playing").exists() {
-            if let Some(status) = child.0.try_wait()? {
-                return Err(format!("client exited before entering the world: {status}").into());
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
+        let input = serde_json::json!({
+            "port": listener.local_addr()?.port(), "world_id": world_id, "channel_id": channel_id,
+            "character_id": character_id, "grant": token(false, false)?, "floor": start.floor,
+        });
+        let (playing, ready) = oneshot::channel();
+        let (verified, confirmation) = std::sync::mpsc::channel();
+        let (finished, result) = oneshot::channel();
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(move || {
+                let outcome = directory_client::enter(scratch.path(), Some(input), || {
+                    playing
+                        .send(())
+                        .map_err(|()| "Game stopped waiting for the client")?;
+                    confirmation.recv_timeout(Duration::from_secs(10))?;
+                    Ok(())
+                });
+                let _ = finished.send(outcome);
+            })?;
+        if ready.await.is_err() {
+            result.await?.map_err(debug)?;
+            return Err("client did not enter the world".into());
         }
         assert_row(h, Some((true, 1))).await?;
         let live: i64 = sqlx::query_scalar(
@@ -232,14 +228,8 @@ async fn exercise(
         .fetch_one(&h.pool)
         .await?;
         assert_eq!(live, 1, "live admission in the selected World and Channel");
-        std::fs::write(scratch.path().join("verified"), [])?;
-        loop {
-            if let Some(status) = child.0.try_wait()? {
-                assert!(status.success());
-                return Ok(());
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+        verified.send(())?;
+        result.await?.map_err(|error| error.to_string().into())
     };
     let checked = async {
         let result = tokio::time::timeout(Duration::from_secs(40), Box::pin(scenario)).await;
@@ -263,13 +253,4 @@ fn uuid_text(bytes: &[u8; 16]) -> String {
         &hex[16..20],
         &hex[20..]
     )
-}
-
-struct ClientProcess(Child);
-
-impl Drop for ClientProcess {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
 }
