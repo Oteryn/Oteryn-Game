@@ -395,6 +395,20 @@ impl<T: Send + 'static> DetachedSpellReceipt<T> {
         held(self.attempt.as_mut())
     }
 
+    /// Borrow the lane for a fenced read during reconciliation. The receipt
+    /// still owns the attempt and continues to exclude other lane owners.
+    pub(super) fn try_read_permit(&self) -> Option<SpellLanePermit> {
+        let guard = Arc::clone(&self.lane.state).try_lock_owned().ok()?;
+        if !guard
+            .detached
+            .as_ref()
+            .is_some_and(|current| Arc::ptr_eq(current, &self.marker))
+        {
+            return None;
+        }
+        Some(SpellLanePermit::new(self.lane.scope, guard))
+    }
+
     pub async fn commit(
         &mut self,
         tx: Transaction<'_, Postgres>,

@@ -125,10 +125,9 @@ pub async fn read_prepared_live_pvp(
     actors: &LivePvpActors,
 ) -> Result<LivePvpFacts> {
     check_transaction(tx, authority).await?;
-    let scope = authority.scope_authority();
-    let attacker = actors.attacker.current_character_in_transaction(tx, root, &scope)
+    let attacker = actors.attacker.read_current_character_in_scope(tx, root, authority.runtime_scope(), authority.scope_generation())
         .await?.ok_or_else(refused)?;
-    let target_id = actors.target.current_character_in_transaction(tx, root, &scope)
+    let target_id = actors.target.read_current_character_in_scope(tx, root, authority.runtime_scope(), authority.scope_generation())
         .await?.ok_or_else(refused)?;
     let current = super::fresh_admission::FreshAdmissionStore::from_root(root.clone())
         .current_session_in_transaction(tx, actors.target_session).await?;

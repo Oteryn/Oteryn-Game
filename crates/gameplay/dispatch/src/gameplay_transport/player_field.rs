@@ -865,10 +865,11 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 let (owner, captured, receipt) = context;
                 let mut tx = storage::begin_field_owner_transaction(holder, deadline).await?;
                 let pending = receipt.attempt();
-                let read = storage::read_detached_standing_player_tile(
-                    &mut tx, owner.root, owner.character, owner.holder, &pending.fence,
-                    pending.content, &pending.target,
+                let (fence, content, target) = (pending.fence, pending.content, pending.target.clone());
+                let read = receipt.read_standing_player_tile(
+                    &mut tx, owner.root, owner.character, owner.holder, &fence, content, &target,
                 ).await.map_err(|_| DurabilityError::Unavailable)?;
+                let pending = receipt.attempt();
                 let committed = crate::durability::pvp_live::field_cycle_matches_in_transaction(
                     &mut tx, &read, pending.cycle, pending.binding,
                 ).await.map_err(|_| DurabilityError::Unavailable)?;

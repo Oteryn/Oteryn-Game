@@ -614,9 +614,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 runtime_scope: current.current_runtime_scope(),
                 scope_ownership_generation: current.current_scope_generation(),
             };
+            // The holder is already checked out. Resume the lane without waiting
+            // before minting a standing read, then revalidate at publication.
+            let permit = owner.spell_lane.try_resume_read(&lane).ok_or(DurabilityError::Unavailable)?;
             let prepared = if source_profile {
                 match crate::movement::source_floor_change::collect_current_source_step(
-                    &mut tx, &step, owner.root, owner.character, owner.holder, &fence,
+                    &mut tx, &permit, &step, owner.root, owner.character, owner.holder, &fence,
                     room, source, actor, session, origin, direction,
                 ).await {
                     Ok(prepared) => Some(prepared),
@@ -632,8 +635,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let destination = prepared.as_ref().map(|step| step.destination())
                 .or(planned_destination).ok_or(DurabilityError::Unavailable)?;
             let target = step.target(room, destination).map_err(|_| DurabilityError::Unavailable)?;
-            let read = step.read_tile(&mut tx, owner.root, owner.character, owner.holder, &fence, &target)
+            let read = step.read_tile(&mut tx, &permit, owner.root, owner.character, owner.holder, &fence, &target)
                 .await.map_err(|_| DurabilityError::Unavailable)?;
+            let lane = permit.read_fence();
+            drop(permit);
             let player_fields_current = if read.items().iter().any(|item| item.field_origin.is_some() && source.item_policy(&item.definition.production_key, &item.definition.revision_ref).is_none_or(|policy| {
                 !matches!(crate::durability::native_world_items::source_magic_field(policy), Ok(false))
             })) {

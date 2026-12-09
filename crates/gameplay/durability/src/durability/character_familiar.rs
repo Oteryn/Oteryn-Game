@@ -1562,7 +1562,7 @@ impl DurabilityRoot {
                     let item_authority =
                         super::spell_item_transaction::assert_spell_item_authority_with_recovery(
                             &mut tx,
-                            window.permit(),
+                            window.permit().into(),
                             &root,
                             &recovery,
                             &node,

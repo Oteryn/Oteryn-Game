@@ -80,6 +80,7 @@ const RUST_KEY33_SITES: &[(&str, &str)] = &[
     ("crates/gameplay/durability/src/durability/item_decay_retire.rs", "apply_retire"),
     ("crates/gameplay/durability/src/durability/item_loop_move.rs", "apply_loop_move_with_source_policy"),
     ("crates/gameplay/durability/src/durability/item_loop_move.rs", "read_item_loop_ground_container"),
+    ("crates/gameplay/durability/src/durability/item_loop_move.rs", "write_loop_ground"),
     ("crates/gameplay/durability/src/durability/item_loop_move/altar_arrival.rs", "commit_item_loop_altar_arrival"),
     ("crates/gameplay/durability/src/durability/item_loop_move/dreamer_ring.rs", "commit_item_loop_dreamer_ring"),
     ("crates/gameplay/durability/src/durability/item_loop_move/floor_assembly.rs", "commit_item_loop_floor_assembly"),

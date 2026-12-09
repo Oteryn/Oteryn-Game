@@ -181,6 +181,11 @@ impl<'a> Type2Transaction<'a> {
         super::db::commit_semantic_transaction(self.transaction, deadline).await
     }
 
+    /// Roll back this transaction while its audit activation fence is still held.
+    pub async fn rollback(self) -> Result<(), sqlx::Error> {
+        self.transaction.rollback().await
+    }
+
     /// The fenced transaction itself, for a caller that ends it directly. The fence stays held
     /// until that transaction commits or rolls back.
     pub fn into_inner(self) -> sqlx::Transaction<'a, sqlx::Postgres> {
