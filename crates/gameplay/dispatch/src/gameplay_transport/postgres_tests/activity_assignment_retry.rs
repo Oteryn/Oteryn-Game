@@ -315,7 +315,6 @@ fn boss_lever(scenario: Fault) -> TestResult {
                     ))
                 })
                 .await
-                .map_err(Into::into)
             })
             .await
             .map_err(|_| "boss lever exceeded its assignment retry deadline")??;
