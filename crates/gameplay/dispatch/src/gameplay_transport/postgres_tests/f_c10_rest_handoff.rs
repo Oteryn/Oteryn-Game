@@ -40,10 +40,16 @@ async fn exercise(h: &Harness) -> TestResult {
     let source =
         initialize_transfer_source(h, &owner, &deps, cells.scope().generation_digest).await?;
     let actor = source.runtime_actor.ok_or("source actor")?;
+    let character = source.item_fence.ok_or("source fence")?.character_id;
+    let streak = h
+        .root
+        .read_daily_reward_streak(&authority, character, source.world_id)
+        .await
+        .map_err(debug)?;
     owner
         .states
         .resting_areas
-        .install(source.game_session_id, actor, 7);
+        .install(source.game_session_id, actor, streak);
     for second in 1..120 {
         assert_eq!(
             owner.states.resting_areas.cadence(
@@ -89,7 +95,10 @@ async fn exercise(h: &Harness) -> TestResult {
     );
     let resting = &owner.states.resting_areas;
     assert_eq!(resting.streak(source.game_session_id, actor), None);
-    assert_eq!(resting.streak(recovered.game_session_id, actor), Some(7));
+    assert_eq!(
+        resting.streak(recovered.game_session_id, actor),
+        Some(streak)
+    );
     assert_eq!(
         resting.cadence(source.game_session_id, actor, true, true, 2520, 120),
         (false, false)
