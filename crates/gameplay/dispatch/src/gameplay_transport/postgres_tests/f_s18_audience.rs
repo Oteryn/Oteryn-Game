@@ -120,6 +120,23 @@ fn say_whisper_and_yell_reach_the_exact_audience_with_recipient_specific_text() 
                         assert!(owner.chat_next_bound(*listener, &mut 64).await.is_none());
                     }
                 }
+                let command_id = speaker.continuity.next_command_id + 3;
+                let yell = chat::encode_chat_intent(&ChatIntent::Say {
+                    mode: ChatSpeechMode::Yell,
+                    text: "Another yell".into(),
+                }).map_err(debug)?;
+                send_command(&mut speaker_client, 1, command_id, chat::COMMAND_TYPE_CHAT_INTENT, &yell).await?;
+                let refused = read_result(&mut speaker_client, 1, command_id, CommandStatus::Accepted).await?;
+                assert_eq!(chat::decode_chat_intent_result(&refused).map_err(debug)?,
+                    ChatIntentResult { disposition: ChatDisposition::Exhausted, wait_seconds: 30 });
+                record_payload("REFUSAL", &refused);
+
+                send_command(&mut speaker_client, 1, command_id + 1, chat::COMMAND_TYPE_CHAT_INTENT, &[0xff]).await?;
+                assert!(read_result(&mut speaker_client, 1, command_id + 1, CommandStatus::Rejected).await?.is_empty());
+                for (listener, _) in &listeners {
+                    assert!(owner.chat_next_bound(*listener, &mut 64).await.is_none());
+                }
+
                 speaker_client.shutdown().await?;
                 receiver_client.shutdown().await?;
                 Ok::<_, Box<dyn std::error::Error>>(())
@@ -153,6 +170,7 @@ async fn receiver_line(client: &mut DuplexStream, base_revision: u64) -> TestRes
                 assert_eq!(delta.delta_type, chat::DELTA_TYPE_CHAT_LINE_V1);
                 assert_eq!(delta.base_revision, base_revision);
                 assert_eq!(delta.new_revision, base_revision + 1);
+                record_payload("LINE", delta.payload);
                 return chat::decode_chat_line(delta.payload).map_err(debug);
             }
         }
@@ -164,4 +182,11 @@ fn assert_line(line: ChatLine, mode: ChatSpeechMode, text: &str) {
         speaker_name, text: heard, mode: heard_mode, position, ..
     } if speaker_name == "Fixture Hero" && heard == text && heard_mode == mode
         && (position.x, position.y, position.floor) == (100, 100, 7)));
+}
+
+/// Regenerate the frozen native client fixture from the live server's typed wire payloads.
+fn record_payload(kind: &str, payload: &[u8]) {
+    if std::env::var_os("OTERYN_TEST_RECORD_S18").is_some() {
+        println!("S18_RECORD_{kind} {payload:?}");
+    }
 }
