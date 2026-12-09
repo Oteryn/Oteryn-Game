@@ -195,7 +195,7 @@ fn scenario(name: &'static str, case: CompletionCase) -> TestResult {
                 .pending_switch(source)
                 .map_err(|_| "Soulpit entry barrier")?
                 .ok_or("Soulpit entry barrier")?;
-            let player = switch.destination;
+            let mut player = switch.destination;
             owner
                 .activity_runtimes
                 .finish_switch(source, player)
@@ -232,6 +232,42 @@ fn scenario(name: &'static str, case: CompletionCase) -> TestResult {
             let clock = super::srx3_native_source_cast_fixtures::NativeOwnerClock::new(&owner);
             let mut attack_id = 100;
             for wave in 1..=4 {
+                if wave == 2 && case == CompletionCase::LostAck {
+                    let view = owner.runtime_view(&instance);
+                    let superseded = player;
+                    assert_eq!(
+                        view.lose_control_for_cause(player, std::time::Duration::ZERO, None)
+                            .await,
+                        crate::gameplay_transport::connection::ControlLossResult::Recorded,
+                    );
+                    let token = super::house_transfer_fixtures::RecoverySource::token(6)?;
+                    player = super::house_transfer_fixtures::resume_same_session(
+                        &owner,
+                        player.game_session_id,
+                        &token,
+                        142,
+                        player.continuity.selected_capabilities.as_slice(),
+                    )
+                    .await?;
+                    assert_eq!(player.runtime_actor, superseded.runtime_actor);
+                    assert_eq!(player.game_session_id, superseded.game_session_id);
+                    assert_eq!(
+                        player.continuity.connection_generation,
+                        superseded.continuity.connection_generation + 1,
+                    );
+                    assert!(
+                        view.animus_mastery_query(
+                            superseded,
+                            oteryn_protocol_oteryn::animus_mastery::AnimusPage {
+                                offset: 0,
+                                limit: 50
+                            },
+                            true,
+                        )
+                        .await
+                        .is_none()
+                    );
+                }
                 let snapshot = read().await?.encounter.snapshot();
                 assert_eq!(snapshot.wave, wave);
                 assert_eq!(snapshot.phase, EncounterPhase::Preparing);
