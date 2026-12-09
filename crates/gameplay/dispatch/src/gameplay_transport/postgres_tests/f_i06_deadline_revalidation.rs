@@ -79,11 +79,21 @@ async fn case(
     ) -> TestResult,
 ) -> TestResult {
     reset();
-    let scene = super::srx3_soul_war_world_fixture_fixtures::source_world(MovementLocalPosition {
-        x: 33615,
-        y: 31421,
-        floor: 10,
-    })?;
+    // The pinned content is immutable. Each case builds its own runtime and database.
+    static SCENE: std::sync::OnceLock<
+        Result<super::srx3_activity_source_fixture::SourceScene, String>,
+    > = std::sync::OnceLock::new();
+    let scene = SCENE
+        .get_or_init(|| {
+            super::srx3_soul_war_world_fixture_fixtures::source_world(MovementLocalPosition {
+                x: 33615,
+                y: 31421,
+                floor: 10,
+            })
+            .map_err(|error| error.to_string())
+        })
+        .as_ref()
+        .map_err(String::as_str)?;
     let deps = scene.dependencies()?;
     let h = Harness::create_with_admission_seed(admin, "f_i06_decay", false, false).await?;
     let result = async {
@@ -97,7 +107,7 @@ async fn case(
             .map_err(debug)?;
         let mut owner = deps.owner(&h, &authority);
         owner.evidence = &evidence.evidence;
-        super::srx3_activity_source_fixture::install_scene_rooms(&mut owner, &scene);
+        super::srx3_activity_source_fixture::install_scene_rooms(&mut owner, scene);
         super::boss_activity_fixtures::issue_content_and_reset(&h, &scene.pin).await?;
         let mut admitted = deps.admitted;
         super::srx3_activity_source_fixture::prepare_player(&h, &owner, &mut admitted, 250).await?;
