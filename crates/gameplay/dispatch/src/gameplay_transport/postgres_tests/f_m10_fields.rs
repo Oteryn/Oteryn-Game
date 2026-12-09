@@ -265,7 +265,7 @@ async fn scenario(admin: String, field: Field) -> TestResult {
             .execute(&mut *tx).await?;
         sqlx::query(
             "INSERT INTO game_character_equipment_slots(character_id, slot, item_instance_id, world_id, placed_transaction_id) \
-             VALUES(encode($1,'hex')::uuid, 7, encode($2,'hex')::uuid, encode($3,'hex')::uuid, encode($4,'hex')::uuid)",
+             VALUES(encode($1,'hex')::uuid, 8, encode($2,'hex')::uuid, encode($3,'hex')::uuid, encode($4,'hex')::uuid)",
         ).bind(id(41).as_slice()).bind(id(180).as_slice()).bind(id(42).as_slice())
             .bind(id(182).as_slice()).execute(&mut *tx).await?;
         tx.commit().await?;
@@ -399,8 +399,8 @@ async fn scenario(admin: String, field: Field) -> TestResult {
                 .find(|condition| condition.provenance().lineage.is_some());
             if matches!(field, Field::ChargedFire) {
                 // Global Fire Field player damage is 10 on contact and 5 per
-                // residual pulse. TibiaWiki Fire Field and Elven Amulet
-                // document the delayed fire and the amulet's 20% resistance.
+                // residual pulse. TibiaWiki Fire Field and the Might Ring
+                // document the delayed fire and the ring's 20% resistance.
                 assert_eq!(state.vitals().health, before.health - 8);
                 Some(
                     field_condition
