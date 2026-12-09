@@ -241,7 +241,7 @@ fn run(name: &'static str, scenario: Scenario) -> TestResult {
             };
 
             let fees: Vec<i64> = sqlx::query_scalar("SELECT fee_gold_units FROM game_item_fee_burns").fetch_all(&h.pool).await?;
-            let bought: Vec<String> = sqlx::query_scalar("SELECT unnest(blessing_keys) FROM game_character_npc_purchase_receipts").fetch_all(&h.pool).await?;
+            let bought: Vec<String> = sqlx::query_scalar("SELECT blessing_key FROM game_character_npc_purchase_receipts").fetch_all(&h.pool).await?;
             let held: Vec<String> = sqlx::query_scalar("SELECT blessing_key FROM game_character_blessings ORDER BY blessing_key").fetch_all(&h.pool).await?;
             if paid {
                 // https://tibia.fandom.com/wiki/Twist_of_Fate — level 50 costs 6,000 gold.
