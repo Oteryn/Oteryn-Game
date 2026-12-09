@@ -21,8 +21,8 @@ use oteryn_protocol_oteryn::player_typing::{
     CAPABILITY_PLAYER_TYPING_V1, COMMAND_TYPE_PLAYER_TYPING, encode_intent,
 };
 use oteryn_protocol_oteryn::{
-    ClientCommandValue, CommandStatus, MessageType, decode_command_result, decode_wire_envelope,
-    encode_client_command,
+    ClientCommandValue, CommandStatus, MessageType, decode_command_result, decode_snapshot_begin,
+    decode_wire_envelope, encode_client_command,
 };
 use std::time::Duration;
 use tokio::io::DuplexStream;
@@ -121,11 +121,22 @@ fn run_case(name: &'static str, case: Case) -> TestResult {
             end
         };
         let driving = async {
-            while decode_wire_envelope(&read_live_frame(&mut client, 1).await?)
-                .map_err(debug)?
-                .message_type()
-                != MessageType::SnapshotCommit
-            {}
+            let mut snapshot_sequence = None;
+            loop {
+                let bytes = read_live_frame(&mut client, 1).await?;
+                let frame = decode_wire_envelope(&bytes).map_err(debug)?;
+                match frame.message_type() {
+                    MessageType::SnapshotBegin => {
+                        snapshot_sequence = Some(
+                            decode_snapshot_begin(frame.payload())
+                                .map_err(debug)?
+                                .target_server_sequence,
+                        );
+                    }
+                    MessageType::SnapshotCommit => break,
+                    _ => {}
+                }
+            }
             owner.player_typing_admit(recipient).await;
             if case == Case::ControlLost {
                 dependencies
@@ -189,7 +200,10 @@ fn run_case(name: &'static str, case: Case) -> TestResult {
                 assert_eq!(owner.player_typing_next(recipient).await, None);
                 if case == Case::Reconnect {
                     drop(client);
-                    return Ok(Some(update));
+                    return Ok(Some((
+                        update,
+                        snapshot_sequence.ok_or("join snapshot sequence")?,
+                    )));
                 }
 
                 send(&mut client, command, false).await?;
@@ -252,7 +266,7 @@ fn run_case(name: &'static str, case: Case) -> TestResult {
             let ConnectionEnd::AdmittedThenDisconnected(ended) = end else {
                 return Err(format!("author did not disconnect: {end:?}").into());
             };
-            if let Some(start) = start {
+            if let Some((start, last_applied_server_sequence)) = start {
                 assert_eq!(
                     owner.lose_control(ended, Duration::ZERO, None).await,
                     ControlLossResult::Recorded,
@@ -263,7 +277,7 @@ fn run_case(name: &'static str, case: Case) -> TestResult {
                         game_session_id: ended.game_session_id,
                         recovery_material: token.as_bytes(),
                         transport: AuthenticatedTransportRefV1::decode(&[77; 16]).map_err(debug)?,
-                        last_applied_server_sequence: ended.continuity.server_sequence,
+                        last_applied_server_sequence,
                         supported_capabilities: ended.continuity.selected_capabilities.as_slice(),
                     })
                     .await
@@ -279,7 +293,6 @@ fn run_case(name: &'static str, case: Case) -> TestResult {
                 assert!(!stop.typing);
                 let lost_reply = author.continuity.next_command_id;
                 assert_eq!(resumed.continuity.next_command_id, lost_reply + 1);
-                let resumed_for_publish = resumed;
                 admitted_wire_fixtures::drive(&owner, &mut resumed, async |peer| {
                     assert!(
                         peer.send(lost_reply, COMMAND_TYPE_PLAYER_TYPING, &encode_intent(true))
@@ -287,7 +300,15 @@ fn run_case(name: &'static str, case: Case) -> TestResult {
                             .is_empty()
                     );
                     assert_eq!(owner.player_typing_next(recipient).await, None);
-                    assert!(owner.player_typing(resumed_for_publish, true).await);
+                    assert!(
+                        peer.send(
+                            lost_reply + 1,
+                            COMMAND_TYPE_PLAYER_TYPING,
+                            &encode_intent(true)
+                        )
+                        .await?
+                        .is_empty()
+                    );
                     assert_eq!(owner.player_typing_next(recipient).await, Some(start));
                     Ok(())
                 })
