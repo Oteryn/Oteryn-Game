@@ -16,7 +16,7 @@ pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::
                 "Frag limit (declare)",
                 "Duration in days (declare)",
                 "Declaring guild stake (gold, optional, plus a 1,000-gold fee)",
-                "Opposing guild stake (gold, optional, plus a 1,000-gold fee)",
+                "Opposing guild stake (gold, blank to match, 0 for no stake, plus a 1,000-gold fee)",
             ]
         } else {
             &[

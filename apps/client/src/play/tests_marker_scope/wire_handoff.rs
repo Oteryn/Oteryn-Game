@@ -10,6 +10,8 @@ use tokio::io::DuplexStream;
 mod house_scope;
 #[path = "wire_handoff/reply_order.rs"]
 mod reply_order;
+#[path = "wire_handoff/server_details.rs"]
+mod server_details;
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 const DEADLINE: Duration = Duration::from_secs(3);

@@ -17,9 +17,26 @@ async fn enter_house(
     ),
     Error,
 > {
+    enter_house_with(source_message, inspect_publication, ambient, &[]).await
+}
+
+async fn enter_house_with(
+    source_message: bool,
+    inspect_publication: bool,
+    ambient: bool,
+    capabilities: &[u32],
+) -> Result<
+    (
+        crate::play::PlayLink,
+        DuplexStream,
+        tokio::task::JoinHandle<()>,
+    ),
+    Error,
+> {
     use oteryn_session::property_services::house_transfer as house;
     use wire::{presentation, zones_nologout as messages};
     let mut caps = vec![86];
+    caps.extend_from_slice(capabilities);
     if source_message {
         caps.push(messages::CAPABILITY_ZONES_NOLOGOUT_V1);
     }
@@ -233,6 +250,82 @@ fn house_transfer_publishes_wire_ambient_stop_with_destination() -> Result<(), E
         );
         drop(link);
         task.await?;
+        Ok(())
+    })
+}
+
+#[test]
+fn s6nsb_named_move_out_in_house_reaches_routed_query_and_cancel() -> Result<(), Error> {
+    use oteryn_protocol_oteryn::house_move_out as move_out;
+    scenario(async {
+        for detail in [true, false] {
+            let mut caps = vec![
+                wire::house::CAPABILITY_HOUSE_V1,
+                move_out::CAPABILITY_HOUSE_MOVE_OUT_V1,
+            ];
+            if detail {
+                caps.extend([66, 744]);
+            }
+            let (link, mut peer, task) = enter_house_with(false, false, false, &caps).await?;
+            let mut play_view = super::super::view()?;
+            play_view
+                .tick(&link)
+                .map_err(|error| format!("{error:?}"))?;
+            while !link.house_move_out_panel().selected && !task.is_finished() {
+                tokio::task::yield_now().await;
+            }
+            link.house_move_out_open();
+            let form = super::server_details::form(&link, "House move-out")?;
+            let view = link.feature_form_view(form);
+            assert!(view.open, "named move-out must be reachable inside a house");
+            assert_eq!(view.fields[0], HOUSE_KEY);
+            for (button, kind, action, state) in [(0, 77, 0, 1), (2, 76, 2, 4)] {
+                link.feature_form_submit(form, button, vec![HOUSE_KEY.into()]);
+                let frame = read_frame(&mut peer).await?;
+                let command = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+                assert_eq!(command.command_type, kind);
+                assert_eq!(
+                    move_out::decode_house_move_out_request(command.payload)
+                        .map_err(|e| format!("{e:?}"))?,
+                    move_out::HouseMoveOutRequest {
+                        house: HOUSE_KEY.into(),
+                        action,
+                        due_at_unix_ms: 0
+                    }
+                );
+                let payload = move_out::encode_house_move_out_reply(&move_out::HouseMoveOutReply {
+                    operation: Some(id(8)),
+                    state,
+                    due_at_unix_ms: 1_800_000_000_000,
+                    census_count: 0,
+                    delivered: 0,
+                })
+                .map_err(|e| format!("{e:?}"))?;
+                write_frame(
+                    &mut peer,
+                    &wire::encode_command_result(
+                        1,
+                        command.command_id + 1,
+                        command.command_id,
+                        wire::CommandStatus::Accepted,
+                        &payload,
+                    )?,
+                )
+                .await?;
+                while link.house_move_out_panel().pending {
+                    tokio::task::yield_now().await;
+                }
+                let text = link.feature_form_view(form).text;
+                let expected = if action == 0 {
+                    "Notice: due"
+                } else {
+                    "Cancelled: due"
+                };
+                assert!(text.contains(expected), "{text}");
+            }
+            drop(link);
+            task.await?;
+        }
         Ok(())
     })
 }

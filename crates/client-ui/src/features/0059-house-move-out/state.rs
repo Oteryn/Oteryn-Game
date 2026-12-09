@@ -8,6 +8,7 @@ pub enum Intent {
 pub struct Panel {
     pub selected: bool,
     pub open: bool,
+    pub prefer_named: bool,
     pub pending: bool,
     pub pending_kind: u32,
     pub fields: [String; 2],

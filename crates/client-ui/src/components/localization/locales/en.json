@@ -957,7 +957,8 @@
  "Inbox": "Inbox",
  "\nMore matching locations": "\nMore matching locations",
  "Depot town {}, box {}": "Depot town {}, box {}",
- "\n{} · placement {} · {} items": "\n{} · placement {} · {} items",
+ "\n{} · placement {} · quantity {}": "\n{} · placement {} · quantity {}",
  "\r\n#{}: {} {} ({} → {}) — {}: {}": "\r\n#{}: {} {} ({} → {}) — {}: {}",
- "\r\nDeclaring guild stake: {} gold\r\nOpposing guild stake: {} gold": "\r\nDeclaring guild stake: {} gold\r\nOpposing guild stake: {} gold"
+ "\r\nDeclaring guild stake: {} gold\r\nOpposing guild stake: {} gold": "\r\nDeclaring guild stake: {} gold\r\nOpposing guild stake: {} gold",
+ "Opposing guild stake (gold, blank to match, 0 for no stake, plus a 1,000-gold fee)": "Opposing guild stake (gold, blank to match, 0 for no stake, plus a 1,000-gold fee)"
 }

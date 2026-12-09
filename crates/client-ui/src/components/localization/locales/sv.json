@@ -957,7 +957,8 @@
  "Inbox": "Inkorg",
  "\nMore matching locations": "\nFler matchande platser",
  "Depot town {}, box {}": "Depå i stad {}, fack {}",
- "\n{} · placement {} · {} items": "\n{} · plats {} · {} föremål",
+ "\n{} · placement {} · quantity {}": "\n{} · plats {} · antal {}",
  "\r\n#{}: {} {} ({} → {}) — {}: {}": "\r\n#{}: {} {} ({} → {}) — {}: {}",
- "\r\nDeclaring guild stake: {} gold\r\nOpposing guild stake: {} gold": "\r\nDen förklarande guildens insats: {} guld\r\nMotståndarguildens insats: {} guld"
+ "\r\nDeclaring guild stake: {} gold\r\nOpposing guild stake: {} gold": "\r\nDen förklarande guildens insats: {} guld\r\nMotståndarguildens insats: {} guld",
+ "Opposing guild stake (gold, blank to match, 0 for no stake, plus a 1,000-gold fee)": "Motståndargillets insats (guld, lämna tomt för samma insats, 0 för ingen insats, plus 1 000 guld i avgift)"
 }
