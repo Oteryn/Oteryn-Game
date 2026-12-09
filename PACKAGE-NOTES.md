@@ -16,3 +16,9 @@ Validation passed for 11 new PostgreSQL cases, 10 existing PostgreSQL monster at
 - `crates/gameplay/dispatch/src/gameplay_transport/hazard.rs` accepts Hazard selection in the admitted Primal Instance by applying the Channel-ID comparison only to Channel bindings. The world, runtime scope, ownership and session fences still apply. Both `f_w10_primal_client_lever_selection_and_return_match_postgres` and `f_w10_primal_lost_lever_ack_recovers_the_same_run_and_fences_stale_selection` returned `(Rejected, [], None)` before the fix and `(Accepted, [2, 2], None)` after it.
 
 No W10 production changes or tests were reverted. The all-target Cargo check passed. Five new cases and three existing Hazard cases passed, using PostgreSQL for database cases.
+
+## f-w13
+
+- `crates/gameplay/dispatch/src/gameplay_transport/daily_boost.rs` rejects a query when the current content supplies no candidate pools, so a cached boost cannot be returned as current. `f_w13_query_without_candidate_pools_refuses_cached_boost` received the cached epoch-zero boost with `Accepted` before the fix and an empty `Rejected` reply with the fix.
+
+No W13 production changes or tests were reverted. The existing client/server daily boost fixture rejected its first command on the prior production code too. Its setup now binds the current actor lease before dispatch, and the existing assertions pass unchanged. Both crates passed their all-target Cargo check. Seven new dispatch cases, three existing daily boost cases and one new client replay passed.
