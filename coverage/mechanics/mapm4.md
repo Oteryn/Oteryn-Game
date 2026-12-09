@@ -5,6 +5,11 @@
 | P21 | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | L |
 | W09 | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
 | W19a | FULL | PARTIAL | PARTIAL | PARTIAL | NONE | M |
+| W19b | FULL | PARTIAL | PARTIAL | PARTIAL | NONE | M |
+| W19c | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
+| W19d | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
+| W19e | FULL | PARTIAL | PARTIAL | PARTIAL | NONE | M |
+| W22a | PARTIAL | PARTIAL | NONE | PARTIAL | PARTIAL | M |
 
 ### I19 Zaklinanie klejnotów i broni
 
@@ -63,5 +68,65 @@ Gap size: M — Owning test directory: `crates/gameplay/dispatch/src/gameplay_tr
 | hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/reward_bag.rs:362–381 verifies restart recovery of success and refusal without extra mint via crates/gameplay/dispatch/src/gameplay_transport/reward_bag_use.rs:98. | Drop terminal reply then reconnect → original output set and one craft; concurrent duplicate → one bag consumption. |
 | parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/reward_bag.rs:314–326 asserts selected reward set through crates/gameplay/dispatch/src/gameplay_transport/reward_bag_use.rs:98; crates/gameplay/dispatch/src/gameplay_transport/reward_bag_use.rs:589–605 checks weighted selection at helper scope. | Independently sourced boundary draws for weighted and multi-output gifts → exact item count/order in backpack and receipt. |
 | client side (feature test, wire-recorded fixture) | NONE | — | Recorded bag use with output/container events → result shown and new items visible; Full response → bag still selectable. |
+
+Gap size: M — Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### W19b Sadzenie roślin
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete scenario → expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent → server route → durable state/PG → reply) | FULL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/item_seed_planting.rs:366–408 sends USE and checks seed, target and PG proof through crates/gameplay/dispatch/src/gameplay_transport/item_craft/planting.rs:7. | Garden entry and exit with live client → destination plus watersplash after commit. |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/item_seed_planting.rs:376–378 checks rolled-back Rejected via crates/gameplay/dispatch/src/gameplay_transport/item_craft/planting.rs:286. | Distant, stale, wrong substrate and blocked ground → TooFar, StaleState, NothingToUse or NotPossible per branch, with seed retained. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/item_seed_planting.rs:439–485 checks replay and unique achievement through crates/gameplay/dispatch/src/gameplay_transport/item_craft/planting.rs:286. | Lose ground commit ack and reconnect → original plant and one grant; stale generation → no world mutation. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/item_seed_planting.rs:381–408 pins preserved vs consumed seeds and committed output via crates/gameplay/dispatch/src/gameplay_transport/item_craft/planting.rs:7. | Source substrate/species and growth sequence vectors → exact map item and timing. |
+| client side (feature test, wire-recorded fixture) | NONE | — | Recorded planting result plus map delta → native tile changes and selected seed count updates. |
+
+Gap size: M — Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### W19c Fajerwerki i zabawki
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete scenario → expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent → server route → durable state/PG → reply) | FULL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/novelty_items/scenario.rs:547–642 checks committed USE, output and retained cues through crates/gameplay/dispatch/src/gameplay_transport/novelty_item_use.rs:100. | Client firework use → durable retirement and visible effect on nearby observer. |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/novelty_items/scenario.rs:531–540 checks NoTarget and TooFar plus retained item via crates/gameplay/dispatch/src/gameplay_transport/novelty_item_use.rs:363–388. | Illegal target, inactive toy and missing source → exact typed refusal and no cue. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/novelty_items/scenario.rs:762–817 verifies replay and single progress via crates/gameplay/dispatch/src/gameplay_transport/novelty_item_use.rs:196. | Drop ack after prize/effect commit and resume → original result with no second prize, damage or cue; superseded connection → no mutation. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/novelty_items/scenario.rs:557–571 and :737 checks exact cue and damage via crates/gameplay/dispatch/src/gameplay_transport/novelty_item_use.rs:217. | Source toy matrix and roll cutoffs → exact cues, order, damage and expiry. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | apps/client/src/features/0023-presentation/tests/play_additional.rs:84–136 decodes and projects distinct bursts through PlayView. | Recorded use and observer effect stream → correct burst once, then expiry. |
+
+Gap size: M — Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### W19d Przedmioty odblokowujące wygląd
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete scenario → expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent → server route → durable state/PG → reply) | FULL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/item_cosmetics/positive.rs:383–432 and :147–191 send USE through crates/gameplay/dispatch/src/gameplay_transport/connection/routing/use_item.rs:15 and check PG grants, receipt and consumption. | Live client completes component set → catalogue updates on the grant commit. |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/item_cosmetics/positive.rs:435–447 asserts NotPossible without grant through crates/gameplay/dispatch/src/gameplay_transport/connection/routing/use_item.rs:15. | Already-owned random pool, unsupported appearance and stale item → branch-specific reply, no consumption. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/item_cosmetics/positive.rs:403–432 asserts duplicate command and one grant through crates/gameplay/dispatch/src/gameplay_transport/connection/routing/use_item.rs:15. | Lose ack on last component and reconnect → one grant, one component debit; stale generation → no grant. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/item_cosmetics/positive.rs:362 and :190 checks addon mask and component threshold via ordinary USE; crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/nx5_cosmetics.rs:23–52 qualifies fixed-rule catalogue only. | Source-derived random selection, thresholds and preservation table → exact mount/outfit/addons and costs. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | apps/client/src/features/0025-appearance/tests/unlocks.rs:10–83 uses snapshot fixture plus encoded synthetic delta through appearance feature and checks catalogue, notices and draft. | Recorded item grant and repeated catalogue → one visible unlock and consumed inventory. |
+
+Gap size: M — Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### W19e Odrdzewiacz, loteria, jubileusz
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete scenario → expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent → server route → durable state/PG → reply) | FULL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/rust_lottery.rs:424–479 checks USE wire result and PG item/receipt rows through crates/gameplay/dispatch/src/gameplay_transport/connection/routing/use_item.rs:542; crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/reward_bag.rs:299–326 checks gift outputs through crates/gameplay/dispatch/src/gameplay_transport/reward_bag_use.rs:98. | Live jubilee and lottery UI → durable outputs and matching result. |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/reward_bag.rs:351–355 checks capacity refusal for the shared reward bag caller crates/gameplay/dispatch/src/gameplay_transport/reward_bag_use.rs:98. | Wrong rust target, missing remover and full prize output → exact USE refusal with source/tool intact. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/rust_lottery.rs:278–412 checks ack loss/resume and no second mint/tool debit through crates/gameplay/dispatch/src/gameplay_transport/connection/routing/use_item.rs:542. | Fence superseded generation and drop ack on jubilee reward → unchanged stale attempt, original current reward once. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/rust_lottery.rs:460–500 and :564–594 check deterministic outcome and achievements through crates/gameplay/dispatch/src/gameplay_transport/connection/routing/use_item.rs:542. | Crystal/Tibia threshold vectors → exact rust conversion, lottery prize or no prize and jubilee quantities. |
+| client side (feature test, wire-recorded fixture) | NONE | — | Recorded winning, losing and rusted-item exchanges → correct result text and item deltas. |
+
+Gap size: M — Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### W22a Losowanie łupu potworów
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete scenario → expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent → server route → durable state/PG → reply) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/w22a_loot.rs:35–59 invokes the kill fixture, which calls qualification at crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/kill_reward_e2e_fixtures.rs:1604 and verifies PG rows at crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/w22a_loot_fixtures.rs:406–450 through crates/gameplay/dispatch/src/gameplay_transport/kill_reward.rs:4089. | Player attack through corpse open → reply includes ordered durable nested loot with charges and fluid subtype. |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/w22a_loot_fixtures.rs:419–424 verifies outside case and no partial mint via crates/gameplay/dispatch/src/gameplay_transport/kill_reward.rs:4089. | Oversize or invalid loot subtree and unavailable settlement → exact retry/refusal and no partial corpse contents. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | NONE | — | Replay kill occurrence or lose settlement ack during reconnect → original corpse and mint IDs once; stale owner generation → no second settlement. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/w22a_loot_fixtures.rs:406–450 pins quantities, nesting and subtype through crates/gameplay/dispatch/src/gameplay_transport/kill_reward.rs:4089. | Source RNG thresholds, quantity bounds and recursive order → exact item tree from fixed draws. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | apps/client/src/features/0014-container-tree/tests/play.rs:6–57 drives ground-handle Open and pending projection via container feature. | Recorded corpse open with nested charged/fluid loot → matching rows, icons and quantities. |
 
 Gap size: M — Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
