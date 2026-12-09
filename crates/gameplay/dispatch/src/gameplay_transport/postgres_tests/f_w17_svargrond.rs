@@ -412,12 +412,6 @@ async fn finish_greenhorn(
     let reward = client_command(owner, admitted, client, claim).await?;
     assert_eq!(reward.disposition, ArenaDisposition::Applied);
     assert_eq!(reward.state.claimed_masks, [4, 0, 0]);
-    let repeat = client_command(owner, admitted, client, claim).await?;
-    assert_eq!(repeat.disposition, ArenaDisposition::AlreadyClaimed);
-    assert_eq!(repeat.state.claimed_masks, [4, 0, 0]);
-
-    assert!(panel::panel_text(client).contains("Weapon: claimed"));
-
     let claim_payload = wire::encode_match_request(claim).map_err(debug)?;
     let (status, replayed_claim) = super::guild_wire_fixtures::exchange(
         owner,
@@ -432,6 +426,12 @@ async fn finish_greenhorn(
         wire::decode_match_result(&replayed_claim).map_err(debug)?,
         reward
     );
+
+    let repeat = client_command(owner, admitted, client, claim).await?;
+    assert_eq!(repeat.disposition, ArenaDisposition::AlreadyClaimed);
+    assert_eq!(repeat.state.claimed_masks, [4, 0, 0]);
+
+    assert!(panel::panel_text(client).contains("Weapon: claimed"));
 
     // TibiaWiki, The Arena / Greenhorn Rewards: 1,000 gp and one weapon choice.
     let records: (Vec<i64>, i64, i64, i64) = sqlx::query_as(
