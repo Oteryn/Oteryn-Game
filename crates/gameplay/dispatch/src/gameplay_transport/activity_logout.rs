@@ -30,6 +30,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return LogoutReply::Result(LogoutResult::Busy);
         }
+        // Scheduled idle removal can retry on the next cadence. Keep foreground
+        // preference while checking readiness so a busy background pass does not
+        // consume this tick's deadline before the release can return Busy.
+        let Ok(_foreground) = self.root.foreground_demand() else {
+            return LogoutReply::Result(LogoutResult::Busy);
+        };
+        if !self.root.is_ready() {
+            return LogoutReply::Result(LogoutResult::Busy);
+        }
         self.logout_activity_intent(admitted, None).await
     }
 
