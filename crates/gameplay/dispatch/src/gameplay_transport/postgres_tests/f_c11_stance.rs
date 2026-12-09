@@ -126,7 +126,7 @@ async fn exercise(
 ) -> TestResult {
     reset();
     let h = Harness::create_with_admission_seed(admin, "f_c11_stance", true, false).await?;
-    prepare_current_session(&h).await?;
+    let admission = prepare_current_session(&h).await?;
     if follow_up == FollowUp::Serene {
         h.seed_pvp_target().await?;
         observer::admit(&h).await?;
@@ -152,9 +152,9 @@ async fn exercise(
     };
     let active = generation.active().ok_or("active generation")?;
     let native = active.native_gameplay().ok_or("native gameplay")?;
+    tutorial_vitals_fixture::publish_native_activation(&h, &pin).await?;
+    let room = pin.qualified_room().clone();
     let mut deps = if matches!(follow_up, FollowUp::Spender | FollowUp::Serene) {
-        tutorial_vitals_fixture::publish_native_activation(&h, &pin).await?;
-        let room = pin.qualified_room().clone();
         let content_pin = ChannelContentPin::from_activation(
             world,
             1,
@@ -166,9 +166,7 @@ async fn exercise(
         );
         Dependencies::with_content_and_capacity(content_pin, room, native.spell_book().clone(), 24)?
     } else {
-        let mut deps = Dependencies::new()?;
-        deps.spells = native.spell_book().clone();
-        deps
+        Dependencies::with_content(pin.into_channel_pin(), room, native.spell_book().clone())?
     };
     if matches!(follow_up, FollowUp::Spender | FollowUp::Serene) {
         deps.combat_room = Some(deps.room.clone());
@@ -198,6 +196,16 @@ async fn exercise(
     let (facts, build) = initialize_build(&owner, session, vocation, 90).await?;
     let fence = current_fence(&owner, session).await?;
     admitted.item_fence = Some(fence.item_fence());
+    h.root
+        .initialize_admission_equipment(
+            &authority,
+            &h.node,
+            &fence.item_fence(),
+            active.identity().server_artifact_digest(),
+            admission.operation(),
+        )
+        .await
+        .map_err(debug)?;
     {
         let mut runtime = deps.runtime.lock().await;
         runtime
@@ -328,8 +336,6 @@ async fn exercise(
             .initialize_familiar_group(&authority, &h.node, current_fence(&owner, session).await?)
             .await
             .map_err(debug)?;
-        sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision,combat_mode) VALUES(encode($1,'hex')::uuid,1,1)")
-            .bind(fence.character_id.as_bytes().as_slice()).execute(&h.pool).await?;
         let party_member = if follow_up == FollowUp::Serene {
             Some(join_visible_party(&deps, &owner, admitted).await?)
         } else {
