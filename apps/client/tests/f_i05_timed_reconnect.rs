@@ -24,7 +24,7 @@ const ALDO: wire::world_spatial_entities::EntityRef = wire::world_spatial_entiti
 };
 const ACTIVE: u32 = 6529;
 const WORN: u32 = 6530;
-// Domain 9 payloads captured as wire bytes. Both carry backpack 1 and a
+// Domain 9 replay payloads. Both carry backpack 1 and a
 // single boots item under the connection's current handle.
 const EXPIRED_INVENTORY: &[u8] = &[
     10, 7, 8, 1, 16, 166, 22, 24, 1, 18, 7, 8, 7, 16, 130, 51, 24, 1,
@@ -88,7 +88,8 @@ async fn join(
         .await?;
         1
     } else {
-        let resume = wire::decode_wire_envelope(&frame)?.client_resume()?;
+        let envelope = wire::decode_wire_envelope(&frame)?;
+        let resume = envelope.client_resume()?;
         assert_eq!(resume.game_session_id, session);
         assert_eq!(resume.last_applied_server_sequence, 2);
         assert_eq!(resume.reconnect_material, b"timed-item-reconnect");
