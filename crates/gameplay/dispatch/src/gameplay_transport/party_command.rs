@@ -398,6 +398,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut failed_step = "transaction_begin";
         let mut hunt_reply = None;
         let mut retry_commit = hunt_mutation;
+        let mut hunt_plan: Option<(shared::Plan, [u8; 16])> = None;
         let outcome = loop {
             let pass = match self.root.checkout_semantic_pass().checkout_outcome() {
                 super::CheckoutOutcome::Acquired(pass) => pass,
@@ -419,10 +420,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &mut *view,
                 &mut hunt_reply,
                 &mut attempt.hunt_commit_attempted,
+                &mut hunt_plan,
             );
             let outcome = pass.run_with_context(&mut ctx, move |holder, deadline, ctx| {
             Box::pin(async move {
-                let (owner, permit, runtime, attack, step, session_view, hunt_reply, hunt_commit_attempted) = ctx;
+                let (owner, permit, runtime, attack, step, session_view, hunt_reply, hunt_commit_attempted, hunt_plan) = ctx;
                 let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
                 **step = "item_authority";
                 let authority = match item_tx::assert_spell_item_authority_in_transaction(&mut tx, permit, owner.root, owner.character, owner.holder, &fence, CommandRef::new(admitted.game_session_id, command), binding).await {
@@ -463,8 +465,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     match world_party::ingress::read_hunt_receipt(&mut tx, &authority, binding).await {
                         Ok(Some(payload)) => {
-                            **hunt_reply = Some((payload, view.source));
+                            let (_, snapshot) = hunt_reply.insert((payload, view.source));
                             super::command_write::record_committed();
+                            if let Some((plan, receipt)) = hunt_plan.take() {
+                                let _ = plan.apply_committed(&owner.states.analyser, receipt);
+                            } else if **hunt_commit_attempted && let Some(index) = hunt_index {
+                                // A busy retry dropped the runtime guard. Use the current
+                                // membership and interval rather than applying a stale plan.
+                                if let Ok(plan) = shared::prepare(&mut tx, &authority, snapshot, shared::Context {
+                                    runtime, streams: &owner.states.analyser, index, request: &HuntRequest::Interval,
+                                }).await {
+                                    let _ = plan.apply(&owner.states.analyser);
+                                }
+                            }
                             tx.rollback().await?;
                             return Ok(Ok(None));
                         }
@@ -506,6 +519,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     // Stage before COMMIT while the runtime guard excludes loot publication.
                     // Each member retains its candidate until the World receipt proves the outcome.
                     plan.stage_reset(&owner.states.analyser, receipt);
+                    **hunt_plan = Some((plan, receipt));
                     **hunt_commit_attempted = true;
                     **step = "hunt_commit";
                     let committed = crate::durability::party_kill_xp::commit_party_kill_transaction(tx, deadline).await;
@@ -518,7 +532,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         super::command_write::record_unresolved();
                         return Err(DurabilityError::CommitOutcomeUnknown);
                     }
-                    let _ = plan.apply_committed(&owner.states.analyser, receipt);
+                    if let Some((plan, receipt)) = hunt_plan.take() {
+                        let _ = plan.apply_committed(&owner.states.analyser, receipt);
+                    }
                     **hunt_reply = Some((payload, snapshot));
                     super::command_write::record_committed();
                     return Ok(Ok(None));

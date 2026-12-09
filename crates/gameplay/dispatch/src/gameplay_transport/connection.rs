@@ -1634,17 +1634,27 @@ fn world_weather_delta(
 }
 
 #[cfg(any(test, feature = "test-support"))]
-pub async fn serve_admitted<S, A>(
-    stream: &mut S,
+pub fn serve_admitted<'a, S, A>(
+    stream: &'a mut S,
     admitted: AdmittedSession,
-    authority: &A,
+    authority: &'a A,
     policy: LivenessPolicy,
-) -> ConnectionEnd
+) -> std::pin::Pin<Box<impl Future<Output = ConnectionEnd> + 'a>>
 where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
-    serve_admitted_by(stream, admitted, authority, policy, None).await
+    Box::pin(serve_admitted_by(stream, admitted, authority, policy, None))
+}
+
+#[cfg(test)]
+fn start_test_authority_ready<A: FreshAdmissionAuthority>(
+    authority: &A,
+) -> std::pin::Pin<Box<impl Future<Output = ()>>> {
+    // Construct the readiness coroutine outside the serving future's stack frame.
+    Box::pin(super::monk_save::postgres_tests::maintain_authority_ready(
+        authority,
+    ))
 }
 
 pub(super) async fn serve_admitted_by<S, A>(
@@ -1661,7 +1671,7 @@ where
     #[cfg(test)]
     {
         // Deadline fixtures may deliberately hold the root until serving ends.
-        let ready = super::monk_save::postgres_tests::maintain_authority_ready(authority);
+        let ready = start_test_authority_ready(authority);
         if let Some(deadline) = deadline {
             let _ = tokio::time::timeout_at(deadline, ready).await;
         } else {
@@ -1702,7 +1712,7 @@ where
             .await;
     }
     #[cfg(test)]
-    super::monk_save::postgres_tests::maintain_authority_ready(authority).await;
+    start_test_authority_ready(authority).await;
     end
 }
 

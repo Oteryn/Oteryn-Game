@@ -1,4 +1,5 @@
 use super::party_membership_fixtures::{HuntCase, run_hunt};
+use oteryn_protocol_oteryn::analyser_party::ValuationSource;
 
 #[test]
 fn analyser_party_reset_through_route_clears_shared_measurements() -> super::TestResult {
@@ -298,4 +299,26 @@ fn analyser_party_write(lose_ack: Option<bool>, resume: bool) -> super::TestResu
         h.cleanup().await.map_err(debug)?;
         Ok(())
     })
+}
+
+#[test]
+fn analyser_party_inline_leader_valuation_recovery_keeps_late_joiner_loot() -> super::TestResult {
+    run_inline_recovery(HuntCase::InlineRecovery(ValuationSource::Leader))
+}
+
+#[test]
+fn analyser_party_inline_market_valuation_recovery_keeps_late_joiner_loot() -> super::TestResult {
+    run_inline_recovery(HuntCase::InlineRecovery(ValuationSource::Market))
+}
+
+#[test]
+fn analyser_party_inline_reset_recovery_installs_the_interval_before_reply() -> super::TestResult {
+    run_inline_recovery(HuntCase::InlineResetRecovery)
+}
+
+fn run_inline_recovery(case: HuntCase) -> super::TestResult {
+    let Some(admin) = crate::bestiary_postgres_harness::configured_admin() else {
+        return Ok(());
+    };
+    run_hunt(admin, case)
 }

@@ -261,6 +261,12 @@ impl AnalyserStreams {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn hunt_reset_pending(&self, session: GameSessionId) -> Option<bool> {
+        let streams = self.0.lock().ok()?;
+        Some(streams.get(&session)?.pending_hunt_reset.is_some())
+    }
+
     pub(super) fn settle_hunt_reset<'a>(
         &self,
         members: impl Iterator<Item = &'a LocalMember>,

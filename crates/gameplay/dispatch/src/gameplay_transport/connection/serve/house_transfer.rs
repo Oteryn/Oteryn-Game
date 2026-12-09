@@ -128,6 +128,30 @@ pub(super) struct Join<'a> {
 }
 
 /// House custody serves commands within the admitted House scope.
+// Keep the House coroutine's construction out of the Channel poll frame.
+#[inline(never)]
+pub(super) fn start<'a, 'root: 'a, S, A>(
+    stream: &'a mut S,
+    admitted: AdmittedSession,
+    authority: &'a A,
+    root_authority: &'root A,
+    server_messages: &'a mut Option<ServerMessageConnection<'root, A>>,
+    join: Join<'a>,
+) -> std::pin::Pin<Box<impl Future<Output = Result<AdmittedSession, Box<ConnectionEnd>>> + 'a>>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
+    Box::pin(serve(
+        stream,
+        admitted,
+        authority,
+        root_authority,
+        server_messages,
+        join,
+    ))
+}
+
 pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
     stream: &mut S,
     mut admitted: AdmittedSession,

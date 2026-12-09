@@ -414,6 +414,18 @@ where
     ))
 }
 
+#[inline(never)]
+fn start_hold_refused<S>(
+    stream: &mut S,
+    admitted: AdmittedSession,
+    policy: LivenessPolicy,
+) -> std::pin::Pin<Box<impl Future<Output = ConnectionEnd> + '_>>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    Box::pin(hold_refused(stream, admitted, policy))
+}
+
 async fn write_join_snapshot<S: AsyncWrite + Unpin>(
     stream: &mut S,
     fence: crate::gameplay_transport::spell_cooldowns::JoinSnapshotFence,
@@ -567,7 +579,7 @@ where
         }) {
             // House services carry their own routing and view futures. Keep that
             // branch off the Channel connection's inline future, as for autowalk.
-            admitted = match Box::pin(house_transfer::serve(
+            admitted = match house_transfer::start(
                 stream,
                 admitted,
                 authority,
@@ -580,7 +592,7 @@ where
                     deadline: join_deadline.take(),
                     repaired_io: repaired_io.take(),
                 },
-            ))
+            )
             .await
             {
                 Ok(next) => next,
@@ -600,7 +612,7 @@ where
             return if join_deadline.is_some() {
                 join_unavailable_by(stream, admitted, generation, join_deadline).await
             } else {
-                Box::pin(hold_refused(stream, admitted, policy)).await
+                start_hold_refused(stream, admitted, policy).await
             };
         };
         record_join_progress("baseline", admitted.first_entry);
@@ -613,12 +625,12 @@ where
             return if join_deadline.is_some() {
                 join_unavailable_by(stream, admitted, generation, join_deadline).await
             } else {
-                Box::pin(hold_refused(stream, admitted, policy)).await
+                start_hold_refused(stream, admitted, policy).await
             };
         };
         // Keep the join snapshot and its temporary session state out of the
         // connection coroutine, which also carries the live command path.
-        let setup = Box::pin(setup::prepare(
+        let setup = setup::start(
             stream,
             &mut admitted,
             authority,
@@ -626,7 +638,7 @@ where
             actor,
             baseline,
             integrity,
-        ));
+        );
         let prepared = match join_deadline.take() {
             Some(deadline) => crate::durability::with_holder_deadline(deadline, setup).await,
             None => setup.await,

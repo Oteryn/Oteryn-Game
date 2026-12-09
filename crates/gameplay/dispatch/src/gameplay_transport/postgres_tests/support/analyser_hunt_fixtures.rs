@@ -63,6 +63,9 @@ pub(super) async fn check(
             )
             .ok_or("analyser snapshot")?;
     }
+    if matches!(case, HuntCase::InlineRecovery(_) | HuntCase::InlineResetRecovery) {
+        return check_inline_recovery(owner, players, case).await;
+    }
     let key = "oteryn:item.tibia.i3415";
     let item = index
         .definition_ref("Item", key, "definition-r1")
@@ -319,6 +322,97 @@ pub(super) async fn check(
     assert_eq!(
         wire::HuntInterval::decode(&read)?.source,
         wire::ValuationSource::Market
+    );
+    Ok(())
+}
+
+async fn check_inline_recovery(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    players: &mut [AdmittedSession],
+    case: HuntCase,
+) -> TestResult {
+    use super::{
+        daily_reward_fixtures::{results, serve},
+        party_membership_fixtures::{Step, roundtrip},
+    };
+    use crate::gameplay_transport::party_command::{LOSE_PARTY_HUNT_COMMIT_ACK, party_member_handle};
+    use oteryn_protocol_oteryn::{CommandStatus, party::PartyDisposition};
+    use std::cell::Cell;
+
+    let [leader, _, member] = players else {
+        return Err("party fixture players".into());
+    };
+    let reset = wire::COMMAND_TYPE_ANALYSER_PARTY_RESET;
+    let (mutation, source) = if let HuntCase::InlineRecovery(source) = case {
+        let (_, frames) = serve(owner, leader, &[(reset, &[])]).await?;
+        let replies = results(&frames)?;
+        assert_eq!(replies.len(), 1);
+        assert_eq!(replies[0].1, CommandStatus::Accepted);
+        assert_eq!(wire::HuntInterval::decode(&replies[0].2)?.members.len(), 2);
+
+        let joined = roundtrip(owner, member, &[Step::Query, Step::Accept]).await?;
+        assert_eq!(joined[1].disposition, PartyDisposition::Ok);
+        (wire::HuntRequest::Valuation(source, vec![]), source)
+    } else {
+        (wire::HuntRequest::Reset, wire::ValuationSource::Market)
+    };
+    let (kind, body) = mutation.encode()?;
+
+    let command = leader.continuity.next_command_id;
+    let (_, frames) = LOSE_PARTY_HUNT_COMMIT_ACK
+        .scope(Cell::new(true), async {
+            let reply = serve(owner, leader, &[(kind, &body)]).await?;
+            assert!(!LOSE_PARTY_HUNT_COMMIT_ACK.with(Cell::get));
+            Ok::<_, Box<dyn std::error::Error>>(reply)
+        })
+        .await?;
+    let replies = results(&frames)?;
+    assert_eq!(replies.len(), 1);
+    assert_eq!(
+        (replies[0].0, replies[0].1),
+        (command, CommandStatus::Accepted)
+    );
+    let recovered = wire::HuntInterval::decode(&replies[0].2)?;
+    assert_eq!((recovered.number, recovered.source), (1, source));
+    assert_eq!(recovered.members.len(), 3);
+    assert_eq!(
+        owner.states.analyser.hunt_reset_pending(member.game_session_id),
+        Some(false),
+        "the recovered reset must settle before the reply"
+    );
+
+    let loot = 37;
+    owner.states.analyser.push(
+        member.runtime_actor.ok_or("member actor")?,
+        member.game_session_id,
+        AnalyserFact::KillLoot {
+            race: None,
+            corpse_items: vec![],
+            gold: loot,
+        },
+    );
+    let (_, frames) = serve(
+        owner,
+        leader,
+        &[(wire::COMMAND_TYPE_ANALYSER_PARTY_INTERVAL, &[])],
+    )
+    .await?;
+    let replies = results(&frames)?;
+    assert_eq!(replies.len(), 1);
+    assert_eq!(replies[0].1, CommandStatus::Accepted);
+    let interval = wire::HuntInterval::decode(&replies[0].2)?;
+    assert_eq!((interval.number, interval.source), (1, source));
+    let character = member.item_fence.ok_or("member fence")?.character_id;
+    let handle = party_member_handle(*leader, *character.as_bytes()).ok_or("member handle")?;
+    let row = interval
+        .members
+        .iter()
+        .find(|row| row.handle == handle)
+        .ok_or("member totals")?;
+    assert!(row.available);
+    assert_eq!(
+        row.loot_value, loot,
+        "the shared interval must include the member's post-reply loot"
     );
     Ok(())
 }

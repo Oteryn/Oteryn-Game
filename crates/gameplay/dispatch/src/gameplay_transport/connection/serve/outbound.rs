@@ -377,7 +377,7 @@ where
     } else {
         dispatch
     };
-    emit(
+    start_emit(
         stream,
         authority,
         session,
@@ -388,6 +388,32 @@ where
     )
     .await?;
     super::analyser::emit(stream, authority, session).await
+}
+
+// The result publication frame stays live while post-command projections run.
+#[inline(never)]
+fn start_emit<'a, S, A>(
+    stream: &'a mut S,
+    authority: &'a A,
+    session: &'a mut ServeState,
+    command: oteryn_protocol_oteryn::ClientCommandView<'a>,
+    dispatch: Dispatch,
+    npc_relocation: Option<WorldSpatialObservation>,
+    training_logged_out: bool,
+) -> std::pin::Pin<Box<impl Future<Output = Result<(), ServeEnd>> + 'a>>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
+    Box::pin(emit(
+        stream,
+        authority,
+        session,
+        command,
+        dispatch,
+        npc_relocation,
+        training_logged_out,
+    ))
 }
 
 async fn emit<S, A>(

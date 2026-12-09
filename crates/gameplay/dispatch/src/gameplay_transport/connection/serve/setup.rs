@@ -28,6 +28,26 @@ impl JoinFailure {
 /// A join that could not be prepared reports `SESSION_JOIN_UNAVAILABLE` before the same end;
 /// a failed snapshot write has no transport left to report on, and a session that already
 /// joined ends as before (FND-02 §13.3: unresolved pending work only disconnects).
+// The live loop must not retain scratch space for constructing the join coroutine.
+#[inline(never)]
+pub(super) fn start<'a, S, A>(
+    stream: &'a mut S,
+    admitted: &'a mut AdmittedSession,
+    authority: &'a A,
+    policy: LivenessPolicy,
+    actor: ExactActorRef,
+    baseline: WorldSpatialObservation,
+    integrity: integrity::Integrity,
+) -> std::pin::Pin<Box<impl Future<Output = Result<ServeState, ServeEnd>> + 'a>>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
+    Box::pin(prepare(
+        stream, admitted, authority, policy, actor, baseline, integrity,
+    ))
+}
+
 pub(super) async fn prepare<S, A>(
     stream: &mut S,
     admitted: &mut AdmittedSession,
