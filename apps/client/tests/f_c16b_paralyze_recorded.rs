@@ -16,7 +16,7 @@ use wire::world_spatial_entities::{
 };
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
-const CAPS: &[u32] = &[4, 6, 15, 276, 502];
+const CAPS: &[u32] = &[4, 6, 13, 15, 25, 276, 502];
 const LIMIT: Duration = Duration::from_secs(5);
 const TARGET: EntityRef = EntityRef {
     identity: [8; 16],
@@ -53,7 +53,7 @@ fn own() -> WorldSpatialEntity {
         },
         detail: EntityDetail::Actor {
             direction: StepDirection::East,
-            appearance_ref: 0,
+            appearance_ref: 1,
             health_percent: 100,
         },
     }
@@ -67,6 +67,11 @@ fn target(x: i32, duration: u32, revision: u64) -> WorldSpatialEntity {
             ..ActorMotion::default()
         }),
         entity: TARGET,
+        detail: EntityDetail::Actor {
+            direction: StepDirection::East,
+            appearance_ref: 2,
+            health_percent: 100,
+        },
         position: ActorPosition {
             x,
             ..own().position
@@ -135,6 +140,24 @@ async fn recorded_peer(mut peer: DuplexStream) -> Result<(), Error> {
         &EntityLights::new(),
     )
     .map_err(|error| format!("{error:?}"))?;
+    // Actor motion requires the existing appearance dictionary for visible players.
+    let mut looks = wire::appearance::Snapshot::decode(include_bytes!(
+        "../../../crates/protocol-oteryn/tests/fixtures/appearance_snapshot_v1.bin"
+    ))
+    .map_err(|error| format!("{error:?}"))?;
+    looks.catalogue.context.content_generation = [7; 32];
+    let mut own_look = looks.bindings.first().ok_or("recorded outfit")?.clone();
+    own_look.context = looks.catalogue.context;
+    own_look.entity = own().entity;
+    own_look.appearance_ref = 1;
+    let other_look = wire::appearance::Binding {
+        entity: TARGET,
+        appearance_ref: 2,
+        ..own_look.clone()
+    };
+    looks.bindings = vec![own_look, other_look];
+    looks.high_water = 2;
+    let appearance = looks.encode().map_err(|error| format!("{error:?}"))?;
     for frame in wire::encode_single_chunk_snapshot(
         1,
         1,
@@ -157,6 +180,12 @@ async fn recorded_peer(mut peer: DuplexStream) -> Result<(), Error> {
                 revision: 1,
                 snapshot_type: 1,
                 payload: &inventory,
+            },
+            wire::DomainSnapshot {
+                domain_id: 21,
+                revision: 1,
+                snapshot_type: 1,
+                payload: &appearance,
             },
         ],
     )? {
