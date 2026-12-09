@@ -232,17 +232,12 @@ fn scenario(case: Case) -> TestResult {
             client.shutdown().await?;
             result
         };
-        let (end, result) = join_two(
-            DurabilityRoot::with_holder_owner(serve_admitted(
-                &mut server,
-                admitted,
-                &owner,
-                IDLE_LIVENESS,
-            )),
-            DurabilityRoot::with_holder_owner(client_flow),
-        )
-        .await;
-        result?;
+        let serving = async {
+            let end = serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS).await;
+            drop(server);
+            end
+        };
+        let end = serve_with_maintenance(&owner, serving, client_flow).await?;
         let ConnectionEnd::AdmittedThenDisconnected(ended) = end else {
             return Err(format!("unexpected connection end {end:?}").into());
         };
@@ -588,8 +583,7 @@ async fn resume_and_fence(
         drop(server);
         end
     };
-    let (end, result) = join_two(serving, driving).await;
-    result?;
+    let end = serve_with_maintenance(owner, serving, driving).await?;
     let ConnectionEnd::AdmittedThenClosed(
         current,
         FoundationProtocolError::StaleConnectionGeneration,
@@ -602,6 +596,29 @@ async fn resume_and_fence(
         resumed.continuity.next_command_id
     );
     Ok(current)
+}
+
+async fn serve_with_maintenance(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    server: impl Future<Output = ConnectionEnd>,
+    client: impl Future<Output = TestResult>,
+) -> TestResult<ConnectionEnd> {
+    let connection = join_two(
+        DurabilityRoot::with_holder_owner(server),
+        DurabilityRoot::with_holder_owner(client),
+    );
+    // The live node services holder demand while a connection is in a step.
+    tokio::select! {
+        outcome = tokio::time::timeout(Duration::from_secs(30), connection) => {
+            let (end, result) = outcome?;
+            result?;
+            Ok(end)
+        }
+        maintenance = super::item_craft_fixtures::maintain_ready(owner) => {
+            maintenance?;
+            Err("durability maintenance ended before the connection".into())
+        }
+    }
 }
 
 fn capture(generation: u64, domain: u32, revision: u64, payload: &[u8]) {
