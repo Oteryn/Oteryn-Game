@@ -121,7 +121,7 @@ fn check_refusal(name: &'static str, refusal: Refusal) -> TestResult {
                 let mut admitted = deps.admitted;
                 admitted.first_entry = FirstEntryOutcome::Positioned;
                 admitted.continuity.selected_capabilities =
-                    SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 13, 82])
+                    SelectedCapabilities::select(owner.offered_capabilities(), &[6, 13, 82])
                         .ok_or("push capability")?;
                 deps.runtime
                     .lock()
