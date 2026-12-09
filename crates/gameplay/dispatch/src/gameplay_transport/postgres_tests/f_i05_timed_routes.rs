@@ -815,15 +815,20 @@ async fn cast_and_decay(
         (1_i32, "oteryn:item.tibia.i330"),
         (2_i32, "oteryn:item.tibia.i306"),
     ] {
+        let mut aging = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *aging)
+            .await?;
         let changed = sqlx::query(
             "UPDATE game_spell_field_temporal_schedules SET expires_at_unix_ms=source_stage+1
              WHERE item_instance_id=$1 AND source_stage=$2",
         )
         .bind(item)
         .bind(stage)
-        .execute(&h.pool)
+        .execute(&mut *aging)
         .await?;
         assert_eq!(changed.rows_affected(), 1);
+        aging.commit().await?;
         owner.clock_origin -= Duration::from_secs(2);
         owner.drain_source_item_deadlines().await;
         custody(key, i64::from(stage)).await?;
