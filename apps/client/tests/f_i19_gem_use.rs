@@ -49,8 +49,10 @@ fn play_use(disposition: UseDisposition) -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
-            oteryn_client_runtime::ClientRuntime::new()?
-                .block_on(async { tokio::time::timeout(LIMIT, scenario(disposition)).await? })?
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(async { tokio::time::timeout(LIMIT, scenario(disposition)).await? })
         })?
         .join()
         .map_err(|_| "I19 client scenario panicked")?
