@@ -525,7 +525,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     item_view.as_ref(),
                 );
                 if projected_instance {
-                    if let Some(outcome) = destroy().await {
+                    if let Some(outcome) = destroy().await.transpose().map_err(|_| issued_unknown)? {
                         return Ok(Dispatch::Use(outcome));
                     }
                     // The House owner may already have sent its write.
@@ -624,7 +624,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 {
                     return Ok(Dispatch::Use(outcome));
                 }
-                if !projected_instance && let Some(outcome) = destroy().await {
+                if !projected_instance && let Some(outcome) = destroy().await.transpose().map_err(|_| issued_unknown)? {
                     return Ok(Dispatch::Use(outcome));
                 }
                 // House destroy binds before its durable write, so a missing result with a

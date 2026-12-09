@@ -49,6 +49,11 @@ fn outcome(disposition: UseDisposition) -> UseOutcome {
     }
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static SOUL_CORE_CANDIDATE_CHECKOUT: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn dispatch_soulpit_items(
         &self,
@@ -112,6 +117,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .as_ref()
             .is_some_and(|definition| is_soul_core_craft_source(native, definition))
         {
+            #[cfg(test)]
+            if let Ok(barrier) = SOUL_CORE_CANDIDATE_CHECKOUT.try_with(std::sync::Arc::clone) {
+                barrier.0.notify_one();
+                barrier.1.notified().await;
+            }
             match self
                 .root
                 .has_soul_core_craft_candidate(
@@ -125,11 +135,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 Ok(true) => {}
                 Ok(false) => return Ok(None),
-                Err(crate::durability::DurabilityError::HolderBusy(busy)) => {
-                    crate::gameplay_transport::park_command(busy);
-                    return Ok(None);
+                Err(error) => {
+                    // Checkout refusal issued no write. Stop this attempt before
+                    // another USE_WITH owner can handle the retained command.
+                    super::flag_checkout(error);
+                    return Err(());
                 }
-                Err(_) => return Err(()),
             }
         }
 

@@ -9,6 +9,10 @@ fn b1t_resident_destroys_house_furniture_i2296_lost_ack_postgres() -> TestResult
 #[test]
 fn b1t_resident_destroys_house_furniture_i4995_lost_ack_postgres() -> TestResult { run_case(Case::ResidentLostAck(4995)) }
 #[test]
+fn b1t_owner_destroy_retries_busy_acl_checkout_postgres() -> TestResult {
+    run_case(Case::OwnerBusy)
+}
+#[test]
 fn b1t_resident_destroy_postgres() -> TestResult { run_case(Case::Resident) }
 #[test]
 fn b1t_non_resident_destroy_rejected_postgres() -> TestResult { run_case(Case::NonResident) }

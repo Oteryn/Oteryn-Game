@@ -21,14 +21,23 @@ fn soulpit_craft_wire_custody_replay_refusals_and_ground_delivery() -> TestResul
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario().map_err(|error| error.to_string()))?
+        .spawn(|| scenario(false).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "Soulpit craft PostgreSQL scenario panicked")??;
     eprintln!("SOULPIT POSTGRES_CASE_COMPLETED: wire custody replay refusals ground delivery");
     Ok(())
 }
 
-fn scenario() -> TestResult {
+#[test]
+fn soulpit_craft_retries_busy_candidate_checkout_postgres() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "soulpit-busy-candidate",
+        256 << 20,
+        || scenario(true),
+    )
+}
+
+fn scenario(busy_candidate: bool) -> TestResult {
     run(async |admin| {
         let harness =
             Harness::create_with_admission_seed(admin, "soulpit_craft", true, false).await?;
@@ -181,6 +190,30 @@ fn scenario() -> TestResult {
             use_with_position: None,
         };
         let placeholder = encode_item_use_intent(&intent).map_err(debug)?;
+
+        if busy_candidate {
+            let result: TestResult = async {
+                let (next, result, _) = super::b1t_house_destroy_wire::with_busy_use_checkout(
+                    &owner,
+                    &crate::gameplay_transport::soulpit::SOUL_CORE_CANDIDATE_CHECKOUT,
+                    exchange(&owner, admitted, 1, &placeholder, Some(refs(rat, orc)?)),
+                )
+                .await??;
+                assert_eq!(result, UseDisposition::Committed);
+                assert_eq!(next.continuity.next_command_id, 2);
+                assert_eq!(quantity(&harness, 71).await?, 3);
+                assert_eq!(quantity(&harness, 72).await?, 1);
+                assert_eq!(receipt_count(&harness).await?, 1);
+                eprintln!("SOULPIT POSTGRES_CASE_COMPLETED: busy candidate checkout");
+                Ok(())
+            }
+            .await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            harness.cleanup().await?;
+            return result;
+        }
 
         let before_stale = custody_snapshot(&harness).await?;
         let house = crate::durability::house_scope_handoff::HouseId::new(
@@ -784,10 +817,13 @@ async fn exchange(
             .write_all(&frame)
             .await
             .map_err(|error| format!("Soulpit command{command_id} command frame write: {error}"))?;
-        client
-            .shutdown()
-            .await
-            .map_err(|error| format!("Soulpit command{command_id} command half-close: {error}"))?;
+        let wait_for_retry =
+            crate::gameplay_transport::soulpit::SOUL_CORE_CANDIDATE_CHECKOUT.try_with(|_| ()).is_ok();
+        if !wait_for_retry {
+            client.shutdown().await.map_err(|error| {
+                format!("Soulpit command{command_id} command half-close: {error}")
+            })?;
+        }
         loop {
             let raw = super::item_look_fixtures::read_frame(&mut client)
                 .await
@@ -799,6 +835,9 @@ async fn exchange(
                     let disposition =
                         oteryn_protocol_oteryn::world_object::decode_use_result(result.payload)
                             .map_err(debug)?;
+                    if wait_for_retry {
+                        client.shutdown().await?;
+                    }
                     return Ok::<_, Box<dyn std::error::Error>>((disposition, actual));
                 }
             }

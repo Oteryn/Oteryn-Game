@@ -32,13 +32,22 @@ pub(super) async fn exchange(
     let lost_ack = matches!(case, Case::ResidentLostAck(_));
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = async {
-        let result = observe_destroy_writer(
+        let operation = observe_destroy_writer(
             owner,
             admitted,
             lost_ack,
             serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
-        )
-        .await;
+        );
+        let result = if case == Case::OwnerBusy {
+            with_busy_use_checkout(
+                owner,
+                &crate::gameplay_transport::house_destroy::HOUSE_DESTROY_ACL_CHECKOUT,
+                operation,
+            )
+            .await
+        } else {
+            Ok(operation.await)
+        };
         drop(server);
         result
     };
@@ -65,7 +74,7 @@ pub(super) async fn exchange(
         // the durable assertions prove the House item was not admitted for mutation.
         let map_target = if matches!(
             case,
-            Case::Resident | Case::ResidentLostAck(_) | Case::Guest
+            Case::Resident | Case::OwnerBusy | Case::ResidentLostAck(_) | Case::Guest
         ) {
             target_handle.ok_or("snapshot House furniture handle")?
         } else {
@@ -104,17 +113,18 @@ pub(super) async fn exchange(
             }
         }
     };
-    let ((end, stalled), driven) = tokio::time::timeout(
+    let (served, driven) = tokio::time::timeout(
         std::time::Duration::from_secs(30),
         super::fixture::join_two(serving, driving),
     )
     .await?;
     let (payload, terminal) = driven?;
+    let (end, stalled) = served.map_err(|error| format!("{error}; terminal={terminal:?}"))?;
     let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
         return Err(format!("House destroy connection ended with {end:?}").into());
     };
     eprintln!("B1T_PG_ASSERTIONS {case:?}");
-    let expected = if matches!(case, Case::Resident | Case::ResidentLostAck(_)) {
+    let expected = if matches!(case, Case::Resident | Case::OwnerBusy | Case::ResidentLostAck(_)) {
         UseDisposition::Committed
     } else {
         UseDisposition::Rejected
@@ -158,6 +168,60 @@ pub(super) async fn exchange(
         assert_eq!(durable_state(h, target_instance).await?, Some((0, 1, 1, 1)));
     }
     Ok(())
+}
+
+/// Force a real checkout refusal, then require the wire command to park.
+pub(super) async fn with_busy_use_checkout<T: std::fmt::Debug>(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    at_checkout: &'static tokio::task::LocalKey<std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>>,
+    operation: impl Future<Output = T>,
+) -> TestResult<T> {
+    use crate::gameplay_transport::{ROPE_HOLDER_REGISTRATIONS, RopeHolderRegistration};
+    use std::sync::Arc;
+    use tokio::sync::{Notify, mpsc};
+
+    let barrier = Arc::new((Notify::new(), Notify::new()));
+    let (send, mut registrations) = mpsc::unbounded_channel();
+    let mut operation = std::pin::pin!(at_checkout.scope(
+        Arc::clone(&barrier),
+        ROPE_HOLDER_REGISTRATIONS.scope(send, operation),
+    ));
+    tokio::select! {
+        () = barrier.0.notified() => {}
+        result = &mut operation => return Err(format!("USE_WITH ended before the checkout: {result:?}").into()),
+    }
+    let holder = owner.root.issue_ready_semantic_pass().await?;
+    // Only a park after this checkout proves the targeted retry.
+    while registrations.try_recv().is_ok() {}
+    barrier.1.notify_one();
+    let (finished, refused) = crate::durability::observe_checkout_refusal(poll_fn(|cx| {
+        Poll::Ready(match operation.as_mut().poll(cx) {
+            Poll::Ready(result) => Some(result),
+            Poll::Pending => None,
+        })
+    }))
+    .await;
+    // The selected checkout has run. Release before the serve fixture's end-of-stream
+    // readiness check, which also needs the holder if the command closes on error.
+    holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    assert!(refused.is_some(), "USE_WITH did not reach the busy checkout");
+    if let Some(result) = finished {
+        return Err(format!("USE_WITH ended before parking at the busy checkout: {result:?}").into());
+    }
+    loop {
+        tokio::select! {
+            biased;
+            result = &mut operation => return Err(format!("USE_WITH ended before parking at the busy checkout: {result:?}").into()),
+            registration = registrations.recv() => {
+                if registration == Some(RopeHolderRegistration::Command) {
+                    break;
+                }
+            }
+        }
+    }
+    eprintln!("USE_WITH_PG_PARKED");
+    barrier.1.notify_one();
+    Ok(operation.await)
 }
 
 async fn observe_destroy_writer<F: Future>(
@@ -236,7 +300,8 @@ async fn assert_guest_destroy_gate(
         intent,
         Some(&view),
     )
-    .await;
+    .await
+    .transpose()?;
     eprintln!("B1T_PG_DESTROY_OWNER_ASSERTIONS Guest");
     assert_eq!(
         result.map(|outcome| outcome.disposition),

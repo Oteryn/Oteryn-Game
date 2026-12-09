@@ -27,7 +27,7 @@ const OFFERS: &[OfferedCapability] = &[
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Case { ResidentLostAck(u32), Resident, NonResident, Guest, WrongScope, ChannelIdle, ChannelSpellReserved }
+pub(super) enum Case { ResidentLostAck(u32), Resident, OwnerBusy, NonResident, Guest, WrongScope, ChannelIdle, ChannelSpellReserved }
 
 pub(super) fn run_case(case: Case) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
@@ -197,7 +197,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
             && states.spell_idle(&runtime, deps.actor, admitted.game_session_id);
         assert_eq!(old_expression, case == Case::ChannelIdle);
     }
-    let target = if matches!(case, Case::Resident | Case::ResidentLostAck(_)) {
+    let target = if matches!(case, Case::Resident | Case::OwnerBusy | Case::ResidentLostAck(_)) {
         successful_target(
             admitted,
             active.native_gameplay().ok_or("active native gameplay")?,

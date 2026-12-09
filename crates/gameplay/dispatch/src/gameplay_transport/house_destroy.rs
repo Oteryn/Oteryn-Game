@@ -4,12 +4,12 @@ use super::connection::{FreshAdmissionAuthority, UseCommand, UseOutcome};
 use super::house_furnishing::{destroy_remains, destroy_roll_succeeds, is_destroy_weapon};
 use super::item_view::{ItemKey, SessionItemView};
 use crate::content::ReferenceItemField;
-use crate::durability::CheckoutOutcome;
 use crate::durability::house_furniture_destroy::{HouseDestroyCommand, HouseDestroyOutcome};
 use crate::durability::house_scope_handoff::HouseId;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::spell_item_transaction::begin_spell_owner_transaction;
+use crate::durability::{CheckoutOutcome, DurabilityError};
 use crate::foundation::ExactActorRef;
 use oteryn_gameplay_entities::carrier::ChannelRuntimeV1;
 use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseDisposition, UseIntent, UseTarget};
@@ -59,7 +59,7 @@ pub(super) async fn dispatch_map_use<A: FreshAdmissionAuthority>(
     command: UseCommand,
     intent: UseIntent,
     view: Option<&SessionItemView>,
-) -> Option<UseOutcome> {
+) -> Option<Result<UseOutcome, DurabilityError>> {
     let UseTarget::Item(source_handle) = intent.target else {
         return None;
     };
@@ -75,13 +75,15 @@ pub(super) async fn dispatch_map_use<A: FreshAdmissionAuthority>(
                     source_key,
                     wooden_bars::Target::Object(target),
                 )
-                .await;
+                .await
+                .map(Ok);
         }
         MapUseTarget::Item(handle) => match view?.resolve(handle)? {
             key @ ItemKey::MapBase { .. } => {
                 return authority
                     .destroy_map_bars(actor, command, source_key, wooden_bars::Target::Handle(key))
-                    .await;
+                    .await
+                    .map(Ok);
             }
             ItemKey::Instance(instance) => instance,
             _ => return None,
@@ -139,6 +141,11 @@ fn destroy_roll(root: [u8; 32], occurrence: [u8; 16], label: &str) -> Option<u8>
         }
         draw_index = draw_index.checked_add(1)?;
     }
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static HOUSE_DESTROY_ACL_CHECKOUT: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -236,16 +243,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         fence: CurrentCharacterItemFence,
         house: &HouseId,
-    ) -> bool {
+    ) -> CheckoutOutcome<bool> {
         if house.runtime_scope().ok() != Some(fence.runtime_scope) {
-            return false;
+            return CheckoutOutcome::Acquired(false);
         }
         let Some(active) = self.active_generation else {
-            return false;
+            return CheckoutOutcome::Failed(DurabilityError::Unavailable);
         };
-        let CheckoutOutcome::Acquired(pass) = self.root.checkout_semantic_pass().checkout_outcome()
-        else {
-            return false;
+        #[cfg(test)]
+        if let Ok(barrier) = HOUSE_DESTROY_ACL_CHECKOUT.try_with(std::sync::Arc::clone) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+        }
+        let pass = match self.root.checkout_semantic_pass().checkout_outcome() {
+            CheckoutOutcome::Acquired(pass) => pass,
+            CheckoutOutcome::Busy(busy) => return CheckoutOutcome::Busy(busy),
+            CheckoutOutcome::Failed(error) => return CheckoutOutcome::Failed(error),
         };
         let world = *house.world_id().as_bytes();
         let key = house.house_key().to_owned();
@@ -273,7 +286,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })
         })
         .await
-        .unwrap_or(false)
+        .map_or_else(CheckoutOutcome::Failed, CheckoutOutcome::Acquired)
     }
 
     pub(in crate::gameplay_transport) async fn destroy_house_furniture_impl(
@@ -281,7 +294,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         command: UseCommand,
         input: HouseDestroyCommand,
-    ) -> Option<UseOutcome> {
+    ) -> Option<Result<UseOutcome, DurabilityError>> {
         let fence = command.item_fence?;
         let _permit = self.optional_spell_lane_permit().await?;
         {
@@ -290,11 +303,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if states.is_dead(actor)
                 || !furniture_actor_idle(&runtime, &states, actor, command.game_session_id)
             {
-                return Some(UseOutcome::rejected());
+                return Some(Ok(UseOutcome::rejected()));
             }
         }
-        if !self.can_attempt_house_destroy(fence, &input.house).await {
-            return Some(UseOutcome::rejected());
+        match self.can_attempt_house_destroy(fence, &input.house).await {
+            CheckoutOutcome::Acquired(true) => {}
+            CheckoutOutcome::Acquired(false) => return Some(Ok(UseOutcome::rejected())),
+            CheckoutOutcome::Busy(busy) => {
+                super::park_command(busy);
+                return Some(Err(DurabilityError::HolderBusy(busy)));
+            }
+            CheckoutOutcome::Failed(error) => {
+                super::operator_event(&format!(
+                    "house furniture destroy ACL unavailable: {error:?}"
+                ));
+                return Some(Err(error));
+            }
         }
         if !self.bind_use_receipt_owner(
             command,
@@ -302,7 +326,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 std::sync::Arc::new(input.clone()),
             )),
         ) {
-            return Some(UseOutcome::rejected());
+            return Some(Ok(UseOutcome::rejected()));
         }
         let result = match self
             .root
@@ -317,7 +341,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return None;
             }
         };
-        Some(UseOutcome {
+        Some(Ok(UseOutcome {
             disposition: match result {
                 HouseDestroyOutcome::Committed | HouseDestroyOutcome::FailedRoll => {
                     UseDisposition::Committed
@@ -326,7 +350,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 HouseDestroyOutcome::Stale => UseDisposition::StaleState,
             },
             ..UseOutcome::rejected()
-        })
+        }))
     }
 }
 
@@ -398,13 +422,13 @@ mod tests {
             _: ExactActorRef,
             _: UseCommand,
             input: HouseDestroyCommand,
-        ) -> Option<UseOutcome> {
+        ) -> Option<Result<UseOutcome, DurabilityError>> {
             assert!((1..=80).contains(&input.roll));
             self.calls.set(self.calls.get() + 1);
-            Some(UseOutcome {
+            Some(Ok(UseOutcome {
                 disposition: UseDisposition::Committed,
                 ..UseOutcome::rejected()
-            })
+            }))
         }
         async fn use_pick(
             &self,
@@ -500,7 +524,7 @@ mod tests {
             assert_eq!(authority.next_calls.get(), 1);
         } else {
             assert_eq!(
-                result.ok_or("destroy outcome")?.disposition,
+                result.transpose()?.ok_or("destroy outcome")?.disposition,
                 UseDisposition::Committed
             );
             assert_eq!(authority.next_calls.get(), 0);
