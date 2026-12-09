@@ -509,11 +509,57 @@ mod wire {
         .await?;
         assert_eq!(resumed.continuity.connection_generation, 2);
         assert_eq!(resumed.game_session_id, lost.game_session_id);
+        let retired_view = crate::gameplay_transport::container_view::browse_rules::dummy_view_id(
+            target.x.try_into()?,
+            target.y.try_into()?,
+        );
+        let seek_retired = encode_browse_field_intent(&BrowseFieldIntent::Seek {
+            view_id: retired_view,
+            index: 0,
+        })
+        .map_err(debug)?;
+        // The disconnected walker is still at x=7. Open the neighboring cell
+        // on the replacement connection so this phase tests browse authorization
+        // independently of another paced movement and its PostgreSQL deadlines.
+        let fresh_target = if drop_opened_ack {
+            target
+        } else {
+            let actor = resumed.runtime_actor.ok_or("resumed actor")?;
+            let position = owner
+                .runtime
+                .lock()
+                .await
+                .read_actor_position(actor)
+                .map_err(debug)?
+                .position();
+            assert_eq!((position.x, position.y, position.floor), (7, 0, 7));
+            WorldTilePosition { x: 8, ..target }
+        };
+        let payload = encode_browse_field_intent(&BrowseFieldIntent::Open {
+            position: fresh_target,
+        })
+        .map_err(debug)?;
         let (mut server, mut client) = tokio::io::duplex(1 << 20);
         let serving = serve_admitted(&mut server, resumed, &owner, LIVENESS);
         let driving = async move {
             let _ = snapshot(&mut client).await?;
             let id = resumed.continuity.next_command_id;
+            send_command(
+                &mut client,
+                2,
+                id,
+                COMMAND_TYPE_BROWSE_FIELD_INTENT,
+                &seek_retired,
+            )
+            .await?;
+            outcome(
+                &mut client,
+                id,
+                CommandStatus::Accepted,
+                ContainerViewOutcome::Stale,
+            )
+            .await?;
+            let id = id + 1;
             send_command(
                 &mut client,
                 2,
@@ -533,7 +579,7 @@ mod wire {
             assert_eq!(opened.views.len(), 1);
             assert_eq!(
                 opened.views[0].browse.ok_or("resumed field")?.position,
-                target
+                fresh_target
             );
             client.shutdown().await?;
             Ok::<_, Box<dyn std::error::Error>>(())
