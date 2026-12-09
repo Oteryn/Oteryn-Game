@@ -264,8 +264,27 @@ async fn fight_and_return(admin: &str, fight: &Fight) -> TestResult {
         // Crystal 201189f8 data-global/lib/quests/soul_war.lua:932,1240 sets fourteen days.
         // Current Tibia requires a dialogue to reset taints after its two-week wait.
         // https://tibia.fandom.com/wiki/Goshnar%27s_Taints
-        for (second, taints) in [(first_at + 1_209_599, 1), (first_at + 1_209_600, 0)] {
-            let clock = h.root.scoped_test_quest_clock(second)?;
+        assert_eq!(state.taint_count(first_at + 1_209_599), 1);
+        assert_eq!(state.taint_count(first_at + 1_209_600), 0);
+        for taints in [1, 0] {
+            if taints == 0 {
+                // The cooldown reply samples the database wall clock. Import
+                // an aged first kill in the disposable fixture to cross expiry.
+                let mut history = h.pool.begin().await?;
+                sqlx::query("SET LOCAL session_replication_role=replica")
+                    .execute(&mut *history)
+                    .await?;
+                let changed = sqlx::query(
+                    "UPDATE game_character_soul_war
+                     SET first_taint_at=floor(extract(epoch FROM transaction_timestamp()))::bigint-1209600
+                     WHERE character_id=encode($1,'hex')::uuid",
+                )
+                .bind(fence.character_id.as_bytes().as_slice())
+                .execute(&mut *history)
+                .await?;
+                assert_eq!(changed.rows_affected(), 1);
+                history.commit().await?;
+            }
             let command = request(&mut panel, Intent::Refresh).ok_or("client taints request")?;
             let id = admitted.continuity.next_command_id;
             let (status, payload) = super::boss_encounter_fixtures::exchange_kind(
@@ -276,7 +295,6 @@ async fn fight_and_return(admin: &str, fight: &Fight) -> TestResult {
                 &command.payload,
             )
             .await?;
-            drop(clock);
             assert_eq!(status, CommandStatus::Accepted);
             assert!(apply_result(
                 &mut panel,
