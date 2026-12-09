@@ -31,6 +31,14 @@ fn activity_assignment_retry_enters_after_one_unavailable_read_postgres() -> Tes
 }
 
 #[test]
+fn activity_assignment_retry_does_not_restart_activation_read_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    boss_lever(Fault::Read(AssignmentReadFault::UnavailableOnceThenActivation))
+}
+
+#[test]
 fn activity_assignment_retry_refuses_persistent_unavailability_without_writes_postgres()
 -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
@@ -235,7 +243,10 @@ fn boss_lever(scenario: Fault) -> TestResult {
             );
             let (status, bytes) = reply.ok_or("boss lever command result")?;
             let reply = wire::decode_boss_activity_reply(&bytes).map_err(debug)?;
-            if fault != Some(AssignmentReadFault::UnavailableOnce) {
+            if !matches!(
+                fault,
+                Some(AssignmentReadFault::UnavailableOnce | AssignmentReadFault::UnavailableOnceThenActivation)
+            ) {
                 let expected = match fault {
                     None | Some(AssignmentReadFault::InvalidStoredState) => {
                         BossActivityRefusal::AuthorityRejected
