@@ -88,7 +88,7 @@ fn scenario(bonus: Bonus, grade: u8) -> TestResult {
     run(async |admin| {
         reset();
         let h =
-            Harness::create_with_admission_seed(admin, "prey_live_vectors", false, false).await?;
+            Harness::create_with_admission_seed(admin, "prey_live_vectors", true, false).await?;
         prepare_current_session(&h).await?;
         let (consumer, clock, activation, _) =
             crate::gameplay_transport::spell_premium_coordinator::purchase_fixture::current(id(40));
@@ -149,10 +149,11 @@ fn scenario(bonus: Bonus, grade: u8) -> TestResult {
             .bind(pin.identity().server_artifact_digest().as_slice())
             .bind(pin.identity().client_artifact_digest().as_slice())
             .bind(pin.frame_binding().digest().as_slice()).execute(&h.pool).await?;
-        let deps = Dependencies::with_content(
+        let deps = Dependencies::with_content_and_capacity(
             channel_pin.clone(),
             room.clone(),
             crate::spell::cast::v1_spell_book().map_err(debug)?,
+            257,
         )?;
         let actor = deps.actor;
         let session = deps.admitted.game_session_id;
@@ -568,7 +569,7 @@ async fn check_hit(
             target: creature,
             sub_ordinal: 0,
             change: OwnerCombatChange::Damage {
-                target_atom: crate::spell::combat_execution::actor_atom(creature),
+                target_atom: race.into(),
                 magnitude: 13,
             },
         }],
