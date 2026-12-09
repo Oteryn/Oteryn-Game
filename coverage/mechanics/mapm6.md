@@ -15,6 +15,11 @@
 | S03 | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | L |
 | S04a | PARTIAL | PARTIAL | PARTIAL | NONE | PARTIAL | M |
 | S04b | PARTIAL | PARTIAL | PARTIAL | NONE | PARTIAL | L |
+| S04c | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
+| S06 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | L |
+| S11 | FULL | PARTIAL | PARTIAL | NONE | PARTIAL | M |
+| S14a | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
+| S14b | FULL | PARTIAL | PARTIAL | NONE | PARTIAL | M |
 
 Coverage mapped at `16fe2d513bddc44394352cf46b08283604893f45`. Read-only wire routes and live-only fan-out are assessed against their actual state owners. Client fixtures are identified by the exercised boundary. Parity requires assertions against reference behavior.
 
@@ -173,3 +178,63 @@ Gap size: M — `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/
 | client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0080-chat-private-channel/tests/play.rs:157` runs feature session and records join/send/create/invite/exclude/leave/list, asserting decoded conversation and own room. | Replay server-recorded direct-message and private-room recipient frames including exclusion -> separate correct tabs and unread state. |
 
 Gap size: L — `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### S04c Kanały publiczne i wyciszenie
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/public_channels.rs:283` drives framed room open and Help mute/unmute through dispatch, checks persisted deadlines and speech refusal. Production chat dispatch calls public preflight at `crates/gameplay/dispatch/src/gameplay_transport/guild_chat/wire.rs:61`. | Send ordinary public room speech across nodes through recipient wire -> only current eligible room members see one line. |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/public_channels.rs:283` asserts Gamemaster denied and real muted speech at line 297. Runtime advertising preflight timing asserted at `crates/gameplay/dispatch/src/gameplay_transport/guild_chat/public_channels.rs:786`. | Malformed/missing capability, closed room, offline or protected target, relay unavailable and interval/spam interaction -> exact wire statuses and wait, no unauthorized broadcast. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/public_channels.rs:367` precommits Help mute then retries through wire after role change, preserving deadlines. `crates/gameplay/dispatch/src/gameplay_transport/guild_chat/public_channels.rs:971` exercises old-generation live room binding. | Cut transport after actual moderation commit -> reconnect reproduces original result and never extends mute. Old-generation room switch after downgrade -> denied and queue remains bound to new owner. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/public_channels.rs:290` pins condition versus speech deadline offset. `crates/gameplay/dispatch/src/gameplay_transport/guild_chat/public_channels.rs:885` pins runtime precedence of global spam mute over advertising interval. | Reference wording, timer rounding, room/vocation thresholds and staff bypass -> exact outcomes at boundaries on real wire. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0259-chat-public-channels/tests/play.rs:114` executes feature open/send/close with a scripted peer and verifies Tutor lines and room state. | Replay server moderation, mute countdown and revoked-room frames -> composer delay and selected tab follow authoritative response. |
+
+Gap size: M — `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### S06 Stroje, dodatki i wierzchowce
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/appearance_change_postgres.rs:150` drives production appearance dispatch and verifies PG root revision plus projected outfit colors. `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/mount_taming/construction.rs:227` checks framed USE result and single material consumption. | Run native apply against full framed route `@D/connection/routing/appearance.rs:15` after earned outfit/addon/mount -> PG selections and self/observer frames agree after relog. |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/appearance_change_postgres.rs:130` refuses missing fence and wrong connection/lease, and at line 201 refuses stale root. Construction ownership refusal checked at `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/mount_taming/construction.rs:289`. | Malformed apply, invalid palette/addon, disallowed sex, wrong content revision, premium expiry and bad mount target -> exact failure and no root/unlock/attempt changes. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/mount_taming/construction.rs:183` drops ack, records control loss and resumes with the original reply and one consumed item, plus old appearance fences are rejected at `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/appearance_change_postgres.rs:130`. | Lose outfit/apply ack while unlock is changing -> one revision increment and current projection. Duplicate consumable unlock or old-generation retry -> no second debit/unlock. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/mount_taming/pairs.rs:117` samples source-derived failure buckets through real wire and checks item loss/despawn effects. | Pin independent Crystal tables for odds, failure actions and rewards, including exact RNG boundaries. Check current Tibia addon, palette, mounted speed and protected-area rules across representative outfits. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0025-appearance/tests/play_pc01_appearance_scenario_1.rs:60` drives outfit/color/addon/mount apply through feature queue and asserts confirmed selection after projection. | Replay server-recorded taming success/failure, unlock, remount and reload frames -> panel and world avatar agree, pending state resolves. |
+
+Gap size: L — `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### S11 Rankingi postaci
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | FULL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/highscores_catalogue.rs:194` creates client UI request, sends it through real wire against seeded PG snapshots and applies foreign-world response to client panel. `crates/gameplay/dispatch/src/gameplay_transport/connection/routing/highscores.rs:77` chooses production typed/legacy read. | — |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/highscores_catalogue.rs:162` asserts wrong world type is rejected. `crates/gameplay/dispatch/src/gameplay_transport/connection/tests/achievements_highscores.rs:276` asserts busy detail compatibility through real route with scripted authority. | Malformed typed and catalogue requests, absent selections, unsupported Loyalty combinations, unknown world, missing active snapshot and real PG holder failure -> exact rejection/terminal variant and no wrong-world rows. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `apps/client/src/features/0009-highscores/tests/play.rs:372` drives PlayLink requests and checks reordered stale reply cannot supply rows to a later filter. | Lose PG page reply across reconnect while snapshot rotates -> fresh page stays bound to one snapshot/authority. Repeat same command and send old-generation copy -> exact retained reply, no stale rows accepted. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | NONE | — | Reference tied ranks, vocation filters, page size, show-me position and category formulas -> exact rank values and stable page boundaries. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0009-highscores/tests/play.rs:419` runs session and records catalogue followed by one query. PG-backed UI payload application at `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/highscores_catalogue.rs:194`. | Use actual captured session frames for page/own-row and snapshot rollover -> native panel remains consistent under reconnect and stale replies. |
+
+Gap size: M — `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### S14a Team Finder: ogłoszenia lidera
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | FULL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/team_finder_leader.rs:213` sends create and edit, checks exact PG template fields; at line 275 remove returns Accepted and deletes row. `crates/gameplay/dispatch/src/gameplay_transport/connection/routing/team_finder_leader.rs:21` calls production owner. | — |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/team_finder_leader.rs:180` checks missing capability, free slots above capacity and malformed remove with no listing committed. | Expired session/generation, wrong role, invalid bounds/target and unavailable commit -> exact rejected or unsettled result, no new advertisement. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/team_finder_leader.rs:248` asserts duplicate edit leaves listing unchanged. At line 311 cold replay after removal cannot republish active ad. | Drop acknowledgment after upsert then resume, including replacement payload and stale writer -> one template revision and no resurrection after logout. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/team_finder_leader.rs:275` asserts Crystal-style repeated reset succeeds and at line 352 verifies logout retires the advertisement while preserving template. | Reference target categories, level/vocation masks and slot limits -> accepted/rejected boundaries and canonical listing values. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0232-team-finder-members/tests/play.rs:59` sends native discovery form through scripted exchange and waits for confirmed listing. | Replay actual edit/remove and logout frames -> form restores template without claiming active advertisement. |
+
+Gap size: M — `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### S14b Team Finder: szukanie i zgłoszenia
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | FULL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/team_finder_members/cases.rs:216` advertises, browses wire listing, requests and asserts PG pending + leader's applicants view. `crates/gameplay/dispatch/src/gameplay_transport/connection/routing/team_finder_members.rs:13` delegates to live owner. | — |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/team_finder_members/cases.rs:679` asserts malformed request, unknown handle, self request, unknown cursor and stale fence with preserved PG membership. | Unselected operation, expired/cross-world listing, vocation/level mismatch, unavailable read/write or stale page handle -> expected rejection/empty result and zero new pending requests. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/team_finder_members/cases.rs:270` checks wire replay and durable receipt, unchanged pending state and competing request rejection. | Drop request ack and resume while ad changes or closes -> reconcile original receipt without stale active request. Replay from obsolete generation -> no new pending row. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | NONE | — | Reference browse order, cursor boundaries, eligibility filters and cancel/reapply behavior -> exact listing/status ordering. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0232-team-finder-members/tests/play.rs:75` sends Browse and Request through scripted session and asserts free slots and stale request action disabled. | Replay server-recorded next page, cancellation and applicant notice -> correct row, cursor and current status on resume. |
+
+Gap size: M — `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
