@@ -7,6 +7,7 @@ use crate::durability::character_build::{
     BuildCause, BuildChangeRequest, BuildCommitOutcome, BuildOccurrence, DurableBuildState,
     convert_vocation,
 };
+use crate::durability::character_death::PublicDeathCause;
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::pvp_death_consequences::{PvpContributorKind, PvpDeathContributor};
 use crate::foundation::{AuthenticatedTransportRefV1, CharacterLease};
@@ -17,8 +18,9 @@ use crate::gameplay_transport::connection::{
 };
 use crate::gameplay_transport::{ComposedFreshAdmission, item_fence_of};
 use oteryn_protocol_oteryn::cyclopedia_character::{
-    CAPABILITY_CYCLOPEDIA_CHARACTER_V1 as CAPABILITY, COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB as TAB,
-    KillStatus, TabView,
+    CAPABILITY_CYCLOPEDIA_CHARACTER_V1 as CAPABILITY,
+    CAPABILITY_CYCLOPEDIA_DEATH_DETAILS_V1 as DEATH_DETAILS,
+    COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB as TAB, DeathDetails, KillStatus, TabExtension, TabView,
 };
 use oteryn_protocol_oteryn::{ClientCommandValue, CommandStatus, encode_client_command};
 use std::time::Duration;
@@ -132,11 +134,21 @@ async fn scenario(admin: String, case: Case) -> TestResult {
     admitted.first_entry = FirstEntryOutcome::Positioned;
     admitted.item_fence = item_fence_of(store.current_session(admitted.game_session_id).await?);
     admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-        &[OfferedCapability {
-            id: CAPABILITY,
-            requires: &[],
-        }],
-        &[CAPABILITY],
+        &[
+            OfferedCapability {
+                id: CAPABILITY,
+                requires: &[],
+            },
+            OfferedCapability {
+                id: DEATH_DETAILS,
+                requires: &[CAPABILITY],
+            },
+        ],
+        if matches!(case, Case::Consent) {
+            &[CAPABILITY, DEATH_DETAILS]
+        } else {
+            &[CAPABILITY]
+        },
     )
     .ok_or("Cyclopedia capability")?;
     let at: i64 = sqlx::query_scalar(
@@ -174,6 +186,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
                 exchange(&owner, &mut admitted, 3, TAB, &target).await?,
                 (CommandStatus::Rejected, Vec::new())
             );
+            capture_extended_death(&h, &owner, &mut admitted).await?;
         }
         Case::Unavailable => {
             stage_kill(&h, 60, 61, 90, at, false)
@@ -222,12 +235,30 @@ async fn settle_unjustified_death(
     .execute(&h.pool)
     .await?;
     pvp_source_death_fixture::seed_ledger(&h.pool, 41, 60, true, Some(1), "0 seconds").await?;
+    let mut harm = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *harm)
+        .await?;
+    sqlx::query(
+        "INSERT INTO game_character_pvp_harm(game_session_id,command_id,ordinal,victim,attacker,binding,damage,unjustified)
+         VALUES(encode($3,'hex')::uuid,1,0,encode($1,'hex')::uuid,encode($2,'hex')::uuid,$4,25,false)",
+    ).bind(id(41).as_slice()).bind(id(61).as_slice()).bind(id(77).as_slice())
+        .bind([7_u8; 32].as_slice()).execute(&mut *harm).await?;
+    harm.commit().await?;
     let mut death = crate::gameplay_transport::death_ml_loss_postgres::death(90)?;
-    death.pvp_contributors = vec![PvpDeathContributor {
-        character_id: CharacterId::from_bytes(id(60)).map_err(debug)?,
-        kind: PvpContributorKind::Damage,
-        unjustified: true,
-    }];
+    death.public_cause = Some(PublicDeathCause::Player {
+        character_id: id(60),
+    });
+    death.pvp_contributors = [(60, true), (61, false)]
+        .into_iter()
+        .map(|(attacker, unjustified)| {
+            Ok(PvpDeathContributor {
+                character_id: CharacterId::from_bytes(id(attacker)).map_err(debug)?,
+                kind: PvpContributorKind::Damage,
+                unjustified,
+            })
+        })
+        .collect::<TestResult<Vec<_>>>()?;
     let mut fence = super::fixture::fence(1)?;
     fence.character_lease_generation = 2;
     owner
@@ -243,6 +274,32 @@ async fn settle_unjustified_death(
     .bind(id(90).as_slice())
     .fetch_one(&h.pool)
     .await?)
+}
+
+async fn capture_extended_death(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+) -> TestResult {
+    let (at, level): (i64, i64) = sqlx::query_as(
+        "SELECT committed_at,level_before FROM game_character_death_receipts WHERE death_occurrence_id=encode($1,'hex')::uuid",
+    ).bind(id(90).as_slice()).fetch_one(&h.pool).await?;
+    let expected = TabView::RecentDeaths(vec![(at, format!("Died at Level {level} by Pvpci"))])
+        .encode_extended(&TabExtension {
+            vocation_id: None,
+            deaths: Some(vec![DeathDetails {
+                level: u32::try_from(level)?,
+                killer: "Pvpci".into(),
+                most_damage: "Pvpcj".into(),
+                unjustified: true,
+            }]),
+        })
+        .map_err(debug)?;
+    let (status, bytes) = exchange(owner, admitted, 4, TAB, &[2, 0, 0, 1]).await?;
+    assert_eq!(status, CommandStatus::Accepted);
+    assert_eq!(bytes, expected);
+    eprintln!("P12C_RECENT_DEATH_CAPTURE {bytes:?}");
+    Ok(())
 }
 
 async fn resume_page(
@@ -437,17 +494,19 @@ async fn reference_pages(
     .enumerate()
     {
         let offset = u8::try_from(offset)?;
-        assert_eq!(
-            exchange(
-                owner,
-                &mut admitted,
-                u64::from(offset) + 3,
-                TAB,
-                &[3, offset, 0, 1]
-            )
-            .await?,
-            (CommandStatus::Accepted, expected)
-        );
+        let (status, bytes) = exchange(
+            owner,
+            &mut admitted,
+            u64::from(offset) + 3,
+            TAB,
+            &[3, offset, 0, 1],
+        )
+        .await?;
+        assert_eq!(status, CommandStatus::Accepted);
+        assert_eq!(bytes, expected);
+        if offset == 1 {
+            eprintln!("P12C_GUILD_WAR_CAPTURE {bytes:?}");
+        }
     }
     Ok(())
 }
