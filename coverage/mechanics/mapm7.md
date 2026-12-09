@@ -10,6 +10,11 @@
 | S10 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | L |
 | S16d | EXCLUDED (owner) | — | — | — | — | — |
 | W01a | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | L |
+| W01b | PARTIAL | PARTIAL | NONE | PARTIAL | NONE | M |
+| W04 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | L |
+| W05a | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
+| W05b | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | L |
+| W05c | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
 
 Coverage at base 16fe2d513bddc44394352cf46b08283604893f45. FULL covers the applicable aspect, PARTIAL covers a slice, and NONE means no qualifying evidence found. For autonomous mechanics, the clock, scheduler, or world event replaces client intent. Transient mechanics use live authority state where applicable. Scripted client peers count for their asserted feature behavior. Gap sizes estimate distinct test cases after grouping parameterized scenarios.
 
@@ -124,3 +129,63 @@ EXCLUDED (owner)
 | client side (feature test, wire-recorded fixture) | PARTIAL | apps/client/src/features/0006-world-spatial-entities/tests/play.rs:47,55 drives spatial update application, a generic projection slice. | Record aggro/chase/flee/vanish frames -> rendered actor and target changes follow the authoritative AI sequence. |
 
 Gap size: L · Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### W01b Spawn i odradzanie potworów
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/cyclopedia.rs:797,801 drives the real carrier’s scheduling method used by crates/gameplay/dispatch/src/gameplay_transport/world_respawns.rs:74 and asserts the boosted due time after death. | Kill via normal combat with a connected observer -> old generation disappears, next generation appears at deadline with correct placement and appearance. |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/entities/src/carrier/spawn.rs:408,433 exercises occupied/blocked schedule decisions only. | Live spawn job with an interested player or occupied cell -> no actor until correct successor/retry and no duplicate placement. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | NONE | — | Repeat a due wake while moving the observer and swapping the runtime owner -> exactly one new monster and no mutation from the retired owner. Resume between warning and admit -> only current generation appears. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/entities/src/carrier/spawn.rs:374,379,389 checks Crystal timing and blockable behavior in RespawnSchedule. | Run source timing matrix at real job entry, including warning publication, three occupied retries and configured intervals -> expected deadline and event order. |
+| client side (feature test, wire-recorded fixture) | NONE | — | Recorded death, spawn warning and successor update -> old target cleared and one successor selectable. |
+
+Gap size: M · Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### W04 Najazdy i fale
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/raid_live.rs:397,425,430,515 drives persisted raid advance and real wave owner used by crates/gameplay/dispatch/src/gameplay_transport/raid_live.rs:736 and checks placed actors/rows. | Start a due firing using the normal worker and query via crates/gameplay/dispatch/src/gameplay_transport/connection/routing/raid_schedule.rs:11 -> client sees same firing and ordered announcements/waves through completion. |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/raid_live.rs:375,496 uses persisted advance and asserts effects withheld before their due time. | Malformed query, missing capability, stale generation, inactive run, bad bundle pin and blocked wave cells -> appropriate rejection/defer and no skipped or duplicate effects. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/raid_live.rs:432,515 replays one committed wave with one set of placements. | Process stop after wave placement before acknowledgement, then new node/generation -> rehydrated wave with one set of actors and stale-node write refused. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/raid_live.rs:219,222,394 checks real raid definition timing and announcement advance. apps/game-server/src/lifted_tests/auto/world_src_flower_postgres.rs:55,60 checks selected Flower wave timing/counts. | Pinned multi-wave traces across Flower, Stampede, boss and persistent raids -> exact message order, actor counts and cleanup/retention rules. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | apps/client/src/features/0149-raid-schedule/tests/play.rs:201,215,230 runs real client session with a synthetic wire peer. :337 asserts refusal feedback in scripted feature flow. | Recorded live announcement and staged waves -> panel and world view track the same firing. |
+
+Gap size: L · Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### W05a Zapis serwera i odliczanie
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/server_save_countdown.rs:27,40,45 exercises PG planned reset read used by crates/gameplay/dispatch/src/gameplay_transport/server_save_countdown.rs:90. crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/world_event_fixtures.rs:233,253 covers served post-reset state and receipt. | Drive real countdown through 5 to 1 then epoch reset -> each notice arrives once, state writes drain and next admission sees new epoch. |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/server_save_countdown.rs:27,69 asserts absent/retiring epoch suppresses plans. crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/world_event_fixtures.rs:235 covers malformed reset query. | Busy or unavailable reset plan and missing notice capability -> defer/suppress notices and retain correct reset timing. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/world_event_fixtures.rs:282,296,361 checks reset-query replay and fence. apps/client/src/features/0031-tutorial-notices/tests/play.rs:84,85 checks retained client warning. | Lose notice at reset boundary and resume -> current countdown/epoch only. Repeat old reset job after takeover -> one epoch advance. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/server_save_countdown.rs:45,49,56 asserts Berlin time, DST conversion and Crystal minute-warning helper against a loaded plan. | Controlled production reset across DST plus five warning ticks -> pinned schedule and publication order. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | apps/client/src/features/0031-tutorial-notices/tests/play.rs:25,38,85 shows countdown and retained warning through the feature. | Recorded countdown plus epoch transition -> shows current remaining minutes and clears completed countdown. |
+
+Gap size: M · Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### W05b Codzienne zmiany świata
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/world_event_fixtures.rs:103,117,238,243 drives reset store and served query. crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/daily_world_gates_fixtures.rs:440,460 invokes movement owner behind crates/gameplay/dispatch/src/gameplay_transport/daily_world_gates.rs:127. | Advance scheduler to each daily variant and step via wire -> correct route/return and epoch publication, saved state where appropriate. |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/daily_world_gates_fixtures.rs:440,460 asserts correct destination or no teleport for fixed cases from crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/daily_world_gates.rs:89. crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/world_event_fixtures.rs:235 asserts invalid query. | Table for off-day and missing requirement across each affected gate plus stale selection -> stays put or uses permitted exit with exact movement reply. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/world_event_fixtures.rs:282,296,361 checks reset query reload, duplicates and generation fence. | Repeat/reset race while actor crosses changing gate -> coherent epoch, no two arrivals. Lose arrival reply and reconnect -> authoritative destination for winning intent. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/daily_world_gates.rs:17 and crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/daily_world_gates_fixtures.rs:460 assert source ID/destination cases via movement. | Pinned calendar draw and all gate/exit ID and level/premium variants -> expected decision and destination from real daily scheduler and movement. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | apps/client/src/features/0006-world-spatial-entities/tests/play.rs:47,55 exercises generic relocation projection. | Recorded active and closed daily gate transitions -> correct position and availability through refresh. |
+
+Gap size: L · Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### W05c NPC według dnia i godziny
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | apps/game-server/src/node/serve/bundle_npcs.rs:1726,1731,1734 drives TimedNpcSpawns::tick through tick_with_effects at :253, also called by apps/game-server/src/node/serve/supervision.rs:524. | Serve to an observer through weekday and intraday transitions -> correct NPC/location and usable service when scheduled. |
+| refusals (every refusal code/branch of the route) | PARTIAL | apps/game-server/src/node/serve/bundle_npcs.rs:1768,1784 checks occupied cell and missing placement eligibility through the scheduler. | Wrong clock window or unloaded anchor -> no service exposure or unintended fallback spawn. Old NPC handle -> stale-target reply. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | apps/game-server/src/node/serve/bundle_npcs.rs:1747,1756,1782 checks old actor retirement, same-day idempotence and retry after blockage. | Reconnect during rollover with in-flight old NPC conversation -> one current NPC, old interaction invalidated and no stale UI. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | apps/game-server/src/node/serve/bundle_npcs.rs:1734 compares all seven placements to the scheduler’s destination function. :1137,1154 exercises dated source shop fixtures through reconcile. | Independent donor time/coordinate vectors for Rashid and daily/hourly contacts, including timezone boundary -> exact active anchor and no overlapping instances. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | apps/client/src/features/0006-world-spatial-entities/tests/play.rs:5,8 tests generic same-floor visibility to the scene. | Recorded NPC rotation while dialogue is open -> old actor removed and replacement can be interacted with at new anchor. |
+
+Gap size: M · Owning test directory: `apps/game-server/src/lifted_tests/auto/`
