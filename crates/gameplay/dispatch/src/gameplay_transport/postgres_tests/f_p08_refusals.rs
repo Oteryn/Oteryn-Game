@@ -708,11 +708,18 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
                 command_id: command_id + 1,
                 ..original_command
             };
-            // Park an old mutation behind its Character writer after the old session
-            // has reserved its occurrence. Publish the new login before releasing it.
+            // Give the stale execution its own process-local writer queue so
+            // parking it cannot also block the current owner's logout checkpoint.
+            let mut stale_owner = deps.owner(&harness, &authority);
+            stale_owner.states = Arc::clone(&owner.states);
+            stale_owner.active_generation = owner.active_generation;
+            stale_owner.proficiency_catalogue = Some(Arc::clone(&catalogue));
             reset_cap()?;
-            let writer = owner.revision_sequencer.acquire(fence.character_id).await;
-            let stale = owner.weapon_proficiency_modify(
+            let writer = stale_owner
+                .revision_sequencer
+                .acquire(fence.character_id)
+                .await;
+            let stale = stale_owner.weapon_proficiency_modify(
                 actor,
                 stale_command,
                 ModificationRequest {
@@ -747,6 +754,10 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
                 }
             }).await??;
             let reconnect = async {
+                // The reserved mutation still reads the shaping secret before it
+                // waits on the Character writer. Let that database pass return.
+                let ready = harness.root.issue_ready_semantic_pass().await?;
+                ready.run(|_, _| Box::pin(async { Ok(()) })).await?;
                 let result = super::item_forge_fixtures::recovery::fresh_login(
                     &harness,
                     &owner,
@@ -865,7 +876,8 @@ async fn earn_rat_proficiency(
                 },
             )
             .map_err(debug)?;
-        let hit_at = 300;
+        let observed_at = owner.owner_now();
+        let hit_at = observed_at.get() / 1000;
         runtime
             .borrow_exact_actor_commit_at(hit_at)
             .commit_damage_for_bound_attacker(
@@ -899,7 +911,7 @@ async fn earn_rat_proficiency(
                 actor,
             },
             hit_at,
-            None,
+            Some(observed_at),
         );
     }
     assert!(queue.has_session(session));
