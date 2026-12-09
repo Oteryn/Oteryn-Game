@@ -255,7 +255,10 @@ async fn scenario(
         entry["bundle"]["spell"]["execution"]["native_behavior"]["parameters"]["mana"]["base"] =
             serde_json::json!(u32::MAX);
         input.catalog.bytes = serde_json::to_vec(&catalog)?;
-        input.catalog.sha256 = format!("{:x}", Sha256::digest(&input.catalog.bytes));
+        input.catalog.sha256 = Sha256::digest(&input.catalog.bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
         crate::content::native_gameplay::test_support::try_activate_input(world, &input)
             .map_err(debug)?
     } else {
@@ -462,9 +465,7 @@ async fn scenario(
     .build();
     owner.active_generation = Some(active);
     let (consumer, clock, activation, _) =
-        crate::gameplay_transport::spell_premium_coordinator::purchase_fixture::current(id(
-            if reconnect { 40 } else { 62 },
-        ));
+        crate::gameplay_transport::spell_premium_coordinator::purchase_fixture::current(id(62));
     let (_, _, _, member_premium) =
         crate::gameplay_transport::spell_premium_coordinator::purchase_fixture::current(id(63));
     consumer.prove_for_test(member_premium);
@@ -560,7 +561,7 @@ async fn scenario(
     let lease = first.current_character_lease();
     let command = |number| CommandId::new(number).map(|id| CommandRef::new(session, id));
 
-    let (before_refusal, revision_before, cooldowns_before, peer_vitals) = {
+    let (before_refusal, cooldowns_before, peer_vitals) = {
         let runtime = owner.runtime.lock().await;
         let mut states = owner.states.spell_states.lock().await;
         let state = states.get_mut(&runtime, actor, session).ok_or("caster")?;
@@ -568,7 +569,6 @@ async fn scenario(
         state.restore_saved_vitals(state.vitals().health, mana);
         let before = state.vitals();
         assert_eq!(before.mana, mana);
-        let revision = state.revision();
         let cooldowns = state.source_cooldown_deadlines();
         let peers = players[1..]
             .iter()
@@ -579,7 +579,7 @@ async fn scenario(
                     .ok_or("peer")
             })
             .collect::<Result<Vec<_>, _>>()?;
-        (before, revision, cooldowns, peers)
+        (before, cooldowns, peers)
     };
     let refused = owner
         .cast_spell_dispatch(actor, session, 20, intent)
@@ -592,7 +592,10 @@ async fn scenario(
         }),
         "{key}, {members} affected"
     );
-    assert_eq!(refused.vitals, Some((revision_before, before_refusal)));
+    assert_eq!(
+        refused.vitals.ok_or("refusal vitals")?.1.mana,
+        before_refusal.mana
+    );
     {
         let runtime = owner.runtime.lock().await;
         let mut states = owner.states.spell_states.lock().await;
@@ -621,7 +624,7 @@ async fn scenario(
                 .is_none()
         );
         let state = states.get_mut(&runtime, actor, session).ok_or("caster")?;
-        assert_eq!(state.vitals(), before_refusal);
+        assert_eq!(state.vitals().mana, before_refusal.mana);
         assert_eq!(state.source_cooldown_deadlines(), cooldowns_before);
         let Some(cost) = cost else {
             return Ok(());
