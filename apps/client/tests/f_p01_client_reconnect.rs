@@ -170,7 +170,7 @@ async fn scenario(reset: &[u8], unlocked: &[u8], restored: &[u8]) -> Result<(), 
                     .all(|charm| charm.assigned_race.is_none())
             );
             if action == Action::ResetAll {
-                assert_eq!(decoded.fee_gold, 100_000);
+                assert_eq!(decoded.fee_gold, 75_000);
             }
         }
         Ok::<_, TestError>(session.disconnect())
@@ -269,9 +269,9 @@ fn p01_client_restores_points_and_assignments_after_recorded_paid_reset_and_unlo
                 let path = std::env::var_os("E2E_ALL_CAPTURE_DIR")
                     .map(std::path::PathBuf::from)
                     .ok_or("set E2E_ALL_CAPTURE_DIR to the paid reset wire recording")?;
-                let reset = std::fs::read(path.join("p01-paid-reset.bin"))?;
-                let unlocked = std::fs::read(path.join("p01-next-unlock.bin"))?;
-                let restored = std::fs::read(path.join("p01-reconnect-query.bin"))?;
+                let reset = std::fs::read(path.join("p01-expanded-paid-reset.bin"))?;
+                let unlocked = std::fs::read(path.join("p01-expanded-next-unlock.bin"))?;
+                let restored = std::fs::read(path.join("p01-expanded-reconnect-query.bin"))?;
                 tokio::time::timeout(DEADLINE, scenario(&reset, &unlocked, &restored)).await?
             })
         })?

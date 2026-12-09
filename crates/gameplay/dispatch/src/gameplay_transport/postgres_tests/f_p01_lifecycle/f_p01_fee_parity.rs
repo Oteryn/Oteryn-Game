@@ -295,7 +295,11 @@ fn scenario() -> TestResult {
             assigned_again.outcome,
             CharmProgressionOutcome::Assign(CharmAssignDisposition::Assigned)
         );
-        let reset = reply(&owner, &mut admitted, CharmProgressionAction::ResetAll).await?;
+        let request = wire::encode_charm_progression_request(&CharmProgressionAction::ResetAll)
+            .map_err(debug)?;
+        let (status, reset_bytes) = exchange_payload(&owner, &mut admitted, &request).await?;
+        assert_eq!(status, CommandStatus::Accepted);
+        let reset = wire::decode_charm_progression_reply(&reset_bytes).map_err(debug)?;
         assert_eq!(
             reset.outcome,
             CharmProgressionOutcome::ResetAll(CharmRemoveDisposition::Removed)
@@ -305,6 +309,40 @@ fn scenario() -> TestResult {
         assert_eq!(reset.fee_gold, 75_000);
         assert_eq!(reset.charms, clean.charms);
         assert_eq!(purse(&harness).await?, (before.0 - 74_750, 0, 0, 78_750));
+        let request = wire::encode_charm_progression_request(&CharmProgressionAction::Unlock {
+            charm: dodge,
+            expected_stage: 0,
+        })
+        .map_err(debug)?;
+        let (status, unlock_bytes) = exchange_payload(&owner, &mut admitted, &request).await?;
+        assert_eq!(status, CommandStatus::Accepted);
+        let unlocked = wire::decode_charm_progression_reply(&unlock_bytes).map_err(debug)?;
+        assert_eq!(
+            unlocked.outcome,
+            CharmProgressionOutcome::Unlock(CharmUnlockDisposition::Unlocked)
+        );
+        assert_eq!(unlocked.charms.charm_points_available, 60);
+        assert!(
+            unlocked
+                .charms
+                .charms
+                .iter()
+                .all(|entry| entry.assigned_race.is_none())
+        );
+
+        let request = wire::encode_charm_progression_request(&CharmProgressionAction::Query)
+            .map_err(debug)?;
+        let (status, query_bytes) = exchange_payload(&owner, &mut admitted, &request).await?;
+        assert_eq!(status, CommandStatus::Accepted);
+        let query = wire::decode_charm_progression_reply(&query_bytes).map_err(debug)?;
+        assert_eq!(query.outcome, CharmProgressionOutcome::Query);
+        assert_eq!(query.charms, unlocked.charms);
+        if let Some(dir) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
+            let dir = std::path::PathBuf::from(dir);
+            std::fs::write(dir.join("p01-expanded-paid-reset.bin"), reset_bytes)?;
+            std::fs::write(dir.join("p01-expanded-next-unlock.bin"), unlock_bytes)?;
+            std::fs::write(dir.join("p01-expanded-reconnect-query.bin"), query_bytes)?;
+        }
         Ok(())
     })
 }
