@@ -20,6 +20,20 @@ const NEWHAVEN_OFFER: &[u8] = include_bytes!(
 const NEWHAVEN_SELECTED: &[u8] = include_bytes!(
     "../../../crates/client-ui/src/features/0504-tutorial-vocation/fixtures/selected.bin"
 );
+// Domain 7 payloads recorded from Dawnport's composed PostgreSQL wire case.
+const DAWNPORT_QUOTE: &[u8] = &[
+    10, 20, 10, 16, 151, 173, 203, 168, 172, 93, 131, 75, 36, 24, 97, 103, 235, 25, 168, 209, 16,
+    1, 16, 1, 26, 72, 68, 111, 32, 121, 111, 117, 32, 119, 105, 115, 104, 32, 116, 111, 32, 98,
+    101, 99, 111, 109, 101, 32, 97, 32, 107, 110, 105, 103, 104, 116, 63, 32, 83, 97, 121, 32, 121,
+    101, 115, 32, 116, 111, 32, 99, 111, 110, 102, 105, 114, 109, 44, 32, 111, 114, 32, 110, 111,
+    32, 116, 111, 32, 114, 101, 99, 111, 110, 115, 105, 100, 101, 114, 46,
+];
+const DAWNPORT_CONFIRMED: &[u8] = &[
+    10, 20, 10, 16, 151, 173, 203, 168, 172, 93, 131, 75, 36, 24, 97, 103, 235, 25, 168, 209, 16,
+    1, 16, 1, 26, 28, 89, 111, 117, 114, 32, 118, 111, 99, 97, 116, 105, 111, 110, 32, 105, 115,
+    32, 110, 111, 119, 32, 107, 110, 105, 103, 104, 116, 46,
+];
+
 #[test]
 fn recorded_dawnport_confirmation_replaces_prompt_and_newhaven_selection_dismisses_cards()
 -> TestResult {
@@ -57,24 +71,9 @@ async fn replay() -> TestResult {
         tokio::task::yield_now().await;
     }
 
-    // The quoted and confirmed payloads will be replaced with the server captures.
-    let oressa = oteryn_session::EntityRef {
-        identity: id(5),
-        generation: 1,
-    };
-    let quote = npc::NpcConversation {
-        open: Some((oressa, npc::NpcConversationState::Open)),
-        lines: vec![
-            "Do you wish to become a knight? Say yes to confirm, or no to reconsider.".into(),
-        ],
-    };
-    let dawnport_quote =
-        npc::encode_npc_conversation(&quote).map_err(|error| format!("{error:?}"))?;
-    let dawnport_confirmed = npc::encode_npc_conversation(&npc::NpcConversation {
-        open: quote.open,
-        lines: vec!["Your vocation is now knight.".into()],
-    })
-    .map_err(|error| format!("{error:?}"))?;
+    let quote =
+        npc::decode_npc_conversation(DAWNPORT_QUOTE).map_err(|error| format!("{error:?}"))?;
+    let (oressa, _) = quote.open.ok_or("recorded Oressa topic")?;
     assert!(link.npc_dialogue_submit(oressa, "knight"));
     let reply = npc::encode_npc_intent_result(npc::NpcIntentDisposition::Ok);
     respond(
@@ -85,7 +84,7 @@ async fn replay() -> TestResult {
         &reply,
     )
     .await?;
-    let offer = conversation(2, 1, &dawnport_quote)?;
+    let offer = conversation(2, 1, DAWNPORT_QUOTE)?;
     write_frame(&mut peer, &offer).await?;
     while link.npc_dialogue_panel().lines != quote.lines {
         tokio::task::yield_now().await;
@@ -99,9 +98,9 @@ async fn replay() -> TestResult {
         &reply,
     )
     .await?;
-    let confirmed = conversation(4, 2, &dawnport_confirmed)?;
+    let confirmed = conversation(4, 2, DAWNPORT_CONFIRMED)?;
     write_frame(&mut peer, &confirmed).await?;
-    write_frame(&mut peer, &conversation(5, 3, &dawnport_confirmed)?).await?;
+    write_frame(&mut peer, &conversation(5, 3, DAWNPORT_CONFIRMED)?).await?;
 
     link.tutorial_vocation_request(None);
     respond(
