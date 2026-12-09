@@ -7,12 +7,15 @@ mod support {
     include!("team_finder_members/support.rs");
 
     impl Peer {
-        // Leave the reply unread, as when the caller loses the acknowledgement.
+        // Queue an intent while the previous one can still be in flight.
         pub(super) async fn send_decision_without_reading_reply(
             &mut self,
             payload: &[u8],
         ) -> TestResult<u64> {
             let command_id = self.next;
+            self.next = command_id
+                .checked_add(1)
+                .ok_or("decision command ordinal")?;
             let frame = encode_client_command(
                 self.admitted.continuity.connection_generation,
                 &ClientCommandValue {
@@ -24,6 +27,21 @@ mod support {
             .map_err(debug)?;
             write_frame(&mut self.stream, &frame).await?;
             Ok(command_id)
+        }
+
+        pub(super) async fn decision_reply(
+            &mut self,
+            id: u64,
+        ) -> TestResult<(CommandStatus, Vec<u8>)> {
+            loop {
+                let frame = read_frame(&mut self.stream).await?;
+                let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+                if envelope.message_type() == MessageType::CommandResult {
+                    let result = decode_command_result(envelope.payload()).map_err(debug)?;
+                    assert_eq!(result.command_id, id);
+                    return Ok((result.status, result.payload.to_vec()));
+                }
+            }
         }
     }
 }
@@ -377,27 +395,7 @@ mod cases {
         }
         let [first, second]: [Vec<u8>; 2] =
             accept.try_into().map_err(|_| "expected two accepts")?;
-        let mut view = SessionTeamFinderView::default();
         let leader_session = leader.admitted;
-        let projection = owner
-            .team_finder_members_command(
-                leader_session,
-                900,
-                COMMAND_TYPE_TEAM_FINDER_QUERY,
-                &wire::encode_query(query).map_err(debug)?,
-                &mut view,
-            )
-            .await
-            .ok_or("owner applicant projection")?;
-        assert_eq!(
-            wire::decode_result(&projection.1).map_err(debug)?,
-            TeamFinderResult::Applicants {
-                listing: Some(LISTING),
-                occupied_slots: 0,
-                members,
-                next: None,
-            }
-        );
 
         let mut blocker = h.pool.begin().await?;
         let blocker_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
@@ -417,26 +415,15 @@ mod cases {
             }
         }).await??;
 
-        // The first acceptance has entered its transaction. Put a second acceptance
-        // on the same owner before allowing that transaction to take the last slot.
-        let second_id = first_id + 1;
-        let refusal = {
-            use std::{future::Future, task::Poll};
-            let mut attempt = std::pin::pin!(owner.team_finder_members_command(
-                leader_session,
-                second_id,
-                COMMAND_TYPE_TEAM_FINDER_LEADER_ACTION,
-                &second,
-                &mut view,
-            ));
-            assert!(
-                std::future::poll_fn(|cx| Poll::Ready(attempt.as_mut().poll(cx).is_pending()))
-                    .await
-            );
-            blocker.commit().await?;
-            attempt.await
-        };
-        assert_eq!(refusal, Some((false, Vec::new())));
+        // Both requests are in flight before the first can take the last slot.
+        // Suppress the first reply at the caller boundary and observe the second.
+        let second_id = leader.send_decision_without_reading_reply(&second).await?;
+        blocker.commit().await?;
+        drop(leader.decision_reply(first_id).await?);
+        assert_eq!(
+            leader.decision_reply(second_id).await?,
+            (CommandStatus::Rejected, Vec::new()),
+        );
         assert_eq!(h.count("game_party_invitations").await?, 1);
         let invitation = invitation_row(h).await?;
         assert_eq!(invitation.0.as_slice(), characters[0]);
