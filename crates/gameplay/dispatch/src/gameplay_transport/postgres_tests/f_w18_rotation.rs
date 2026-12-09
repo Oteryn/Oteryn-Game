@@ -389,15 +389,55 @@ async fn assert_cupboard_resume(
     });
     let payload = cupboard.encode().ok_or("cupboard intent")?;
     let (stream, reference) = super::item_mutation_receipt::reserve(owner, &admitted, &payload)?;
-    let (result, committed) = crate::durability::with_stalled_commit_response(execute(
-        owner,
-        admitted,
-        reference.command_id().get(),
-        cupboard.clone(),
-    ))
+    let context = {
+        let runtime = owner.runtime.lock().await;
+        crate::durability::consume_transform::HouseActionContext::from_native_owner(
+            &runtime,
+            admitted.runtime_actor.ok_or("House actor")?,
+            admitted.game_session_id,
+            admitted.item_fence.ok_or("House fence")?,
+        )
+        .map_err(debug)?
+    }
+    .with_rotation(1);
+    let native = owner
+        .active_generation
+        .and_then(|active| active.native_gameplay())
+        .ok_or("native gameplay")?;
+    let intent = wire::COMMAND
+        .to_be_bytes()
+        .into_iter()
+        .chain(payload.iter().copied())
+        .collect();
+    let request = crate::durability::consume_transform::ConsumeTransformRequest {
+        command: reference,
+        source: id(74),
+        target: None,
+        intent,
+    };
+    owner.mark_item_mutation(
+        reference,
+        crate::gameplay_transport::session_ingress::ItemMutationReceipt::HouseItemRotation {
+            house: context.house().clone(),
+            request: request.clone(),
+            reply: crate::gameplay_transport::session_ingress::RotationReply::House,
+        },
+    );
+    // Arm the durable writer so the fault cannot land on ingress's read-only receipt probe.
+    let (result, committed) = crate::durability::with_stalled_commit_response(
+        h.root
+            .consume_transform_in_house(owner.holder, context, request, native),
+    )
     .await;
     assert!(committed, "cupboard rotation reached COMMIT");
-    assert_eq!(result, None);
+    assert!(
+        matches!(
+            result,
+            Err(crate::durability::DurabilityError::CommitOutcomeUnknown)
+        ),
+        "{result:?}"
+    );
+    owner.states.command_ingress.wait_for_use_receipt(reference);
     drop(stream);
     assert_eq!(item_state(h, 74).await?, (key(34276), 2));
     h.root.await_ready().await?;
