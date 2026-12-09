@@ -130,8 +130,12 @@ fn automatic_learning_preserves_manual_unlocks_and_cast_refuses_ineligible_spell
                 .bind_attacker_lease(
                     actor,
                     session,
-                    CharacterLease::new(fence.character_id, fence.character_lease_generation)
-                        .map_err(debug)?,
+                    CharacterLease::new(
+                        crate::foundation::CharacterId::decode(fence.character_id.as_bytes())
+                            .map_err(debug)?,
+                        fence.character_lease_generation,
+                    )
+                    .map_err(debug)?,
                 )
                 .map_err(debug)?;
             let mut states = owner.states.spell_states.lock().await;
