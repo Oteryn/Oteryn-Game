@@ -616,9 +616,8 @@ async fn reconnect_after_burn(
         .states
         .test_owner_time
         .fetch_add(2_000_000, Ordering::Relaxed);
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
-    let mut client = tokio::net::TcpStream::connect(listener.local_addr()?).await?;
-    let (mut server, _) = listener.accept().await?;
+    // Use the same transport type as the existing full-connection replay fixture.
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
     owner.states.command_ingress.admit(admitted.game_session_id);
     let frame = encode_client_command(
         admitted.continuity.connection_generation,
