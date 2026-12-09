@@ -165,3 +165,124 @@ fn f_w01a_hunter_acquires_nearest_and_retargets_only_on_donor_intervals() -> Tes
         Err("the Hunter never reached an accepted source retarget draw".into())
     })
 }
+
+#[test]
+fn f_w01a_demon_keeps_source_spell_defence_order_and_summon_limit() -> TestResult {
+    use crate::ai_think::profile_schedule::ScheduleList;
+
+    run_case(async |harness| {
+        prepare_current_session(harness).await?;
+        let seal = harness.recovery.seal_current().map_err(debug)?;
+        let authority = harness
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
+        let (controller, pin) =
+            crate::content::native_gameplay::test_support::activated_loop_monster(world, false);
+        let active = controller.active().ok_or("active content")?;
+        let (deps, rat) = dependencies(active, &pin)?;
+        let mut owner = deps.owner(harness, &authority);
+        owner.active_generation = Some(active);
+        owner.movement_cells = deps.room.movement_cells().into();
+        let demon = {
+            let mut runtime = deps.runtime.lock().await;
+            runtime.remove_test_actor(rat).map_err(debug)?;
+            let pin = runtime.content_pin().clone();
+            let demon = runtime
+                .realize_native_qualification_spawn(pin, "oteryn:creature.demon", cell(2))
+                .map_err(debug)?
+                .actor;
+            runtime.set_test_creature_health(demon, 1).map_err(debug)?;
+            owner
+                .states
+                .spell_states
+                .lock()
+                .await
+                .initialize(
+                    &runtime,
+                    deps.actor,
+                    deps.admitted.game_session_id,
+                    crate::spell::cast::CharacterCastFacts {
+                        max_health: 100_000,
+                        ..crate::gameplay_transport::actor_spell::tests::FACTS
+                    },
+                    (0, 0),
+                    owner.owner_now(),
+                )
+                .ok_or("current player vitals")?;
+            demon
+        };
+
+        // Crystal 201189f8: data-crystal/monster/demons/demon.lua:73-77,127-142.
+        // src/creatures/monsters/monster.cpp:1188-1234 and 1352-1475 walk the source lists.
+        let mut previous = None;
+        let mut ordered_spell_and_defence = false;
+        let mut summon = false;
+        for second in 10..170 {
+            owner
+                .drain_monster_melee_at(SemanticTimeMicros::from_micros(second * 1_000_000))
+                .await;
+            let runtime = deps.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            let report = states
+                .monster_melee
+                .creature_ai
+                .last_report_for_test(demon)
+                .ok_or("qualified Demon think")?;
+            if previous == Some(report.sequence) {
+                continue;
+            }
+            previous = Some(report.sequence);
+            assert_eq!(report.target, Some(deps.actor));
+            let mut attack_entry = 0;
+            let mut defence_entry = None;
+            for proposal in &report.proposals {
+                match proposal.list {
+                    ScheduleList::Attack => {
+                        assert!(
+                            defence_entry.is_none(),
+                            "all attack entries precede defences"
+                        );
+                        assert!(
+                            proposal.entry_index > attack_entry,
+                            "source attack index order"
+                        );
+                        assert_eq!(proposal.target, deps.actor);
+                        attack_entry = proposal.entry_index;
+                    }
+                    ScheduleList::Defence => {
+                        assert!(defence_entry.is_none_or(|last| last < proposal.entry_index));
+                        assert_eq!(proposal.target, demon);
+                        defence_entry = Some(proposal.entry_index);
+                    }
+                }
+            }
+            ordered_spell_and_defence |= attack_entry > 0 && defence_entry.is_some();
+            let summon_count = runtime.native_summon_count(demon, None);
+            assert!(summon_count <= 1);
+            if let [selected] = report.summon_proposals.as_slice() {
+                assert_eq!(selected.creature.key, "oteryn:creature.fire_elemental");
+                assert_eq!((selected.entry_index, selected.maximum_total), (0, 1));
+                assert_eq!(
+                    summon_count, 1,
+                    "the owner registered the selected source summon"
+                );
+                summon = true;
+            } else {
+                assert!(report.summon_proposals.is_empty());
+            }
+            if ordered_spell_and_defence && summon {
+                eprintln!(
+                    "POSTGRES_CASE_COMPLETED f_w01a_demon_keeps_source_spell_defence_order_and_summon_limit"
+                );
+                return Ok(());
+            }
+        }
+        Err(
+            "source trace did not cover both ordered spell and defence and a committed summon"
+                .into(),
+        )
+    })
+}
