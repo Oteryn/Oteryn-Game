@@ -6,6 +6,7 @@ use crate::content::bosses::activity_template::PinnedActivitySourceRoom;
 use crate::domain::soulpit::{EncounterPhase, SPAWN_DELAY_MICROS, WAVE_CHECK_DELAY_MICROS};
 use crate::foundation::{CommandId, CommandRef, MovementLocalPosition};
 use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand};
+use crate::map::view::MapFacts;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_protocol_oteryn::animus_mastery::{
     COMMAND_TYPE_ANIMUS_MASTERY_XP_QUERY, encode_xp_page,
