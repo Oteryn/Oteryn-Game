@@ -32,3 +32,8 @@ Both catalogue fixtures initially failed with `StartNotEnterable`. The fixture u
 ## Open BUGS.md items
 
 - W15b remains an open product decision about whether entry chest claims should have a special trade refusal rule. [BUGS.md](BUGS.md#w15b)
+
+## Final validation
+
+- `cargo fmt --all` and `cargo fmt --all --check` completed.
+- Strict all-target Clippy passed for `oteryn-gameplay-dispatch` and `oteryn-client`.
