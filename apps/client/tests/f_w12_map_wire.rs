@@ -30,10 +30,7 @@ impl Stepper for RecordedPeer {
         _: Option<SubmissionStamp>,
         progress: &ExchangeProgress,
     ) -> Result<GatedCommandResult, SessionError> {
-        let recorded = self
-            .exchanges
-            .pop_front()
-            .ok_or(SessionError::SessionUnusable)?;
+        let recorded = self.0.pop_front().ok_or(SessionError::SessionUnusable)?;
         assert_eq!(command.capability, 57);
         assert_eq!(
             (command.kind, command.payload.as_slice()),
