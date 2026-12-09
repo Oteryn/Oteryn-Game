@@ -100,6 +100,20 @@ fn scenario() -> TestResult {
                 .await
                 .ok_or("current fence")?;
         admitted.item_fence = Some(current.item_fence());
+        deps.runtime
+            .lock()
+            .await
+            .bind_attacker_lease(
+                actor,
+                session,
+                crate::foundation::CharacterLease::new(
+                    crate::foundation::CharacterId::decode(current.character_id.as_bytes())
+                        .map_err(debug)?,
+                    current.character_lease_generation,
+                )
+                .map_err(debug)?,
+            )
+            .map_err(debug)?;
         admitted.first_entry = FirstEntryOutcome::Positioned;
         let selected = SelectedCapabilities::select(
             &crate::gameplay_transport::daily_reward::offered(
