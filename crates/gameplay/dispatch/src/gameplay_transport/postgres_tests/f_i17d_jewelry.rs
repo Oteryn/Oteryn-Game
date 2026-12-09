@@ -337,7 +337,15 @@ async fn lock_refusals(
         let runtime = owner.runtime.lock().await;
         let mut states = owner.states.spell_states.lock().await;
         let hit = states
-            .apply_creature_damage_native(&runtime, actor, session, 100_000, owner.owner_now())
+            .apply_creature_damage_native(
+                &runtime,
+                actor,
+                session,
+                100_000,
+                crate::foundation::owner_timer::SemanticTimeMicros::from_micros(
+                    owner.owner_now().get(),
+                ),
+            )
             .ok_or("lethal hit")?;
         assert_eq!(hit.damage.health_after, 0);
         assert!(states.is_dead(actor));
@@ -365,9 +373,7 @@ async fn recover_pending(
     start: u64,
 ) -> TestResult {
     use crate::foundation::{CommandId, CommandRef};
-    use crate::gameplay_transport::connection::{
-        ConnectionEnd, ControlLossResult, FreshAdmissionAuthority,
-    };
+    use crate::gameplay_transport::connection::{ConnectionEnd, ControlLossResult};
     use CommandStatus::{Accepted, DuplicateReplay};
     use ItemMoveOutcome::{Moved, Rejected};
     use protocol::hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP;
