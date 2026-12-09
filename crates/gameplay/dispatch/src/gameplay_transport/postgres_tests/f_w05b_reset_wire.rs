@@ -424,6 +424,19 @@ async fn rotation(
             .await?,
     );
     let item_fence = admitted.item_fence.ok_or("admitted item fence")?;
+    // A positioned wire actor must already have the equipment state normally
+    // initialized during first entry. Movement reads it through the live fence.
+    let fresh = fresh_fixture::fresh::Source::new(0)?.request()?;
+    h.root
+        .initialize_admission_equipment(
+            &authority,
+            &h.node,
+            &item_fence,
+            generation.identity().server_artifact_digest(),
+            fresh.operation(),
+        )
+        .await
+        .map_err(|error| format!("gate actor admission equipment: {error:?}"))?;
     runtime
         .bind_attacker_lease(
             actor,
