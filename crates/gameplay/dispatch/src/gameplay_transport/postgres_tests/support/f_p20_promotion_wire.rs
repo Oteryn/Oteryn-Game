@@ -10,6 +10,40 @@ use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTalkIntent};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use tokio::io::AsyncWriteExt;
 
+/// Give the fixture Character the same durable baseline the creation trigger writes.
+pub(super) async fn seed_creation_vocation(h: &Harness, vocation: &str) -> TestResult {
+    let character = id(41);
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE game_character_roots SET creation_vocation=$2 WHERE character_id=encode($1,'hex')::uuid")
+        .bind(character.as_slice()).bind(vocation).execute(&mut *tx).await?;
+    sqlx::query(
+        "INSERT INTO game_character_build_state
+            (character_id,vocation,magic_level,mana_spent,fist_level,fist_tries,
+             club_level,club_tries,sword_level,sword_tries,axe_level,axe_tries,
+             distance_level,distance_tries,shielding_level,shielding_tries,
+             fishing_level,fishing_tries,committed_character_revision,last_build_occurrence_id)
+         SELECT character_id,creation_vocation,0,0,10,0,10,0,10,0,10,0,10,0,10,0,10,0,1,character_id
+         FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(character.as_slice())
+    .execute(&mut *tx)
+    .await?;
+    let valid: bool =
+        sqlx::query_scalar("SELECT game_character_creation_build_seed(encode($1,'hex')::uuid)")
+            .bind(character.as_slice())
+            .fetch_one(&mut *tx)
+            .await?;
+    assert!(
+        valid,
+        "fixture must present a valid creation vocation baseline"
+    );
+    tx.commit().await?;
+    Ok(())
+}
+
 pub(super) async fn purse(h: &Harness) -> TestResult<(i64, i64, i64, i64)> {
     Ok(sqlx::query_as(
         "SELECT (SELECT count(*) FROM game_character_promotions),
