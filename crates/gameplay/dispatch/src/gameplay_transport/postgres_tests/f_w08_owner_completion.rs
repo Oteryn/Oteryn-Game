@@ -16,11 +16,25 @@ use oteryn_protocol_oteryn::world_object::{
 
 #[test]
 fn f_w08_four_instance_owned_waves_publish_mastery_to_the_survivor() -> TestResult {
-    const NAME: &str = "f_w08_four_instance_owned_waves_publish_mastery_to_the_survivor";
+    scenario(
+        "f_w08_four_instance_owned_waves_publish_mastery_to_the_survivor",
+        false,
+    )
+}
+
+#[test]
+fn f_w08_lease_change_during_completion_refuses_and_rolls_back_mastery() -> TestResult {
+    scenario(
+        "f_w08_lease_change_during_completion_refuses_and_rolls_back_mastery",
+        true,
+    )
+}
+
+fn scenario(name: &'static str, change_lease: bool) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run(NAME, || {
+    super::kill_reward_e2e_fixtures::scenario_thread::run(name, move || {
         run(async |admin| {
             let scene = SourceScene::new(
                 PinnedActivitySourceRoom::Soulpit,
@@ -183,7 +197,9 @@ fn f_w08_four_instance_owned_waves_publish_mastery_to_the_survivor() -> TestResu
                     )
                     .await
                     .map_err(debug)?
-                    .ok_or("durable Soulpit encounter".into())
+                    .ok_or_else(|| -> Box<dyn std::error::Error> {
+                        "durable Soulpit encounter".into()
+                    })
             };
             let clock = super::srx3_native_source_cast_fixtures::NativeOwnerClock::new(&owner);
             let mut attack_id = 100;
@@ -243,6 +259,58 @@ fn f_w08_four_instance_owned_waves_publish_mastery_to_the_survivor() -> TestResu
                 }
                 let clear_at = snapshot.wave_started_at_micros + WAVE_CHECK_DELAY_MICROS;
                 clock.set(clear_at);
+                if wave == 4 && change_lease {
+                    install_lease_change(&h).await?;
+                    let result = owner.drive_one_soulpit(&instance, clear_at, true).await;
+                    let error = result.err().ok_or("a superseded lease committed mastery")?;
+                    assert_eq!(
+                        format!("{error:?}"),
+                        "At(\"commit_soulpit_progress\", Durable(AuthorityRejected))"
+                    );
+                    let changed: bool =
+                        sqlx::query_scalar("SELECT is_called FROM w08_lease_changed")
+                            .fetch_one(&h.pool)
+                            .await?;
+                    assert!(
+                        changed,
+                        "the completion INSERT must have reached the lease change"
+                    );
+                    assert_eq!(
+                        read().await?.encounter.snapshot().phase,
+                        EncounterPhase::Fighting
+                    );
+                    let totals: (i64, i64, i64) = sqlx::query_as(
+                        "SELECT (SELECT count(*) FROM game_character_animus_masteries),
+                            (SELECT count(*) FROM game_soulpit_survival_rewards),
+                            (SELECT count(*) FROM game_soulpit_events WHERE terminal)",
+                    )
+                    .fetch_one(&h.pool)
+                    .await?;
+                    assert_eq!(totals, (0, 0, 0));
+                    let mut current = player;
+                    let query_id = current.continuity.next_command_id;
+                    let reply = super::cyclopedia_fixtures::support::exchange(
+                        &owner.runtime_view(&instance),
+                        &mut current,
+                        query_id,
+                        COMMAND_TYPE_ANIMUS_MASTERY_XP_QUERY,
+                        &[0, 0, 0, 50],
+                    )
+                    .await?;
+                    assert_eq!(
+                        reply,
+                        (
+                            oteryn_protocol_oteryn::CommandStatus::Accepted,
+                            encode_xp_page(0, 0, &[]).ok_or("empty XP page")?,
+                        )
+                    );
+                    drop(clock);
+                    drop(instance);
+                    drop(owner);
+                    drop(authority);
+                    drop(seal);
+                    return h.cleanup().await;
+                }
                 owner
                     .drive_one_soulpit(&instance, clear_at, true)
                     .await
@@ -305,6 +373,34 @@ fn f_w08_four_instance_owned_waves_publish_mastery_to_the_survivor() -> TestResu
             h.cleanup().await
         })
     })?;
-    eprintln!("POSTGRES_CASE_COMPLETED {NAME}");
+    eprintln!("POSTGRES_CASE_COMPLETED {name}");
+    Ok(())
+}
+
+async fn install_lease_change(h: &Harness) -> TestResult {
+    // The completion transaction already holds its admission locks. Inject the
+    // lease change inside that transaction after the owner captured the survivor.
+    // A sequence read proves the injection ran even when the transaction rolls back.
+    sqlx::raw_sql(
+        "CREATE SEQUENCE w08_lease_changed;
+         CREATE FUNCTION w08_change_survivor_lease() RETURNS trigger
+         LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_catalog AS $$
+         BEGIN
+             IF NEW.terminal AND NEW.effect ? 'Completed' THEN
+                 UPDATE game_durability_reconnect_sessions
+                 SET character_lease_generation = character_lease_generation + 1
+                 WHERE game_session_id = (NEW.intent #>> '{survivors,0,session}')::uuid;
+                 IF NOT FOUND THEN
+                     RAISE EXCEPTION 'w08 survivor lease change found no session';
+                 END IF;
+                 PERFORM nextval('w08_lease_changed');
+             END IF;
+             RETURN NEW;
+         END $$;
+         CREATE TRIGGER w08_change_survivor_lease BEFORE INSERT ON game_soulpit_events
+         FOR EACH ROW EXECUTE FUNCTION w08_change_survivor_lease();",
+    )
+    .execute(&h.pool)
+    .await?;
     Ok(())
 }
