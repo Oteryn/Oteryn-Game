@@ -204,9 +204,7 @@ async fn wait_for_feedback(
             view.tick(link)
                 .map_err(|end| format!("play ended: {end:?}"))?;
             if view.combat_status().contains(text)
-                && link
-                    .actor_vitals()
-                    .is_some_and(|vitals| vitals.mana == mana)
+                && view.resource_status().contains(&format!("MP {mana}/40"))
             {
                 return Ok::<_, Error>(());
             }
@@ -258,6 +256,17 @@ fn f_c18a_native_bar_replays_cast_and_target_refusal_across_target_replacement()
                     ]));
                     link.cast_spell_slot(NonZeroU32::MIN);
                     wait_for_feedback(&mut view, &link, "Spell cast", 32).await?;
+                    tokio::time::timeout(Duration::from_secs(5), async {
+                        while link.battle_panel().combat.and_then(|state| state.target)
+                            != Some(REPLACEMENT)
+                        {
+                            view.tick(&link)
+                                .map_err(|end| format!("play ended: {end:?}"))?;
+                            tokio::task::yield_now().await;
+                        }
+                        Ok::<_, Error>(())
+                    })
+                    .await??;
                     link.cast_spell_slot(NonZeroU32::MIN);
                     wait_for_feedback(&mut view, &link, "Illegal target", 32).await?;
                     let _stream = tokio::time::timeout(Duration::from_secs(5), peer).await???;

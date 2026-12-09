@@ -1,4 +1,5 @@
 //! C18a. The held opponent controls native wave aim while ordinary casts use facing.
+use super::appearance_change_postgres_fixtures::observer_visibility_tests as observer;
 use super::death_ml_loss_composed_fixtures::{current_fence, production_generation_with_source};
 use super::fixture::{Harness, debug, id, join_two, run};
 use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
@@ -10,8 +11,8 @@ use crate::durability::character_progression::{
     ExperienceAwardRequest, ExperienceRewardOccurrence,
 };
 use crate::foundation::{
-    AuthenticatedTransportRefV1, ChannelContentPin, CharacterLease, MessageType, WorldId,
-    decode_wire_envelope,
+    AuthenticatedTransportRefV1, ChannelContentPin, CharacterLease, ExactActorRef, GameSessionId,
+    MessageType, WorldId, decode_wire_envelope,
 };
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
@@ -41,6 +42,8 @@ enum Case {
     OffFloor,
     Obstructed,
     Protected,
+    Player,
+    InvisiblePlayer,
     Replay,
 }
 
@@ -101,6 +104,22 @@ fn f_c18a_held_opponent_entering_protection_zone_refuses_without_payment() -> Te
 }
 
 #[test]
+fn f_c18a_native_strike_harms_only_held_player_and_facing_strike_hits_the_rat() -> TestResult {
+    run_case(
+        "f_c18a_native_strike_harms_only_held_player_and_facing_strike_hits_the_rat",
+        Case::Player,
+    )
+}
+
+#[test]
+fn f_c18a_held_player_turning_invisible_refuses_without_payment_or_harm() -> TestResult {
+    run_case(
+        "f_c18a_held_player_turning_invisible_refuses_without_payment_or_harm",
+        Case::InvisiblePlayer,
+    )
+}
+
+#[test]
 fn f_c18a_lost_cast_reply_replays_after_retarget_and_fences_old_generation() -> TestResult {
     run_case(
         "f_c18a_lost_cast_reply_replays_after_retarget_and_fences_old_generation",
@@ -133,6 +152,11 @@ async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
         prepare_current_session(&h).await?;
         None
     };
+    let pvp = matches!(case, Case::Player | Case::InvisiblePlayer);
+    if pvp {
+        h.seed_pvp_target().await?;
+        observer::admit(&h).await?;
+    }
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
         .root
@@ -233,7 +257,7 @@ async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
             current_fence(&owner, session).await?,
             ExperienceAwardRequest {
                 occurrence: ExperienceRewardOccurrence::from_bytes(id(91)).map_err(debug)?,
-                amount: oteryn_simulation_determinism::ExactI64::new(1),
+                amount: oteryn_simulation_determinism::ExactI64::new(if pvp { 98_800 } else { 1 }),
                 context: progression.context.clone(),
                 policy_revision: progression.policy_revision.clone(),
                 reward_revision: progression.reward_revision.clone(),
@@ -251,7 +275,12 @@ async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
     else {
         return Err("durable caster facts".into());
     };
-    assert_eq!((facts.level, facts.magic_level), (1, 0));
+    assert_eq!(facts.magic_level, 0);
+    if pvp {
+        assert!(facts.level >= 8);
+    } else {
+        assert_eq!(facts.level, 1);
+    }
 
     let (east, north, held, held_ref, replacement);
     {
@@ -274,7 +303,14 @@ async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
         let caster = position.position();
         runtime
             .borrow_movement_position()
-            .commit_turn(position, crate::foundation::MovementFacing::North)
+            .commit_turn(
+                position,
+                if source_map {
+                    crate::foundation::MovementFacing::South
+                } else {
+                    crate::foundation::MovementFacing::North
+                },
+            )
             .map_err(debug)?;
         runtime
             .install_companion_policies(native.policies().clone())
@@ -367,6 +403,104 @@ async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(owner.offered_capabilities(), &[6, 7])
             .ok_or("chat capabilities")?;
+    if pvp {
+        let victim = observer::initialize(&deps, &owner).await?;
+        let victim_session = GameSessionId::decode(&id(110)).map_err(debug)?;
+        let victim_ref = {
+            let mut runtime = deps.runtime.lock().await;
+            runtime.remove_encounter_actor(east).map_err(debug)?;
+            let original = runtime.read_actor_position(victim).map_err(debug)?;
+            let next = crate::foundation::MovementLocalPosition {
+                x: 3,
+                ..original.position()
+            };
+            runtime
+                .borrow_movement_position()
+                .commit_cardinal(original, next)
+                .map_err(debug)?;
+            let visible = runtime.visible_entities();
+            let player = visible
+                .players
+                .iter()
+                .find(|player| player.actor == victim)
+                .ok_or("visible victim")?;
+            EntityRef {
+                identity: victim.placement_identity(),
+                generation: player.generation,
+            }
+        };
+        sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
+            .bind(id(101).as_slice()).execute(&h.pool).await?;
+        sqlx::query("INSERT INTO game_control_field_policy_grants VALUES(session_user,encode($1,'hex')::uuid,'policy-1')")
+            .bind(id(42).as_slice()).execute(&h.pool).await?;
+        sqlx::query("INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity) VALUES(encode($1,'hex')::uuid,'policy-1',2,1,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'c18a-cast')")
+            .bind(id(42).as_slice()).execute(&h.pool).await?;
+        admitted.continuity.selected_capabilities =
+            SelectedCapabilities::select(owner.offered_capabilities(), &[6, 7, 17, 21, 87])
+                .ok_or("PvP capabilities")?;
+        use oteryn_protocol_oteryn::pvp_expert::{ExpertFightModes, ExpertMode};
+        assert_eq!(
+            owner
+                .expert_fight_modes(
+                    actor,
+                    session,
+                    admitted.continuity.next_command_id,
+                    ExpertFightModes {
+                        modes: attack::FightModes {
+                            secure: false,
+                            ..attack::FightModes::DEFAULT
+                        },
+                        expert: ExpertMode::RedFist
+                    },
+                )
+                .await
+                .map_err(debug)?,
+            attack::AttackIntentDisposition::Ok,
+        );
+        // The two admission decisions carry independent protection deadlines.
+        tokio::time::timeout(Duration::from_secs(15), async {
+            loop {
+                let ready: bool = sqlx::query_scalar(
+                    "SELECT count(*) = 2 AND bool_and(r.authorization_decided_at + 10 <= extract(epoch FROM clock_timestamp()))
+                     FROM game_durability_reconnect_sessions s
+                     JOIN game_durability_fresh_admission_receipts r
+                         ON r.replay_key = COALESCE(s.fresh_replay_key,s.initial_fresh_replay_key)
+                     WHERE s.game_session_id IN (encode($1,'hex')::uuid,encode($2,'hex')::uuid)"
+                ).bind(session.as_bytes().as_slice()).bind(victim_session.as_bytes().as_slice())
+                    .fetch_one(&h.pool).await?;
+                if ready {
+                    return Ok::<_, sqlx::Error>(());
+                }
+                tokio::task::yield_now().await;
+            }
+        }).await??;
+        assert_eq!(
+            owner
+                .select_attack_target(
+                    actor,
+                    session,
+                    admitted.continuity.next_command_id,
+                    Some(victim_ref)
+                )
+                .await,
+            attack::AttackIntentDisposition::Ok,
+        );
+        assert_player_strikes(
+            &h,
+            &mut owner,
+            admitted,
+            (victim, victim_session),
+            north,
+            case == Case::InvisiblePlayer,
+        )
+        .await?;
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        h.cleanup().await?;
+        eprintln!("POSTGRES_CASE_COMPLETED {tag}");
+        return Ok(());
+    }
     let spell = (1..=deps.spells.source_len())
         .find_map(|i| {
             std::num::NonZeroU32::new(u32::try_from(i).ok()?).filter(|i| {
@@ -607,6 +741,190 @@ async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
     drop(seal);
     h.cleanup().await?;
     eprintln!("POSTGRES_CASE_COMPLETED {tag}");
+    Ok(())
+}
+
+async fn assert_player_strikes(
+    h: &Harness,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    victim: (ExactActorRef, GameSessionId),
+    facing_rat: ExactActorRef,
+    invisible: bool,
+) -> TestResult {
+    let caster = admitted.actor;
+    let session = admitted.game_session_id;
+    let spell = (1..=owner.spells.source_len())
+        .filter_map(|i| std::num::NonZeroU32::new(u32::try_from(i).ok()?))
+        .find(|i| {
+            owner
+                .spells
+                .source_indexed(*i)
+                .is_some_and(|(spell, active)| {
+                    active && spell.key == "candidate:spell/flame_strike"
+                })
+        })
+        .ok_or("Flame Strike")?;
+    let health_before = owner
+        .observe_vitals(victim.0, victim.1)
+        .await
+        .ok_or("victim before")?
+        .1
+        .health;
+    let mana_before = owner
+        .observe_vitals(caster, session)
+        .await
+        .ok_or("caster before")?
+        .1
+        .mana;
+    if invisible {
+        let runtime = owner.runtime.lock().await;
+        let mut states = owner.states.spell_states.lock().await;
+        states
+            .get_mut(&runtime, victim.0, victim.1)
+            .ok_or("victim")?
+            .install_equipped_invisibility(true);
+        assert!(states.player_hidden_from(&runtime, caster, victim.0, owner.owner_now()));
+    }
+    let generation = admitted.continuity.connection_generation;
+    let ordinal = admitted.continuity.next_command_id;
+    let target_payload = actor_spell::encode_spell_cast_intent(&actor_spell::SpellCastIntent {
+        spell,
+        target: actor_spell::SpellTarget::AttackTarget,
+        aim_at_target: true,
+    });
+    let (end, replies) = exchange(
+        owner,
+        admitted,
+        &[(generation, ordinal, &target_payload)],
+        true,
+    )
+    .await?;
+    let ConnectionEnd::AdmittedThenDisconnected(ended) = end else {
+        return Err(format!("native strike connection ended: {end:?}").into());
+    };
+    let [(status, reply)] = replies.as_slice() else {
+        return Err("expected one native strike reply".into());
+    };
+    assert_eq!(*status, CommandStatus::Accepted);
+    assert_eq!(
+        actor_spell::decode_spell_cast_result(reply).map_err(debug)?,
+        if invisible {
+            actor_spell::SpellCastDisposition::TargetIllegal
+        } else {
+            actor_spell::SpellCastDisposition::Cast
+        },
+    );
+    let health_after = owner
+        .observe_vitals(victim.0, victim.1)
+        .await
+        .ok_or("victim after")?
+        .1
+        .health;
+    let mana_after = owner
+        .observe_vitals(caster, session)
+        .await
+        .ok_or("caster after")?
+        .1
+        .mana;
+    assert_eq!(
+        owner.runtime.lock().await.live_creature_health(facing_rat),
+        Some(HEALTH)
+    );
+    let harms: Vec<(i64, Vec<u8>, i32)> = sqlx::query_as(
+        "SELECT command_id::bigint, uuid_send(victim), damage
+         FROM game_character_pvp_harm WHERE game_session_id=encode($1,'hex')::uuid
+         ORDER BY command_id,ordinal LIMIT 2",
+    )
+    .bind(session.as_bytes().as_slice())
+    .fetch_all(&h.pool)
+    .await?;
+    let costs: Vec<i64> = sqlx::query_scalar(
+        "SELECT (convert_from(cost,'UTF8')::jsonb->>'mana_before')::bigint
+              - (convert_from(cost,'UTF8')::jsonb->>'mana_after')::bigint
+         FROM game_spell_item_receipts WHERE game_session_id=encode($1,'hex')::uuid
+         ORDER BY command_id LIMIT 2",
+    )
+    .bind(session.as_bytes().as_slice())
+    .fetch_all(&h.pool)
+    .await?;
+    if invisible {
+        assert_eq!((health_after, mana_after), (health_before, mana_before));
+        assert!(harms.is_empty());
+        assert!(costs.is_empty());
+        return Ok(());
+    }
+    // Current Tibia Flame Strike costs 20 mana, https://tibia.fandom.com/wiki/Flame_Strike.
+    assert_eq!(mana_before - mana_after, 20);
+    assert_eq!(costs, [20]);
+    let damage = health_before - health_after;
+    assert!(damage > 0);
+    assert_eq!(
+        harms,
+        [(
+            i64::try_from(ordinal)?,
+            id(101).to_vec(),
+            i32::try_from(damage)?
+        )]
+    );
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(Duration::from_secs(3))
+        .ok_or("advance cast cooldown")?;
+    let facing_payload = actor_spell::encode_spell_cast_intent(&actor_spell::SpellCastIntent {
+        spell,
+        target: actor_spell::SpellTarget::None,
+        aim_at_target: false,
+    });
+    let (end, replies) = exchange(
+        owner,
+        ended,
+        &[(generation, ordinal + 1, &facing_payload)],
+        true,
+    )
+    .await?;
+    assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)));
+    assert_eq!(
+        replies,
+        [(
+            CommandStatus::Accepted,
+            actor_spell::encode_spell_cast_result(actor_spell::SpellCastDisposition::Cast)
+        )]
+    );
+    let rat = owner
+        .runtime
+        .lock()
+        .await
+        .live_creature_health(facing_rat)
+        .ok_or("facing rat")?;
+    assert!(rat < HEALTH);
+    assert_eq!(
+        owner
+            .observe_vitals(victim.0, victim.1)
+            .await
+            .ok_or("victim after facing")?
+            .1
+            .health,
+        health_after
+    );
+    let new_harm: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_character_pvp_harm
+         WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2)",
+    )
+    .bind(session.as_bytes().as_slice())
+    .bind(i64::try_from(ordinal + 1)?)
+    .fetch_one(&h.pool)
+    .await?;
+    assert!(!new_harm);
+    assert_eq!(
+        owner
+            .observe_vitals(caster, session)
+            .await
+            .ok_or("caster after facing")?
+            .1
+            .mana,
+        mana_after - 20
+    );
     Ok(())
 }
 
