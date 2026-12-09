@@ -66,6 +66,7 @@ enum Case {
     OrdinaryUse,
     CubeCommitted,
     CoinCommitted,
+    CoinDefinitiveRollback,
     CoinFinalizationReadFailure,
     CrystalPackageRecovery,
     CoinNotApplied,
@@ -164,6 +165,14 @@ fn coin_lookup_finalization_recovers_after_commit_and_receipt_read_failure_postg
         return Ok(());
     };
     run(admin, Case::CoinFinalizationReadFailure)
+}
+
+#[test]
+fn coin_and_converter_sequence_definitive_rollback_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    run(admin, Case::CoinDefinitiveRollback)
 }
 
 #[test]
@@ -269,6 +278,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         Case::OrdinaryUse => ("s7c_i14_use", &[(MEAT, 1), (POTION, 1)]),
         Case::CubeCommitted => ("s7c_cube_committed", &[(DROME_CUBE_KEY, 1)]),
         Case::CoinCommitted => ("s7c_coin_committed", &[(GOLD, 100)]),
+        Case::CoinDefinitiveRollback => ("s7c_coin_rollback", &[(GOLD, 100), ("oteryn:item.tibia.i23722", 1)]),
         Case::CoinFinalizationReadFailure => ("coin_finalization_recovery", &[(GOLD, 100)]),
         Case::CoinNotApplied => ("s7c_coin_not_applied", &[(GOLD, 100)]),
         Case::CrystalPackageRecovery => ("crystal_package_recovery", &[(CRYSTAL_PACKAGE, 1)]),
@@ -279,7 +289,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         Case::ScrollWithoutCapability => ("wheel_scroll_cap", &[(SCROLL, 1)]),
     };
     let h = Harness::create_with_admission_seed(admin, label, true, false).await?;
-    if matches!(case, Case::CoinFinalizationReadFailure) {
+    if matches!(case, Case::CoinFinalizationReadFailure | Case::CoinDefinitiveRollback) {
         eprintln!("coin finalization recovery fixture database created");
     }
     if matches!(case, Case::CrystalPackageRecovery) {
@@ -326,6 +336,11 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
         )
         .execute(&h.pool)
         .await?;
+    }
+    if matches!(case, Case::CoinDefinitiveRollback) {
+        super::event_craft_recovery_fixtures::install_definitive_rollback(
+            h, "game_coin_exchange_receipts", "UPDATE",
+        ).await?;
     }
     seed_main_backpack(h, entries).await?;
     if case.scroll_lost_ack()
@@ -424,7 +439,7 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
     }
     owner.active_generation = Some(active);
     owner.movement_cells = (&cells).into();
-    if matches!(case, Case::CoinFinalizationReadFailure | Case::CrystalPackageRecovery) {
+    if matches!(case, Case::CoinFinalizationReadFailure | Case::CoinDefinitiveRollback | Case::CrystalPackageRecovery) {
         super::initialize_positioned_actor_with_lease(&owner, &deps).await?;
     } else {
         deps.initialize(&owner).await;
@@ -529,6 +544,30 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
             Case::Gold => {
                 assert_gold_wire(&mut client, &inventory, definition(GOLD)?).await?;
                 Ok::<_, Box<dyn std::error::Error>>(None)
+            }
+            Case::CoinDefinitiveRollback => {
+                let handle = |key| -> TestResult<oteryn_protocol_oteryn::item_view::ItemHandle> {
+                    let reference = definition(key)?;
+                    inventory.iter().find(|item| item.item_definition_ref == reference)
+                        .map(|item| item.handle).ok_or_else(|| "missing carried operand".into())
+                };
+                let gold = handle(GOLD)?;
+                send_use(&mut client, 1, 1, UseTarget::Item(gold)).await?;
+                assert_eq!(read_use(&mut client, 1).await?.1, UseDisposition::Rejected);
+                let payload = encode_item_use_intent(&UseIntent {
+                    target: UseTarget::Item(handle("oteryn:item.tibia.i23722")?),
+                    use_with: None,
+                    use_with_map_item: Some(oteryn_protocol_oteryn::world_object::MapUseTarget::Item(gold)),
+                    use_with_position: None,
+                }).map_err(debug)?;
+                let frame = encode_client_command(1, &ClientCommandValue {
+                    command_id: 2, command_type: COMMAND_TYPE_USE_INTENT, payload: &payload,
+                })?;
+                client.write_u32(u32::try_from(frame.len())?).await?;
+                client.write_all(&frame).await?;
+                assert_eq!(read_use(&mut client, 2).await?.1, UseDisposition::Rejected);
+                client.shutdown().await?;
+                Ok(None)
             }
             Case::CubeShort => {
                 send_use(
@@ -724,6 +763,11 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
             .await?,
             1
         ),
+        Case::CoinDefinitiveRollback => {
+            assert_eq!(retained.continuity.next_command_id, 3);
+            assert_eq!(count(h, "SELECT count(*) FROM game_coin_exchange_receipts WHERE result=0").await?, 2);
+            assert_eq!(count(h, "SELECT count(*) FROM game_coin_exchange_receipts WHERE result<>0").await?, 0);
+        }
         Case::ScrollDefinitionCommitted
         | Case::ScrollHandleCommitted
         | Case::ScrollRuneCommitted
@@ -987,6 +1031,16 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
         self.owner.item_use_pending(actor, session).await
     }
 
+    async fn use_coin_converter(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        source: ItemKey,
+        target: ItemKey,
+    ) -> Result<Option<UseOutcome>, ()> {
+        self.owner.use_coin_converter(actor, command, source, target).await
+    }
+
     async fn use_item_by_definition(
         &self,
         actor: ExactActorRef,
@@ -1105,6 +1159,7 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
             Case::Gold
             | Case::SpellLaneBusy
             | Case::CoinCommitted
+            | Case::CoinDefinitiveRollback
             | Case::CoinFinalizationReadFailure
             | Case::CrystalPackageRecovery
             | Case::CoinNotApplied

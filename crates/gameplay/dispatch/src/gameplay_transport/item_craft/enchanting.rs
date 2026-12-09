@@ -306,6 +306,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 window.install();
                 outcome(result)
             }
+            Err(DurabilityError::CommitRejected | DurabilityError::CommitTransactionTimeout) => {
+                let runtime = self.runtime.lock().await;
+                let mut states = self.states.spell_states.lock().await;
+                finish(window.attempt(), &runtime, &mut states, false);
+                window.release();
+                outcome(UseDisposition::Rejected)
+            }
             _ => Some(None),
         }
     }

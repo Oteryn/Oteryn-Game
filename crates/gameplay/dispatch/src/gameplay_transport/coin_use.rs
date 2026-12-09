@@ -4,6 +4,7 @@ use super::item_ref_admission::NativeItemWeights;
 use super::{ComposedFreshAdmission, item_view::ItemKey};
 use crate::domain::currency::Coin;
 use crate::domain::timed_item::TimedValues;
+use crate::durability::DurabilityError;
 use crate::durability::coin_exchange::{
     CoinConverter, CoinExchangeRequest, MAGIC_CONVERTER_ACTIVE, MAGIC_CONVERTER_INACTIVE,
 };
@@ -192,6 +193,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 })
             }
             Ok(None) => Some(not_possible()),
+            Err(DurabilityError::CommitRejected | DurabilityError::CommitTransactionTimeout) => {
+                Some(UseOutcome::rejected())
+            }
             Err(_) => None,
         }
     }
@@ -397,6 +401,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }));
                 }
                 Ok(None) => {}
+                Err(
+                    DurabilityError::CommitRejected | DurabilityError::CommitTransactionTimeout,
+                ) => {
+                    return Some(Ok(UseOutcome::rejected()));
+                }
                 Err(_) => return Some(Err(())),
             }
         }
@@ -489,6 +498,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 },
                 ..UseOutcome::rejected()
             })),
+            Err(DurabilityError::CommitRejected | DurabilityError::CommitTransactionTimeout) => {
+                Some(Ok(UseOutcome::rejected()))
+            }
             Ok(None) | Err(_) => Some(Err(())),
         }
     }
@@ -659,6 +671,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         {
             Ok(Some(receipt)) => outcome(receipt.changed),
+            Err(DurabilityError::CommitRejected | DurabilityError::CommitTransactionTimeout) => {
+                Some(Some(UseOutcome::rejected()))
+            }
             _ => Some(None),
         }
     }

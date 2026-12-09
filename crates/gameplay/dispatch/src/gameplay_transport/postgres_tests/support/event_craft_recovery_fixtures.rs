@@ -18,11 +18,7 @@ pub(super) async fn definitive_rollback(
     source: Option<NonZeroU32>,
     table: &'static str,
 ) -> TestResult<AdmittedSession> {
-    sqlx::query("CREATE FUNCTION reject_event_commit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'event transaction rolled back' USING ERRCODE='25P04'; END $$")
-        .execute(&h.pool).await?;
-    sqlx::query(AssertSqlSafe(format!(
-        "CREATE CONSTRAINT TRIGGER reject_event_commit AFTER INSERT ON {table}          DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_event_commit()"
-    ))).execute(&h.pool).await?;
+    install_definitive_rollback(h, table, "INSERT").await?;
     let ordinal = admitted.continuity.next_command_id;
     let (next, disposition, _) = exchange(owner, admitted, ordinal, payload, source).await?;
     assert_eq!(disposition, UseDisposition::Rejected);
@@ -38,6 +34,19 @@ pub(super) async fn definitive_rollback(
     .await?;
     super::maintain_ready(owner.root).await?;
     Ok(next)
+}
+
+pub(super) async fn install_definitive_rollback(
+    h: &Harness,
+    table: &'static str,
+    event: &'static str,
+) -> TestResult {
+    sqlx::query("CREATE FUNCTION reject_event_commit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'event transaction rolled back' USING ERRCODE='25P04'; END $$")
+        .execute(&h.pool).await?;
+    sqlx::query(AssertSqlSafe(format!(
+        "CREATE CONSTRAINT TRIGGER reject_event_commit AFTER {event} ON {table} DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_event_commit()"
+    ))).execute(&h.pool).await?;
+    Ok(())
 }
 
 pub(super) async fn ack_and_resume(

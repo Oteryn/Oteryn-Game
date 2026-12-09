@@ -286,7 +286,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !self.bind_use_receipt_owner(command, Some(super::session_ingress::UseReceipt::Craft)) {
             return Ok(Some(outcome(UseDisposition::Rejected)));
         }
-        let result = self
+        let result = match self
             .root
             .craft_soul_core(
                 &permit,
@@ -299,8 +299,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 false,
             )
             .await
-            .map_err(|_| ())?
-            .ok_or(())?;
+        {
+            Ok(Some(result)) => result,
+            Err(
+                crate::durability::DurabilityError::CommitRejected
+                | crate::durability::DurabilityError::CommitTransactionTimeout,
+            ) => {
+                return Ok(Some(outcome(UseDisposition::Rejected)));
+            }
+            Ok(None) | Err(_) => return Err(()),
+        };
         if result == UseDisposition::Committed {
             self.states.loop_ground.invalidate();
         }
