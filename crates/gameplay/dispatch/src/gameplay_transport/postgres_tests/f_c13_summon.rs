@@ -76,11 +76,19 @@ fn familiar_reconnect_replays_lost_cast_reply_and_fences_retired_logout() -> Tes
     })
 }
 
+#[test]
+fn familiar_returns_with_paused_lifetime_and_inherits_equipped_owner_speed() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
+        scenario(admin, Case::Familiar(Finish::Return)).await
+    })
+}
+
 #[derive(Clone, Copy)]
 enum Finish {
     Expiry,
     Logout,
     Death,
+    Return,
 }
 
 #[derive(Clone, Copy)]
@@ -118,6 +126,12 @@ async fn scenario(admin: String, case: Case) -> TestResult {
             200,
             4_000,
         ),
+        Case::Familiar(Finish::Return) => (
+            "f_c13_return",
+            "familiar_returns_with_paused_lifetime_and_inherits_equipped_owner_speed",
+            200,
+            4_000,
+        ),
         Case::LowLevel => (
             "f_c13_level",
             "native_familiar_refuses_level_below_200_without_debit",
@@ -138,7 +152,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         ),
     };
     let h = Harness::create_with_admission_seed(admin, database, false, false).await?;
-    let recovery = if matches!(case, Case::Reconnect) {
+    let recovery = if matches!(case, Case::Reconnect | Case::Familiar(Finish::Return)) {
         let source = RecoverySource::start(&h).await?;
         prepare_owned_session(&h).await?;
         Some(source)
@@ -330,7 +344,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
     };
     if matches!(
         case,
-        Case::Familiar(Finish::Logout | Finish::Death) | Case::Reconnect
+        Case::Familiar(Finish::Logout | Finish::Death | Finish::Return) | Case::Reconnect
     ) {
         super::track(&owner, &deps)?;
     }
@@ -571,6 +585,9 @@ async fn exercise_familiar(
     let actor = admitted.runtime_actor.ok_or("familiar owner")?;
     let session = admitted.game_session_id;
     let character = current_fence(owner, session).await?.character_id;
+    if matches!(finish, Finish::Return) {
+        seed_swiftness_boots(h).await?;
+    }
     let before = owner
         .observe_vitals(actor, session)
         .await
@@ -624,29 +641,9 @@ async fn exercise_familiar(
             companion.state.expires_at_unix,
             Some(cast.state().saved_expiry_unix)
         );
-        // Crystal 201189f8 data/libs/functions/player.lua:381 clamps the owner's
-        // speed bonus at zero when the familiar's base speed is already higher.
-        let now = owner.owner_now().get();
-        let states = owner.states.spell_states.lock().await;
-        let player = states
-            .get(&runtime, actor, session)
-            .ok_or("owner spell state")?;
-        let speed = crate::gameplay_transport::actor_spell::actor_movement::spell_state_speed(
-            &runtime,
-            player,
-            actor,
-            session,
-            now,
-            Some(0),
-            true,
-        )
-        .ok_or("owner movement speed")?;
-        assert_eq!(
-            companion.state.current_speed(now).map_err(debug)?,
-            i32::from(speed).max(companion.state.policy.base_speed)
-        );
         companion.actor
     };
+    assert_familiar_speed(owner, admitted, creature, matches!(finish, Finish::Return)).await?;
     let clock = NativeOwnerClock::new(owner);
     let remaining = match finish {
         Finish::Expiry => {
@@ -683,7 +680,7 @@ async fn exercise_familiar(
             );
             0
         }
-        Finish::Logout => {
+        Finish::Logout | Finish::Return => {
             const ELAPSED_MS: u64 = 15_000;
             clock.set(ELAPSED_MS * 1_000);
             admitted.item_fence = Some(current_fence(owner, session).await?.item_fence());
@@ -753,6 +750,122 @@ async fn exercise_familiar(
     assert_eq!(
         receipts, 2,
         "one cast receipt and one lifecycle end receipt"
+    );
+    if matches!(finish, Finish::Return) {
+        let fresh = super::hireling_lifecycle_fixtures::bed_rest_fresh(owner, admitted).await?;
+        let fresh_actor = fresh.runtime_actor.ok_or("fresh familiar owner")?;
+        assert_ne!(fresh.game_session_id, admitted.game_session_id);
+        assert_ne!(fresh_actor, actor);
+        let returned = {
+            let runtime = owner.runtime.lock().await;
+            let companions = runtime
+                .owned_companions(fresh_actor, fresh.game_session_id)
+                .map_err(debug)?;
+            let [companion] = companions.as_slice() else {
+                return Err(format!("expected one returned familiar: {companions:?}").into());
+            };
+            assert_ne!(companion.actor, creature);
+            assert_eq!(
+                companion.state.lifecycle_epoch,
+                cast.state().lifecycle_epoch + 1
+            );
+            companion.actor
+        };
+        let reopened = h
+            .root
+            .read_character_familiar_state(owner.character, character)
+            .await?;
+        let lifecycle = reopened
+            .state()
+            .lifecycle
+            .as_ref()
+            .ok_or("return checkpoint")?;
+        assert!(lifecycle.open);
+        assert_eq!(lifecycle.familiar_remaining_ms, remaining);
+        assert_eq!(
+            reopened.state().lifecycle_epoch,
+            cast.state().lifecycle_epoch + 1
+        );
+        assert_eq!(
+            reopened.state().familiar_definition,
+            cast.state().familiar_definition
+        );
+        assert_familiar_speed(owner, fresh, returned, true).await?;
+        assert_eq!(
+            owner.logout_session(admitted).await,
+            LogoutReply::Result(LogoutResult::Busy)
+        );
+        assert!(
+            owner
+                .runtime
+                .lock()
+                .await
+                .companion_snapshot(returned)
+                .is_ok()
+        );
+        assert_eq!(
+            h.root
+                .read_character_familiar_state(owner.character, character)
+                .await?,
+            reopened
+        );
+    }
+    Ok(())
+}
+
+async fn seed_swiftness_boots(h: &Harness) -> TestResult {
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item','oteryn:item.tibia.i3554','definition-r1',1,1,encode($1,'hex')::uuid)")
+        .bind(id(112).as_slice()).bind(id(42).as_slice()).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_character_equipment_slots(character_id,world_id,slot,item_instance_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,4,encode($3,'hex')::uuid,encode($3,'hex')::uuid)")
+        .bind(id(41).as_slice()).bind(id(42).as_slice()).bind(id(112).as_slice()).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_item_imbuements(item_instance_id,slot,category,imbuement_key,imbuement_revision,tier,remaining_ms,applying_occurrence_id,applying_transaction_id) VALUES(encode($1,'hex')::uuid,0,9,'oteryn:imbuement.swiftness','r1',3,72000000,game_character_uuid_v7(),game_character_uuid_v7())")
+        .bind(id(112).as_slice()).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn assert_familiar_speed(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    creature: crate::foundation::ExactActorRef,
+    equipped: bool,
+) -> TestResult {
+    let actor = admitted.runtime_actor.ok_or("speed owner")?;
+    let session = admitted.game_session_id;
+    let now = owner.owner_now().get();
+    let movement = owner
+        .read_movement_equipment(actor, session)
+        .await
+        .ok_or("movement equipment")?;
+    let runtime = owner.runtime.lock().await;
+    let states = owner.states.spell_states.lock().await;
+    let delta = movement
+        .current_delta(&runtime, &states, actor, session)
+        .ok_or("equipment speed")?;
+    assert_eq!(delta > 0, equipped);
+    let player = states
+        .get(&runtime, actor, session)
+        .ok_or("owner spell state")?;
+    let speed = crate::gameplay_transport::actor_spell::actor_movement::spell_state_speed(
+        &runtime,
+        player,
+        actor,
+        session,
+        now,
+        Some(delta),
+        true,
+    )
+    .ok_or("owner movement speed")?;
+    let companion = runtime.companion_snapshot(creature).map_err(debug)?;
+    // Crystal 201189f8 data/libs/functions/player.lua:372-381 applies the same
+    // clamped owner speed bonus at initial creation and at login recreation.
+    assert_eq!(
+        companion.state.current_speed(now).map_err(debug)?,
+        i32::from(speed).max(companion.state.policy.base_speed),
     );
     Ok(())
 }
