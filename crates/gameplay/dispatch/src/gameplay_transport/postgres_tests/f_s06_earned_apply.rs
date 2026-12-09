@@ -9,13 +9,14 @@ use super::{Dependencies, TestResult, revision};
 use crate::foundation::{
     AuthenticatedTransportRefV1, CharacterId, CharacterLease, GameSessionId, WorldId,
 };
+use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::character_gameplay_fence;
-use crate::gameplay_transport::connection::appearance_change::RegressionAppearanceWire;
 use crate::gameplay_transport::connection::{
     AdmittedSession, ConnectionEnd, ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority,
-    ResumeAttempt, UseCommand,
+    ResumeAttempt, SessionContinuity, UseCommand,
 };
+use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
 use crate::gameplay_transport::world_spatial::CAPABILITY_WORLD_SPATIAL_ENTITIES;
 use oteryn_protocol_oteryn::world_spatial::CAPABILITY_PACED_MOVEMENT_V1;
 use oteryn_protocol_oteryn::{
@@ -283,10 +284,9 @@ fn earned_outfit_addon_and_mount_survive_lost_apply_reply_and_reload() -> TestRe
             .await
             .map_err(|error| format!("reloaded catalogue: {error:?}"))?
             .catalogue;
-        assert_eq!(
-            own.selected.ok_or("reloaded selection")?.selection,
-            change.selection
-        );
+        let selected = own.selected.ok_or("reloaded selection")?;
+        assert_eq!(selected.revision, committed);
+        assert_eq!(selected.selection, change.selection);
         // https://tibia.fandom.com/wiki/Yalaharian_Outfits lists the two earned addons.
         assert_eq!(
             own.outfits
@@ -318,36 +318,38 @@ fn earned_outfit_addon_and_mount_survive_lost_apply_reply_and_reload() -> TestRe
             .actor_motion(deps.actor)
             .ok_or("riding after reload")?;
         assert_eq!((mount_look, speed_bonus), (MOUNT_LOOK, 10));
-        for view in [
-            resumed,
-            AdmittedSession {
-                runtime_actor: Some(observer),
-                game_session_id: observer_session,
-                ..resumed
+        let selected_capabilities = resumed.continuity.selected_capabilities;
+        let self_view = AdmittedSession {
+            continuity: SessionContinuity {
+                selected_capabilities,
+                connection_generation: resumed.continuity.connection_generation,
+                ..SessionContinuity::FRESH
             },
-        ] {
-            let (_, entities, bindings) = RegressionAppearanceWire::initial(&owner, view)
-                .await
-                .ok_or("self or observer frame")?;
-            let motion = entities
+            ..resumed
+        };
+        let observer_view = AdmittedSession {
+            runtime_actor: Some(observer),
+            game_session_id: observer_session,
+            continuity: SessionContinuity {
+                selected_capabilities,
+                ..SessionContinuity::FRESH
+            },
+            ..resumed
+        };
+        let expected_look = appearance::Look::Outfit {
+            look_type: 325,
+            colours: change.selection.colours,
+            addons: 1,
+        };
+        for (view, character) in [(self_view, 41), (observer_view, 101)] {
+            let entries = joined_appearances(&owner, view, character).await?;
+            let shown = entries
                 .iter()
-                .find(|entry| entry.entity == entity)
-                .and_then(|entry| entry.motion)
-                .ok_or("mount look from visibility")?;
+                .find(|entry| entry.entity.entity == entity)
+                .ok_or("selected player from visibility")?;
+            let motion = shown.entity.motion.ok_or("mount look from visibility")?;
             assert_eq!(motion.mount_look_type, MOUNT_LOOK);
-            let binding = bindings
-                .iter()
-                .find(|entry| entry.entity == entity)
-                .ok_or("selected entity")?;
-            assert_eq!(binding.selection_revision, Some(committed));
-            assert_eq!(
-                binding.look,
-                appearance::Look::Outfit {
-                    look_type: 325,
-                    colours: change.selection.colours,
-                    addons: 1,
-                }
-            );
+            assert_eq!(shown.look.as_ref(), Some(&expected_look));
         }
         drop(owner);
         drop(authority);
@@ -356,6 +358,56 @@ fn earned_outfit_addon_and_mount_survive_lost_apply_reply_and_reload() -> TestRe
         eprintln!("POSTGRES_CASE_COMPLETED {NAME}");
         Ok(())
     })
+}
+
+async fn joined_appearances(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    character: u8,
+) -> TestResult<Vec<oteryn_session::VisibleAppearance>> {
+    use oteryn_protocol_oteryn::{ServerAcceptedValue, encode_server_accepted};
+    use oteryn_session::{Admission, Session};
+
+    let selected = admitted.continuity.selected_capabilities;
+    let (mut server, client) = tokio::io::duplex(1 << 20);
+    let serving = async move {
+        read_frame(&mut server).await.map_err(debug)?;
+        let accepted = encode_server_accepted(&ServerAcceptedValue {
+            game_session_id: admitted.game_session_id,
+            world_id: admitted.world_id,
+            channel_id: admitted.channel_id,
+            connection_generation: admitted.continuity.connection_generation,
+            current_server_sequence: admitted.continuity.server_sequence,
+            next_command_id: admitted.continuity.next_command_id,
+            schema_revision: 1,
+            selected_capabilities: selected.as_slice(),
+        })
+        .map_err(debug)?;
+        write_frame(&mut server, &accepted).await.map_err(debug)?;
+        let end = boxed_quest_connection(&mut server, admitted, owner).await;
+        assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)));
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let receiving = async {
+        let client = Session::admit(
+            client,
+            Admission {
+                appearance_items: None,
+                schema_revision: 1,
+                character_id: oteryn_protocol_oteryn::CharacterId::decode(&id(character))
+                    .map_err(debug)?,
+                admission_material: b"committed appearance fixture",
+                client_build_id: "s06-earned-appearance",
+                supported_capabilities: selected.as_slice(),
+                deadline: std::time::Duration::from_secs(10),
+            },
+        )
+        .await
+        .map_err(debug)?;
+        Ok::<_, Box<dyn std::error::Error>>(client.visible_appearances())
+    };
+    let ((), appearances) = tokio::try_join!(serving, receiving)?;
+    Ok(appearances)
 }
 
 async fn record_prior_grant(h: &Harness, key: &str) -> TestResult {
