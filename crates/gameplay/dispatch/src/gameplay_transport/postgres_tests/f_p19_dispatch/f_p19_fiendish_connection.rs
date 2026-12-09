@@ -307,6 +307,15 @@ async fn scenario(h: &Harness, reconnect: bool) -> TestResult {
             DrainOutcome::Drained
         );
         super::super::forge_creature_fixtures::assert_committed_sliver_in_corpse(h).await?;
+        let quantity: i64 = sqlx::query_scalar(
+            "SELECT i.quantity FROM game_item_mint_receipts r
+             JOIN game_item_instances i USING(item_instance_id)
+             WHERE r.loot_purpose_key=$1",
+        )
+        .bind(SLIVER)
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(quantity, i64::from(amount));
         let mut successor = successor;
         super::super::admitted_wire_fixtures::drive(&owner, &mut successor, async |peer| {
             let payload = peer.send(peer.next, 668, &[]).await?;
@@ -360,7 +369,7 @@ async fn assert_dust_reply(
 
 async fn assert_balance(h: &Harness, payload: &[u8], expected: i64) -> TestResult {
     let reply: serde_json::Value = serde_json::from_slice(payload)?;
-    let (amount, balance, limit): (i64, i64, i64) = sqlx::query_as(
+    let (amount, balance, limit): (i64, i64, i16) = sqlx::query_as(
         "SELECT amount, balance_after, dust_limit_after FROM game_character_forge_dust_entries",
     )
     .fetch_one(&h.pool)
