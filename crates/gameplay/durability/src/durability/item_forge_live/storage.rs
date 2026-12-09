@@ -141,7 +141,7 @@ pub(super) async fn prepared_command_matches(
     .await?)
 }
 
-/// The occurrence and admission relations are locked by the writer.
+/// Check ownership of an existing pending reservation under the writer's locks.
 pub(super) async fn preparation_blocks_session(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     fence: CurrentCharacterItemFence,
@@ -149,18 +149,20 @@ pub(super) async fn preparation_blocks_session(
 ) -> NativeResult<bool> {
     // Bytes 42–49 of the receipt fence hold the little-endian character lease
     // generation. The transport generation can advance within the same login.
+    // Reservations that predate command evidence contain no login identity.
+    // An empty set of preparations therefore blocks adoption of the occurrence.
     Ok(sqlx::query_scalar(
-        "SELECT EXISTS (
-            SELECT 1 FROM game_forge_prepared_commands p
-            LEFT JOIN game_durability_reconnect_sessions s
-              ON s.game_session_id=p.game_session_id AND s.character_id=p.character_id
-            WHERE p.character_id=encode($1,'hex')::uuid AND p.occurrence_id=encode($2,'hex')::uuid
-              AND CASE WHEN p.game_session_id=encode($3,'hex')::uuid
-                       THEN substring(p.replay_fence FROM 42 FOR 8) <> $4
-                       ELSE s.session_state IS DISTINCT FROM 3
-                         OR s.character_lease_generation >= $5::text::numeric
-                  END
-        )",
+        "SELECT COALESCE(bool_or(
+            CASE WHEN p.game_session_id=encode($3,'hex')::uuid
+                 THEN substring(p.replay_fence FROM 42 FOR 8) <> $4
+                 ELSE s.session_state IS DISTINCT FROM 3
+                   OR s.character_lease_generation >= $5::text::numeric
+            END
+         ), true)
+         FROM game_forge_prepared_commands p
+         LEFT JOIN game_durability_reconnect_sessions s
+           ON s.game_session_id=p.game_session_id AND s.character_id=p.character_id
+         WHERE p.character_id=encode($1,'hex')::uuid AND p.occurrence_id=encode($2,'hex')::uuid",
     )
     .bind(fence.character_id.as_bytes().as_slice())
     .bind(occurrence.as_slice())

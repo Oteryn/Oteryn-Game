@@ -23,25 +23,37 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 #[test]
 fn forge_preparation_fence_active_owner_completes() -> TestResult {
-    run(false)
+    run(Case::ActiveOwner)
+}
+
+#[test]
+fn forge_preparation_fence_legacy_reservation_refuses_new_login_without_charge() -> TestResult {
+    run(Case::LegacyReservation)
 }
 
 #[test]
 fn forge_preparation_fence_terminal_owner_allows_newer_session_recovery() -> TestResult {
-    run(true)
+    run(Case::TerminalOwner)
 }
 
-fn run(recover_as_successor: bool) -> TestResult {
+#[derive(Clone, Copy)]
+enum Case {
+    ActiveOwner,
+    LegacyReservation,
+    TerminalOwner,
+}
+
+fn run(case: Case) -> TestResult {
     run_async(async move |admin| {
         let h = Harness::create_with_admission_seed(admin, "forge_preparation_fence", true, false)
             .await?;
-        let result = exercise(&h, recover_as_successor).await;
+        let result = exercise(&h, case).await;
         h.cleanup().await?;
         result
     })
 }
 
-async fn exercise(h: &Harness, recover_as_successor: bool) -> TestResult {
+async fn exercise(h: &Harness, case: Case) -> TestResult {
     prepare_current_session(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
@@ -99,7 +111,12 @@ async fn exercise(h: &Harness, recover_as_successor: bool) -> TestResult {
     assert_eq!(preparation(h, request).await?, (1, 1, 0));
     assert_eq!(assets(h).await?, before);
 
-    let incumbent = if recover_as_successor {
+    if matches!(case, Case::LegacyReservation) {
+        leave_legacy_reservation(h, request).await?;
+        assert_eq!(preparation(h, request).await?, (0, 1, 0));
+    }
+
+    let incumbent = if !matches!(case, Case::ActiveOwner) {
         None
     } else {
         // The fixture logs A out to admit B, which also discards A's command
@@ -135,8 +152,24 @@ async fn exercise(h: &Harness, recover_as_successor: bool) -> TestResult {
         a_current.current_character_lease().generation() + 1
     );
 
-    overlap_sessions(h, a, a_transport).await?;
     let payload = request.encode().ok_or("fusion request")?;
+    if matches!(case, Case::LegacyReservation) {
+        let (status, reply) = exchange_raw(&owner, &mut b, &payload).await?;
+        let state = preparation(h, request).await?;
+        let assets_unchanged = assets(h).await? == before;
+        let actual = (status, reply.is_empty(), state, assets_unchanged);
+        let expected = (CommandStatus::Rejected, true, (0, 1, 0), true);
+        if actual != expected {
+            return Err(format!("legacy reservation: expected {expected:?}, got {actual:?}").into());
+        }
+        eprintln!(
+            "FORGE POSTGRES_CASE_COMPLETED legacy_reservation status={status:?} preparations={} work_units={} operations={} assets_unchanged={assets_unchanged}",
+            state.0, state.1, state.2,
+        );
+        return Ok(());
+    }
+
+    overlap_sessions(h, a, a_transport).await?;
     let blocked = exchange_raw(&owner, &mut b, &payload).await?;
     assert_eq!(
         (
@@ -149,6 +182,7 @@ async fn exercise(h: &Harness, recover_as_successor: bool) -> TestResult {
         "B's command must leave A's preparation, work allowance, coins and bank intact",
     );
 
+    let recover_as_successor = matches!(case, Case::TerminalOwner);
     let completing = if recover_as_successor {
         sqlx::query("UPDATE game_durability_reconnect_sessions SET session_state=3,current_transport_ref=NULL WHERE game_session_id=encode($1,'hex')::uuid")
             .bind(a.game_session_id.as_bytes().as_slice()).execute(&h.pool).await?;
@@ -174,6 +208,26 @@ async fn exercise(h: &Harness, recover_as_successor: bool) -> TestResult {
         "FORGE POSTGRES_CASE_COMPLETED overlap_status=Rejected completing_session={} operations=1 fee_burns=1 bank_debits=1",
         if recover_as_successor { "B" } else { "A" }
     );
+    Ok(())
+}
+
+async fn leave_legacy_reservation(h: &Harness, request: wire::Request) -> TestResult {
+    // Migration 3617 added the command evidence. Remove only that fixture row
+    // to reproduce the pre-3617 state with its spent work unit and frozen pair.
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let removed = sqlx::query(
+        "DELETE FROM game_forge_prepared_commands
+         WHERE character_id=encode($1,'hex')::uuid AND occurrence_id=encode($2,'hex')::uuid",
+    )
+    .bind(id(41).as_slice())
+    .bind(request.occurrence.as_slice())
+    .execute(&mut *tx)
+    .await?;
+    assert_eq!(removed.rows_affected(), 1);
+    tx.commit().await?;
     Ok(())
 }
 
