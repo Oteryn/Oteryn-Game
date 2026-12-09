@@ -151,15 +151,13 @@ fn scenario(case: Case) -> TestResult {
             room.map_revision_digest(),
             (2, 11, 7),
         );
-        if matches!(case, Case::WireDeath | Case::PremiumDeath) {
-            sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
-                .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
-            sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
-                .bind(id(42).as_slice()).bind(id(43).as_slice())
-                .bind(channel_pin.server_artifact_digest().as_slice())
-                .bind(channel_pin.client_artifact_digest().as_slice())
-                .bind(channel_pin.frame_binding_digest().as_slice()).execute(&h.pool).await?;
-        }
+        sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
+            .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
+        sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
+            .bind(id(42).as_slice()).bind(id(43).as_slice())
+            .bind(channel_pin.server_artifact_digest().as_slice())
+            .bind(channel_pin.client_artifact_digest().as_slice())
+            .bind(channel_pin.frame_binding_digest().as_slice()).execute(&h.pool).await?;
         let mut deps = Dependencies::with_content(
             channel_pin.clone(),
             room,
@@ -224,7 +222,16 @@ fn scenario(case: Case) -> TestResult {
             .await
             .map_err(debug)?
             .map(|fence| fence.item_fence());
-        assert!(admitted.item_fence.is_some());
+        h.root
+            .initialize_admission_equipment(
+                &authority,
+                &h.node,
+                &admitted.item_fence.ok_or("movement item fence")?,
+                channel_pin.server_artifact_digest(),
+                request.operation(),
+            )
+            .await
+            .map_err(debug)?;
         if matches!(case, Case::PremiumDeath) {
             owner.premium_coordinator = Some(&coordinator);
         }
