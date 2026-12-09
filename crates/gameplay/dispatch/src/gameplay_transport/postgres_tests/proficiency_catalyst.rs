@@ -263,7 +263,7 @@ fn unknown_scenario(combined: bool) -> TestResult {
         let frame_digest = pin.frame_binding().digest();
         let (content_pin, room, frame_digest, cells) = if combined {
             let index = generation.native_gameplay().and_then(|native| native.item_index()).ok_or("catalyst item index")?;
-            let reference = |key| index.definition_ref("Item", key, index.revision(key)?);
+            let reference = |key: &str| index.definition_ref("Item", key, index.revision(key)?);
             let (bytes, pins) = crate::map::boot::tests::bundle_with_item_ids(
                 (SWORD, reference(SWORD).ok_or("sword reference")?.get() - 1),
                 (GOLD, reference(GOLD).ok_or("gold reference")?.get() - 1),
