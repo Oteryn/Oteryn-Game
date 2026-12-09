@@ -9,10 +9,11 @@ pub enum Intent {
 pub struct Panel {
     pub selected: bool,
     pub escrow_selected: bool,
+    pub stakes_selected: bool,
     pub open: bool,
     pub pending: bool,
     pub pending_kind: u32,
-    pub fields: [String; 4],
+    pub fields: [String; 5],
     pub feedback: String,
     pub summary: String,
 }

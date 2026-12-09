@@ -149,3 +149,56 @@ fn exchange(selected: &'static [u32], kind: u32, payload: Vec<u8>) -> Result<(),
         .join()
         .map_err(|_| "gated command session thread panicked")?
 }
+
+#[test]
+fn npc_shop_receipt_accepts_maximum_hireling_sale() -> Result<(), BoxError> {
+    use oteryn_protocol_oteryn::npc_shop as wire;
+
+    let selected = &[
+        npc_service::CAPABILITY_NPC_SERVICE_V1,
+        wire::CAPABILITY_NPC_SHOP_V1,
+        wire::CAPABILITY_NPC_SHOP_RECEIPT_V1,
+    ];
+    // The authored hireling buy-loot quote for item 43963.
+    let sale = wire::ReceiptReply::Sold {
+        units: 1,
+        gold: 5_400_000,
+    };
+    block_on(async {
+        let (client, mut server) = tokio::io::duplex(64 * 1024);
+        let peer = tokio::spawn(async move {
+            join_peer_with(
+                &mut server,
+                selected,
+                selected,
+                &[],
+                (SNAPSHOT_TYPE_WORLD_SPATIAL_V1, spatial(0)),
+                &[],
+            )
+            .await?;
+            let frame = read_frame(&mut server).await?;
+            let request = decode_wire_envelope(&frame)?.client_command(1)?;
+            assert_eq!(request.command_type, wire::COMMAND_TYPE_NPC_SHOP);
+            assert!(wire::decode_receipt_query(request.payload).is_some());
+            write_frame(
+                &mut server,
+                &encode_command_result(
+                    1,
+                    41,
+                    request.command_id,
+                    CommandStatus::Accepted,
+                    &sale.encode(),
+                )?,
+            )
+            .await?;
+            Ok::<(), BoxError>(())
+        });
+        let mut session = Session::admit(client, admission_with(selected)?).await?;
+        let key = session.next_command_receipt_key()?;
+        let result = session.npc_shop_receipt(key).await;
+        peer.await??;
+        assert_eq!(result?, Some(sale));
+        assert!(session.next_command_receipt_key().is_ok());
+        Ok::<(), BoxError>(())
+    })?
+}

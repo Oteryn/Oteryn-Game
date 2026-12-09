@@ -6,14 +6,15 @@ use crate::gameplay_transport::{
         AdmissionRefusal, AdmittedSession, ConnectionEnd, ConnectionIdentifiers, ControlLossResult,
         FreshAdmissionAuthority, IDLE_LIVENESS, ResumeAttempt, admit_frame, serve_admitted,
     },
+    resume::{PREPARE_TEST_BARRIER, PrepareTestBarrier},
     tcp_tls::{read_frame, write_frame},
 };
 use oteryn_protocol_oteryn::{
     ClientCommandValue, CommandStatus, MessageType,
     atelier::resources,
-    decode_command_result, decode_snapshot_chunk, decode_wire_envelope, depot_search,
-    encode_client_command, item_view,
-    market::{COMMAND_TYPE_MARKET, MarketRequest, encode_request},
+    decode_command_result, decode_snapshot_begin, decode_snapshot_chunk, decode_wire_envelope,
+    depot_search, encode_client_command, item_view,
+    market::{COMMAND_TYPE_MARKET, MarketReply, MarketRequest, encode_reply, encode_request},
     recovery::{ClientResumeValue, encode_client_resume},
 };
 use sqlx::PgPool;
@@ -168,7 +169,12 @@ impl LostMarket {
         }).await?
     }
 
-    pub(super) async fn assert_receipt(&self, pool: &PgPool, offer: [u8; 16]) -> TestResult {
+    pub(super) async fn assert_receipt_code(
+        &self,
+        pool: &PgPool,
+        code: u8,
+        offer: [u8; 16],
+    ) -> TestResult {
         let outcome: Vec<u8> = sqlx::query_scalar(
             "SELECT outcome FROM game_market_operations
              WHERE occurrence=decode('0101','hex')||$1||$2",
@@ -177,7 +183,273 @@ impl LostMarket {
         .bind(self.command.command_id().get().to_be_bytes().as_slice())
         .fetch_one(pool)
         .await?;
-        assert_eq!(outcome, [&[1][..], &offer].concat());
+        assert_eq!(outcome, [&[code][..], &offer].concat());
+        Ok(())
+    }
+
+    pub(super) async fn assert_node_local_restart_refused(
+        &self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        nonce: u8,
+    ) -> TestResult {
+        assert!(
+            !owner
+                .states
+                .command_ingress
+                .pending_reconciliation(self.command)
+        );
+        let end = self.admit_signed_resume(owner, nonce).await?;
+        assert!(
+            matches!(end, Err(ConnectionEnd::ResumeUnavailable)),
+            "{end:?}"
+        );
+        self.assert_still_reconnectable(owner).await
+    }
+
+    pub(super) async fn assert_foreign_generation_rejected(
+        &self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        pool: &PgPool,
+        nonce: u8,
+    ) -> TestResult {
+        use sha2::{Digest, Sha256};
+        let fence = self.session.item_fence.ok_or("Market issuing fence")?;
+        let (world_id, channel_id) = crate::durability::item_transfer::scope_of(&fence)?;
+        assert_eq!(self.request.action, 7);
+        let mut legacy = Sha256::new();
+        legacy.update(b"oteryn:market:v1");
+        legacy.update(fence.character_id.as_bytes());
+        legacy.update(world_id.as_bytes());
+        legacy.update(encode_request(self.request).map_err(debug)?);
+        let legacy = legacy.finalize();
+        let receipt_binding = |generation: u64| {
+            let mut hash = Sha256::new();
+            hash.update(b"oteryn:market:receipt:v2");
+            hash.update(legacy);
+            hash.update(world_id.as_bytes());
+            hash.update([1]);
+            hash.update(channel_id.as_bytes());
+            hash.update(generation.to_le_bytes());
+            hash.update(fence.character_lease_generation.to_le_bytes());
+            hash.update(fence.scope_ownership_generation.get().to_le_bytes());
+            <[u8; 32]>::from(hash.finalize())
+        };
+        let generation = fence.connection_generation.get();
+        let original = receipt_binding(generation);
+        let foreign = receipt_binding(generation + 1);
+        self.replace_receipt_binding(pool, original, foreign)
+            .await?;
+        let result = self.attempt(owner, nonce).await;
+        self.replace_receipt_binding(pool, foreign, original)
+            .await?;
+        assert!(matches!(result?, Err(AdmissionRefusal::Rejected)));
+        assert!(
+            owner
+                .states
+                .command_ingress
+                .pending_reconciliation(self.command)
+        );
+        self.assert_still_reconnectable(owner).await
+    }
+
+    /// A client cannot claim the retained reply that recovery synthesizes: the
+    /// server never sent sequence `last_applied + 1`, so resume refuses the claim
+    /// and leaves the ordinal pending for an honest successor.
+    pub(super) async fn assert_unsent_sequence_rejected(
+        &self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        nonce: u8,
+    ) -> TestResult {
+        let token = self.recovery_token(nonce, true)?;
+        let attempt = ResumeAttempt {
+            game_session_id: self.session.game_session_id,
+            recovery_material: token.as_bytes(),
+            transport: AuthenticatedTransportRefV1::decode(&[nonce; 16]).map_err(debug)?,
+            last_applied_server_sequence: self.last_applied.checked_add(1).ok_or("sequence")?,
+            supported_capabilities: self.session.continuity.selected_capabilities.as_slice(),
+        };
+        let result = owner.resume(attempt).await;
+        assert!(matches!(result, Err(AdmissionRefusal::Rejected)));
+        assert!(
+            owner
+                .states
+                .command_ingress
+                .pending_reconciliation(self.command)
+        );
+        self.assert_still_reconnectable(owner).await
+    }
+
+    async fn replace_receipt_binding(
+        &self,
+        pool: &PgPool,
+        old: [u8; 32],
+        new: [u8; 32],
+    ) -> TestResult {
+        let mut tx = pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        let updated = sqlx::query(
+            "UPDATE game_market_operations SET request_binding=$3
+             WHERE occurrence=decode('0101','hex')||$1||$2 AND request_binding=$4",
+        )
+        .bind(self.command.game_session_id().as_bytes().as_slice())
+        .bind(self.command.command_id().get().to_be_bytes().as_slice())
+        .bind(new.as_slice())
+        .bind(old.as_slice())
+        .execute(&mut *tx)
+        .await?;
+        assert_eq!(updated.rows_affected(), 1);
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn attempt(
+        &self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        nonce: u8,
+    ) -> TestResult<Result<AdmittedSession, AdmissionRefusal>> {
+        let token = self.recovery_token(nonce, true)?;
+        let proof = std::sync::Arc::new(PrepareTestBarrier::default());
+        let attempt = ResumeAttempt {
+            game_session_id: self.session.game_session_id,
+            recovery_material: token.as_bytes(),
+            transport: AuthenticatedTransportRefV1::decode(&[nonce; 16]).map_err(debug)?,
+            last_applied_server_sequence: self.last_applied,
+            supported_capabilities: self.session.continuity.selected_capabilities.as_slice(),
+        };
+        let result = PREPARE_TEST_BARRIER
+            .scope(proof.clone(), owner.resume(attempt))
+            .await;
+        assert!(
+            tokio::time::timeout(Duration::ZERO, proof.ready.notified())
+                .await
+                .is_ok(),
+            "the signed successor must reach authenticated recovery"
+        );
+        Ok(result)
+    }
+
+    pub(super) async fn assert_refusal_does_not_resume(
+        &self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        pool: &PgPool,
+        nonce: u8,
+    ) -> TestResult {
+        let before = self.reconnect_state(pool, nonce).await?;
+        let result = self.attempt(owner, nonce).await?;
+        assert!(
+            matches!(result, Err(AdmissionRefusal::Rejected)),
+            "a committed Market refusal must not authorize an authenticated successor"
+        );
+        assert!(
+            owner
+                .states
+                .command_ingress
+                .pending_reconciliation(self.command)
+        );
+        assert_eq!(self.reconnect_state(pool, nonce).await?, before);
+        self.assert_still_reconnectable(owner).await?;
+        eprintln!("Market cancel refusal rejected signed resume with reconciliation pending");
+        Ok(())
+    }
+
+    async fn assert_still_reconnectable(
+        &self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+    ) -> TestResult {
+        let current = super::FreshAdmissionStore::from_root(owner.root.clone())
+            .current_session(self.session.game_session_id)
+            .await?;
+        assert_eq!(
+            current.session_state(),
+            crate::foundation::GameSessionState::Reconnectable
+        );
+        assert_eq!(
+            current.current_connection_generation().get(),
+            self.session.continuity.connection_generation
+        );
+        Ok(())
+    }
+
+    pub(super) async fn replay_code(
+        &self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        code: u8,
+        offer: [u8; 16],
+        nonce: u8,
+    ) -> TestResult {
+        let (mut server, mut client) = tokio::io::duplex(1 << 20);
+        let transport = Transport {
+            session: None,
+            nonce,
+        };
+        let frame = self.resume_frame(nonce, true)?;
+        let ordinal = self.command.command_id().get();
+        let generation = self.session.continuity.connection_generation + 1;
+        let serve = async move {
+            let proof = std::sync::Arc::new(PrepareTestBarrier::default());
+            let admission = PREPARE_TEST_BARRIER
+                .scope(
+                    proof.clone(),
+                    admit_frame(&mut server, &frame, owner, &transport),
+                )
+                .await;
+            let verified = tokio::time::timeout(Duration::ZERO, proof.ready.notified())
+                .await
+                .is_ok();
+            eprintln!(
+                "Market action {} signed successor reached verified recovery={verified}",
+                self.request.action
+            );
+            let admitted = admission.map_err(|end| {
+                format!(
+                    "signed Market action {} successor admission: {end:?}",
+                    self.request.action,
+                )
+            })?;
+            assert_eq!(admitted.game_session_id, self.session.game_session_id);
+            assert_eq!(admitted.continuity.connection_generation, generation);
+            assert_eq!(admitted.continuity.next_command_id, ordinal + 1);
+            assert_eq!(
+                admitted.continuity.selected_capabilities,
+                self.session.continuity.selected_capabilities
+            );
+            let end = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
+            assert!(
+                matches!(end, ConnectionEnd::AdmittedThenDisconnected(current)
+                if current.continuity.next_command_id == ordinal + 1)
+            );
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        let drive = async {
+            let accepted = read_frame(&mut client).await?;
+            assert_eq!(
+                decode_wire_envelope(&accepted)
+                    .map_err(debug)?
+                    .message_type(),
+                MessageType::ServerResumeAccepted
+            );
+            send(&mut client, generation, ordinal, self.request).await?;
+            let (status, payload) = read_result(&mut client, ordinal, generation).await?;
+            assert_eq!(status, CommandStatus::DuplicateReplay);
+            assert_eq!(
+                payload,
+                encode_reply(&MarketReply {
+                    action: self.request.action,
+                    code,
+                    offer,
+                    rows: Vec::new(),
+                })
+                .map_err(debug)?
+            );
+            client.shutdown().await?;
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        tokio::time::timeout(Duration::from_secs(30), async {
+            tokio::try_join!(serve, drive)
+        })
+        .await??;
         Ok(())
     }
 
@@ -218,18 +490,7 @@ impl LostMarket {
             "the replacement scope generation fences the lost session's recovery policy"
         );
         let before = self.reconnect_state(pool, nonce).await?;
-        let (mut server, _client) = tokio::io::duplex(1 << 20);
-        let transport = Transport {
-            session: None,
-            nonce,
-        };
-        let result = admit_frame(
-            &mut server,
-            &self.resume_frame(nonce, true)?,
-            owner,
-            &transport,
-        )
-        .await;
+        let result = self.admit_signed_resume(owner, nonce).await?;
         assert!(
             matches!(result, Err(ConnectionEnd::ResumeUnavailable)),
             "signed Market action {} after restart: {result:?}",
@@ -245,6 +506,25 @@ impl LostMarket {
             self.request.action
         );
         Ok(())
+    }
+
+    async fn admit_signed_resume(
+        &self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        nonce: u8,
+    ) -> TestResult<Result<AdmittedSession, ConnectionEnd>> {
+        let (mut server, _client) = tokio::io::duplex(1 << 20);
+        let transport = Transport {
+            session: None,
+            nonce,
+        };
+        Ok(admit_frame(
+            &mut server,
+            &self.resume_frame(nonce, true)?,
+            owner,
+            &transport,
+        )
+        .await)
     }
 
     async fn reconnect_state(
@@ -270,6 +550,19 @@ impl LostMarket {
     }
 
     fn resume_frame(&self, nonce: u8, valid: bool) -> TestResult<Vec<u8>> {
+        let token = self.recovery_token(nonce, valid)?;
+        encode_client_resume(&ClientResumeValue {
+            game_session_id: self.session.game_session_id,
+            reconnect_material: token.as_bytes(),
+            last_applied_server_sequence: self.last_applied,
+            schema_revision: 1,
+            client_build_id: "e2e-market",
+            supported_capabilities: self.session.continuity.selected_capabilities.as_slice(),
+        })
+        .map_err(debug)
+    }
+
+    fn recovery_token(&self, nonce: u8, valid: bool) -> TestResult<String> {
         use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD as codec};
         use ed25519_dalek::Signer as _;
 
@@ -288,19 +581,10 @@ impl LostMarket {
         claims["character_id"] = canonical_uuid(fence.character_id.as_bytes()).into();
         let message = format!("{header}.{}", codec.encode(serde_json::to_vec(&claims)?));
         let key = ed25519_dalek::SigningKey::from_bytes(&[if valid { 23 } else { 24 }; 32]);
-        let token = format!(
+        Ok(format!(
             "{message}.{}",
             codec.encode(key.sign(message.as_bytes()).to_bytes())
-        );
-        encode_client_resume(&ClientResumeValue {
-            game_session_id: self.session.game_session_id,
-            reconnect_material: token.as_bytes(),
-            last_applied_server_sequence: self.last_applied,
-            schema_revision: 1,
-            client_build_id: "e2e-market",
-            supported_capabilities: self.session.continuity.selected_capabilities.as_slice(),
-        })
-        .map_err(debug)
+        ))
     }
 }
 
@@ -392,6 +676,8 @@ pub(super) async fn assert_fresh_view(
                 tier: 0,
                 count: inbox_quantity
             }],
+            locations: Vec::new(),
+            locations_truncated: false,
         }],
     );
 
@@ -411,12 +697,21 @@ pub(super) async fn send(
     ordinal: u64,
     request: MarketRequest,
 ) -> TestResult<u64> {
+    let mut snapshot_sequence = None;
     let last_applied = loop {
         let frame = read_frame(client).await?;
         let envelope = decode_wire_envelope(&frame).map_err(debug)?;
-        if envelope.message_type() == MessageType::SnapshotCommit {
-            assert_eq!(envelope.connection_generation(), generation);
-            break envelope.server_sequence();
+        match envelope.message_type() {
+            MessageType::SnapshotBegin => {
+                snapshot_sequence =
+                    Some(decode_snapshot_begin(envelope.payload())?.target_server_sequence);
+            }
+            MessageType::SnapshotCommit => {
+                assert_eq!(envelope.connection_generation(), generation);
+                // Snapshot envelopes are unsequenced. Commit applies the begin frame's target.
+                break snapshot_sequence.ok_or("Market snapshot began without a sequence")?;
+            }
+            _ => {}
         }
     };
     let payload = encode_request(request).map_err(debug)?;

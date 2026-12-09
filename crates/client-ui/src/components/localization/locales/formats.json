@@ -274,5 +274,9 @@
  "{} | Grade {} | {} points | Earned: {}\n{}",
  "{} | Grade {} | {} points | Earned: {} (server Unix ms)\n{}",
  "{} — Grade {} — {} points{}\n  {}\n",
- "{}: {}"
+ "{}: {}",
+ "Depot town {}, box {}",
+ "\n{} · placement {} · {} items",
+ "\r\n#{}: {} {} ({} → {}) — {}: {}",
+ "\r\nDeclaring guild stake: {} gold\r\nOpposing guild stake: {} gold"
 ]

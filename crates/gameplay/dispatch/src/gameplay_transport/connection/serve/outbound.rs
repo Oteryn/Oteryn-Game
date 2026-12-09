@@ -105,10 +105,12 @@ async fn authorize_retained_command(
     binding: &crate::gameplay_transport::session_ingress::RetainedCommand,
     frame: &[u8],
 ) -> Result<bool, ServeEnd> {
-    if binding.command_type
-        == oteryn_protocol_oteryn::weapon_proficiency_receipt::COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT
-    {
-        return Ok(authority.authorize_weapon_proficiency_replay(admitted).await);
+    if let Some(capability) = binding.receipt_capability {
+        return Ok(admitted
+            .continuity
+            .selected_capabilities
+            .contains(capability)
+            && authority.authorize_command_receipt_replay(admitted).await);
     }
     if binding.target.is_none() {
         return Ok(true);

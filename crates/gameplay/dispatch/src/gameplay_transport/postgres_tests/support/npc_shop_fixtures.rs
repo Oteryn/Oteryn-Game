@@ -353,6 +353,7 @@ pub(super) enum ShopScenario {
     EquippedSale,
     EquippedSaleBusy,
     EquippedSaleLostAck,
+    ReceiptQuery,
 }
 
 pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
@@ -853,6 +854,24 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
             },
         )
         .ok_or("npc shop selection")?;
+        if matches!(case, ShopScenario::ReceiptQuery) {
+            let lease = crate::foundation::CharacterLease::new(
+                crate::foundation::CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,
+                fence.character_lease_generation,
+            ).map_err(debug)?;
+            owner.runtime.lock().await.bind_attacker_lease(deps.actor, session, lease)
+                .map_err(debug)?;
+            assert!(owner.command_controller_current(admitted).await);
+            assert!(crate::gameplay_transport::battle_instinct_status::actor_is_current(
+                &*owner.runtime.lock().await, admitted,
+            ));
+            let mut supported = admitted.continuity.selected_capabilities.as_slice().to_vec();
+            supported.push(oteryn_protocol_oteryn::npc_shop::CAPABILITY_NPC_SHOP_RECEIPT_V1);
+            admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+                crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                &supported,
+            ).ok_or("shop receipt selection")?;
+        }
         if weight_limit {
             if suspended {
                 super::suspended_capacity_fixture::suspend(&h.pool, &owner, admitted, false).await?;
@@ -1330,6 +1349,46 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
             drop(seal);
             return h.cleanup().await;
         }
+        if matches!(case, ShopScenario::ReceiptQuery) {
+            use oteryn_protocol_oteryn::{command_receipt::ReceiptKey, npc_shop as wire};
+            let key = ReceiptKey {
+                original_session: oteryn_protocol_oteryn::GameSessionId::decode(session.as_bytes()).map_err(debug)?,
+                original_command_id: std::num::NonZeroU64::new(6).ok_or("sale ordinal")?,
+            };
+            let request = wire::encode_receipt_query(key);
+            let look = wire::encode_receipt_query(ReceiptKey {
+                original_command_id: std::num::NonZeroU64::new(3).ok_or("look ordinal")?, ..key
+            });
+            let replies = super::server_modal_bed::receipt_exchange(
+                &owner,
+                admitted,
+                COMMAND_TYPE_NPC_SHOP,
+                &[&look, &request[..24], &request],
+                Some(&h),
+            )
+            .await?;
+            assert_eq!(
+                replies,
+                [
+                    (CommandStatus::Accepted, vec![0]),
+                    (CommandStatus::Rejected, Vec::new()),
+                    (
+                        CommandStatus::Accepted,
+                        wire::ReceiptReply::Sold {
+                            units: sold.sold_units,
+                            gold: sold.total_gold_units,
+                        }
+                        .encode()
+                    ),
+                ]
+            );
+            assert_eq!(footprint(&h).await?, after);
+            eprintln!("PG_MARKER npc-shop receipt recovered sold units and payment without a shop");
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         if wandering_rashid {
             let occurred_at: i64 = sqlx::query_scalar("SELECT occurred_at FROM game_npc_trades")
                 .fetch_one(&h.pool)
@@ -1457,6 +1516,23 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
             exchange(&owner, &mut admitted, Some((10, 11)), 12, &rashid_intent).await?;
         assert_ne!(unavailable.disposition, NpcIntentDisposition::Ok);
         assert_eq!(footprint(&h).await?, after);
+        if matches!(case, ShopScenario::Sell) {
+            let mut receipt = vec![0];
+            receipt.extend(session.as_bytes());
+            receipt.extend(6_u64.to_be_bytes());
+            assert_eq!(
+                super::server_modal_bed::receipt_exchange(
+                    &owner,
+                    admitted,
+                    COMMAND_TYPE_NPC_SHOP,
+                    &[&receipt],
+                    None,
+                )
+                .await?,
+                [(CommandStatus::Rejected, vec![8, 6])],
+                "without 745, the original NPC_SHOP rejected payload is byte-for-byte unchanged"
+            );
+        }
         drop(owner);
         drop(authority);
         drop(seal);

@@ -17,8 +17,8 @@ use crate::charm_wire::{
 };
 pub use crate::npc_service::NpcServiceWireError as NpcShopWireError;
 use crate::npc_service::{
-    MAX_NPC_INTENT_RESULT_BYTES, NpcIntentDisposition, NpcTradeSide, check_offer_index, check_size,
-    decode_npc, encode_npc, malformed, read_fields,
+    NpcIntentDisposition, NpcTradeSide, check_offer_index, check_size, decode_npc, encode_npc,
+    malformed, read_fields,
 };
 use crate::world_spatial_entities::EntityRef;
 
@@ -30,17 +30,18 @@ pub const COMMAND_TYPE_NPC_SHOP: u32 = 97;
 pub const MAX_SELL_ALL_STACKS: usize = 20;
 /// SELLALL1-RL-02: the units one sell-all sells (20 stacks of the coin stack maximum).
 pub const MAX_SELL_ALL_UNITS: u32 = 2_000;
-/// SELLALL1-RL-03: the gold one sell-all pays, the most three coin stacks hold (NPC-0 §5.4).
-pub const MAX_SELL_ALL_GOLD_UNITS: u64 = 1_009_999;
+/// SELLALL1-RL-03: the largest authored hireling sell offer (item 43963).
+/// The durable hireling payout checks this wire bound against the offer catalogue.
+pub const MAX_SELL_ALL_GOLD_UNITS: u64 = 5_400_000;
 /// The NPC field (2 + 29), revision (11), index (3), side (2), action (2) and price (6).
 pub const MAX_NPC_SHOP_INTENT_BYTES: usize = 2 + 29 + 11 + 3 + 2 + 2 + 6;
 pub const MAX_NPC_SHOP_INTENT_OPTIONS_BYTES: usize = MAX_NPC_SHOP_INTENT_BYTES + 2;
 /// The NPC shop look text in UTF-8 bytes. It keeps the original D1143 look bound and does not
 /// follow `MAX_ITEM_LOOK_TEXT_BYTES`, which LOOKBOOK-1 raised for spellbook dialogs only.
 pub const MAX_NPC_SHOP_LOOK_TEXT_BYTES: usize = 512;
-/// SELLALL1-RL-04: the disposition (2), the look text (3 + 512), units (3) and gold (4).
-pub const MAX_NPC_SHOP_RESULT_BYTES: usize =
-    MAX_NPC_INTENT_RESULT_BYTES + 3 + MAX_NPC_SHOP_LOOK_TEXT_BYTES + 3 + 4;
+/// SELLALL1-RL-04: the registered result ceiling. The look text and sale fields are
+/// mutually exclusive, so the four-byte gold varint still fits within this ceiling.
+pub const MAX_NPC_SHOP_RESULT_BYTES: usize = 524;
 
 /// `NpcShopAction`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -260,3 +261,51 @@ pub fn decode_npc_shop_result(payload: &[u8]) -> WireResult<NpcShopResult> {
 #[allow(clippy::expect_used)]
 #[path = "npc_shop_tests.rs"]
 mod tests;
+
+pub const CAPABILITY_NPC_SHOP_RECEIPT_V1: u32 = 745;
+
+// A leading zero is an invalid protobuf key for the original intent.
+pub const SHOP_RECEIPT_QUERY_TAG: u8 = 0;
+
+pub fn encode_receipt_query(key: crate::command_receipt::ReceiptKey) -> [u8; 25] {
+    key.encode(SHOP_RECEIPT_QUERY_TAG)
+}
+
+pub fn decode_receipt_query(bytes: &[u8]) -> Option<crate::command_receipt::ReceiptKey> {
+    crate::command_receipt::ReceiptKey::decode(bytes, SHOP_RECEIPT_QUERY_TAG)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReceiptReply {
+    NotFound,
+    Sold { units: u32, gold: u64 },
+}
+
+impl ReceiptReply {
+    pub fn encode(self) -> Vec<u8> {
+        match self {
+            Self::NotFound => vec![0],
+            Self::Sold { units, gold } => {
+                let mut bytes = Vec::with_capacity(13);
+                bytes.push(1);
+                bytes.extend(units.to_be_bytes());
+                bytes.extend(gold.to_be_bytes());
+                bytes
+            }
+        }
+    }
+
+    pub fn decode(bytes: &[u8]) -> Option<Self> {
+        match bytes {
+            [0] => Some(Self::NotFound),
+            [1, sale @ ..] => {
+                let (units, gold) = sale.split_at_checked(4)?;
+                let units = u32::from_be_bytes(units.try_into().ok()?);
+                let gold = u64::from_be_bytes(gold.try_into().ok()?);
+                (units > 0 && units <= MAX_SELL_ALL_UNITS && gold <= MAX_SELL_ALL_GOLD_UNITS)
+                    .then_some(Self::Sold { units, gold })
+            }
+            _ => None,
+        }
+    }
+}

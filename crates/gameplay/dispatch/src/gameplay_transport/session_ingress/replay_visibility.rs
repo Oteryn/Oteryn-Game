@@ -9,6 +9,7 @@ use crate::foundation::ConnectionGeneration;
 pub(in crate::gameplay_transport) struct RetainedCommand {
     pub command_type: u32,
     pub target: Option<[u8; 16]>,
+    pub receipt_capability: Option<u32>,
     foreign_badges: bool,
     selected: SelectedCapabilities,
     actor: Option<ExactActorRef>,
@@ -32,9 +33,28 @@ impl RetainedCommand {
             && (command.command_type == wire::COMMAND_TYPE_CYCLOPEDIA_BADGES
                 || (command.command_type == wire::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB
                     && command.payload.first() == Some(&wire::profile::SELECTOR)));
+        use oteryn_protocol_oteryn::{npc_shop, server_modal, weapon_proficiency_receipt};
+        let receipt_capability = match command.command_type {
+            npc_shop::COMMAND_TYPE_NPC_SHOP
+                if super::super::npc_shop::receipt_query_selected(selected, command.payload) =>
+            {
+                Some(npc_shop::CAPABILITY_NPC_SHOP_RECEIPT_V1)
+            }
+            server_modal::COMMAND_TYPE_SERVER_MODAL_QUERY
+                if selected.contains(server_modal::CAPABILITY_BED_RECEIPT_V1)
+                    && server_modal::decode_bed_receipt_query(command.payload).is_some() =>
+            {
+                Some(server_modal::CAPABILITY_BED_RECEIPT_V1)
+            }
+            weapon_proficiency_receipt::COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT => {
+                Some(weapon_proficiency_receipt::CAPABILITY_WEAPON_PROFICIENCY_RECEIPT_V1)
+            }
+            _ => None,
+        };
         Self {
             command_type: command.command_type,
             target,
+            receipt_capability,
             foreign_badges,
             selected,
             actor: admitted.runtime_actor,
@@ -93,6 +113,7 @@ impl RetainedCommand {
         Self {
             command_type: 0,
             target: None,
+            receipt_capability: None,
             foreign_badges: false,
             selected,
             actor: None,

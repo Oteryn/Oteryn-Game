@@ -405,3 +405,16 @@ fn gap_0605_unselected_status_queries_leave_legacy_step_bytes_unchanged() -> Res
         .join()
         .map_err(|_| "legacy step regression thread failed")?
 }
+
+#[test]
+fn a_resume_cannot_add_shop_or_bed_receipt_selection() {
+    use oteryn_protocol_oteryn::{npc_shop, server_modal};
+    let original = [3, npc_shop::CAPABILITY_NPC_SHOP_V1, 92, server_modal::CAPABILITY_SERVER_MODAL_V1];
+    let mut widened = original.to_vec();
+    widened.extend([
+        npc_shop::CAPABILITY_NPC_SHOP_RECEIPT_V1,
+        server_modal::CAPABILITY_BED_RECEIPT_V1,
+    ]);
+    assert!(matches!(check_resume_selection(&original, &widened), Err(SessionError::ResumeSelectionChanged)));
+    assert!(check_resume_selection(&widened, &widened).is_ok());
+}

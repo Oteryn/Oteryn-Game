@@ -24,6 +24,7 @@ impl FreshAdmissionStore {
             departed_activity: None,
             staff_loss: None,
             security_revocation_freshness_required: false,
+            recovered_command: None,
             offline_activity_mismatch: None,
         }
     }
