@@ -74,8 +74,8 @@ fn gate_map(
     data.manifest.world = bundle::Extent {
         min_x: 99,
         min_y: 99,
-        max_x: 33498,
-        max_y: 32841,
+        max_x: 33499,
+        max_y: 32842,
         floors: vec![-8, -7],
     };
     let ground = |x, y| sector::Tile {
@@ -176,7 +176,7 @@ fn gate_map(
     )
     .map_err(debug)?;
     checked
-        .compose_epoch_layers(
+        .compose_epoch_admitted_layers(
             changes.reset_epoch,
             &changes.layers(),
             &changes.exit_layers(),
