@@ -277,10 +277,12 @@ async fn snapshot(peer: &mut DuplexStream, generation: u64, sequence: u64) -> Te
     Ok(())
 }
 
-// The W24 qualification client writes re-encoded live batches into this capture directory.
 fn capture() -> TestResult<(u32, Vec<u8>, Vec<u8>)> {
     let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
-        return Ok((25, ambient_batch(25)?, ambient_batch(0)?));
+        // Presentation payloads recorded by f_w24_wire_reconnect_replaces_an_unapplied_clear_once.
+        const THAIS_NIGHT: [u8; 10] = [0x0a, 8, 8, 1, 0x10, 1, 0x42, 2, 8, 28];
+        const CLEAR: [u8; 10] = [0x0a, 8, 8, 1, 0x10, 1, 0x42, 2, 8, 0];
+        return Ok((28, THAIS_NIGHT.to_vec(), CLEAR.to_vec()));
     };
     let root = std::path::PathBuf::from(root);
     let expected = std::fs::read_to_string(root.join("w24-expected.txt"))?;
