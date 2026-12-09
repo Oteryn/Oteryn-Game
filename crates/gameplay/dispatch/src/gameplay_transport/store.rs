@@ -1650,7 +1650,9 @@ fn platform_currency(
 pub(in crate::gameplay_transport) struct StoreLookupProbe {
     pub at_lookup: tokio::sync::Notify,
     pub continue_lookup: tokio::sync::Notify,
-    }
+    pub actor_ended: tokio::sync::Notify,
+    pub continue_teardown: tokio::sync::Notify,
+}
 #[cfg(test)]
 tokio::task_local! {
     pub(in crate::gameplay_transport) static STORE_LOOKUP_PROBE: Arc<StoreLookupProbe>;
