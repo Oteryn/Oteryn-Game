@@ -37,7 +37,7 @@ fn native_trade_streams_reset_both_client_panels_and_preserve_inventory() -> Tes
 }
 
 async fn replay_transfer(result: player_trade::ResultCode) -> TestResult {
-    let sides = [(entity(11), item(1, 10, 3)), (entity(12), item(1, 20, 5))];
+    let sides = [(entity(11), item(2, 10, 3)?), (entity(12), item(2, 20, 5)?)];
     let mut players = Vec::new();
     for (side, (me, own)) in sides.into_iter().enumerate() {
         let (partner, counter) = sides[1 - side];
@@ -120,7 +120,7 @@ async fn replay_transfer(result: player_trade::ResultCode) -> TestResult {
             )
             .await?;
         let received = if completed {
-            let received = item(2, counter.item_definition_ref.get(), counter.count.get());
+            let received = item(3, counter.item_definition_ref.get(), counter.count.get())?;
             player
                 .delta(
                     4,
@@ -200,7 +200,7 @@ impl Player {
             );
             let overlay = wire::world_object::encode_world_object_overlay_snapshot(&[])
                 .map_err(|error| format!("{error:?}"))?;
-            let domains = [
+            let payloads = [
                 (1, spatial),
                 (2, overlay),
                 (
@@ -208,14 +208,15 @@ impl Player {
                     inventory_bytes(own)?,
                 ),
                 (player_trade::STATE_DOMAIN_PLAYER_TRADE, trade_bytes(state)?),
-            ]
-            .each_ref()
-            .map(|(domain_id, payload)| wire::DomainSnapshot {
-                domain_id: *domain_id,
-                revision: 1,
-                snapshot_type: 1,
-                payload,
-            });
+            ];
+            let domains = payloads
+                .each_ref()
+                .map(|(domain_id, payload)| wire::DomainSnapshot {
+                    domain_id: *domain_id,
+                    revision: 1,
+                    snapshot_type: 1,
+                    payload,
+                });
             for frame in wire::encode_single_chunk_snapshot(1, 1, 1, &domains)? {
                 write_frame(&mut peer, &frame).await?;
             }
@@ -263,14 +264,14 @@ fn entity(marker: u8) -> EntityRef {
     }
 }
 
-fn item(handle: u64, definition: u32, count: u32) -> item_view::ItemEntry {
-    item_view::ItemEntry {
+fn item(handle: u64, definition: u32, count: u32) -> TestResult<item_view::ItemEntry> {
+    Ok(item_view::ItemEntry {
         appearance_id: 0,
-        handle: item_view::ItemHandle::new(handle).unwrap_or(item_view::ItemHandle::MIN),
-        item_definition_ref: NonZeroU32::new(definition).unwrap_or(NonZeroU32::MIN),
-        count: NonZeroU32::new(count).unwrap_or(NonZeroU32::MIN),
+        handle: item_view::ItemHandle::new(handle).ok_or("item handle")?,
+        item_definition_ref: NonZeroU32::new(definition).ok_or("item definition")?,
+        count: NonZeroU32::new(count).ok_or("item count")?,
         sub_type: 0,
-    }
+    })
 }
 
 fn offer(item: item_view::ItemEntry) -> player_trade::Offer {
@@ -282,10 +283,10 @@ fn offer(item: item_view::ItemEntry) -> player_trade::Offer {
     }
 }
 
-fn inventory_bytes(item: item_view::ItemEntry) -> TestResult<Vec<u8>> {
+fn inventory_bytes(entry: item_view::ItemEntry) -> TestResult<Vec<u8>> {
     Ok(
         item_view::encode_character_inventory(&item_view::CharacterInventory {
-            entries: vec![item],
+            entries: vec![entry],
             ..Default::default()
         })
         .map_err(|error| format!("{error:?}"))?,
