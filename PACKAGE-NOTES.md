@@ -10,3 +10,9 @@ Base staging commit `5d3d301f9c8036bb981e48b2cb075c38b4fa9f8d`.
 Both regression tests passed with their fixes restored. The Hunter case encountered a transient `HolderBusy(HolderBusy(()))` in the sequential batch and passed on an isolated PostgreSQL rerun. No W01c production changes or tests were reverted.
 
 Validation passed for 11 new PostgreSQL cases, 10 existing PostgreSQL monster attack cases and three existing physical-spell unit tests. The full all-target Cargo check passed. The three unit tests ran with a local test-only shard guard adjustment to fit the compiler memory budget. The package retains the original guard.
+
+## f-w10
+
+- `crates/gameplay/dispatch/src/gameplay_transport/hazard.rs` accepts Hazard selection in the admitted Primal Instance by applying the Channel-ID comparison only to Channel bindings. The world, runtime scope, ownership and session fences still apply. Both `f_w10_primal_client_lever_selection_and_return_match_postgres` and `f_w10_primal_lost_lever_ack_recovers_the_same_run_and_fences_stale_selection` returned `(Rejected, [], None)` before the fix and `(Accepted, [2, 2], None)` after it.
+
+No W10 production changes or tests were reverted. The all-target Cargo check passed. Five new cases and three existing Hazard cases passed, using PostgreSQL for database cases.

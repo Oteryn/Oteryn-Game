@@ -4,3 +4,7 @@
 
 - `crates/gameplay/dispatch/src/gameplay_transport/monster_profile_cycle/physical_spell.rs:510` — A settled Hunter arrow should publish one projectile (client ID 3) and one HP delta. The connection published one HP delta and zero presentation batches. Fix `6c915e7e285b12646424f40ea18e44c48c9085d3`.
 - `crates/gameplay/dispatch/src/gameplay_transport/monster_profile_cycle/source_items.rs:83` — A committed Fire Elemental field should invalidate the existing ground projection so the connection can publish the field. The source Item owner confirmed the durable occurrence. The connection published zero field map deltas. Fix `d09af49e1d878c421cf17668161581b0c3dae0d4`.
+
+## W10
+
+- `crates/gameplay/dispatch/src/gameplay_transport/hazard.rs:68` rejected an unlocked level 2 selection inside the admitted Primal Instance. Expected an accepted `[2, 2]` reply and a durable selection of 2. The Channel-only comparison returned `Rejected` with an empty payload because an Instance binding has no Channel ID. Fixed in `0d08a99514cc2bef3b712052b9830feab6542d7c`.
