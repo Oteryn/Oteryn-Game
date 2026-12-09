@@ -104,6 +104,7 @@ enum ProvenNativeReply {
     HirelingSummon(bool),
     NpcDialogue(oteryn_protocol_oteryn::npc_service::NpcIntentDisposition),
     LocalGreeting(bool),
+    PlayerTrade(oteryn_protocol_oteryn::player_trade::ResultCode),
 }
 
 impl ProvenNativeReply {
@@ -145,6 +146,10 @@ impl ProvenNativeReply {
                 ))
             }
             Self::HirelingSummon(active) => Some((false, vec![u8::from(active)])),
+            Self::PlayerTrade(code) => Some((
+                code == oteryn_protocol_oteryn::player_trade::ResultCode::Rejected,
+                code.payload(),
+            )),
         }
     }
 }
@@ -351,16 +356,38 @@ impl SessionCommands {
     }
 
     /// Only the frozen trade's verified durable verdict can complete this reserved command.
+    /// An active stream terminalizes it at once. A disconnected stream keeps the verified
+    /// verdict on its pending original; `recover_trade_continuity` completes it at resume.
     pub(super) fn complete_trade(
         &self,
         command: crate::foundation::CommandRef,
         code: oteryn_protocol_oteryn::player_trade::ResultCode,
     ) -> Option<()> {
-        self.complete_reconciled(
-            command,
-            code == oteryn_protocol_oteryn::player_trade::ResultCode::Rejected,
-            &code.payload(),
-        )
+        let commands = self.0.lock().ok()?;
+        let mut state = commands.get(&command.game_session_id())?.lock().ok()?;
+        if state.active {
+            return state.complete_reconciled(
+                command.command_id(),
+                code == oteryn_protocol_oteryn::player_trade::ResultCode::Rejected,
+                &code.payload(),
+            );
+        }
+        let result = ProvenNativeReply::PlayerTrade(code);
+        let pending = state.pending_delivery?;
+        if pending.command != command.command_id().get()
+            || state.ingress.outstanding() != 1
+            || !matches!(
+                state
+                    .ingress
+                    .classify_duplicate(command.command_id(), &semantic(command.command_id())?),
+                DuplicateDisposition::PendingOriginal
+            )
+            || pending.proven_native.is_some_and(|known| known != result)
+        {
+            return None;
+        }
+        state.pending_delivery.as_mut()?.proven_native = Some(result);
+        Some(())
     }
 
     /// The callback owner has reconciled this exact original USE against its durable receipt.
