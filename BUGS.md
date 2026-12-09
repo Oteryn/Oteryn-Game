@@ -1,0 +1,3 @@
+# W22a
+
+- NOT FIXED — `crates/gameplay/durability/src/durability/item_loop_move.rs:668`, `crates/gameplay/durability/src/durability/item_loop_move.rs:3036`. After a player attack settled the rat kill in PostgreSQL, the corpse reply exposed its bag. Opening that bag returned `Stale`. Expected `Opened` with the ordered charged amulet and filled vial. The ground-container custody reader excludes corpse roots and follows only nested-entry ancestry. A fix requires changing the shared container custody mechanic. PostgreSQL reproducer `f_w22a_attack_then_open_replies_with_the_durable_loot_tree` is preserved at `c8946357e40c5f8fb64f86408157f083882f3f25`.
