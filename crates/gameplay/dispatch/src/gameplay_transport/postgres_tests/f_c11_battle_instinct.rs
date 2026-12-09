@@ -1,7 +1,7 @@
 use super::atelier_fixtures::fixture as atelier;
 use super::death_ml_loss_composed_fixtures::{current_fence, production_generation_with_pin};
 use super::fixture::{Harness, debug, id, run};
-use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
+use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session_request};
 use super::parameter_spell_fixtures::exchange;
 use super::party_buffs_fixtures::initialize_build;
 use super::{Dependencies, TestResult, tutorial_vitals_fixture};
@@ -47,7 +47,7 @@ async fn exercise(admin: String) -> TestResult {
     let h =
         Harness::create_with_admission_seed(admin, "f_c11_battle_instinct", true, false).await?;
     let recovery = RecoverySource::start(&h).await?;
-    prepare_owned_session(&h).await?;
+    let admission = prepare_owned_session_request(&h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
         .root
@@ -80,6 +80,16 @@ async fn exercise(admin: String) -> TestResult {
         .progression_binding(session)
         .ok_or("progression binding")?;
     let initial = current_fence(&owner, session).await?;
+    h.root
+        .initialize_admission_equipment(
+            &authority,
+            &h.node,
+            &initial.item_fence(),
+            active.identity().server_artifact_digest(),
+            admission.operation(),
+        )
+        .await
+        .map_err(debug)?;
     owner
         .revision_sequencer
         .acquire(initial.character_id)
