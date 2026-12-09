@@ -99,6 +99,27 @@ async fn exercise(h: &Harness, recover_as_successor: bool) -> TestResult {
     assert_eq!(preparation(h, request).await?, (1, 1, 0));
     assert_eq!(assets(h).await?, before);
 
+    let incumbent_guards = if recover_as_successor {
+        None
+    } else {
+        let mut connection = h.pool.acquire().await?;
+        for (query, key) in [
+            (
+                "CREATE TEMP TABLE forge_incumbent_account_guard AS SELECT * FROM game_durability_admission_account_guards WHERE account_id=encode($1,'hex')::uuid",
+                id(40),
+            ),
+            (
+                "CREATE TEMP TABLE forge_incumbent_character_guard AS SELECT * FROM game_durability_admission_character_guards WHERE character_id=encode($1,'hex')::uuid",
+                id(41),
+            ),
+        ] {
+            sqlx::query(query)
+                .bind(key.as_slice())
+                .execute(&mut *connection)
+                .await?;
+        }
+        Some(connection)
+    };
     let mut b = a;
     fresh_login(h, &owner, &deps, &mut b).await?;
     let b_current = store.current_session(b.game_session_id).await?;
@@ -133,7 +154,15 @@ async fn exercise(h: &Harness, recover_as_successor: bool) -> TestResult {
         );
         &mut b
     } else {
-        restore_incumbent(h, &deps, &owner, &mut a, b).await?;
+        restore_incumbent(
+            h,
+            &deps,
+            &owner,
+            &mut a,
+            b,
+            incumbent_guards.ok_or("A guard snapshot")?,
+        )
+        .await?;
         &mut a
     };
     let (status, reply) = exchange(&owner, completing, request).await?;
@@ -180,18 +209,36 @@ async fn restore_incumbent(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,
     b: AdmittedSession,
+    mut incumbent: sqlx::pool::PoolConnection<sqlx::Postgres>,
 ) -> TestResult {
-    // Restore A's current lease after the overlap so the original session
-    // can retry the occurrence with its next wire ordinal.
-    let mut tx = h.pool.begin().await?;
+    // Rewind the fixture's admission projections and history to A's lease.
+    // Forge rows are untouched, and A's retry runs with the normal checks.
+    let mut tx = sqlx::Acquire::begin(&mut incumbent).await?;
     sqlx::query("UPDATE game_durability_reconnect_sessions SET session_state=3,current_transport_ref=NULL WHERE game_session_id=encode($1,'hex')::uuid")
             .bind(b.game_session_id.as_bytes().as_slice()).execute(&mut *tx).await?;
-    sqlx::query("UPDATE game_durability_admission_character_guards SET holder_game_session_id=encode($1,'hex')::uuid,lease_generation=$2::text::numeric WHERE character_id=encode($3,'hex')::uuid")
-            .bind(a.game_session_id.as_bytes().as_slice())
-            .bind(a.item_fence.ok_or("A item fence")?.character_lease_generation.to_string())
-            .bind(id(41).as_slice()).execute(&mut *tx).await?;
-    sqlx::query("UPDATE game_durability_admission_account_guards SET holder_game_session_id=encode($1,'hex')::uuid WHERE account_id=encode($2,'hex')::uuid")
-            .bind(a.game_session_id.as_bytes().as_slice()).bind(id(40).as_slice()).execute(&mut *tx).await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM game_durability_admission_guard_history newer
+        USING game_durability_admission_guard_history saved
+        WHERE newer.guard_key=saved.guard_key AND newer.publication_revision>saved.publication_revision
+          AND saved.change_json IN (SELECT change_json FROM forge_incumbent_account_guard
+                                    UNION ALL SELECT change_json FROM forge_incumbent_character_guard)")
+        .execute(&mut *tx).await?;
+    sqlx::query("SET LOCAL session_replication_role=origin")
+        .execute(&mut *tx)
+        .await?;
+    for query in [
+        "DELETE FROM game_durability_admission_account_guards g USING forge_incumbent_account_guard saved WHERE g.account_id=saved.account_id",
+        "DELETE FROM game_durability_admission_character_guards g USING forge_incumbent_character_guard saved WHERE g.character_id=saved.character_id",
+        "INSERT INTO game_durability_admission_account_guards SELECT * FROM forge_incumbent_account_guard",
+        "INSERT INTO game_durability_admission_character_guards SELECT * FROM forge_incumbent_character_guard",
+    ] {
+        assert_eq!(
+            sqlx::query(query).execute(&mut *tx).await?.rows_affected(),
+            1
+        );
+    }
     tx.commit().await?;
     a.runtime_actor = Some({
         let mut runtime = deps.runtime.lock().await;
