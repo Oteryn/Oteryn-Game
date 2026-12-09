@@ -1,0 +1,3 @@
+# C02 ranged combat
+
+- **NOT FIXED — a wand or rod shot has no durable payment receipt to reconcile.** Expected one fenced mana debit per committed swing, with the same payment recoverable after a lost acknowledgement. The mana-only path installs the paid player state in memory without entering the receipt commit at `crates/gameplay/dispatch/src/gameplay_transport/attack/ranged.rs:768`. The ranged receipt validator requires one consumed projectile and equal before/after mana at `crates/gameplay/durability/src/durability/spell_item_transaction.rs:2253`, and the PostgreSQL constraint trigger enforces the same rule at `apps/game-server/migrations/0227_quick_loot_settings.sql:524`. Supporting an atomic mana-only swing receipt requires a migration. No fix commit.
