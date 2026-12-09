@@ -17,8 +17,10 @@ fn recorded_partial_browse_pickup_updates_source_and_target_in_one_page_delta()
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(|| {
-            let runtime = oteryn_client_runtime::ClientRuntime::new()?;
-            runtime.block_on(replay())?
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(replay())
         })?
         .join()
         .map_err(|_| "partial browse pickup thread panicked")?
@@ -63,6 +65,8 @@ async fn replay() -> Result<(), TestError> {
     };
     assert_eq!((stack.handle.get(), stack.count.get()), (51, 7));
     assert_eq!((neighbour.handle.get(), neighbour.count.get()), (52, 7));
+    assert!(source.browse.is_some());
+    assert!(target.browse.is_none());
     assert!(target.entries.is_empty());
     assert!(link.item_drag_begin(DragItem {
         equipped: false,
@@ -107,7 +111,12 @@ async fn replay() -> Result<(), TestError> {
     };
     assert_eq!((picked_up.handle.get(), picked_up.count.get()), (53, 3));
     assert_eq!(picked_up.item_definition_ref, stack.item_definition_ref);
-    assert!(!link.item_movement().pending);
+    let movement = link.item_movement();
+    assert!(!movement.pending);
+    assert_eq!(
+        movement.feedback,
+        Some(oteryn_client_ui::localization::tr("Item moved"))
+    );
     assert_eq!(link.container_panel().views.as_ref(), Some(&panel.views));
 
     drop(link);
