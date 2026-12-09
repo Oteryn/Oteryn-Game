@@ -34,11 +34,17 @@ fn concurrent_selection_and_donation_preserve_winning_epoch_balance() -> TestRes
     postgres_case(Case::SelectionRace)
 }
 
+#[test]
+fn discovery_speed_boundaries_change_the_routed_step_wait() -> TestResult {
+    postgres_case(Case::Speed)
+}
+
 #[derive(Clone, Copy)]
 enum Case {
     Refusals,
     LostAck,
     SelectionRace,
+    Speed,
 }
 
 impl Case {
@@ -48,6 +54,7 @@ impl Case {
                 "invalid_outside_stale_and_overflowing_donations_preserve_durable_value"
             }
             Self::LostAck => "successor_replays_unread_donation_ack_and_fences_predecessor",
+            Self::Speed => "discovery_speed_boundaries_change_the_routed_step_wait",
             Self::SelectionRace => {
                 "concurrent_selection_and_donation_preserve_winning_epoch_balance"
             }
@@ -102,7 +109,7 @@ fn scenario(case: Case) -> TestResult {
                 "content-1",
             )?;
         let generation = controller.active().ok_or("active generation")?;
-        let world = support::world(&deps, generation)?;
+        let world = support::world_with_subareas(&deps, generation, matches!(case, Case::Speed))?;
         let cells = world
             .movement_cells(activation_pin.qualified_room().movement_cells())
             .map_err(debug)?;
@@ -205,6 +212,29 @@ fn scenario(case: Case) -> TestResult {
             Case::LostAck => replay_after_lost_ack(&h, &owner, admitted).await?,
             Case::SelectionRace => {
                 selection_and_donation_preserve_winning_epoch(&h, &mut owner, admitted).await?
+            }
+            Case::Speed => {
+                sqlx::query("INSERT INTO game_control_scope_grants VALUES (session_user, encode($1,'hex')::uuid, encode($2,'hex')::uuid, 4)")
+                    .bind(super::fixture::id(42).as_slice()).bind(super::fixture::id(43).as_slice())
+                    .execute(&h.pool).await?;
+                sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
+                    .bind(super::fixture::id(42).as_slice()).bind(super::fixture::id(43).as_slice())
+                    .bind(generation.identity().server_artifact_digest().as_slice())
+                    .bind(generation.identity().client_artifact_digest().as_slice())
+                    .bind(activation_pin.frame_binding().digest().as_slice())
+                    .execute(&h.pool).await?;
+                let fresh = super::fresh_fixture::fresh::Source::new(0)?.request()?;
+                h.root
+                    .initialize_admission_equipment(
+                        &authority,
+                        &h.node,
+                        &admitted.item_fence.ok_or("item fence")?,
+                        generation.identity().server_artifact_digest(),
+                        fresh.operation(),
+                    )
+                    .await
+                    .map_err(debug)?;
+                verify_speed_and_record_frames(&h, &mut owner, &deps, admitted).await?;
             }
         }
         eprintln!("POSTGRES_CASE_COMPLETED {}", case.name());
@@ -536,5 +566,132 @@ async fn selection_and_donation_preserve_winning_epoch(
             .await?,
         1
     );
+    Ok(())
+}
+
+async fn verify_speed_and_record_frames(
+    h: &Harness,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    deps: &Dependencies,
+    mut admitted: AdmittedSession,
+) -> TestResult {
+    use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
+
+    // Tibia news 8834 gives the +100 to +195 speed envelope.
+    // https://www.tibia.com/news/?id=8834&subtopic=newsarchive
+    // The owner interpolation in content/cyclopedia/discovery-speed.json floors
+    // intermediate increments. This fixture has two regions with subareas.
+    // The STEP waits use 150-speed test terrain and Canary 04b83b51
+    // creature.hpp:76-78,1061-1067 (the source cited by step_speed_v1.json).
+    for (completed, bonus, wait_ms) in [(0, 0u16, 550), (1, 100, 350), (2, 195, 250)] {
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        let progress = serde_json::json!({
+            "legacy": {"discovered": false, "exploration": null},
+            "subareas": {
+                "2": {"discovered": completed >= 1, "exploration": null},
+                "3": {"discovered": completed >= 1, "exploration": null},
+                "5": {"discovered": completed == 2, "exploration": null}
+            }
+        });
+        sqlx::query("UPDATE game_character_cyclopedia SET progress=$1")
+            .bind(progress)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        let command = admitted.continuity.next_command_id;
+        let (status, bytes) = support::exchange(
+            owner,
+            &mut admitted,
+            command,
+            wire::COMMAND_TYPE_CYCLOPEDIA_SPEED_QUERY,
+            &[],
+        )
+        .await?;
+        assert_eq!(status, CommandStatus::Accepted);
+        assert_eq!(bytes, bonus.to_le_bytes());
+
+        owner.clock_origin -= Duration::from_secs(2);
+        deps.initialize(owner).await;
+        super::maintain_ready(owner.root).await?;
+        let (step, actual_wait) =
+            crate::gameplay_transport::connection::regression_routed_step_with_wait(
+                owner,
+                admitted,
+                deps.actor,
+                StepDirection::East,
+            )
+            .await?;
+        assert_eq!(step.disposition, StepDisposition::Moved);
+        assert_eq!(actual_wait, wait_ms, "completed regions: {completed}");
+    }
+
+    let mut fence = crate::gameplay_transport::character_gameplay_fence::current(
+        owner,
+        admitted.game_session_id,
+        false,
+    )
+    .await
+    .ok_or("current gameplay fence")?;
+    let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
+    fence.expected_character_revision = slot
+        .cursor(owner.root, owner.character)
+        .await
+        .map_err(debug)?;
+    // Two completed regions out of three: 100 + floor(95 / 2) = 147.
+    let midpoint = owner
+        .root
+        .read_cyclopedia_speed(
+            owner.character,
+            owner.holder,
+            fence,
+            &[(1, 2), (1, 3), (4, 5), (6, 6)],
+            Some(1),
+        )
+        .await
+        .map_err(debug)?;
+    assert_eq!(midpoint, 147);
+    drop(slot);
+
+    for (label, kind, payload) in [
+        ("exploration", wire::COMMAND_TYPE_CYCLOPEDIA_QUERY, vec![]),
+        ("speed", wire::COMMAND_TYPE_CYCLOPEDIA_SPEED_QUERY, vec![]),
+        (
+            "donation",
+            wire::COMMAND_TYPE_CYCLOPEDIA_INTENT,
+            donation(15).to_vec(),
+        ),
+        (
+            "reset",
+            wire::COMMAND_TYPE_CYCLOPEDIA_INTENT,
+            vec![2, 1, 0, 0, 0, 0, 0, 0, 0],
+        ),
+        (
+            "reset_speed",
+            wire::COMMAND_TYPE_CYCLOPEDIA_SPEED_QUERY,
+            vec![],
+        ),
+    ] {
+        let command = admitted.continuity.next_command_id;
+        let frame = support::exchange_frame(owner, &mut admitted, command, kind, &payload).await?;
+        let header = decode_wire_envelope(&frame).map_err(debug)?;
+        let result =
+            oteryn_protocol_oteryn::decode_command_result(header.payload()).map_err(debug)?;
+        assert_eq!(result.status, CommandStatus::Accepted);
+        if kind == wire::COMMAND_TYPE_CYCLOPEDIA_SPEED_QUERY {
+            assert_eq!(
+                result.payload,
+                if label == "speed" { 195u16 } else { 0u16 }.to_le_bytes()
+            );
+        } else {
+            let map = wire::decode_result(result.payload).map_err(debug)?;
+            assert_eq!(map.code, 0, "{label}");
+            assert_eq!(map.pool, if label == "exploration" { 0 } else { 15 });
+            assert_eq!(map.discovered, label != "reset");
+        }
+        eprintln!("POSTGRES_W12_FRAME {label} {frame:02x?}");
+    }
     Ok(())
 }
