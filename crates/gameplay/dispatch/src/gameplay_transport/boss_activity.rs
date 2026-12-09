@@ -698,7 +698,7 @@ mod tests {
         .await?
         .err()
         .ok_or("boss lever dispatch must preserve the durability error")?;
-        let (status, payload) = boss_room_read_error(wire::COMMAND_TYPE_BOSS_LEVER, read)
+        let (status, payload) = boss_room_read_error(wire::COMMAND_TYPE_BOSS_LEVER, read, false)
             .ok_or("boss lever dispatch must return a reply")?;
 
         assert_eq!(status, CommandStatus::Rejected);
