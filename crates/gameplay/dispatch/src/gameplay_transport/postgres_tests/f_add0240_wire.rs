@@ -269,8 +269,10 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
                 )
                 .await?;
                 command.continuity.next_command_id += 1;
-                sqlx::query("DELETE FROM game_party_members WHERE character_id=$1::uuid")
-                    .bind(uuid(id(41)))
+                // Disband the seeded two-member party. Its current leader cannot
+                // be removed independently of the party.
+                sqlx::query("DELETE FROM game_parties WHERE party_id=$1::uuid")
+                    .bind(uuid(id(201)))
                     .execute(&h.pool)
                     .await?;
                 sender
