@@ -543,3 +543,6 @@ async fn move_write_pause(issued: bool) -> Result<(), Error> {
     );
     Ok(())
 }
+
+#[path = "lane01_exit_race_tests.rs"]
+mod exit_races;

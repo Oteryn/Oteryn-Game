@@ -1,0 +1,404 @@
+use super::{
+    lane01_activity_tests::write_activity_handoff,
+    lane01_marks_tests::{Error, scenario, tick},
+    run_session,
+};
+use crate::play::{
+    PlayLink, PlayView, feature_0068_imbue::input::ImbueViewAction, play_channel,
+    tests::tests_audit::wire_admission,
+};
+use oteryn_client_ui::imbue::Intent;
+use oteryn_protocol_oteryn as wire;
+use oteryn_renderer::TileCoord;
+use oteryn_session::{CommandStatus, ItemHandle, read_frame, write_frame};
+use std::{num::NonZeroU32, time::Duration};
+use tokio::{io::DuplexStream, task::JoinHandle};
+
+const ADVICE: &str = "Check the item before trying the imbuement again.";
+
+struct Shrine {
+    link: PlayLink,
+    peer: DuplexStream,
+    task: JoinHandle<()>,
+}
+
+impl Shrine {
+    async fn start(caps: &[u32], equipped: bool) -> Result<Self, Error> {
+        let (session, mut peer) = wire_admission(1, caps, None).await?;
+        let (link, commands, outbox) = play_channel();
+        let task = tokio::spawn(run_session(session?, commands, outbox));
+        let item = wire::item_view::ItemEntry {
+            handle: ItemHandle::MIN,
+            item_definition_ref: NonZeroU32::MIN,
+            appearance_id: 0,
+            count: NonZeroU32::MIN,
+            sub_type: 0,
+        };
+        let inventory = wire::item_view::encode_character_inventory_with_equip_drop(
+            &wire::item_view::CharacterInventory {
+                main_backpack: Some(wire::item_view::ItemEntry {
+                    handle: ItemHandle::MAX,
+                    ..item
+                }),
+                entries: vec![item],
+                equipment: if equipped {
+                    vec![wire::item_view::EquippedItem {
+                        slot: wire::item_view::EquipmentSlot::Head,
+                        item: wire::item_view::ItemEntry {
+                            handle: ItemHandle::MIN.saturating_add(1),
+                            ..item
+                        },
+                    }]
+                } else {
+                    vec![]
+                },
+            },
+            equipped,
+        )
+        .map_err(|error| format!("{error:?}"))?;
+        write_frame(
+            &mut peer,
+            &wire::encode_state_delta(1, 41, 9, 1, 2, 1, &inventory)?,
+        )
+        .await?;
+        while link.imbue_carried_items().is_empty() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        Ok(Self { link, peer, task })
+    }
+
+    async fn quote(&mut self) -> Result<(), Error> {
+        use wire::imbuement::*;
+        self.link.imbue_item(ItemHandle::MIN);
+        self.link.open_imbue();
+        let id = command(&mut self.peer, 1, 85).await?;
+        let body = encode_imbuement_reply(&ImbuementReply {
+            result: ImbuementResult::Ok,
+            window: Some(ImbuementWindow {
+                slot_count: 1,
+                applied: vec![],
+                offers: vec![ImbuementOffer {
+                    family: 2,
+                    tier: 1,
+                    gold: 100,
+                    requires_premium: false,
+                }],
+                clear_gold: 10,
+            }),
+        })
+        .map_err(|error| format!("{error:?}"))?;
+        result(&mut self.peer, 1, 42, id, CommandStatus::Accepted, &body).await?;
+        while self.link.imbue_panel().window.is_none() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        Ok(())
+    }
+
+    fn bound(&self, action: ImbueViewAction) -> bool {
+        self.link
+            .imbue_dispatch_bound(&self.link.imbue_panel(), action)
+    }
+
+    async fn lose(self, paid: bool) -> Result<(), Error> {
+        drop(self.peer);
+        self.task.await?;
+        let status = crate::bevy_shell::offline_training_logout_status(self.link)?;
+        assert_eq!(
+            status.matches(ADVICE).count(),
+            usize::from(paid),
+            "wrong paid advice: {status:?}"
+        );
+        Ok(())
+    }
+}
+
+async fn command(peer: &mut DuplexStream, generation: u64, kind: u32) -> Result<u64, Error> {
+    let frame = read_frame(peer).await?;
+    let command = wire::decode_wire_envelope(&frame)?.client_command(generation)?;
+    assert_eq!(command.command_type, kind);
+    Ok(command.command_id)
+}
+
+async fn result(
+    peer: &mut DuplexStream,
+    generation: u64,
+    sequence: u64,
+    command: u64,
+    status: CommandStatus,
+    body: &[u8],
+) -> Result<(), Error> {
+    write_frame(
+        peer,
+        &wire::encode_command_result(generation, sequence, command, status, body)?,
+    )
+    .await?;
+    Ok(())
+}
+
+#[test]
+fn bound_shrine_apply_loss_retains_paid_advice() -> Result<(), Error> {
+    scenario(async {
+        let mut shrine = Shrine::start(&[4, 6, 68], false).await?;
+        shrine.quote().await?;
+        shrine.link = shrine.link.fixture_activate_bound_imbue_apply()?;
+        command(&mut shrine.peer, 1, 85).await?;
+        shrine.lose(true).await
+    })
+}
+
+async fn protection_race(protection_first: bool) -> Result<(), Error> {
+    use wire::imbuement::{ImbuementReply, ImbuementResult, encode_imbuement_reply};
+    use wire::imbuement_details::{
+        COMMAND_TYPE_IMBUEMENT_PROTECTION, IMBUEMENT_PROTECTION_REFUSAL,
+    };
+    let mut shrine = Shrine::start(&[4, 6, 68, 447, 582], false).await?;
+    shrine.quote().await?;
+    let apply = ImbueViewAction::Request(Intent::Apply);
+    let protect = ImbueViewAction::RequestProtection;
+    let (first, kind, status, body) = if protection_first {
+        (
+            protect,
+            COMMAND_TYPE_IMBUEMENT_PROTECTION,
+            CommandStatus::Rejected,
+            IMBUEMENT_PROTECTION_REFUSAL.as_bytes().to_vec(),
+        )
+    } else {
+        (
+            apply,
+            85,
+            CommandStatus::Accepted,
+            encode_imbuement_reply(&ImbuementReply {
+                result: ImbuementResult::Ok,
+                window: None,
+            })
+            .map_err(|error| format!("{error:?}"))?,
+        )
+    };
+    assert!(shrine.bound(first));
+    let id = command(&mut shrine.peer, 1, kind).await?;
+    if protection_first {
+        assert!(shrine.bound(apply));
+    } else {
+        assert!(!shrine.bound(protect));
+    }
+    result(&mut shrine.peer, 1, 43, id, status, &body).await?;
+    assert!(
+        tokio::time::timeout(Duration::from_millis(250), read_frame(&mut shrine.peer))
+            .await
+            .is_err(),
+        "second shrine sender emitted a wire command"
+    );
+    assert!(!shrine.link.imbue_panel().pending);
+    if protection_first {
+        assert!(shrine.link.imbue_panel().protection_pending.is_none());
+    } else {
+        assert!(shrine.link.imbue_panel().window.is_none());
+    }
+    shrine.lose(false).await
+}
+
+#[test]
+fn issued_protection_excludes_type_85() -> Result<(), Error> {
+    scenario(protection_race(true))
+}
+
+#[test]
+fn issued_type_85_excludes_protection() -> Result<(), Error> {
+    scenario(protection_race(false))
+}
+
+#[test]
+fn details_loss_has_no_paid_shrine_notice() -> Result<(), Error> {
+    scenario(async {
+        let mut shrine = Shrine::start(&[4, 6, 68, 447], false).await?;
+        shrine.quote().await?;
+        shrine.link.imbue_details_request();
+        command(
+            &mut shrine.peer,
+            1,
+            wire::imbuement_details::COMMAND_TYPE_IMBUEMENT_DETAILS,
+        )
+        .await?;
+        shrine.lose(false).await
+    })
+}
+
+#[test]
+fn protection_loss_has_no_paid_shrine_notice() -> Result<(), Error> {
+    scenario(async {
+        let mut shrine = Shrine::start(&[4, 6, 68, 447, 582], false).await?;
+        shrine.quote().await?;
+        assert!(shrine.bound(ImbueViewAction::RequestProtection));
+        command(
+            &mut shrine.peer,
+            1,
+            wire::imbuement_details::COMMAND_TYPE_IMBUEMENT_PROTECTION,
+        )
+        .await?;
+        shrine.lose(false).await
+    })
+}
+
+#[test]
+fn tracker_loss_has_no_paid_shrine_notice() -> Result<(), Error> {
+    scenario(async {
+        let mut shrine = Shrine::start(&[4, 6, 12, 68, 132], true).await?;
+        shrine.link.open_imbue_tracker();
+        command(
+            &mut shrine.peer,
+            1,
+            wire::inspection::COMMAND_TYPE_INSPECTION,
+        )
+        .await?;
+        shrine.lose(false).await
+    })
+}
+
+#[test]
+fn shrine_advice_survives_refused_logout_and_reopened_panel_without_quote() -> Result<(), Error> {
+    use wire::logout::{LogoutResult, encode_logout_result};
+    scenario(async {
+        let caps = [4, 6, 21, 68, 117];
+        let mut shrine = Shrine::start(&caps, false).await?;
+        shrine.quote().await?;
+        assert!(shrine.bound(ImbueViewAction::Request(Intent::Apply)));
+        command(&mut shrine.peer, 1, 85).await?;
+        write_activity_handoff(&mut shrine.peer, &caps, false, Some(1), 43).await?;
+        let mut view = PlayView::new(TileCoord::new(101, 200), 7, &[])?;
+        while shrine.link.imbue_panel().pending {
+            tick(&mut view, &shrine.link)?;
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        tick(&mut view, &shrine.link)?;
+        shrine.link.request_logout();
+        let logout = command(&mut shrine.peer, 2, 23).await?;
+        assert_eq!(logout, 1, "the source Apply must never replay");
+        let busy =
+            encode_logout_result(LogoutResult::Busy).map_err(|error| format!("{error:?}"))?;
+        result(
+            &mut shrine.peer,
+            2,
+            2,
+            logout,
+            CommandStatus::Rejected,
+            &busy,
+        )
+        .await?;
+        while shrine.link.logout_pending() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        shrine.link.open_imbue();
+        assert!(shrine.bound(ImbueViewAction::Close));
+        shrine.link.open_imbue();
+        let panel = shrine.link.imbue_panel();
+        assert!(panel.window.is_none() && !panel.can_apply());
+        let probe = wire::encode_liveness_probe(2, 1)?;
+        write_frame(&mut shrine.peer, &probe).await?;
+        let frame = read_frame(&mut shrine.peer).await?;
+        assert_eq!(
+            wire::decode_wire_envelope(&frame)?
+                .liveness_ack(2)?
+                .probe_id,
+            1
+        );
+        shrine.lose(true).await
+    })
+}
+
+#[test]
+fn closing_a_stale_shrine_binding_retires_apply_before_any_bytes() -> Result<(), Error> {
+    scenario(async {
+        let mut shrine = Shrine::start(&[4, 6, 68, 447], false).await?;
+        shrine.quote().await?;
+        shrine.link.imbue_details_request();
+        let details = command(
+            &mut shrine.peer,
+            1,
+            wire::imbuement_details::COMMAND_TYPE_IMBUEMENT_DETAILS,
+        )
+        .await?;
+        assert!(shrine.bound(ImbueViewAction::Request(Intent::Apply)));
+        assert!(shrine.bound(ImbueViewAction::Close));
+        result(
+            &mut shrine.peer,
+            1,
+            43,
+            details,
+            CommandStatus::Rejected,
+            &[],
+        )
+        .await?;
+        assert!(
+            tokio::time::timeout(Duration::from_millis(250), read_frame(&mut shrine.peer))
+                .await
+                .is_err(),
+            "stale Apply emitted a wire command"
+        );
+        assert!(!shrine.link.imbue_panel().pending);
+        shrine.lose(false).await
+    })
+}
+
+#[test]
+fn qualification_imbue_send_accepts_query_apply_and_clear_reply_shapes() -> Result<(), Error> {
+    use oteryn_client_runtime::imbue::{ImbueCommand, send};
+    use wire::imbuement::{
+        ImbuementAction, ImbuementReply, ImbuementRequest, ImbuementResult, ImbuementWindow,
+        decode_imbuement_request, encode_imbuement_reply,
+    };
+    scenario(async {
+        let (session, mut peer) = wire_admission(1, &[4, 6, 68], None).await?;
+        let mut session = session?;
+        for (offset, action) in [
+            ImbuementAction::Query,
+            ImbuementAction::Apply {
+                slot: 0,
+                imbuement: 0,
+            },
+            ImbuementAction::Clear { slot: 0 },
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let request = ImbuementRequest {
+                item: ItemHandle::MIN,
+                action,
+            };
+            let command = ImbueCommand(request);
+            let expected = ImbuementReply {
+                result: ImbuementResult::Ok,
+                window: (action == ImbuementAction::Query).then_some(ImbuementWindow {
+                    slot_count: 1,
+                    applied: vec![],
+                    offers: vec![],
+                    clear_gold: 10,
+                }),
+            };
+            let server = async {
+                let frame = read_frame(&mut peer).await?;
+                let received = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+                assert_eq!(received.command_type, 85);
+                assert_eq!(
+                    decode_imbuement_request(received.payload)
+                        .map_err(|error| format!("{error:?}"))?,
+                    request
+                );
+                let body =
+                    encode_imbuement_reply(&expected).map_err(|error| format!("{error:?}"))?;
+                result(
+                    &mut peer,
+                    1,
+                    41 + u64::try_from(offset)?,
+                    received.command_id,
+                    CommandStatus::Accepted,
+                    &body,
+                )
+                .await
+            };
+            let (response, wire) = tokio::join!(send(&mut session, &command), server);
+            wire?;
+            assert_eq!(response?.reply, Some(expected));
+        }
+        Ok(())
+    })
+}

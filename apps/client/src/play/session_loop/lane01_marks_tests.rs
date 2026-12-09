@@ -405,7 +405,7 @@ fn due_idle_marks_wait_for_respawn_and_acknowledgement() -> Result<(), Error> {
     })
 }
 
-async fn marks_session(
+pub(super) async fn marks_session(
     caps: &[u32],
 ) -> Result<
     (

@@ -663,9 +663,17 @@ pub(super) async fn registered_exchange(
     }
 }
 
+#[cfg(all(test, bevy_shell))]
+mod lane01_activity_tests;
 #[cfg(test)]
 mod lane01_end_tests;
+#[cfg(all(test, bevy_shell))]
+mod lane01_imbue_race_tests;
+#[cfg(test)]
+mod lane01_marks_control_tests;
 #[cfg(test)]
 mod lane01_marks_tests;
+#[cfg(all(test, bevy_shell))]
+mod lane01_move_tests;
 #[cfg(test)]
 mod lane01_outcome_tests;

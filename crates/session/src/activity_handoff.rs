@@ -69,7 +69,6 @@ impl<S: SessionStream> Session<S> {
                 .selection
                 .iter()
                 .any(|id| !self.selected_capabilities.contains(id))
-                || (receipt.requires_ack && receipt.selection != self.selected_capabilities)
             {
                 return Err(invalid());
             }

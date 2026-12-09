@@ -677,3 +677,22 @@ fn imbuing_shrine_only_offers_direct_backpack_items() -> TestResult {
     assert_eq!(query.item, direct.handle);
     Ok(())
 }
+
+impl crate::play::PlayLink {
+    pub(crate) fn fixture_activate_bound_imbue_apply(self) -> Result<Self, String> {
+        let mut owner = HostOwner::new(None).map_err(|error| error.to_string())?;
+        let view = crate::play::PlayView::new(oteryn_renderer::TileCoord::new(101, 200), 7, &[])
+            .map_err(|error| error.to_string())?;
+        owner.play = Some(crate::bevy_shell::owner::ActivePlay { view, link: self });
+        owner.phase = Phase::Playing;
+        let mut state = current(&owner);
+        click(&owner, &mut state, Kind::Slot(0));
+        click(&owner, &mut state, Kind::Offer(0));
+        click(&owner, &mut state, Kind::Apply);
+        if state.selection.confirmation.is_none() {
+            return Err("Apply did not open the shrine confirmation".into());
+        }
+        click(&owner, &mut state, Kind::Confirm);
+        Ok(owner.play.take().ok_or("active shrine play")?.link)
+    }
+}

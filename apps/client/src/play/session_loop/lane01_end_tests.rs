@@ -6,6 +6,9 @@ use crate::play::{play_channel, tests::tests_audit::wire_admission};
 use oteryn_protocol_oteryn::{self as wire, FoundationProtocolError};
 use oteryn_session::write_frame;
 
+#[cfg(bevy_shell)]
+use super::lane01_activity_tests::write_activity_handoff;
+
 #[test]
 fn terminal_delivery_cannot_be_reopened_by_another_fault() -> Result<(), Error> {
     scenario(async {
@@ -191,7 +194,7 @@ fn house_destination_protocol_error_reaches_login_with_destination_trace() -> Re
 }
 
 #[cfg(bevy_shell)]
-fn id(value: u8) -> [u8; 16] {
+pub(super) fn id(value: u8) -> [u8; 16] {
     let mut bytes = [value; 16];
     bytes[6] = 0x70;
     bytes[8] = 0x80;
@@ -330,7 +333,7 @@ async fn activity_diagnostic(requires_ack: bool, after_ack: bool) -> Result<(), 
         117,
     ];
     let (link, mut peer, task) = crate::play::PlayLink::fixture_start_wire(&caps).await?;
-    write_activity_handoff(&mut peer, &caps, requires_ack, after_ack.then_some(0)).await?;
+    write_activity_handoff(&mut peer, &caps, requires_ack, after_ack.then_some(0), 41).await?;
     if after_ack {
         let frame = oteryn_session::read_frame(&mut peer).await?;
         let command = wire::decode_wire_envelope(&frame)?.client_command(2)?;
@@ -351,123 +354,6 @@ async fn activity_diagnostic(requires_ack: bool, after_ack: bool) -> Result<(), 
         status.contains("Server error 1001. Connection trace cdcdcdcdcdcd70cd80cdcdcdcdcdcdcd."),
         "activity destination diagnostic missing from {status:?}"
     );
-    Ok(())
-}
-#[cfg(bevy_shell)]
-async fn write_activity_handoff(
-    peer: &mut tokio::io::DuplexStream,
-    caps: &[u32],
-    requires_ack: bool,
-    destination_sequence: Option<u64>,
-) -> Result<(), Error> {
-    use wire::{
-        DomainSnapshot,
-        activity_scope::{self, ActivityScope, ActivityScopeSnapshot},
-        world_spatial_entities as spatial,
-    };
-    let scope = ActivityScopeSnapshot {
-        handoff: id(30),
-        source_session: id(1),
-        session: id(2),
-        scope: ActivityScope::Instance {
-            world: id(20),
-            instance: id(31),
-        },
-        scope_generation: 2,
-        connection_generation: 2,
-        lease_generation: 2,
-        selection: caps.to_vec(),
-        requires_ack,
-    };
-    let encode = |scope: &ActivityScopeSnapshot| {
-        activity_scope::encode_activity_scope(scope).map_err(|error| format!("{error:?}"))
-    };
-    for frame in wire::encode_single_chunk_snapshot(
-        1,
-        2,
-        41,
-        &[DomainSnapshot {
-            domain_id: 99,
-            revision: 1,
-            snapshot_type: 1,
-            payload: &encode(&scope)?,
-        }],
-    )? {
-        write_frame(peer, &frame).await?;
-    }
-    if let Some(sequence) = destination_sequence {
-        let scope = ActivityScopeSnapshot {
-            requires_ack: false,
-            ..scope.clone()
-        };
-        let position = wire::world_spatial::ActorPosition {
-            x: 102,
-            y: 200,
-            floor: 7,
-        };
-        let own_identity = id(4);
-        let world = spatial::encode_world_spatial_entities_snapshot(
-            &spatial::WorldSpatialEntitiesSnapshot {
-                content_generation: [1; 32],
-                actor_position: position,
-                own_identity,
-                entities: vec![spatial::WorldSpatialEntity {
-                    entity: spatial::EntityRef {
-                        identity: own_identity,
-                        generation: 1,
-                    },
-                    position,
-                    kind: spatial::EntityKind::Player,
-                    motion: None,
-                    display_name: None,
-                    detail: spatial::EntityDetail::Actor {
-                        direction: wire::world_spatial::StepDirection::South,
-                        appearance_ref: 0,
-                        health_percent: 100,
-                    },
-                }],
-            },
-        )
-        .map_err(|error| format!("{error:?}"))?;
-        let payload = encode(&scope)?;
-        let inventory = wire::item_view::encode_character_inventory(&Default::default())
-            .map_err(|error| format!("{error:?}"))?;
-        let container = wire::item_view::encode_open_container(&Default::default())
-            .map_err(|error| format!("{error:?}"))?;
-        let mut domains = vec![
-            DomainSnapshot {
-                domain_id: 1,
-                revision: 1,
-                snapshot_type: 2,
-                payload: &world,
-            },
-            DomainSnapshot {
-                domain_id: 2,
-                revision: 0,
-                snapshot_type: 1,
-                payload: &[],
-            },
-            DomainSnapshot {
-                domain_id: 99,
-                revision: 2,
-                snapshot_type: 1,
-                payload: &payload,
-            },
-        ];
-        if caps.contains(&4) {
-            domains.extend(
-                [(9, &inventory), (11, &container)].map(|(domain_id, payload)| DomainSnapshot {
-                    domain_id,
-                    revision: 1,
-                    snapshot_type: 1,
-                    payload,
-                }),
-            );
-        }
-        for frame in wire::encode_single_chunk_snapshot(2, 1, sequence, &domains)? {
-            write_frame(peer, &frame).await?;
-        }
-    }
     Ok(())
 }
 #[cfg(bevy_shell)]
@@ -507,7 +393,7 @@ fn issued_move_advice_survives_a_committed_activity_handoff_without_replay() -> 
                 .command_type,
             9
         );
-        write_activity_handoff(&mut peer, &caps, false, Some(1)).await?;
+        write_activity_handoff(&mut peer, &caps, false, Some(1), 41).await?;
         let mut view =
             crate::play::PlayView::new(oteryn_renderer::TileCoord::new(101, 200), 7, &[])?;
         while link.item_movement().pending
