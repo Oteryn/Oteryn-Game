@@ -654,6 +654,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(rod) = rod else {
                 return disposition(UseDisposition::NothingToUse);
             };
+            let use_sewer_nail =
+                mechanical_sewer && rod.item.definition.production_key == "oteryn:item.tibia.i9306";
             let rod = rod.item.item_instance_id;
             let worm = entries
                 .clone()
@@ -696,7 +698,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             catch_roll = roll;
             fishing_skill = skill;
             attempt.fishing_try = Some(now);
-            let consumable = if mechanical_sewer { nail } else { worm };
+            let consumable = if use_sewer_nail { nail } else { worm };
             if !oteryn_gameplay_items::fishing::catches(skill, roll) || consumable.is_none() {
                 return disposition(UseDisposition::NothingToUse);
             }
