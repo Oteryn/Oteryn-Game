@@ -469,7 +469,7 @@ fn definition_intent(index: &ItemDefinitionIndex, key: &str) -> TestResult<Vec<u
         use_with_map_item: None,
         use_with_position: None,
     })
-    .map_err(|error| debug(error).into())
+    .map_err(debug)
 }
 
 fn run(
