@@ -58,6 +58,18 @@ fn exercise(map_available: bool, name: &'static str) -> TestResult {
                 y: i32::from(trigger.y),
                 floor: -i16::from(trigger.floor),
             };
+            // Crystal 201189f8 src/server/network/protocol/protocolgame.cpp:1815-1836:
+            // the edges of the same-floor 18 × 14 aware range are inclusive.
+            let west_edge = oteryn_gameplay_quests::quest::world_callbacks::Position {
+                x: trigger.x - 10,
+                y: trigger.y - 6,
+                ..trigger
+            };
+            let entering_edge = oteryn_gameplay_quests::quest::world_callbacks::Position {
+                x: trigger.x + 8,
+                y: trigger.y + 7,
+                ..trigger
+            };
             let world = super::quest_world_callbacks_fixtures::world_cells(
                 &ramp,
                 trigger,
@@ -66,7 +78,7 @@ fn exercise(map_available: bool, name: &'static str) -> TestResult {
                 &[],
                 &[],
                 None,
-                &[],
+                &[west_edge, entering_edge],
             )?;
             let room = activated.qualified_room();
             let cells = world.movement_cells(room.movement_cells())?;
@@ -135,6 +147,10 @@ fn exercise(map_available: bool, name: &'static str) -> TestResult {
                     async |mut client| {
                         let initial = client.world_map_snapshot().ok_or("joined map")?;
                         assert_eq!(initial.header.origin, start);
+                        let west = ActorPosition { x: start.x - 8, y: start.y - 6, ..start };
+                        let east = ActorPosition { x: start.x + 10, y: start.y + 7, ..start };
+                        assert!(initial.tiles.iter().any(|tile| tile.position == west));
+                        assert!(!initial.tiles.iter().any(|tile| tile.position == east));
                         let step = client.step(StepDirection::East).await?;
                         assert_eq!(step.disposition, StepDisposition::Moved);
                         assert_eq!(
@@ -148,6 +164,8 @@ fn exercise(map_available: bool, name: &'static str) -> TestResult {
                             loop {
                                 let map = client.world_map_snapshot().ok_or("walked map")?;
                                 if map.header.origin == destination {
+                                    assert!(!map.tiles.iter().any(|tile| tile.position == west));
+                                    assert!(map.tiles.iter().any(|tile| tile.position == east));
                                     let tile = map
                                         .tiles
                                         .iter()
