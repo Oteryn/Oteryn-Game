@@ -63,14 +63,14 @@ const RECORDINGS: [Recording; 2] = [
 fn f_w13_recorded_login_and_ingame_refresh_agree_across_reset() -> Result<(), Error> {
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| {
+        .spawn(|| -> Result<(), Error> {
             tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()?
-                .block_on(async { tokio::time::timeout(DEADLINE, exercise()).await })
+                .block_on(async { tokio::time::timeout(DEADLINE, exercise()).await? })
         })?
         .join()
-        .map_err(|_| "daily boost recording thread panicked")??
+        .map_err(|_| "daily boost recording thread panicked")?
 }
 
 async fn exercise() -> Result<(), Error> {
