@@ -263,6 +263,7 @@ fn campaign(soul: bool, name: &'static str) -> TestResult {
             resumed.continuity.connection_generation,
             admitted.continuity.connection_generation + 1
         );
+        check_reward_snapshot(&owner, &mut resumed, item).await?;
         let mut reopened = BossEncounterPanel {
             selected: true,
             ..Default::default()
@@ -276,7 +277,6 @@ fn campaign(soul: bool, name: &'static str) -> TestResult {
             fights.len(),
         )
         .await?;
-        check_reward_snapshot(&owner, &mut resumed, item).await?;
 
         drop(owner);
         drop(authority);
@@ -629,25 +629,30 @@ async fn check_reward_snapshot(
                     let inventory =
                         item_view::decode_character_inventory_with_equip_drop(domain.payload, true)
                             .map_err(debug)?;
-                    Some(
-                        inventory
-                            .entries
-                            .iter()
-                            .filter(|entry| entry.item_definition_ref == reference)
-                            .map(|entry| entry.count.get())
-                            .sum::<u32>(),
-                    )
+                    let mut panel = oteryn_client_ui::inventory::InventoryPanel::default();
+                    panel.apply(Some(inventory));
+                    let rewards: Vec<_> = panel
+                        .rows()
+                        .into_iter()
+                        .filter(|entry| entry.item_definition_ref == reference)
+                        .collect();
+                    assert_eq!(rewards.len(), 1, "one visible Soul War item");
+                    assert!(panel.select(rewards[0].handle));
+                    assert!(panel.text().contains(&format!("{reference} ×1")));
+                    Some(rewards[0].count.get())
                 }
                 None if domain.domain_id == appearance::STATE_DOMAIN_APPEARANCE => {
                     let catalogue = appearance::Snapshot::decode(domain.payload)
                         .map_err(debug)?
                         .catalogue;
+                    let panel = oteryn_client_ui::appearance::Panel {
+                        selected: true,
+                        catalogue: Some(catalogue),
+                        ..Default::default()
+                    };
+                    let wardrobe = oteryn_client_ui::appearance::panel_text(&panel);
                     Some(u32::try_from(
-                        catalogue
-                            .outfits
-                            .iter()
-                            .filter(|outfit| outfit.key == OUTFIT)
-                            .count(),
+                        wardrobe.matches(&format!("{OUTFIT}: look ")).count(),
                     )?)
                 }
                 _ => None,
