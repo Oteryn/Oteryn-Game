@@ -152,6 +152,23 @@ mod wire {
         if case == Case::Paging {
             seed_nested_bag(harness).await?;
         }
+        if case == Case::OutOfRange {
+            let current =
+                crate::gameplay_transport::FreshAdmissionStore::from_root(harness.root.clone())
+                    .current_session_at(admitted.game_session_id)
+                    .await?
+                    .0;
+            owner
+                .runtime
+                .lock()
+                .await
+                .bind_attacker_lease(
+                    admitted.runtime_actor.ok_or("positioned actor")?,
+                    admitted.game_session_id,
+                    current.current_character_lease(),
+                )
+                .map_err(debug)?;
+        }
         if case == Case::Legacy {
             admitted.continuity.selected_capabilities =
                 SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 12, 14, 18])
@@ -346,9 +363,10 @@ mod wire {
                 send(client, next, tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT, &up).await?;
                 let (status, payload) = result(client, next).await?;
                 assert_eq!(status, CommandStatus::DuplicateReplay);
-                assert!(
-                    payload.is_empty(),
-                    "legacy duplicate reply carries only status"
+                assert_eq!(
+                    payload,
+                    tree::encode_container_view_result(Outcome::Opened),
+                    "the duplicate replays the original successful result",
                 );
                 container(
                     client,
