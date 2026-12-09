@@ -174,7 +174,7 @@ fn confirmation(quote: &Value, review: wire::Request) -> TestResult<wire::Reques
         .replace('-', "");
     assert_eq!(hex.len(), 32);
     let mut quote_id = [0; 16];
-    for (byte, pair) in quote_id.iter_mut().zip(hex.as_bytes().chunks_exact(2)) {
+    for (byte, pair) in quote_id.iter_mut().zip(hex.as_bytes().as_chunks::<2>().0) {
         *byte = u8::from_str_radix(std::str::from_utf8(pair)?, 16)?;
     }
     Ok(wire::Request {
