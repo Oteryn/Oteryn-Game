@@ -17,6 +17,11 @@
 | I11 | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
 | I12 | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
 | I13 | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | L |
+| I14 | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | L |
+| I15 | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
+| I16 | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
+| I17a | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
+| I17b | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
 
 Base `16fe2d513bddc44394352cf46b08283604893f45`. Source inspection only. FULL covers the named aspect, PARTIAL covers an asserted slice, and NONE means no qualifying test was verified. Constructed payloads are called out where server recordings are missing. Gap sizes estimate distinct scenarios, with related refusal inputs grouped where one parameterized test can cover them.
 
@@ -199,3 +204,63 @@ Gap size: M. Owner `crates/gameplay/dispatch/src/gameplay_transport/postgres_tes
 | client side (feature test, wire-recorded fixture) | PARTIAL | crates/session/src/features/0004-item-view-move/tests/e2e_i13.rs:46 loads captures when available, constructs fallback inventory payloads, then asserts real Session delta at :108. | Capture actual reward bag USE reply and admit/delta pair → native interaction settles once with exact reward and no consumed bag. |
 
 Gap size: L. Owner `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`.
+
+### I14 Mikstury, specjalne jedzenie, casks/kegs
+
+| aspect | status | evidence (test and production path) | missing tests (scenario → expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent → server route → durable state/PG → reply) | FULL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/crystal_consumables.rs:3 runs the potion/food wire path with accepted outcomes and PG consumption in crates/gameplay/dispatch/src/gameplay_transport/item_use/item_use_postgres_tests.rs:594. crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/item_craft_carried_fluid.rs:380 verifies charged flask fills and PG debit through crates/gameplay/dispatch/src/gameplay_transport/item_craft/dispenser.rs:29. | — |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/item_craft_carried_fluid.rs:372 asserts NoRoom before charge, :413 denies dispenser use without a matching flask. | Potion at wrong vocation/level, cooldown, invalid target, food limit, exhausted dispenser, insufficient weight and stale custody → correct typed refusal with vitals, charges and ingredients unchanged. |
+| hard cases (reconnect, duplicate intent, lost ack, once-only effects, generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/house_wrap.rs:1461 asserts resume recovers dispenser commit exactly once and conserves flasks. crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/item_craft_carried_fluid.rs:503 exercises owner restart using the original intent. | Lose ack for special food or potion under generation change → one effect, consumption, flask return and achievement. Competing last-charge requests → only one fill. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/item_use/item_use_postgres_tests.rs:1333 exercises current mana potion variants. crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/item_craft_carried_fluid.rs:384 pins 500/1000 dispenser charge accounting. | Drive reference potion range endpoints and special food multi-effect order with deterministic rolls → exact vitals, condition duration and empty-container behavior. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | crates/session/src/tests/e2e_i14.rs:11 applies inventory payload and :82 checks consumption followed by atomic malformed rejection. | Replay recorded potion vitals, flask return and cask charge deltas through native use UI → all panels agree after reconnect. |
+
+Gap size: L. Owner `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`.
+
+### I15 Energy Ring: tarcza many 2:1
+
+| aspect | status | evidence (test and production path) | missing tests (scenario → expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent → server route → durable state/PG → reply) | FULL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/energy_ring.rs:191 sends item move via serve_admitted (:382), asserts active definition 3088, real damage result and PG expiry at :265 through equipment and timed owner. | — |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/energy_ring.rs:186 proves carried ring cannot shield, :242 tests the wrong-slot effect predicate. | Attempt actual wrong-slot equip, occupied ring slot, stale handle or incompatible actor → correct item move refusal with no shield or timer start. |
+| hard cases (reconnect, duplicate intent, lost ack, once-only effects, generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/e2e_eqp_item_continuity.rs:17 runs real ring restart. crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/e2e_eqp_cases.rs:224 checks wire reply and :292 asserts durable receipt before restarting. | Lose ring equip or expiry publication ack then resume → one debit/retirement and one active-time interval. Stale equip after generation takeover → no shield. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/energy_ring.rs:243 verifies 5 damage costs 10 mana on real hit, :246 checks 10-minute equipped budget. crates/gameplay/spell/src/spell/actor_conditions/energy_ring_tests.rs:24 and :38 test combat staging overflow and spell-shield precedence. | Drive odd and insufficient mana, spell-shield precedence and bypass damage through real combat route → exact HP/MP and effect ordering. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | crates/session/src/tests/e2e_i15.rs:11 feeds vitals into production session and checks HP unchanged and mana debit at :54. | Replay recorded ring equip/expiry inventory and damage packets through native HUD → visible ring and vitals converge. |
+
+Gap size: M. Owner `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`.
+
+### I16 Inspekcja przedmiotów, wagi i imbuementów
+
+| aspect | status | evidence (test and production path) | missing tests (scenario → expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent → server route → durable state/PG → reply) | FULL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/inspection.rs:5 invokes crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/inspection_fixtures.rs:25 using PG-backed connection. :78 sends item, catalogue and player requests and :103 asserts decoded reply via crates/gameplay/dispatch/src/gameplay_transport/connection/routing/inspection.rs:23. Item inspections read current state. | — |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/inspection_fixtures.rs:98 asserts unselected capability, invisible player (3) and missing trade (2) at the wire. | Malformed request, exhausted look budget, stale handle, permission denied and expired trade offer → proper refusal without item or player details. |
+| hard cases (reconnect, duplicate intent, lost ack, once-only effects, generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/inspection_holder_fixtures.rs:94 parks inspection on holder contention and :130 asserts both real owner reads complete. | Revoke permission or replace session during blocked item/player inspection → old reply never discloses private data. Lost grant ack and reconnect → durable permission state settles once. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/inspection_fixtures.rs:109 checks Weight/Total Weight presence via wire. crates/gameplay/dispatch/src/gameplay_transport/inspection.rs:1608 pins renderer formatting only. | Inspect loaded container, equipped imbuements and counted stack from reference fixture → exact total weight, attributes, levels and display order. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | crates/client-ui/src/features/0132-inspection/tests/e2e_i16.rs:10 calls production inspection reducer and asserts panel result. apps/client/src/features/0132-inspection/tests/play.rs:44 checks out-of-order results don't replace newer selection. | Feed recorded exact-instance weight/imbuement and permission replies into native panel → correct details and revocation behavior. |
+
+Gap size: M. Owner `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`.
+
+### I17a Skrót: zakładanie przedmiotu z plecaka
+
+| aspect | status | evidence (test and production path) | missing tests (scenario → expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent → server route → durable state/PG → reply) | FULL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/hotkey_equip_fixtures.rs:312 runs real server and :420 asserts wire Moved via crates/gameplay/dispatch/src/gameplay_transport/connection/routing/hotkey_equip.rs:64. crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/client_e2e/hotkey_equip.rs:80 asserts equipped item projection and PG transfer. | — |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/hotkey_equip_fixtures.rs:392 asserts fear/foreign refusal and no PG mutations, :410 checks invalid definition payload. | Unnegotiated tier extension, no eligible carried copy, incompatible slot, no view and stale generation → exact refusal with no receipt. |
+| hard cases (reconnect, duplicate intent, lost ack, once-only effects, generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/a1h_hotkey_equipment_checkpoint.rs:4 drives lost ack, crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/a1h_hotkey_equipment_checkpoint_fixtures.rs:150 asserts real resume, one equipped copy and receipt. crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/hotkey_equip_fixtures.rs:539 checks duplicate does not toggle it back. | Change generation during a waiting equip before COMMIT → old connection cannot consume or equip the item. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/hotkey_equip_fixtures.rs:528 pins earliest started copy selection through dispatch. | Reference multiple copies with same tier/timer and deep carried order → exact selected instance across equip sources. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | apps/client/src/features/0179-hotkey-equip/tests/play.rs:14 sends 348 from actual binding, gates repeats and handles refusal. | Replay recorded Moved and inventory delta into native hotkey feature → equipped item visible and key unblocked. |
+
+Gap size: M. Owner `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`.
+
+### I17b Skrót: zdejmowanie do kontenera
+
+| aspect | status | evidence (test and production path) | missing tests (scenario → expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent → server route → durable state/PG → reply) | FULL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/hotkey_equip_fixtures.rs:551 asserts fresh toggle unequips, PG worn count becomes zero and managed target gets exactly one item through crates/gameplay/dispatch/src/gameplay_transport/connection/routing/hotkey_equip.rs:64. | — |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/hotkey_equip_fixtures.rs:392 exercises shared fear refusal with no receipt. | Toggle worn item with full main/managed bag or revoked destination → NoRoom or valid configured fallback and exact custody. |
+| hard cases (reconnect, duplicate intent, lost ack, once-only effects, generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/hotkey_equip_fixtures.rs:568 replays unequip over wire, keeps equipped count zero and leaves one destination entry. | Lose unequip ack, reconnect with changed destination handles → original reply with no retoggle. Change generation while unequip waits → stale write rejected. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/hotkey_equip_fixtures.rs:551 pins worn toggle and managed destination in production. | Compare donor toggle with spare copies and blocked main/managed destination → expected selected item and return location. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | apps/client/src/features/0179-hotkey-equip/tests/play.rs:45 checks toggle sends same command shape and displays typed refusal. | Replay recorded toggle plus destination delta → ring/weapon slot empties and target container gets one item. |
+
+Gap size: M. Owner `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`.
