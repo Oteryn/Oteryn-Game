@@ -391,6 +391,12 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         read_snapshot(&mut client).await?;
         let generation = admitted.continuity.connection_generation;
         if let Some((initial, formula)) = competing {
+            let competing_root = h.independent_root()?;
+            assert!(competing_root.maintain_ready_once().await?);
+            let competing_authority = competing_root
+                .open_character_authority(&seal)
+                .await
+                .map_err(debug)?;
             let mut slot = owner.revision_sequencer.acquire(initial.character_id).await;
             // The confirmation is already on the wire when training takes
             // the next revision. The owner cannot handle it before the slot is released.
@@ -401,8 +407,8 @@ async fn scenario(admin: String, case: Case) -> TestResult {
                 DurableBuildState::new(before.vocation(), before.magic(), skills).map_err(debug)?;
             let outcome = slot
                 .commit_build(
-                    &h.root,
-                    &authority,
+                    &competing_root,
+                    &competing_authority,
                     &h.node,
                     initial,
                     BuildChangeRequest {
