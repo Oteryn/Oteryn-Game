@@ -16,3 +16,11 @@ fn f_w15d_hoard_reentry_after_the_ring_preserves_durable_progress() -> TestResul
         Case::Hoard(5),
     )
 }
+
+#[test]
+fn f_w15d_hoard_reentry_refuses_an_occupied_ring_chamber() -> TestResult {
+    run(
+        "f_w15d_hoard_reentry_refuses_an_occupied_ring_chamber",
+        Case::OccupiedHoard,
+    )
+}

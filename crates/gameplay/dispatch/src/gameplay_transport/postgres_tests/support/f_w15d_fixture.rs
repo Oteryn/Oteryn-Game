@@ -22,6 +22,7 @@ pub(super) enum Case {
     StaleOverlay,
     LostAck,
     Hoard(i64),
+    OccupiedHoard,
 }
 
 pub(super) fn run(name: &'static str, case: Case) -> TestResult {
@@ -50,7 +51,7 @@ pub(super) fn run(name: &'static str, case: Case) -> TestResult {
             )?;
         let generation = controller.active().ok_or("active generation")?;
         let native = generation.native_gameplay().ok_or("native gameplay")?;
-        let (route, world, start) = if matches!(case, Case::Hoard(_)) {
+        let (route, world, start) = if matches!(case, Case::Hoard(_) | Case::OccupiedHoard) {
             let route = callback("qc-twenty-miles-hoard-4-reentry")?;
             let source = route.selector.position.ok_or("hoard selector")?;
             let world =
@@ -69,7 +70,7 @@ pub(super) fn run(name: &'static str, case: Case) -> TestResult {
             .movement_cells(activated.qualified_room().movement_cells())
             .map_err(debug)?;
         let origin = local(start);
-        let using_source_crop = !matches!(case, Case::Hoard(_));
+        let using_source_crop = !matches!(case, Case::Hoard(_) | Case::OccupiedHoard);
         let frame_binding = if using_source_crop {
             world.frame_binding_digest(deps.admitted.world_id)
         } else {
@@ -197,8 +198,21 @@ pub(super) fn run(name: &'static str, case: Case) -> TestResult {
         deps.initialize(&owner).await;
         owner.admit_quest_session(&admitted).await;
 
-        if let Case::Hoard(stage) = case {
-            exercise_hoard(&h, &owner, &mut admitted, &route, stage).await?;
+        if let Case::Hoard(_) | Case::OccupiedHoard = case {
+            let stage = if let Case::Hoard(stage) = case {
+                stage
+            } else {
+                5
+            };
+            exercise_hoard(
+                &h,
+                &owner,
+                &mut admitted,
+                &route,
+                stage,
+                case == Case::OccupiedHoard,
+            )
+            .await?;
             drop(owner);
             drop(authority);
             drop(seal);
@@ -425,6 +439,7 @@ async fn exercise_hoard(
     admitted: &mut AdmittedSession,
     route: &Callback,
     stage: i64,
+    occupied: bool,
 ) -> TestResult {
     // https://tibia.fandom.com/wiki/Twenty_Miles_Beneath_the_Sea_Quest/Spoiler
     // The cursed-gold offering precedes access to Brandon's ring chamber.
@@ -469,6 +484,24 @@ async fn exercise_hoard(
     };
     let origin = local(literal_uses::position((33423, 31894, -15)));
     assert_eq!(position().await?, origin);
+    if occupied {
+        use crate::gameplay_transport::capabilities::SelectedCapabilities;
+        admitted.continuity.selected_capabilities =
+            SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 11])
+                .ok_or("World Interaction capabilities")?;
+        let mut runtime = owner.runtime.lock().await;
+        let session = crate::foundation::GameSessionId::decode(&id(77)).map_err(debug)?;
+        let reserved = runtime.reserve_fresh_session(session).map_err(debug)?;
+        let occupant = runtime.commit_fresh_session(reserved).map_err(debug)?;
+        runtime
+            .initialize_pinned_test_position(occupant, local(destination))
+            .map_err(debug)?;
+        assert!(
+            runtime
+                .position_occupied_by_other(actor, local(destination))
+                .map_err(debug)?
+        );
+    }
     let read_quest = || async {
         owner
             .root
@@ -519,10 +552,12 @@ async fn exercise_hoard(
     )
     .await?;
     let result = decode_use_result(&reply).map_err(debug)?;
-    let entered = stage == 5;
+    let entered = stage == 5 && !occupied;
     assert_eq!(
         result,
-        if entered {
+        if occupied {
+            UseDisposition::NotPossible
+        } else if entered {
             UseDisposition::Committed
         } else {
             UseDisposition::Rejected
@@ -537,6 +572,6 @@ async fn exercise_hoard(
     let feedback = owner.states.chat.drain(admitted.game_session_id);
     assert_eq!(feedback.iter().filter(|line| matches!(
         line, oteryn_protocol_oteryn::chat::ChatLine::Private { text, .. } if text == REFUSAL
-    )).count(), usize::from(!entered));
+    )).count(), usize::from(stage == 3));
     Ok(())
 }
