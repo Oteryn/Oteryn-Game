@@ -1,6 +1,7 @@
-use super::logout::ExchangeId;
+use super::logout::{ExchangeId, ExchangeSlot};
 #[cfg(bevy_shell)]
 use super::{PlayLink, lock};
+use std::collections::BTreeMap;
 
 #[derive(Clone, Copy)]
 pub(in crate::play) enum Family {
@@ -37,12 +38,15 @@ pub(in crate::play) struct Journal {
     imbue: Option<Summary>,
     house: Option<Summary>,
     item_move: Option<Summary>,
-    confirmed: [Option<String>; 3],
+    confirmed: BTreeMap<ExchangeSlot, String>,
 }
 
 impl Journal {
-    pub(in crate::play) fn confirm(&mut self, family: Family, message: impl Into<String>) {
-        self.confirmed[family as usize] = Some(message.into());
+    pub(in crate::play) fn confirm(&mut self, slot: ExchangeSlot, message: impl Into<String>) {
+        let message = message.into();
+        if !message.is_empty() {
+            self.confirmed.insert(slot, message);
+        }
     }
 
     pub(in crate::play) fn confirm_bulk(
@@ -60,7 +64,7 @@ impl Journal {
             message.push(' ');
             message.push_str(refusal);
         }
-        self.confirm(Family::ItemMove, message);
+        self.confirm(ExchangeSlot::ItemMove, message);
     }
 
     pub(in crate::play) fn record(
@@ -69,6 +73,10 @@ impl Journal {
         id: ExchangeId,
         confirmed_prefix: Option<(usize, usize)>,
     ) {
+        if confirmed_prefix.is_some() {
+            // The uncertainty message already includes the verified bulk prefix.
+            self.confirmed.remove(&ExchangeSlot::ItemMove);
+        }
         let slot = match family {
             Family::Imbue => &mut self.imbue,
             Family::House => &mut self.house,
@@ -94,8 +102,7 @@ impl PlayLink {
             .connection
             .notices
             .confirmed
-            .iter()
-            .flatten()
+            .values()
             .cloned()
             .collect::<Vec<_>>();
         let advice = self.outcome_advice();

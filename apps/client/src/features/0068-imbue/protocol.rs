@@ -78,7 +78,7 @@ impl ExchangeProjection for ImbueExchange {
             if current {
                 oteryn_client_ui::imbue::apply_result(&mut mailbox.imbue, &response);
             }
-            if self.mutation && mailbox.terminal_claimed() {
+            if self.mutation {
                 let feedback = if current {
                     mailbox.imbue.feedback
                 } else {
@@ -86,10 +86,18 @@ impl ExchangeProjection for ImbueExchange {
                     oteryn_client_ui::imbue::apply_result(&mut panel, &response);
                     panel.feedback
                 };
-                mailbox.connection.notices.confirm(
-                    Family::Imbue,
-                    feedback.unwrap_or_else(|| tr!("Imbuement confirmed.")),
-                );
+                let feedback = feedback.unwrap_or_else(|| tr!("Imbuement confirmed."));
+                mailbox.connection.notices.confirm(ExchangeSlot::Imbue, feedback);
+                if !current || mailbox.logout_pending() {
+                    mailbox.imbue.feedback = Some(feedback);
+                }
+                #[cfg(bevy_shell)]
+                if !current && !mailbox.imbue.open && !mailbox.terminal_claimed() {
+                    mailbox.window_notice(
+                        crate::play::feature_local_text_messages::view::NoticeKind::System,
+                        feedback.into(),
+                    );
+                }
             }
         }
         ExchangeReduction::Applied
@@ -141,6 +149,8 @@ impl Outbox {
             details_selected,
             affordability_selected,
             success_selected,
+            open: mailbox.panel_open_during_init(crate::play::activity_scope::PanelRead::Imbue),
+            tracker_open: mailbox.panel_open_during_init(crate::play::activity_scope::PanelRead::ImbueTracker),
             ..Default::default()
         };
         mailbox.imbue_shutdown = false;

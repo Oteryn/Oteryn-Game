@@ -11,14 +11,14 @@ impl PlayLink {
         true
     }
     pub fn cast_control_open(&self) {
-        let control = lock(&self.mailbox).cast_control.clone();
-        if control.selected {
-            self.cast_control_request(5);
-        } else if control.consent_selected {
-            self.cast_control_request(2);
-        }
-
-        lock(&self.mailbox).cast_control.open = true;
+        let mut mailbox = lock(&self.mailbox);
+        mailbox.open_panel_read(crate::play::activity_scope::PanelRead::CastControl, &self.commands, |mailbox, commands| {
+            if mailbox.cast_control.selected {
+                submit(mailbox, commands, 5);
+            } else if mailbox.cast_control.consent_selected {
+                submit(mailbox, commands, 2);
+            }
+        });
     }
     pub fn cast_control_request(&self, action: usize) {
         let mut shared = lock(&self.mailbox);

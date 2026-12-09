@@ -127,6 +127,7 @@ pub(in crate::play) enum ExchangeSlot {
     Spellbook,
     Stash,
     Subarea,
+    Support,
     Training,
 }
 

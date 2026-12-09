@@ -31,6 +31,7 @@ impl Outbox {
             ..Default::default()
         };
         shared.properties.character_info = oteryn_client_ui::character_info::Panel {
+            titles_open: shared.panel_open_during_init(PanelRead::CharacterTitles),
             selected: session.feature_selected(97),
             ..Default::default()
         };
@@ -55,6 +56,7 @@ impl Outbox {
             ..Default::default()
         };
         shared.properties.guildhall = oteryn_client_ui::guildhall::Panel {
+            open: shared.panel_open_during_init(PanelRead::Guildhall),
             selected: session.feature_selected(99),
             ..Default::default()
         };
@@ -82,10 +84,12 @@ impl Outbox {
         shared.properties.mail.selected = session.feature_selected(115);
         shared.properties.house_furniture_rotation =
             oteryn_client_ui::house_furniture_rotation::Panel {
+            open: shared.panel_open_during_init(PanelRead::HouseRotation),
                 selected: session.feature_selected(445),
                 ..Default::default()
             };
         shared.properties.house_furniture_wrap = oteryn_client_ui::house_furniture_wrap::Panel {
+            open: shared.panel_open_during_init(PanelRead::HouseFurniture),
             selected: session.feature_selected(207),
             ..Default::default()
         };

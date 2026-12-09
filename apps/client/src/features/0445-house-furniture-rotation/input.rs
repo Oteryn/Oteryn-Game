@@ -76,8 +76,10 @@ impl PlayLink {
     }
 
     pub fn house_rotation_open(&self) {
-        lock(&self.mailbox).properties.house_furniture_rotation.open = true;
-        self.house_rotation_request(Intent::Refresh);
+        let mut mailbox = lock(&self.mailbox);
+        mailbox.open_panel_read(crate::play::activity_scope::PanelRead::HouseRotation, &self.commands, |mailbox, commands| {
+            submit(mailbox, commands, Intent::Refresh);
+        });
     }
     pub fn house_rotation_input(&self, events: &[NormalizedInputEvent]) -> bool {
         if !oteryn_client_ui::house_furniture_rotation::open_key(events) {

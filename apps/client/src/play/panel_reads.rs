@@ -7,34 +7,87 @@ type Read = fn(&mut Mailbox, &UnboundedSender<PlayCommand>);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::play) enum PanelRead {
+    AccountFriends,
     Achievements,
     Atlas,
+    CastControl,
     ChannelSwitch,
+    CharacterTitles,
+    ChatPrivate,
+    CoinMarket,
+    Depot,
+    Guild,
+    Guildhall,
     Highscores,
+    HirelingManagement,
+    HouseFurniture,
     HouseOwnership,
+    HouseRotation,
+    Imbue,
+    ImbueTracker,
+    ItemCatalogue,
+    Market,
     Party,
+    Premium,
+    Prey,
     Proficiency,
+    Quest,
+    QuestTracker,
     Returner,
-    Spellbook,
+    Sanctions,
+    Soulseals,
     SpellCatalogue,
+    Spellbook,
     Stash,
+    Store,
+    TaskBoard,
+    Vip,
+    Wheel,
 }
 
 impl PanelRead {
-    fn is_open(self, mailbox: &Mailbox) -> bool {
+    fn open_flag(self, mailbox: &mut Mailbox) -> &mut bool {
         match self {
-            Self::Achievements => mailbox.achievements.open,
-            Self::Atlas => mailbox.properties.cyclopedia_map.geometry.open,
-            Self::ChannelSwitch => mailbox.channel_switch.open,
-            Self::Highscores => mailbox.highscores.open,
-            Self::HouseOwnership => mailbox.properties.house.ownership.open,
-            Self::Party => mailbox.party.open,
-            Self::Proficiency => mailbox.weapon_proficiency.open,
-            Self::Returner => mailbox.daily_reward.returner_open,
-            Self::Spellbook => mailbox.spellbook_details.open,
-            Self::SpellCatalogue => mailbox.spell_catalog.open || mailbox.spellbook_details.open,
-            Self::Stash => mailbox.stash.open,
+            Self::AccountFriends => &mut mailbox.vip.account_open,
+            Self::Achievements => &mut mailbox.achievements.open,
+            Self::Atlas => &mut mailbox.properties.cyclopedia_map.geometry.open,
+            Self::CastControl => &mut mailbox.cast_control.open,
+            Self::ChannelSwitch => &mut mailbox.channel_switch.open,
+            Self::CharacterTitles => &mut mailbox.properties.character_info.titles_open,
+            Self::ChatPrivate => &mut mailbox.chat_private_open,
+            Self::CoinMarket => &mut mailbox.market.coins.open,
+            Self::Depot => &mut mailbox.depot.open,
+            Self::Guild => &mut mailbox.guild.open,
+            Self::Guildhall => &mut mailbox.properties.guildhall.open,
+            Self::Highscores => &mut mailbox.highscores.open,
+            Self::HirelingManagement => &mut mailbox.hireling_management.open,
+            Self::HouseFurniture => &mut mailbox.properties.house_furniture_wrap.open,
+            Self::HouseOwnership => &mut mailbox.properties.house.ownership.open,
+            Self::HouseRotation => &mut mailbox.properties.house_furniture_rotation.open,
+            Self::Imbue => &mut mailbox.imbue.open,
+            Self::ImbueTracker => &mut mailbox.imbue.tracker_open,
+            Self::ItemCatalogue => &mut mailbox.discovery.inspection.catalogue_open,
+            Self::Market => &mut mailbox.market.open,
+            Self::Party => &mut mailbox.party.open,
+            Self::Premium => &mut mailbox.premium_game.open,
+            Self::Prey => &mut mailbox.prey.open,
+            Self::Proficiency => &mut mailbox.weapon_proficiency.open,
+            Self::Quest => &mut mailbox.quest.open,
+            Self::QuestTracker => &mut mailbox.quest.tracker_open,
+            Self::Returner => &mut mailbox.daily_reward.returner_open,
+            Self::Sanctions => &mut mailbox.sanctions.open,
+            Self::Soulseals => &mut mailbox.task_board.soulseals_open,
+            Self::SpellCatalogue => &mut mailbox.spell_catalog.open,
+            Self::Spellbook => &mut mailbox.spellbook_details.open,
+            Self::Stash => &mut mailbox.stash.open,
+            Self::Store => &mut mailbox.store.open,
+            Self::TaskBoard => &mut mailbox.task_board.open,
+            Self::Vip => &mut mailbox.vip.open,
+            Self::Wheel => &mut mailbox.wheel.open,
         }
+    }
+    fn is_open(self, mailbox: &mut Mailbox) -> bool {
+        *self.open_flag(mailbox) || (self == Self::SpellCatalogue && mailbox.spellbook_details.open)
     }
 }
 
@@ -46,15 +99,25 @@ pub(in crate::play) struct PendingPanelRead {
 }
 
 impl Mailbox {
+    pub(in crate::play) fn open_panel_read(
+        &mut self,
+        panel: PanelRead,
+        commands: &UnboundedSender<PlayCommand>,
+        submit: Read,
+    ) {
+        *panel.open_flag(self) = true;
+        self.request_panel_read(panel, commands, submit);
+    }
+
     pub(in crate::play) fn request_panel_read(
         &mut self,
         panel: PanelRead,
         commands: &UnboundedSender<PlayCommand>,
         submit: Read,
     ) {
-        if !self.scope_initialize {
+        if !self.scope_initialize && !self.scope_pending {
             submit(self, commands);
-        } else if !self.scope_pending && !self.logout_pending() && !commands.is_closed() {
+        } else if !self.logout_pending() && !commands.is_closed() {
             // Reopening a panel replaces its pending read and puts it at the latest FIFO position.
             self.cancel_panel_read(panel);
             self.pending_panel_reads.push(PendingPanelRead {
@@ -74,6 +137,24 @@ impl Mailbox {
         self.pending_panel_reads
             .iter()
             .any(|entry| entry.panel == panel)
+    }
+
+    pub(in crate::play) fn panel_open_during_init(&mut self, panel: PanelRead) -> bool {
+        self.panel_read_pending(panel) && panel.is_open(self)
+    }
+
+    pub(super) fn take_open_panel_reads(&mut self) -> Vec<PendingPanelRead> {
+        std::mem::take(&mut self.pending_panel_reads)
+            .into_iter()
+            .filter(|entry| entry.panel.is_open(self))
+            .collect()
+    }
+
+    pub(super) fn restore_panel_reads(&mut self, reads: Vec<PendingPanelRead>) {
+        for entry in &reads {
+            *entry.panel.open_flag(self) = true;
+        }
+        self.pending_panel_reads = reads;
     }
 
     pub(in crate::play) fn drain_panel_reads(&mut self) {

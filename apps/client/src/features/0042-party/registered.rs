@@ -146,9 +146,15 @@ impl PartyExchange {
         command: &PartyCommand,
         response: PartyResponse,
         follow_up: bool,
+        current: bool,
     ) -> ExchangeReduction {
-        let confirmed = apply_operation(&mut mailbox.party, command, &response);
-        if follow_up {
+        let mut detached = oteryn_client_ui::party::PartyPanel::default();
+        let panel = if current { &mut mailbox.party } else { &mut detached };
+        let confirmed = apply_operation(panel, command, &response);
+        if confirmed && let Some(feedback) = panel.feedback {
+            mailbox.connection.notices.confirm(ExchangeSlot::Party, feedback);
+        }
+        if current && follow_up {
             ExchangeReduction::Continue(
                 Self::Reconcile {
                     original: command.clone(),
@@ -267,15 +273,12 @@ impl ExchangeProjection for PartyExchange {
         reply: ExchangeReply,
         current: bool,
     ) -> ExchangeReduction {
-        if !current {
-            return ExchangeReduction::Applied;
-        }
         match (self, reply) {
-            (Self::Roster { .. }, ExchangeReply::Feature(reply)) => {
+            (Self::Roster { .. }, ExchangeReply::Feature(reply)) if current => {
                 Self::apply_roster(mailbox, reply)
             }
             (Self::Operation(command), ExchangeReply::Chat(outcome)) => {
-                Self::apply_operation(mailbox, command, shared_response(&outcome, None), true)
+                Self::apply_operation(mailbox, command, shared_response(&outcome, None), true, current)
             }
             (Self::Operation(command), ExchangeReply::Feature(reply)) => {
                 let follow_up = accepted(reply.status);
@@ -288,9 +291,10 @@ impl ExchangeProjection for PartyExchange {
                         view: None,
                     },
                     follow_up,
+                    current,
                 )
             }
-            (Self::Reconcile { confirmed, .. }, ExchangeReply::Feature(reply)) => {
+            (Self::Reconcile { confirmed, .. }, ExchangeReply::Feature(reply)) if current => {
                 let roster = accepted(reply.status)
                     .then(|| party::decode_party_result(&reply.payload).ok())
                     .flatten();
@@ -301,7 +305,7 @@ impl ExchangeProjection for PartyExchange {
                 }
                 ExchangeReduction::Applied
             }
-            (Self::Icons(_), ExchangeReply::Feature(reply)) => {
+            (Self::Icons(_), ExchangeReply::Feature(reply)) if current => {
                 if accepted(reply.status)
                     && let Ok(icons) = party_skull::decode_party_icons(&reply.payload)
                 {

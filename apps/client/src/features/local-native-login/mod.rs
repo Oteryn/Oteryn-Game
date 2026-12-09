@@ -1,7 +1,7 @@
 //! C01: local connection settings and the native login form.
-use crate::{GameplayEntryError, NativeLoginConfig};
+use crate::NativeLoginConfig;
 use oteryn_platform_client::PlatformClientConfig;
-use oteryn_platform_client::native_login::{PublicClass, parse_uuid_v7};
+use oteryn_platform_client::native_login::parse_uuid_v7;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::time::Instant;
@@ -170,13 +170,14 @@ pub struct LoginForm {
     retry: bool,
     gate: Option<SignInGate>,
     message: String,
+    admission_advice: String,
     /// Title of the message box that presents `message`, until the player dismisses it.
     alert: Option<LoginAlert>,
 }
 
 impl LoginForm {
     pub fn new(settings: LoginSettings) -> Self {
-        Self { settings, connected: false, pending: false, retry: false, gate: None, message: tr!("Enter connection settings and choose Save and sign in to select your World and Channel.").into(), alert: None }
+        Self { settings, connected: false, pending: false, retry: false, gate: None, message: tr!("Enter connection settings and choose Save and sign in to select your World and Channel.").into(), alert: None, admission_advice: String::new() }
     }
     /// Action shown after a failed attempt starts a fresh browser admission.
     pub fn submit_caption(&self) -> &'static str {
@@ -198,14 +199,6 @@ impl LoginForm {
     }
     pub fn offline(&mut self) {
         self.connected = false;
-    }
-    pub fn refresh_gate_message(&mut self, now: Instant) {
-        if let Some(SignInGate::Maintenance(retry_at)) = self.gate {
-            self.message = refusal::maintenance_text(retry_at, now);
-            if now >= retry_at {
-                self.gate = None;
-            }
-        }
     }
     #[cfg(bevy_shell)]
     pub(crate) fn show_status(&self) -> bool {
@@ -256,6 +249,7 @@ impl LoginForm {
             return Err(self.message.clone());
         }
         self.gate = None;
+        self.admission_advice.clear();
         let config = self.settings.config().inspect_err(|error| {
             self.message = error.clone();
             self.alert = Some(LoginAlert::Status("Login Error"));
@@ -264,23 +258,5 @@ impl LoginForm {
         self.alert = None;
         self.message = tr!("Signing in. Choose your World and Channel when prompted, then complete browser sign-in if it opens.").into();
         Ok(config)
-    }
-    pub fn finish(&mut self, result: Result<(), GameplayEntryError>) {
-        self.pending = false;
-        self.connected = result.is_ok();
-        self.retry = result.is_err();
-        self.alert = result.is_err().then_some(LoginAlert::Status("Login Error"));
-        self.gate = match &result {
-            Err(
-                GameplayEntryError::ClientUpdateRequired { .. }
-                | GameplayEntryError::Rejected(PublicClass::ClientUpdateRequired),
-            ) => Some(SignInGate::UpdateRequired),
-            Err(GameplayEntryError::Maintenance { retry_at }) => {
-                Some(SignInGate::Maintenance(*retry_at))
-            }
-            _ => None,
-        };
-        self.message = result.map_or_else(error_text, |()| tr!("Connected.").into());
-        self.refresh_gate_message(Instant::now());
     }
 }

@@ -69,7 +69,7 @@ impl State {
                 Some(Reply::Preview(stacks)),
                 Some(command),
             ) => Status::Preview { command, stacks },
-            (Status::Confirming, CommandStatus::Accepted, Some(Reply::Committed(stacks)), _) => {
+            (Status::Confirming, CommandStatus::Accepted | CommandStatus::DuplicateReplay, Some(Reply::Committed(stacks)), _) => {
                 Status::Moved(stacks)
             }
             _ => Status::Refused,
@@ -193,14 +193,14 @@ impl ExchangeProjection for ManagedMove {
         current: bool,
     ) -> ExchangeReduction {
         if let ExchangeReply::Feature(reply) = reply {
-            if self.phase == Status::Confirming && mailbox.terminal_claimed() {
+            if self.phase == Status::Confirming {
                 let feedback = match (reply.status, Reply::decode(&reply.payload)) {
-                    (CommandStatus::Accepted, Some(Reply::Committed(stacks))) => {
+                    (CommandStatus::Accepted | CommandStatus::DuplicateReplay, Some(Reply::Committed(stacks))) => {
                         lfmt!("Moved {}. {} remaining.", stacks, 0)
                     }
                     _ => tr!("The server refused the request").to_owned(),
                 };
-                mailbox.connection.notices.confirm(Family::ItemMove, feedback);
+                mailbox.connection.notices.confirm(ExchangeSlot::ManagedMove, feedback);
             }
             if current {
                 mailbox.managed_move.settle(&reply);
