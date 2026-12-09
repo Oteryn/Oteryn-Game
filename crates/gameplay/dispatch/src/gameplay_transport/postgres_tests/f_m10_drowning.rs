@@ -25,6 +25,7 @@ enum Case {
     Cadence,
     RefusedCallback,
     Reconnect,
+    DivingHelmet(u16),
 }
 
 #[test]
@@ -51,6 +52,22 @@ fn m10_drowning_reconnect_does_not_replay_a_hit_and_dry_successor_stops_drowning
     )
 }
 
+#[test]
+fn m10_drowning_helmet_of_the_deep_keeps_a_submerged_actor_unharmed() -> TestResult {
+    on_thread(
+        Case::DivingHelmet(5460),
+        "m10_drowning_helmet_of_the_deep_keeps_a_submerged_actor_unharmed",
+    )
+}
+
+#[test]
+fn m10_drowning_depth_galea_keeps_a_submerged_actor_unharmed() -> TestResult {
+    on_thread(
+        Case::DivingHelmet(13995),
+        "m10_drowning_depth_galea_keeps_a_submerged_actor_unharmed",
+    )
+}
+
 fn on_thread(case: Case, name: &str) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
@@ -72,6 +89,8 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         Case::Cadence => "m10_cadence",
         Case::RefusedCallback => "m10_refusal",
         Case::Reconnect => "m10_reconnect",
+        Case::DivingHelmet(5460) => "m10_helmet_of_the_deep",
+        Case::DivingHelmet(_) => "m10_depth_galea",
     };
     let harness = Harness::create_with_admission_seed(admin, tag, true, false).await?;
     let recovery = if matches!(case, Case::Reconnect) {
@@ -212,6 +231,48 @@ async fn scenario(admin: String, case: Case) -> TestResult {
             .vitals()
             .health)
     };
+    if let Case::DivingHelmet(source_id) = case {
+        use oteryn_gameplay_content::content::item_abilities::AbilitySuppression;
+
+        // Crystal 201189f8 data/scripts/movements/drowning.lua:19-25 and TibiaWiki
+        // Helmet of the Deep (1148766) and Depth Galea (1148776).
+        let native = active.native_gameplay().ok_or("diving content")?;
+        let policy = native
+            .item_policy_for_source_id(u32::from(source_id))
+            .ok_or("native diving helmet policy")?;
+        let definition = &policy.record().production_definition;
+        let mut tx = harness.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "INSERT INTO game_item_instances(item_instance_id, world_id, definition_family, \
+             definition_production_key, definition_revision_ref, quantity, lifecycle, minted_transaction_id) \
+             VALUES(encode($1,'hex')::uuid, encode($2,'hex')::uuid, 'Item', $3, $4, 1, 1, encode($5,'hex')::uuid)",
+        )
+        .bind(id(180).as_slice()).bind(id(42).as_slice())
+        .bind(&definition.production_key).bind(&definition.revision_ref)
+        .bind(id(181).as_slice()).execute(&mut *tx).await?;
+        sqlx::query(
+            "INSERT INTO game_character_equipment_slots(character_id, slot, item_instance_id, world_id, placed_transaction_id) \
+             VALUES(encode($1,'hex')::uuid, 1, encode($2,'hex')::uuid, encode($3,'hex')::uuid, encode($4,'hex')::uuid)",
+        )
+        .bind(id(41).as_slice()).bind(id(180).as_slice()).bind(id(42).as_slice())
+        .bind(id(182).as_slice()).execute(&mut *tx).await?;
+        tx.commit().await?;
+
+        let effects = owner
+            .read_admission_effects(session)
+            .await
+            .map_err(|()| "diving equipment read")?
+            .ok_or("diving equipment effects")?;
+        assert!(effects.0.suppressions.contains(&AbilitySuppression::Drown));
+        let runtime = owner.runtime.lock().await;
+        owner
+            .install_admission_suppressions(&runtime, actor, session, Some(effects))
+            .await
+            .ok_or("publish diving equipment effects")?;
+    }
     let initial = health().await?;
     if matches!(case, Case::RefusedCallback) {
         use oteryn_gameplay_quests::quest::{
@@ -309,6 +370,35 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         at(3, 5)
     );
     assert_eq!(health().await?, initial, "drowning has no immediate hit");
+    if matches!(case, Case::DivingHelmet(_)) {
+        {
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            let state = states
+                .get(&runtime, actor, session)
+                .ok_or("protected swimmer state")?;
+            assert!(
+                !state
+                    .owned_conditions()
+                    .instances()
+                    .iter()
+                    .any(|condition| is_environment_drown(condition.provenance()))
+            );
+        }
+        owner
+            .tick_spell_periodic_at(
+                actor,
+                session,
+                SemanticTimeMicros::from_micros(started + 4_000_000),
+            )
+            .await;
+        assert_eq!(health().await?, initial);
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        return harness.cleanup().await;
+    }
+
     {
         let runtime = owner.runtime.lock().await;
         let states = owner.states.spell_states.lock().await;
