@@ -1,5 +1,5 @@
 use super::fixture::{Harness, debug, id, run};
-use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
+use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session_request};
 use super::{Dependencies, TestResult};
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::house_scope_handoff::{
@@ -96,7 +96,7 @@ fn run_case(case: Case, name: &'static str) -> TestResult {
 async fn scenario(h: &Harness, case: Case) -> TestResult {
     super::reset();
     let evidence = RecoverySource::start(h).await?;
-    prepare_owned_session(h).await?;
+    let admission = prepare_owned_session_request(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
         .root
@@ -124,13 +124,35 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     .bind(id(41).as_slice())
     .execute(&h.pool)
     .await?;
+    let reconnects = matches!(case, Case::LostAck | Case::DestroyFence);
+    if reconnects {
+        let (session, _) = FreshAdmissionStore::from_root(h.root.clone())
+            .current_session_at(base.admitted.game_session_id)
+            .await?;
+        let fence =
+            crate::gameplay_transport::item_fence_of(session).ok_or("source equipment fence")?;
+        h.root
+            .initialize_admission_equipment(
+                &authority,
+                &h.node,
+                &fence,
+                active.identity().server_artifact_digest(),
+                admission.operation(),
+            )
+            .await
+            .map_err(debug)?;
+    }
     let pin = ChannelContentPin::from_activation(
         base.admitted.world_id,
         1,
         active.identity().server_artifact_digest(),
         native_pin.identity().client_artifact_digest(),
         native_pin.frame_binding().digest(),
-        [4; 32],
+        if reconnects {
+            native_pin.qualified_room().map_revision_digest()
+        } else {
+            [4; 32]
+        },
         (32309, 32805, 7),
     );
     let deps = Dependencies::with_content(pin, room, base.spells)?;
@@ -258,39 +280,54 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     let mut admitted = inside.ok_or("House transfer admission")?;
 
     let location = POSITION.map(i32::to_be_bytes).concat();
-    let source = if case == Case::DestroyFence {
-        "oteryn:item.tibia.i3280"
+    let proven_kit = matches!(case, Case::Occupied | Case::LostAck);
+    let original_position = [POSITION[0] + 1, POSITION[1], POSITION[2]];
+    let original_location = original_position.map(i32::to_be_bytes).concat();
+    let entries = if proven_kit {
+        Vec::new()
+    } else if case == Case::DestroyFence {
+        vec![("oteryn:item.tibia.i3280", 1)]
     } else {
-        KIT
+        vec![(KIT, 1)]
     };
-    super::item_look_fixtures::seed_main_backpack(h, &[(source, 1)]).await?;
+    super::item_look_fixtures::seed_main_backpack(h, &entries).await?;
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
-    sqlx::query(
-        "INSERT INTO game_house_tiles VALUES(encode($1,'hex')::uuid,$2,$3) ON CONFLICT DO NOTHING",
-    )
-    .bind(id(42).as_slice())
-    .bind(HOUSE)
-    .bind(&location)
-    .execute(&mut *tx)
-    .await?;
-    if matches!(case, Case::Occupied | Case::DestroyFence) {
-        let target = if case == Case::DestroyFence {
-            "oteryn:item.tibia.i2295"
-        } else {
-            OVEN
-        };
+    for position in [&location, &original_location] {
+        sqlx::query(
+            "INSERT INTO game_house_tiles VALUES(encode($1,'hex')::uuid,$2,$3) ON CONFLICT DO NOTHING",
+        )
+        .bind(id(42).as_slice()).bind(HOUSE).bind(position)
+        .execute(&mut *tx).await?;
+    }
+    let mut placed = Vec::new();
+    if proven_kit {
+        placed.push((71, OVEN, &original_location));
+    }
+    if case == Case::Occupied {
+        placed.push((75, OVEN, &location));
+    }
+    if case == Case::DestroyFence {
+        placed.push((75, "oteryn:item.tibia.i2295", &location));
+    }
+    for (item, definition, position) in placed {
         sqlx::query(
             "INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,
               definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id)
              VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item',$3,'definition-r1',1,1,encode($4,'hex')::uuid)",
-        ).bind(id(75).as_slice()).bind(id(42).as_slice()).bind(target)
+        ).bind(id(item).as_slice()).bind(id(42).as_slice()).bind(definition)
             .bind(id(76).as_slice()).execute(&mut *tx).await?;
         sqlx::query("INSERT INTO game_item_house_interior_locations VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,$4,1,encode($5,'hex')::uuid)")
-            .bind(id(75).as_slice()).bind(id(42).as_slice()).bind(HOUSE).bind(&location)
+            .bind(id(item).as_slice()).bind(id(42).as_slice()).bind(HOUSE).bind(position)
             .bind(id(76).as_slice()).execute(&mut *tx).await?;
+        sqlx::query(
+            "INSERT INTO game_item_house_reclaim_provenance(item_instance_id,world_id,house_key,
+                reclaim_subject_character_id,placement_transaction_id,provenance_revision)
+             VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,encode($4,'hex')::uuid,encode($5,'hex')::uuid,1)",
+        ).bind(id(item).as_slice()).bind(id(42).as_slice()).bind(HOUSE)
+            .bind(owner_id.as_slice()).bind(id(76).as_slice()).execute(&mut *tx).await?;
     }
     if case == Case::AclLoss {
         let revoked = sqlx::query(
@@ -310,10 +347,31 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         return destroy_across_resume(h, &owner, admitted).await;
     }
 
+    if proven_kit {
+        let wrap = wire::Request {
+            action: wire::Action::Wrap,
+            item: id(71),
+            expected_revision: 1,
+            acl_revision: 1,
+            position: original_position,
+        };
+        let rows = super::store_fixtures::serve(
+            &owner,
+            &mut admitted,
+            &[(wire::COMMAND_WRAP, wrap.encode())],
+        )
+        .await?;
+        assert_eq!(
+            rows,
+            [(CommandStatus::Accepted, wire::Reply::Committed(2).encode())]
+        );
+        assert_custody(h, None, 2, 1).await?;
+    }
+
     let request = wire::Request {
         action: wire::Action::Unwrap,
         item: id(71),
-        expected_revision: 1,
+        expected_revision: 1 + u64::from(proven_kit),
         acl_revision: 1,
         position: if case == Case::WrongPosition {
             [0, 0, 7]
@@ -346,7 +404,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
                 .command_ingress
                 .pending_reconciliation(reference)
         );
-        assert_custody(h, Some(&location), 1).await?;
+        assert_custody(h, Some(&location), 3, 2).await?;
         h.root.await_ready().await?;
         assert_eq!(
             owner
@@ -363,14 +421,14 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
             last_sequence,
         )
         .await?;
-        assert_eq!(wire::Reply::decode(&reply), Some(wire::Reply::Committed(2)));
+        assert_eq!(wire::Reply::decode(&reply), Some(wire::Reply::Committed(3)));
         assert!(
             !owner
                 .states
                 .command_ingress
                 .pending_reconciliation(reference)
         );
-        return assert_custody(h, Some(&location), 1).await;
+        return assert_custody(h, Some(&location), 3, 2).await;
     }
 
     let rows = super::store_fixtures::serve(&owner, &mut admitted, &[command]).await?;
@@ -391,7 +449,14 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         (CommandStatus::Rejected, Some(wire::Reply::Refused(refusal)))
     };
     assert_eq!(actual, [expected]);
-    assert_custody(h, place.then_some(location.as_slice()), u64::from(place)).await?;
+    let changes = u64::from(proven_kit) + u64::from(place);
+    assert_custody(
+        h,
+        place.then_some(location.as_slice()),
+        1 + changes,
+        changes,
+    )
+    .await?;
     if case == Case::Occupied {
         let occupant: (String, i16, i64, Vec<u8>) = sqlx::query_as(
             "SELECT definition_production_key,lifecycle,quantity,spatial_position
@@ -403,7 +468,12 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     Ok(())
 }
 
-async fn assert_custody(h: &Harness, position: Option<&[u8]>, receipts: u64) -> TestResult {
+async fn assert_custody(
+    h: &Harness,
+    position: Option<&[u8]>,
+    revision: u64,
+    receipts: u64,
+) -> TestResult {
     let row: (String,i16,i64,String,Option<Vec<u8>>,bool) = sqlx::query_as(
         "SELECT i.definition_production_key,i.lifecycle,i.quantity,i.state_revision::text,p.spatial_position,
                 EXISTS(SELECT 1 FROM game_item_container_entries WHERE item_instance_id=i.item_instance_id)
@@ -417,7 +487,7 @@ async fn assert_custody(h: &Harness, position: Option<&[u8]>, receipts: u64) -> 
             if placed { OVEN } else { KIT }.into(),
             1,
             1,
-            if placed { "2" } else { "1" }.into(),
+            revision.to_string(),
             position.map(<[u8]>::to_vec),
             !placed,
         )
@@ -440,6 +510,8 @@ async fn destroy_across_resume(
 
     let old_fence = before.item_fence.ok_or("pre-resume House fence")?;
     let actor = before.runtime_actor.ok_or("pre-resume resident actor")?;
+    h.root.await_ready().await?;
+    owner.note_house_input(before).await?;
     h.root.await_ready().await?;
     let mut candidate = owner
         .observe_house_destroy_impl(
