@@ -49,6 +49,29 @@ fn run(direction: &'static str, moved: bool) -> Result<(), Error> {
                             .ok_or("initial vitals")?;
                         let origin = view.own();
                         let floor = view.floor;
+                        if moved {
+                            let predicted = oteryn_renderer::TileCoord::new(origin.x + 1, origin.y);
+                            view.place(oteryn_session::ActorPosition {
+                                x: predicted.x,
+                                y: predicted.y,
+                                floor,
+                            });
+                            view.prewalk = Some((
+                                oteryn_session::ActorPosition {
+                                    x: origin.x,
+                                    y: origin.y,
+                                    floor,
+                                },
+                                predicted,
+                            ));
+                            view.walk = oteryn_client_simulation::walk::Glide::new(
+                                origin,
+                                predicted,
+                                Duration::from_secs(1),
+                            )
+                            .map(|glide| (glide, std::time::Instant::now()));
+                            assert!(view.walk.is_some());
+                        }
                         let (link, commands, outbox) = play_channel();
                         let Epoch {
                             session,
