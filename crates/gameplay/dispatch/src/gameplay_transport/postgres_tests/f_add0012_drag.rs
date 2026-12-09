@@ -1,10 +1,9 @@
 use super::{
     Dependencies, TestResult,
     death_ml_loss_composed_fixtures::{current_fence, production_generation_with_pin},
-    e2e_eqp_cases::lose_container_commit_ack,
     e2e_eqp_wire::{
-        Replay, assert_no_result, disconnected, publish_loss, read_inventory_snapshot, read_result,
-        read_snapshot_body, send_command, signed_successor,
+        Replay, assert_no_result, disconnected, lose_container_commit_ack, publish_loss,
+        read_inventory_snapshot, read_result, read_snapshot_body, send_command, signed_successor,
     },
     fixture::{Harness, debug, id},
     house_transfer_fixtures::RecoverySource,
