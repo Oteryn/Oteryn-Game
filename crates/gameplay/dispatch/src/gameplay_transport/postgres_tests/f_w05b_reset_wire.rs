@@ -132,7 +132,7 @@ fn gate_map(
         tile
     };
     let mut groups = BTreeMap::<_, Vec<_>>::new();
-    for (x, y) in [(100, 100), (101, 100), (101, 101), (100, 99)]
+    for (x, y) in [(100, 100), (101, 100), (101, 101), (99, 99), (100, 99)]
         .into_iter()
         .chain(NIGHTMARE.map(|(_, x, y)| (x, y)))
         .chain(FURY_RETURNS)
@@ -190,14 +190,19 @@ fn gate_map(
         }],
     };
     let mut layers = vec![layer(changes.fury_exit, vec![ground(101, 101)])];
-    for (key, _, _) in NIGHTMARE {
-        let mut tiles = Vec::new();
-        if key == NIGHTMARE[1].0 {
-            // Crystal 201189f8 nightmare_isles.lua:58-73 binds UID 64002.
-            tiles.push(gate(100, 99, None, Some(64002)));
-        }
-        tiles.push(gate(101, 100, None, Some(35020)));
-        layers.push(layer(key, tiles));
+    // Crystal 201189f8 nightmare_isles.lua:58-73 binds the three entrance UIDs.
+    for ((key, _, _), (x, uid)) in
+        NIGHTMARE
+            .into_iter()
+            .zip([(99, 64001), (100, 64002), (101, 64003)])
+    {
+        layers.push(layer(
+            key,
+            vec![
+                gate(x, 99, None, Some(uid)),
+                gate(101, 100, None, Some(35020)),
+            ],
+        ));
     }
     layers.sort_by(|a, b| a.key.cmp(&b.key));
     let bytes = oteryn_world_bundle::writer::write_with_layers(
@@ -326,6 +331,24 @@ fn f_w05b_nightmare_placements_stop_teleporting_when_their_layer_is_no_longer_se
             )
             .await
         })?;
+        for (epoch, variant, direction) in [
+            (5, NIGHTMARE[0].0, StepDirection::West),
+            (3, NIGHTMARE[2].0, StepDirection::East),
+        ] {
+            run(async |admin| {
+                rotation(
+                    admin,
+                    epoch,
+                    variant,
+                    false,
+                    &[
+                        (StepDirection::North, position(100, 99, 7)),
+                        (direction, position(33497, 32616, 8)),
+                    ],
+                )
+                .await
+            })?;
+        }
         eprintln!(
             "POSTGRES_CASE_COMPLETED f_w05b_nightmare_placements_stop_teleporting_when_their_layer_is_no_longer_selected"
         );
