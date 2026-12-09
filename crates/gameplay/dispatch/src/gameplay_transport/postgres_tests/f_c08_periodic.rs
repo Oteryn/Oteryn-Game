@@ -4,12 +4,11 @@ use super::{Dependencies, TestResult, prepare_current_session};
 use crate::domain::condition::{
     ConditionRefusal, ConditionType, ConditionValues, ConflictKey, DotElement,
 };
+use crate::foundation::owner_timer::SemanticTimeMicros;
 use oteryn_gameplay_foundation::foundation::condition::{
     ApplicationFacts, ConditionDefinition, ConditionSourceKind, TickFacts, TickKind,
 };
-use oteryn_simulation_determinism::{
-    DecisionOccurrenceId, GameplayDecisionRoot, SemanticTimeMicros,
-};
+use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
 
 #[test]
 fn native_field_curves_consume_each_pulse_with_original_attribution() -> TestResult {
