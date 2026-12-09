@@ -316,6 +316,21 @@ fn analyser_party_inline_reset_recovery_installs_the_interval_before_reply() -> 
     run_inline_recovery(HuntCase::InlineResetRecovery)
 }
 
+#[test]
+fn analyser_party_busy_valuation_keeps_loot_published_before_retry() -> super::TestResult {
+    run_inline_recovery(HuntCase::BusyValuation)
+}
+
+#[test]
+fn analyser_party_busy_settings_failure_leaves_reply_retryable() -> super::TestResult {
+    run_inline_recovery(HuntCase::BusySettingsFailure)
+}
+
+#[test]
+fn analyser_party_busy_reset_requires_promotion_before_reply() -> super::TestResult {
+    run_inline_recovery(HuntCase::BusyReset)
+}
+
 fn run_inline_recovery(case: HuntCase) -> super::TestResult {
     let Some(admin) = crate::bestiary_postgres_harness::configured_admin() else {
         return Ok(());

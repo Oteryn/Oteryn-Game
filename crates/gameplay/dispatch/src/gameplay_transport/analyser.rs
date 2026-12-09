@@ -48,7 +48,7 @@ fn entity_ref(actor: ExactActorRef) -> oteryn_protocol_oteryn::world_spatial_ent
 }
 
 #[derive(Debug)]
-struct PendingHuntReset {
+struct PendingHuntBoundary {
     receipt: [u8; 16],
     boundary: Boundary,
     totals: Totals,
@@ -63,7 +63,7 @@ struct Stream {
     pending: AnalyserPendingQueue,
     totals: Totals,
     hunt: Option<(Boundary, Totals)>,
-    pending_hunt_reset: Option<PendingHuntReset>,
+    pending_hunt_boundary: Option<PendingHuntBoundary>,
     started: std::time::Instant,
     items: Option<Arc<crate::content::item_ref::ItemDefinitionIndex>>,
 }
@@ -112,7 +112,7 @@ impl AnalyserStreams {
                 pending: AnalyserPendingQueue::default(),
                 totals: Default::default(),
                 hunt: None,
-                pending_hunt_reset: None,
+                pending_hunt_boundary: None,
                 started: std::time::Instant::now(),
                 items,
             },
@@ -146,8 +146,8 @@ impl AnalyserStreams {
             if let Some((_, totals)) = &mut held.hunt {
                 totals.observe(&fact);
             }
-            if let Some(reset) = &mut held.pending_hunt_reset {
-                reset.totals.observe(&fact);
+            if let Some(candidate) = &mut held.pending_hunt_boundary {
+                candidate.totals.observe(&fact);
             }
             let attacker = attacker
                 .filter(|attacker| held.attributed && *attacker != actor)
@@ -231,11 +231,11 @@ impl AnalyserStreams {
                     let held = streams
                         .get_mut(&member.session)
                         .filter(|held| held.actor == member.actor)?;
-                    let reset = held.pending_hunt_reset.as_ref()?;
-                    if member.boundary.same_membership(reset.boundary) {
-                        Some(reset.receipt)
+                    let candidate = held.pending_hunt_boundary.as_ref()?;
+                    if member.boundary.same_membership(candidate.boundary) {
+                        Some(candidate.receipt)
                     } else {
-                        held.pending_hunt_reset = None;
+                        held.pending_hunt_boundary = None;
                         None
                     }
                 })
@@ -243,31 +243,43 @@ impl AnalyserStreams {
         )
     }
 
-    pub(super) fn stage_hunt_reset(&self, members: &[LocalMember], receipt: [u8; 16]) {
-        let Ok(mut streams) = self.0.lock() else {
-            return;
-        };
+    pub(super) fn stage_hunt_boundaries(
+        &self,
+        members: &[LocalMember],
+        receipt: [u8; 16],
+        reset: bool,
+    ) -> Option<()> {
+        let mut streams = self.0.lock().ok()?;
         for member in members {
             if let Some(held) = streams
                 .get_mut(&member.session)
                 .filter(|held| held.actor == member.actor)
+                && held
+                    .hunt
+                    .as_ref()
+                    .is_none_or(|(boundary, _)| *boundary != member.boundary)
             {
-                held.pending_hunt_reset = Some(PendingHuntReset {
+                held.pending_hunt_boundary = Some(PendingHuntBoundary {
                     receipt,
                     boundary: member.boundary,
-                    totals: Totals::default(),
+                    totals: if reset {
+                        Totals::default()
+                    } else {
+                        Totals::missing_history()
+                    },
                 });
             }
         }
+        Some(())
     }
 
     #[cfg(test)]
     pub(super) fn hunt_reset_pending(&self, session: GameSessionId) -> Option<bool> {
         let streams = self.0.lock().ok()?;
-        Some(streams.get(&session)?.pending_hunt_reset.is_some())
+        Some(streams.get(&session)?.pending_hunt_boundary.is_some())
     }
 
-    pub(super) fn settle_hunt_reset<'a>(
+    pub(super) fn settle_hunt_boundary<'a>(
         &self,
         members: impl Iterator<Item = &'a LocalMember>,
         receipt: [u8; 16],
@@ -281,11 +293,11 @@ impl AnalyserStreams {
             else {
                 continue;
             };
-            let reset = held.pending_hunt_reset.take_if(|reset| {
-                reset.receipt == receipt && member.boundary.same_membership(reset.boundary)
+            let candidate = held.pending_hunt_boundary.take_if(|candidate| {
+                candidate.receipt == receipt && member.boundary.same_membership(candidate.boundary)
             });
-            if committed && let Some(reset) = reset {
-                held.hunt = Some((reset.boundary, reset.totals));
+            if committed && let Some(candidate) = candidate {
+                held.hunt = Some((candidate.boundary, candidate.totals));
             }
         }
         Some(())

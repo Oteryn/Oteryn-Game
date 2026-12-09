@@ -125,17 +125,17 @@ pub(in crate::gameplay_transport) async fn prepare(
             })
         })
         .collect();
-    // Resolve the previous reset under the World party lock before reading or changing
-    // the interval. Per-member candidates survive the issuer's command stream.
+    // Resolve staged boundaries under the World party lock before reading or changing
+    // the interval. Candidates collect facts across holder waits and command retries.
     let pending = context
         .streams
         .pending_hunt_receipts(members.iter().flatten())
         .ok_or(RefusalDetail::Unavailable)?;
     for receipt in pending {
-        let committed = ingress::hunt_reset_committed(tx, authority, receipt).await?;
+        let committed = ingress::hunt_receipt_committed(tx, authority, receipt).await?;
         context
             .streams
-            .settle_hunt_reset(members.iter().flatten(), receipt, committed)
+            .settle_hunt_boundary(members.iter().flatten(), receipt, committed)
             .ok_or(RefusalDetail::Unavailable)?;
     }
     let settings = ingress::hunt_settings_in_transaction(tx, authority, party, change).await?;
@@ -225,14 +225,15 @@ impl Plan {
         Some(())
     }
 
-    pub(in crate::gameplay_transport) fn stage_reset(
+    pub(in crate::gameplay_transport) fn stage_boundaries(
         &self,
         streams: &AnalyserStreams,
         receipt: [u8; 16],
-    ) {
-        if self.reset {
-            streams.stage_hunt_reset(&self.local, receipt);
+    ) -> Option<()> {
+        if self.settings.interval > 0 {
+            streams.stage_hunt_boundaries(&self.local, receipt, self.reset)?;
         }
+        Some(())
     }
 
     pub(in crate::gameplay_transport) fn apply_committed(
@@ -240,11 +241,7 @@ impl Plan {
         streams: &AnalyserStreams,
         receipt: [u8; 16],
     ) -> Option<()> {
-        if self.reset {
-            streams.settle_hunt_reset(self.local.iter(), receipt, true)
-        } else {
-            self.apply(streams)
-        }
+        streams.settle_hunt_boundary(self.local.iter(), receipt, true)
     }
 
     pub(in crate::gameplay_transport) fn finish(

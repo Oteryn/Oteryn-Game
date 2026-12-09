@@ -54,6 +54,9 @@ pub(super) enum HuntCase {
     Valuation,
     InlineRecovery(oteryn_protocol_oteryn::analyser_party::ValuationSource),
     InlineResetRecovery,
+    BusyValuation,
+    BusySettingsFailure,
+    BusyReset,
     NpcPrices,
 }
 
@@ -624,7 +627,7 @@ async fn scenario(
     if notices {
         return check_notices(&owner, &mut admitted).await;
     }
-    let initial_members = if matches!(hunt, Some(HuntCase::InlineRecovery(_))) {
+    let initial_members = if matches!(hunt, Some(HuntCase::InlineRecovery(_) | HuntCase::BusyValuation | HuntCase::BusySettingsFailure)) {
         2
     } else {
         admitted.len()

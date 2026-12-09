@@ -72,10 +72,17 @@ fn party_handle(admitted: AdmittedSession, kind: u8, id: [u8; 16]) -> Option<u64
 }
 
 #[cfg(test)]
+pub(super) type HuntBusyBarrier = (
+    tokio::sync::oneshot::Sender<()>,
+    tokio::sync::oneshot::Receiver<()>,
+);
+
+#[cfg(test)]
 tokio::task_local! {
     pub(super) static FULL_PARTY_HUNT_HANDLES: ();
     pub(super) static FAIL_PARTY_HUNT_INLINE_RECEIPT_READ: ();
     pub(super) static LOSE_PARTY_HUNT_COMMIT_ACK: std::cell::Cell<bool>;
+    pub(super) static PARTY_HUNT_BUSY_RETRY: std::cell::RefCell<Option<HuntBusyBarrier>>;
 }
 
 const MAX_HANDLES: usize = 4096;
@@ -166,6 +173,8 @@ fn unavailable(step: &'static str) -> Option<Vec<u8>> {
 struct PartyAttempt {
     busy: bool,
     hunt_commit_attempted: bool,
+    hunt_plan: Option<(super::analyser_party::shared::Plan, [u8; 16])>,
+    hunt_fence_released: bool,
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -190,10 +199,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &mut attempt,
             ))
             .await;
-            // The attempt owns all runtime/spell guards. They are dropped before
-            // waiting; no SQL ran when holder checkout returned RootNotReady.
+            // The attempt releases runtime/spell guards before waiting. A prior
+            // commit may still need its staged boundaries reconciled.
             if !attempt.busy {
                 return reply;
+            }
+            attempt.hunt_fence_released |= attempt.hunt_commit_attempted;
+            #[cfg(test)]
+            if attempt.hunt_commit_attempted
+                && let Ok(Some((busy, resume))) =
+                    PARTY_HUNT_BUSY_RETRY.try_with(|barrier| barrier.borrow_mut().take())
+            {
+                let _ = busy.send(());
+                let _ = resume.await;
             }
             if !retry
                 .retries_unavailable(super::AdmissionRefusal::Unavailable)
@@ -398,9 +416,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut failed_step = "transaction_begin";
         let mut hunt_reply = None;
         let mut retry_commit = hunt_mutation;
-        let mut hunt_plan: Option<(shared::Plan, [u8; 16])> = None;
+        let hunt_fence_released = attempt.hunt_fence_released;
         let outcome = loop {
-            let pass = match self.root.checkout_semantic_pass().checkout_outcome() {
+            let checkout = || self.root.checkout_semantic_pass().checkout_outcome();
+            #[cfg(test)]
+            let checkout = || {
+                if attempt.hunt_commit_attempted
+                    && PARTY_HUNT_BUSY_RETRY.try_with(|barrier| barrier.borrow().is_some())
+                        == Ok(true)
+                {
+                    return super::CheckoutOutcome::Busy(crate::durability::HolderBusy::for_test());
+                }
+                checkout()
+            };
+            let pass = match checkout() {
                 super::CheckoutOutcome::Acquired(pass) => pass,
                 super::CheckoutOutcome::Busy(_) => {
                     attempt.busy = true;
@@ -420,7 +449,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &mut *view,
                 &mut hunt_reply,
                 &mut attempt.hunt_commit_attempted,
-                &mut hunt_plan,
+                &mut attempt.hunt_plan,
             );
             let outcome = pass.run_with_context(&mut ctx, move |holder, deadline, ctx| {
             Box::pin(async move {
@@ -465,20 +494,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     match world_party::ingress::read_hunt_receipt(&mut tx, &authority, binding).await {
                         Ok(Some(payload)) => {
-                            let (_, snapshot) = hunt_reply.insert((payload, view.source));
-                            super::command_write::record_committed();
-                            if let Some((plan, receipt)) = hunt_plan.take() {
-                                let _ = plan.apply_committed(&owner.states.analyser, receipt);
-                            } else if **hunt_commit_attempted && let Some(index) = hunt_index {
-                                // A busy retry dropped the runtime guard. Use the current
-                                // membership and interval rather than applying a stale plan.
-                                if let Ok(plan) = shared::prepare(&mut tx, &authority, snapshot, shared::Context {
-                                    runtime, streams: &owner.states.analyser, index, request: &HuntRequest::Interval,
+                            super::command_write::record_unresolved();
+                            **step = "hunt_boundary_recovery";
+                            let streams = &owner.states.analyser;
+                            let installed = if let Some((plan, receipt)) = hunt_plan.as_ref()
+                                && !hunt_fence_released
+                            {
+                                plan.apply_committed(streams, *receipt).is_some()
+                            } else {
+                                // Re-prove current membership under the new fence. Preparing the
+                                // interval promotes candidates by receipt and keeps gap loot.
+                                let index = hunt_index.ok_or(DurabilityError::InvalidStoredState)?;
+                                match shared::prepare(&mut tx, &authority, &view.source, shared::Context {
+                                    runtime, streams, index, request: &HuntRequest::Interval,
                                 }).await {
-                                    let _ = plan.apply(&owner.states.analyser);
+                                    Ok(plan) => plan.apply(streams).is_some(),
+                                    Err(_) => false,
                                 }
-                            }
+                            };
                             tx.rollback().await?;
+                            if !installed || tokio::time::Instant::now() >= deadline {
+                                return Ok(Err(RefusalDetail::Unavailable));
+                            }
+                            **hunt_plan = None;
+                            **hunt_reply = Some((payload, view.source));
                             return Ok(Ok(None));
                         }
                         Ok(None) => {}
@@ -517,8 +556,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     };
                     let receipt = world_party::ingress::write_hunt_receipt(&mut tx, &authority, command_type, binding, &payload).await?;
                     // Stage before COMMIT while the runtime guard excludes loot publication.
-                    // Each member retains its candidate until the World receipt proves the outcome.
-                    plan.stage_reset(&owner.states.analyser, receipt);
+                    // Both mutations retain any new boundary and its facts across a busy checkout.
+                    plan.stage_boundaries(&owner.states.analyser, receipt)
+                        .ok_or(DurabilityError::Unavailable)?;
                     **hunt_plan = Some((plan, receipt));
                     **hunt_commit_attempted = true;
                     **step = "hunt_commit";
@@ -532,11 +572,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         super::command_write::record_unresolved();
                         return Err(DurabilityError::CommitOutcomeUnknown);
                     }
-                    if let Some((plan, receipt)) = hunt_plan.take() {
-                        let _ = plan.apply_committed(&owner.states.analyser, receipt);
+                    super::command_write::record_unresolved();
+                    **step = "hunt_boundary_install";
+                    let (plan, receipt) = hunt_plan.as_ref().ok_or(DurabilityError::InvalidStoredState)?;
+                    if plan.apply_committed(&owner.states.analyser, *receipt).is_none()
+                        || tokio::time::Instant::now() >= deadline
+                    {
+                        return Ok(Err(RefusalDetail::Unavailable));
                     }
+                    **hunt_plan = None;
                     **hunt_reply = Some((payload, snapshot));
-                    super::command_write::record_committed();
                     return Ok(Ok(None));
                 }
                 **step = "transaction_commit";
@@ -550,13 +595,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             break outcome;
         };
-        // Once the exact receipt is known, live boundary projection is best effort.
-        if let Some((payload, snapshot)) = hunt_reply {
-            let _ = runtime.project_world_party(actor, admitted.game_session_id, snapshot);
-            view.hunt_reply = Some(Ok(payload));
-            return None;
-        }
         match outcome {
+            Ok(Ok(None)) if let Some((payload, snapshot)) = hunt_reply => {
+                let _ = runtime.project_world_party(actor, admitted.game_session_id, snapshot);
+                super::command_write::record_committed();
+                view.hunt_reply = Some(Ok(payload));
+                None
+            }
             Ok(Ok(Some((receipt, source, refused, shared_hunt)))) => {
                 if let Some(plan) = &shared_hunt {
                     plan.apply(&self.states.analyser)?;

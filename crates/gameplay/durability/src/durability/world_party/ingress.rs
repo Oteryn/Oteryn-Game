@@ -250,8 +250,8 @@ pub async fn write_hunt_receipt(
         .map_err(|_| DurabilityError::InvalidStoredState)
 }
 
-/// Resolve a staged reset using the immutable receipt inserted by its transaction.
-pub async fn hunt_reset_committed(
+/// Resolve a staged hunt boundary using the immutable receipt inserted by its transaction.
+pub async fn hunt_receipt_committed(
     tx: &mut Transaction<'_, Postgres>,
     authority: &SpellItemAuthority,
     receipt: [u8; 16],
