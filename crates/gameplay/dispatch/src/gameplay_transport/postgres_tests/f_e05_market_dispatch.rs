@@ -207,6 +207,10 @@ fn sale() -> TestResult {
                 assert_sale(&h, placed.offer, placed_gold).await
             })
             .await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            drop(request);
             h.cleanup().await
         }
     )
@@ -383,6 +387,10 @@ fn refusals() -> TestResult {
                     Ok(())
                 }).await
             }).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            drop(request);
             h.cleanup().await
         }
     )
@@ -500,6 +508,10 @@ fn fee_boundaries() -> TestResult {
             }
             Ok(())
         }).await?;
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        drop(request);
         h.cleanup().await
     })
 }
@@ -604,6 +616,10 @@ fn matching() -> TestResult {
                 .await
             })
             .await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            drop(request);
             h.cleanup().await
         }
     )
@@ -742,6 +758,10 @@ fn partial_fills() -> TestResult {
             "SELECT count(*) FROM game_account_bank_entries WHERE market_kind='MARKET_PURCHASE'",
         ).fetch_one(&h.pool).await?;
             assert_eq!(charges, 2);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            drop(request);
             h.cleanup().await
         }
     )
