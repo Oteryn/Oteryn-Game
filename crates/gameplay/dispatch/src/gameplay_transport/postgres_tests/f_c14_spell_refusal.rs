@@ -4,6 +4,7 @@ use super::fixture::{Harness, debug, id};
 use super::kill_reward_e2e_fixtures::scenario_thread::run_async;
 use super::tutorial_vitals_fixture::{admit, native_asset_revisions, publish_native_activation};
 use super::{Dependencies, TestResult, prepare_current_session};
+use crate::content::native_gameplay::PinnedGameplayBytes;
 use crate::durability::character_build::{
     BuildCause, BuildChangeRequest, BuildOccurrence, DurableBuildState, convert_vocation,
 };
@@ -45,11 +46,11 @@ fn automatic_learning_preserves_manual_unlocks_and_cast_refuses_ineligible_spell
             spell["requirements"]["learning_required"] = learning_required.into();
             spell["costs"]["mana"] = 0.into();
         }
-        input.catalog.bytes = serde_json::to_vec(&catalog)?;
-        input.catalog.sha256 = Sha256::digest(&input.catalog.bytes)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
+        input.catalog = pin_json(&catalog)?;
+        let mut selection: serde_json::Value =
+            serde_json::from_slice(&input.source_selection.bytes)?;
+        selection["catalog_sha256"] = input.catalog.sha256.clone().into();
+        input.source_selection = pin_json(&selection)?;
         let (controller, pin) =
             crate::content::native_gameplay::test_support::try_activate_input(world, &input)
                 .map_err(debug)?;
@@ -193,4 +194,13 @@ fn automatic_learning_preserves_manual_unlocks_and_cast_refuses_ineligible_spell
         );
         Ok(())
     })
+}
+
+fn pin_json(value: &serde_json::Value) -> TestResult<PinnedGameplayBytes> {
+    let bytes = serde_json::to_vec(value)?;
+    let sha256 = Sha256::digest(&bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    Ok(PinnedGameplayBytes { bytes, sha256 })
 }
