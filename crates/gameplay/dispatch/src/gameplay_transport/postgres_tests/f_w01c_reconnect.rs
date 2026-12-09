@@ -6,12 +6,18 @@ use super::loop_monster_fixtures::fixture::{dependencies, run_case};
 use super::srx3_native_source_cast_fixtures::drain_ready_monster_melee_at;
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::gameplay_transport::{
-    ComposedFreshAdmission, connection::AdmittedSession, item_fence_of,
+    ComposedFreshAdmission,
+    capabilities::{BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities},
+    connection::{AdmittedSession, IDLE_LIVENESS, serve_admitted},
+    item_fence_of,
     last_position::AdmissionPosition,
+    tcp_tls::write_frame,
 };
 use oteryn_protocol_oteryn::{
-    MessageType, actor_spell, decode_snapshot_chunk, decode_wire_envelope,
+    ClientCommandValue, CommandStatus, MessageType, actor_spell, attack, decode_command_result,
+    decode_snapshot_chunk, decode_wire_envelope, encode_client_command_for_session,
 };
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 #[test]
 fn w01c_successor_observes_committed_melee_damage_once_when_the_update_was_lost() -> TestResult {
@@ -34,6 +40,16 @@ fn w01c_successor_observes_committed_melee_damage_once_when_the_update_was_lost(
         owner.active_generation = Some(active);
         owner.movement_cells = deps.room.movement_cells().into();
         let mut prior = deps.admitted;
+        prior.runtime_actor = Some(deps.actor);
+        prior.continuity.selected_capabilities =
+            SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &[6, 17])
+                .ok_or("native attack capability selection")?;
+        assert!(
+            prior
+                .continuity
+                .selected_capabilities
+                .contains(attack::CAPABILITY_ATTACK_V1)
+        );
         let session = prior.game_session_id;
         let actor = prior.runtime_actor.ok_or("admitted actor")?;
         prior.item_fence = item_fence_of(
@@ -52,7 +68,13 @@ fn w01c_successor_observes_committed_melee_damage_once_when_the_update_was_lost(
             .ok_or("vitals save fence")?;
         assert!(owner.track_restored(session, actor, &AdmissionPosition::FirstLogin, fence));
 
-        // Deliberately leave the predecessor without a post-hit wire update.
+        let command_id = prior.continuity.next_command_id;
+        let (prior, sent) = attack_cancel_without_ack(&owner, prior, command_id).await?;
+        assert_eq!(prior.continuity.next_command_id, command_id + 1);
+        assert_cancel(&sent, command_id, CommandStatus::Accepted)?;
+
+        // The transport closed before acknowledging the cancel reply. The
+        // native hit commits before the lost controller is replaced.
         let original = vitals(&owner, prior).await?;
         let start = owner.owner_now().get() + 10_000_000;
         let mut committed = None;
@@ -79,7 +101,7 @@ fn w01c_successor_observes_committed_melee_damage_once_when_the_update_was_lost(
 
         publish_loss(&owner, prior).await?;
         let token = RecoverySource::token(93)?;
-        let mut successor = resume_same_session(
+        let successor = resume_same_session(
             &owner,
             session,
             &token,
@@ -98,13 +120,10 @@ fn w01c_successor_observes_committed_melee_damage_once_when_the_update_was_lost(
         // successor again, even though the old connection never saw the hit.
         drain_ready_monster_melee_at(&owner, hit_at).await?;
         assert_eq!(vitals(&owner, successor).await?, after_hit);
-        let mut frames = Vec::new();
-        super::boss_activity_fixtures::capture_current_snapshot(
-            &owner,
-            &mut successor,
-            &mut frames,
-        )
-        .await?;
+        let (replayed, frames) = attack_cancel_without_ack(&owner, successor, command_id).await?;
+        assert_cancel(&frames, command_id, CommandStatus::DuplicateReplay)?;
+        assert_eq!(replayed.continuity.next_command_id, command_id + 1);
+        assert_eq!(vitals(&owner, replayed).await?, after_hit);
         let mut wire_health = Vec::new();
         for frame in frames {
             let envelope = decode_wire_envelope(&frame).map_err(debug)?;
@@ -151,4 +170,78 @@ async fn vitals(
         .get(&runtime, actor, admitted.game_session_id)
         .ok_or("admitted player vitals")?;
     Ok((state.vitals().health, state.revision()))
+}
+
+async fn attack_cancel_without_ack(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    command_id: u64,
+) -> TestResult<(AdmittedSession, Vec<Vec<u8>>)> {
+    let body = attack::encode_attack_target_intent(None).map_err(debug)?;
+    let command = encode_client_command_for_session(
+        admitted.continuity.connection_generation,
+        &ClientCommandValue {
+            command_id,
+            command_type: attack::COMMAND_TYPE_ATTACK_TARGET_INTENT,
+            payload: &body,
+        },
+        admitted.game_session_id.as_bytes(),
+    )
+    .map_err(debug)?;
+    let (server, mut client) = tokio::io::duplex(64 << 10);
+    let mut server = super::wire_ready_fixtures::ready_input(server, owner.root);
+    let serving = async {
+        let result = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
+        drop(server);
+        result
+    };
+    let driving = async {
+        write_frame(&mut client, &command).await?;
+        client.shutdown().await?;
+        let mut bytes = Vec::new();
+        client.read_to_end(&mut bytes).await?;
+        let mut frames = Vec::new();
+        let mut remaining = bytes.as_slice();
+        while !remaining.is_empty() {
+            let (size, body) = remaining
+                .split_at_checked(4)
+                .ok_or("truncated frame header")?;
+            let length = u32::from_be_bytes(size.try_into()?) as usize;
+            let (frame, tail) = body
+                .split_at_checked(length)
+                .ok_or("truncated frame body")?;
+            frames.push(frame.to_vec());
+            remaining = tail;
+        }
+        Ok::<_, Box<dyn std::error::Error>>(frames)
+    };
+    let (end, frames) = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        super::fixture::join_two(serving, driving),
+    )
+    .await?;
+    Ok((
+        super::e2e_eqp_wire::disconnected(end, "attack cancellation")?,
+        frames?,
+    ))
+}
+
+fn assert_cancel(frames: &[Vec<u8>], command_id: u64, status: CommandStatus) -> TestResult {
+    let mut outcomes = Vec::new();
+    for bytes in frames {
+        let envelope = decode_wire_envelope(bytes).map_err(debug)?;
+        if envelope.message_type() == MessageType::CommandResult {
+            let result = decode_command_result(envelope.payload()).map_err(debug)?;
+            outcomes.push((
+                result.command_id,
+                result.status,
+                attack::decode_attack_intent_result(result.payload).map_err(debug)?,
+            ));
+        }
+    }
+    assert_eq!(
+        outcomes,
+        [(command_id, status, attack::AttackIntentDisposition::Ok)]
+    );
+    Ok(())
 }
