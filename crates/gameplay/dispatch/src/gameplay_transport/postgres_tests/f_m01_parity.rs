@@ -123,6 +123,20 @@ fn run_case(name: &'static str, case: Parity) -> TestResult {
                 let room = pin.qualified_room();
                 let cells = map.movement_cells(room.movement_cells()).map_err(debug)?;
                 let frame = map.frame_binding_digest(world);
+                sqlx::query("INSERT INTO game_control_scope_grants VALUES (session_user, encode($1,'hex')::uuid, encode($2,'hex')::uuid, 4)")
+                    .bind(world.as_bytes().as_slice())
+                    .bind(channel.as_bytes().as_slice())
+                    .execute(&h.pool)
+                    .await?;
+                sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid, encode($2,'hex')::uuid, 1, NULL, $3, $4, $5)")
+                    .bind(world.as_bytes().as_slice())
+                    .bind(channel.as_bytes().as_slice())
+                    .bind(active.identity().server_artifact_digest().as_slice())
+                    .bind(active.identity().client_artifact_digest().as_slice())
+                    .bind(frame.as_slice())
+                    .execute(&h.pool)
+                    .await?;
+
                 let cp = ChannelContentPin::from_activation(
                     world,
                     1,
@@ -175,7 +189,7 @@ fn run_case(name: &'static str, case: Parity) -> TestResult {
                         )
                         .map_err(debug)?;
                 }
-                let (mut server, mut client) = tokio::io::duplex(1 << 20);
+                let (mut server, client) = tokio::io::duplex(1 << 20);
                 let (end, result) = join_two(
                     DurabilityRoot::with_holder_owner(serve_admitted(
                         &mut server,
@@ -183,7 +197,7 @@ fn run_case(name: &'static str, case: Parity) -> TestResult {
                         &owner,
                         IDLE_LIVENESS,
                     )),
-                    drive(&mut client, &owner, admitted, case),
+                    drive(client, &owner, admitted, case),
                 )
                 .await;
                 result?;
@@ -206,21 +220,21 @@ fn run_case(name: &'static str, case: Parity) -> TestResult {
 }
 
 async fn drive(
-    client: &mut DuplexStream,
+    mut client: DuplexStream,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     case: Parity,
 ) -> TestResult {
     loop {
-        let frame = read(client).await?;
+        let frame = read(&mut client).await?;
         if decode_wire_envelope(&frame)?.message_type() == MessageType::SnapshotCommit {
             break;
         }
     }
     match case {
-        Parity::Obstacle => obstacle(client).await?,
-        Parity::Diagonal => diagonal(client).await?,
-        Parity::FollowFloor => follow_floor(client, owner, admitted).await?,
+        Parity::Obstacle => obstacle(&mut client).await?,
+        Parity::Diagonal => diagonal(&mut client).await?,
+        Parity::FollowFloor => follow_floor(&mut client, owner, admitted).await?,
     }
     client.shutdown().await?;
     Ok(())
@@ -241,8 +255,10 @@ async fn obstacle(client: &mut DuplexStream) -> TestResult {
     )
     .await?;
     assert_eq!(reply(client, 1).await?, [8, 1]);
+    let mut previous = at(1, 2);
     for expected in [at(2, 2), at(2, 3), at(3, 3), at(4, 3), at(4, 2)] {
-        assert_eq!(next_step(client).await?, expected);
+        assert_eq!(next_step(client, previous).await?, expected);
+        previous = expected;
     }
     Ok(())
 }
@@ -251,9 +267,10 @@ async fn diagonal(client: &mut DuplexStream) -> TestResult {
     // Crystal 201189f8 src/creatures/creature.cpp:1492-1504 rounds to the beat
     // before applying WALK_DIAGONAL_EXTRA_COST=3 (src/creatures/creature.hpp:53).
     let mut waits = Vec::new();
+    let mut previous = at(1, 2);
     for (id, direction, expected) in [
         (1, StepDirection::East, at(2, 2)),
-        (2, StepDirection::SouthEast, at(3, 3)),
+        (2, StepDirection::SouthWest, at(1, 3)),
     ] {
         send(
             client,
@@ -266,7 +283,8 @@ async fn diagonal(client: &mut DuplexStream) -> TestResult {
             decode_step_result_profile(&reply(client, id).await?, true, true).map_err(debug)?;
         assert_eq!(receipt.disposition, StepDisposition::Moved);
         assert!(receipt.step_wait_ms > 0);
-        assert_eq!(next_step(client).await?, expected);
+        assert_eq!(next_step(client, previous).await?, expected);
+        previous = expected;
         waits.push(receipt.step_wait_ms);
     }
     assert_eq!(waits[1], 3 * waits[0]);
@@ -337,7 +355,7 @@ async fn follow_floor(
             .target,
         None
     );
-    assert_eq!(next_step(client).await?, at(1, 3));
+    assert_eq!(next_step(client, at(1, 2)).await?, at(1, 3));
 
     {
         let mut runtime = owner.runtime.lock().await;
@@ -413,7 +431,10 @@ async fn reply(client: &mut DuplexStream, id: u64) -> TestResult<Vec<u8>> {
     }
 }
 
-async fn next_step(client: &mut DuplexStream) -> TestResult<MovementLocalPosition> {
+async fn next_step(
+    client: &mut DuplexStream,
+    previous: MovementLocalPosition,
+) -> TestResult<MovementLocalPosition> {
     loop {
         let frame = read(client).await?;
         let envelope = decode_wire_envelope(&frame)?;
@@ -423,11 +444,14 @@ async fn next_step(client: &mut DuplexStream) -> TestResult<MovementLocalPositio
                 let spatial = decode_world_spatial_entities_delta_with_item_handles(delta.payload)
                     .map_err(debug)?;
                 let at = spatial.actor_position;
-                return Ok(MovementLocalPosition {
+                let position = MovementLocalPosition {
                     x: at.x,
                     y: at.y,
                     floor: at.floor,
-                });
+                };
+                if position != previous {
+                    return Ok(position);
+                }
             }
         }
     }

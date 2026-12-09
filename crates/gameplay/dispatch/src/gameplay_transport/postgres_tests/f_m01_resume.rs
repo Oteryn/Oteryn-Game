@@ -136,7 +136,10 @@ fn movement_case(name: &'static str, lose_ack: bool) -> TestResult {
                     .read(deps.actor)
                     .map_err(debug)?
                     .position();
-                assert_eq!((local.x, local.y), (settled.x, settled.y));
+                assert_eq!(
+                    (local.x, local.y, local.floor),
+                    (settled.x, settled.y, settled.floor)
+                );
                 assert_eq!(owner.write_due_last_positions(true).await, 0);
                 let persisted: (i32, i32, i16) = sqlx::query_as(
                     "SELECT tile_x,tile_y,tile_floor FROM game_character_last_positions
