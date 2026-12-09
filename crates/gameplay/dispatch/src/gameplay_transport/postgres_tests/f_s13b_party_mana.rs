@@ -103,14 +103,9 @@ fn run_case(
                         &[2, 3]
                     };
                     for &members in roster_sizes {
-                        let h = Harness::create_with_admission_seed(
-                            admin.clone(),
-                            key,
-                            false,
-                            !reconnect,
-                        )
-                        .await
-                        .map_err(debug)?;
+                        let h = Harness::create(admin.clone(), key, false)
+                            .await
+                            .map_err(debug)?;
                         let result = scenario(
                             &h,
                             members,
@@ -201,30 +196,36 @@ async fn scenario(
         sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
             .fetch_one(&h.pool)
             .await?;
-    let recovery_source;
-    let first = if reconnect {
-        recovery_source = Some(
-            super::house_transfer_fixtures::RecoverySource::start_on(&h.root, &h.node, None)
-                .await?,
-        );
-        super::house_transfer_fixtures::prepare_owned_session_on(&h.root, &h.node, &h.pool).await?;
-        let session =
-            crate::foundation::GameSessionId::decode(&id(fixture::SESSION)).map_err(debug)?;
-        crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
-            .current_session(session)
-            .await
-            .map_err(debug)?
-    } else {
-        recovery_source = None;
-        crate::world_party_runtime_postgres_cases::committed_fresh_player(h, 60, 62, 70, now)
-            .await?
+    use crate::world_party_runtime_postgres_cases::{
+        FreshPlayerOwners, committed_fresh_player_from_source_owned,
     };
-    let second =
-        crate::world_party_runtime_postgres_cases::committed_fresh_player(h, 61, 63, 71, now)
-            .await?;
-    let third =
-        crate::world_party_runtime_postgres_cases::committed_fresh_player(h, 62, 64, 72, now)
-            .await?;
+    let recovery_source = if reconnect {
+        Some(
+            super::house_transfer_fixtures::RecoverySource::start_on(&h.root, &h.node, None)
+                .await
+                .map_err(|error| format!("recovery source: {error}"))?,
+        )
+    } else {
+        None
+    };
+    let player_owners = FreshPlayerOwners {
+        root: h.root.clone(),
+        node: h.node.clone(),
+        recovery: &h.recovery,
+    };
+    let source = reconnect.then_some("platform-test");
+    let (first, _) =
+        committed_fresh_player_from_source_owned(&player_owners, 60, 62, 70, now, source)
+            .await
+            .map_err(|error| format!("caster admission: {error}"))?;
+    let (second, _) =
+        committed_fresh_player_from_source_owned(&player_owners, 61, 63, 71, now, source)
+            .await
+            .map_err(|error| format!("member admission: {error}"))?;
+    let (third, _) =
+        committed_fresh_player_from_source_owned(&player_owners, 62, 64, 72, now, source)
+            .await
+            .map_err(|error| format!("third actor admission: {error}"))?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let recovery = h
         .root
@@ -233,8 +234,33 @@ async fn scenario(
         .map_err(debug)?;
     let world = WorldId::decode(&id(WORLD)).map_err(debug)?;
     let channel = ChannelId::decode(&id(CHANNEL)).map_err(debug)?;
-    let (controller, pin) =
-        super::death_ml_loss_composed_fixtures::production_generation_with_pin(world, "content-1")?;
+    let (controller, pin) = if cost.is_none() {
+        use sha2::{Digest, Sha256};
+        // Activate the oversized authored base through the normal content reader.
+        // Dispatch checks that the supplied spell matches the active generation.
+        let mut input = super::death_ml_loss_composed_fixtures::production_input_with_source(
+            "content-1",
+            None,
+        )?;
+        let mut catalog: serde_json::Value = serde_json::from_slice(&input.catalog.bytes)?;
+        let entries = catalog["bundles"]
+            .as_array_mut()
+            .ok_or("spell catalog entries")?;
+        let entry = entries
+            .iter_mut()
+            .find(|entry| {
+                entry["bundle"]["spell"]["identity"]["key"] == "candidate:spell/heal_party"
+            })
+            .ok_or("authored Heal Party")?;
+        entry["bundle"]["spell"]["execution"]["native_behavior"]["parameters"]["mana"]["base"] =
+            serde_json::json!(u32::MAX);
+        input.catalog.bytes = serde_json::to_vec(&catalog)?;
+        input.catalog.sha256 = format!("{:x}", Sha256::digest(&input.catalog.bytes));
+        crate::content::native_gameplay::test_support::try_activate_input(world, &input)
+            .map_err(debug)?
+    } else {
+        super::death_ml_loss_composed_fixtures::production_generation_with_pin(world, "content-1")?
+    };
     let active = controller.active().ok_or("active")?;
     let native = active.native_gameplay().ok_or("native")?;
     let bundle = open_party_world(world, channel)?;
@@ -523,24 +549,6 @@ async fn scenario(
                 .is_some_and(|spell| spell.key == spell_key)
         })
         .ok_or("party spell index")?;
-    let overflow_book;
-    if cost.is_none() {
-        use crate::spell::{Execution, party::PartyMana};
-        // Keep the authored spell and its execution path, and supply a base
-        // whose scaled cost exceeds the wire's u32 mana pool.
-        let mut book = spells.clone();
-        let definition = &mut book.spells[usize::try_from(spell.get() - 1)?];
-        let Execution::PartyBuff(buff) = &mut definition.execution else {
-            return Err("expected authored party buff".into());
-        };
-        buff.mana = PartyMana::Scaled {
-            base: u32::MAX,
-            numerator: 9,
-            denominator: 10,
-        };
-        overflow_book = book;
-        owner.spells = &overflow_book;
-    }
     let clock = super::srx3_native_source_cast_fixtures::NativeOwnerClock::new(&owner);
     clock.set(owner.owner_now().get());
     let intent = crate::gameplay_transport::actor_spell::SpellCastIntent {
@@ -552,7 +560,7 @@ async fn scenario(
     let lease = first.current_character_lease();
     let command = |number| CommandId::new(number).map(|id| CommandRef::new(session, id));
 
-    let (before_refusal, cooldowns_before, peer_vitals) = {
+    let (before_refusal, revision_before, cooldowns_before, peer_vitals) = {
         let runtime = owner.runtime.lock().await;
         let mut states = owner.states.spell_states.lock().await;
         let state = states.get_mut(&runtime, actor, session).ok_or("caster")?;
@@ -560,6 +568,7 @@ async fn scenario(
         state.restore_saved_vitals(state.vitals().health, mana);
         let before = state.vitals();
         assert_eq!(before.mana, mana);
+        let revision = state.revision();
         let cooldowns = state.source_cooldown_deadlines();
         let peers = players[1..]
             .iter()
@@ -570,7 +579,7 @@ async fn scenario(
                     .ok_or("peer")
             })
             .collect::<Result<Vec<_>, _>>()?;
-        (before, cooldowns, peers)
+        (before, revision, cooldowns, peers)
     };
     let refused = owner
         .cast_spell_dispatch(actor, session, 20, intent)
@@ -583,7 +592,7 @@ async fn scenario(
         }),
         "{key}, {members} affected"
     );
-    assert_eq!(refused.vitals, None);
+    assert_eq!(refused.vitals, Some((revision_before, before_refusal)));
     {
         let runtime = owner.runtime.lock().await;
         let mut states = owner.states.spell_states.lock().await;
@@ -630,12 +639,12 @@ async fn scenario(
             first_entry: FirstEntryOutcome::Positioned,
             controller: Some(crate::gameplay_transport::connection::ControllerBinding {
                 transport: first.current_transport().ok_or("caster transport")?,
-                account_id: id(40),
+                account_id: id(62),
             }),
             continuity: SessionContinuity::FRESH,
             item_fence: crate::gameplay_transport::item_fence_of(first),
         };
-        reconnect_after_lost_cast(&owner, admitted, intent).await?
+        reconnect_after_lost_cast(&owner, admitted, intent, lease.character_id()).await?
     } else {
         let first = owner
             .cast_spell_dispatch(actor, session, 21, intent)
@@ -693,6 +702,7 @@ async fn reconnect_after_lost_cast(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     mut admitted: AdmittedSession,
     intent: oteryn_protocol_oteryn::actor_spell::SpellCastIntent,
+    character: crate::foundation::CharacterId,
 ) -> TestResult<(u64, oteryn_protocol_oteryn::actor_spell::ActorVitals)> {
     use crate::foundation::{AuthenticatedTransportRefV1, FoundationProtocolError};
     use crate::gameplay_transport::capabilities::SelectedCapabilities;
@@ -772,7 +782,10 @@ async fn reconnect_after_lost_cast(
         owner.lose_control(ended, Duration::ZERO, None).await,
         ControlLossResult::Recorded,
     );
-    let token = super::house_transfer_fixtures::RecoverySource::token(71)?;
+    let token = recovery_token(
+        admitted.controller.ok_or("caster controller")?.account_id,
+        *character.as_bytes(),
+    )?;
     let resumed = owner
         .resume(ResumeAttempt {
             game_session_id: session,
@@ -838,6 +851,30 @@ async fn reconnect_after_lost_cast(
     );
     assert_eq!(owner.observe_vitals(actor, session).await, Some(paid));
     Ok(paid)
+}
+
+fn recovery_token(account: [u8; 16], character: [u8; 16]) -> TestResult<String> {
+    use crate::gameplay_transport::canonical_uuid;
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    use ed25519_dalek::{Signer, SigningKey};
+
+    let template = super::house_transfer_fixtures::RecoverySource::token(71)?;
+    let mut fields = template.split('.');
+    let header = fields.next().ok_or("recovery header")?;
+    let mut claims: serde_json::Value =
+        serde_json::from_slice(&URL_SAFE_NO_PAD.decode(fields.next().ok_or("recovery claims")?)?)?;
+    claims["account_id"] = canonical_uuid(&account).into();
+    claims["character_id"] = canonical_uuid(&character).into();
+    let signed = format!(
+        "{header}.{}",
+        URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims)?)
+    );
+    // This is the recovery key used by the existing independent TLS fixture.
+    let signature = SigningKey::from_bytes(&[23; 32]).sign(signed.as_bytes());
+    Ok(format!(
+        "{signed}.{}",
+        URL_SAFE_NO_PAD.encode(signature.to_bytes())
+    ))
 }
 
 async fn cast_connection(
