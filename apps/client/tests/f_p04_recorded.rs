@@ -10,7 +10,6 @@ use tokio::sync::mpsc;
 type Error = Box<dyn std::error::Error + Send + Sync>;
 const DEADLINE: Duration = Duration::from_secs(5);
 const CAPS: &[u32] = &[
-    1,
     board::CAPABILITY_TASK_BOARD_V1,
     board::full::CAPABILITY_WEEKLY_RESULTS_V1,
     board::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_V1,
