@@ -367,7 +367,8 @@ fn reconnect_after_lost_floor_commit_installs_only_the_new_generation_map() -> R
         let (client, mut peer) = tokio::io::duplex(64 * 1024);
         let send = async {
             let request = read_frame(&mut peer).await?;
-            let resume = decode_wire_envelope(&request)?.client_resume()?;
+            let envelope = decode_wire_envelope(&request)?;
+            let resume = envelope.client_resume()?;
             assert_eq!(resume.game_session_id, GameSessionId::decode(&id(1))?);
             assert_eq!(resume.last_applied_server_sequence, 0);
             write_frame(
