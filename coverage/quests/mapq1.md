@@ -2,7 +2,7 @@
 
 Base SHA `16fe2d513bddc44394352cf46b08283604893f45`.
 
-**Quests 170 in scope · Mapped 169 · FULL 20 · CLAIM-ONLY 112 · NONE 37 · Owner-excluded 1.** Checkpoint through definition ordinal 169.
+**Quests 175 in scope · Mapped 174 · FULL 20 · CLAIM-ONLY 112 · NONE 42 · Owner-excluded 1.** Checkpoint through definition ordinal 174.
 
 Quest IDs are definition identities. Mission/step labels come from `content/quests/definitions/quests-00000-00099.json:1` and `content/quests/definitions/quests-00100-00199.json:1`. Lowered counts come from `content/quests/missions/quest-state.json:1`. A dash means no qualifying evidence was located. NONE describes the two headline test columns and can include verified partial coverage. Owner exclusions are outside the status totals.
 
@@ -179,5 +179,10 @@ Quest IDs are definition identities. Mission/step labels come from `content/ques
 | `oteryn:quest.life_ring_quest` | Life Ring Quest | s1 explore, s2 use, s3 use, s4 complete; 1 claim | [`quest_catalogue_chests.rs:775`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quest_catalogue_chests.rs#L775) (1/1 definition claims); [`questpc8_life_ring.rs:8`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/questpc8_life_ring.rs#L8) | [`questpc8_life_ring.rs:8`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/questpc8_life_ring.rs#L8) | Missing pick and already claimed ([`support/questpc8_life_ring_fixtures.rs:142`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/questpc8_life_ring_fixtures.rs#L142), [`support/questpc8_life_ring_fixtures.rs:227`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/questpc8_life_ring_fixtures.rs#L227)) | Repeated claim leaves one reward ([`support/questpc8_life_ring_fixtures.rs:227`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/questpc8_life_ring_fixtures.rs#L227)) | **FULL** — — |
 | `oteryn:quest.lions_rock` | Lion's Rock Quest | s1 explore, s2 collect, s3 use, s4 use, s5 use, s6 use, s7 use, s8 complete | — | — | — | — | **NONE** — Journey stages s1–s8 |
 | `oteryn:quest.liquid_black_quest` | Liquid Black Quest | s1 talk, s2 explore, s3 use, s4 use, s5 kill, s6 collect, s7 use, s8 complete; 2 lowered tracks, 6 transitions | — | — | — | — | **NONE** — Journey stages s1–s8 |
+| `oteryn:quest.machinery_of_war_quest` | Machinery of War Quest | s1 talk, s2 collect, s3 use, s4 use, s5 use, s6 use, s7 collect, s8 talk, s9 complete | — | — | — | — | **NONE** — Journey stages s1–s9 |
+| `oteryn:quest.makeshift_warrior_outfits_quest` | Makeshift Warrior Outfits Quest | s1 explore, s2 talk, s3 collect, s4 use, s5 collect, s6 use, s7 complete | — | — | — | — | **NONE** — Journey stages s1–s7 |
+| `oteryn:quest.marlin_trophy_quest` | Marlin Trophy Quest | s1 explore, s2 collect, s3 use, s4 complete; 1 lowered tracks, 1 transitions | — | — | — | — | **NONE** — Journey stages s1–s4 |
+| `oteryn:quest.nightmare_isles_mini_world_change` | Nightmare Isles Mini World Change | s1 explore, s2 explore, s3 explore, s4 kill, s5 use, s6 complete | — | — | — | — | **NONE** — Journey stages s1–s6 |
+| `oteryn:quest.nightmare_outfits_quest` | Nightmare Outfits Quest | s1 talk, s2 collect, s3 use, s4 collect, s5 use, s6 collect, s7 use, s8 complete; 2 lowered tracks, 5 transitions | — | — | — | — | **NONE** — Journey stages s1–s8 |
 
 `oteryn:quest.dawnport_quest` — EXCLUDED (owner)
