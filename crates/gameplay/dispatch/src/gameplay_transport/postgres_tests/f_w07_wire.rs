@@ -354,7 +354,22 @@ async fn finish_fight(
     )
     .await?;
     record_epoch("return", before_return, &return_frames, None)?;
-    assert_eq!(returned.handoff, entry.handoff);
+    let receipt: (Vec<u8>, Vec<u8>, i32, i32, i16) = sqlx::query_as(
+        "SELECT uuid_send(return_id), uuid_send(destination_game_session_id), return_x, return_y, return_floor
+         FROM game_activity_runtime_returns
+         WHERE handoff_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid",
+    )
+    .bind(entry.handoff.as_slice())
+    .bind(fence.character_id.as_bytes().as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(returned.handoff.as_slice(), receipt.0);
+    assert_eq!(returned.session.as_slice(), receipt.1);
+    let exit = crate::domain::soulpit::EXIT_POSITION;
+    assert_eq!(
+        (receipt.2, receipt.3, receipt.4),
+        (i32::from(exit.x), i32::from(exit.y), 8)
+    );
     assert_eq!(returned.source_session, entry.session);
     assert!(matches!(returned.scope, ActivityScope::Channel { .. }));
     let grants: (i64, i64) = sqlx::query_as(
