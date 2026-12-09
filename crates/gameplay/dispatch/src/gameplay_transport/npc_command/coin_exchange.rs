@@ -79,15 +79,15 @@ fn bank_command_precedes_exchange(has_pending_exchange: bool, text: &str) -> boo
         }
 }
 fn quote(exchange: CoinExchange, amount: u64) -> String {
-    // Preserve the two reversed-quantity confirmation strings in pinned Canary. The actual
-    // conversion uses the correct 100:1 amounts, independently of this dialogue text.
+    // Crystal 201189f8 data-global/npc/paulie.lua:277-283,324-330 quotes
+    // the smaller input and larger output when changing to a lower denomination.
     match exchange {
         CoinExchange::GoldToPlatinum => format!(
             "So you would like me to change {} of your gold coins into {amount} platinum coins?",
             amount * 100
         ),
         CoinExchange::PlatinumToGold => format!(
-            "So you would like me to change {} of your platinum coins into {amount} gold coins for you?",
+            "So you would like me to change {amount} of your platinum coins into {} gold coins for you?",
             amount * 100
         ),
         CoinExchange::PlatinumToCrystal => format!(
@@ -95,7 +95,7 @@ fn quote(exchange: CoinExchange, amount: u64) -> String {
             amount * 100
         ),
         CoinExchange::CrystalToPlatinum => format!(
-            "So you would like me to change {} of your crystal coins into {amount} platinum coins for you?",
+            "So you would like me to change {amount} of your crystal coins into {} platinum coins for you?",
             amount * 100
         ),
     }
