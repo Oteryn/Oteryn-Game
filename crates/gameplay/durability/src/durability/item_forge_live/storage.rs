@@ -141,16 +141,17 @@ pub(super) async fn prepared_command_matches(
     .await?)
 }
 
-/// Check ownership of an existing pending reservation under the writer's locks.
+/// Check both reservation sources under the writer's occurrence locks.
 pub(super) async fn preparation_blocks_session(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     fence: CurrentCharacterItemFence,
     occurrence: [u8; 16],
+    common_reserved: bool,
 ) -> NativeResult<bool> {
     // Bytes 42–49 of the receipt fence hold the little-endian character lease
     // generation. The transport generation can advance within the same login.
-    // Reservations that predate command evidence contain no login identity.
-    // An empty set of preparations therefore blocks adoption of the occurrence.
+    // A reservation in either table without command evidence has no login
+    // identity. Only an occurrence with neither reservation can be started fresh.
     Ok(sqlx::query_scalar(
         "SELECT COALESCE(bool_or(
             CASE WHEN p.game_session_id=encode($3,'hex')::uuid
@@ -158,7 +159,10 @@ pub(super) async fn preparation_blocks_session(
                  ELSE s.session_state IS DISTINCT FROM 3
                    OR s.character_lease_generation >= $5::text::numeric
             END
-         ), true)
+         ), $6 OR EXISTS (
+             SELECT 1 FROM game_forge_dust_limit_reservations d
+             WHERE d.character_id=encode($1,'hex')::uuid AND d.occurrence_id=encode($2,'hex')::uuid
+         ))
          FROM game_forge_prepared_commands p
          LEFT JOIN game_durability_reconnect_sessions s
            ON s.game_session_id=p.game_session_id AND s.character_id=p.character_id
@@ -169,6 +173,7 @@ pub(super) async fn preparation_blocks_session(
     .bind(fence.game_session_id.as_bytes().as_slice())
     .bind(fence.character_lease_generation.to_le_bytes().as_slice())
     .bind(fence.character_lease_generation.to_string())
+    .bind(common_reserved)
     .fetch_one(&mut **tx)
     .await?)
 }
@@ -301,7 +306,7 @@ pub(super) async fn insert(
     } else {
         None
     };
-    let mut reserved = Reservation {
+    let reserved = Reservation {
         character: fence.character_id,
         occurrence: request.occurrence,
         transaction: uuid_text(row.try_get("transaction_id")?)?,
@@ -324,26 +329,7 @@ pub(super) async fn insert(
             .get(),
         rolls: [draw(0, 100)?, draw(1, 100)?, draw(2, 10_001)?],
     };
-    let mut work_units_used = 0_i16;
-    if request.operation == Operation::DustLimit
-        && let Some(legacy) =
-            load_dust_limit_reservation(tx, fence.character_id, request.occurrence).await?
-    {
-        reserved.transaction = legacy.transaction_id;
-        reserved.event = legacy.event_id;
-        reserved.entry = legacy.entry_id;
-        reserved.occurred_at = legacy.occurred_at_unix_ms;
-        reserved.content = legacy.content_digest;
-        reserved.world = legacy.world_id;
-        reserved.channel = legacy.channel_id;
-        reserved.simulation_revision = legacy.simulation_profile_revision;
-        reserved.expected_dust_upgrade_count = Some(legacy.request.expected_upgrade_count);
-        // Adopting an earlier API's occurrence must not reset its DUR-03 retry budget.
-        work_units_used = sqlx::query_scalar("SELECT work_units_used FROM game_forge_dust_limit_reservations WHERE character_id=encode($1,'hex')::uuid AND occurrence_id=encode($2,'hex')::uuid")
-            .bind(fence.character_id.as_bytes().as_slice()).bind(request.occurrence.as_slice())
-            .fetch_one(&mut **tx).await?;
-    }
-    sqlx::query("INSERT INTO game_forge_reservations(character_id,occurrence_id,transaction_id,event_id,entry_id,world_id,channel_id,intent,content_digest,ruleset_revision,simulation_revision,success_roll,protection_roll,bonus_roll,occurred_at,exhausted,first_item_instance_id,second_item_instance_id,work_units_used,expected_dust_upgrade_count) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,encode($5,'hex')::uuid,encode($6,'hex')::uuid,encode($7,'hex')::uuid,$8,$9,$10,$11,$12,$13,$14,$15,$16,encode($17,'hex')::uuid,encode($18,'hex')::uuid,$19,$20)")
+    sqlx::query("INSERT INTO game_forge_reservations(character_id,occurrence_id,transaction_id,event_id,entry_id,world_id,channel_id,intent,content_digest,ruleset_revision,simulation_revision,success_roll,protection_roll,bonus_roll,occurred_at,exhausted,first_item_instance_id,second_item_instance_id,expected_dust_upgrade_count) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,encode($5,'hex')::uuid,encode($6,'hex')::uuid,encode($7,'hex')::uuid,$8,$9,$10,$11,$12,$13,$14,$15,$16,encode($17,'hex')::uuid,encode($18,'hex')::uuid,$19)")
         .bind(reserved.character.as_bytes().as_slice()).bind(reserved.occurrence.as_slice())
         .bind(reserved.transaction.as_slice()).bind(reserved.event.as_slice()).bind(reserved.entry.as_slice())
         .bind(reserved.world.as_slice()).bind(reserved.channel.as_slice())
@@ -354,7 +340,6 @@ pub(super) async fn insert(
         .bind(reserved.occurred_at).bind(reserved.exhausted)
         .bind(reserved.resolved_items.as_ref().map(|items|items.first.as_slice()))
         .bind(reserved.resolved_items.as_ref().map(|items|items.second.as_slice()))
-        .bind(work_units_used)
         .bind(reserved.expected_dust_upgrade_count.map(i16::try_from).transpose().map_err(|_| DurabilityError::InvalidStoredState)?)
         .execute(&mut **tx).await?;
     Ok(reserved)

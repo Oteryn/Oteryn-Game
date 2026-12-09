@@ -49,6 +49,7 @@ pub(in super::super) enum Case {
     DustStageChanged,
     SqlGuards,
     LegacyBudget,
+    LegacyLogin,
     Integrity,
     CoreRefusal,
     MixedFee(crate::durability::character_forge_dust::ForgeCommitPhase),
@@ -170,7 +171,11 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
         }
         if matches!(
             case,
-            Case::Preview | Case::RevisionChanged | Case::DustStageChanged | Case::LegacyBudget
+            Case::Preview
+                | Case::RevisionChanged
+                | Case::DustStageChanged
+                | Case::LegacyBudget
+                | Case::LegacyLogin
         ) {
             let gameplay = owner
                 .current_quest_fence(admitted.game_session_id)
@@ -216,6 +221,9 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
             }
             Case::LegacyBudget => {
                 super::legacy_budget::exercise(&h, &owner, &deps, &mut admitted).await?
+            }
+            Case::LegacyLogin => {
+                super::legacy_budget::refuse_new_login(&h, &owner, &deps, &mut admitted).await?
             }
             Case::Items(operation) => {
                 super::super::item_forge_fusion_fixtures::exercise(operation, &h, &owner, &mut admitted)
