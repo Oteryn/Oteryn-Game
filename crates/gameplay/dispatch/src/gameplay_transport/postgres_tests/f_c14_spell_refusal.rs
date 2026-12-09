@@ -2,11 +2,12 @@ use super::cyclopedia_fixtures::support::exchange;
 use super::death_ml_loss_composed_fixtures::{current_fence, production_generation_with_pin};
 use super::fixture::{Harness, debug, id};
 use super::kill_reward_e2e_fixtures::scenario_thread::run_async;
-use super::tutorial_vitals_fixture::admit;
+use super::tutorial_vitals_fixture::{admit, native_asset_revisions, publish_native_activation};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::character_build::{
     BuildCause, BuildChangeRequest, BuildOccurrence, DurableBuildState, convert_vocation,
 };
+use crate::foundation::{ChannelContentPin, WorldId};
 use crate::gameplay_transport::connection::FirstEntryOutcome;
 use crate::spell::{Carrier, ManaCost, SpellBook, Vocation};
 use oteryn_protocol_oteryn::{CommandStatus, actor_spell as wire};
@@ -25,13 +26,37 @@ fn automatic_learning_preserves_manual_unlocks_and_cast_refuses_ineligible_spell
             .open_character_authority(&seal)
             .await
             .map_err(debug)?;
-        let mut deps = Dependencies::new()?;
-        let (controller, _) = production_generation_with_pin(deps.admitted.world_id, "content-1")?;
+        let world = WorldId::decode(&id(42)).map_err(debug)?;
+        let (controller, pin) = production_generation_with_pin(world, "content-1")?;
         let active = controller.active().ok_or("active generation")?;
         let formula = active
             .native_gameplay()
             .and_then(|native| native.training_formula())
             .ok_or("training formula")?;
+        let room = pin.qualified_room();
+        let channel_pin = ChannelContentPin::from_activation(
+            world,
+            pin.activation_sequence(),
+            pin.identity().server_artifact_digest(),
+            pin.identity().client_artifact_digest(),
+            room.frame_binding().digest(),
+            room.map_revision_digest(),
+            (2, 0, 7),
+        );
+        let mut deps = Dependencies::with_content(
+            channel_pin,
+            room.clone(),
+            crate::spell::cast::v1_spell_book().map_err(debug)?,
+        )?;
+        deps.combat_room = Some(room.clone());
+        publish_native_activation(&h, &pin).await?;
+        native_asset_revisions(&h, active).await?;
+        sqlx::query(
+            "INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)",
+        )
+        .bind(id(41).as_slice())
+        .execute(&h.pool)
+        .await?;
 
         // Paid and quest spells are both represented by learning_required in the cast book.
         let cases = [
@@ -108,10 +133,7 @@ fn automatic_learning_preserves_manual_unlocks_and_cast_refuses_ineligible_spell
             )
             .await
             .map_err(debug)?;
-        // Use the existing fixture's entry without a native equipment catalogue.
-        owner.active_generation = None;
         admit(&owner, &deps, &request).await?;
-        owner.active_generation = Some(active);
 
         let fence = current_fence(&owner, session).await?;
         let initial = h
