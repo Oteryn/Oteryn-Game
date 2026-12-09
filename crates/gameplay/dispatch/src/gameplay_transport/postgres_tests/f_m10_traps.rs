@@ -19,6 +19,7 @@ enum Case {
     OpenPvp,
     OptionalPvp,
     Occupied,
+    Interrupted,
 }
 
 // Crystal 201189f8 data/scripts/movements/trap.lua:1-8,23-44,59-69.
@@ -56,6 +57,14 @@ fn m10_traps_occupied_destination_preserves_actor_health_and_open_trap() -> Test
     )
 }
 
+#[test]
+fn m10_traps_recover_interrupted_step_publication_without_a_second_hit() -> TestResult {
+    on_thread(
+        Case::Interrupted,
+        "m10_traps_recover_interrupted_step_publication_without_a_second_hit",
+    )
+}
+
 fn on_thread(case: Case, name: &str) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
@@ -73,7 +82,13 @@ fn on_thread(case: Case, name: &str) -> TestResult {
 
 async fn scenario(admin: String, case: Case) -> TestResult {
     reset();
-    let harness = Harness::create_with_admission_seed(admin, "m10_traps", true, false).await?;
+    let tag = match case {
+        Case::OpenPvp => "m10_traps_open",
+        Case::OptionalPvp => "m10_traps_optional",
+        Case::Occupied => "m10_traps_occupied",
+        Case::Interrupted => "m10_traps_interrupted",
+    };
+    let harness = Harness::create_with_admission_seed(admin, tag, true, false).await?;
     prepare_current_session(&harness).await?;
     let seal = harness.recovery.seal_current().map_err(debug)?;
     let authority = harness
@@ -246,6 +261,66 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         drop(runtime);
         assert_eq!(health().await?, before);
         assert_eq!(tile_items(trigger)?, original);
+    } else if matches!(case, Case::Interrupted) {
+        use crate::gameplay_transport::paced_movement::{STEP_CALLBACK_BARRIER, StepCallback};
+        use std::sync::Arc;
+        use std::time::Duration;
+        use tokio::sync::Notify;
+
+        let before = health().await?;
+        let barrier = Arc::new((Notify::new(), Notify::new()));
+        {
+            // RottenMovement is the first deferred phase after the local trap effect.
+            // Drop the real STEP future here, before the transport can send its result.
+            let stepped = STEP_CALLBACK_BARRIER.scope(
+                (StepCallback::RottenMovement, Arc::clone(&barrier)),
+                regression_routed_step(&owner, deps.admitted, actor, StepDirection::East),
+            );
+            tokio::pin!(stepped);
+            tokio::select! {
+                reached = tokio::time::timeout(Duration::from_secs(5), barrier.0.notified()) => reached?,
+                outcome = &mut stepped => return Err(format!("STEP returned before its publication barrier: {outcome:?}").into()),
+            }
+        }
+        let after = health().await?;
+        let damage = before.checked_sub(after).ok_or("trap healed the player")?;
+        assert!(
+            (50..=100).contains(&damage),
+            "one blade hit before acknowledgement"
+        );
+        let transformed = tile_items(trigger)?;
+        assert!(transformed.contains(&2146));
+        assert!(!transformed.contains(&2145));
+        assert!(owner.states.step_publications.contains(actor, session));
+        let committed = owner
+            .runtime
+            .lock()
+            .await
+            .read_actor_position(actor)
+            .map_err(debug)?;
+        assert_eq!(
+            committed.position(),
+            at(i32::from(trigger.x), i32::from(trigger.y))
+        );
+        let recovered = owner
+            .drain_step_publication(actor, session)
+            .await
+            .map_err(debug)?;
+        assert_eq!(recovered, Some(committed));
+        assert_eq!(
+            owner
+                .drain_step_publication(actor, session)
+                .await
+                .map_err(debug)?,
+            None
+        );
+        assert!(!owner.states.step_publications.contains(actor, session));
+        assert_eq!(
+            health().await?,
+            after,
+            "recovery must not apply trap damage again"
+        );
+        assert_eq!(tile_items(trigger)?, transformed);
     } else {
         let mut previous = None;
         for (index, (&(position, _), &(open, closed, after_exit, minimum, maximum))) in
