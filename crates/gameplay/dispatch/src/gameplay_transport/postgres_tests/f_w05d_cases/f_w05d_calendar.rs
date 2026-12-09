@@ -6,7 +6,7 @@ use crate::foundation::{ChannelId, WorldId};
 use crate::gameplay_transport::connection::UseCommand;
 use oteryn_protocol_oteryn::world_event::decode_world_event_state;
 
-#[path = "support/world_event/reset_fixture.rs"]
+#[path = "../support/world_event/reset_fixture.rs"]
 mod reset_fixture;
 
 #[test]
@@ -42,7 +42,7 @@ async fn exercise(h: &Harness) -> TestResult {
         crate::content::native_gameplay::test_support::activated_with_loot_tables(
             world,
             Some(include_bytes!(
-                "../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
+                "../../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
             )),
         );
     let seal = h.recovery.seal_current().map_err(debug)?;
