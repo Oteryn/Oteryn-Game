@@ -155,6 +155,14 @@ fn unissued_refusal(
             CommandStatus::Rejected,
             encode_logout_result(LogoutResult::Busy).map_err(|_| "logout_refusal_encoding")?,
         ),
+        command_type
+            if command_type == u32::from(oteryn_protocol_oteryn::mail::COMMAND_TYPE_MAIL) =>
+        {
+            ParkedCommandExit::Reply(
+                CommandStatus::Accepted,
+                vec![oteryn_protocol_oteryn::mail::MailOutcome::Rejected as u8],
+            )
+        }
         COMMAND_TYPE_CHAT_INTENT => ParkedCommandExit::Reply(
             CommandStatus::Rejected,
             oteryn_protocol_oteryn::chat::encode_chat_intent_result(&ChatIntentResult {

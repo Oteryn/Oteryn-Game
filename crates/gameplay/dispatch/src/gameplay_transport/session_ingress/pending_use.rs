@@ -48,6 +48,10 @@ pub(in crate::gameplay_transport) enum UseReceipt {
         transaction: [u8; 16],
         converter: [u8; 16],
     },
+    Mail(
+        CurrentCharacterItemFence,
+        std::sync::Arc<super::super::mail::Receipt>,
+    ),
     MountTaming,
     NpcTrade(
         oteryn_protocol_oteryn::npc_service::NpcTradeIntent,

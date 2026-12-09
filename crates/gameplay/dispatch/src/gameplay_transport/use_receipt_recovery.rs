@@ -542,6 +542,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await;
         }
         let fence = lost.item_fence?;
+        if let UseReceipt::Mail(original, receipt) = &receipt {
+            if *original != fence {
+                return None;
+            }
+            return super::mail::recover(self, reference, fence, receipt).await;
+        }
         if let UseReceipt::RewardMint = receipt {
             let committed = self
                 .root
@@ -1216,6 +1222,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             | UseReceipt::HousePodiumSet(_)
             | UseReceipt::BankTalk
             | UseReceipt::NpcTrade(_, _)
+            | UseReceipt::Mail(..)
             | UseReceipt::Consumable(_)
             | UseReceipt::Forge(_)
             | UseReceipt::PackedNpcTrade

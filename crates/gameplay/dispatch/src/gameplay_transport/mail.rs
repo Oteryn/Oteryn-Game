@@ -8,10 +8,10 @@ use super::session_ingress::ItemMutationReceipt;
 use super::{ComposedFreshAdmission, connection::AdmittedSession, item_view::ItemKey};
 use crate::content::item_ref::ItemDefinitionIndex;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
-use crate::foundation::{CommandRef, ExactActorRef, GameSessionId};
+use crate::foundation::{CommandId, CommandRef, ExactActorRef, GameSessionId};
 use crate::map::overlay::TilePos;
 use oteryn_gameplay_durability::durability::mail::{
-    MailPostOutcome, MailPostRefusal, MailPostTarget,
+    MailPostOutcome, MailPostRefusal, MailPostReplay, MailPostTarget,
 };
 use oteryn_protocol_oteryn::mail::{MailIntent, MailOutcome, decode_intent};
 use oteryn_protocol_oteryn::world_map::MapDefinition;
@@ -52,6 +52,81 @@ macro_rules! composed_methods {
 }
 pub(super) use composed_methods;
 
+pub(super) enum Receipt {
+    Post { item: [u8; 16], mailbox: u64 },
+    Text(crate::durability::item_text::FrozenItemTextWriteBinding),
+}
+
+pub(super) fn retain_receipt(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    fence: CurrentCharacterItemFence,
+    command: CommandRef,
+    receipt: Receipt,
+) {
+    owner.states.command_ingress.set_use_receipt(
+        command,
+        Some(super::session_ingress::UseReceipt::Mail(
+            fence,
+            std::sync::Arc::new(receipt),
+        )),
+    );
+}
+
+pub(super) async fn recover(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    command: CommandRef,
+    fence: CurrentCharacterItemFence,
+    receipt: &Receipt,
+) -> Option<()> {
+    let outcome = match receipt {
+        Receipt::Post { item, mailbox } => match owner
+            .root
+            .read_admitted_mail_post_receipt(
+                owner.character,
+                owner.holder,
+                fence,
+                command,
+                *item,
+                *mailbox,
+            )
+            .await
+            .ok()??
+        {
+            MailPostReplay::Posted => MailOutcome::Posted,
+            MailPostReplay::Absent | MailPostReplay::Conflicting => MailOutcome::Rejected,
+        },
+        Receipt::Text(binding) => owner
+            .root
+            .reconcile_item_text_rewrite(owner.character, binding)
+            .await
+            .ok()?
+            .map_or(MailOutcome::Rejected, |_| MailOutcome::TextWritten),
+    };
+    owner
+        .states
+        .command_ingress
+        .complete_reconciled(command, false, &[outcome as u8])
+}
+
+fn failed_write(error: crate::durability::DurabilityError) -> Option<MailOutcome> {
+    use crate::durability::DurabilityError;
+    if let Some(busy) = super::checkout_outcome(&error) {
+        super::park_command(busy);
+        return None;
+    }
+    match error {
+        DurabilityError::CommitTransactionTimeout | DurabilityError::CommitRejected => {
+            Some(MailOutcome::Rejected)
+        }
+        error => {
+            if !super::command_write::record_use_error(&error) {
+                super::command_write::record_read_failed();
+            }
+            None
+        }
+    }
+}
+
 pub(super) async fn execute(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
@@ -89,6 +164,21 @@ pub(super) async fn execute(
     } else {
         MailPostTarget::ReplayOnly(placement_key)
     };
+    if matches!(
+        fence.runtime_scope,
+        crate::foundation::RuntimeScopeRefV1::Channel { .. }
+    ) {
+        let reference = CommandRef::new(admitted.game_session_id, CommandId::new(command_id).ok()?);
+        retain_receipt(
+            owner,
+            fence,
+            reference,
+            Receipt::Post {
+                item,
+                mailbox: placement_key,
+            },
+        );
+    }
     match owner
         .root
         .post_admitted_mail_with_target(
@@ -102,7 +192,7 @@ pub(super) async fn execute(
         .await
     {
         Ok(outcome) => Some(wire_post_outcome(outcome)),
-        Err(_) => None,
+        Err(error) => failed_write(error),
     }
 }
 

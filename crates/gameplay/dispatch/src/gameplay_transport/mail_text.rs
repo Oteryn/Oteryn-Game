@@ -34,13 +34,20 @@ pub(super) async fn execute(
                 text,
             };
             let binding = request.freeze_receipt_binding(fence.character_id);
-            owner.mark_house_command(
-                command,
-                fence,
-                crate::gameplay_transport::use_receipt_recovery::HouseCommandReceipt::Mail(
-                    binding.clone(),
-                ),
-            );
+            if matches!(
+                fence.runtime_scope,
+                crate::foundation::RuntimeScopeRefV1::Channel { .. }
+            ) {
+                super::retain_receipt(owner, fence, command, super::Receipt::Text(binding.clone()));
+            } else {
+                owner.mark_house_command(
+                    command,
+                    fence,
+                    crate::gameplay_transport::use_receipt_recovery::HouseCommandReceipt::Mail(
+                        binding.clone(),
+                    ),
+                );
+            }
             return match owner
                 .root
                 .reconcile_item_text_rewrite(owner.character, &binding)
@@ -135,6 +142,12 @@ pub(super) async fn execute(
             )
             .await
     } else {
+        super::retain_receipt(
+            owner,
+            fence,
+            command,
+            super::Receipt::Text(request.freeze_receipt_binding(fence.character_id)),
+        );
         owner
             .root
             .commit_item_text_rewrite(
@@ -151,6 +164,9 @@ pub(super) async fn execute(
     };
     match result {
         Ok(_) => Some(MailOutcome::TextWritten),
+        Err(ItemTextWriteError::Unavailable(error)) if house_origin.is_none() => {
+            super::failed_write(error)
+        }
         Err(error) => refusal(error),
     }
 }
