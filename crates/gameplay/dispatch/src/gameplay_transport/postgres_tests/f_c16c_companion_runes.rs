@@ -86,11 +86,8 @@ fn convince_one_mana_short_preserves_creature_and_charge() -> TestResult {
 }
 
 #[test]
-fn convince_at_cap_preserves_creature_mana_and_charge() -> TestResult {
-    scenario(
-        Case::Cap,
-        "convince_at_cap_preserves_creature_mana_and_charge",
-    )
+fn convince_reports_cap_before_insufficient_mana() -> TestResult {
+    scenario(Case::Cap, "convince_reports_cap_before_insufficient_mana")
 }
 
 #[test]
@@ -190,11 +187,9 @@ async fn run_case(admin: String, case: Case) -> TestResult {
         | Case::Stacked
         | Case::ConvinceReplay
         | Case::AnimateReplay => UseDisposition::Committed,
-        Case::MissingRevision => UseDisposition::RequirementNotMet,
+        Case::MissingRevision | Case::LowMana => UseDisposition::RequirementNotMet,
         Case::Pz => UseDisposition::ProtectionZone,
-        Case::LowMana | Case::Cap | Case::Controlled | Case::Los | Case::Occupied => {
-            UseDisposition::TargetIllegal
-        }
+        Case::Cap | Case::Controlled | Case::Los | Case::Occupied => UseDisposition::TargetIllegal,
     };
     let committed = expected == UseDisposition::Committed;
     let harness = Harness::create_with_admission_seed(admin, "f_c16c", true, false).await?;
@@ -549,8 +544,8 @@ async fn run_case(admin: String, case: Case) -> TestResult {
                     CharacterCastFacts {
                         level: 50,
                         max_mana: match case {
-                            Case::ExactMana | Case::Cap => RAT_MANA,
-                            Case::LowMana => RAT_MANA - 1,
+                            Case::ExactMana => RAT_MANA,
+                            Case::LowMana | Case::Cap => RAT_MANA - 1,
                             _ => 2000,
                         },
                         magic_level: u32::from(magic_level),
@@ -581,8 +576,8 @@ async fn run_case(admin: String, case: Case) -> TestResult {
             .vitals()
     };
     match case {
-        Case::ExactMana | Case::Cap => assert_eq!(before.mana, RAT_MANA),
-        Case::LowMana => assert_eq!(before.mana, RAT_MANA - 1),
+        Case::ExactMana => assert_eq!(before.mana, RAT_MANA),
+        Case::LowMana | Case::Cap => assert_eq!(before.mana, RAT_MANA - 1),
         _ => (),
     }
     let cue = if committed && !replay {
