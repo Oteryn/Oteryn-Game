@@ -26,7 +26,8 @@ use oteryn_protocol_oteryn::{
 use tokio::io::AsyncWriteExt;
 
 const OUTFIT: &str = "oteryn:outfit.yalaharian";
-const MOUNT: &str = "oteryn:content.mount.war_bear";
+const MOUNT: &str = "oteryn:content.mount.reliable_ram";
+const MOUNT_LOOK: u32 = 1934;
 const QUEST: &str = "crystal-9f5a72c-quest-rewards-v1";
 
 #[test]
@@ -50,27 +51,9 @@ fn earned_outfit_addon_and_mount_survive_lost_apply_reply_and_reload() -> TestRe
         let (controller, pin) =
             production_generation_with_pin(WorldId::decode(&id(42)).map_err(debug)?, "content-1")?;
         super::tutorial_vitals_fixture::publish_native_activation(&harness, &pin).await?;
-        record_prior_grant(
-            &harness,
-            "oteryn:outfit.yalaharian/quest-grant/0",
-            QUEST,
-            "quest",
-        )
-        .await?;
-        record_prior_grant(
-            &harness,
-            "oteryn:outfit.yalaharian/quest-grant/1",
-            QUEST,
-            "quest",
-        )
-        .await?;
-        record_prior_grant(
-            &harness,
-            "oteryn:taming.war_bear",
-            "mount-taming-v1",
-            "mount_taming",
-        )
-        .await?;
+        record_prior_grant(&harness, "oteryn:outfit.yalaharian/quest-grant/0").await?;
+        record_prior_grant(&harness, "oteryn:outfit.yalaharian/quest-grant/1").await?;
+        record_prior_grant(&harness, "oteryn:content.mount.reliable_ram/quest-grant").await?;
         let room = pin.qualified_room().clone();
         let (channel_pin, _, _, _) = pin.into_channel_parts();
         let deps = Dependencies::with_content(
@@ -187,13 +170,7 @@ fn earned_outfit_addon_and_mount_survive_lost_apply_reply_and_reload() -> TestRe
                 .await,
             ControlLossResult::Recorded
         );
-        record_prior_grant(
-            &harness,
-            "oteryn:outfit.yalaharian/quest-grant/2",
-            QUEST,
-            "quest",
-        )
-        .await?;
+        record_prior_grant(&harness, "oteryn:outfit.yalaharian/quest-grant/2").await?;
         let token = RecoverySource::token(71)?;
         let mut resumed = owner
             .resume(ResumeAttempt {
@@ -318,7 +295,7 @@ fn earned_outfit_addon_and_mount_survive_lost_apply_reply_and_reload() -> TestRe
             .await
             .actor_motion(deps.actor)
             .ok_or("riding after reload")?;
-        assert_eq!((mount_look, speed_bonus), (370, 10));
+        assert_eq!((mount_look, speed_bonus), (MOUNT_LOOK, 10));
         let observer_session = GameSessionId::decode(&id(110)).map_err(debug)?;
         for view in [
             resumed,
@@ -336,7 +313,7 @@ fn earned_outfit_addon_and_mount_survive_lost_apply_reply_and_reload() -> TestRe
                 .find(|entry| entry.entity == entity)
                 .and_then(|entry| entry.motion)
                 .ok_or("mount look from visibility")?;
-            assert_eq!(motion.mount_look_type, 370);
+            assert_eq!(motion.mount_look_type, MOUNT_LOOK);
             let binding = bindings
                 .iter()
                 .find(|entry| entry.entity == entity)
@@ -360,18 +337,18 @@ fn earned_outfit_addon_and_mount_survive_lost_apply_reply_and_reload() -> TestRe
     })
 }
 
-async fn record_prior_grant(h: &Harness, key: &str, provenance: &str, kind: &str) -> TestResult {
+async fn record_prior_grant(h: &Harness, key: &str) -> TestResult {
     let occurrence = crate::operator_files::uuid_v7().map_err(debug)?;
     sqlx::query("WITH event AS (
         INSERT INTO game_account_appearance_unlock_receipts
         (grant_occurrence_id,account_id,unlock_key,content_revision,granting_character_id,source_kind,source_event_id)
-        SELECT encode($1,'hex')::uuid,account_id,$2,$3,character_id,$4,$1
-        FROM game_character_roots WHERE character_id=encode($5,'hex')::uuid
+        SELECT encode($1,'hex')::uuid,account_id,$2,$3,character_id,'quest',$1
+        FROM game_character_roots WHERE character_id=encode($4,'hex')::uuid
         RETURNING grant_occurrence_id,account_id,unlock_key
     )
     INSERT INTO game_account_appearance_unlocks(account_id,unlock_key,grant_occurrence_id)
     SELECT account_id,unlock_key,grant_occurrence_id FROM event")
-        .bind(occurrence.as_slice()).bind(key).bind(provenance).bind(kind).bind(id(41).as_slice())
+        .bind(occurrence.as_slice()).bind(key).bind(QUEST).bind(id(41).as_slice())
         .execute(&h.pool).await?;
     Ok(())
 }
