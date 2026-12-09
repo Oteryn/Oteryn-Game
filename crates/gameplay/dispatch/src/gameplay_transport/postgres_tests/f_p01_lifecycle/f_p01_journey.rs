@@ -373,7 +373,7 @@ fn scenario() -> TestResult {
                 states: &mut states,
                 attack: &mut attack,
                 catalogue: owner.imported_charms,
-                root: decision_root,
+                root: decision_root.clone(),
             }
             .dodge_source_attack(
                 &runtime,
@@ -434,7 +434,7 @@ fn scenario() -> TestResult {
                 states: &mut states,
                 attack: &mut attack,
                 catalogue: owner.imported_charms,
-                root: decision_root,
+                root: decision_root.clone(),
             }
             .dodge_source_attack(
                 &runtime,
