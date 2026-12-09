@@ -574,7 +574,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 crate::gameplay_transport::session_ingress::CommandAction::Pending => continue,
                 crate::gameplay_transport::session_ingress::CommandAction::Replay(frame, binding) => {
                     Box::pin(super::outbound::replay(
-                        stream, authority, &mut admitted, command, frame, &binding,
+                        stream, authority, &mut admitted, command, frame, &binding, services.items.as_ref(),
                     )).await?;
                     continue;
                 }
@@ -950,7 +950,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                             command,
                             crate::durability::with_pass_issuance_deadline(
                                 deadline,
-                                Box::pin(queue.logout(stream, authority, original, route::WaitingCommands { admitted: &mut admitted, commands: &mut commands, integrity, require_session_binding, interval: policy.interval })),
+                                Box::pin(queue.logout(stream, authority, original, route::WaitingCommands { admitted: &mut admitted, commands: &mut commands, integrity, item_view: services.items.as_ref(), require_session_binding, interval: policy.interval })),
                             ),
                         )
                         .await;

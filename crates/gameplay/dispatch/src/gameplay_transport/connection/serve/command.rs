@@ -313,6 +313,7 @@ async fn begin_command(
                 command,
                 frame,
                 &binding,
+                session.item_view.as_ref(),
             ))
             .await;
             session.sequence = session.admitted.continuity.server_sequence;

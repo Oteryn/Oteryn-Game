@@ -182,6 +182,10 @@ async fn scenario(admin: String) -> TestResult {
                 // Drop the first result at the transport boundary, then resend the
                 // same command id and target after the item leaves the backpack.
                 let original = wire.next - 1;
+                assert_eq!(
+                    wire.look_with_id(original, ItemLookTarget::Item(goblet), CommandStatus::DuplicateReplay).await?,
+                    ItemLookResult::Text(text)
+                );
                 // Change fixture custody while keeping the authored text available in PG.
                 let mut fixture_edit = harness.pool.begin().await?;
                 sqlx::query("SET LOCAL session_replication_role = replica")
