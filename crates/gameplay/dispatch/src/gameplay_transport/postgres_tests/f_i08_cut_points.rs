@@ -555,7 +555,7 @@ async fn bag_lifecycle(harness: &Harness, source: [u8; 16]) -> TestResult<(i64, 
 async fn assert_bag_kept(harness: &Harness, source: [u8; 16]) -> TestResult {
     assert_eq!(bag_lifecycle(harness, source).await?, (1, 1));
     let placement: (Vec<u8>, i64) = sqlx::query_as(
-        "SELECT uuid_send(parent_item_instance_id), placement_ordinal
+        "SELECT uuid_send(parent_item_instance_id), placement_ordinal::bigint
          FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid",
     )
     .bind(source.as_slice())
