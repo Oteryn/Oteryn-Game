@@ -60,9 +60,10 @@ fn cyclopedia_map_bevy_browses_subareas_and_submits_poi_exploration()
         raw_feature::{CommandStatus, FeatureCommand, GatedCommandResult},
     };
     fn receive(
+        outbox: &Outbox,
         rx: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
     ) -> Result<FeatureCommand, Box<dyn std::error::Error>> {
-        let PlayCommand::Feature(command) = rx.try_recv()? else {
+        let Some(command) = outbox.fixture_feature_command(rx.try_recv()?) else {
             return Err("feature command".into());
         };
         assert_eq!(command.capability, 57);
@@ -95,7 +96,7 @@ fn cyclopedia_map_bevy_browses_subareas_and_submits_poi_exploration()
     outbox.bevy_cyclopedia_map_selected();
     link.cyclopedia_atlas_open();
     let mut app = fixture(link)?;
-    let regions = receive(&mut rx)?;
+    let regions = receive(&outbox, &mut rx)?;
     assert_eq!(
         wire::decode_request(&regions.payload)
             .map_err(|e| format!("{e:?}"))?
@@ -119,7 +120,7 @@ fn cyclopedia_map_bevy_browses_subareas_and_submits_poi_exploration()
     );
     app.update();
     click(&mut app, Kind::Atlas(3))?;
-    let subareas = receive(&mut rx)?;
+    let subareas = receive(&outbox, &mut rx)?;
     assert_eq!(
         wire::decode_request(&subareas.payload)
             .map_err(|e| format!("{e:?}"))?
@@ -144,7 +145,7 @@ fn cyclopedia_map_bevy_browses_subareas_and_submits_poi_exploration()
     app.update();
     assert!(has_text(&mut app, "Quays"));
     click(&mut app, Kind::Atlas(5))?;
-    let geometry = receive(&mut rx)?;
+    let geometry = receive(&outbox, &mut rx)?;
     let request = wire::decode_request(&geometry.payload).map_err(|e| format!("{e:?}"))?;
     assert_eq!((request.area, request.floor), (2, 7));
     let geometry_data = |floor| -> Result<Vec<u8>, String> {
@@ -169,19 +170,19 @@ fn cyclopedia_map_bevy_browses_subareas_and_submits_poi_exploration()
     click(&mut app, Kind::Surface)?;
     assert!(has_text(&mut app, "Surface view"));
     click(&mut app, Kind::Atlas(7))?;
-    let down = receive(&mut rx)?;
+    let down = receive(&outbox, &mut rx)?;
     reply(&outbox, &down, geometry_data(8)?);
     app.update();
     assert!(has_text(&mut app, "Map view"));
     click(&mut app, Kind::Atlas(6))?;
-    let up = receive(&mut rx)?;
+    let up = receive(&outbox, &mut rx)?;
     reply(&outbox, &up, geometry_data(7)?);
     app.update();
     assert!(has_text(&mut app, "Surface view"));
     click(&mut app, Kind::Opacity)?;
     assert!(has_text(&mut app, "Background floors: 100%"));
     click(&mut app, Kind::Atlas(6))?;
-    let upstairs = receive(&mut rx)?;
+    let upstairs = receive(&outbox, &mut rx)?;
     reply(&outbox, &upstairs, geometry_data(6)?);
     app.update();
     click(&mut app, Kind::Opacity)?;
@@ -189,11 +190,11 @@ fn cyclopedia_map_bevy_browses_subareas_and_submits_poi_exploration()
     click(&mut app, Kind::Surface)?;
     assert!(has_text(&mut app, "Map view"));
     click(&mut app, Kind::Atlas(7))?;
-    let downstairs = receive(&mut rx)?;
+    let downstairs = receive(&outbox, &mut rx)?;
     reply(&outbox, &downstairs, geometry_data(7)?);
     app.update();
     click(&mut app, Kind::Explore(Intent::Start))?;
-    let start = receive(&mut rx)?;
+    let start = receive(&outbox, &mut rx)?;
     assert_eq!(
         (start.kind, &start.payload),
         (
@@ -201,8 +202,6 @@ fn cyclopedia_map_bevy_browses_subareas_and_submits_poi_exploration()
             &map::request(1, 0).map_err(|e| format!("{e:?}"))?.1
         )
     );
-    let speed = receive(&mut rx)?;
-    reply(&outbox, &speed, 0u16.to_le_bytes().to_vec());
     reply(
         &outbox,
         &start,
@@ -219,6 +218,8 @@ fn cyclopedia_map_bevy_browses_subareas_and_submits_poi_exploration()
         })
         .map_err(|e| format!("{e:?}"))?,
     );
+    let speed = outbox.fixture_next_feature().ok_or("speed continuation")?;
+    reply(&outbox, &speed, 0u16.to_le_bytes().to_vec());
     app.update();
     assert!(has_text(&mut app, "◆"));
     assert!(has_text(&mut app, "Found 1/7"));
@@ -238,7 +239,7 @@ fn cyclopedia_map_bevy_browses_subareas_and_submits_poi_exploration()
     click(&mut app, Kind::ShowFlags)?;
     assert!(has_text(&mut app, "Harbour flag"));
     click(&mut app, Kind::Explore(Intent::Find))?;
-    let find = receive(&mut rx)?;
+    let find = receive(&outbox, &mut rx)?;
     assert_eq!(
         find.payload,
         map::request(3, 0).map_err(|e| format!("{e:?}"))?.1
@@ -273,7 +274,7 @@ fn cyclopedia_map_bevy_resets_pois_donates_and_pages_the_region_atlas()
     let mut app = fixture(link)?;
     let receive = |rx: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>|
      -> Result<FeatureCommand, Box<dyn std::error::Error>> {
-        let PlayCommand::Feature(command) = rx.try_recv()? else {
+        let Some(command) = outbox.fixture_feature_command(rx.try_recv()?) else {
             return Err("feature command".into());
         };
         assert_eq!(command.capability, 57);
@@ -335,10 +336,10 @@ fn cyclopedia_map_bevy_resets_pois_donates_and_pages_the_region_atlas()
         (shuffle.kind, &shuffle.payload),
         (73, &map::request(2, 0).map_err(|e| format!("{e:?}"))?.1)
     );
-    let speed = receive(&mut rx)?;
+    reply(&shuffle, result.clone());
+    let speed = outbox.fixture_next_feature().ok_or("speed continuation")?;
     assert_eq!(speed.kind, 6178);
     reply(&speed, 0u16.to_le_bytes().to_vec());
-    reply(&shuffle, result.clone());
     app.update();
     assert!(has_text(&mut app, "Found 0/7"));
     for mut gold in app
@@ -407,7 +408,7 @@ fn ready() -> Result<Ready, Box<dyn std::error::Error>> {
     outbox.bevy_cyclopedia_map_selected();
     link.cyclopedia_atlas_open();
     let mut app = fixture(link)?;
-    let regions = feature(&mut rx)?;
+    let regions = feature(&outbox, &mut rx)?;
     reply(
         &outbox,
         &regions,
@@ -427,9 +428,10 @@ fn ready() -> Result<Ready, Box<dyn std::error::Error>> {
     Ok((app, rx, outbox))
 }
 fn feature(
+    outbox: &crate::play::Outbox,
     rx: &mut tokio::sync::mpsc::UnboundedReceiver<crate::combat_input::PlayCommand>,
 ) -> Result<oteryn_client_runtime::raw_feature::FeatureCommand, Box<dyn std::error::Error>> {
-    let crate::combat_input::PlayCommand::Feature(command) = rx.try_recv()? else {
+    let Some(command) = outbox.fixture_feature_command(rx.try_recv()?) else {
         return Err("feature command".into());
     };
     assert_eq!(command.capability, 57);
@@ -505,16 +507,16 @@ fn cyclopedia_map_renders_the_confirmed_discovery_speed_bonus()
 
     link(&app)?.cyclopedia_map_edit(0, "100".into());
     link(&app)?.cyclopedia_map_request(Intent::Donate);
-    reply(&outbox, &feature(&mut rx)?, progress.clone());
+    reply(&outbox, &feature(&outbox, &mut rx)?, progress.clone());
     assert_unconfirmed(&mut app);
 
     press(&mut app, Kind::Explore(Intent::Query))?;
-    let query = feature(&mut rx)?;
+    let query = feature(&outbox, &mut rx)?;
     let (kind, payload) = map::request(0, 0).map_err(|error| format!("{error:?}"))?;
     assert_eq!((query.kind, &query.payload), (kind, &payload));
-    let speed = feature(&mut rx)?;
-    assert_eq!(speed.kind, map::COMMAND_TYPE_CYCLOPEDIA_SPEED_QUERY);
     reply(&outbox, &query, progress.clone());
+    let speed = outbox.fixture_next_feature().ok_or("speed continuation")?;
+    assert_eq!(speed.kind, map::COMMAND_TYPE_CYCLOPEDIA_SPEED_QUERY);
     reply(&outbox, &speed, 147u16.to_le_bytes().to_vec());
     app.update();
     assert!(has_text(&mut app, "Current discovery speed bonus: +147"));
@@ -536,7 +538,7 @@ fn cyclopedia_map_renders_the_confirmed_discovery_speed_bonus()
         },
     )]);
     link(&app)?.cyclopedia_atlas_open();
-    let atlas = feature(&mut rx)?;
+    let atlas = feature(&outbox, &mut rx)?;
     assert_unconfirmed(&mut app);
     reply(&outbox, &atlas, vec![]);
     app.update();
@@ -550,8 +552,8 @@ fn cyclopedia_map_renders_the_confirmed_discovery_speed_bonus()
         (oteryn_client_runtime::CommandStatus::Accepted, vec![0]),
     ] {
         press(&mut app, Kind::Explore(Intent::Query))?;
-        reply(&outbox, &feature(&mut rx)?, progress.clone());
-        let speed = feature(&mut rx)?;
+        reply(&outbox, &feature(&outbox, &mut rx)?, progress.clone());
+        let speed = outbox.fixture_next_feature().ok_or("speed continuation")?;
         outbox.bevy_cyclopedia_map_reply(
             &speed,
             &oteryn_session::GatedCommandResult {
@@ -596,7 +598,7 @@ fn area_view_and_separator_change_the_rendered_map_pixels() -> Result<(), Box<dy
     app.world_mut().resource_mut::<terrain::Cache>().root =
         Some(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
     press(&mut app, Kind::Atlas(6))?;
-    let cmd = feature(&mut rx)?;
+    let cmd = feature(&outbox, &mut rx)?;
     reply(
         &outbox,
         &cmd,
@@ -765,7 +767,7 @@ fn cyclopedia_map_renders_shared_local_marker_shapes_and_palettes()
         }
     }
     press(&mut app, Kind::Atlas(6))?;
-    let cmd = feature(&mut rx)?;
+    let cmd = feature(&outbox, &mut rx)?;
     reply(
         &outbox,
         &cmd,
@@ -802,7 +804,7 @@ fn cyclopedia_map_queries_and_draws_area_and_subarea_raid_warnings()
 
     let (mut app, mut rx, outbox) = ready()?;
     press(&mut app, Kind::Atlas(5))?;
-    let geometry = feature(&mut rx)?;
+    let geometry = feature(&outbox, &mut rx)?;
     reply(
         &outbox,
         &geometry,

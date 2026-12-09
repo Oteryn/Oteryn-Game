@@ -483,7 +483,7 @@ fn equipped_hand_refreshes_proficiency(
         true,
     );
     app.update();
-    let PlayCommand::Feature(request) = commands.try_recv()? else {
+    let Some(request) = outbox.fixture_feature_command(commands.try_recv()?) else {
         return Err("expected proficiency catalogue request".into());
     };
     assert_eq!(request.capability, 195);
@@ -549,7 +549,9 @@ fn equipped_hand_refreshes_proficiency(
     app.update();
     assert!(label(&mut app)?.is_empty());
     assert!(
-        matches!(commands.try_recv()?, PlayCommand::Feature(command) if command.capability == 195)
+        outbox
+            .fixture_feature_command(commands.try_recv()?)
+            .is_some_and(|command| command.capability == 195)
     );
     Ok(())
 }

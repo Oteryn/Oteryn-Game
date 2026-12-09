@@ -28,8 +28,8 @@ fn gameplay_options_cancel_chase_before_manual_step() -> Result<(), Box<dyn std:
         matches!(commands.try_recv()?, PlayCommand::Combat(CombatCommand::Modes(modes)) if modes.chase == ChaseMode::Stand)
     );
     assert_eq!(
-        commands.try_recv()?,
-        PlayCommand::Step(crate::input::StepDir::North)
+        link.fixture_step_command(commands.try_recv()?),
+        Some(crate::input::StepDir::North)
     );
     Ok(())
 }

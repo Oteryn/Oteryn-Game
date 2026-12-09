@@ -415,8 +415,6 @@ struct Skin {
     unchecked: Handle<Image>,
 }
 
-const DIALOG_LAYER: i32 = 160;
-
 #[derive(Component)]
 pub(super) struct PremiumLootControl;
 
@@ -463,6 +461,8 @@ fn refresh_house_auction(owner: NonSend<HostOwner>) {
         play.link.refresh_house_auction_after_bid();
     }
 }
+
+const DIALOG_LAYER: i32 = 160;
 
 pub(super) fn install(app: &mut App) {
     app.add_systems(Startup, setup)

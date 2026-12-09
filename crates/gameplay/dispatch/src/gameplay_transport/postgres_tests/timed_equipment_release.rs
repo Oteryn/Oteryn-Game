@@ -127,24 +127,59 @@ fn exercise() -> TestResult {
             assert_eq!(outcome, EquipmentMoveResult::Unknown);
             assert!(stream.requires_receipt(command_id));
             drop(stream);
-            let (recovered, checkpointed) = tokio::time::timeout(
-                std::time::Duration::from_secs(10),
-                async {
-                    tokio::join!(
-                        recover(&owner, admitted, reference),
-                        owner.checkpoint_timed_equipment(deps.actor, session, false)
-                    )
-                },
-            )
+            // The lost COMMIT acknowledgement retires the single holder. Observe its
+            // replacement before starting either of the two follow-up operations.
+            owner.root.await_ready().await?;
+            use crate::durability::DurabilityError;
+            use crate::gameplay_transport::use_receipt_recovery::MOVE_RECOVERY_TERMINAL_BUSY;
+
+            let checkpoint = || async {
+                let _permit = owner.spell_lane_permit().await?;
+                owner.root.await_ready().await?;
+                owner.checkpoint_equipment_clock(deps.actor, session, false).await
+            };
+            let recovering = || async {
+                MOVE_RECOVERY_TERMINAL_BUSY
+                    .scope(std::cell::Cell::new(None), async {
+                        let result = recover(&owner, admitted, reference).await;
+                        match (result, MOVE_RECOVERY_TERMINAL_BUSY.with(std::cell::Cell::get)) {
+                            (Err(_), Some(busy)) => Err(DurabilityError::HolderBusy(busy).into()),
+                            (result, _) => result,
+                        }
+                    })
+                    .await
+            };
+            let (next, payload) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                let (recovered, checkpointed) = tokio::join!(recovering(), checkpoint());
+                let replay = match recovered {
+                    Err(error) if matches!(error.downcast_ref::<DurabilityError>(),
+                        Some(DurabilityError::HolderBusy(_))) => {
+                        eprintln!("TIMED_EQUIPMENT_RECEIPT_CHECKOUT_BUSY command={command_id}");
+                        owner.root.await_ready().await?;
+                        recovering().await?
+                    }
+                    result => result?,
+                };
+                let checkpointed = match checkpointed {
+                    Err(error) if error.terminal_holder_busy() => {
+                        eprintln!("TIMED_EQUIPMENT_CHECKPOINT_CHECKOUT_BUSY command={command_id}");
+                        checkpoint().await
+                    }
+                    result => result,
+                };
+                checkpointed.map_err(|error| format!("the concurrent timed checkpoint failed: {error:?}"))?;
+                Ok::<_, Box<dyn std::error::Error>>(replay)
+            })
             .await
-            .map_err(|_| "receipt settlement/checkpoint interleaving timed out")?;
-            let (next, payload) = recovered?;
+            .map_err(|_| "receipt settlement/checkpoint interleaving timed out")??;
             admitted = next;
             assert_eq!(
                 item_view::decode_item_move_result(&payload).map_err(debug)?,
                 item_view::ItemMoveOutcome::Moved
             );
-            assert!(checkpointed, "the concurrent timed checkpoint must settle");
+            eprintln!(
+                "TIMED_EQUIPMENT_RECEIPT_RECOVERED command={command_id} worn={worn} outcome=Moved"
+            );
             let runtime = owner.runtime.lock().await;
             let states = owner.states.spell_states.lock().await;
             let state = states
@@ -180,6 +215,9 @@ fn exercise() -> TestResult {
         let remaining = budget().await?.ok_or("forced grace checkpoint")?;
         assert!(remaining <= saved - i64::try_from(elapsed.as_millis())?);
         assert!(remaining > saved - 60_000);
+        eprintln!(
+            "TIMED_EQUIPMENT_GRACE_RELEASED remaining_ms={remaining} saved_ms={saved}"
+        );
         Ok(())
     })
 }

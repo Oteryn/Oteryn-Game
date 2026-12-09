@@ -299,11 +299,12 @@ pub async fn execute_offline_character_admin(
     timeout(
         COMMAND_TIMEOUT,
         DurabilityRoot::with_holder_owner(async {
-            let reply =
-                match execute_sealing(root, &scope, envelope.clone(), Some(seal), true).await {
-                    Node(reply) => reply,
-                    sealed @ NoEffect(_) => return sealed,
-                };
+            let reply = match execute_with_receipt(root, &scope, envelope.clone(), Some(seal), true)
+                .await
+            {
+                Node(reply) => reply,
+                receipt @ NoEffect(_) => return receipt,
+            };
             if let Reply::NotIssued { code } = reply
                 && !code.retryable()
                 && root.await_ready().await.is_ok()
@@ -372,17 +373,28 @@ async fn offline_receipt(
     .await
     .map_err(read_error)?;
     let Some((binding, value)) = retained else {
-        let terminal: Option<sqlx::types::Json<NoEffectReceipt>> =
-            sqlx::query_scalar("SELECT game_admin_reconcile_offline_refusal($1,$2,NULL)")
-                .bind(sqlx::types::Json(request))
-                .bind(&envelope.agent_id)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(read_error)?;
+        let terminal: Option<(bool, sqlx::types::Json<NoEffectReceipt>)> = sqlx::query_as(
+            "SELECT a.envelope=$1,a.receipt FROM admin_effect_attempts a
+             JOIN admin_effect_commands c USING(operation_id) JOIN admin_effect_owners o USING(route)
+             WHERE a.request_id=$2::text::uuid AND a.state='no_effect'
+               AND a.agent_id=o.agent_id AND a.owner_epoch=o.owner_epoch AND o.agent_id=$3
+               AND (a.envelope=$1 OR (a.envelope->>'operation'='character.transfer.placement'
+                   AND a.receipt->>'reason'='ADM_PRECONDITION_FAILED'))",
+        )
+        .bind(sqlx::types::Json(request))
+        .bind(&request.request_id)
+        .bind(&envelope.agent_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(read_error)?;
         // Assignment resolution needs a ready holder immediately after this lookup.
         tx.rollback().await.map_err(read_error)?;
         holder.return_to_pool().await;
-        return Ok(terminal.map(|receipt| OfflineCharacterAdminReply::NoEffect(receipt.0)));
+        return match terminal {
+            Some((true, receipt)) => Ok(Some(OfflineCharacterAdminReply::NoEffect(receipt.0))),
+            Some((false, _)) => Err(refused(E::AdmIdempotencyConflict)),
+            None => Ok(None),
+        };
     };
     let request_json = serde_json::to_value(request).map_err(|_| refused(E::AdmInvalidParams))?;
     let attempt = lock_effect_attempt(&mut tx, &request_json, &envelope.agent_id)
@@ -481,16 +493,14 @@ async fn execute_with_recovery(
     envelope: NodeAdminRequest,
     recovery: Option<&SealedCharacterRecoveryFence<'_>>,
 ) -> Reply {
-    match execute_sealing(root, scope, envelope, recovery, false).await {
+    match execute_with_receipt(root, scope, envelope, recovery, false).await {
         OfflineCharacterAdminReply::Node(reply) => reply,
-        OfflineCharacterAdminReply::NoEffect(receipt) => Reply::NotIssued {
-            code: receipt.reason,
-        },
+        OfflineCharacterAdminReply::NoEffect(receipt) => refused(receipt.reason),
     }
 }
 
 /// With `seal_refusal`, a final refusal is sealed by the transaction that observed it.
-async fn execute_sealing(
+async fn execute_with_receipt(
     root: &DurabilityRoot,
     scope: &Scope<'_>,
     envelope: NodeAdminRequest,
@@ -503,11 +513,11 @@ async fn execute_sealing(
     }
     let input = match Validated::new(scope, envelope) {
         Ok(input) => input,
-        Err(code) => return Node(Reply::NotIssued { code }),
+        Err(code) => return Node(refused(code)),
     };
     let mut holder = match root.checkout_ready().checkout_outcome() {
         CheckoutOutcome::Acquired(holder) => holder,
-        CheckoutOutcome::Busy(_) => return Node(Reply::NotIssued { code: E::AdmBusy }),
+        CheckoutOutcome::Busy(_) => return Node(refused(E::AdmBusy)),
         CheckoutOutcome::Failed(error) => {
             return Node(refused(match error {
                 DurabilityError::RootTaskFailed => E::AdmTargetUnavailable,
@@ -539,25 +549,22 @@ async fn execute_sealing(
             prepare(root, &mut holder, scope, input, recovery, seal_refusal).await
         }
     };
-    match prepared {
-        Ok(Prepared::Replied(reply)) => Node(reply),
-        Ok(Prepared::Commit(tx, receipt)) => Node(match tx.commit().await {
-            Ok(()) => Reply::Completed { receipt },
-            Err(error) if authority_deadline_elapsed(&error) => refused(E::AdmExpired),
-            Err(_) => Reply::IssuedUnknown,
-        }),
-        Ok(Prepared::Sealed(tx, receipt)) => match tx.commit().await {
-            Ok(()) => NoEffect(receipt),
-            Err(_) => Node(Reply::IssuedUnknown),
-        },
-        Err(reply) => Node(reply),
+    let (tx, reply) = match prepared {
+        Ok(Prepared::Commit(tx, receipt)) => (tx, Node(Reply::Completed { receipt })),
+        Ok(Prepared::CommitRefusal(tx, receipt)) => (tx, NoEffect(receipt)),
+        Ok(Prepared::Replied(reply)) | Err(reply) => return Node(reply),
+    };
+    match tx.commit().await {
+        Ok(()) => reply,
+        Err(error) if authority_deadline_elapsed(&error) => Node(refused(E::AdmExpired)),
+        Err(_) => Node(Reply::IssuedUnknown),
     }
 }
 
 enum Prepared<'a> {
     Replied(Reply),
     Commit(PgTransaction<'a>, Box<NodeReceipt>),
-    Sealed(PgTransaction<'a>, NoEffectReceipt),
+    CommitRefusal(PgTransaction<'a>, NoEffectReceipt),
 }
 
 /// What [`prepare_in`] leaves for its transaction once no refusal escaped it.
@@ -565,6 +572,7 @@ enum Step {
     Replied(Reply),
     CommitThenReply(Reply),
     Commit(Box<NodeReceipt>),
+    CommitRefusal(NoEffectReceipt),
 }
 
 async fn prepare<'a>(
@@ -584,6 +592,7 @@ async fn prepare<'a>(
             return Ok(Prepared::Replied(reply));
         }
         Ok(Step::Commit(receipt)) => return Ok(Prepared::Commit(tx, receipt)),
+        Ok(Step::CommitRefusal(receipt)) => return Ok(Prepared::CommitRefusal(tx, receipt)),
         Err(reply) => reply,
     };
     // The blocker this transaction observed is still locked by it, so the
@@ -604,7 +613,7 @@ async fn prepare<'a>(
             .fetch_one(&mut *tx)
             .await
     {
-        return Ok(Prepared::Sealed(tx, receipt));
+        return Ok(Prepared::CommitRefusal(tx, receipt));
     }
     Err(reply)
 }
@@ -683,7 +692,7 @@ async fn prepare_in(
     let canonical_preview = attempt != Attempt::Legacy;
     let mut preview_revision = None;
     let (result, preview) = if let NodeCommand::CharacterTransferPlacement(params) = input.command {
-        placement::execute(
+        match placement::execute(
             root,
             tx,
             scope,
@@ -692,7 +701,25 @@ async fn prepare_in(
             &input.envelope.agent_id,
             *params,
         )
-        .await?
+        .await
+        {
+            Err(Reply::NotIssued {
+                code: E::AdmPreconditionFailed,
+            }) => {
+                let receipt: Option<sqlx::types::Json<NoEffectReceipt>> =
+                    sqlx::query_scalar("SELECT game_admin_seal_placement_store_hold($1,$2)")
+                        .bind(&request_json)
+                        .bind(&input.envelope.agent_id)
+                        .fetch_one(&mut **tx)
+                        .await
+                        .map_err(write_error)?;
+                let Some(receipt) = receipt else {
+                    return Err(refused(E::AdmPreconditionFailed));
+                };
+                return Ok(Step::CommitRefusal(receipt.0));
+            }
+            result => result?,
+        }
     } else {
         let mut admission = AdmissionFence::lock(tx).await.map_err(read_error)?;
         check_custody(admission.connection(), scope).await?;

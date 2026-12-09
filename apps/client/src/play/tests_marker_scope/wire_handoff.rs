@@ -1,5 +1,4 @@
 use super::{play_channel, run_session};
-use crate::combat_input::PlayCommand;
 use crate::play::mailbox::lock;
 use oteryn_foundation::CancellationToken;
 use oteryn_session::test_support::wire::{self, DomainSnapshot};
@@ -283,8 +282,7 @@ fn house_transfer_discards_queued_source_step_and_cancels_probe() -> Result<(), 
         let received = read_frame(&mut peer).await?;
         let command = wire::decode_wire_envelope(&received)?.client_command(1)?;
         assert_eq!(command.command_type, house::COMMAND_TYPE_HOUSE_TRANSFER);
-        link.commands
-            .send(PlayCommand::Step(crate::input::StepDir::North))?;
+        link.request(crate::input::StepDir::North);
         let ack = house::encode_house_transfer_ack(&house::HouseTransferAck {
             transfer: id(9),
             session: id(5),
@@ -452,8 +450,10 @@ fn idle_handoff_discards_queued_source_modal_answer() -> Result<(), Error> {
         );
         let mut view = super::view()?;
         view.tick(&link).map_err(|error| format!("{error:?}"))?;
-        link.commands
-            .send(PlayCommand::Step(crate::input::StepDir::East))?;
+        while lock(&link.mailbox).scope_initialize {
+            tokio::task::yield_now().await;
+        }
+        link.request(crate::input::StepDir::East);
         let received = read_frame(&mut peer).await?;
         let command = wire::decode_wire_envelope(&received)?.client_command(1)?;
         assert_eq!(
@@ -544,8 +544,7 @@ fn party_membership_notice_from_wire_retries_after_activity_scope_discards_queue
         }
 
         // Hold the loop in a source exchange while the third query is queued.
-        link.commands
-            .send(PlayCommand::Step(crate::input::StepDir::North))?;
+        link.request(crate::input::StepDir::North);
         let frame = read_frame(&mut peer).await?;
         assert_eq!(
             wire::decode_wire_envelope(&frame)?

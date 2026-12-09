@@ -10,6 +10,7 @@ type Error = Box<dyn std::error::Error + Send + Sync>;
 
 #[derive(Default)]
 struct Peer {
+    logout_gate: oteryn_session::LogoutGate,
     prices: bool,
     reverse_pages: bool,
     emptied_last: bool,
@@ -21,6 +22,64 @@ struct Peer {
     queries: Option<std::sync::Arc<std::sync::Mutex<Vec<stash::StashFilter>>>>,
 }
 impl Stepper for Peer {
+    fn set_logout_gate(&mut self, gate: oteryn_session::LogoutGate) {
+        self.logout_gate = gate;
+    }
+
+    async fn feature_exchange(
+        &mut self,
+        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+        _stamp: Option<
+            crate::play::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp,
+        >,
+        progress: &oteryn_session::ExchangeProgress,
+    ) -> Result<oteryn_session::GatedCommandResult, SessionError> {
+        if command.capability != stash::CAPABILITY_STASH_V1 {
+            let reply = self.feature(command).await?;
+            return crate::play::tests::tests_audit::fixture_feature_exchange(command, progress, reply);
+        }
+        use crate::play::tests::tests_audit::wire_admission;
+        use oteryn_session::test_support::wire;
+        let invalid = |_| SessionError::SessionUnusable;
+        let (intent, filter) = stash::decode_stash_query(&command.payload).map_err(invalid)?;
+        let request =
+            StashCommand::filtered(intent, filter).ok_or(SessionError::SessionUnusable)?;
+        let (session, mut transport) =
+            wire_admission(1, &[6, 21, stash::CAPABILITY_STASH_V1], None)
+                .await
+                .map_err(|_| SessionError::SessionUnusable)?;
+        let mut session = session?;
+        session.set_logout_gate(self.logout_gate.clone());
+        let (reply, ()) = tokio::try_join!(
+            session.gated_exchange_if(
+                command.capability,
+                command.kind,
+                &command.payload,
+                None::<fn() -> Option<()>>,
+                progress
+            ),
+            async {
+                let outgoing = oteryn_session::read_frame(&mut transport).await?;
+                let decoded = wire::decode_wire_envelope(&outgoing)?.client_command(1)?;
+                assert_eq!(decoded.command_type, stash::COMMAND_TYPE_STASH_INTENT);
+                assert_eq!(decoded.payload, request.payload);
+                let (status, payload) = match self.stash(&request).await {
+                    Ok(response) => (
+                        response.status,
+                        stash::encode_stash_reply(&response.reply).map_err(invalid)?,
+                    ),
+                    Err(SessionError::SessionUnusable) => (CommandStatus::Accepted, vec![0xff]),
+                    Err(error) => return Err(error),
+                };
+                let frame =
+                    wire::encode_command_result(1, 41, decoded.command_id, status, &payload)?;
+                oteryn_session::write_frame(&mut transport, &frame).await?;
+                Ok(())
+            },
+        )?;
+        Ok(reply)
+    }
+
     fn depot_items(&self) -> oteryn_client_runtime::depot::Items {
         oteryn_client_runtime::depot::Items {
             views: self.carried.into_iter().collect(),
@@ -218,7 +277,10 @@ impl Stepper for Peer {
                 }
             }
         }
-        if self.prices && !self.reverse_pages && let Some(handle) = intent.action.stow_handle() {
+        if self.prices
+            && !self.reverse_pages
+            && let Some(handle) = intent.action.stow_handle()
+        {
             assert_eq!(self.carried.map(|item| item.handle), Some(handle));
             self.open_page = None;
             reply.outcome = stash::StashOutcome::Committed;
@@ -266,10 +328,9 @@ fn stash_price_inspection_reopens_page_after_map_marks_refresh() -> Result<(), E
                     tokio::time::timeout(Duration::from_secs(8), async {
                         loop {
                             if let Some(PlayEvent::Pushed(pushed)) = link.poll()
-                                && pushed
-                                    .personal_map_marks
-                                    .as_ref()
-                                    .is_some_and(|result| matches!(result, Ok(marks) if !marks.0.is_empty()))
+                                && pushed.personal_map_marks.as_ref().is_some_and(
+                                    |result| matches!(result, Ok(marks) if !marks.0.is_empty()),
+                                )
                             {
                                 break;
                             }
@@ -322,7 +383,7 @@ fn stash_loot_remove_updates_confirmed_quick_loot_filter() -> Result<(), Error> 
                     outbox,
                 ));
                 tokio::time::timeout(Duration::from_secs(3), async {
-                    while !link.stash_panel().selected || !link.quick_loot_panel().selected {
+                    while !stash_admitted(&link) || !link.quick_loot_panel().selected {
                         tokio::task::yield_now().await;
                     }
                 })
@@ -379,6 +440,11 @@ fn stash_loot_remove_updates_confirmed_quick_loot_filter() -> Result<(), Error> 
         .map_err(|_| "stash loot filter test panicked")??
 }
 
+fn stash_admitted(link: &PlayLink) -> bool {
+    let mailbox = crate::play::mailbox::lock(&link.mailbox);
+    mailbox.stash.selected && !mailbox.scope_initialize
+}
+
 async fn ready(link: &PlayLink) -> Result<(), Error> {
     tokio::time::timeout(Duration::from_secs(3), async {
         loop {
@@ -395,7 +461,8 @@ async fn ready(link: &PlayLink) -> Result<(), Error> {
 
 #[test]
 // DEFECT L13-296: expected Stash and market remain disabled outside depot access and ignore stale availability; this test pins the observed behaviour and must be inverted when the defect is fixed.
-fn special_container_delayed_enable_observably_reenables_stash_outside_depot_observed_defect_l13_296() {
+fn special_container_delayed_enable_observably_reenables_stash_outside_depot_observed_defect_l13_296()
+ {
     // audit row L13-296
     let (link, _, outbox) = play_channel();
     outbox.stash_initialize(false);
@@ -423,7 +490,7 @@ fn stash_panel_request_uses_codec_and_applies_encoded_reply() -> Result<(), Erro
                 let peer = Peer { prices: true, carried: Some(source), ..Default::default() };
                 let task = tokio::spawn(run_session(peer, incoming, outbox));
                 tokio::time::timeout(Duration::from_secs(3), async {
-                    while !link.stash_panel().selected {
+                    while !stash_admitted(&link) {
                         tokio::task::yield_now().await;
                     }
                 })
@@ -498,7 +565,7 @@ fn stash_market_round_trip_keeps_context() -> Result<(), Error> {
                     outbox,
                 ));
                 tokio::time::timeout(Duration::from_secs(3), async {
-                    while !link.stash_panel().selected {
+                    while !stash_admitted(&link) {
                         tokio::task::yield_now().await;
                     }
                 })
@@ -629,7 +696,7 @@ fn stash_preferences_are_saved_and_restored_in_a_new_session() -> Result<(), Err
                 settings.sync_stash_preferences(&link);
                 let task = tokio::spawn(run_session(Peer::default(), incoming, outbox));
                 tokio::time::timeout(Duration::from_secs(3), async {
-                    while !link.stash_panel().selected {
+                    while !stash_admitted(&link) {
                         tokio::task::yield_now().await;
                     }
                 })
@@ -668,7 +735,7 @@ fn stash_preferences_are_saved_and_restored_in_a_new_session() -> Result<(), Err
                     outbox,
                 ));
                 tokio::time::timeout(Duration::from_secs(3), async {
-                    while !link.stash_panel().selected {
+                    while !stash_admitted(&link) {
                         tokio::task::yield_now().await;
                     }
                 })
@@ -719,7 +786,7 @@ fn reverse_stash_pages_start_at_last_and_keep_withdraw_handle() -> Result<(), Er
                     outbox,
                 ));
                 tokio::time::timeout(Duration::from_secs(3), async {
-                    while !link.stash_panel().selected {
+                    while !stash_admitted(&link) {
                         tokio::task::yield_now().await;
                     }
                 })
@@ -764,9 +831,36 @@ fn reverse_stash_pages_start_at_last_and_keep_withdraw_handle() -> Result<(), Er
         .map_err(|_| "reverse stash session panicked")?
 }
 
+async fn dispatch_registered_stash(
+    incoming: &mut tokio::sync::mpsc::UnboundedReceiver<crate::combat_input::PlayCommand>,
+    outbox: &crate::play::Outbox,
+    peer: &mut Peer,
+) -> Result<StashResponse, Error> {
+    use crate::combat_input::PlayCommand;
+    let PlayCommand::RegisteredExchange { epoch, serial } = incoming.try_recv()? else {
+        return Err("stash did not queue an exchange marker".into());
+    };
+    let mut attempt = outbox
+        .take_ordered_exchange(epoch, serial)
+        .ok_or("stash marker did not dispatch")?;
+    loop {
+        let reply = crate::play::session_loop::registered_exchange(peer, &attempt).await;
+        outbox.hold_registered_reply(attempt.id, reply)?;
+        outbox.stash_publish(peer);
+        let (ended, next) = outbox.publish_exchange_reply_and_next(attempt.id);
+        assert!(!ended);
+        let Some(next) = next else { break };
+        attempt = next;
+    }
+    Ok(crate::play::mailbox::lock(&outbox.0)
+        .stash_fixture_response
+        .take()
+        .ok_or("stash did not settle a response")?)
+}
+
 #[tokio::test]
 async fn reversed_mutation_rediscovers_end_on_a_nonzero_page() -> Result<(), Error> {
-    let (link, _, outbox) = play_channel();
+    let (link, mut incoming, outbox) = play_channel();
     let item = oteryn_session::ItemEntry {
         handle: 1u64.try_into()?,
         item_definition_ref: 42.try_into()?,
@@ -776,24 +870,20 @@ async fn reversed_mutation_rediscovers_end_on_a_nonzero_page() -> Result<(), Err
     };
     {
         let mut m = crate::play::mailbox::lock(&outbox.0);
+        m.stash.selected = true;
         m.stash.reverse = true;
+        m.stash.page = 1;
         m.stash.last_server_page = Some(3);
-        m.stash_stow_source = Some(item);
+        m.stash.carried = vec![item];
     }
     let mut peer = Peer {
+        logout_gate: crate::play::mailbox::lock(&outbox.0).logout_gate(),
         reverse_pages: true,
         carried: Some(item),
         ..Default::default()
     };
-    let command = StashCommand::filtered(
-        stash::StashIntent {
-            page: 1,
-            action: stash::StashAction::Stow(1u64.try_into()?),
-        },
-        None,
-    )
-    .ok_or("command")?;
-    let response = outbox.stash_execute(&mut peer, &command).await?;
+    link.stash_request(Intent::Stow(item.handle));
+    let response = dispatch_registered_stash(&mut incoming, &outbox, &mut peer).await?;
     assert_eq!(response.reply.transaction, Some([8; 16]));
     assert_eq!(link.stash_panel().last_server_page, Some(4));
     assert_eq!(response.reply.page, 1);
@@ -803,30 +893,38 @@ async fn reversed_mutation_rediscovers_end_on_a_nonzero_page() -> Result<(), Err
 
 #[tokio::test]
 async fn reversed_withdrawal_preserves_receipt_on_failed_page_probe() -> Result<(), Error> {
-    let (_, _, outbox) = play_channel();
+    let (link, mut incoming, outbox) = play_channel();
     {
         let mut m = crate::play::mailbox::lock(&outbox.0);
+        m.stash.selected = true;
         m.stash.reverse = true;
         m.stash.last_server_page = Some(3);
+        m.stash.rows = vec![stash::StashRow {
+            handle: [4; 16],
+            definition_key: "item.apple".into(),
+            definition_revision: "r1".into(),
+            quantity: 12,
+            migration_required: false,
+            stack_maximum: None,
+        }];
     }
     let mut peer = Peer {
+        logout_gate: crate::play::mailbox::lock(&outbox.0).logout_gate(),
         reverse_pages: true,
         fail_probe: true,
         ..Default::default()
     };
-    let command = StashCommand::filtered(
-        stash::StashIntent {
-            page: 0,
-            action: stash::StashAction::Withdraw {
-                row: [4; 16],
-                amount: 12,
-            },
-        },
-        None,
-    )
-    .ok_or("command")?;
-    let response = outbox.stash_execute(&mut peer, &command).await?;
+    link.stash_request(Intent::Withdraw { row: 0, amount: 12 });
+    let response = dispatch_registered_stash(&mut incoming, &outbox, &mut peer).await?;
     assert_eq!(response.reply.outcome, stash::StashOutcome::Committed);
     assert_eq!(response.reply.transaction, Some([9; 16]));
+    assert_eq!(link.stash_panel().last_server_page, Some(3));
+    assert!(!link.stash_panel().pending);
+
+    peer.fail_probe = false;
+    link.stash_request(Intent::Refresh);
+    let refresh = dispatch_registered_stash(&mut incoming, &outbox, &mut peer).await?;
+    assert_eq!(refresh.reply.outcome, stash::StashOutcome::Opened);
+    assert_eq!(link.stash_panel().last_server_page, Some(2));
     Ok(())
 }

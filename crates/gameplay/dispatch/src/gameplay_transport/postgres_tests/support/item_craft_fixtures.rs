@@ -32,26 +32,9 @@ pub(super) async fn exchange_selected(
     current_source: Option<std::num::NonZeroU32>,
     source_offset: usize,
 ) -> TestResult<(AdmittedSession, UseDisposition, Vec<u8>)> {
-    exchange_with_map_item(owner, admitted, command_id, payload, current_source, source_offset, None).await
-}
-
-pub(super) async fn exchange_with_map_item(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: AdmittedSession,
-    command_id: u64,
-    payload: &[u8],
-    current_source: Option<std::num::NonZeroU32>,
-    source_offset: usize,
-    map_item: Option<(i32, i32, i16, u16)>,
-) -> TestResult<(AdmittedSession, UseDisposition, Vec<u8>)> {
-    exchange_selected_operands(
-        owner,
-        admitted,
-        command_id,
-        payload,
-        current_source,
-        source_offset,
-        map_item.map(|(x, y, floor, appearance)| SelectedTarget::OnMap(x, y, floor, appearance)),
+    exchange_with_operands(
+        owner, admitted, command_id, payload,
+        ExchangeOperands { current_source, source_offset, ..Default::default() },
     )
     .await
 }
@@ -64,33 +47,39 @@ pub(super) async fn exchange_carried(
     current_source: Option<std::num::NonZeroU32>,
     current_target: Option<std::num::NonZeroU32>,
 ) -> TestResult<(AdmittedSession, UseDisposition, Vec<u8>)> {
-    exchange_selected_operands(
-        owner,
-        admitted,
-        command_id,
-        payload,
-        current_source,
-        0,
-        current_target.map(SelectedTarget::Carried),
+    exchange_with_operands(
+        owner, admitted, command_id, payload,
+        ExchangeOperands {
+            current_source,
+            selected_target: current_target.map(SelectedTarget::Carried),
+            ..Default::default()
+        },
     )
     .await
 }
 
 #[derive(Clone, Copy)]
-enum SelectedTarget {
+pub(super) enum SelectedTarget {
     Carried(std::num::NonZeroU32),
     OnMap(i32, i32, i16, u16),
 }
 
-async fn exchange_selected_operands(
+#[derive(Default)]
+pub(super) struct ExchangeOperands<'a> {
+    pub(super) current_source: Option<std::num::NonZeroU32>,
+    pub(super) source_offset: usize,
+    pub(super) selected_target: Option<SelectedTarget>,
+    pub(super) reply_received: Option<&'a tokio::sync::Notify>,
+}
+
+pub(super) async fn exchange_with_operands(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     command_id: u64,
     payload: &[u8],
-    current_source: Option<std::num::NonZeroU32>,
-    source_offset: usize,
-    selected_target: Option<SelectedTarget>,
+    operands: ExchangeOperands<'_>,
 ) -> TestResult<(AdmittedSession, UseDisposition, Vec<u8>)> {
+    let ExchangeOperands { current_source, source_offset, selected_target, reply_received } = operands;
     use oteryn_protocol_oteryn::world_map::{MapOrigin, STATE_DOMAIN_WORLD_MAP_VIEW, decode_world_map_snapshot};
     use oteryn_protocol_oteryn::world_object::MapUseTarget;
     if owner.root.has_ready_demand() {
@@ -163,6 +152,9 @@ async fn exchange_selected_operands(
                 let result = oteryn_protocol_oteryn::decode_command_result(envelope.payload())?;
                 if result.command_id == command_id {
                     let disposition = oteryn_protocol_oteryn::world_object::decode_use_result(result.payload).map_err(debug)?;
+                    if let Some(reply_received) = reply_received {
+                        reply_received.notify_one();
+                    }
                     client.shutdown().await?;
                     return Ok::<_, Box<dyn std::error::Error>>((disposition, actual));
                 }

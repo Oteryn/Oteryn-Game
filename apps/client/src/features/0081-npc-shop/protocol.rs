@@ -125,23 +125,23 @@ impl Outbox {
     ) -> Result<(), oteryn_session::SessionError> {
         let mut events = Vec::new();
         let current = request_id.is_none_or(|id| lock(&self.0).npc_shop.request_id == Some(id));
-        let refresh = if let Some(quote) = stale_quote.filter(|_| current && !self.logout_pending()) {
+        let refresh = if let Some(quote) = stale_quote.filter(|_| current && !self.logout_pending())
+        {
             self.npc_shop_stale(session, quote, &mut events).await
         } else {
             Ok(None)
         };
         // Preserve the balance read after each trade or Sell All reply.
-        let balances =
-            if current
-                && refresh.is_ok()
-                && query_balances
-                && !self.logout_pending()
-                && session.feature_selected(272)
-            {
-                session.npc_resources().await.map(Some)
-            } else {
-                Ok(None)
-            };
+        let balances = if current
+            && refresh.is_ok()
+            && query_balances
+            && !self.logout_pending()
+            && session.feature_selected(272)
+        {
+            session.npc_resources().await.map(Some)
+        } else {
+            Ok(None)
+        };
         // A failed exchange can hand the session to an activity scope transition.
         let publish_events = refresh.is_ok() && balances.is_ok();
         if publish_events {
