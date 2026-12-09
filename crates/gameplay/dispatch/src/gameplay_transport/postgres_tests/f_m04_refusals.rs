@@ -154,20 +154,6 @@ fn check_refusal(name: &'static str, refusal: Refusal) -> TestResult {
                         current.current_character_lease(),
                     )
                     .map_err(debug)?;
-                let travel_witness = if matches!(refusal, Refusal::TravelLocked) {
-                    let monster = super::creature_push_fixtures::spawn(
-                        &owner, "oteryn:creature.troll", at(3, 3),
-                    ).await?;
-                    let [anna] = super::classic_quests_fixtures::install(
-                        &owner, &admitted, ["oteryn:npc.anna"],
-                    ).await?;
-                    hold_departure(
-                        &owner, deps.actor, crate::gameplay_transport::item_fence_of(current), anna,
-                    ).await?;
-                    Some(monster)
-                } else {
-                    None
-                };
                 let target_ref = reference(&owner, target).await?;
                 let owner_ref = &owner;
                 let position = |actor| async move {
@@ -284,20 +270,23 @@ fn check_refusal(name: &'static str, refusal: Refusal) -> TestResult {
                                 assert!(hit.death.is_some());
                                 assert!(states.is_dead(deps.actor));
                             }
-                            Refusal::LaneUnavailable | Refusal::MapUnavailable | Refusal::TravelLocked => {}
+                            Refusal::TravelLocked => {
+                                let [anna] = super::classic_quests_fixtures::install(
+                                    &owner, &admitted, ["oteryn:npc.anna"],
+                                ).await?;
+                                let fence = crate::gameplay_transport::item_fence_of(current)
+                                    .ok_or("current travel item fence")?;
+                                hold_departure(&owner, deps.actor, fence, anna).await?;
+                            }
+                            Refusal::LaneUnavailable | Refusal::MapUnavailable => {}
                             _ => unreachable!(),
                         }
-                        let (pushed, y) = if let Some(monster) = travel_witness {
-                            (reference(&owner, monster).await?, 3)
-                        } else {
-                            (target_ref, 2)
-                        };
                         let outcome = owner.push_creature_now(
                             deps.actor,
                             issuer,
                             CreaturePushIntent {
-                                target: pushed,
-                                destination: ActorPosition { x: 4, y, floor },
+                                target: target_ref,
+                                destination: ActorPosition { x: 4, y: 2, floor },
                             },
                         );
                         let actual = if matches!(refusal, Refusal::LaneUnavailable) {
@@ -308,13 +297,13 @@ fn check_refusal(name: &'static str, refusal: Refusal) -> TestResult {
                                 crate::durability::with_holder_deadline(cutoff, outcome),
                             )
                             .await?
+                        } else if matches!(refusal, Refusal::TravelLocked) {
+                            let cutoff = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+                            crate::durability::with_holder_deadline(cutoff, outcome).await
                         } else {
                             outcome.await
                         };
                         assert_eq!(actual, Disposition::Rejected);
-                        if let Some(monster) = travel_witness {
-                            assert_eq!(owner.runtime.lock().await.read_movement_actor_position(monster).map_err(debug)?.position(), at(3, 3));
-                        }
                         assert_eq!(position(deps.actor).await?, at(2, 2));
                         assert_eq!(position(target).await?, at(3, 2));
                     }
