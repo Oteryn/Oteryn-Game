@@ -51,10 +51,33 @@ async fn recover_catch(
     use super::item_craft_fixtures::{ExchangeOperands, exchange_for_receipt};
     use crate::gameplay_transport::connection::ControlLossResult;
     use crate::gameplay_transport::item_craft::{FISHING_CREDIT_ATTEMPTS, STALL_EVENT_CRAFT_COMMIT};
+    use oteryn_gameplay_progression::hit_training::{FISHING_TRIES_PER_USE, SkillFamily};
     use oteryn_protocol_oteryn::world_object as wire;
     use std::{cell::Cell, time::Duration};
 
-    owner.states.command_ingress.admit(admitted.game_session_id);
+    let actor = admitted.runtime_actor.ok_or("fishing actor")?;
+    let session = admitted.game_session_id;
+    let fence = admitted.item_fence.ok_or("fishing fence")?;
+    let formula = owner.active_generation.and_then(|generation| generation.native_gameplay())
+        .and_then(|native| native.training_formula()).ok_or("fishing training formula")?;
+    let build = owner.root.read_character_build_state(owner.character, fence.character_id).await.map_err(debug)?;
+    {
+        let runtime = owner.runtime.lock().await;
+        let mut states = owner.states.spell_states.lock().await;
+        states.get_mut(&runtime, actor, session).ok_or("fishing spell state")?
+            .enable_owned_training(&build, formula).map_err(debug)?;
+    }
+    let fishing = SkillFamily::Fishing.index();
+    let progress = async || {
+        let runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
+        let state = states.get(&runtime, actor, session).ok_or("fishing spell state")?;
+        let occurrence = crate::durability::character_build::BuildOccurrence::from_bytes(id(93)).map_err(debug)?;
+        let pending = state.prepare_training_checkpoint(owner.owner_now().get(), formula, occurrence, true).map_err(debug)?;
+        Ok::<_, Box<dyn std::error::Error>>(pending.map_or(build.skills()[fishing], |pending| pending.request.after.skills()[fishing]))
+    };
+
+    owner.states.command_ingress.admit(session);
     for ordinal in 1..=128 {
         let (next, reply, wire_payload) = STALL_EVENT_CRAFT_COMMIT.scope(Cell::new(false), async {
             let result = exchange_for_receipt(owner, admitted, ordinal, payload, ExchangeOperands {
@@ -74,6 +97,7 @@ async fn recover_catch(
         let (original, retained, _) = ingress.pending_use_receipt(next.game_session_id, next.item_fence)
             .flatten().ok_or("fishing receipt owner")?;
         assert_eq!(retained, wire_payload);
+        let before = progress().await?;
         sqlx::query("ALTER TABLE game_item_craft_records RENAME TO unreadable_fishing_receipts").execute(&h.pool).await?;
         assert_eq!(owner.recover_pending_use_receipt(&next).await, None);
         sqlx::query("ALTER TABLE unreadable_fishing_receipts RENAME TO game_item_craft_records").execute(&h.pool).await?;
@@ -85,6 +109,7 @@ async fn recover_catch(
             assert_eq!(FISHING_CREDIT_ATTEMPTS.with(Cell::get), 1, "the recovered catch must credit its Fishing try once");
             Ok::<_, Box<dyn std::error::Error>>(())
         }).await?;
+        assert_eq!(progress().await?, (before.0, before.1 + FISHING_TRIES_PER_USE), "the resumed live skill includes the Fishing try");
         assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_craft_records").fetch_one(&h.pool).await?, 1);
         return Ok(());
     }

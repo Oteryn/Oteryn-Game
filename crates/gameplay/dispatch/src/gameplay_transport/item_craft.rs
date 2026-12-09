@@ -343,7 +343,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 actor,
                 session,
                 SkillFamily::Fishing,
-                attempt.at,
+                attempt.at.max(self.owner_now().get()),
                 |_| FISHING_TRIES_PER_USE,
                 &mut due,
             );
