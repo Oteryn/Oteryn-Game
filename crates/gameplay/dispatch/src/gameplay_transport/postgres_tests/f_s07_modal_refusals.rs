@@ -8,7 +8,6 @@ use super::house_transfer_fixtures::{
 };
 use super::kill_reward_e2e_fixtures::scenario_thread;
 use crate::gameplay_transport::{
-    ComposedFreshAdmission,
     connection::{
         AdmittedSession, ConnectionEnd, FreshAdmissionAuthority, IDLE_LIVENESS, UseCommand,
         serve_admitted,
@@ -595,7 +594,6 @@ fn bed_map(
     furniture_cell.house = 3437;
     furniture_cell.items.truncate(1);
     sector.tiles.push(furniture_cell);
-    let index = bed_index;
     {
         for (key, x) in [
             ("oteryn:item.tibia.i696", 32310),
@@ -603,7 +601,7 @@ fn bed_map(
         ] {
             let mut entry = data.manifest.palette[3].clone();
             entry.key = key.into();
-            entry.id = index
+            entry.id = bed_index
                 .definition_ref("Item", key, "definition-r1")
                 .ok_or("bed index")?
                 .get()
@@ -655,8 +653,8 @@ fn bed_map(
         world,
         channel,
         |key| {
-            if let Some(reference) = Some(bed_index)
-                .and_then(|index| index.definition_ref("Item", key, "definition-r1"))
+            if let Some(reference) = bed_index
+                .definition_ref("Item", key, "definition-r1")
                 .filter(|_| matches!(key, "oteryn:item.tibia.i696" | "oteryn:item.tibia.i697"))
             {
                 return Some(crate::map::facts::ItemDefinition {
