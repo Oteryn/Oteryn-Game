@@ -93,7 +93,7 @@ async fn expect_command(
 ) -> Result<(), Error> {
     let bytes = read_frame(peer).await?;
     let envelope = wire::decode_wire_envelope(&bytes)?;
-    let command = envelope.client_command()?;
+    let command = envelope.client_command(1)?;
     assert_eq!(
         (command.command_id, command.command_type, command.payload),
         (id, kind, payload)
