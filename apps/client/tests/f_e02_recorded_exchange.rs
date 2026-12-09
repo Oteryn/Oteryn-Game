@@ -45,88 +45,92 @@ fn recorded_exchange_updates_history_and_inventory_and_reconnect_closes_prompt()
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(|| {
-            oteryn_client_runtime::ClientRuntime::new()?.block_on(async {
-                let (stream, mut peer) = tokio::io::duplex(64 * 1024);
-                let serving = tokio::spawn(async move {
-                    startup(&mut peer, false).await?;
-                    play_recording(&mut peer).await
-                });
-                let session = admit(stream).await?;
-                let (link, commands, outbox) = play_channel();
-                let playing = tokio::spawn(run_session(session, commands, outbox));
-                wait_until(|| {
-                    link.npc_dialogue_panel().selected && link.inventory_panel().inventory.is_some()
-                })
-                .await?;
-                assert_coins(&link, 3031, 100)?;
-                assert!(link.npc_dialogue_submit(NPC, "hi"));
-                for (index, next) in ["change gold", "1", "yes"].into_iter().enumerate() {
-                    let line = TRANSCRIPT[index];
-                    wait_until(|| link.npc_dialogue_panel().lines == [line]).await?;
-                    let panel = link.npc_dialogue_panel();
-                    assert!(panel.open);
-                    assert_eq!(panel.target, Some(NPC));
-                    assert_eq!(link.chat_panel().console.npc_lines, TRANSCRIPT[..=index]);
-                    assert_coins(&link, 3031, 100)?;
-                    assert!(link.npc_dialogue_reply(NPC, &panel.lines, next));
-                }
-                wait_until(|| {
-                    link.inventory_panel()
-                        .inventory
-                        .as_ref()
-                        .is_some_and(|inv| {
-                            inv.entries
-                                .first()
-                                .is_some_and(|item| u32::from(item.item_definition_ref) == 3035)
-                        })
-                })
-                .await?;
-                assert_coins(&link, 3035, 1)?;
-                assert_eq!(link.chat_panel().console.npc_lines, TRANSCRIPT);
-                drop(link);
-                tokio::time::timeout(DEADLINE, playing).await??;
-                tokio::time::timeout(DEADLINE, serving).await???;
-
-                // Open another transport for the same character and publish the durable purse.
-                let (stream, mut peer) = tokio::io::duplex(64 * 1024);
-                let serving = tokio::spawn(async move {
-                    startup(&mut peer, true).await?;
-                    write_frame(
-                        &mut peer,
-                        &wire::encode_state_delta(
-                            1,
-                            2,
-                            npc_service::STATE_DOMAIN_NPC_CONVERSATION,
-                            0,
-                            1,
-                            npc_service::DELTA_TYPE_NPC_CONVERSATION_V1,
-                            CONVERSATIONS[4],
-                        )?,
-                    )
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(async {
+                    let (stream, mut peer) = tokio::io::duplex(64 * 1024);
+                    let serving = tokio::spawn(async move {
+                        startup(&mut peer, false).await?;
+                        play_recording(&mut peer).await
+                    });
+                    let session = admit(stream).await?;
+                    let (link, commands, outbox) = play_channel();
+                    let playing = tokio::spawn(run_session(session, commands, outbox));
+                    wait_until(|| {
+                        link.npc_dialogue_panel().selected
+                            && link.inventory_panel().inventory.is_some()
+                    })
                     .await?;
-                    let mut byte = [0];
-                    assert_eq!(
-                        tokio::io::AsyncReadExt::read(&mut peer, &mut byte).await?,
-                        0
-                    );
+                    assert_coins(&link, 3031, 100)?;
+                    assert!(link.npc_dialogue_submit(NPC, "hi"));
+                    for (index, next) in ["change gold", "1", "yes"].into_iter().enumerate() {
+                        let line = TRANSCRIPT[index];
+                        wait_until(|| link.npc_dialogue_panel().lines == [line]).await?;
+                        let panel = link.npc_dialogue_panel();
+                        assert!(panel.open);
+                        assert_eq!(panel.target, Some(NPC));
+                        assert_eq!(link.chat_panel().console.npc_lines, TRANSCRIPT[..=index]);
+                        assert_coins(&link, 3031, 100)?;
+                        assert!(link.npc_dialogue_reply(NPC, &panel.lines, next));
+                    }
+                    wait_until(|| {
+                        link.inventory_panel()
+                            .inventory
+                            .as_ref()
+                            .is_some_and(|inv| {
+                                inv.entries
+                                    .first()
+                                    .is_some_and(|item| u32::from(item.item_definition_ref) == 3035)
+                            })
+                    })
+                    .await?;
+                    assert_coins(&link, 3035, 1)?;
+                    assert_eq!(link.chat_panel().console.npc_lines, TRANSCRIPT);
+                    drop(link);
+                    tokio::time::timeout(DEADLINE, playing).await??;
+                    tokio::time::timeout(DEADLINE, serving).await???;
+
+                    // Open another transport for the same character and publish the durable purse.
+                    let (stream, mut peer) = tokio::io::duplex(64 * 1024);
+                    let serving = tokio::spawn(async move {
+                        startup(&mut peer, true).await?;
+                        write_frame(
+                            &mut peer,
+                            &wire::encode_state_delta(
+                                1,
+                                2,
+                                npc_service::STATE_DOMAIN_NPC_CONVERSATION,
+                                0,
+                                1,
+                                npc_service::DELTA_TYPE_NPC_CONVERSATION_V1,
+                                CONVERSATIONS[4],
+                            )?,
+                        )
+                        .await?;
+                        let mut byte = [0];
+                        assert_eq!(
+                            tokio::io::AsyncReadExt::read(&mut peer, &mut byte).await?,
+                            0
+                        );
+                        Ok::<(), Error>(())
+                    });
+                    let session = admit(stream).await?;
+                    let (link, commands, outbox) = play_channel();
+                    let playing = tokio::spawn(run_session(session, commands, outbox));
+                    wait_until(|| link.npc_dialogue_panel().lines == [TRANSCRIPT[3]]).await?;
+                    assert_coins(&link, 3035, 1)?;
+                    assert_eq!(link.chat_panel().console.npc_lines, [TRANSCRIPT[3]]);
+                    let panel = link.npc_dialogue_panel();
+                    assert!(!panel.open);
+                    assert!(!panel.pending);
+                    assert_eq!(panel.target, None);
+                    assert!(!link.npc_dialogue_reply(NPC, &[TRANSCRIPT[2].into()], "yes"));
+                    drop(link);
+                    tokio::time::timeout(DEADLINE, playing).await??;
+                    tokio::time::timeout(DEADLINE, serving).await???;
                     Ok::<(), Error>(())
-                });
-                let session = admit(stream).await?;
-                let (link, commands, outbox) = play_channel();
-                let playing = tokio::spawn(run_session(session, commands, outbox));
-                wait_until(|| link.npc_dialogue_panel().lines == [TRANSCRIPT[3]]).await?;
-                assert_coins(&link, 3035, 1)?;
-                assert_eq!(link.chat_panel().console.npc_lines, [TRANSCRIPT[3]]);
-                let panel = link.npc_dialogue_panel();
-                assert!(!panel.open);
-                assert!(!panel.pending);
-                assert_eq!(panel.target, None);
-                assert!(!link.npc_dialogue_reply(NPC, &[TRANSCRIPT[2].into()], "yes"));
-                drop(link);
-                tokio::time::timeout(DEADLINE, playing).await??;
-                tokio::time::timeout(DEADLINE, serving).await???;
-                Ok::<(), Error>(())
-            })?
+                })
         })?
         .join()
         .map_err(|_| "client E02 scenario thread panicked")?
