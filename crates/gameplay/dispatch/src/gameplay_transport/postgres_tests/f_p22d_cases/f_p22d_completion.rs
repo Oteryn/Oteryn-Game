@@ -31,7 +31,7 @@ fn boundary_kills_refresh_only_tracked_entries_with_exact_committed_stages() -> 
         let (generation, pin) = activated_with_loot_tables(
             WorldId::decode(&id(42)).map_err(debug)?,
             Some(include_bytes!(
-                "../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
+                "../../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
             )),
         );
         let active = generation.active().ok_or("active reward fixture")?;
