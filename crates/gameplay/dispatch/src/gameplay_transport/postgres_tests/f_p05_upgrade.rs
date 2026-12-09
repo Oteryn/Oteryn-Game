@@ -315,7 +315,7 @@ async fn buy_and_equip(
     assert_eq!(
         upgrade(owner, admitted, 0).await?.refusal,
         0,
-        "create the board through the normal writer"
+        "initial damage upgrade"
     );
     Ok((item, reply))
 }
@@ -917,9 +917,15 @@ fn scenario_with_recovery(
         }
         admitted.item_fence = Some(item);
         admitted.first_entry = FirstEntryOutcome::Positioned;
-        admitted.continuity.selected_capabilities =
-            SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &[1, 72])
-                .ok_or("Task Board capability selection")?;
+        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+            BUNDLE_WORLD_OFFERED_CAPABILITIES,
+            &[
+                1,
+                wire::CAPABILITY_TASK_BOARD_V1,
+                wire::full::CAPABILITY_WEEKLY_RESULTS_V1,
+            ],
+        )
+        .ok_or("Task Board capability selection")?;
         deps.initialize(&owner).await;
         owner.admit_progression_session(&mut admitted).await;
         assert_eq!(admitted.first_entry, FirstEntryOutcome::Positioned);
@@ -928,6 +934,22 @@ fn scenario_with_recovery(
         owner
             .refresh_quest_session(admitted.game_session_id, true)
             .await;
+        // Establish a real quest revision before seeding retained rank tracks.
+        // Quest track rows require a committed revision above the creation root.
+        for elite in [true, false] {
+            let id = admitted.continuity.next_command_id;
+            let (status, bytes) = exchange(
+                &owner,
+                &mut admitted,
+                id,
+                wire::full::COMMAND_ELITE_BOUNTY,
+                &request(19, u16::from(elite))?,
+            )
+            .await?;
+            assert_eq!(status, CommandStatus::Accepted);
+            let reply = wire::full::decode_reply(&bytes).map_err(debug)?;
+            assert_eq!((reply.refusal, reply.bounty.elite), (0, elite));
+        }
         exercise(&owner, &mut admitted, &h).await?;
         drop(owner);
         drop(authority);
