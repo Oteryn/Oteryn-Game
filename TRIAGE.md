@@ -2,7 +2,7 @@
 
 Base `bde1d5c5f6d22531482dc2eaa6ad156f3fe912a4` from `staging`. The live branch had advanced to `213933082b63` at checkout, so the requested SHA was used as the branch point.
 
-**21/40 triaged · 5 ENV · 16 REAL**
+**30/40 triaged · 5 ENV · 25 REAL**
 
 Each listed test ran alone with plain Cargo and its exact name. Integration targets use `cargo test --locked -p oteryn-game-server --test <target> <exact name> -- --exact`. Game-server unit cases use `--lib`. The premium PEM case uses `-p oteryn-gameplay-social --lib`, which owns the test on this base.
 
@@ -53,6 +53,18 @@ The first field cast’s allow callback requires `world-policy-1`, while the Har
 QM03 seeds its field policy under `world-policy-1` while the current Runtime guard references `policy-1`. The lookup returns no row and the non-Premium blessing gate refuses Spiritual Shielding with `NotEligible`. [`apps/game-server/tests/support/qworld_live_admission_cases.rs:61`](apps/game-server/tests/support/qworld_live_admission_cases.rs#L61) [`apps/game-server/tests/support/bestiary_postgres_harness.rs:598`](apps/game-server/tests/support/bestiary_postgres_harness.rs#L598) [`crates/gameplay/durability/src/durability/spell_field_policy.rs:124`](crates/gameplay/durability/src/durability/spell_field_policy.rs#L124) [`crates/gameplay/durability/src/durability/npc_purchase.rs:199`](crates/gameplay/durability/src/durability/npc_purchase.rs#L199)
 
 - `character_authority_postgres` · `qm03_world_admission::qm03_world_admission_live_blessings_promotion_premium_fences_and_replay` · FAIL
+
+The shared Fresh-admission fixture adopts the durable Runtime guard row but keeps `world-policy-1` in its current facts and signed grant. The guard holds `policy-1`, so `FreshAdmissionCommitAuthorizationV1::new` rejects the world-policy revision fence with `StaleAuthority` before party logic runs. [`apps/game-server/src/lifted_tests/party_shared_xp_postgres_tests.rs:222`](apps/game-server/src/lifted_tests/party_shared_xp_postgres_tests.rs#L222) [`apps/game-server/src/lifted_tests/party_shared_xp_postgres_tests.rs:515`](apps/game-server/src/lifted_tests/party_shared_xp_postgres_tests.rs#L515) [`apps/game-server/src/lifted_tests/party_shared_xp_postgres_tests.rs:342`](apps/game-server/src/lifted_tests/party_shared_xp_postgres_tests.rs#L342) [`apps/game-server/tests/support/bestiary_postgres_harness.rs:598`](apps/game-server/tests/support/bestiary_postgres_harness.rs#L598) [`crates/gameplay/foundation/src/foundation/fresh_admission_durability.rs:684`](crates/gameplay/foundation/src/foundation/fresh_admission_durability.rs#L684)
+
+- `--lib` · `party_shared_xp_postgres_tests::party_missing_settings_defaults_allow_invite_accept_and_current_channel_entry` · FAIL
+- `--lib` · `party_shared_xp_postgres_tests::party_hidden_before_create_and_accept_never_produces_a_channel_record` · FAIL
+- `--lib` · `party_shared_xp_postgres_tests::party_scope_census_reads_committed_solo_membership_toggle_and_presence` · FAIL
+- `--lib` · `party_shared_xp_postgres_tests::party_scope_census_refuses_missing_current_actor_claim_without_partial_data` · FAIL
+- `--lib` · `party_shared_xp_postgres_tests::party_scope_census_rejects_foreign_physical_transaction_and_revoked_node` · FAIL
+- `--lib` · `party_shared_xp_postgres_tests::party_visibility_and_invite_consent_are_current_atomic_idempotent_operations` · FAIL
+- `--lib` · `party_shared_xp_postgres_tests::party_visible_block_cancels_only_the_blocked_leaders_invitation_and_unblock_is_owned` · FAIL
+- `--lib` · `party_shared_xp_postgres_tests::party_block_limit_refuses_the_101st_and_allows_an_existing_block_at_100` · FAIL
+- `--lib` · `party_shared_xp_postgres_tests::shared_xp_leader_enable_disable_is_durable_same_transaction_data` · FAIL
 
 
 ## REAL · Koshei equipment fixture and STEP deadline
