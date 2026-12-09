@@ -1,4 +1,3 @@
-use super::cyclopedia_fixtures::support::exchange_frame;
 use super::fixture::{Harness, debug, id, run};
 use super::srx3_activity_source_fixture::{SourceScene, install_scene, prepare_player};
 use super::{Dependencies, TestResult};
@@ -448,21 +447,11 @@ fn scenario(name: &'static str, case: CompletionCase) -> TestResult {
                     .await?;
                     assert_eq!(totals, (0, 0, 0));
                     let mut current = player;
-                    let query_id = current.continuity.next_command_id;
-                    let reply = super::cyclopedia_fixtures::support::exchange(
-                        &owner.runtime_view(&instance),
-                        &mut current,
-                        query_id,
-                        COMMAND_TYPE_ANIMUS_MASTERY_XP_QUERY,
-                        &[0, 0, 0, 50],
-                    )
-                    .await?;
                     assert_eq!(
-                        reply,
-                        (
-                            oteryn_protocol_oteryn::CommandStatus::Accepted,
-                            encode_xp_page(0, 0, &[]).ok_or("empty XP page")?,
-                        )
+                        query_xp(&owner.runtime_view(&instance), &mut current)
+                            .await?
+                            .0,
+                        encode_xp_page(0, 0, &[]).ok_or("empty XP page")?,
                     );
                     drop(clock);
                     drop(instance);
@@ -491,43 +480,16 @@ fn scenario(name: &'static str, case: CompletionCase) -> TestResult {
                 .activity_runtimes
                 .finish_switch(player, returned)
                 .map_err(|_| "acknowledge return")?;
-            let query_id = returned.continuity.next_command_id;
-            let frame = exchange_frame(
-                &owner,
-                &mut returned,
-                query_id,
-                COMMAND_TYPE_ANIMUS_MASTERY_XP_QUERY,
-                &[0, 0, 0, 50],
-            )
-            .await?;
-            let envelope = oteryn_protocol_oteryn::decode_wire_envelope(&frame).map_err(debug)?;
-            let result =
-                oteryn_protocol_oteryn::decode_command_result(envelope.payload()).map_err(debug)?;
+            let (page, reply) = query_xp(&owner, &mut returned).await?;
             assert_eq!(
-                result.status,
-                oteryn_protocol_oteryn::CommandStatus::Accepted
-            );
-            assert_eq!(
-                result.payload,
+                page,
                 encode_xp_page(200, 1, &["oteryn:creature.rat".to_owned()])
-                    .ok_or("mastery page")?
+                    .ok_or("mastery page")?,
             );
             let leaver = departed.as_mut().ok_or("returned non-survivor")?;
-            let leaver_query_id = leaver.continuity.next_command_id;
-            let empty = super::cyclopedia_fixtures::support::exchange(
-                &owner,
-                leaver,
-                leaver_query_id,
-                COMMAND_TYPE_ANIMUS_MASTERY_XP_QUERY,
-                &[0, 0, 0, 50],
-            )
-            .await?;
             assert_eq!(
-                empty,
-                (
-                    oteryn_protocol_oteryn::CommandStatus::Accepted,
-                    encode_xp_page(0, 0, &[]).ok_or("empty non-survivor page")?,
-                )
+                query_xp(&owner, leaver).await?.0,
+                encode_xp_page(0, 0, &[]).ok_or("empty non-survivor page")?,
             );
             let recipients: Vec<Vec<u8>> = sqlx::query_scalar(
                 "SELECT uuid_send(character_id) FROM game_character_animus_masteries",
@@ -540,7 +502,7 @@ fn scenario(name: &'static str, case: CompletionCase) -> TestResult {
             assert_eq!(quantity, 1);
 
             if let Some(path) = std::env::var_os("W08_COMPLETION_RESPONSE_CAPTURE") {
-                std::fs::write(path, frame)?;
+                std::fs::write(path, reply)?;
             }
             drop(clock);
             drop(instance);
@@ -774,4 +736,33 @@ async fn leave_before_first_wave(
         .finish_switch(peer, back.destination)
         .map_err(|_| "acknowledge peer return")?;
     Ok(back.destination)
+}
+
+async fn query_xp(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut crate::gameplay_transport::connection::AdmittedSession,
+) -> TestResult<(Vec<u8>, Vec<u8>)> {
+    let id = admitted.continuity.next_command_id;
+    let mut capture = Vec::new();
+    let (status, payload, _, _) = super::guild_wire_fixtures::exchange_capture(
+        owner,
+        admitted,
+        id,
+        COMMAND_TYPE_ANIMUS_MASTERY_XP_QUERY,
+        |_| Ok(vec![0, 0, 0, 50]),
+        false,
+        &mut capture,
+    )
+    .await?;
+    assert_eq!(status, oteryn_protocol_oteryn::CommandStatus::Accepted);
+    let frame = capture
+        .into_iter()
+        .rev()
+        .find(|frame| {
+            oteryn_protocol_oteryn::decode_wire_envelope(frame).is_ok_and(|envelope| {
+                envelope.message_type() == oteryn_protocol_oteryn::MessageType::CommandResult
+            })
+        })
+        .ok_or("captured mastery command result")?;
+    Ok((payload, frame))
 }
