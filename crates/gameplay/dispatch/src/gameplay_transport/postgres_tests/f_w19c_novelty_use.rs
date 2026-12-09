@@ -526,7 +526,14 @@ fn scenario(case: Use) -> TestResult {
             };
             assert_eq!(grants().fetch_one(&harness.pool).await?, i64::from(!rocket));
             let committed = item_rows(&harness, wanted).await?;
-            assert_eq!(committed, [(0, 2), (1, 1)]);
+            assert_eq!(
+                committed
+                    .iter()
+                    .map(|(_, quantity, lifecycle)| (*quantity, *lifecycle))
+                    .collect::<Vec<_>>(),
+                [(0, 2), (1, 1)],
+            );
+            let remaining_source = committed[1].0.as_slice().try_into()?;
             owner.root.await_ready().await?;
             assert_eq!(
                 owner
@@ -564,7 +571,7 @@ fn scenario(case: Use) -> TestResult {
                         &actual,
                     )
                     .map_err(debug)?,
-                    Some(ItemKey::Instance(id(72))),
+                    Some(ItemKey::Instance(remaining_source)),
                     true,
                 )
                 .await
@@ -756,9 +763,9 @@ fn scenario(case: Use) -> TestResult {
     })
 }
 
-async fn item_rows(harness: &Harness, key: &str) -> TestResult<Vec<(i64, i16)>> {
+async fn item_rows(harness: &Harness, key: &str) -> TestResult<Vec<(Vec<u8>, i64, i16)>> {
     Ok(sqlx::query_as(
-        "SELECT quantity,lifecycle FROM game_item_instances WHERE definition_production_key=$1 ORDER BY item_instance_id",
+        "SELECT uuid_send(item_instance_id),quantity,lifecycle FROM game_item_instances WHERE definition_production_key=$1 ORDER BY lifecycle DESC,item_instance_id",
     )
     .bind(key)
     .fetch_all(&harness.pool)
