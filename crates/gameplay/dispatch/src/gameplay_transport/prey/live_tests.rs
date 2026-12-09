@@ -20,7 +20,7 @@ fn live(bonus: u8, mode: PreyDefenseMode) -> LivePrey {
             list_size: 9, expansion_owned: false, offered_today: Vec::new(), offered_next: String::new(),
         },
         permanent: [true; 3], activity: [SlotActivity::default(); 3],
-        defense_mode: mode, pending: None,
+        defense_mode: mode, pending: Vec::new(),
     }
 }
 
