@@ -206,14 +206,18 @@ fn scenario(case: Case, name: &str) -> TestResult {
             let accepted = decode_server_accepted(frame.payload()).map_err(debug)?;
             assert_eq!(accepted.game_session_id, admitted.game_session_id);
             assert_eq!(accepted.selected_capabilities, selected);
-            // The fixture serves without the node's durability maintenance task.
-            maintain_ready(&h.root).await?;
-            assert_eq!(
-                store
-                    .current_session(admitted.game_session_id)
-                    .await?
-                    .session_state(),
-                crate::foundation::GameSessionState::Active,
+            // Read the committed row through the fixture pool. The node's
+            // optional admission follow-ups may still hold the gameplay pass.
+            let active: bool = sqlx::query_scalar(
+                "SELECT session_state = 2 FROM game_durability_reconnect_sessions
+                 WHERE game_session_id = encode($1, 'hex')::uuid",
+            )
+            .bind(admitted.game_session_id.as_bytes().as_slice())
+            .fetch_one(&h.pool)
+            .await?;
+            assert!(
+                active,
+                "ServerAccepted must follow the durable active session"
             );
             admitted
         } else {
