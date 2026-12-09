@@ -22,6 +22,8 @@ const STEED: &str = "oteryn:content.mount.singeing_steed";
 enum Case {
     Complete,
     StaleHandle,
+    LostReply,
+    StaleGeneration,
     UnsupportedAppearance,
     Doll { owned: bool },
 }
@@ -63,6 +65,22 @@ fn f_w19d_owned_addon_doll_draw_preserves_the_source_without_rerolling() -> Test
     run_case(
         Case::Doll { owned: true },
         "f_w19d_owned_addon_doll_draw_preserves_the_source_without_rerolling",
+    )
+}
+
+#[test]
+fn f_w19d_reconnect_after_lost_component_reply_replays_the_single_debit() -> TestResult {
+    run_case(
+        Case::LostReply,
+        "f_w19d_reconnect_after_lost_component_reply_replays_the_single_debit",
+    )
+}
+
+#[test]
+fn f_w19d_old_generation_cannot_grant_the_mount_after_reconnect() -> TestResult {
+    run_case(
+        Case::StaleGeneration,
+        "f_w19d_old_generation_cannot_grant_the_mount_after_reconnect",
     )
 }
 
@@ -126,7 +144,15 @@ fn scenario(case: Case) -> TestResult {
             crate::spell::cast::v1_spell_book().map_err(debug)?,
         )?;
         let mut admitted = deps.admitted;
+        let recovery = if matches!(case, Case::LostReply | Case::StaleGeneration) {
+            Some(super::house_transfer_fixtures::RecoverySource::start(&h).await?)
+        } else {
+            None
+        };
         let mut owner = deps.owner(&h, &authority);
+        if let Some(recovery) = &recovery {
+            owner.evidence = &recovery.evidence;
+        }
         owner.active_generation = generation.active();
         let native = generation
             .active()
@@ -198,6 +224,13 @@ fn scenario(case: Case) -> TestResult {
             vec![(source, 1); 5]
         };
         seed_main_backpack(&h, &entries).await?;
+        if matches!(case, Case::LostReply | Case::StaleGeneration) {
+            recover_components(&owner, &h, admitted, definition, case).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         if h.root.has_ready_demand() {
             h.root.maintain_ready_once().await.map_err(debug)?;
         }
@@ -384,13 +417,7 @@ async fn send_use(
     command: u64,
     handle: NonZeroU64,
 ) -> TestResult {
-    let payload = world_object::encode_item_use_intent(&world_object::UseIntent {
-        target: world_object::UseTarget::Item(handle),
-        use_with: None,
-        use_with_map_item: None,
-        use_with_position: None,
-    })
-    .map_err(debug)?;
+    let payload = encode_use(handle)?;
     let frame = wire::encode_client_command(
         generation,
         &wire::ClientCommandValue {
@@ -402,6 +429,16 @@ async fn send_use(
     client.write_u32(u32::try_from(frame.len())?).await?;
     client.write_all(&frame).await?;
     Ok(())
+}
+
+fn encode_use(handle: NonZeroU64) -> TestResult<Vec<u8>> {
+    world_object::encode_item_use_intent(&world_object::UseIntent {
+        target: world_object::UseTarget::Item(handle),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    })
+    .map_err(debug)
 }
 
 async fn use_reply(
@@ -567,5 +604,135 @@ async fn doll_draw(
             .ok_or("selected donor look in the earned catalogue")?;
         assert_eq!(row.permitted_addons, prior_mask | addon_mask);
     }
+    Ok(())
+}
+
+async fn recover_components(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    mut admitted: crate::gameplay_transport::connection::AdmittedSession,
+    definition: std::num::NonZeroU32,
+    case: Case,
+) -> TestResult {
+    use super::house_transfer_fixtures::{RecoverySource, resume_same_session};
+    use super::rust_lottery_fixtures::exchange;
+    use crate::gameplay_transport::connection::{ConnectionEnd, ControlLossResult, UseCommand};
+    use crate::gameplay_transport::item_view::ItemKey;
+    use world_object::UseDisposition;
+
+    let placeholder = encode_use(NonZeroU64::MIN)?;
+    for command in 1..=3 {
+        let (current, disposition, _) = exchange(
+            owner, admitted, command, &placeholder, Some(definition), None,
+        ).await?;
+        assert_eq!(disposition, UseDisposition::Committed);
+        admitted = current;
+    }
+    assert_eq!(fiery_remaining(h).await?, 2);
+    assert_eq!(grant_count(h).await?, 0);
+    assert_eq!(receipt_count(h).await?, 3);
+
+    let pending = if case == Case::LostReply {
+        let (mut server, mut client) = tokio::io::duplex(1 << 20);
+        let serving = async {
+            let end = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
+            drop(server);
+            match end {
+                ConnectionEnd::AdmittedThenDisconnected(current) => Ok(current),
+                other => Err(format!("component transport ended with {other:?}").into()),
+            }
+        };
+        let driving = async {
+            let mut source = None;
+            loop {
+                let frame = read_frame(&mut client).await?;
+                let envelope = decode_wire_envelope(&frame)?;
+                if envelope.message_type() == MessageType::SnapshotChunk {
+                    let (_, domains) = wire::decode_snapshot_chunk(envelope.payload())?;
+                    for domain in domains {
+                        if domain.domain_id == item_view::STATE_DOMAIN_CHARACTER_INVENTORY {
+                            let inventory = item_view::decode_character_inventory(domain.payload).map_err(debug)?;
+                            source = inventory.entries.iter()
+                                .find(|entry| entry.item_definition_ref == definition)
+                                .map(|entry| entry.handle);
+                        }
+                    }
+                }
+                if envelope.message_type() == MessageType::SnapshotCommit {
+                    break;
+                }
+            }
+            let handle = source.ok_or("last component handle")?;
+            send_use(&mut client, admitted.continuity.connection_generation, 4, handle).await?;
+            // The client stops reading after USE. The independent durable read
+            // confirms the grant committed before the abandoned reply is discarded.
+            while grant_count(h).await? == 0 {
+                tokio::task::yield_now().await;
+            }
+            client.shutdown().await?;
+            encode_use(handle)
+        };
+        let (current, payload) = tokio::time::timeout(Duration::from_secs(30), async {
+            tokio::select! {
+                result = async { tokio::try_join!(serving, driving).await } => result,
+                result = super::item_craft_fixtures::maintain_ready(owner) => {
+                    result?;
+                    Err("maintenance exited unexpectedly".into())
+                },
+            }
+        }).await??;
+        admitted = current;
+        assert_eq!(fiery_remaining(h).await?, 1);
+        assert_eq!(grant_count(h).await?, 1);
+        assert_eq!(receipt_count(h).await?, 4);
+        Some(payload)
+    } else {
+        None
+    };
+
+    assert_eq!(
+        owner.lose_control_for_cause(admitted, Duration::ZERO, None).await,
+        ControlLossResult::Recorded
+    );
+    let token = RecoverySource::token(92)?;
+    let resumed = resume_same_session(
+        owner, admitted.game_session_id, &token, 92,
+        admitted.continuity.selected_capabilities.as_slice(),
+    ).await?;
+    assert_eq!(resumed.continuity.connection_generation, admitted.continuity.connection_generation + 1);
+
+    if let Some(payload) = pending {
+        assert_eq!(resumed.continuity.next_command_id, 5);
+        let (_, result, _) = exchange(owner, resumed, 4, &payload, None, None).await?;
+        assert_eq!(result, UseDisposition::Committed);
+    } else {
+        let source: Vec<u8> = sqlx::query_scalar(
+            "SELECT uuid_send(item_instance_id) FROM game_item_instances WHERE lifecycle=1 AND definition_production_key=$1 ORDER BY item_instance_id LIMIT 1",
+        ).bind(HORSESHOE).fetch_one(&h.pool).await?;
+        let old_generation_use = owner.use_cosmetic_item_impl(
+            resumed.runtime_actor.ok_or("resumed actor")?,
+            UseCommand {
+                game_session_id: resumed.game_session_id,
+                command_id: resumed.continuity.next_command_id,
+                item_fence: admitted.item_fence,
+            },
+            world_object::UseIntent {
+                target: world_object::UseTarget::Item(NonZeroU64::MIN),
+                use_with: None,
+                use_with_map_item: None,
+                use_with_position: None,
+            },
+            Some(ItemKey::Instance(source.try_into().map_err(debug)?)),
+        ).await;
+        assert!(old_generation_use.is_err(), "the old durable generation must be refused");
+        assert_eq!(fiery_remaining(h).await?, 2);
+        assert_eq!(grant_count(h).await?, 0);
+        assert_eq!(receipt_count(h).await?, 3);
+        let (_, result, _) = exchange(owner, resumed, 4, &placeholder, Some(definition), None).await?;
+        assert_eq!(result, UseDisposition::Committed);
+    }
+    assert_eq!(fiery_remaining(h).await?, 1);
+    assert_eq!(grant_count(h).await?, 1);
+    assert_eq!(receipt_count(h).await?, 4);
     Ok(())
 }
