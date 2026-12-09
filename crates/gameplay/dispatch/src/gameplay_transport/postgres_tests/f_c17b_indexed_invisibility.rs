@@ -401,7 +401,20 @@ async fn exercise_indexed_cast(
             paid
         );
 
-        assert_eq!(owner.write_due_last_positions(true).await, 0);
+        // The wire command just returned its foreground holder. Wait for a
+        // background turn before attempting the real shutdown checkpoint.
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                owner.root.await_ready().await?;
+                if owner.root.background_holder_ready()
+                    && owner.write_due_last_positions(true).await == 0
+                {
+                    return Ok::<_, crate::durability::DurabilityError>(());
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await??;
         let saved_mana: i32 = sqlx::query_scalar(
                     "SELECT mana FROM game_character_last_positions WHERE character_id=encode($1,'hex')::uuid",
                 ).bind(id(41).as_slice()).fetch_one(&h.pool).await?;
