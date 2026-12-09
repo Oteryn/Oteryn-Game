@@ -133,10 +133,8 @@ async fn exercise(admin: String, case: Case) -> TestResult {
     let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
     let (controller, pin) = production_generation_with_pin(world, "content-1")?;
     let active = controller.active().ok_or("active generation")?;
-    let index = active
-        .native_gameplay()
-        .and_then(|native| native.item_index())
-        .ok_or("item index")?;
+    let native = active.native_gameplay().ok_or("native item content")?;
+    let index = native.item_index().ok_or("item index")?;
     let definition = |key: &str| index.definition_ref("Item", key, "definition-r1");
     let sword = definition(SWORD).ok_or("sword definition")?;
     let (bytes, pins) = crate::map::boot::tests::bundle_with_item_ids(
@@ -175,11 +173,16 @@ async fn exercise(admin: String, case: Case) -> TestResult {
         world,
         deps.admitted.channel_id,
         |key| {
+            let policy = native.item_policy(key, "definition-r1")?.record();
+            let crate::content::ReferenceItemField::Known(physical) = &policy.semantics.physical
+            else {
+                return None;
+            };
             Some(crate::map::facts::ItemDefinition {
                 reference: definition(key)?,
-                solid: false,
-                blocks_projectile: false,
-                pickupable: true,
+                solid: policy.attributes.blocks_movement,
+                blocks_projectile: policy.attributes.blocks_projectile.unwrap_or(true),
+                pickupable: physical.pickupable == crate::content::ReferenceItemField::Known(true),
                 door: false,
             })
         },
