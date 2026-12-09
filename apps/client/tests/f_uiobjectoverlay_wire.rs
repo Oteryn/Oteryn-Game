@@ -14,6 +14,7 @@ fn f_uiobjectoverlay_recorded_legacy_delta_updates_the_door_marker_only() -> Tes
     let opened = decode_world_object_overlay_delta(LEGACY_DELTA).map_err(|e| format!("{e:?}"))?;
     assert_eq!(opened.placement, b"oteryn:cell/entry-door");
     assert_eq!(opened.state, b"oteryn:reference.state.open");
+    assert_eq!(opened.revision, 1);
     let unrelated = WorldObjectOverlayEntry {
         placement: ((2_u64 << 32) | 1).to_be_bytes().to_vec(),
         ..opened.clone()
@@ -87,32 +88,15 @@ fn f_uiobjectoverlay_recorded_map_delta_keeps_the_door_target_at_its_tile() -> T
     assert!(!neighbor_quads.is_empty());
     // Crystal 201189f8 data/items/items.xml:3542-3549 defines 1629 closed and 1630 open.
     // The captured map dictionary serves those appearances as definitions 1 and 1631.
-    for (object_revision, definition) in [(0, 1), (1, 1631)] {
-        view.click(door)?;
-        let target = view.scene().target().ok_or("missing door target")?;
-        assert_eq!((target.tile, target.kind), (door, TargetKind::Object));
-        let Some(GroundItem::Map { item, .. }) = target.item else {
-            return Err("missing map-carried door item".into());
-        };
-        assert_eq!(
-            item.origin,
-            MapOrigin::BaseOrdinal {
-                ordinal: 1,
-                object_revision
-            }
-        );
-        assert_eq!(target.item.map(GroundItem::definition), Some(definition));
-        assert_eq!(view.marker_count(), 0);
-        if object_revision == 0 {
-            outbox.push(vec![SessionEvent::WorldMap(AppliedDelta {
-                server_sequence: 2,
-                base_revision: 1,
-                new_revision: 2,
-                value: delta.clone(),
-            })]);
-            view.tick(&link).map_err(|e| format!("{e:?}"))?;
-        }
-    }
+    assert_map_door(&mut view, door, 0, 1)?;
+    outbox.push(vec![SessionEvent::WorldMap(AppliedDelta {
+        server_sequence: 2,
+        base_revision: 1,
+        new_revision: 2,
+        value: delta,
+    })]);
+    view.tick(&link).map_err(|e| format!("{e:?}"))?;
+    assert_map_door(&mut view, door, 1, 1631)?;
     assert_eq!(
         view.scene()
             .sprites()
@@ -123,6 +107,30 @@ fn f_uiobjectoverlay_recorded_map_delta_keeps_the_door_target_at_its_tile() -> T
             .collect::<Vec<_>>(),
         neighbor_quads,
     );
+    Ok(())
+}
+
+fn assert_map_door(
+    view: &mut PlayView,
+    door: TileCoord,
+    revision: u64,
+    definition: u32,
+) -> TestResult {
+    view.click(door)?;
+    let target = view.scene().target().ok_or("missing door target")?;
+    assert_eq!((target.tile, target.kind), (door, TargetKind::Object));
+    let Some(item @ GroundItem::Map { item: map_item, .. }) = target.item else {
+        return Err("missing map-carried door item".into());
+    };
+    assert_eq!(
+        map_item.origin,
+        MapOrigin::BaseOrdinal {
+            ordinal: 1,
+            object_revision: revision
+        }
+    );
+    assert_eq!(item.definition(), definition);
+    assert_eq!(view.marker_count(), 0);
     Ok(())
 }
 
