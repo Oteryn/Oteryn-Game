@@ -24,6 +24,7 @@ enum Case {
     Overweight,
     Replay,
     Gourmet,
+    RecordedWire,
 }
 
 #[test]
@@ -114,6 +115,14 @@ fn i14_gourmet_health_restore_preserves_the_prior_haste_without_returning_a_flas
     )
 }
 
+#[test]
+fn i14_server_wire_records_potion_vitals_flask_return_and_keg_charges() -> TestResult {
+    potion_case(
+        Case::RecordedWire,
+        "i14_server_wire_records_potion_vitals_flask_return_and_keg_charges",
+    )
+}
+
 fn potion_case(case: Case, name: &'static str) -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
@@ -150,8 +159,30 @@ async fn scenario(admin: String, case: Case) -> TestResult {
     let (controller, activation) =
         crate::content::native_gameplay::test_support::activated_with_loot_tables(world, None);
     let generation = controller.active().ok_or("active generation")?;
-    let room = activation.qualified_room().clone();
-    let pin = activation.into_channel_pin();
+    let mut room = activation.qualified_room().clone();
+    let combat_cells = if matches!(case, Case::RecordedWire) {
+        let fixture = Dependencies::new()?;
+        let map = super::cyclopedia_fixtures::support::world(&fixture, generation)?;
+        let cells = map.movement_cells(room.movement_cells()).map_err(debug)?;
+        room = super::rust_lottery_fixtures::bundle_action_room(&room, &map, world, &cells)?;
+        Some(cells)
+    } else {
+        None
+    };
+    let pin = if combat_cells.is_some() {
+        let start = room.entry_start();
+        crate::foundation::ChannelContentPin::from_activation(
+            world,
+            activation.activation_sequence(),
+            activation.identity().server_artifact_digest(),
+            activation.identity().client_artifact_digest(),
+            room.frame_binding().digest(),
+            room.map_revision_digest(),
+            (start.x, start.y, start.floor),
+        )
+    } else {
+        activation.into_channel_pin()
+    };
     let deps = Dependencies::with_content(
         pin.clone(),
         room,
@@ -178,6 +209,9 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         owner.evidence = &source.evidence;
     }
     owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&deps.room));
+    if let Some(cells) = combat_cells.as_ref() {
+        owner.movement_cells = cells.into();
+    }
     owner.clock_origin = std::time::Instant::now()
         .checked_sub(Duration::from_secs(60))
         .ok_or("clock")?;
@@ -190,9 +224,14 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         | Case::Endpoints
         | Case::StaleCustody
         | Case::InvalidTarget
-        | Case::Replay => "oteryn:item.tibia.i266",
+        | Case::Replay
+        | Case::RecordedWire => "oteryn:item.tibia.i266",
     };
-    let mut entries = vec![(key, 3)];
+    let mut entries = if matches!(case, Case::RecordedWire) {
+        vec![(key, 1), ("oteryn:item.tibia.i25903", 1)]
+    } else {
+        vec![(key, 3)]
+    };
     if matches!(case, Case::LastCharge | Case::Overweight) {
         entries.extend([("oteryn:item.tibia.i25904", 1), (key, 2)]);
     }
@@ -269,6 +308,19 @@ async fn scenario(admin: String, case: Case) -> TestResult {
     };
     let before = snapshot().await?;
     let (uses, flasks) = match case {
+        Case::RecordedWire => {
+            let mut admitted = deps.admitted;
+            admitted.item_fence = Some(fence);
+            record_wire(&owner, admitted, generation).await?;
+            let charges: i32 = sqlx::query_scalar(
+                "SELECT charges FROM game_item_timed_states WHERE item_instance_id=encode($1,'hex')::uuid",
+            ).bind(id(72).as_slice()).fetch_one(&harness.pool).await?;
+            assert_eq!(charges, 499);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         Case::Replay => {
             use crate::gameplay_transport::capabilities::SelectedCapabilities;
             use crate::gameplay_transport::connection::{ControlLossResult, FirstEntryOutcome};
@@ -677,4 +729,242 @@ async fn check_keg(
     ).bind(id(72).as_slice()).fetch_one(&harness.pool).await?;
     assert_eq!(timed, (initial_charges, "1".to_owned()));
     Ok(())
+}
+
+async fn record_wire(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: crate::gameplay_transport::connection::AdmittedSession,
+    generation: &crate::content::ActiveGeneration,
+) -> TestResult {
+    use crate::gameplay_transport::capabilities::SelectedCapabilities;
+    use crate::gameplay_transport::connection::{FirstEntryOutcome, IDLE_LIVENESS, serve_admitted};
+    use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
+    use oteryn_protocol_oteryn as wire;
+    use tokio::io::AsyncWriteExt;
+    use wire::actor_spell::{STATE_DOMAIN_ACTOR_VITALS, decode_actor_vitals};
+    use wire::item_view::{
+        STATE_DOMAIN_CHARACTER_INVENTORY, decode_character_inventory_with_equip_drop,
+    };
+    use wire::world_object::{self, MapUseTarget, UseIntent, UseTarget};
+
+    const CAPS: &[u32] = &[4, 6, 11, 12, 15, 18, 39, 593];
+    let index = generation
+        .native_gameplay()
+        .and_then(|native| native.item_index())
+        .ok_or("item index")?;
+    let definition = |key| {
+        index
+            .definition_ref("Item", key, "definition-r1")
+            .ok_or("item definition")
+    };
+    let potion_ref = definition("oteryn:item.tibia.i266")?;
+    let flask_ref = definition("oteryn:item.tibia.i285")?;
+    let keg_ref = definition("oteryn:item.tibia.i25903")?;
+    admitted.first_entry = FirstEntryOutcome::Positioned;
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(owner.offered_capabilities(), CAPS)
+            .ok_or("wire capture capabilities")?;
+    assert_eq!(admitted.continuity.selected_capabilities.as_slice(), CAPS);
+    let (mut server, mut client) = tokio::io::duplex(64 * 1024);
+    let serving = async move { serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await };
+    let driving = async {
+        let mut snapshot = Vec::new();
+        loop {
+            let frame = read_frame(&mut client).await?;
+            let envelope = wire::decode_wire_envelope(&frame).map_err(debug)?;
+            match envelope.message_type() {
+                wire::MessageType::SnapshotChunk => {
+                    let (_, bytes) =
+                        wire::decode_snapshot_chunk_framing(envelope.payload()).map_err(debug)?;
+                    snapshot.extend(bytes);
+                }
+                wire::MessageType::SnapshotCommit => break,
+                _ => {}
+            }
+        }
+        let domains = wire::decode_snapshot_body(&snapshot).map_err(debug)?;
+        let snapshot_payload = |id| {
+            domains
+                .iter()
+                .find(|domain| domain.domain_id == id)
+                .map(|domain| domain.payload)
+                .ok_or("capture snapshot domain")
+        };
+        let inventory_before = snapshot_payload(STATE_DOMAIN_CHARACTER_INVENTORY)?;
+        let vitals_before = snapshot_payload(STATE_DOMAIN_ACTOR_VITALS)?;
+        let inventory =
+            decode_character_inventory_with_equip_drop(inventory_before, true).map_err(debug)?;
+        let item = |reference| {
+            inventory
+                .entries
+                .iter()
+                .find(|entry| entry.item_definition_ref == reference)
+                .map(|entry| entry.handle)
+                .ok_or("capture snapshot item")
+        };
+        let potion = item(potion_ref)?;
+        let keg = item(keg_ref)?;
+        let (drink, drink_inventory, drink_vitals) = capture_use(
+            &mut client,
+            1,
+            &world_object::encode_use_item_intent(potion),
+            true,
+        )
+        .await?;
+        let before = decode_actor_vitals(vitals_before).map_err(debug)?;
+        let after = decode_actor_vitals(&drink_vitals).map_err(debug)?;
+        assert!((125..=175).contains(&(after.health - before.health)));
+        assert_eq!(before.mana, after.mana);
+        let inventory =
+            decode_character_inventory_with_equip_drop(&drink_inventory, true).map_err(debug)?;
+        assert!(
+            !inventory
+                .entries
+                .iter()
+                .any(|entry| entry.item_definition_ref == potion_ref)
+        );
+        let flask = inventory
+            .entries
+            .iter()
+            .find(|entry| entry.item_definition_ref == flask_ref)
+            .ok_or("returned flask")?;
+        assert_eq!(flask.count.get(), 1);
+        let fill = world_object::encode_item_use_intent(&UseIntent {
+            target: UseTarget::Item(flask.handle),
+            use_with: None,
+            use_with_map_item: Some(MapUseTarget::Item(keg)),
+            use_with_position: None,
+        })
+        .map_err(debug)?;
+        let (refill, refill_inventory, _) = capture_use(&mut client, 2, &fill, false).await?;
+        let inventory =
+            decode_character_inventory_with_equip_drop(&refill_inventory, true).map_err(debug)?;
+        assert!(
+            !inventory
+                .entries
+                .iter()
+                .any(|entry| entry.item_definition_ref == flask_ref)
+        );
+        assert_eq!(
+            inventory
+                .entries
+                .iter()
+                .find(|entry| entry.item_definition_ref == potion_ref)
+                .ok_or("refilled potion")?
+                .count
+                .get(),
+            1
+        );
+        let inspect =
+            wire::timed_item::encode_timed_item_intent(wire::timed_item::TimedItemIntent {
+                action: wire::timed_item::TimedAction::Inspect,
+                target: keg,
+                expected_revision: 0,
+                npc: None,
+            })
+            .map_err(debug)?;
+        write_capture_command(
+            &mut client,
+            3,
+            wire::timed_item::COMMAND_TYPE_TIMED_ITEM_INTENT,
+            &inspect,
+        )
+        .await?;
+        let charges = loop {
+            let frame = read_frame(&mut client).await?;
+            let envelope = wire::decode_wire_envelope(&frame).map_err(debug)?;
+            if envelope.message_type() == wire::MessageType::CommandResult {
+                let result = wire::decode_command_result(envelope.payload()).map_err(debug)?;
+                assert_eq!(result.command_id, 3);
+                assert_eq!(result.status, wire::CommandStatus::Accepted);
+                break result.payload.to_vec();
+            }
+        };
+        let timed = wire::timed_item::decode_timed_item_result(&charges).map_err(debug)?;
+        assert_eq!(timed.charges, Some(499));
+        client.shutdown().await?;
+        for (name, payload) in [
+            ("INVENTORY_BEFORE", inventory_before),
+            ("VITALS_BEFORE", vitals_before),
+            ("DRINK_REPLY", &drink),
+            ("DRINK_INVENTORY", &drink_inventory),
+            ("DRINK_VITALS", &drink_vitals),
+            ("REFILL_REPLY", &refill),
+            ("REFILL_INVENTORY", &refill_inventory),
+            ("CHARGES_REPLY", &charges),
+        ] {
+            println!("I14_WIRE_CAPTURE {name} {payload:?}");
+        }
+        println!("I14_WIRE_CAPTURE_FACTS {potion_ref} {flask_ref} {keg_ref} {before:?} {after:?}");
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let (end, result) = tokio::time::timeout(
+        Duration::from_secs(30),
+        super::fixture::join_two(serving, driving),
+    )
+    .await?;
+    result.map_err(|error| format!("I14 capture transport ended {end:?}: {error}").into())
+}
+
+async fn write_capture_command(
+    client: &mut tokio::io::DuplexStream,
+    command_id: u64,
+    command_type: u32,
+    payload: &[u8],
+) -> TestResult {
+    use oteryn_protocol_oteryn::{ClientCommandValue, encode_client_command};
+    let command = encode_client_command(
+        1,
+        &ClientCommandValue {
+            command_id,
+            command_type,
+            payload,
+        },
+    )
+    .map_err(debug)?;
+    crate::gameplay_transport::tcp_tls::write_frame(client, &command).await?;
+    Ok(())
+}
+
+async fn capture_use(
+    client: &mut tokio::io::DuplexStream,
+    command_id: u64,
+    payload: &[u8],
+    expect_vitals: bool,
+) -> TestResult<(Vec<u8>, Vec<u8>, Vec<u8>)> {
+    use crate::gameplay_transport::tcp_tls::read_frame;
+    use oteryn_protocol_oteryn as wire;
+    use wire::world_object::{COMMAND_TYPE_USE_INTENT, decode_use_result_with_utterance};
+    write_capture_command(client, command_id, COMMAND_TYPE_USE_INTENT, payload).await?;
+    let (mut reply, mut inventory, mut vitals) = (Vec::new(), Vec::new(), Vec::new());
+    while reply.is_empty() || inventory.is_empty() || (expect_vitals && vitals.is_empty()) {
+        let frame = read_frame(client).await?;
+        let envelope = wire::decode_wire_envelope(&frame).map_err(debug)?;
+        match envelope.message_type() {
+            wire::MessageType::CommandResult => {
+                let result = wire::decode_command_result(envelope.payload()).map_err(debug)?;
+                assert_eq!(result.command_id, command_id);
+                assert_eq!(result.status, wire::CommandStatus::Accepted);
+                assert_eq!(
+                    decode_use_result_with_utterance(result.payload)
+                        .map_err(debug)?
+                        .0,
+                    UseDisposition::Committed
+                );
+                reply = result.payload.to_vec();
+            }
+            wire::MessageType::StateDelta => {
+                let delta = wire::decode_state_delta(envelope.payload()).map_err(debug)?;
+                match delta.domain_id {
+                    wire::item_view::STATE_DOMAIN_CHARACTER_INVENTORY => {
+                        inventory = delta.payload.to_vec()
+                    }
+                    wire::actor_spell::STATE_DOMAIN_ACTOR_VITALS => vitals = delta.payload.to_vec(),
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok((reply, inventory, vitals))
 }
