@@ -2,6 +2,7 @@ use super::fixture::{Harness, debug, fence};
 use super::kill_reward_e2e_fixtures::scenario_thread::run_async;
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::domain::forge_creature::ForgeCreature;
+use oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_protocol_oteryn::attack::{
     AttackIntentDisposition, COMMAND_TYPE_ATTACK_TARGET_INTENT, decode_attack_intent_result,
@@ -28,14 +29,27 @@ async fn verify_stale_generation(h: &Harness) -> TestResult {
     prepare_current_session(h).await?;
     let world = fence(1)?.runtime_scope.world_id();
     let (controller, pin) =
-        crate::content::native_gameplay::test_support::activated_with_loot_tables(world, None);
+        crate::content::native_gameplay::test_support::activated_with_loot_tables(
+            world,
+            Some(include_bytes!(
+                "../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
+            )),
+        );
     let native = controller
         .active()
         .and_then(|active| active.native_gameplay())
         .ok_or("active creature policies")?;
     let room = pin.qualified_room().clone();
     let deps = Dependencies::with_content_and_capacity(
-        pin.into_channel_pin(),
+        ChannelContentPin::from_activation(
+            world,
+            pin.activation_sequence(),
+            pin.identity().server_artifact_digest(),
+            pin.identity().client_artifact_digest(),
+            pin.frame_binding().digest(),
+            room.map_revision_digest(),
+            (2, 11, -7),
+        ),
         room.clone(),
         native.spell_book().clone(),
         4,

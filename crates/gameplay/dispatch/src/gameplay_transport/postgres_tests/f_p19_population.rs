@@ -85,8 +85,8 @@ fn forge_reward_tiers_preserve_xp_and_wrap_at_the_dust_and_sliver_endpoints() ->
         return Ok(());
     };
     // Crystal 201189f8 src/creatures/monsters/monster.cpp:747-749 and
-    // src/config/configmanager.cpp:315-316. Dust ranges are documented at
-    // https://tibia.fandom.com/wiki/Exaltation_Forge under Influenced and Fiendish Creatures.
+    // src/config/configmanager.cpp:315-316. Dust endpoints use
+    // data/libs/systems/exaltation_forge.lua:77-80,111-114.
     for (tier, minimum, maximum, last_roll) in [
         (1, 1, 3, 2),
         (2, 2, 6, 4),
