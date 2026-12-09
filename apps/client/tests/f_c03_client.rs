@@ -69,7 +69,7 @@ async fn replay() -> TestResult {
     let position = wire::world_spatial::ActorPosition {
         x: 2,
         y: 11,
-        floor: -7,
+        floor: 7,
     };
     let own = spatial::EntityRef {
         identity: [1; 16],
@@ -94,6 +94,12 @@ async fn replay() -> TestResult {
             }],
         })
         .map_err(|error| format!("{error:?}"))?;
+    let cooldowns = presentation::encode_actor_cooldowns(&presentation::ActorCooldowns {
+        server_now_ms: 0,
+        rtt_ms: None,
+        entries: vec![],
+    })
+    .map_err(|error| format!("{error:?}"))?;
     let (session, mut peer) = peer_fixture::admit(
         &[
             spatial::CAPABILITY_WORLD_SPATIAL_ENTITIES,
@@ -119,6 +125,12 @@ async fn replay() -> TestResult {
                 revision: 1,
                 snapshot_type: presentation::SNAPSHOT_TYPE_WORLD_PRESENTATION_V1,
                 payload: &[],
+            },
+            wire::DomainSnapshot {
+                domain_id: presentation::STATE_DOMAIN_ACTOR_COOLDOWNS,
+                revision: 1,
+                snapshot_type: presentation::SNAPSHOT_TYPE_ACTOR_COOLDOWNS_V1,
+                payload: &cooldowns,
             },
         ],
     )
