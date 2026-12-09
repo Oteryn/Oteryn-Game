@@ -5,7 +5,7 @@ use crate::gameplay_transport::capabilities::{
     BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
 };
 use crate::gameplay_transport::connection::{
-    ConnectionEnd, FirstEntryOutcome, IDLE_LIVENESS, serve_admitted,
+    ConnectionEnd, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS, serve_admitted,
 };
 use oteryn_protocol_oteryn::target_move::{
     COMMAND_TYPE_FOLLOW_STATE, COMMAND_TYPE_TARGET_MOVE_INTENT, TargetMoveIntent,
@@ -100,6 +100,8 @@ fn run_case(name: &'static str, case: Case) -> TestResult {
 
                 let (mut server, mut client) = tokio::io::duplex(1 << 20);
                 let runtime = &deps.runtime;
+                let door = &deps.door;
+                let movement_owner = &owner;
                 let actor = deps.actor;
                 let (end, result) = join_two(
                     async {
@@ -166,8 +168,29 @@ fn run_case(name: &'static str, case: Case) -> TestResult {
                                         },
                                     )
                                     .map_err(debug)?;
-                                send_refused_turn_and_stop(&mut client, 2).await?;
-                                assert_refused_turn_and_stop(&mut client, 2).await?;
+                                // The live transport's controller gate closes first. Also
+                                // probe both owner operations with the same revoked actor.
+                                assert!(
+                                    !movement_owner
+                                        .turn_actor(
+                                            actor,
+                                            admitted.game_session_id,
+                                            StepDirection::North
+                                        )
+                                        .await
+                                );
+                                assert!(
+                                    !movement_owner
+                                        .turn_actor_valid(actor, admitted.game_session_id)
+                                        .await
+                                );
+                                let turn = encode_target_move_intent(TargetMoveIntent::Turn(
+                                    StepDirection::North,
+                                ))
+                                .map_err(debug)?;
+                                send(&mut client, 2, COMMAND_TYPE_TARGET_MOVE_INTENT, &turn)
+                                    .await?;
+                                assert_disconnected(&mut client).await?;
                             }
                             Case::PathTimeout => {
                                 let start = before.position();
@@ -179,20 +202,12 @@ fn run_case(name: &'static str, case: Case) -> TestResult {
                                     },
                                 ))
                                 .map_err(debug)?;
-                                // Block the exact owner snapshot needed by path search
-                                // until the route deadline closes the server half.
-                                let hold = runtime.lock().await;
+                                // Hold the entry-room door collision input. The controller
+                                // check does not take this lock, and path search does.
+                                let hold = door.lock().await;
                                 send(&mut client, 1, COMMAND_TYPE_TARGET_MOVE_INTENT, &walk)
                                     .await?;
-                                let closed = tokio::time::timeout(
-                                    Duration::from_secs(15),
-                                    client.read_u32(),
-                                )
-                                .await?;
-                                assert_eq!(
-                                    closed.err().map(|error| error.kind()),
-                                    Some(std::io::ErrorKind::UnexpectedEof)
-                                );
+                                assert_disconnected(&mut client).await?;
                                 drop(hold);
                             }
                             Case::TurnInPlace => {
@@ -234,7 +249,7 @@ fn run_case(name: &'static str, case: Case) -> TestResult {
                         } else {
                             assert_eq!(after, before);
                         }
-                        if !matches!(case, Case::PathTimeout) {
+                        if !matches!(case, Case::PathTimeout | Case::StaleActor) {
                             client.shutdown().await?;
                         }
                         Ok::<(), Box<dyn std::error::Error>>(())
@@ -242,10 +257,17 @@ fn run_case(name: &'static str, case: Case) -> TestResult {
                 )
                 .await;
                 result?;
-                assert!(
-                    matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
-                    "{end:?}"
-                );
+                if matches!(case, Case::StaleActor) {
+                    assert!(
+                        matches!(end, ConnectionEnd::AdmittedThenControlLost(_)),
+                        "{end:?}"
+                    );
+                } else {
+                    assert!(
+                        matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
+                        "{end:?}"
+                    );
+                }
                 drop(owner);
                 drop(authority);
                 drop(seal);
@@ -258,6 +280,15 @@ fn run_case(name: &'static str, case: Case) -> TestResult {
         .join()
         .unwrap_or_else(|failure| std::panic::resume_unwind(failure))
         .map_err(Into::into)
+}
+
+async fn assert_disconnected(client: &mut tokio::io::DuplexStream) -> TestResult {
+    let closed = tokio::time::timeout(Duration::from_secs(15), client.read_u32()).await?;
+    assert_eq!(
+        closed.err().map(|error| error.kind()),
+        Some(std::io::ErrorKind::UnexpectedEof)
+    );
+    Ok(())
 }
 
 async fn send_refused_turn_and_stop(client: &mut tokio::io::DuplexStream, id: u64) -> TestResult {
