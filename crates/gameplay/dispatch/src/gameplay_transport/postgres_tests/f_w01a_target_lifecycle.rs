@@ -8,6 +8,9 @@ use crate::gameplay_transport::{
 };
 use oteryn_simulation_determinism::SemanticTimeMicros;
 
+mod f_w01a_queued_cast;
+mod f_w01a_stale_room;
+
 #[derive(Clone, Copy)]
 enum Scenario {
     Chase,
