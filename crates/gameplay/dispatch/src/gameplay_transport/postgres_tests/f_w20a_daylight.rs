@@ -206,6 +206,8 @@ fn scenario(case: Case, name: &str) -> TestResult {
             let accepted = decode_server_accepted(frame.payload()).map_err(debug)?;
             assert_eq!(accepted.game_session_id, admitted.game_session_id);
             assert_eq!(accepted.selected_capabilities, selected);
+            // The fixture serves without the node's durability maintenance task.
+            maintain_ready(&h.root).await?;
             assert_eq!(
                 store
                     .current_session(admitted.game_session_id)

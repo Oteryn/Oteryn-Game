@@ -9,13 +9,35 @@ type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const CAPS: &[u32] = &[6, 19];
 const DEADLINE: Duration = Duration::from_secs(5);
 const SESSION: [u8; 16] = [1, 1, 1, 1, 1, 1, 0x70, 1, 0x80, 1, 1, 1, 1, 1, 1, 1];
-// Domain 18 from the dusk/dawn wire vectors in dispatch's f_w20a_daylight.
-// Keep the recorded light payloads independent of the clock encoder.
-const JOIN_DAY: &[u8] = &[8, 150, 8, 16, 250, 1, 24, 215, 1];
+// Snapshot begin/chunk/commit and StateDelta captured from the dispatch
+// PostgreSQL lost-dusk case. The TCP frame lengths are added by write_frame.
+const JOIN_DAY: &[&[u8]] = &[
+    &[8, 11, 16, 1, 34, 6, 8, 1, 16, 1, 24, 119],
+    &[
+        8, 12, 16, 1, 34, 123, 8, 1, 26, 119, 10, 92, 8, 1, 16, 1, 24, 2, 34, 84, 10, 32, 2, 2, 2,
+        2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 18,
+        0, 26, 16, 52, 58, 222, 2, 131, 91, 156, 99, 29, 63, 255, 194, 243, 225, 37, 214, 34, 28,
+        8, 1, 18, 16, 52, 58, 222, 2, 131, 91, 156, 99, 29, 63, 255, 194, 243, 225, 37, 214, 24, 1,
+        34, 0, 40, 3, 56, 100, 10, 6, 8, 2, 24, 1, 34, 0, 10, 15, 8, 18, 24, 1, 34, 9, 8, 150, 8,
+        16, 250, 1, 24, 215, 1,
+    ],
+    &[8, 13, 16, 1, 34, 2, 8, 1],
+];
 const DUSK_DELTA: &[u8] = &[
     8, 9, 16, 1, 24, 1, 34, 17, 8, 18, 24, 1, 32, 1, 42, 9, 8, 154, 8, 16, 243, 1, 24, 215, 1,
 ];
-const RESUME_DAWN: &[u8] = &[8, 232, 2, 16, 47, 24, 215, 1];
+const RESUME_DAWN: &[&[u8]] = &[
+    &[8, 11, 16, 2, 34, 8, 8, 1, 16, 1, 24, 120, 32, 1],
+    &[
+        8, 12, 16, 2, 34, 124, 8, 1, 26, 120, 10, 92, 8, 1, 16, 1, 24, 2, 34, 84, 10, 32, 2, 2, 2,
+        2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 18,
+        0, 26, 16, 52, 58, 222, 2, 131, 91, 156, 99, 29, 63, 255, 194, 243, 225, 37, 214, 34, 28,
+        8, 1, 18, 16, 52, 58, 222, 2, 131, 91, 156, 99, 29, 63, 255, 194, 243, 225, 37, 214, 24, 1,
+        34, 0, 40, 3, 56, 100, 10, 6, 8, 2, 24, 1, 34, 0, 10, 16, 8, 18, 16, 1, 24, 1, 34, 8, 8,
+        232, 2, 16, 47, 24, 215, 1,
+    ],
+    &[8, 13, 16, 2, 34, 2, 8, 1],
+];
 
 #[test]
 fn w20a_wire_join_dusk_and_resume_each_update_clock_and_ambient_once() -> TestResult {
@@ -65,7 +87,7 @@ async fn replay() -> TestResult {
             })?,
         )
         .await?;
-        send_snapshot(&mut peer, 2, 1, RESUME_DAWN).await
+        send_snapshot(&mut peer, RESUME_DAWN).await
     };
     let (resumed, response) = tokio::join!(
         Session::resume(
@@ -135,7 +157,7 @@ async fn admit() -> TestResult<(Session<DuplexStream>, DuplexStream)> {
             })?,
         )
         .await?;
-        send_snapshot(&mut peer, 1, 0, JOIN_DAY).await
+        send_snapshot(&mut peer, JOIN_DAY).await
     };
     let (session, response) = tokio::join!(
         Session::admit(
@@ -156,75 +178,9 @@ async fn admit() -> TestResult<(Session<DuplexStream>, DuplexStream)> {
     Ok((session?, peer))
 }
 
-async fn send_snapshot(
-    peer: &mut DuplexStream,
-    generation: u64,
-    revision: u64,
-    clock: &[u8],
-) -> TestResult {
-    use wire::world_spatial_entities::{
-        EntityDetail, EntityFields, EntityKind, EntityLights, EntityRef,
-        WorldSpatialEntitiesSnapshot, WorldSpatialEntity,
-        encode_world_spatial_entities_snapshot_with_fields,
-    };
-    let position = wire::world_spatial::ActorPosition {
-        x: 100,
-        y: 200,
-        floor: 7,
-    };
-    let spatial = encode_world_spatial_entities_snapshot_with_fields(
-        &WorldSpatialEntitiesSnapshot {
-            content_generation: [1; 32],
-            actor_position: position,
-            own_identity: SESSION,
-            entities: vec![WorldSpatialEntity {
-                entity: EntityRef {
-                    identity: SESSION,
-                    generation: 1,
-                },
-                kind: EntityKind::Player,
-                position,
-                detail: EntityDetail::Actor {
-                    direction: wire::world_spatial::StepDirection::South,
-                    appearance_ref: 0,
-                    health_percent: 100,
-                },
-                motion: None,
-                display_name: None,
-            }],
-        },
-        EntityFields::selected(CAPS),
-        &EntityLights::new(),
-    )
-    .map_err(|error| format!("{error:?}"))?;
-    let overlay = wire::world_object::encode_world_object_overlay_snapshot(&[])
-        .map_err(|error| format!("{error:?}"))?;
-    for frame in wire::encode_single_chunk_snapshot(
-        generation,
-        1,
-        revision,
-        &[
-            wire::DomainSnapshot {
-                domain_id: 1,
-                revision: 1,
-                snapshot_type: 2,
-                payload: &spatial,
-            },
-            wire::DomainSnapshot {
-                domain_id: 2,
-                revision: 1,
-                snapshot_type: 1,
-                payload: &overlay,
-            },
-            wire::DomainSnapshot {
-                domain_id: 18,
-                revision,
-                snapshot_type: 1,
-                payload: clock,
-            },
-        ],
-    )? {
-        write_frame(peer, &frame).await?;
+async fn send_snapshot(peer: &mut DuplexStream, frames: &[&[u8]]) -> TestResult {
+    for frame in frames {
+        write_frame(peer, frame).await?;
     }
     Ok(())
 }
