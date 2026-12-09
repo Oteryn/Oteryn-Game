@@ -1,7 +1,10 @@
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, FreshAdmissionStore, TestResult, prepare_current_session};
 use crate::foundation::{ChannelContentPin, WorldId};
-use crate::gameplay_transport::connection::FirstEntryOutcome;
+use crate::gameplay_transport::capabilities::SelectedCapabilities;
+use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
+use oteryn_protocol_oteryn::npc_service::CAPABILITY_NPC_SERVICE_V1;
+use oteryn_protocol_oteryn::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES;
 
 #[test]
 fn f_w05d_brutus_wire_refuses_unqualified_player_then_awards_each_category_once() -> TestResult {
@@ -86,7 +89,17 @@ async fn exercise(h: &Harness) -> TestResult {
         .await?;
     admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
     assert!(admitted.item_fence.is_some());
-    super::questpc7_friends_fixtures::select_npc_capabilities(&owner, &mut admitted)?;
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        owner.offered_capabilities(),
+        &[CAPABILITY_NPC_SERVICE_V1, CAPABILITY_WORLD_SPATIAL_ENTITIES],
+    )
+    .ok_or("NPC wire capabilities")?;
+    assert!(
+        admitted
+            .continuity
+            .selected_capabilities
+            .contains(CAPABILITY_NPC_SERVICE_V1)
+    );
     let [brutus] =
         super::classic_quests_fixtures::install(&owner, &admitted, ["oteryn:npc.brutus_the_baker"])
             .await?;

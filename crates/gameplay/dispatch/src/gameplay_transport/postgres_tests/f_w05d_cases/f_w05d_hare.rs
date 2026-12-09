@@ -222,7 +222,7 @@ async fn exercise(h: &Harness) -> TestResult {
         wave.action,
         CommittedRaidAction::Wave {
             inserted: 1,
-            boss_step: false,
+            boss_step: true,
             ..
         }
     ));
@@ -250,6 +250,7 @@ async fn exercise(h: &Harness) -> TestResult {
             return Err("exactly one Hare actor".into());
         };
         assert!(hare.alive);
+        assert!(!hare.boss);
         let RaidSpawnOutcome::Placed(actor) = hare.outcome else {
             return Err("placed Hare actor".into());
         };
