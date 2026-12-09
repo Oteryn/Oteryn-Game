@@ -231,6 +231,7 @@ fn exercise(name: &'static str, reconnect: bool) -> TestResult {
         assert!(!light.learned && !light.available);
 
         let attack = attack::encode_attack_target_intent(Some(&target)).map_err(debug)?;
+        let before_attack_sequence = admitted.continuity.server_sequence;
         let reply = exchange(
             &owner,
             &mut admitted,
@@ -311,12 +312,13 @@ fn exercise(name: &'static str, reconnect: bool) -> TestResult {
 
         if reconnect {
             let lost = admitted;
+            assert!(lost.continuity.server_sequence > before_attack_sequence);
             publish_loss(&owner, lost).await?;
             let token = RecoverySource::token(93)?;
             let request = encode_client_resume(&ClientResumeValue {
                 game_session_id: session,
                 reconnect_material: token.as_bytes(),
-                last_applied_server_sequence: lost.continuity.server_sequence,
+                last_applied_server_sequence: before_attack_sequence,
                 schema_revision: 1,
                 client_build_id: "c14-reconnect",
                 supported_capabilities: &caps,
@@ -367,10 +369,13 @@ fn exercise(name: &'static str, reconnect: bool) -> TestResult {
                 .map_err(debug)?
                 .contains(key)
         );
-        let catalog = owner
-            .actor_spell_catalog(actor, session)
+        let payload = crate::gameplay_transport::spell_catalog::observe(&owner, actor, &admitted)
             .await
-            .ok_or("refreshed catalog")?;
+            .ok_or("refreshed catalogue payload")?;
+        let catalog = oteryn_protocol_oteryn::actor_spell_catalog::decode_catalog_for_session(
+            &payload, false, false,
+        )
+        .map_err(debug)?;
         let mut matching = catalog
             .iter()
             .filter(|entry| entry.cast_index == light.cast_index);
