@@ -82,7 +82,7 @@ async fn scenario() -> TestResult {
     let (session, mut peer) = open(&snapshot, actor, 1).await?;
     let (link, incoming, outbox) = play_channel();
     let task = tokio::spawn(run_session(session, incoming, outbox));
-    assert_avatar(&link, &initial_look, 0).await;
+    assert_avatar(&link, &initial_look, 0).await?;
     assert!(link.appearance_panel().confirmed.is_none());
 
     // Crystal 201189f8 data-global/scripts/actions/mounts/mounts.lua:7.
@@ -96,7 +96,10 @@ async fn scenario() -> TestResult {
         text: "You tamed the wild bear.".into(),
     };
     send_chat(&mut peer, 41, 1, &failure).await?;
-    wait_for(|| link.chat_panel().lines.as_slice() == std::slice::from_ref(&failure)).await;
+    wait_for("taming failure did not reach chat", || {
+        link.chat_panel().lines.as_slice() == std::slice::from_ref(&failure)
+    })
+    .await?;
     assert!(
         link.appearance_panel()
             .catalogue
@@ -115,8 +118,15 @@ async fn scenario() -> TestResult {
     catalogue.mounts.push(MOUNT.into());
     send_chat(&mut peer, 42, 2, &success).await?;
     send_catalogue(&mut peer, 43, 1, &catalogue).await?;
-    wait_for(|| link.appearance_panel().catalogue.as_ref() == Some(&catalogue)).await;
-    assert_eq!(link.chat_panel().lines, [failure, success]);
+    let expected_chat = [failure, success];
+    wait_for("taming success did not reach chat", || {
+        link.chat_panel().lines == expected_chat
+    })
+    .await?;
+    wait_for("unlocks did not reach the appearance catalogue", || {
+        link.appearance_panel().catalogue.as_ref() == Some(&catalogue)
+    })
+    .await?;
     let unlock_feedback = link.appearance_panel().feedback;
     assert!(unlock_feedback.contains("Unlocked addon:"));
     assert!(unlock_feedback.contains(MOUNT));
@@ -155,12 +165,10 @@ async fn scenario() -> TestResult {
         &encode_command_result(1, 44, FIRST_COMMAND, CommandStatus::Accepted, &result)?,
     )
     .await?;
-    tokio::time::timeout(
-        Duration::from_secs(3),
-        wait_for(|| !link.appearance_panel().pending),
-    )
-    .await
-    .map_err(|_| "appearance stayed pending after committed reply")?;
+    wait_for("appearance stayed pending after committed reply", || {
+        !link.appearance_panel().pending
+    })
+    .await?;
 
     let look = wire::Look::Outfit {
         look_type: catalogue.outfits.first().ok_or("applied outfit")?.look_type,
@@ -203,7 +211,7 @@ async fn scenario() -> TestResult {
             ..ActorMotion::default()
         });
         send_actor(&mut peer, actor, generation, sequence, base).await?;
-        assert_avatar(&link, &look, mount).await;
+        assert_avatar(&link, &look, mount).await?;
         assert_eq!(link.appearance_panel().confirmed, catalogue.selected);
         assert!(!link.appearance_panel().pending);
     }
@@ -214,7 +222,7 @@ async fn scenario() -> TestResult {
     let (reloaded, _peer) = open(&snapshot, actor, 2).await?;
     let (link, incoming, outbox) = play_channel();
     let task = tokio::spawn(run_session(reloaded, incoming, outbox));
-    assert_avatar(&link, &look, MOUNT_LOOK).await;
+    assert_avatar(&link, &look, MOUNT_LOOK).await?;
     assert_eq!(
         link.appearance_panel().confirmed,
         snapshot.catalogue.selected
@@ -396,8 +404,8 @@ async fn send_actor(
     Ok(())
 }
 
-async fn assert_avatar(link: &PlayLink, look: &wire::Look, mount: u32) {
-    wait_for(|| {
+async fn assert_avatar(link: &PlayLink, look: &wire::Look, mount: u32) -> TestResult {
+    wait_for("expected outfit and mount did not reach the avatar", || {
         if let Some(PlayEvent::Pushed(update)) = link.poll()
             && let Some(avatars) = update.appearances
         {
@@ -414,10 +422,14 @@ async fn assert_avatar(link: &PlayLink, look: &wire::Look, mount: u32) {
     .await;
 }
 
-async fn wait_for(mut ready: impl FnMut() -> bool) {
-    while !ready() {
-        tokio::task::yield_now().await;
-    }
+async fn wait_for(message: &'static str, mut ready: impl FnMut() -> bool) -> TestResult {
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while !ready() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .map_err(|_| message.into())
 }
 
 fn debug(error: impl std::fmt::Debug) -> String {
