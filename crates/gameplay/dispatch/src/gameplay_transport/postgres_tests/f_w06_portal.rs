@@ -153,6 +153,7 @@ fn portal_roll_and_visibility_stop_at_the_donor_boundaries() -> TestResult {
         for (roll, stars, expected) in [
             (100, Some(2), EchoDeathEffect::SchedulePortal),
             (101, Some(2), EchoDeathEffect::None),
+            (200_000, Some(2), EchoDeathEffect::None),
             (1, Some(3), EchoDeathEffect::None),
         ] {
             let mut encounter = Encounter::killed_rat(roll, stars)?;
@@ -180,6 +181,12 @@ fn portal_roll_and_visibility_stop_at_the_donor_boundaries() -> TestResult {
             );
             assert_eq!(runtime.echo_portals(EXPIRES).count(), 0);
         }
+        let mut outside_roll = Encounter::killed_rat(200_001, Some(2))?;
+        assert_eq!(
+            outside_roll.runtime.record_echo_death(outside_roll.death),
+            Err(CarrierError::InvalidDamage)
+        );
+        assert_eq!(outside_roll.runtime.next_echo_due_ms(), None);
         Ok(())
     })
 }
@@ -403,6 +410,24 @@ fn ordinary_portal_roll_builds_the_donor_raid_families_at_their_exact_boundaries
             }
             assert_eq!(actual_wardens, wardens, "roll {roll}");
             assert_eq!(actual_influenced, influenced_total, "roll {roll}");
+
+            // TibiaWiki Echo Raid (oldid 1211164), each child survives ten minutes.
+            let expiry = APPEARS + 600_000;
+            runtime
+                .drive_echo_wardens(expiry - 1, |_| true)
+                .map_err(debug)?;
+            assert_eq!(runtime.visible_entities().creatures.len(), total);
+            runtime
+                .drive_echo_wardens(expiry, |_| true)
+                .map_err(debug)?;
+            assert_eq!(
+                runtime.visible_entities().creatures.len(),
+                total - 1 - wardens
+            );
+            runtime
+                .drive_echo_wardens(expiry + 2_800, |_| true)
+                .map_err(debug)?;
+            assert!(runtime.visible_entities().creatures.is_empty());
         }
         Ok(())
     })
