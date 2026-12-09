@@ -111,7 +111,7 @@ fn scenario(case: Case) -> TestResult {
         )?;
         if matches!(case, Case::Replay) {
             bytes = snow_at_start(&bytes)?;
-            pins.digest = oteryn_world_bundle::read(&bytes)?.digest;
+            pins.digest = oteryn_world_bundle::bundle::read(&bytes)?.digest;
             seed_snowbunny_progress(&h).await?;
         }
         let base = crate::map::load(&bytes, &pins).map_err(debug)?;
