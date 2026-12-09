@@ -35,6 +35,83 @@ fn house_issued_bid_acl_and_guild_mutations_reach_login_advice() -> Result<(), E
 
 #[cfg(bevy_shell)]
 #[test]
+fn issued_house_ownership_change_reaches_login_advice() -> Result<(), Error> {
+    use oteryn_client_runtime::house::house_sale as sale;
+    const OWNED_HOUSE: &str = "oteryn:content.house.admiral_s_avenue_1";
+    scenario(async {
+        let (session, mut peer) = wire_admission(1, &[6, sale::CAPABILITY], None).await?;
+        let (link, commands, outbox) = play_channel();
+        let task = tokio::spawn(run_session(session?, commands, outbox));
+        while !link.house_panel().model.selected {
+            tokio::task::yield_now().await;
+        }
+        link.house_move_out_open();
+        let frame = read_frame(&mut peer).await?;
+        let query = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+        assert_eq!(query.command_type, sale::COMMAND);
+        assert_eq!(
+            sale::decode_request(query.payload)
+                .map_err(|e| format!("{e:?}"))?
+                .action,
+            0
+        );
+        let now = 1_800_000_000_000;
+        let page = sale::encode_reply(&sale::HouseSaleReply {
+            now_unix_ms: now,
+            has_more: false,
+            rows: vec![sale::HouseSaleRow {
+                house: OWNED_HOUSE.into(),
+                name: "Harbour Home".into(),
+                revision: 7,
+                owner: "Elara Vale".into(),
+                recipient: String::new(),
+                transfer_state: 0,
+                due_at_unix_ms: 0,
+                price: 0,
+                rent: 50,
+                allowed: 1 << 3,
+                move_out_state: 0,
+            }],
+        })
+        .map_err(|e| format!("{e:?}"))?;
+        house_response(&mut peer, 41, query.command_id, &page).await?;
+        while link.house_ownership_panel().model.row().is_none() {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        let review = link.house_ownership_review(
+            3,
+            [
+                "Mira Vale".into(),
+                oteryn_client_ui::house::format_ownership_date(now + 172_800_000),
+                "200".into(),
+            ],
+        )?;
+        link.house_ownership_confirm(review, true);
+        let frame = read_frame(&mut peer).await?;
+        let command = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+        assert_eq!(command.command_type, sale::COMMAND);
+        let change = sale::decode_request(command.payload).map_err(|e| format!("{e:?}"))?;
+        assert_eq!(
+            (
+                change.action,
+                change.house.as_str(),
+                change.expected_revision
+            ),
+            (3, OWNED_HOUSE, 7)
+        );
+        drop(peer);
+        task.await?;
+        let status = crate::bevy_shell::offline_training_logout_status(link)?;
+        assert!(
+            status.contains("Check the house before repeating the action."),
+            "ownership advice missing: {status:?}"
+        );
+        Ok(())
+    })
+}
+
+#[cfg(bevy_shell)]
+#[test]
 fn accepted_house_bid_refreshes_the_live_catalogue_from_the_shell() -> Result<(), Error> {
     scenario(house_refusal(false, false, 2, false))
 }

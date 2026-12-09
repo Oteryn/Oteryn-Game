@@ -220,26 +220,11 @@ impl ExchangeRegistry {
         if matches!(transition, Retirement::Handoff) {
             mailbox.exchanges.epoch = mailbox.exchanges.epoch.wrapping_add(1);
         }
-        let mut follow_ups = Vec::new();
         for (id, mut entry) in entries {
             let kind = entry.request.kind;
-            if entry.held.is_some() && (kind.durable() || matches!(transition, Retirement::Refusal))
-            {
-                let continuations = match (transition, entry.continuations) {
-                    (Retirement::Refusal, Continuations::Any | Continuations::ReadOnly) => {
-                        Continuations::ReadOnly
-                    }
-                    _ => Continuations::None,
-                };
-                entry
-                    .request
-                    .projection
-                    .settling_retired_reply(!matches!(transition, Retirement::Refusal));
-                if let Some(reduction) = Self::apply(mailbox, id, entry)
-                    && continuations.allows(ExchangeKind::ReadContinuation)
-                {
-                    follow_ups.push(reduction);
-                }
+            if entry.held.is_some() && kind.durable() {
+                entry.request.projection.settling_retired_reply(true);
+                Self::apply(mailbox, id, entry);
                 continue;
             }
             let sent = entry.progress.command_id().is_some();
@@ -290,9 +275,6 @@ impl ExchangeRegistry {
                 Self::release(mailbox, id, entry, reason);
             }
         }
-        for reduction in follow_ups {
-            Self::reserve_children(mailbox, reduction, Continuations::ReadOnly);
-        }
     }
 
     pub(super) fn refused(mailbox: &mut Mailbox, result: Option<LogoutResult>) {
@@ -301,12 +283,59 @@ impl ExchangeRegistry {
         }
         // Hold the gate through the drain. Direct enqueues and deferred reads must
         // never become eligible for dispatch just because the server refused logout.
-        crate::play::activity_scope::discard_commands(mailbox);
         let owned = mailbox.exchanges.owned_slots();
+        // Apply correlated results while their presentation bindings are still current.
+        let held: Vec<_> = mailbox
+            .exchanges
+            .entries
+            .iter()
+            .filter_map(|(&id, entry)| entry.held.is_some().then_some(id))
+            .collect();
+        let mut follow_ups = Vec::new();
+        let mut imbue_feedback = None;
+        for id in held {
+            let Some(mut entry) = mailbox.exchanges.entries.remove(&id) else {
+                return;
+            };
+            mailbox.exchanges.gate.revoke_exchanges([&entry.progress]);
+            let paid_imbue = entry.request.kind == ExchangeKind::Mutation
+                && entry.request.projection.slot() == Some(ExchangeSlot::Imbue)
+                && entry.request.projection.current(mailbox, id)
+                && matches!(entry.held, Some(ExchangeReply::Decoded { .. }));
+            let read_continuations = entry.continuations.allows(ExchangeKind::ReadContinuation);
+            entry.request.projection.settling_retired_reply(false);
+            if let Some(reduction) = Self::apply(mailbox, id, entry)
+                && read_continuations
+            {
+                follow_ups.push(reduction);
+            }
+            if paid_imbue {
+                imbue_feedback = Some(
+                    mailbox
+                        .imbue
+                        .feedback
+                        .unwrap_or_else(|| tr!("Imbuement confirmed.")),
+                );
+            }
+        }
+        if mailbox.terminal_claimed() {
+            return;
+        }
+        crate::play::activity_scope::discard_commands(mailbox);
         mailbox.cancel_queued_requests(&owned);
-        mailbox.cancel_world_gameplay_requests();
+        if let Some(feedback) = imbue_feedback {
+            mailbox.imbue.feedback = Some(feedback);
+        }
+        mailbox.cancel_world_gameplay_requests_with_reservations(
+            owned.contains(&ExchangeSlot::ItemMove),
+            #[cfg(bevy_shell)]
+            owned.contains(&ExchangeSlot::ManagedMove),
+        );
         mailbox.use_with_pending = false;
         Self::retire(mailbox, Retirement::Refusal);
+        for reduction in follow_ups {
+            Self::reserve_children(mailbox, reduction, Continuations::ReadOnly);
+        }
         if !mailbox.terminal_claimed() {
             mailbox.exchanges.resume_fence();
         }

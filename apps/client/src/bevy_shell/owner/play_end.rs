@@ -40,7 +40,7 @@ impl HostOwner {
             append_play_advice(&mut message, &diagnostic);
         }
         if let Some(play) = &self.play {
-            append_play_advice(&mut message, &play.link.outcome_advice());
+            append_play_advice(&mut message, &play.link.terminal_outcomes());
         }
         let batch = if matches!(end, PlayEnd::LoggedOut) {
             self.play

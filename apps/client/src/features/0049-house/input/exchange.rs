@@ -3,7 +3,7 @@ use crate::play::mailbox::logout::{
     ExchangeId, ExchangeKind, ExchangeOutcome, ExchangeProjection, ExchangeReduction,
     ExchangeReply, ExchangeRequest, ExchangeSlot, Release,
 };
-use oteryn_client_runtime::raw_feature::FeatureCommand;
+use oteryn_client_runtime::{house::{self as house_wire, house_sale}, raw_feature::{CommandStatus, FeatureCommand, GatedCommandResult}};
 use oteryn_session::property_services::house::{COMMAND_TYPE_HOUSE_GUILD_ACL, COMMAND_TYPE_HOUSE_INTENT};
 use crate::play::mailbox::outcome_notices::Family;
 
@@ -20,6 +20,7 @@ struct HouseExchange {
     reservation: Option<Reservation>,
     rollback: Option<Reservation>,
     ownership: bool,
+    mutation: bool,
 }
 
 pub(in crate::play) fn enqueue(
@@ -33,6 +34,7 @@ pub(in crate::play) fn enqueue(
         revision: mailbox.properties.house.activity_revision,
         command: command.clone(),
         ownership: matches!(reservation, Reservation::Ownership(_)),
+        mutation,
         reservation: Some(reservation),
         rollback: None,
     };
@@ -44,6 +46,23 @@ pub(in crate::play) fn enqueue(
         recovery: None,
         projection: Box::new(projection),
     }).is_some()
+}
+
+impl HouseExchange {
+    fn terminal_feedback(&self, reply: &GatedCommandResult) -> &'static str {
+        if !matches!(reply.status, CommandStatus::Accepted | CommandStatus::DuplicateReplay) {
+            return tr!("The server refused the request");
+        }
+        if self.ownership {
+            return tr!("House updated");
+        }
+        match house_wire::result_with_refusal(&reply.payload) {
+            Ok((_, _, Some(detail))) => oteryn_client_ui::localization::tr(detail.reference_message()),
+            Ok((1, _, None)) => tr!("House updated"),
+            Ok((11, _, None)) => "No changes were made to your guildhall bid",
+            _ => tr!("The server refused the action"),
+        }
+    }
 }
 
 impl ExchangeProjection for HouseExchange {
@@ -84,15 +103,30 @@ impl ExchangeProjection for HouseExchange {
     fn revoke_action(&mut self, _: &mut Mailbox, _: ExchangeId) {}
 
     fn reduce(&mut self, mailbox: &mut Mailbox, reply: ExchangeReply, current: bool) -> ExchangeReduction {
-        if current && let ExchangeReply::Feature(reply) = reply {
-            mailbox.properties.house.apply(&self.command, &reply);
+        let ExchangeReply::Feature(reply) = reply else {
+            return ExchangeReduction::Applied;
+        };
+        let house = &mut mailbox.properties.house;
+        if current {
+            house.apply(&self.command, &reply);
+        }
+        if self.mutation && mailbox.terminal_claimed() {
+            let house = &mailbox.properties.house;
+            let feedback = if current && self.ownership {
+                house.ownership.model.feedback.as_str()
+            } else if current {
+                house.model.feedback.as_str()
+            } else {
+                self.terminal_feedback(&reply)
+            };
+            mailbox.connection.notices.confirm(Family::House, feedback);
         }
         ExchangeReduction::Applied
     }
 
     fn resolved(&mut self, mailbox: &mut Mailbox, id: ExchangeId, outcome: ExchangeOutcome, sent: bool) {
-        if sent && outcome == ExchangeOutcome::Released(Release::Uncertain)
-            && matches!(self.command.kind, COMMAND_TYPE_HOUSE_INTENT | COMMAND_TYPE_HOUSE_GUILD_ACL)
+        if self.mutation && sent && outcome == ExchangeOutcome::Released(Release::Uncertain)
+            && matches!(self.command.kind, COMMAND_TYPE_HOUSE_INTENT | COMMAND_TYPE_HOUSE_GUILD_ACL | house_sale::COMMAND)
         {
             mailbox.connection.notices.record(Family::House, id, None);
         }

@@ -76,10 +76,17 @@ impl ExchangeProjection for Move {
     fn revoke_action(&mut self, _: &mut Mailbox, _: ExchangeId) {}
 
     fn reduce(&mut self, mailbox: &mut Mailbox, reply: ExchangeReply, current: bool) -> ExchangeReduction {
-        if current && let ExchangeReply::ItemMove { response, .. } = reply {
+        let ExchangeReply::ItemMove { response, .. } = reply else {
+            return ExchangeReduction::Applied;
+        };
+        let feedback = oteryn_client_ui::localization::tr(inventory::feedback(Some(response)));
+        if mailbox.terminal_claimed() {
+            mailbox.connection.notices.confirm(Family::ItemMove, feedback);
+        }
+        if current {
             match self.feedback {
                 Feedback::Item => {
-                    mailbox.item_movement.feedback = Some(oteryn_client_ui::localization::tr(inventory::feedback(Some(response))));
+                    mailbox.item_movement.feedback = Some(feedback);
                 }
                 Feedback::Browse => crate::play::feature_0230_browse_field::protocol::apply_move(&mut mailbox.browse_field, Some(response)),
             }
@@ -100,12 +107,15 @@ impl ExchangeProjection for Move {
             Feedback::Item if outcome == ExchangeOutcome::Released(Release::QueueClosed) => {
                 mailbox.item_movement.feedback = Some(tr!("Session ended"));
             }
+            Feedback::Item if outcome == ExchangeOutcome::Released(Release::Unavailable) => {
+                mailbox.item_movement.feedback = Some(oteryn_client_ui::localization::tr(inventory::feedback(None)));
+            }
             Feedback::Browse => {
                 use crate::play::feature_0230_browse_field::protocol;
-                if outcome == ExchangeOutcome::Released(Release::QueueClosed) {
-                    protocol::send_failed(&mut mailbox.browse_field);
-                } else {
-                    protocol::cancel_pending(&mut mailbox.browse_field);
+                match outcome {
+                    ExchangeOutcome::Released(Release::QueueClosed) => protocol::send_failed(&mut mailbox.browse_field),
+                    ExchangeOutcome::Released(Release::Unavailable) => protocol::apply_move(&mut mailbox.browse_field, None),
+                    _ => protocol::cancel_pending(&mut mailbox.browse_field),
                 }
             }
             Feedback::Item => {}

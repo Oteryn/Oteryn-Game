@@ -114,15 +114,25 @@ impl ExchangeProjection for BulkAttempt {
         reply: ExchangeReply,
         current: bool,
     ) -> ExchangeReduction {
-        if !current {
-            return ExchangeReduction::Applied;
-        }
         let ExchangeReply::ItemMove { response, .. } = reply else {
             return ExchangeReduction::Applied;
         };
         let feedback = inventory::feedback(Some(response));
         let moved = response.outcome == ItemMoveOutcome::Moved;
         self.moved += usize::from(moved);
+        if mailbox.terminal_claimed() {
+            let feedback = oteryn_client_ui::localization::tr(feedback);
+            if self.moved == 0 {
+                mailbox.connection.notices.confirm(Family::ItemMove, feedback);
+            } else {
+                mailbox.connection.notices.confirm_bulk(
+                    self.moved, self.total, (!moved).then_some(feedback),
+                );
+            }
+        }
+        if !current {
+            return ExchangeReduction::Applied;
+        }
         match self.feedback {
             Feedback::Container => {
                 mailbox.containers.bulk_result(Some(response));
@@ -155,18 +165,24 @@ impl ExchangeProjection for BulkAttempt {
     ) {
         if sent && outcome == ExchangeOutcome::Released(Release::Uncertain) {
             mailbox.connection.notices.record(Family::ItemMove, id, Some((self.moved, self.total)));
+        } else if !sent && self.moved != 0 && outcome == ExchangeOutcome::Released(Release::Retired) {
+            mailbox.connection.notices.confirm_bulk(self.moved, self.total, None);
         }
         mailbox.item_movement.pending = false;
-        let closed = outcome == ExchangeOutcome::Released(Release::QueueClosed);
+        let failure = match outcome {
+            ExchangeOutcome::Released(Release::QueueClosed) => Some(tr!("Session ended")),
+            ExchangeOutcome::Released(Release::Unavailable) => Some(oteryn_client_ui::localization::tr(inventory::feedback(None))),
+            _ => None,
+        };
         match self.feedback {
             Feedback::Container => {
                 mailbox.containers.bulk.pending = false;
-                if closed {
-                    mailbox.containers.bulk.feedback = Some(tr!("Session ended"));
+                if let Some(feedback) = failure {
+                    mailbox.containers.bulk.feedback = Some(feedback);
                 }
             }
-            Feedback::Item if closed => {
-                mailbox.item_movement.feedback = Some(tr!("Session ended"));
+            Feedback::Item if failure.is_some() => {
+                mailbox.item_movement.feedback = failure;
             }
             Feedback::Item if mailbox.item_movement.feedback == Some(MOVING) => {
                 mailbox.item_movement.feedback = None;

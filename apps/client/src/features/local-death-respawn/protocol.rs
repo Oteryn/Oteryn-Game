@@ -195,10 +195,22 @@ impl Mailbox {
     }
 
     pub(in crate::play) fn cancel_world_gameplay_requests(&mut self) {
+        self.cancel_world_gameplay_requests_with_reservations(
+            self.owns_exchange_slot(ExchangeSlot::ItemMove),
+            #[cfg(bevy_shell)]
+            self.owns_exchange_slot(ExchangeSlot::ManagedMove),
+        );
+    }
+
+    pub(in crate::play) fn cancel_world_gameplay_requests_with_reservations(
+        &mut self,
+        owns_item_move: bool,
+        #[cfg(bevy_shell)] owns_managed_move: bool,
+    ) {
         self.battle.pending = false;
         self.battle.pending_command = None;
         self.reset_live_status();
-        if !self.owns_exchange_slot(ExchangeSlot::ItemMove) {
+        if !owns_item_move {
             self.item_movement.pending = false;
             self.containers.bulk = Default::default();
         }
@@ -209,7 +221,7 @@ impl Mailbox {
         #[cfg(bevy_shell)]
         {
             self.item_rotate.pending = false;
-            if !self.owns_exchange_slot(ExchangeSlot::ManagedMove) {
+            if !owns_managed_move {
                 self.managed_move.active = None;
             }
         }
@@ -284,6 +296,7 @@ impl PlayView {
             return false;
         }
         mailbox.death.acknowledged = mailbox.death.deaths;
+        mailbox.connection.marks_poll.demand_refresh();
         self.death = mailbox.death.clone();
         true
     }

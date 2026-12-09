@@ -974,6 +974,7 @@
  "\r\n#{}: {} {} ({} → {}) — {}: {}": "\r\n#{}: {} {} ({} → {}) — {}: {}",
  "\r\nDeclaring guild stake: {} gold\r\nOpposing guild stake: {} gold": "\r\nAposta da guilda declarante: {} de ouro\r\nAposta da guilda adversária: {} de ouro",
  "Opposing guild stake (gold, blank to match, 0 for no stake, plus a 1,000-gold fee)": "Aposta da guilda adversária (ouro, deixe em branco para igualar, 0 sem aposta, mais taxa de 1.000 de ouro)",
+ "Imbuement confirmed.": "Imbuimento confirmado.",
  "Check the item before trying the imbuement again. The operation may have completed.": "Verifique o item antes de tentar o imbuimento novamente. A operação pode ter sido concluída.",
  "Check the house before repeating the action. The change may have been applied.": "Verifique a casa antes de repetir a ação. A alteração pode já ter sido aplicada.",
  "Check both locations before moving the item again. It may already have moved.": "Verifique os dois locais antes de mover o item novamente. Ele pode já ter sido movido.",

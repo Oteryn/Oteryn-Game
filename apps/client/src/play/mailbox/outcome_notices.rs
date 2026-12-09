@@ -37,9 +37,32 @@ pub(in crate::play) struct Journal {
     imbue: Option<Summary>,
     house: Option<Summary>,
     item_move: Option<Summary>,
+    confirmed: [Option<String>; 3],
 }
 
 impl Journal {
+    pub(in crate::play) fn confirm(&mut self, family: Family, message: impl Into<String>) {
+        self.confirmed[family as usize] = Some(message.into());
+    }
+
+    pub(in crate::play) fn confirm_bulk(
+        &mut self,
+        prefix: usize,
+        total: usize,
+        refusal: Option<&str>,
+    ) {
+        let mut message = lfmt!(
+            "Moved {}. {} remaining.",
+            prefix,
+            total.saturating_sub(prefix)
+        );
+        if let Some(refusal) = refusal {
+            message.push(' ');
+            message.push_str(refusal);
+        }
+        self.confirm(Family::ItemMove, message);
+    }
+
     pub(in crate::play) fn record(
         &mut self,
         family: Family,
@@ -66,6 +89,22 @@ impl Journal {
 
 #[cfg(bevy_shell)]
 impl PlayLink {
+    pub(crate) fn terminal_outcomes(&self) -> String {
+        let mut messages = lock(&self.mailbox)
+            .connection
+            .notices
+            .confirmed
+            .iter()
+            .flatten()
+            .cloned()
+            .collect::<Vec<_>>();
+        let advice = self.outcome_advice();
+        if !advice.is_empty() {
+            messages.push(advice);
+        }
+        messages.join("\n")
+    }
+
     pub(crate) fn imbue_outcome_notice(&self) -> Option<&'static str> {
         lock(&self.mailbox)
             .connection

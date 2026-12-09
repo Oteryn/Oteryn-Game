@@ -146,6 +146,77 @@ fn bound_shrine_apply_loss_retains_paid_advice() -> Result<(), Error> {
     })
 }
 
+async fn logout_with_held_imbue(
+    result_code: wire::imbuement::ImbuementResult,
+) -> Result<(Shrine, u64), Error> {
+    let mut shrine = Shrine::start(&[4, 6, 21, 68], false).await?;
+    shrine.quote().await?;
+    assert!(shrine.bound(ImbueViewAction::Request(Intent::Apply)));
+    let apply = command(&mut shrine.peer, 1, 85).await?;
+    shrine.link.request_logout();
+    let body = wire::imbuement::encode_imbuement_reply(&wire::imbuement::ImbuementReply {
+        result: result_code,
+        window: None,
+    })
+    .map_err(|error| format!("{error:?}"))?;
+    result(
+        &mut shrine.peer,
+        1,
+        43,
+        apply,
+        CommandStatus::Accepted,
+        &body,
+    )
+    .await?;
+    let logout = command(&mut shrine.peer, 1, 23).await?;
+    assert!(shrine.link.imbue_panel().pending);
+    Ok((shrine, logout))
+}
+
+#[test]
+fn held_paid_imbue_result_is_visible_after_logout_refusal() -> Result<(), Error> {
+    scenario(async {
+        let (mut shrine, logout) =
+            logout_with_held_imbue(wire::imbuement::ImbuementResult::InsufficientFunds).await?;
+        let busy = wire::logout::encode_logout_result(wire::logout::LogoutResult::Busy)
+            .map_err(|error| format!("{error:?}"))?;
+        result(
+            &mut shrine.peer,
+            1,
+            44,
+            logout,
+            CommandStatus::Rejected,
+            &busy,
+        )
+        .await?;
+        while shrine.link.logout_pending() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let panel = shrine.link.imbue_panel();
+        assert!(!panel.pending && panel.window.is_none());
+        assert_eq!(panel.feedback, Some("Insufficient funds"));
+        shrine.lose(false).await
+    })
+}
+
+#[test]
+fn held_imbue_success_reaches_play_end_after_logout_transport_loss() -> Result<(), Error> {
+    scenario(async {
+        let (Shrine { link, peer, task }, _) =
+            logout_with_held_imbue(wire::imbuement::ImbuementResult::Ok).await?;
+        drop(peer);
+        task.await?;
+        let status = crate::bevy_shell::offline_training_logout_status(link)?;
+        assert!(status.contains("The connection closed before logout was confirmed."));
+        assert!(!status.contains(ADVICE));
+        assert!(
+            status.contains("Imbuement confirmed"),
+            "play end lost the imbuement result: {status:?}"
+        );
+        Ok(())
+    })
+}
+
 async fn protection_race(protection_first: bool) -> Result<(), Error> {
     use wire::imbuement::{ImbuementReply, ImbuementResult, encode_imbuement_reply};
     use wire::imbuement_details::{

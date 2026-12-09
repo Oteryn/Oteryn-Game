@@ -432,7 +432,7 @@ impl HostOwner {
                     .link
                     .terminal_report()
                     .and_then(|report| report.switch)
-                    .map(|target| (target, play.link.outcome_advice()));
+                    .map(|target| (target, play.link.terminal_outcomes()));
             }
         }
         if let Some((target, advice)) = switch {

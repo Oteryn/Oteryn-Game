@@ -59,7 +59,7 @@ impl Poll {
         };
     }
 
-    pub(in crate::play) fn after_manual_step(&mut self) {
+    pub(in crate::play) fn demand_refresh(&mut self) {
         self.demand |= self.selected;
     }
 

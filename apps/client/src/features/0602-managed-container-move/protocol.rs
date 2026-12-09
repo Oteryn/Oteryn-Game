@@ -192,8 +192,19 @@ impl ExchangeProjection for ManagedMove {
         reply: ExchangeReply,
         current: bool,
     ) -> ExchangeReduction {
-        if current && let ExchangeReply::Feature(reply) = reply {
-            mailbox.managed_move.settle(&reply);
+        if let ExchangeReply::Feature(reply) = reply {
+            if self.phase == Status::Confirming && mailbox.terminal_claimed() {
+                let feedback = match (reply.status, Reply::decode(&reply.payload)) {
+                    (CommandStatus::Accepted, Some(Reply::Committed(stacks))) => {
+                        lfmt!("Moved {}. {} remaining.", stacks, 0)
+                    }
+                    _ => tr!("The server refused the request").to_owned(),
+                };
+                mailbox.connection.notices.confirm(Family::ItemMove, feedback);
+            }
+            if current {
+                mailbox.managed_move.settle(&reply);
+            }
         }
         ExchangeReduction::Applied
     }

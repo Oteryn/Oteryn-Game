@@ -974,6 +974,7 @@
  "\r\n#{}: {} {} ({} → {}) — {}: {}": "\r\n#{}: {} {} ({} → {}) — {}: {}",
  "\r\nDeclaring guild stake: {} gold\r\nOpposing guild stake: {} gold": "\r\nEinsatz der erklärenden Gilde: {} Gold\r\nEinsatz der gegnerischen Gilde: {} Gold",
  "Opposing guild stake (gold, blank to match, 0 for no stake, plus a 1,000-gold fee)": "Einsatz der gegnerischen Gilde (Gold, leer für gleichen Einsatz, 0 für keinen Einsatz, plus 1.000 Gold Gebühr)",
+ "Imbuement confirmed.": "Verzauberung bestätigt.",
  "Check the item before trying the imbuement again. The operation may have completed.": "Prüfe den Gegenstand, bevor du die Verzauberung erneut versuchst. Der Vorgang könnte abgeschlossen sein.",
  "Check the house before repeating the action. The change may have been applied.": "Prüfe das Haus, bevor du die Aktion wiederholst. Die Änderung könnte bereits angewendet worden sein.",
  "Check both locations before moving the item again. It may already have moved.": "Prüfe beide Orte, bevor du den Gegenstand erneut verschiebst. Er könnte bereits verschoben worden sein.",

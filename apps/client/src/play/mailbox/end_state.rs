@@ -13,7 +13,7 @@ pub(super) struct TerminalLatch {
 }
 
 impl Mailbox {
-    pub(super) fn terminal_claimed(&self) -> bool {
+    pub(in crate::play) fn terminal_claimed(&self) -> bool {
         self.connection.terminal.is_some()
     }
 

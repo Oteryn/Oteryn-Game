@@ -405,6 +405,57 @@ fn due_idle_marks_wait_for_respawn_and_acknowledgement() -> Result<(), Error> {
     })
 }
 
+#[test]
+fn respawn_acknowledgement_demands_marks_before_the_idle_deadline() -> Result<(), Error> {
+    scenario(async {
+        let (link, mut peer, task, mut view) = marks_session(&[3, 4, 6, 18, 451]).await?;
+        let vitals = |health| {
+            wire::actor_spell::encode_actor_vitals(&wire::actor_spell::ActorVitals {
+                health,
+                max_health: 150,
+                ..Default::default()
+            })
+            .map_err(oteryn_session::SessionError::ActorSpell)
+        };
+        write_frame(
+            &mut peer,
+            &wire::encode_state_delta(1, 42, 3, 0, 1, 1, &vitals(0)?)?,
+        )
+        .await?;
+        while !crate::play::mailbox::lock(&link.mailbox).world_input_blocked() {
+            tick(&mut view, &link)?;
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(
+            tokio::time::timeout(Duration::from_secs(2), read_frame(&mut peer))
+                .await
+                .is_err(),
+            "the marks read must wait while dead"
+        );
+        write_frame(
+            &mut peer,
+            &wire::encode_state_delta(1, 43, 3, 1, 2, 1, &vitals(150)?)?,
+        )
+        .await?;
+        loop {
+            tick(&mut view, &link)?;
+            if view.acknowledge_death(&link) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let request = tokio::time::timeout(Duration::from_secs(1), read_type(&mut peer, 741)).await;
+        assert!(
+            request.is_ok(),
+            "respawn must demand marks before the five-second idle deadline"
+        );
+        request??;
+        drop(peer);
+        task.await?;
+        Ok(())
+    })
+}
+
 pub(super) async fn marks_session(
     caps: &[u32],
 ) -> Result<

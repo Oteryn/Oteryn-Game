@@ -158,25 +158,30 @@ enum BulkRoute {
 
 #[test]
 fn filtered_bulk_loss_keeps_only_the_confirmed_prefix() -> Result<(), Error> {
-    scenario(bulk_loss(BulkRoute::Filtered))
+    scenario(bulk_loss(BulkRoute::Filtered, false))
 }
 
 #[test]
 fn loaded_bulk_loss_keeps_only_the_confirmed_prefix() -> Result<(), Error> {
-    scenario(bulk_loss(BulkRoute::Loaded))
+    scenario(bulk_loss(BulkRoute::Loaded, false))
 }
 
 #[test]
 fn bound_move_all_loss_keeps_only_the_confirmed_prefix() -> Result<(), Error> {
-    scenario(bulk_loss(BulkRoute::All))
+    scenario(bulk_loss(BulkRoute::All, false))
 }
 
 #[test]
 fn legacy_move_contents_loss_keeps_only_the_confirmed_prefix() -> Result<(), Error> {
-    scenario(bulk_loss(BulkRoute::MoveContents))
+    scenario(bulk_loss(BulkRoute::MoveContents, false))
 }
 
-async fn bulk_loss(route: BulkRoute) -> Result<(), Error> {
+#[test]
+fn zero_byte_bulk_failure_reports_the_confirmed_prefix_at_play_end() -> Result<(), Error> {
+    scenario(bulk_loss(BulkRoute::All, true))
+}
+
+async fn bulk_loss(route: BulkRoute, zero_byte_failure: bool) -> Result<(), Error> {
     use wire::container_tree::{CAPABILITY_CONTAINER_PAGES_V1, ContainerPage};
     let caps = [4, 6, 12, 14, CAPABILITY_CONTAINER_PAGES_V1];
     let (link, mut peer, task) = container_wire(&caps).await?;
@@ -228,6 +233,23 @@ async fn bulk_loss(route: BulkRoute) -> Result<(), Error> {
     let moved = item_view::encode_item_move_result(item_view::ItemMoveOutcome::Moved)
         .map_err(|error| format!("{error:?}"))?;
     accept(&mut peer, sequence, first, &moved).await?;
+    if zero_byte_failure {
+        // This current-thread peer closes after making the first result readable and
+        // before the worker can poll the second write. DuplexStream rejects that write
+        // with BrokenPipe and no bytes once its peer is dropped.
+        drop(peer);
+        task.await?;
+        let status = crate::bevy_shell::offline_training_logout_status(link)?;
+        assert!(
+            !status.contains(ADVICE),
+            "an unwritten child is certain: {status:?}"
+        );
+        assert!(
+            status.contains("Moved 1. 2 remaining."),
+            "play end lost the confirmed bulk prefix: {status:?}"
+        );
+        return Ok(());
+    }
     expect_move(
         &mut peer,
         source.entries[first_index + 1].handle,
@@ -387,6 +409,82 @@ async fn barrier(peer: &mut DuplexStream) -> Result<(), Error> {
 }
 
 #[test]
+fn unselected_ground_drop_is_unavailable_without_ending_play() -> Result<(), Error> {
+    scenario(async {
+        let (session, mut peer) = wire_admission(1, &[4, 6], None).await?;
+        let (link, commands, outbox) = play_channel();
+        let task = tokio::spawn(run_session(session?, commands, outbox));
+        barrier(&mut peer).await?;
+        assert!(link.item_drag_begin(DragItem {
+            handle: ItemHandle::MIN,
+            count: 1,
+            equipped: false,
+        }));
+        link.item_drag_drop(Some(ItemMoveDestination::Ground(
+            item_view::WorldTilePosition {
+                x: 101,
+                y: 200,
+                floor: 7,
+            },
+        )));
+        while link.item_movement().pending {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(
+            link.item_movement().feedback,
+            Some("Item movement unavailable for this session"),
+            "a ground drop without capability 11 or 12 must release as unavailable"
+        );
+        write_frame(&mut peer, &wire::encode_liveness_probe(1, 2)?).await?;
+        let frame = read_frame(&mut peer).await?;
+        assert_eq!(
+            wire::decode_wire_envelope(&frame)?
+                .liveness_ack(1)?
+                .probe_id,
+            2
+        );
+        assert!(!task.is_finished());
+        drop(peer);
+        task.await?;
+        Ok(())
+    })
+}
+
+#[test]
+fn held_browse_move_is_visible_after_logout_refusal() -> Result<(), Error> {
+    scenario(async {
+        let (link, mut peer, task) = container_wire(&[4, 6, 12, 14, 18, 21, 230]).await?;
+        let item = link.container_panel().views.ok_or("source views")?.views[0].entries[0].handle;
+        link.browse_field_move(item, ItemMoveDestination::MainBackpack);
+        let command = expect_move(&mut peer, item, ItemMoveDestination::MainBackpack, None).await?;
+        link.request_logout();
+        let moved = item_view::encode_item_move_result(item_view::ItemMoveOutcome::Moved)
+            .map_err(|error| format!("{error:?}"))?;
+        accept(&mut peer, 42, command, &moved).await?;
+        let frame = read_frame(&mut peer).await?;
+        let logout = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+        assert_eq!(logout.command_type, 23);
+        let busy = wire::logout::encode_logout_result(wire::logout::LogoutResult::Busy)
+            .map_err(|error| format!("{error:?}"))?;
+        write_frame(
+            &mut peer,
+            &wire::encode_command_result(1, 43, logout.command_id, CommandStatus::Rejected, &busy)?,
+        )
+        .await?;
+        while link.logout_pending() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let panel = link.browse_field_panel();
+        assert!(!panel.pending);
+        assert_eq!(panel.feedback.as_deref(), Some("Item moved"));
+        barrier(&mut peer).await?;
+        drop(peer);
+        task.await?;
+        Ok(())
+    })
+}
+
+#[test]
 fn unselected_item_move_releases_without_a_write_or_notice() -> Result<(), Error> {
     scenario(async {
         let (session, mut peer) = wire_admission(1, &[6], None).await?;
@@ -528,6 +626,10 @@ fn held_definitive_move_survives_logout_transport_loss() -> Result<(), Error> {
         assert!(
             !status.contains(ADVICE),
             "definitive move evidence must survive retirement: {status:?}"
+        );
+        assert!(
+            status.contains("Item moved"),
+            "play end lost the confirmed move: {status:?}"
         );
         Ok(())
     })

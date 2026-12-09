@@ -72,10 +72,25 @@ impl ExchangeProjection for ImbueExchange {
     fn revoke_action(&mut self, _: &mut Mailbox, _: ExchangeId) {}
 
     fn reduce(&mut self, mailbox: &mut Mailbox, reply: ExchangeReply, current: bool) -> ExchangeReduction {
-        if current && let ExchangeReply::Decoded { response, .. } = reply
+        if let ExchangeReply::Decoded { response, .. } = reply
             && let Ok(response) = response.downcast::<ImbueResponse>()
         {
-            oteryn_client_ui::imbue::apply_result(&mut mailbox.imbue, &response);
+            if current {
+                oteryn_client_ui::imbue::apply_result(&mut mailbox.imbue, &response);
+            }
+            if self.mutation && mailbox.terminal_claimed() {
+                let feedback = if current {
+                    mailbox.imbue.feedback
+                } else {
+                    let mut panel = ImbuePanel::default();
+                    oteryn_client_ui::imbue::apply_result(&mut panel, &response);
+                    panel.feedback
+                };
+                mailbox.connection.notices.confirm(
+                    Family::Imbue,
+                    feedback.unwrap_or_else(|| tr!("Imbuement confirmed.")),
+                );
+            }
         }
         ExchangeReduction::Applied
     }
