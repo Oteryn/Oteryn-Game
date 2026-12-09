@@ -78,6 +78,9 @@ fn targeted_destroy_replaces_the_old_map_item_after_the_committed_reply() -> Res
         let item = tile.items.first_mut().ok_or("destroy target")?;
         assert_eq!(item.origin, world_map::MapOrigin::Handle(handle(40)));
         let mut remains = *item;
+        remains.definition = world_map::MapDefinition::Item(
+            std::num::NonZeroU32::new(2).ok_or("residue definition")?,
+        );
         remains.appearance_id = 3146;
         remains.origin = world_map::MapOrigin::Handle(handle(41));
         tile.items = vec![remains];
