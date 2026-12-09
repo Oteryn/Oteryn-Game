@@ -399,6 +399,12 @@ fn exercise(name: &'static str, reconnect: bool) -> TestResult {
             .fetch_one(&h.pool)
             .await?;
         assert_eq!(receipts, 2, "one seed and one native reward");
+        let training: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_character_build_receipts WHERE cause='training'",
+        )
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(training, 2, "one seed and one native hit checkpoint");
         assert_eq!(
             h.root
                 .read_character_progression(&authority, fence.character_id)
