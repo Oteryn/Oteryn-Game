@@ -3,7 +3,9 @@ use super::super::TestResult;
 use super::super::fixture::{debug, id, join_two};
 use super::super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
 use super::super::loop_monster_fixtures::fixture::{cell, dependencies, run_case};
-use super::super::srx3_native_source_cast_fixtures::{NativeOwnerClock, drain_ready_monster_melee_at};
+use super::super::srx3_native_source_cast_fixtures::{
+    NativeOwnerClock, drain_ready_monster_melee_at,
+};
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::gameplay_transport::{
     capabilities::{BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities},
@@ -70,17 +72,27 @@ fn replay_attack(name: &'static str, attack: ReplayAttack) -> TestResult {
         admitted.first_entry = FirstEntryOutcome::Positioned;
         let (key, capabilities) = match attack {
             ReplayAttack::Arrow => ("oteryn:creature.hunter", [6, 17, 23].as_slice()),
-            ReplayAttack::FireField => ("oteryn:creature.fire_elemental", [4, 6, 17, 18, 23].as_slice()),
+            ReplayAttack::FireField => (
+                "oteryn:creature.fire_elemental",
+                [4, 6, 17, 18, 23].as_slice(),
+            ),
         };
         admitted.continuity.selected_capabilities =
             SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, capabilities)
                 .ok_or("monster attack observation capabilities")?;
         let field = if matches!(attack, ReplayAttack::FireField) {
-            let items = active.native_gameplay().and_then(|native| native.item_index())
+            let items = active
+                .native_gameplay()
+                .and_then(|native| native.item_index())
                 .ok_or("committed content item index")?;
             let key = "oteryn:item.tibia.i2118";
             Some(world_map::MapDefinition::Item(
-                items.definition_ref("Item", key, items.revision(key).ok_or("fire field revision")?)
+                items
+                    .definition_ref(
+                        "Item",
+                        key,
+                        items.revision(key).ok_or("fire field revision")?,
+                    )
                     .ok_or("fire field reference")?,
             ))
         } else {
@@ -114,14 +126,23 @@ fn replay_attack(name: &'static str, attack: ReplayAttack) -> TestResult {
         owner.states.command_ingress.admit(session);
         if matches!(attack, ReplayAttack::FireField) {
             let runtime = owner.runtime.lock().await;
-            owner.states.spell_states.lock().await.initialize(
-                &runtime, deps.actor, session,
-                crate::spell::cast::CharacterCastFacts {
-                    max_health: 20_000,
-                    ..crate::gameplay_transport::actor_spell::tests::FACTS
-                },
-                (0, 0), owner.owner_now(),
-            ).ok_or("field target vitals")?;
+            owner
+                .states
+                .spell_states
+                .lock()
+                .await
+                .initialize(
+                    &runtime,
+                    deps.actor,
+                    session,
+                    crate::spell::cast::CharacterCastFacts {
+                        max_health: 20_000,
+                        ..crate::gameplay_transport::actor_spell::tests::FACTS
+                    },
+                    (0, 0),
+                    owner.owner_now(),
+                )
+                .ok_or("field target vitals")?;
         } else {
             deps.initialize_player(&owner, deps.actor, session).await;
         }
@@ -206,11 +227,16 @@ fn replay_attack(name: &'static str, attack: ReplayAttack) -> TestResult {
                 }
                 let saw_health = hit == initial || observed.contains(&CombatEvent::Health(hit));
                 let saw_attack = if field.is_some() {
-                    observed.iter().any(|event| matches!(event, CombatEvent::MapRevision(_)))
+                    observed
+                        .iter()
+                        .any(|event| matches!(event, CombatEvent::MapRevision(_)))
                 } else {
-                    observed.iter().any(|event| matches!(event, CombatEvent::Presentation(_)))
+                    observed
+                        .iter()
+                        .any(|event| matches!(event, CombatEvent::Presentation(_)))
                 };
-                if saw_health && saw_attack && envelope.message_type() == MessageType::LivenessProbe {
+                if saw_health && saw_attack && envelope.message_type() == MessageType::LivenessProbe
+                {
                     probes_after_attack += 1;
                 }
                 frames.push(frame);
@@ -218,7 +244,13 @@ fn replay_attack(name: &'static str, attack: ReplayAttack) -> TestResult {
             assert_eq!(health().await?, hit);
             if field.is_some() {
                 assert_eq!(receipts().await?, 1);
-                assert_eq!(observed.iter().filter(|event| matches!(event, CombatEvent::MapRevision(_))).count(), 1);
+                assert_eq!(
+                    observed
+                        .iter()
+                        .filter(|event| matches!(event, CombatEvent::MapRevision(_)))
+                        .count(),
+                    1
+                );
             } else {
                 assert_eq!(observed.len(), 2, "one HP delta and one presentation batch");
                 assert!(observed.contains(&CombatEvent::Health(hit)));
@@ -284,7 +316,12 @@ fn replay_attack(name: &'static str, attack: ReplayAttack) -> TestResult {
             assert_eq!(view.actor_vitals().map(|v| v.health), Some(initial));
             if let Some(field) = field {
                 let map = view.world_map_snapshot().ok_or("field baseline map")?;
-                assert!(!map.tiles.iter().flat_map(|tile| &tile.items).any(|item| item.definition == field));
+                assert!(
+                    !map.tiles
+                        .iter()
+                        .flat_map(|tile| &tile.items)
+                        .any(|item| item.definition == field)
+                );
             }
             let mut actual = Vec::new();
             while actual.len() < observed.len() {
@@ -298,8 +335,16 @@ fn replay_attack(name: &'static str, attack: ReplayAttack) -> TestResult {
                         }
                         SessionEvent::WorldMap(delta) => {
                             if let Some(field) = field {
-                                assert_eq!(delta.value.tiles.iter().flat_map(|tile| &tile.items)
-                                    .filter(|item| item.definition == field).count(), 1);
+                                assert_eq!(
+                                    delta
+                                        .value
+                                        .tiles
+                                        .iter()
+                                        .flat_map(|tile| &tile.items)
+                                        .filter(|item| item.definition == field)
+                                        .count(),
+                                    1
+                                );
                             }
                             actual.push(CombatEvent::MapRevision(delta.new_revision));
                         }
@@ -336,7 +381,9 @@ fn combat_event(frame: &[u8]) -> TestResult<Option<CombatEvent>> {
         presentation::STATE_DOMAIN_WORLD_PRESENTATION => Ok(Some(CombatEvent::Presentation(
             presentation::decode_presentation_batch(delta.payload).map_err(debug)?,
         ))),
-        world_map::STATE_DOMAIN_WORLD_MAP_VIEW => Ok(Some(CombatEvent::MapRevision(delta.new_revision))),
+        world_map::STATE_DOMAIN_WORLD_MAP_VIEW => {
+            Ok(Some(CombatEvent::MapRevision(delta.new_revision)))
+        }
         _ => Ok(None),
     }
 }
