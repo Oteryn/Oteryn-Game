@@ -460,6 +460,9 @@ async fn cast_and_relogin(
     )
     .await
     .map_err(|error| format!("{name} fresh admission: {error:?}"))?;
+    // The optional login title refresh may retire a timed-out holder. Wait
+    // for the real durability root before probing the retained cast fence.
+    h.root.await_ready().await.map_err(debug)?;
     assert_ne!(fresh.game_session_id, session);
     assert!(
         matches!(
