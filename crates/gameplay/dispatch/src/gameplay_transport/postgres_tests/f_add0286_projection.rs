@@ -119,29 +119,65 @@ fn scenario(case: Case) -> TestResult {
             .await
             .map_err(debug)?;
         let world = WorldId::decode(&id(42)).map_err(debug)?;
-        let (controller, pin) =
-            crate::content::native_gameplay::test_support::activated_loop_monster(world, false);
+        let movement = matches!(case, Case::Walk | Case::Replacement);
+        let (controller, pin) = if movement {
+            super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+                world,
+                "content-1",
+            )?
+        } else {
+            crate::content::native_gameplay::test_support::activated_loop_monster(world, false)
+        };
         let active = controller.active().ok_or("active generation")?;
-        let (deps, rat) = super::loop_monster_fixtures::fixture::dependencies(active, &pin)?;
+        let (deps, rat) = if movement {
+            let room = pin.qualified_room().clone();
+            super::tutorial_vitals_fixture::publish_native_activation(&h, &pin).await?;
+            let deps = super::Dependencies::with_content_and_capacity(
+                pin.into_channel_pin(),
+                room,
+                crate::spell::cast::v1_spell_book().map_err(debug)?,
+                8,
+            )?;
+            let rat = {
+                let mut runtime = deps.runtime.lock().await;
+                active
+                    .native_gameplay()
+                    .ok_or("native gameplay")?
+                    .install_companion_policies(&mut runtime)
+                    .map_err(debug)?;
+                runtime
+                    .initialize_first_entry_position(deps.actor)
+                    .map_err(debug)?;
+                let start = runtime
+                    .read_actor_position(deps.actor)
+                    .map_err(debug)?
+                    .position();
+                let pin = runtime.content_pin().clone();
+                runtime
+                    .realize_native_qualification_spawn(
+                        pin,
+                        "oteryn:creature.rat",
+                        crate::foundation::MovementLocalPosition {
+                            x: start.x,
+                            y: start.y + 1,
+                            ..start
+                        },
+                    )
+                    .map_err(debug)?
+                    .actor
+            };
+            (deps, rat)
+        } else {
+            super::loop_monster_fixtures::fixture::dependencies(active, &pin)?
+        };
         let mut owner = deps.owner(&h, &authority);
         owner.active_generation = Some(active);
         if let Some(recovery) = &recovery {
             owner.evidence = &recovery.evidence;
         }
-        if matches!(case, Case::Walk | Case::Replacement) {
+        if movement {
             owner.rooms =
                 crate::gameplay_transport::SeamRooms::new(Some(&deps.room), Some(&deps.room));
-            super::tutorial_vitals_fixture::publish_native_activation(&h, &pin).await?;
-            let budget = crate::gameplay_transport::AdmissionRetryBudget::for_root(
-                &deps.admitted.game_session_id,
-                &h.root,
-            );
-            assert!(
-                budget
-                    .retry_until(async || owner.ensure_source_map_initialized().await)
-                    .await,
-                "source map custody is ready before opening the movement connection",
-            );
         }
         deps.initialize(&owner).await;
         let legacy = SelectedCapabilities::select(owner.offered_capabilities(), &[6])
@@ -158,15 +194,22 @@ fn scenario(case: Case) -> TestResult {
         // sends the complete name. Oteryn's UTF-8 projection admits up to 64 bytes.
         let max_name = "é".repeat(32);
         let overlong = format!("{max_name}a");
+        let start = owner
+            .runtime
+            .lock()
+            .await
+            .read_actor_position(deps.actor)
+            .map_err(debug)?
+            .position();
         let placement = NpcPlacement {
-            x: 4,
-            y: 12,
-            floor: -7,
+            x: u16::try_from(start.x + 2)?,
+            y: u16::try_from(start.y + 1)?,
+            floor: -i8::try_from(start.floor.abs())?,
             direction: MovementFacing::South,
         };
         // Current Tibia names: https://tibia.fandom.com/wiki/Sam and
         // https://tibia.fandom.com/wiki/Rashid.
-        let names = if matches!(case, Case::Walk | Case::Replacement) {
+        let names = if movement {
             use crate::content::{NpcDataCatalogue, npc_catalogue_preproduction_limits};
             let content =
                 std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../content"));
@@ -343,12 +386,17 @@ fn scenario(case: Case) -> TestResult {
                 let entrants = {
                     let mut runtime = owner.runtime.lock().await;
                     let npc = runtime
-                        .place_dynamic_npc(SAM, NpcPlacement { x: 12, ..placement })
+                        .place_dynamic_npc(
+                            SAM,
+                            NpcPlacement {
+                                x: u16::try_from(start.x + 10)?,
+                                ..placement
+                            },
+                        )
                         .map_err(debug)?;
                     let edge = crate::foundation::MovementLocalPosition {
-                        x: 12,
-                        y: 11,
-                        floor: -7,
+                        x: start.x + 10,
+                        ..start
                     };
                     let pin = runtime.content_pin().clone();
                     let rat = runtime
