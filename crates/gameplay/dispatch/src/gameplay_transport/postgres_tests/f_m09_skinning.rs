@@ -656,11 +656,14 @@ async fn mint_corpse(
         production_key: key,
         revision_ref: "definition-r1".into(),
     };
-    let (generation, map_digest) = {
+    let (generation, map_digest, content_digest, frame_digest) = {
         let runtime = owner.runtime.lock().await;
+        let pin = runtime.content_pin();
         (
             runtime.owner_fence().map_err(debug)?.generation(),
-            runtime.content_pin().map_revision_digest(),
+            pin.map_revision_digest(),
+            pin.server_artifact_digest(),
+            pin.frame_binding_digest(),
         )
     };
     if let Some(race) = &race {
@@ -713,8 +716,10 @@ async fn mint_corpse(
                     map_revision: crate::durability::map_item_mint_audit::map_revision_of(
                         &map_digest,
                     ),
-                    content_revision: "content-1".into(),
-                    native_room_placement_context: vec![6; 16],
+                    content_revision: crate::durability::map_item_mint_audit::map_revision_of(
+                        &content_digest,
+                    ),
+                    native_room_placement_context: frame_digest.to_vec(),
                 },
                 content_revision: "content-1".into(),
                 ruleset_revision: "ruleset-1".into(),
